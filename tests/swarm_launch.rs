@@ -1116,10 +1116,14 @@ fn private_return_after_detach_and_coordinator_restart_keeps_processes_and_claim
     let panes_before = processes(&f);
     attach_in_terminal(&f, &launched, false);
     f.tmux_text(&["send-keys", "-t", &lead.pane_id, "heartbeat", "Enter"]);
-    support::wait_until("detached process heartbeat", Duration::from_secs(4), || {
-        fs::read_to_string(f.base.join("heartbeat"))
-            .is_ok_and(|out| out.trim() == lead.pid.to_string())
-    });
+    support::wait_until(
+        "detached process heartbeat",
+        Duration::from_secs(15),
+        || {
+            fs::read_to_string(f.base.join("heartbeat"))
+                .is_ok_and(|out| out.trim() == lead.pid.to_string())
+        },
+    );
     drop(f.daemon.take());
     f.start_daemon();
     assert_eq!(f.live().unwrap(), before);

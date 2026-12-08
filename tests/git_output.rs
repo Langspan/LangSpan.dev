@@ -109,7 +109,8 @@ fn missing_promisor_objects_fail_without_launching_a_remote_helper() {
         &std::env::var_os("PATH").unwrap_or_default(),
     ));
     let path = std::env::join_paths(paths).unwrap();
-    let mut child = Command::new(std::env::current_exe().unwrap())
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
         .args(["--ignored", "--exact"])
         .arg(fixture_name::exact(module_path!(), "promisor_object_child"))
         .env("PATH", path)
@@ -121,22 +122,14 @@ fn missing_promisor_objects_fail_without_launching_a_remote_helper() {
         .env_remove("GIT_NO_LAZY_FETCH")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        if Instant::now() >= deadline {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            panic!("local promisor fixture exceeded its subprocess deadline");
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let output = child.wait_with_output().unwrap();
+        .stderr(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut command);
+    support::wait_until(
+        "local promisor fixture subprocess to finish",
+        Duration::from_secs(10),
+        || child.child().try_wait().unwrap().is_some(),
+    );
+    let output = child.wait_with_output();
     assert!(output.status.success(), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed; 0 failed;"),

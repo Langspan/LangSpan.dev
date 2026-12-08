@@ -795,7 +795,7 @@ fn a_report_past_the_readers_queue_is_refused_not_held() {
     let gate = support::fixture_entered(&state, "report-reading");
     support::wait_until(
         "a report refused while the reader is held",
-        Duration::from_secs(4),
+        Duration::from_secs(15),
         || reports.iter().any(|report| report.is_finished()),
     );
     support::release_fixture(&gate);

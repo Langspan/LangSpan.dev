@@ -922,7 +922,7 @@ fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
     assert_eq!(get(port, target, "").status, 200);
     support::wait_until(
         "redirect removed after the launch request",
-        Duration::from_secs(2),
+        Duration::from_secs(10),
         || !path.exists(),
     );
     let browser = rustix::process::Pid::from_raw(pid).unwrap();

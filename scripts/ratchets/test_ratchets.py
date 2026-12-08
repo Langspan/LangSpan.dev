@@ -1456,7 +1456,7 @@ class Comments(unittest.TestCase):
     def test_allowed_markers_are_not_counted(self):
         allowed = {
             "a.rs": "// SPDX-License-Identifier: MIT\n// layer: application\n// SAFETY: the index is checked\n"
-                    "// above, so this read is in bounds.\nunsafe { x() }\n",
+                    "// above, so this read is in bounds.\n// INVARIANT: asserts 50 ms timeout fires\nunsafe { x() }\n",
             "a.js": "// eslint-disable-next-line no-eval -- the input is a constant\neval('1');\n",
             "a.ts": "/* eslint-disable no-console -- a CLI prints */\nconsole.log(1);\n",
             "a.py": "#!/usr/bin/env python3\nimport x  # noqa: E402  the path is set above\n"
@@ -1469,6 +1469,7 @@ class Comments(unittest.TestCase):
 
     def test_a_tool_directive_without_a_reason_counts(self):
         bare = {
+            "a.rs": "// INVARIANT:\n",
             "a.js": "// eslint-disable-next-line no-eval\n",
             "a.py": "import x  # noqa: E402\n",
             "a.sh": "# shellcheck disable=SC2086\n",

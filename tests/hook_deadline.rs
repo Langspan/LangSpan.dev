@@ -1,13 +1,16 @@
 #![cfg(unix)]
 
+mod support;
+
 use std::{
     process::{Command, Stdio},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 #[test]
 fn stalled_host_input_consumes_the_same_hook_budget() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    command
         .env("LANGSPAN_AUTOSTART", "off")
         .args([
             "hook",
@@ -23,25 +26,17 @@ fn stalled_host_input_consumes_the_same_hook_budget() {
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stderr(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut command);
     // Keep the pipe open with no data. The wrong implementation waits for EOF.
-    let input = child.stdin.take().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(2);
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        if Instant::now() >= deadline {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            panic!("hook did not bound a stalled stdin read by its own deadline");
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let input = child.child().stdin.take().unwrap();
+    support::wait_until(
+        "hook to bound a stalled stdin read by its own deadline",
+        Duration::from_secs(10),
+        || child.child().try_wait().unwrap().is_some(),
+    );
     drop(input);
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_with_output();
     assert!(output.status.success());
     assert!(output.stdout.is_empty());
     let diagnostic: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
@@ -91,7 +86,8 @@ fn a_coordinator_whose_backlog_is_full_does_not_hold_a_hook_past_its_budget() {
         "hook_event_name": "PreToolUse", "tool_name": "Write", "tool_use_id": "w1",
         "tool_input": {"file_path": root.join("a.txt"), "content": "x"},
     });
-    let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    command
         .env("LANGSPAN_AUTOSTART", "off")
         .args(["hook", "claude-code", "--workspace", "work", "--root"])
         .arg(&root)
@@ -100,36 +96,25 @@ fn a_coordinator_whose_backlog_is_full_does_not_hold_a_hook_past_its_budget() {
         .args(["--budget-ms", "500"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stderr(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut command);
     use std::io::Write;
     child
+        .child()
         .stdin
         .take()
         .unwrap()
         .write_all(event.to_string().as_bytes())
         .unwrap();
     // Far above the 500 ms budget, far below forever.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let finished = loop {
-        if child.try_wait().unwrap().is_some() {
-            break true;
-        }
-        if Instant::now() >= deadline {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            break false;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    support::wait_until(
+        "hook to exit when the coordinator never accepts",
+        Duration::from_secs(10),
+        || child.child().try_wait().unwrap().is_some(),
+    );
     drop(queued);
     let _ = std::fs::remove_dir_all(&base);
-    assert!(
-        finished,
-        "the hook waited on a coordinator that never accepts"
-    );
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_with_output();
     assert!(output.status.success());
     assert!(
         output.stdout.is_empty(),

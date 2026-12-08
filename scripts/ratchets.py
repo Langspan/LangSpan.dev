@@ -1138,6 +1138,7 @@ COMMENT_FIX = (
 _ALLOWED_COMMENT = re.compile(
     r"(?://|#|/\*)\s*(?:SPDX-License-Identifier:"
     r"|layer:\s*\S+\s*$"
+    r"|INVARIANT:\s*\S"
     r"|eslint-disable(?:-next-line|-line)?\s.*?\s--\s*\S"
     r"|shellcheck\s+disable=\S+\s+#?\s*\S"
     r"|noqa:\s*[A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)*\s+\S"

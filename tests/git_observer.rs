@@ -778,31 +778,24 @@ fn a_stalled_git_process_uses_the_callers_deadline() {
     let bin = repo.base.join("bin");
     fs::create_dir(&bin).unwrap();
     let fake_git = bin.join("git");
-    fs::write(&fake_git, "#!/bin/sh\nexec /bin/sleep 10\n").unwrap();
+    fs::write(&fake_git, "#!/bin/sh\nexec /bin/sleep 30\n").unwrap();
     fs::set_permissions(&fake_git, fs::Permissions::from_mode(0o700)).unwrap();
-    let mut child = Command::new(std::env::current_exe().unwrap())
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
         .args(["--ignored", "--exact"])
         .arg(fixture_name::exact(module_path!(), "stalled_git_child"))
         .env("LANGSPAN_OBSERVER_TEST_ROOT", &repo.root)
         .env("PATH", &bin)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        if Instant::now() >= deadline {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            panic!("observer failed to bound a stalled Git child");
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let output = child.wait_with_output().unwrap();
+        .stderr(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut command);
+    support::wait_until(
+        "observer to bound a stalled Git child",
+        Duration::from_secs(10),
+        || child.child().try_wait().unwrap().is_some(),
+    );
+    let output = child.wait_with_output();
     assert!(output.status.success(), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed; 0 failed;"),

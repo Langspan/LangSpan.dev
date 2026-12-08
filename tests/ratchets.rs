@@ -162,6 +162,13 @@ fn the_ratchet_checker_passes_its_own_tests() {
 }
 
 #[test]
+fn tests_have_no_new_raw_sleeps_or_short_wait_deadlines() {
+    let (passed, report) = python(&["scripts/test-deadlines.py", "tests"]);
+    eprintln!("{report}");
+    assert!(passed, "{report}");
+}
+
+#[test]
 fn swarm_uses_the_process_adapter() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut sources = vec![root.join("src/swarm.rs")];

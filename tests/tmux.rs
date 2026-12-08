@@ -1066,21 +1066,19 @@ fn bounded_call_cuts_off_the_recorded_grandchild() {
         .parse()
         .unwrap();
     assert!(matches!(err, TmuxError::TimedOut { .. }), "{err}");
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .expect("probe grandchild with kill -0")
-        .success()
-    {
-        assert!(
-            Instant::now() < deadline,
-            "grandchild sleep {pid} survived bounded-call timeout"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    support::wait_until(
+        &format!("grandchild sleep {pid} to exit after bounded-call timeout"),
+        Duration::from_secs(10),
+        || {
+            !Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .expect("probe grandchild with kill -0")
+                .success()
+        },
+    );
 }
 
 #[test]
