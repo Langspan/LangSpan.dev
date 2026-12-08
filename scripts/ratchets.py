@@ -78,12 +78,18 @@ _WALL_CLOCK = re.compile(r"\bSystemTime\s*::\s*now\s*\(")
 STDOUT_ALLOWLIST = "scripts/ratchets/stdout.tsv"
 STDOUT_OWNERS = ("src/cli/",)
 _STDOUT_WRITE = re.compile(r"\b(?:print|println)\s*!|\bstdout\s*\(\s*\)")
-_IN_CALL = r"(?:[^()]|\([^()]*\)|\()*?"
-_STDERR_JSON = re.compile(
-    r"(?:\beprint(?:ln)?\s*!\s*\(|\bwrite(?:ln)?\s*!\s*\(\s*(?:&\s*mut\s+)?(?:(?:std\s*::\s*)?io\s*::\s*)?stderr\b)"
-    + _IN_CALL + r"(?:\bjson\s*!|\bserde_json\s*::)"
-)
-_JSON_LOGGER = re.compile(r"\b(?:log_json|write_json_line)\b")
+_JSON_VALUE = re.compile(r"\bjson\s*!|\bserde_json\s*::\s*(?:json\s*!|to_(?:string|vec|writer)(?:_pretty)?\b"
+                         r"|to_value\b|Value\b|Map\b)")
+_SERDE_USE = re.compile(r"\buse\s+serde_json\s*::\s*(?:\{([^}]*)\}|(\w+))")
+_SERDE_WRITERS = {"to_string", "to_string_pretty", "to_vec", "to_vec_pretty", "to_value", "to_writer",
+                  "to_writer_pretty"}
+_LET = re.compile(r"\blet\s+(?:mut\s+)?(\w+)\s*(?::([^=;]*))?=(?!=)")
+_TYPED = re.compile(r"\b(\w+)\s*:\s*&?\s*(?:mut\s+)?((?:serde_json\s*::\s*)?Value)\b")
+_STDERR_HANDLE = r"(?:(?:std\s*::\s*)?io\s*::\s*)?stderr\s*\(\s*\)(?:\s*\.\s*lock\s*\(\s*\))?"
+_STDERR_CALL = re.compile(r"\b(eprint(?:ln)?|write(?:ln)?)\s*!\s*\(|\.\s*write(?:_all|_fmt)?\s*\(")
+_JSON_LITERAL = re.compile(r'\{\{\s*\\?"level\\?"\s*:')
+_CAPTURE = re.compile(r"\{(\w+)[:}]")
+_JSON_LOGGER = re.compile(r"(?<![.\w])(?<!fn )(?:log_json|write_json_line|write_log_line|log_line)\s*\(")
 _STDERR_MACRO = re.compile(r"\beprint(?:ln)?\s*!")
 STDERR_JSON_FIX = ("Log a JSON record with crate::text::log_line::log_json (write_json_line for a given writer), "
                    "which writes the record and its newline in one write, so no reader sees a torn line (#1382)")
@@ -395,6 +401,7 @@ class Source:
                     end = _matching_brace(s, end)
             self.excluded.update(range(self._line(attr.start()), self._line(end) + 1))
         self.text = self._production(self.lines)
+        self.raw = self._production(text.split("\n"))
         self._marked = self._production(strip(text, mark=True).split("\n"))
 
     def _production(self, lines):
@@ -1267,7 +1274,8 @@ def _pattern_ratchet_failures(ws, pattern, owners, table, label, fix):
     for path, source in ws.sources.items():
         if _is_owner(path, owners):
             continue
-        lines = [source.text.count("\n", 0, m.start()) + 1 for m in pattern.finditer(source.text)]
+        starts = pattern(source) if callable(pattern) else [m.start() for m in pattern.finditer(source.text)]
+        lines = [source.text.count("\n", 0, at) + 1 for at in starts]
         if lines:
             uses[path] = lines
     failures = []
@@ -1303,9 +1311,90 @@ def stdout_failures(ws):
         STDOUT_OWNERS,
         STDOUT_ALLOWLIST,
         "stdout output",
-        "Write logs to stderr with crate::text::log_line::log_json and keep stdout for CLI and protocol "
-        "output under src/cli/",
+        "Write logs to stderr with crate::text::log_line::log_json for a JSON record or log_text for a "
+        "plain line, and keep stdout for CLI and protocol output under src/cli/",
     )
+
+
+def _close_paren(s, i):
+    """The index of the `)` closing the `(` at I, or len(s)."""
+    depth = 0
+    for j in range(i, len(s)):
+        depth += {"(": 1, ")": -1}.get(s[j], 0)
+        if depth == 0:
+            return j
+    return len(s)
+
+
+def _statement_end(s, i):
+    """The index of the `;` ending the statement that continues at I, or len(s)."""
+    depth = 0
+    for j in range(i, len(s)):
+        c = s[j]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth < 0:
+                return j
+        elif c == ";" and depth == 0:
+            return j
+    return len(s)
+
+
+def _first_argument(s):
+    depth = 0
+    for j, c in enumerate(s):
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(c, 0)
+        if c == "," and depth == 0:
+            return s[:j], s[j + 1:]
+    return s, ""
+
+
+def _stderr_json_sites(source):
+    """Offsets of each write to stderr whose arguments hold a JSON value: a json! or serde_json
+    serializer, a binding assigned from one, or a literal that is a JSON record (#1382)."""
+    s, raw = source.text, source.raw
+    imported = set()
+    for m in _SERDE_USE.finditer(s):
+        imported.update(re.findall(r"\w+", m.group(1) or m.group(2)))
+    writers = sorted(imported & _SERDE_WRITERS)
+    values = {m.group(1) for m in _TYPED.finditer(s) if "serde_json" in m.group(2) or "Value" in imported}
+    handles = set()
+    for m in _LET.finditer(s):
+        if m.group(2) and _TYPED.match(f"{m.group(1)}:{m.group(2)}"):
+            continue
+        init = s[m.end():_statement_end(s, m.end())]
+        if re.fullmatch(r"\s*" + _STDERR_HANDLE + r"\s*", init):
+            handles.add(m.group(1))
+        elif _JSON_VALUE.search(init) or any(re.search(rf"(?<![.\w:]){w}\s*\(", init) for w in writers):
+            values.add(m.group(1))
+    names = rf"\b(?:{'|'.join(map(re.escape, sorted(values)))})\b" if values else None
+    handle = _STDERR_HANDLE + (rf"|\b(?:{'|'.join(sorted(handles))})\b" if handles else "")
+
+    def holds_json(start, end):
+        args, text = s[start:end], raw[start:end]
+        return bool(_JSON_VALUE.search(args) or _JSON_LITERAL.search(text)
+                    or any(re.search(rf"(?<![.\w:]){w}\s*\(", args) for w in writers)
+                    or names and (re.search(names, args)
+                                  or any(c in values for c in _CAPTURE.findall(text))))
+
+    sites = []
+    for m in _STDERR_CALL.finditer(s):
+        open_at = m.end() - 1
+        close = _close_paren(s, open_at)
+        if m.group(1) in ("eprint", "eprintln"):
+            found = holds_json(open_at + 1, close)
+        elif m.group(1):
+            first, _ = _first_argument(s[open_at + 1:close])
+            found = (re.fullmatch(rf"\s*(?:&\s*mut\s+)?(?:{handle})\s*", first) is not None
+                     and holds_json(open_at + 1 + len(first), close))
+        else:
+            found = (re.search(rf"(?:{handle})\s*$", s[max(0, m.start() - 200):m.start()]) is not None
+                     and holds_json(open_at + 1, close))
+        if found:
+            sites.append(m.start())
+    return sites
 
 
 def stderr_json_failures(ws):
@@ -1313,7 +1402,8 @@ def stderr_json_failures(ws):
     json_loggers = types.SimpleNamespace(
         root=ws.root, sources={p: s for p, s in ws.sources.items() if _JSON_LOGGER.search(s.text)})
     return _pattern_ratchet_failures(
-        ws, _STDERR_JSON, (), None, "eprintln! or stderr write of a JSON value", STDERR_JSON_FIX,
+        ws, _stderr_json_sites, ("src/text/log_line.rs",), None, "eprintln! or stderr write of a JSON value",
+        STDERR_JSON_FIX,
     ) + _pattern_ratchet_failures(
         json_loggers,
         _STDERR_MACRO,
@@ -1321,7 +1411,8 @@ def stderr_json_failures(ws):
         None,
         "raw eprintln! in a file that logs JSON",
         "This file logs JSON through crate::text::log_line, so its other stderr lines go there too: "
-        "log_json for a record, log_text for a person's line (#1382)",
+        "log_json for a record, log_text for a person's line, and in the binary the log_line wrapper of "
+        "text::write_log_line (#1382)",
     )
 
 

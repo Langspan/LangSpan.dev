@@ -1911,6 +1911,42 @@ class StderrJsonRatchet(unittest.TestCase):
                  '#[cfg(test)]\nmod tests { fn t() { eprintln!("{}", json!({})); } }\n')
         self.assertEqual(ws.check(), ([], []))
 
+    def test_json_reaching_stderr_another_way_is_banned_in_a_file_without_the_helper(self):
+        planted = {
+            "binding": ('fn log() {\n    let line = json!({"level": "info"});\n    eprintln!("{line}");\n}\n', 3),
+            "match binding": ('fn log(r: R) {\n    let line = match r {\n        Ok(_) => serde_json::json!({"a": 1}),\n'
+                              '        Err(_) => serde_json::json!({"b": 2}),\n    };\n    eprintln!("{}", line);\n}\n', 6),
+            "typed parameter": ('fn log(value: serde_json::Value) {\n    eprintln!("{value}");\n}\n', 2),
+            "raw literal": ('fn log() {\n    eprintln!(r#"{{"level":"error","event":"x"}}"#);\n}\n', 2),
+            "escaped literal": ('fn log() {\n    eprint!("{{\\"level\\":\\"warn\\"}}\\n");\n}\n', 2),
+            "stderr binding": ('fn log() {\n    let mut e = std::io::stderr();\n    writeln!(e, "{}", json!({"a": 1})).ok();\n}\n', 3),
+            "locked binding": ('fn log() {\n    let mut err = io::stderr().lock();\n'
+                               '    let _ = write!(err, "{}\\n", serde_json::json!({"a": 1}));\n}\n', 3),
+            "write_all": ('fn log(v: &V) -> R {\n    std::io::stderr().write_all(serde_json::to_string(v)?.as_bytes())?;\n'
+                          '    Ok(())\n}\n', 2),
+            "write_all on a binding": ('fn log(v: &V) -> R {\n    let mut out = stderr().lock();\n'
+                                       '    out.write_all(&serde_json::to_vec(v)?)?;\n    Ok(())\n}\n', 3),
+            "imported to_string": ('use serde_json::to_string;\nfn log(v: &V) -> R {\n    eprintln!("{}", to_string(v)?);\n'
+                                   '    Ok(())\n}\n', 3),
+            "nested parentheses": ('fn log(a: A) {\n    eprintln!("{} {}", f(g(h(1))), wrap(inner(json!({"a": 1}))));\n}\n', 2),
+        }
+        for name, (text, line) in planted.items():
+            with self.subTest(name):
+                ws = Workspace(self)
+                ws.write("src/a.rs", text)
+                failures, _ = ws.check()
+                self.assertEqual(len(failures), 1, failures)
+                self.assertIn(f"src/a.rs:{line}:", failures[0])
+                self.assertIn("log_json", failures[0])
+        ws = Workspace(self)
+        ws.write("src/a.rs", 'fn parse(s: &str) -> R {\n    match serde_json::from_str::<V>(s) {\n'
+                 '        Err(error) => eprintln!("could not parse: {error}"),\n        Ok(_) => {}\n    }\n'
+                 '    let error: serde_json::Error = make();\n    eprintln!("{error}");\n'
+                 '    eprintln!("{}", serde_json::from_str::<V>(s).unwrap_err());\n'
+                 '    std::io::stderr().write_all(format!("{s} ").as_bytes())?;\n'
+                 '    let record = json!({"a": 1});\n    send(record);\n    eprintln!("sent {}", s);\n    Ok(())\n}\n')
+        self.assertEqual(ws.check(), ([], []))
+
     def test_raw_eprintln_is_banned_in_a_file_that_logs_json_through_the_helper(self):
         ws = Workspace(self)
         ws.write("src/b.rs", 'fn ask() {\n    eprintln!("Enter y to apply.");\n}\n')
@@ -1928,6 +1964,11 @@ class StderrJsonRatchet(unittest.TestCase):
         ws.write("src/a.rs", 'fn log(line: Value) {\n    log_json(&json!({"event": "x"}));\n'
                  '    log_text("for a person");\n}\n')
         self.assertEqual(ws.check(), ([], []))
+        ws.write("src/a.rs", 'fn log() {\n    crate::log_line(&json!({"event": "x"}));\n'
+                 '    eprintln!("for a person");\n}\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:3", failures[0])
 
 
 class NetworkRatchet(unittest.TestCase):
