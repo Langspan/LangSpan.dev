@@ -41,7 +41,7 @@ export function unixSocket(stateDir: string, options: SocketOptions = {}): Trans
 async function checkEndpoint(stateDir: string, socket: string): Promise<void> {
   const uid = process.getuid?.();
   if (uid === undefined) {
-    throw new TransportError("the coordinator's socket needs a Unix system; Windows is not supported yet");
+    throw new TransportError("the coordinator's socket needs a Unix system; Windows is not supported");
   }
   const unavailable = (why: string) =>
     new TransportError(
