@@ -33,14 +33,17 @@
       that asserts (in any file of its crate directory) flags, unless the
       helper's assertions moved into the test under the call's conditions;
       an assertion moved into a function the test now calls does not, when
-      each parameter it uses is passed the expression it had in the test.
+      the call's name and module path mean one function and each parameter
+      the assertion uses, neither rebound nor mutable there, is passed the
+      expression it had in the test. Closures run only through standard
+      invokers the crate does not define itself.
       A cfg newly gating a test that does not always hold flags
       (`new_cfg_gate`). A test renamed with an unchanged body is listed as
       renamed, not as a finding, unless a `::`-suffix of its full nextest
       name matches a `test(...)` filter in .config/nextest.toml or an
       entry of the landing quarantine (its full name, in its binary), at
       the base or head, or either file cannot be read
-      (`renamed_into_filter`). If the helper lookup's `git grep` fails, the
+      (`renamed_into_filter`, or `renamed_into_quarantine`). If the helper lookup's `git grep` fails, the
       dropped calls it was for are flagged and `engine_warning` says so.
 
       --engine auto (default) lists the union of both, so the parse engine
@@ -333,6 +336,8 @@ def finding(kind, path, detail):
         return f"new ignore marker in {path}", kind, path, detail
     if kind == "new_cfg_gate":
         return f"new cfg gate on test in {path}: {detail}", kind, path, detail
+    if kind == "renamed_into_quarantine":
+        return f"renamed test in {path} is listed in the quarantine {detail}", kind, path, detail
     if kind == "renamed_into_filter":
         return f"renamed test in {path} matches a name filter in {NEXTEST_CONFIG}: {detail}", kind, path, detail
     return detail, kind, path, detail
@@ -646,7 +651,8 @@ class RustModel:
 
     def scan(self, node, src, side, bound=()):
         """Live assertions [(text, line, guards)], calls [(name, line, guards, argument texts or None for a
-        function passed by name)] and the names bound in the body (locals, patterns, parameters).
+        function passed by name, module path written before the name)] and the names the body binds
+        (locals, patterns, closure parameters; parameters of the function only when rebound).
 
         guards are the conditions an assertion or call runs under: ("if", condition), ("else", condition),
         ("match", value, pattern), a loop header, a closure nobody visibly calls, or a condition after which
@@ -656,7 +662,7 @@ class RustModel:
         found, calls = [], []
         invoked = {self.text(c.child_by_field_name("function"), src) for c in self.nodes(node, "call_expression")
                    if c.child_by_field_name("function").type == "identifier"}
-        bound = set(bound)
+        params, bound = set(bound), set()
         stack = [(node, ())]
         while stack:
             cur, guards = stack.pop()
@@ -720,16 +726,19 @@ class RustModel:
                     extra += self.early_return(child, src)
                 continue
             if kind == "call_expression":
-                callee = self.free_function(cur.child_by_field_name("function"), src)
+                written = cur.child_by_field_name("function")
+                callee = self.free_function(written, src)
                 args = cur.child_by_field_name("arguments")
                 if callee is not None:
                     calls.append((self.text(callee, src), self.line(cur, src), guards,
-                                  tuple(self.norm(a, src) for a in args.named_children) if args is not None else (), False))
-            if kind == "arguments" and cur.parent is not None and self.runs(cur.parent, src):
-                for c in cur.named_children:
-                    named = self.free_function(c, src)
-                    if named is not None:
-                        calls.append((self.text(named, src), self.line(c, src), guards, None, named == c))
+                                  tuple(self.norm(a, src) for a in args.named_children) if args is not None else (),
+                                  self.module_path(written, src), False))
+            runs = self.runs(cur.parent, src) if kind == "arguments" and cur.parent is not None else ()
+            for c in cur.named_children if runs else []:
+                named = self.free_function(c, src)
+                if named is not None:
+                    calls.append((self.text(named, src), self.line(c, src), guards + (("runs",) + runs,), None,
+                                  self.module_path(c, src), named == c))
             if kind == "macro_invocation":
                 name = self.macro_name(cur, src)
                 tree = next((c for c in cur.children if c.type == "token_tree"), None)
@@ -743,8 +752,20 @@ class RustModel:
                         found.append((self.text(kids[i], src) + " " + self.norm(kids[i + 2], src),
                                       self.line(kids[i], src), guards))
             stack.extend((c, guards) for c in cur.children)
-        calls = [c[:4] for c in calls if not c[4] or c[0] not in bound]
+        calls = [c[:5] for c in calls if not c[5] or c[0] not in bound | params]
         return found, calls, bound
+
+    def mutable_params(self, params, src):
+        """Names of parameters a function can change in place: `mut x`, or `x: &mut T`."""
+        found = set()
+        for param in params.named_children if params is not None else []:
+            pattern, kind = param.child_by_field_name("pattern"), param.child_by_field_name("type")
+            mutable = any(c.type == "mutable_specifier" for c in param.children) or pattern is not None and (
+                pattern.type == "mut_pattern") or kind is not None and (
+                kind.type == "reference_type" and any(c.type == "mutable_specifier" for c in kind.children))
+            if mutable and pattern is not None:
+                found.update(self.text(n, src) for n in self.nodes(pattern, "identifier"))
+        return found
 
     def param_name(self, param, src):
         """A parameter's name when its pattern is a plain identifier, else None."""
@@ -752,6 +773,13 @@ class RustModel:
         if pattern is not None and pattern.type == "mut_pattern" and pattern.named_children:
             pattern = pattern.named_children[0]
         return self.text(pattern, src) if pattern is not None and pattern.type == "identifier" else None
+
+    def module_path(self, callee, src):
+        """The module path written before a free function's name (`a::b` in `a::b::f`), else ""."""
+        if callee is not None and callee.type == "generic_function":
+            callee = callee.child_by_field_name("function")
+        path = callee.child_by_field_name("path") if callee is not None and callee.type == "scoped_identifier" else None
+        return self.norm(path, src).replace(" ", "") if path is not None else ""
 
     def free_function(self, callee, src):
         """The name node of a free function path (`f`, `m::f`, `f::<T>`), else None."""
@@ -774,8 +802,9 @@ class RustModel:
         return out
 
     def closure_guard(self, closure, src, invoked):
-        """() for a closure called in place, bound to a name the function calls, or passed to a known invoker
-        (INVOKERS, or a LAZY adapter whose chain ends in a CONSUMER or a `for` loop); else a guard naming its use."""
+        """() for a closure called in place or bound to a name the function calls; ("runs", names) when passed to
+        a known invoker (INVOKERS, or a LAZY adapter whose chain ends in a CONSUMER or a `for` loop), which
+        holds only if the crate defines no function of those names (see settle); else a closure guard."""
         parent = closure.parent
         while parent is not None and parent.type == "parenthesized_expression":
             closure, parent = parent, parent.parent
@@ -788,7 +817,8 @@ class RustModel:
             if pattern is not None and pattern.type == "identifier" and self.text(pattern, src) in invoked:
                 return ()
         if parent.type == "arguments" and parent.parent is not None:
-            return () if self.runs(parent.parent, src) else (("closure", self.callee_name(parent.parent, src)),)
+            runs = self.runs(parent.parent, src)
+            return (("runs",) + runs,) if runs else (("closure", self.callee_name(parent.parent, src)),)
         return (("closure", ""),)
 
     def callee_name(self, call, src):
@@ -804,35 +834,36 @@ class RustModel:
         return re.split(r"::", self.text(callee, src))[-1].strip()
 
     def runs(self, call, src):
-        """Whether a call runs the closures or functions passed to it: a known invoker, or a lazy adapter
-        consumed later in the same chain or by a `for` loop."""
+        """The names a call relies on to run the closures or functions passed to it: a known invoker, or a lazy
+        adapter and what consumes it later in the same chain (`for` for a `for` loop); () if it may not run."""
         if call.type != "call_expression":
-            return False
+            return ()
         name = self.callee_name(call, src)
         if name in INVOKERS:
-            return True
+            return (name,)
         if name not in LAZY:
-            return False
+            return ()
         node = call
         while True:
             parent = node.parent
             if parent is None:
-                return False
+                return ()
             if parent.type == "field_expression":
                 up = parent.parent
                 if up is not None and up.type == "generic_function":
                     up = up.parent
                 if up is None or up.type != "call_expression":
-                    return False
+                    return ()
                 if self.callee_name(up, src) in CONSUMERS:
-                    return True
+                    return (name, self.callee_name(up, src))
                 node = up
                 continue
             if parent.type == "for_expression":
-                return parent.child_by_field_name("value") == node
+                return (name, "for") if parent.child_by_field_name("value") == node else ()
             if parent.type == "arguments" and parent.parent is not None:
-                return self.callee_name(parent.parent, src) in CONSUMERS | {"extend"}
-            return False
+                consumer = self.callee_name(parent.parent, src)
+                return (name, consumer) if consumer in CONSUMERS | {"extend"} else ()
+            return ()
 
     def early_return(self, statement, src):
         """The guard a statement adds to the statements after it when it can return quietly: `if c { return; }`
@@ -890,7 +921,8 @@ class RustModel:
             out.append({
                 "file": path, "mod": mod, "name": name, "test": test is not None, "cfgs": cfgs, "method": method,
                 "params": [self.param_name(c, src) for c in params.named_children if c.type == "parameter"]
-                if params is not None else [], "locals": sorted(set(local) - set(bound)), "impl": impl,
+                if params is not None else [], "locals": sorted(set(local) | self.mutable_params(params, src)),
+                "impl": impl,
                 "on": compiled and side.state(cfgs, test is not None) is not False,
                 "ignore": self.line(ignore, src) if ignore is not None else None,
                 "panic": (panic[0], self.line(panic[1], src)) if panic else None,
@@ -982,8 +1014,8 @@ class RustModel:
             for row in self.mods[key]:
                 f = dict(zip(SUMMARY, row), file=path)
                 f["asserts"] = [(t, line, tuple(tuple(g) for g in guards)) for t, line, guards in f["asserts"]]
-                f["calls"] = [(n, line, tuple(tuple(g) for g in guards), tuple(a) if a is not None else None)
-                              for n, line, guards, a in f["calls"]]
+                f["calls"] = [(n, line, tuple(tuple(g) for g in guards), tuple(a) if a is not None else None, path)
+                              for n, line, guards, a, path in f["calls"]]
                 out.append(f)
         return out
 
@@ -1109,11 +1141,13 @@ class Defs:
     def __init__(self, model, rev, functions, compiled, side, changed):
         self.model, self.rev, self.compiled, self.side, self.changed = model, rev, compiled, side, set(changed)
         self.scopes = sorted({m.group(0) for m in map(CRATE_DIR.match, changed) if m})
-        self.by_name, self.searched, self.failed = {}, set(), set()
+        self.by_name, self.searched, self.failed, self.user = {}, set(), set(), None
         for f in functions:
             self.keep(f, f["on"])
 
     def keep(self, f, on):
+        if self.user is not None:
+            settle(f, self.user)
         if on and not f["test"] and not f["method"]:
             self.by_name.setdefault(f["name"], []).append(f)
 
@@ -1179,7 +1213,8 @@ def name_filters(rev):
             stack += [v for k, v in node.items() if not (k in ("filter", "default-filter") and isinstance(v, str))]
         elif isinstance(node, list):
             stack += node
-    matchers = [lambda name, path, entry=entry: quarantine_match(entry, name, path) for entry in quarantined]
+    source = land.get("quarantine")
+    matchers = [(source, lambda name, path, entry=entry: quarantine_match(entry, name, path)) for entry in quarantined]
     for expression in expressions:
         for found in re.finditer(r"\btest\(", expression):
             rest = expression[found.end():]
@@ -1189,13 +1224,13 @@ def name_filters(rev):
             body = rest[:end].strip()
             try:
                 if body.startswith("/"):
-                    matchers.append(lambda name, path, found=re.compile(body[1:-1]).search: bool(found(name)))
+                    matchers.append((NEXTEST_CONFIG, lambda name, path, found=re.compile(body[1:-1]).search: bool(found(name))))
                 elif body.startswith("="):
-                    matchers.append(lambda name, path, want=body[1:]: name == want)
+                    matchers.append((NEXTEST_CONFIG, lambda name, path, want=body[1:]: name == want))
                 elif body.startswith("#"):
-                    matchers.append(lambda name, path, glob=body[1:]: fnmatch.fnmatchcase(name, glob))
+                    matchers.append((NEXTEST_CONFIG, lambda name, path, glob=body[1:]: fnmatch.fnmatchcase(name, glob)))
                 else:
-                    matchers.append(lambda name, path, part=body.lstrip("~"): part in name)
+                    matchers.append((NEXTEST_CONFIG, lambda name, path, part=body.lstrip("~"): part in name))
             except re.error:
                 return None
     return matchers
@@ -1227,8 +1262,12 @@ def quarantine_match(entry, name, path):
 
 
 def filtered(matchers, path, mod, name):
-    """Whether a name filter could select or skip the test (always, if the filters are unreadable)."""
-    return matchers is None or any(match(n, path) for match in matchers for n in test_names(path, mod, name))
+    """The file of a name filter or quarantine entry that could select or skip the test, "" for none, None if
+    the filters are unreadable."""
+    if matchers is None:
+        return None
+    names = test_names(path, mod, name)
+    return next((source for source, match in matchers if any(match(n, path) for n in names)), "")
 
 
 def parse_rust_findings(since, head=None):
@@ -1249,11 +1288,19 @@ def parse_rust_findings(since, head=None):
         old = [f for path, src in blobs(since, files).items() for f in model.functions(path, src, path in base_on, base_side)]
         new = [f for path, src in blobs(head, files).items() for f in model.functions(path, src, path in head_on, head_side)]
         base_defs = Defs(model, since, old, base_on, base_side, files)
+        invokers = {name for f in old + new for _, _, guards, *_ in f["asserts"] + f["calls"]
+                    for g in guards if g[0] == "runs" for name in g[1:]} - {"for"}
+        user = defined_names((since, head), invokers, base_defs.scopes)
+        base_defs.user = invokers if user is None else user
+        for f in old + new:
+            settle(f, base_defs.user)
         out, renamed = compare(old, new, since, head, head_side, base_defs)
     finally:
         model.save()
     notes = [f"helper lookup failed for {', '.join(sorted(base_defs.failed))}; dropped calls to them are flagged"
              ] if base_defs.failed else []
+    if user is None:
+        notes.append("invoker lookup failed; closures passed to " + ", ".join(sorted(invokers)) + " count as not run")
     return out, base_files - base_on, renamed, notes
 
 
@@ -1281,9 +1328,13 @@ def compare(old, new, since, head, head_side, base_defs):
         for item in list(renamed):
             path, old_name, new_name = item
             f = next(f for f in old if f["file"] == path and f["name"] == old_name)
-            if filtered(matchers, path, f["mod"], old_name) or filtered(matchers, path, f["mod"], new_name):
+            source = [filtered(matchers, path, f["mod"], n) for n in (old_name, new_name)]
+            if None in source or any(source):
                 renamed.remove(item)
-                out.append(finding("renamed_into_filter", path, f"{old_name} -> {new_name}"))
+                file = next((x for x in source if x), None)
+                kind = "renamed_into_quarantine" if file and file != NEXTEST_CONFIG else "renamed_into_filter"
+                detail = f"{old_name} -> {new_name}" + ("" if file else " (a name filter file cannot be read)")
+                out.append(finding(kind, path, f"{file}: {detail}" if kind == "renamed_into_quarantine" else detail))
     head_defs = {}
     for g in new:
         if g["on"] and not g["test"] and not g["method"]:
@@ -1321,7 +1372,7 @@ def compare(old, new, since, head, head_side, base_defs):
             out.append(finding("removed_assertion", f["file"], line))
         added.update(a for a, _, _ in remaining)
         head_calls = list(g["calls"])
-        for name, line, guards, _ in f["calls"] if f["test"] else []:
+        for name, line, guards, *_ in f["calls"] if f["test"] else []:
             target = renames.get(name, name)
             kept = next((c for c in head_calls if c[0] == target and set(c[2]) <= set(guards)), None)
             if kept is None:
@@ -1346,25 +1397,69 @@ def compare(old, new, since, head, head_side, base_defs):
 
 
 def moved_into_callee(tokens, guards, calls, defs, depth, outer, env):
-    """Whether a function the head calls (a call expression, to a function defined in a changed file), or one
-    it calls in turn, runs the assertion (tokens) under no condition beyond guards, counting the conditions
-    of the calls on the way, with each parameter it uses bound at the call to the expression the base
-    assertion has in its place. An assertion that uses a local of the callee is never matched."""
-    for name, _, call_guards, args in calls:
+    """Whether a function the head calls (a call expression, to the one function defined in a changed file
+    that its name and written module path can mean), or one it calls in turn, runs the assertion (tokens)
+    under no condition beyond guards, counting the conditions of the calls on the way, with each parameter
+    it uses bound at the call to the expression the base assertion has in its place. An assertion that
+    uses a local of the callee, or a parameter the callee rebinds or can change, is never matched."""
+    for name, _, call_guards, args, path in calls:
         here = outer | set(call_guards)
         if args is None or not here <= guards:
             continue
-        for d in defs.get(name, []):
-            if len(d["params"]) != len(args):
-                continue
-            bound = {p: substitute(a.split(" "), env) for p, a in zip(d["params"], args) if p}
-            for text, _, inner in d["asserts"]:
-                words = text.split(" ")
-                if here | set(inner) <= guards and not set(words) & set(d["locals"]) and substitute(words, bound) == tokens:
-                    return True
-            if depth > 1 and moved_into_callee(tokens, guards, d["calls"], defs, depth - 1, here, bound):
+        candidates = [d for d in defs.get(name, []) if in_module(d, path)]
+        if len(candidates) != 1:
+            continue
+        d = candidates[0]
+        if len(d["params"]) != len(args):
+            continue
+        bound = {p: substitute(a.split(" "), env) for p, a in zip(d["params"], args) if p}
+        for text, _, inner in d["asserts"]:
+            words = text.split(" ")
+            if here | set(inner) <= guards and not set(words) & set(d["locals"]) and substitute(words, bound) == tokens:
                 return True
+        if depth > 1 and moved_into_callee(tokens, guards, d["calls"], defs, depth - 1, here, bound):
+            return True
     return False
+
+
+def in_module(d, path):
+    """Whether function d can be what a call with module path `path` (as written, `a::b`) names."""
+    wanted = [p for p in path.split("::") if p and p not in ("crate", "self", "super")]
+    if not wanted:
+        return True
+    inline = [p for p in d["mod"].split("::") if p]
+    for start in [m.end() for m in TARGET_DIR.finditer(d["file"])] or [0]:
+        parts = d["file"][start:-3].split("/")
+        while parts and parts[-1] in ("lib", "main", "mod"):
+            parts.pop()
+        if (parts + inline)[-len(wanted):] == wanted:
+            return True
+    return False
+
+
+def settle(f, user):
+    """Resolve each ("runs", names) guard of f: dropped when the crate defines none of the names (the standard
+    invoker runs it), else a closure guard. Rewrites f's assertions and calls in place."""
+    def fix(guards):
+        return tuple(g if g[0] != "runs" else ("closure",) + g[1:] for g in guards
+                     if g[0] != "runs" or set(g[1:]) & user)
+    f["asserts"] = [(t, line, fix(guards)) for t, line, guards in f["asserts"]]
+    f["calls"] = [(n, line, fix(guards), *rest) for n, line, guards, *rest in f["calls"]]
+
+
+def defined_names(revs, names, scopes):
+    """Those of names some `fn` in the crate directories (scopes) defines at any of revs; None if a lookup fails."""
+    found = set()
+    if not names or not scopes:
+        return found
+    pattern = "fn[[:space:]]+(" + "|".join(sorted(names)) + ")([^A-Za-z0-9_]|$)"
+    for rev in revs:
+        result = subprocess.run(["git", "--no-optional-locks", "grep", "-h", "-o", "-E", pattern, rev, "--", *scopes],
+                                capture_output=True, text=True, check=False)
+        if result.returncode not in (0, 1):
+            return None
+        found.update(re.sub(r"^fn\s+|[^A-Za-z0-9_]$", "", line) for line in result.stdout.splitlines())
+    return found & set(names)
 
 
 def substitute(words, env):

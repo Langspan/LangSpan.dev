@@ -723,7 +723,8 @@ class TestIntegrityDiff(unittest.TestCase):
                          '{"version": 1, "tests": [{"test": "p::a ' + listed + '", "issue": 1, "expires": "2026-12-31"}]}'}
                 base, head = {**files, "tests/a.rs": in_mod.format("old_name")}, {**files, "tests/a.rs": in_mod.format("new_name")}
                 if flagged:
-                    self.assert_flagged(base, head, "renamed test in tests/a.rs matches a name filter")
+                    self.assert_flagged(base, head, "renamed test in tests/a.rs is listed in the quarantine "
+                                        ".langspan/quarantine.json: old_name -> new_name")
                 else:
                     self.assert_clean(base, head)
 
@@ -865,28 +866,41 @@ print([f[0] for f in result["parse"]])
 print(result["warning"])
 """
         support = "pub fn check(x: i32) {\n    assert_eq!(x, 1);\n}\n"
+        res = self.run_with_broken_grep(driver, {"tests/support/mod.rs": support,
+                                                  "tests/a.rs": "mod support;\n#[test]\nfn t() {\n    support::check(1);\n}\n"},
+                                        {"tests/a.rs": "mod support;\n#[test]\nfn t() {\n}\n"})
+        self.assertEqual(res.stdout.splitlines()[0], "['removed assertion in tests/a.rs: support::check(1);']")
+        self.assertIn("helper lookup failed for check; dropped calls to them are flagged", res.stdout)
+        res = self.run_with_broken_grep(driver, {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"},
+                                        {"tests/a.rs": "#[test]\nfn t() {\n    [1].into_iter().for_each(|x| assert_eq!(x, 1));\n}\n"})
+        self.assertEqual(res.stdout.splitlines()[0], "['removed assertion in tests/a.rs: assert_eq!(x, 1);']")
+        self.assertIn("invoker lookup failed; closures passed to for_each count as not run", res.stdout)
+
+    def run_with_broken_grep(self, driver, base_files, head_files):
+        """Run driver on a repository going from base_files to head_files; assert it exited 0."""
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             venv, repo = root / "venv", root / "repo"
             venv.mkdir()
             for entry in ("bin", "lib", "pyvenv.cfg"):
                 (venv / entry).symlink_to(VENV / entry)
-            (repo / "tests" / "support").mkdir(parents=True)
+            repo.mkdir()
             git(repo, "init", "-q", "-b", "main")
-            (repo / "tests/support/mod.rs").write_text(support, encoding="utf-8")
-            (repo / "tests/a.rs").write_text("mod support;\n#[test]\nfn t() {\n    support::check(1);\n}\n", encoding="utf-8")
+            for rel, content in base_files.items():
+                (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+                (repo / rel).write_text(content, encoding="utf-8")
             git(repo, "add", "-A")
             git(repo, "commit", "-qm", "base")
             git(repo, "tag", "base")
-            (repo / "tests/a.rs").write_text("mod support;\n#[test]\nfn t() {\n}\n", encoding="utf-8")
+            for rel, content in head_files.items():
+                (repo / rel).write_text(content, encoding="utf-8")
             git(repo, "commit", "-qam", "head")
             res = subprocess.run(
                 [str(VENV / "bin" / "python"), "-I", "-B", "-c", driver, str(SCRIPT), str(repo), str(venv)],
                 capture_output=True, text=True, check=False,
             )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertEqual(res.stdout.splitlines()[0], "['removed assertion in tests/a.rs: support::check(1);']")
-        self.assertIn("helper lookup failed for check; dropped calls to them are flagged", res.stdout)
+        return res
 
     def test_a_quarantine_entry_matches_by_full_name_and_binary(self):
         in_mod = "mod tests {{\n    #[test]\n    fn {}() {{\n        assert_eq!(1, 1);\n    }}\n}}\n"
@@ -902,7 +916,8 @@ print(result["warning"])
                          '{"version": 1, "tests": [{"test": "' + entry + '", "issue": 1, "expires": "2026-12-31"}]}'}
                 base, head = {**files, "tests/a.rs": in_mod.format("old_name")}, {**files, "tests/a.rs": in_mod.format("new_name")}
                 if flagged:
-                    self.assert_flagged(base, head, "renamed test in tests/a.rs matches a name filter")
+                    self.assert_flagged(base, head, "renamed test in tests/a.rs is listed in the quarantine "
+                                        ".langspan/quarantine.json: old_name -> new_name")
                 else:
                     self.assert_clean(base, head)
         nextest = {".config/nextest.toml": '[profile.ci]\ndefault-filter = "test(=tests::x::old_name)"\n', "src/lib.rs": "mod tests;\n"}
@@ -911,6 +926,41 @@ print(result["warning"])
             {**nextest, "src/tests.rs": "mod x;\n", "src/tests/x.rs": rust_test("new_name", "    assert!(true);\n")},
             "renamed test in src/tests/x.rs matches a name filter",
         )
+
+    def test_a_callee_that_rebinds_or_changes_a_parameter_does_not_excuse_a_move(self):
+        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = compute();\n    assert_eq!(x, 1);\n}\nfn compute() -> i32 {\n    1\n}\n"}
+        tail = "fn compute() -> i32 {\n    1\n}\n"
+        for label, callee, call in (
+            ("shadow_param", "fn check(x: i32) {\n    let x = {\n        let _ = x;\n        1\n    };\n    assert_eq!(x, 1);\n}\n", "check(x)"),
+            ("mut_param", "fn check(mut x: i32) {\n    x = 1;\n    assert_eq!(x, 1);\n}\n", "check(x)"),
+            ("mut_ref_param", "fn check(x: &mut i32) {\n    *x = 1;\n    assert_eq!(x, 1);\n}\n", "check(&mut x)"),
+            ("closure_param", "fn check(x: i32) {\n    let run = |x: i32| assert_eq!(x, 1);\n    run(1);\n    let _ = x;\n}\n", "check(x)"),
+        ):
+            with self.subTest(label):
+                mutable = "mut " if "mut" in call else ""
+                head = {"tests/a.rs": f"#[test]\nfn t() {{\n    let {mutable}x = compute();\n    {call};\n}}\n" + callee + tail}
+                self.assert_flagged(base, head, "removed assertion in tests/a.rs: assert_eq!(x, 1);")
+
+    def test_a_crate_function_named_like_an_invoker_is_not_trusted_to_run_closures(self):
+        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"}
+        noop = ("struct Noop;\nimpl Noop {\n    fn for_each<F: FnMut(i32)>(self, _f: F) {}\n"
+                "    fn and_then<F: FnOnce(i32)>(self, _f: F) {}\n}\n")
+        for label, call in (("user_foreach", "Noop.for_each(|x| assert_eq!(x, 1));"),
+                            ("user_andthen", "Noop.and_then(|x| assert_eq!(x, 1));")):
+            with self.subTest(label):
+                self.assert_flagged(base, {"tests/a.rs": "#[test]\nfn t() {\n    " + call + "\n}\n" + noop},
+                                    "removed assertion in tests/a.rs: assert_eq!(x, 1);")
+        self.assert_clean(base, {"tests/a.rs": "#[test]\nfn t() {\n    [1].into_iter().for_each(|x| assert_eq!(x, 1));\n}\n"})
+
+    def test_a_moved_assertion_is_matched_to_the_callee_its_path_names(self):
+        mods = ("mod a {\n    pub fn check(_x: i32) {}\n}\nmod b {\n    pub fn check(x: i32) {\n        assert_eq!(x, 1);\n    }\n}\n"
+                "fn check(_x: i32) {}\n")
+        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n" + mods}
+        for label, call in (("name_collision", "a::check(x)"), ("ambiguous_bare_name", "check(x)")):
+            with self.subTest(label):
+                self.assert_flagged(base, {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    " + call + ";\n}\n" + mods},
+                                    "removed assertion in tests/a.rs: assert_eq!(x, 1);")
+        self.assert_clean(base, {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    b::check(x);\n}\n" + mods})
 
     def test_the_mod_cache_survives_timeouts_and_alarms(self):
         driver = """

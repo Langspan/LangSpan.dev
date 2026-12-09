@@ -270,7 +270,11 @@ known invoker: `for_each`, `try_for_each`, `fold`, `try_fold`, `any`, `all`,
 `repeat_with`, `successors`) counts only when the same chain ends in a consumer
 (`collect`, `count`, `sum`, `product`, `last`, `nth`, an eager invoker, `max`,
 `min`, `unzip`), is passed to `extend` or a consumer, or is what a `for` loop
-iterates. Anything else is a condition.
+iterates. These names are trusted only when no `fn` of the same name is defined in
+the crate directories of the changed files at the base or head (looked up with
+`git grep`); a crate's own `for_each` or `and_then` may never call its closure,
+so a closure passed to it is a condition, as is every closure when the lookup
+fails (`engine_warning` says so). Anything else is a condition.
 
 A test that stops calling a helper that asserts flags, including a helper in an
 unchanged file of the same crate directory (looked up with `git grep` only for
@@ -278,9 +282,13 @@ the dropped names and cached by blob; if the lookup fails, the dropped call
 flags and `engine_warning` says so), unless the helper's assertions moved into
 the test under the call's conditions; a local variable of the helper's name
 does not keep the call. An assertion that moved into a function the test now
-calls (a call, to a function defined in a changed file) is kept only when each
-parameter the moved assertion uses is passed the expression the test's
-assertion had in its place, and the assertion uses no local of that function:
+calls (a call, to the one function defined in a changed file that its name and
+written module path, such as `b::check`, can mean; a name several functions
+share is never matched) is kept only when each parameter the moved assertion
+uses is passed the expression the test's assertion had in its place, and the
+assertion uses no local of that function, no parameter it rebinds (`let x`,
+a pattern, a closure parameter) and no parameter it can change (`mut x`,
+`x: &mut T`):
 `assert_eq!(x, 1)` moved into `check(x)` is kept, into `check(1)` it flags. An
 edited assertion always flags, even one that only gained an argument when a
 function's signature grew: in a 50-commit sample, excusing that changed no
@@ -295,7 +303,8 @@ name (module path from the file, then the inline modules) matches a
 fast lane skips) or an entry of the quarantine named in `.langspan/land.json`
 (its full test name, in the same test binary when the file tells which), at
 the base or head, or either file cannot be read: then it is a
-`renamed_into_filter` finding. Other selection by name (a script's own
+`renamed_into_filter` finding, or `renamed_into_quarantine`, naming the
+quarantine file, for a quarantine entry. Other selection by name (a script's own
 pattern, say) is not covered. It ignores assertions after a `return;` in the
 same block, inside a nested `fn`, under `if false` or `if !true`, under a
 `cfg` that cannot hold, and in a `#[test]` that also carries
