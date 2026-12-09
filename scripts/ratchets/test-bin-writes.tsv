@@ -5,3 +5,9 @@ tests/promote_repair.rs	3
 tests/promote_repair/hosted.rs	2
 tests/stop_the_line.rs	2
 tests/stop_the_line/reconciliation.rs	1
+# Shrink-only: hand-made executable modes in tests/** outside tests/support (#1377); use support::write_prewarmed_executable.
+exec-mode:tests/catch_up.rs	1
+exec-mode:tests/ci_workflows.rs	1
+exec-mode:tests/commit_guard.rs	2
+exec-mode:tests/coordinator_lifetime.rs	1
+exec-mode:tests/user_install.rs	1

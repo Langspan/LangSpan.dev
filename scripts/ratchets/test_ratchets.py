@@ -1891,12 +1891,13 @@ class TestExecutableWrites(unittest.TestCase):
             '}\n',
         )
         failures = self.ws.check()[0]
-        self.assertEqual(len(failures), 1, failures)
+        self.assertEqual(len(failures), 2, failures)
         self.assertEqual(
             failures[0],
             "tests/fake.rs:2: writes a fixture executable with fs::write, "
             "which follows a symlink to the real tool; use support::write_executable(path, body)",
         )
+        self.assertIn("tests/fake.rs:3: makes a file executable by hand", failures[1])
 
     def test_file_create_with_method_set_permissions_fails(self):
         self.ws.write(
@@ -1968,6 +1969,50 @@ class TestExecutableWrites(unittest.TestCase):
         failures = self.ws.check()[0]
         self.assertEqual(len(failures), 1, failures)
         self.assertIn("remove the row", failures[0])
+
+
+    def test_hand_made_executable_modes_need_the_prewarm_helper_and_shrink_only(self):
+        self.ws.write(
+            "tests/support/mod.rs",
+            'pub fn h(p: &Path) {\n'
+            '    fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();\n'
+            '}\n',
+        )
+        self.ws.write(
+            "tests/ok.rs",
+            'fn f(base: &Path, state: &Path) {\n'
+            '    support::write_prewarmed_executable(base.join("bin/tmux"), "#!/bin/sh\\n");\n'
+            '    fs::set_permissions(state, fs::Permissions::from_mode(0o700)).unwrap();\n'
+            '    assert_eq!(fs::metadata(state).unwrap().permissions().mode() & 0o777, 0o755);\n'
+            '    // chmod +x in a comment\n'
+            '}\n',
+        )
+        self.assertEqual(self.ws.check()[0], [])
+
+        self.ws.write(
+            "tests/raw.rs",
+            'fn f(p: &Path, o: &mut OpenOptions) {\n'
+            '    fs::set_permissions(\n'
+            '        p,\n'
+            '        fs::Permissions::from_mode(0o755),\n'
+            '    ).unwrap();\n'
+            '    o.mode(0o711);\n'
+            '    let script = "chmod +x \\"$1\\"; chmod 0755 b; chmod 700 c";\n'
+            '}\n',
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(
+            [f.split(":")[1] for f in failures], ["2", "6", "7", "7"], failures
+        )
+        self.assertIn("support::write_prewarmed_executable(path, body)", failures[0])
+
+        self.ws.write(ratchets.TEST_BIN_WRITES, "exec-mode:tests/raw.rs\t4\n")
+        self.assertEqual(self.ws.check()[0], [])
+
+        self.ws.write("tests/raw.rs", "fn f() {}\n")
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("exec-mode:tests/raw.rs has 0 hand-made executables, allowlist 4; remove the row", failures[0])
 
 
 class WallClockRatchet(unittest.TestCase):

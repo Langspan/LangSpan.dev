@@ -1862,6 +1862,9 @@ _TEST_WRITE = re.compile(r"\b(fs\s*::\s*write|File\s*::\s*create)\s*\(")
 _SET_PERM = re.compile(r"(\.)?\s*(?:\w+\s*::\s*)*set_permissions\s*\(")
 _EXEC_MODE = re.compile(r"\b0o7[0-7]{2}\b")
 _BIN_PATH_LITERAL = re.compile(r'"[^"]*(?:bin/|tools/)')
+_MODE_CALL = re.compile(r"\.\s*mode\s*\(")
+_CHMOD_EXEC = re.compile(r"\bchmod\s+(?:-\w+\s+)*(?:[ugoa]*\+[rwst]*x|0?7(?!00\b)[0-7]{2}\b)")
+EXEC_MODE_ROW = "exec-mode:"
 
 
 def _call_span(code, open_paren):
@@ -1917,11 +1920,65 @@ def _scan_test_executable_writes(raw):
     return hard_hits, bin_hits
 
 
+def _scan_raw_exec_modes(raw):
+    """Lines that make a file executable by hand: `set_permissions` or `.mode` with an
+    exec mode other than 0o700 (the private-directory mode), or `chmod +x` / `chmod 7NN`."""
+    code = strip(raw)
+    marked = strip(raw, mark=True)
+    no_comments = "".join(" " if m == "\x01" else c for c, m in zip(raw, marked))
+    starts = [0]
+    for line in code.split("\n"):
+        starts.append(starts[-1] + len(line) + 1)
+    lines = []
+    for call in (_SET_PERM, _MODE_CALL):
+        for m in call.finditer(code):
+            close = _call_span(code, m.end() - 1)[1]
+            if any(e.group() != "0o700" for e in _EXEC_MODE.finditer(code, m.end(), close)):
+                lines.append(bisect_right(starts, m.end()))
+    lines += [bisect_right(starts, m.start()) for m in _CHMOD_EXEC.finditer(no_comments)]
+    return sorted(lines)
+
+
+def test_raw_exec_mode_failures(root):
+    """tests/**: each file's hand-made executables against its shrink-only
+    `exec-mode:PATH N` row of TEST_BIN_WRITES (no row allows none)."""
+    tests_dir = os.path.join(root, "tests")
+    if not os.path.isdir(tests_dir):
+        return []
+    allowed = {k[len(EXEC_MODE_ROW):]: v for k, v in load_crate_rows(root, TEST_BIN_WRITES).items()
+               if k.startswith(EXEC_MODE_ROW)}
+    found = {}
+    for here, subdirs, files in os.walk(tests_dir):
+        subdirs[:] = sorted(d for d in subdirs if not (here == tests_dir and d in ("support", "fixtures")))
+        for f in sorted(files):
+            if f.endswith(".rs"):
+                full = os.path.join(here, f)
+                with open(full, encoding="utf-8") as fh:
+                    lines = _scan_raw_exec_modes(fh.read())
+                if lines:
+                    found[os.path.relpath(full, root).replace(os.sep, "/")] = lines
+    failures = []
+    for path in sorted(found.keys() | allowed.keys()):
+        lines, cap = found.get(path, []), allowed.get(path, 0)
+        if len(lines) > cap:
+            failures += [
+                f"{path}:{line}: makes a file executable by hand ({len(lines)} in this file, "
+                f"allowlist {cap}); use support::write_prewarmed_executable(path, body), which "
+                "pre-warms the stub so a timed call never waits for macOS's first-run scan (#1377)"
+                for line in lines
+            ]
+        elif len(lines) < cap:
+            action = f"lower the count to {len(lines)}" if lines else "remove the row"
+            failures.append(f"{TEST_BIN_WRITES}: {EXEC_MODE_ROW}{path} has {len(lines)} hand-made "
+                            f"executables, allowlist {cap}; {action}")
+    return failures
+
+
 def test_executable_write_failures(root):
     tests_dir = os.path.join(root, "tests")
     if not os.path.isdir(tests_dir):
         return []
-    allowed = load_crate_rows(root, TEST_BIN_WRITES)
+    allowed = {k: v for k, v in load_crate_rows(root, TEST_BIN_WRITES).items() if not k.startswith(EXEC_MODE_ROW)}
     failures, bin_hits_by_file = [], {}
     for here, subdirs, files in os.walk(tests_dir):
         subdirs[:] = sorted(d for d in subdirs if not (here == tests_dir and d in ("support", "fixtures")))
@@ -2351,6 +2408,7 @@ def check(root):
     failures += scripts_owners_failures(root)
     failures += restricted_failures(ws)
     failures += test_executable_write_failures(root)
+    failures += test_raw_exec_mode_failures(root)
     failures += wall_clock_failures(ws)
     failures += stdout_failures(ws)
     failures += stderr_json_failures(ws)
