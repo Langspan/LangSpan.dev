@@ -103,6 +103,36 @@ so `config.json`, `graph.sqlite3`, and landing state stay intact, and restart
 the coordinator to start with an empty store. See
 [Upgrading from before 0.53.0](usage/retries-and-recovery.md#upgrading-from-before-0530).
 
+### The store was written by a newer build
+
+```text
+open coordination store: this store was last written by LangSpan 0.55.0 and holds records this build (0.54.0) cannot read; start LangSpan 0.55.0 or later, or stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store (this discards coordination history)
+```
+
+**Cause:** you started an earlier build after a newer one, and the newer build
+recorded an event or snapshot this build can't read. Nothing was appended or
+reset.
+
+**Fix:** start the newer build named in the line, or a later one. To stay on
+this build instead, stop the coordinator, move only these files out of the
+state directory: `state.sqlite3`, and `state.sqlite3-wal` and
+`state.sqlite3-shm` if present, and restart. That discards coordination
+history; `config.json`, `graph.sqlite3`, and landing state stay. See
+[ADR 0038](adr/0038-store-rollback.md).
+
+### A state file was written by a newer build
+
+```text
+~/.local/state/langspan/dispatch/started.jsonl was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/dispatch/started.jsonl aside
+```
+
+**Cause:** a newer build wrote a field, variant or version into a landing or
+dispatch state file that this build doesn't know.
+
+**Fix:** start the newer build again, or move only the named file aside. The
+other state files stay. [ADR 0038](adr/0038-store-rollback.md) lists which
+files are refused this way and which are read without the new data.
+
 ## Setup and install errors
 
 | Message | Cause | Fix |

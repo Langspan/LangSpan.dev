@@ -65,10 +65,10 @@ What a build promises to builds before and after it.
   to 0.5.1 have no `newest_writer` table and can't be changed: they stop with
   `invalid persisted event at sequence N` and a list of known kinds. In both
   cases, recover by starting the later build again, or by stopping the
-  coordinator and moving only `state.sqlite3` (and `state.sqlite3-wal`,
-  `state.sqlite3-shm` if present) in the state directory aside, which discards
-  coordination history and starts an empty store while keeping `config.json`,
-  `graph.sqlite3`, and landing state intact.
+  coordinator and moving only these files out of the state directory:
+  `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present.
+  That discards coordination history and starts an empty store while keeping
+  `config.json`, `graph.sqlite3`, and landing state intact.
 - **CLI output.** `--json` output, exit codes and the hook replies are the
   stable interface; a change to them is a breaking change in the release
   notes. Human-readable text is pinned in `tests/golden/` so every change is
@@ -100,10 +100,10 @@ read-write open:
   `events.digest` column or `chain_gaps` table (`upgrade to 0.53 did not
   finish`) is refused with one actionable line naming the writer, stating
   LangSpan `>= 0.53.0` can no longer upgrade stores written before `0.53.0`,
-  and instructing the owner to stop the daemon, move `state.sqlite3` (and
-  `state.sqlite3-wal`, `state.sqlite3-shm` if present) in the state directory
-  aside (keeping `config.json`, `graph.sqlite3`, and landing state intact), and
-  restart. The refused `state.sqlite3` and `state.sqlite3-wal` files are left
+  and instructing the owner to stop the daemon, move only these files out of
+  the state directory: `state.sqlite3`, and `state.sqlite3-wal` and
+  `state.sqlite3-shm` if present (keeping `config.json`, `graph.sqlite3`, and
+  landing state intact), and restart. The refused `state.sqlite3` and `state.sqlite3-wal` files are left
   byte-for-byte untouched.
 - A fresh store (including an empty 0-byte `state.sqlite3`) is created directly
   at schema version 4 with all tables (including `chain_gaps`, `newest_writer`,
@@ -129,6 +129,57 @@ read-write open:
   LangSpan `{newer}` or later; the fallback is to stop the daemon, move only
   `state.sqlite3` (and `state.sqlite3-wal`, `state.sqlite3-shm` if present)
   aside, and restart, noting that this discards coordination history.
+
+**Amended 8 December 2026 (state files outside the store).** Landing,
+dispatch, hook and ownership state lives in files beside the store, and an
+earlier build can meet a field, enum variant or version a newer build wrote
+there. Each file either refuses in one line naming that file, or is read
+without the new data where ignoring it is safe. The refusal is:
+
+```text
+<file> was written by a newer LangSpan (`<name>` is unknown to this build); upgrade, or move <file> aside
+```
+
+It never names the state directory. Paths are relative to the state
+directory, except the two repository files.
+
+| File | New field | New variant or version |
+| --- | --- | --- |
+| `dispatch/started.jsonl` | Refused | Refused |
+| `dispatch/failures.json` | Ignored | Refused |
+| `dispatch/worker-commit-jobs/JOB.json` | Refused | Refused |
+| `dispatch/worker-commit-receipts/JOB.json` | Refused | Refused |
+| `worker-commit-policy.json` | Refused | Refused |
+| `promote-repair/repo-HASH.json` | Ignored | Refused |
+| `promote-repair/landings.json` | Ignored | None to meet |
+| `promote-follow/KEY/state.json`, `runs/ID.json`, `pending/lsh1-push-*.json` | Ignored | None to meet |
+| `land-batch/WORKSPACE/*.json`, `done/*.json` | Ignored; inside `process`, skipped with the line and kept | None to meet |
+| `land-queue/*.json`, `land-queue/ran/*.json` | Ignored | None to meet |
+| `land-gate-WORKSPACE.log` failure record | Ignored | None to meet |
+| `promotion-proof/lsh1-full-*` (read when checking saved proof) | Ignored | Skipped |
+| `land-gate-base/BASE.json` | Owner decision: the record is not read and the base is asked again | Same |
+| `land-submissions/WORKSPACE/KEY/receipt.json` | Owner decision: a new field in its `Command` stops the landing with a parse error | Same, for a new command |
+| `promotion-proof/lsh1-full-*` (checked before verifying) | Owner decision: held with "full verification record does not match this candidate and policy" | Same |
+| `.langspan/promotion.json` (repository) | Owner decision: parse error that does not name the file | Same |
+| `.langspan/quarantine.json` (repository) | Owner decision: names the file, without the upgrade advice | Names the version |
+| `spool/ID.json` | Removed unsent (ADR 0014) | Removed unsent |
+| `journal/…` entries and `journal/pre/OPERATION` | Ignored; inside a file version, skipped | Skipped |
+| `shell/…` run records and edit marks, `shell-changes/…` notes | Ignored; inside a file version, skipped | Skipped |
+
+"Ignored" fields are dropped if this build rewrites the file. These files
+hold progress and evidence that this build acts on only through fields it
+knows. A newer build that needs an earlier one to honor a new field adds a
+variant or a version instead, which the earlier build refuses or skips.
+"Skipped" and "removed unsent" files are hook and
+ownership records that must not stop an agent's tool call: a skipped journal
+entry leaves its lines unattributed and a skipped shell record leaves the
+run's changes uncontested, the same as a lost report, and a spool entry is
+owed for at most an hour.
+
+The owner-decision rows are in `src/checks/landing/`, frozen while that code
+is refactored. Each change routes the parse error through
+`fs::local::newer_record`, as the dispatch files do, or, for the proof
+record, compares only the identity fields this build writes.
 
 ## Consequences
 

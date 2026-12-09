@@ -219,11 +219,14 @@ with one line naming the build to start instead; releases up to 0.5.1 stop
 with `invalid persisted event at sequence N`.
 
 To recover, start the later build again. If you must stay on the earlier build,
-stop the coordinator, move only `state.sqlite3` (and `state.sqlite3-wal`,
-`state.sqlite3-shm` if present) in the state directory aside (keeping
-`config.json`, `graph.sqlite3`, and landing state intact), and restart; this
-discards coordination history and starts with an empty store. A `config.json`
-key the earlier build doesn't know also stops it; remove the key.
+stop the coordinator, move only these files out of the state directory:
+`state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present
+(keeping `config.json`, `graph.sqlite3`, and landing state intact). Then
+restart; this discards coordination history and starts with an empty store. A
+`config.json` key the earlier build doesn't know also stops it; remove the
+key. A landing or dispatch state file the earlier build can't read stops the
+command that reads it with one line naming that file; move only that file
+aside, or start the later build again.
 [ADR 0038](../adr/0038-store-rollback.md) is the compatibility policy.
 
 ### Upgrading from before 0.53.0
@@ -234,10 +237,10 @@ Stores last written by LangSpan before `0.53.0` (including stores with no
 `chain_gaps`) are no longer upgraded in place. On startup the coordinator
 checks the store read-only and refuses it with one line naming the version that
 last wrote it and the store file path, leaving `state.sqlite3` and
-`state.sqlite3-wal` untouched. To proceed, stop the daemon, move only
-`state.sqlite3` (and `state.sqlite3-wal`, `state.sqlite3-shm` if present) in
-the state directory aside — keeping `config.json`, `graph.sqlite3`, and landing
-state intact — and restart to start with an empty store.
+`state.sqlite3-wal` untouched. To proceed, stop the daemon, move only these
+files out of the state directory: `state.sqlite3`, and `state.sqlite3-wal` and
+`state.sqlite3-shm` if present — keeping `config.json`, `graph.sqlite3`, and
+landing state intact — and restart to start with an empty store.
 
 Stores last written by `0.53.0` or later open normally. Each store records its
 `newest_writer` and a best-effort `oldest_writer` marker (`langspan doctor`
