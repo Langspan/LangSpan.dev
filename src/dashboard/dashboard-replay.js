@@ -20,7 +20,6 @@ var LangSpanReplay = (function () {
   const text = (v) => (typeof v === "string" ? v : "");
   const seconds = (s) => Number(s.toFixed(1)) + " s";
 
-  // Why a record carries no numbers, or "" when it is a real, measured run.
   function unmeasured(r) {
     if (r.dry_run !== false) return "a dry run, which measures nothing";
     if (r.agent !== "claude-code") return "a stand-in, not a real agent";
@@ -28,7 +27,6 @@ var LangSpanReplay = (function () {
     return "";
   }
 
-  // One figure: its words, and whether it is measured.
   const known = (value) => ({ state: "measured", text: String(value) });
   const none = (why) => ({ state: "none", text: why });
 
@@ -62,7 +60,6 @@ var LangSpanReplay = (function () {
       if (num(item.after_s) === null || !kinds[item.kind]) continue;
       items.push({ kind: item.kind, after_s: item.after_s, session: num(item.session), path: text(item.path), text: kinds[item.kind] });
     }
-    // A stable sort, so equal times keep the oracle's order.
     return items.map((item, i) => [item, i]).sort((a, b) => a[0].after_s - b[0].after_s || a[1] - b[1]).map((pair) => pair[0]);
   }
 

@@ -8,10 +8,10 @@ var LangSpanLive = (function () {
   // Every adapter's file-changing tools; tests/live_view.rs checks this
   // against the adapters' own lists.
   const EDIT_TOOLS = new Set([
-    "Edit", "Write", "MultiEdit", "NotebookEdit", // Claude Code
-    "apply_patch", // Codex
-    "Delete", // Cursor, with Write
-    "edit_file", "write_file", "write_to_file", "replace_file_content", "multi_replace_file_content", // Antigravity
+    "Edit", "Write", "MultiEdit", "NotebookEdit",
+    "apply_patch",
+    "Delete",
+    "edit_file", "write_file", "write_to_file", "replace_file_content", "multi_replace_file_content",
   ]);
   // The hero's `group_edits_within_s` and `idle_after_s`.
   const MERGE_MS = 20 * 1000;
@@ -31,7 +31,6 @@ var LangSpanLive = (function () {
     landing_held: "the integration branch is red; only its fix lands",
   };
 
-  // How a message reached the session, from its acknowledgement's `via`.
   const VIA = {
     briefing: "with its next prompt",
     mid_turn: "after a tool call",
@@ -101,13 +100,12 @@ var LangSpanLive = (function () {
     for (const e of events) {
       if (e.at_ms != null) at = e.at_ms;
       if (!e.session_id) continue;
-      if (kindOf(e) || (e.type === "operation_observed" && e.at_ms != null)) out.push([e.at_ms, e.session_id]); // any result
+      if (kindOf(e) || (e.type === "operation_observed" && e.at_ms != null)) out.push([e.at_ms, e.session_id]);
       else if (e.type === "lease_granted" && at != null) out.push([at, e.session_id]);
     }
     return (now) => new Set(out.filter(([ms]) => ms > now - WORKING_MS && ms <= now).map(([, s]) => s));
   }
 
-  // The hero's card for one merged run of steps.
   function draw(c, id, time) {
     const first = c.steps[0];
     const n = c.steps.length;
@@ -226,7 +224,6 @@ var LangSpanLive = (function () {
     runs.forEach((r, i) => {
       const e = r.steps[0];
       if (r.kind === "got") {
-        // From the card that sent it, when that is in view.
         const from = runs.findIndex((x) => x.kind === "sent" && x.steps[0].message_id === e.message_id && x.steps[0].seq < e.seq);
         if (from >= 0) wires.push({ kind: "message", label: "Message", from: cards[from].id, to: cards[i].id, seq: [runs[from].steps[0].seq, e.seq] });
         return;
@@ -240,7 +237,6 @@ var LangSpanLive = (function () {
     const shared = (i) => work[i] !== undefined && work.filter((w) => w === work[i]).length > 1;
     const branches = new Map(((state && state.workspaces) || []).map((w) => [w.workspace_id, w.branch_ref]));
     const newest = runs.length ? Math.max(...runs.map((r) => r.steps[r.steps.length - 1].at_ms)) : 0;
-    // Sessions on one branch are told apart by number, in lane order.
     const lanes = sessions.map((s, i) => laneOf(rows.get(s), s, work[i], branches, shared(i)));
     const seen = new Map();
     for (const l of lanes) {
@@ -248,7 +244,6 @@ var LangSpanLive = (function () {
       seen.set(l.label, n);
       if (n > 1) Object.assign(l, { label: l.label + " (" + n + ")", short: l.short + " (" + n + ")" });
     }
-    // A sent card names the lanes its message reached so far.
     for (const c of cards.filter((x) => x.kind === "sent")) {
       const to = [...new Set(wires.filter((w) => w.from === c.id).map((w) => cards.find((x) => x.id === w.to).lane))];
       c.sub = to.length ? "to " + to.map((l) => lanes[l].short).join(", ") : "not received yet";
@@ -259,7 +254,6 @@ var LangSpanLive = (function () {
       cards,
       wires,
       status: { agents: activity(events)(newest).size, held: runs.filter((r) => r.kind === "held").length },
-      // With its lane, when its session has one, for that lane's details.
       untimed: events
         .filter((e) => e.at_ms == null && e.type !== "clock_anchored")
         .map((e) => (lane.has(e.session_id) ? { ...e, lane: lane.get(e.session_id) } : e)),
@@ -270,7 +264,6 @@ var LangSpanLive = (function () {
   // marketing/motion/hero-loop/pacing.json (tests/live-view-model.test.mjs
   // checks it against fixtures/live-view-hero.json).
   const PACING = {"about":"Numbers for the hero's motion. build-hero-timeline.py turns these and the recorded slice into timing.json.","lead_in_s":0.4,"gap_min_s":0.35,"gap_max_s":0.45,"gap_cap_s":4,"group_edits_within_s":20,"tail_s":0.6,"stop_held_s":3.2,"stop_saved_s":1.0,"stop_message_s":1.0,"wire_delay_s":0.8,"wire_draw_ms":600,"emphasis_gap_s":0.05,"emphasis_ms":150,"emphasis_scale":1.03,"message_delay_s":0.1,"message_draw_ms":400,"tint_delay_s":0.2,"tint_ms":300,"entrance_ms":200,"entrance_travel_px":8,"entrance_curve":[0.23,1,0.32,1],"camera":{"newest_at":0.72,"ease_ms":500,"ease_curve":[0.23,1,0.32,1],"px_per_flow_s":{"wide":72,"narrow":46,"film":58}},"zoom":{"min":0.25,"max":2,"step":1.25,"compact_below":0.7,"blocks_below":0.45},"tolerance_ms":50,"seek_samples_s":[1,8,15.5,20],"stills_s":[1,4,4.8,6,7.5,10],"banned":["springs with overshoot","typing effects","camera zoom or drift in the untouched loop beyond the lateral flow and the held-write framing","particles or confetti","glow","gradients","auto-opening panels","narration text"],"static_layout":{"about":"The wide layout's sizes, for the still shown without JavaScript; equal to the wide values in assets/product-first.css.","W":136,"H":80,"HH":108,"row":154,"top":56,"G":200,"gap":12,"K":72,"Wc":1358},"framing":{"about":"While a held write's wire draws, the camera frames both cards: it eases out over ease_ms, holds, and eases back over ease_ms before the stop ends. It never scales cards below min_text_px; if both cards can't fit, the wire starts from the nearest visible card in the source lane with an 'earlier' marker, or (narrow) from a source chip beside the held card.","enter_after_s":0.2,"ease_ms":600,"ease_curve":[0.23,1,0.32,1],"margin_px":48,"min_text_px":{"wide":10,"narrow":12},"hold_after_emphasis_s":1.0},"connector":{"about":"Each lane's chain of work: 2 px in the lane color from each card to that agent's next card, with 6 px nodes. A gap in the log longer than idle_after_s is drawn dashed and lighter.","width_px":2,"node_px":6,"idle_after_s":30},"wire_fade":{"about":"After its stop ends, a wire fades to this opacity, so only the current moment's wire is at full strength.","to":0.25,"ms":400}};
-  // The status line counts holds this recent.
   const HELD_WINDOW_MS = 10 * 60 * 1000;
   const round = (s) => Math.round(s * 1000) / 1000;
 
@@ -321,7 +314,6 @@ var LangSpanLive = (function () {
     const byId = new Map(cards.map((c) => [c.id, c]));
     const wires = m.wires.map((w) => {
       const a = byId.get(w.to).at;
-      // A message's wire draws as the hero's does: soon, quickly, no emphasis.
       if (w.kind === "message") return { ...w, at: round(a + P.message_delay_s), ms: P.message_draw_ms, stop: [a, round(a + P.stop_message_s)] };
       const wat = round(a + P.wire_delay_s);
       return { ...w, at: wat, ms: P.wire_draw_ms, stop: [a, round(a + P.stop_held_s)], emphasis_at: round(wat + P.wire_draw_ms / 1000 + P.emphasis_gap_s) };
@@ -332,7 +324,6 @@ var LangSpanLive = (function () {
     return {
       name: "live", live: true, fps: 30, duration_s: end, frames: Math.round(end * 30), final_s: end,
       pacing: P, lanes: m.lanes, stops_s: stops, status, wires, cards, untimed: m.untimed,
-      // The lanes of the sessions working now, for the title bar.
       working: [...busy].filter((s) => laneOf.has(s)).map((s) => laneOf.get(s)).sort((a, b) => a - b),
     };
   }
@@ -437,8 +428,6 @@ var LangSpanLive = (function () {
     return [...events, row(events[events.length - 1].seq)];
   }
 
-  // The daemon's clock at wall time `wall_ms`, from the rows' newest clock
-  // anchor; undefined without one.
   function daemonNow(events, wall_ms) {
     const anchor = events.filter((e) => e.type === "clock_anchored").pop();
     return anchor ? anchor.clock_ms + (wall_ms - anchor.wall_ms) : undefined;

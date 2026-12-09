@@ -24,7 +24,6 @@ var LangSpanLiveView = (function () {
     return 3 * (1 - u) ** 2 * u * y1 + 3 * (1 - u) * u * u * y2 + u ** 3;
   };
   const clamp01 = (v) => Math.max(0, Math.min(1, v));
-  // Three lane colors, as on the hero; a fourth lane takes the first again.
   const laneClass = (i) => "lane-" + "abc"[i % 3];
   // Lanes in view at once before the canvas scrolls (#491, 28 Nov).
   const VISIBLE = { wide: 6, narrow: 3 };
@@ -40,7 +39,6 @@ var LangSpanLiveView = (function () {
     message: [{ fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linejoin": "round" }, [["rect", { x: "2", y: "3.5", width: "12", height: "9", rx: "1.5" }], ["path", { d: "M2.5 4.5L8 9l5.5-4.5" }]]],
   };
   GLYPHS.sent = GLYPHS.got = GLYPHS.message;
-  // `NS` is the SVG namespace, read from the markup's own <svg>.
   function glyph(NS, kind) {
     const [attrs, parts] = GLYPHS[kind] || GLYPHS.edit;
     const svg = document.createElementNS(NS, "svg");
@@ -128,7 +126,6 @@ var LangSpanLiveView = (function () {
       l.x = x;
       l.lanes = T.lanes.length;
       l.visible = live ? VISIBLE[l.narrow ? "narrow" : "wide"] : l.lanes;
-      // A loop's length in px; live work has one copy, at offset 0.
       l.period = 0;
       if (!live && CARDS.length) {
         const first = CARDS[0], lastC = CARDS[CARDS.length - 1];
@@ -180,7 +177,6 @@ var LangSpanLiveView = (function () {
     // The vertical offsets at scale s that show lanes lo to hi whole, as
     // [least, most]; least > most when they can't all show at once.
     const yRange = (L, lo, hi, s) => [-lo * L.row * s, L.Hc - L.top - (hi * L.row + L.HH) * s];
-    // Live lanes scroll between the first lane and the last.
     function clampY(L, y, s) {
       if (!live) return y;
       return Math.max(Math.min(0, L.Hc - L.top - L.lanes * L.row * s), Math.min(0, y));
@@ -226,7 +222,6 @@ var LangSpanLiveView = (function () {
         const near = fits(1) ? CARDS.filter((c) => c.lane === src && c.at <= to.at && L.x[c.id] >= left && L.x[c.id] + L.W <= L.x[to.id]) : [];
         fr = !L.narrow && near.length ? { mode: "neighbor", s: 1, x: base, from: near[0].id } : { mode: "chip", s: 1, x: base, from: null };
       }
-      // A chip sits in the gap on the source's side of the held card.
       const side = src < to.lane ? Math.max(0, to.lane - 1) : Math.min(L.lanes - 1, to.lane + 1);
       fr.y = fr.mode === "chip" ? yRange(L, Math.min(side, to.lane), Math.max(side, to.lane), 1) : yRange(L, lo, hi, fr.s);
       return (L.frames[i] = fr);
@@ -273,7 +268,6 @@ var LangSpanLiveView = (function () {
       options.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
       return options.length ? options[0] : mid;
     }
-    // SVG path data for a route, with rounded corners.
     function pathD(rt) {
       const f = (v) => v.toFixed(1), p = rt.points, r = CORNER;
       let d = "M " + f(p[0][0]) + " " + f(p[0][1]);
@@ -296,7 +290,6 @@ var LangSpanLiveView = (function () {
       if (live) return to.sub.charAt(0).toUpperCase() + to.sub.slice(1) + ".";
       return T.lanes[w.from_lane].label + " changed " + to.code + (from && from.time ? " (" + from.time + ")" : "") + " after " + T.lanes[to.lane].label + " last read it.";
     }
-    // The source chip's text after its "Held" label, on the same terms.
     function chipText(i) {
       const w = WIRES[i], to = byId[w.to], lane = T.lanes[w.from_lane];
       if (live) return " · " + lane.short + ": " + to.sub;
@@ -306,7 +299,6 @@ var LangSpanLiveView = (function () {
     return { T, P, live, LOOP, CARDS, WIRES, byId, order, flowAt, frameState, layout, copies, cardY, cardH, flowCamera, clampY, openingY, frameFor, flowView, wireRoute, pathD, heldWhy, chipText };
   }
 
-  /* ---------- Drawing: the hero's markup, pools and interactions ---------- */
   // options.more(card, lane), when given, returns nodes a card's popover
   // shows after its recorded fields; the hero passes none.
   function mount(root, initial, options = {}) {
@@ -329,7 +321,6 @@ var LangSpanLiveView = (function () {
       const d = { W: n("--card-w"), H: n("--card-h"), HH: n("--held-h"), row: n("--row-h"), top: n("--row-top"), G: n("--gutter"), gap: n("--card-gap"),
         K: n("--flow-k"), Wc: canvas.clientWidth, Hc: canvas.clientHeight, minText: n("--card-min-text"), narrow: cs.getPropertyValue("--layout").trim() === "narrow" };
       if (V.live) {
-        // The canvas is as tall as the lanes in view, so more lanes scroll.
         const shown = Math.max(1, Math.min(V.T.lanes.length, VISIBLE[d.narrow ? "narrow" : "wide"]));
         const h = d.top + shown * d.row;
         if (Math.abs(canvas.clientHeight - h) > 0.5) canvas.style.height = h + "px";
@@ -359,7 +350,6 @@ var LangSpanLiveView = (function () {
     const cam = { mode: "flow", s: 1, x: 0, y: 0, fs: 1 };
     let laneScrolled = false;
 
-    // Pools: card buttons, wire paths and labels are reused as they scroll.
     const pool = new Map(), wirePool = new Map(), labelPool = new Map();
     const sig = (c) => [c.kind, c.lane, c.verb, c.code, c.sub, c.who].join("\n");
     function cardEl(key, c) {
@@ -463,10 +453,8 @@ var LangSpanLiveView = (function () {
         cam.s = v.s; cam.x = v.x; cam.y = v.y;
       } else if (V.live) cam.y = V.clampY(L, cam.y, cam.s);
       const s = cam.s, viewL = cam.x, viewR = cam.x + L.Wc / s, margin = L.W * 2;
-      // Zooming keeps the first lane at its place under the status line.
       const ty = L.top * (1 - s) + cam.y;
       world.style.transform = "translate(" + (-cam.x * s).toFixed(1) + "px," + ty.toFixed(1) + "px) scale(" + s.toFixed(4) + ")";
-      // The dot grid is part of the plane, so it moves and scales with the work.
       const dot = 18 * s;
       canvas.style.backgroundSize = dot.toFixed(2) + "px " + dot.toFixed(2) + "px";
       canvas.style.backgroundPosition = (((-cam.x * s) % dot) + dot).toFixed(2) + "px " + ((ty % dot) + dot).toFixed(2) + "px";
@@ -494,7 +482,6 @@ var LangSpanLiveView = (function () {
           wantW.set(n + ":" + i, [w, i, p, off]);
         });
       }
-      // Cards: place, then drop the ones that left the view.
       const order = [...want.keys()].sort((a, b) => { const [na, ia] = a.split(":"), [nb, ib] = b.split(":"); return na - nb || V.order[ia] - V.order[ib]; });
       let prev = null;
       for (const key of order) {
@@ -504,7 +491,6 @@ var LangSpanLiveView = (function () {
         prev = el;
       }
       for (const [key, el] of pool) if (!want.has(key)) { if (el.contains(document.activeElement)) continue; el.remove(); pool.delete(key); }
-      // Wires and their labels. Labels, markers and chips stay fully inside the canvas.
       const keepIn = (el, x, mode, clampIt) => {
         const w = el.offsetWidth, lo = L.G + 4, hi = L.Wc - 4;
         let sx = (x - cam.x) * s, left = mode === "center" ? sx - w / 2 : sx;
@@ -517,7 +503,6 @@ var LangSpanLiveView = (function () {
         const current = off === 0 && st.fade[i] > 0.999, alpha = off < 0 ? P.wire_fade.to : st.fade[i];
         let chipX = 0;
         if (fr.mode === "chip") {
-          // A small chip in the gap names the earlier change and carries the label.
           const r0 = V.wireRoute(L, i, off, fr, 0);
           const chip = chipEl(key, w, i), cw = Math.min(240, (L.Wc - L.G) * 0.9);
           chip.style.maxWidth = cw.toFixed(0) + "px";
@@ -534,7 +519,6 @@ var LangSpanLiveView = (function () {
         g.style.opacity = alpha.toFixed(3);
         if (g.parentNode !== wireLayer) wireLayer.append(g);
         if (fr.mode === "neighbor") {
-          // The wire starts from a later card in the same lane: mark it "earlier".
           const mk = markEl(key);
           mk.style.left = (rt.sx + 6 / s).toFixed(1) + "px"; mk.style.top = (rt.sy + (rt.down ? 4 : -20) / s).toFixed(1) + "px";
           mk.style.opacity = (Math.max(clamp01(p * 2), current && st.hold && st.hold[0] === i ? st.hold[1] : 0) * alpha).toFixed(3);
@@ -545,7 +529,6 @@ var LangSpanLiveView = (function () {
         if (fr.mode === "chip") continue;
         const [la, lb2] = rt.label, lb = labelEl(key, w, i), lx = Math.abs(lb2 - la) < 2 * CORNER ? lb2 + 40 / s : (la + lb2) / 2;
         lb.style.left = lx.toFixed(1) + "px"; lb.style.top = rt.gapY.toFixed(1) + "px";
-        // Labels keep their size when the plane is zoomed out.
         lb.style.transform = "translate(-50%,-50%)" + (s < 1 ? " scale(" + (1 / s).toFixed(3) + ")" : "");
         lb.style.opacity = (clamp01(p * 2) * alpha).toFixed(3);
         if (lb.parentNode !== labelLayer) labelLayer.append(lb);
@@ -575,7 +558,6 @@ var LangSpanLiveView = (function () {
     function fit() {
       freeCamera();
       if (V.live) {
-        // All the recorded work, from its first card to its newest.
         const xs = V.CARDS.map((c) => L.x[c.id]), x0 = xs.length ? Math.min(...xs) : 0, x1 = xs.length ? Math.max(...xs) + L.W : L.W;
         cam.s = Math.max(P.zoom.min, Math.min(1, (L.Wc - L.G - 24) / (x1 - x0)));
         cam.x = x0 - (L.G + 12) / cam.s; cam.y = V.clampY(L, cam.y, cam.s);
@@ -588,7 +570,6 @@ var LangSpanLiveView = (function () {
       }
       renderAt(elapsed);
     }
-    // Follow newest scrolls back to the lanes with the newest work.
     function follow() { if (V.live && L) { laneScrolled = false; laneY = V.openingY(L); } cam.mode = "flow"; cam.fs = 1; syncFollow(); renderAt(elapsed); }
 
     /* The clock. Left alone, a recording loops and live work plays up to the
@@ -618,7 +599,6 @@ var LangSpanLiveView = (function () {
     function start() { if (!raf && playing && visible && !document.hidden) { lastNow = 0; raf = requestAnimationFrame(tick); } }
     function stop() { playing = false; if (raf) cancelAnimationFrame(raf); raf = 0; sync(); }
     function resume() { clearTimeout(idle); idle = 0; held = false; closePop(); follow(); playing = true; sync(); start(); }
-    // Resume once the view has been left alone for IDLE_MS with no details open.
     function idleResume() { idle = setTimeout(() => { if (!pop.hidden) idleResume(); else if (!held && !isStatic()) resume(); }, IDLE_MS); }
     function touched() {
       if (isStatic() || held) return;
@@ -730,7 +710,6 @@ var LangSpanLiveView = (function () {
       kind.textContent = lane.label;
       const list = [["Agent", lane.agent], ["Works in", lane.checkout]];
       if (lane.branch) list.push(["Branch", lane.branch]);
-      // Recorded without a time, so never a card.
       const untimed = (T.untimed || []).filter((e) => e.lane === +id).map((e) => String(e.type).replace(/_/g, " "));
       if (untimed.length) list.push(["Also recorded, without a time", untimed.join(", ")]);
       return [kind, rows(list)];
@@ -777,7 +756,6 @@ var LangSpanLiveView = (function () {
       if (b) { touched(); if (opener === b && !pop.hidden) closePop(true); else openPop(b); }
     });
     $("[data-pop-close]").addEventListener("click", () => { touched(); closePop(true); });
-    // A disclosure opened inside the popover changes its height: place it again.
     pop.addEventListener("toggle", () => { if (opener) placePop(opener); }, true);
     document.addEventListener("pointerdown", (e) => { if (!pop.hidden && !pop.contains(e.target) && !e.target.closest("[data-detail-open]")) closePop(false); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !pop.hidden) { e.preventDefault(); closePop(true); } });
@@ -807,7 +785,6 @@ var LangSpanLiveView = (function () {
       if (lanesChanged) lanes();
       if (opener && !opener.isConnected) closePop(false);
       L = null; layout();
-      // Until the viewer scrolls the lanes, the view keeps to the newest work.
       if (V.live && cam.mode === "flow" && !laneScrolled) laneY = V.openingY(L);
       if (isStatic() || first) elapsed = V.LOOP;
       else if (playing) elapsed = Math.max(elapsed, V.LOOP - CATCH_UP_S);
@@ -823,7 +800,6 @@ var LangSpanLiveView = (function () {
     return {
       element: root, get timing() { return V.T; }, renderAt, frameState: (t) => V.frameState(t),
       layout: () => L, camera: () => ({ ...cam }), relayout, frameFor: (i) => V.frameFor(L, i), update,
-      // For films: keep the flow at a given scale (1 is the default view).
       flowScale: (s) => { cam.mode = "flow"; cam.fs = s; syncFollow(); },
       clock: () => ({ elapsed, playing, held, visible, running: !!raf, resumeScheduled: !!idle }),
     };

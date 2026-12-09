@@ -59,7 +59,7 @@ async function startReplay() {
   try {
     response = await fetch('/api/replay', { headers: { 'X-LangSpan-Token': token }, cache: 'no-store' });
   } catch (error) { return; }
-  if (!response.ok) return; // 404: not started with --replay.
+  if (!response.ok) return;
   byId('view-replay').hidden = false;
   try {
     const body = await response.json();
