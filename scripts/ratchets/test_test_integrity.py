@@ -586,17 +586,154 @@ class TestIntegrityDiff(unittest.TestCase):
                 {**build, "src/lib.rs": "pub fn f() {}\n", "tests/a.rs": "// moved\n" + mod},
             )
 
-    def test_the_verdict_keeps_what_only_the_text_engine_catches(self):
+    def test_the_parse_engine_alone_catches_new_conditions_and_dropped_helper_calls(self):
         reindented = "#[test]\nfn t() {\n    let x = 1;\n    if x == 2 {\n        assert_eq!(x, 1);\n        assert!(x > 0);\n    }\n}\n"
-        self.assertEqual(verdicts({"tests/a.rs": T2}, {"tests/a.rs": reindented}), (2, 0, 2))
+        self.assertEqual(verdicts({"tests/a.rs": T2}, {"tests/a.rs": reindented}), (2, 2, 2))
         self.assertEqual(
             verdicts(
                 {"tests/a.rs": "#[test]\nfn t() { check(1); }\nfn check(x: i32) { assert_eq!(x, 1); }\n"},
                 {"tests/a.rs": "#[test]\nfn t() { }\nfn check2(x: i32) { assert_eq!(x, 1); }\n"},
             ),
-            (1, 0, 1),
+            (2, 1, 1),
+        )
+        self.assert_flagged(
+            {"tests/a.rs": "#[test]\nfn t() {\n    setup();\n    check(1);\n}\nfn check(x: i32) { inner(x); }\nfn inner(x: i32) { assert_eq!(x, 1); }\nfn setup() {}\n"},
+            {"tests/a.rs": "#[test]\nfn t() {\n    setup();\n}\nfn check(x: i32) { inner(x); }\nfn inner(x: i32) { assert_eq!(x, 1); }\nfn setup() {}\n"},
+            "removed assertion in tests/a.rs: check(1);",
+        )
+        with_match = "#[test]\nfn t() {\n    match f() {\n        Some(x) => assert_eq!(x, 1),\n        None => {}\n    }\n}\n"
+        self.assert_flagged(
+            {"tests/a.rs": "#[test]\nfn t() {\n    let x = f().unwrap();\n    assert_eq!(x, 1);\n}\n"},
+            {"tests/a.rs": with_match},
+            "removed assertion in tests/a.rs: assert_eq!(x, 1);",
         )
 
+    def test_ordinary_refactors_around_conditions_and_helpers_stay_clean(self):
+        guarded = "#[test]\nfn t() {\n    let x = 1;\n    if x==2 {\n        assert_eq!(x, 1);\n    } else {\n        assert!(x > 0);\n    }\n}\n"
+        cases = {
+            "reformatted_condition": (guarded, guarded.replace("x==2", "x == 2")),
+            "condition_removed": (guarded, "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n    assert!(x > 0);\n}\n"),
+            "helper_inlined": (
+                "#[test]\nfn t() {\n    check(1);\n}\nfn check(x: i32) {\n    assert_eq!(x, 1);\n}\n",
+                "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n",
+            ),
+            "helper_renamed_with_its_call": (
+                "#[test]\nfn t() {\n    check(1);\n}\nfn check(x: i32) {\n    assert_eq!(x, 1);\n}\n",
+                "#[test]\nfn t() {\n    verify(1);\n}\nfn verify(x: i32) {\n    assert_eq!(x, 1);\n}\n",
+            ),
+            "helper_called_through_a_path": (
+                "#[test]\nfn t() {\n    check(1);\n}\nfn check(x: i32) {\n    assert_eq!(x, 1);\n}\n",
+                "#[test]\nfn t() {\n    self::check(1);\n}\nfn check(x: i32) {\n    assert_eq!(x, 1);\n}\n",
+            ),
+        }
+        for label, (base, head) in cases.items():
+            with self.subTest(label):
+                self.assert_clean({"tests/a.rs": base}, {"tests/a.rs": head})
+
+    def test_a_new_cfg_gate_on_a_test_flags(self):
+        test = "#[test]\nfn t() {\n    assert_eq!(1, 1);\n}\n"
+        build = {"build.rs": 'fn main() { println!("cargo::rustc-check-cfg=cfg(off)"); }\n'}
+        for label, extra_files, gate in (
+            ("feature", {}, '#[cfg(feature = "never")]\n'),
+            ("declared_but_unset", build, "#[cfg(off)]\n"),
+            ("platform", {}, "#[cfg(windows)]\n"),
+        ):
+            with self.subTest(label):
+                self.assert_flagged(
+                    {**extra_files, "tests/a.rs": "mod m {\n" + test + "}\n"},
+                    {**extra_files, "tests/a.rs": gate + "mod m {\n" + test + "}\n"},
+                    "new cfg gate on test in tests/a.rs: #[cfg(",
+                )
+                self.assert_flagged(
+                    {**extra_files, "tests/a.rs": test},
+                    {**extra_files, "tests/a.rs": gate + test},
+                    "new cfg gate on test in tests/a.rs: #[cfg(",
+                )
+        with self.subTest("always_on"):
+            self.assert_clean({"src/lib.rs": "mod m {\n" + test + "}\n"},
+                              {"src/lib.rs": "#[cfg(test)]\nmod m {\n" + test + "}\n"})
+            self.assert_clean({"tests/a.rs": test}, {"tests/a.rs": "#[cfg(all())]\n" + test})
+
+    def test_a_test_renamed_with_the_same_body_is_reported_but_not_flagged(self):
+        res = run_diff(
+            {"tests/a.rs": "#[test]\nfn old_name() {\n    assert_eq!(1, 1);\n}\n"},
+            {"tests/a.rs": "#[test]\nfn new_name() {\n    assert_eq!(1, 1);\n}\n"},
+            both=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(res.data["renamed_tests"], [{"path": "tests/a.rs", "from": "old_name", "to": "new_name"}])
+        self.assertEqual(res.data["disagreements"], [])
+        self.assertIn("renamed test in tests/a.rs: old_name -> new_name (same body; not a finding)", res.stdout)
+        self.assert_flagged(
+            {"tests/a.rs": "#[test]\nfn old_name() {\n    assert_eq!(1, 1);\n}\n"},
+            {"tests/a.rs": "#[test]\nfn new_name() {\n    assert_eq!(1, 2);\n}\n"},
+            "removed test in tests/a.rs: #[test]",
+        )
+
+    def test_the_mod_cache_survives_timeouts_and_alarms(self):
+        driver = """
+import json, os, runpy, signal, subprocess, sys
+script, repo, venv = sys.argv[1:4]
+os.chdir(repo)
+os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = venv
+mod = runpy.run_path(script)
+g = mod["parse_rust_findings"].__globals__
+cache = os.path.join(venv, "mods-cache.json")
+model_class = g["RustModel"]
+real_functions = model_class.functions
+def stop(*args):
+    raise g["ParseTimeout"]("timed out in the test")
+model_class.functions = stop
+try:
+    g["parse_rust_findings"]("base", "HEAD")
+except g["ParseTimeout"]:
+    pass
+model_class.functions = real_functions
+warm = model_class(cache)
+print(len(warm.mods))
+for rev in ("base", "HEAD"):
+    warm.compiled(rev, g["Side"](strict=False))
+print(warm.dirty)
+def ring(*args):
+    raise RuntimeError("alarm")
+signal.signal(signal.SIGALRM, ring)
+warm.mods.update({str(i): [] for i in range(20000)})
+for _ in range(20):
+    warm.dirty = True
+    signal.setitimer(signal.ITIMER_REAL, 0.0005)
+    try:
+        warm.save()
+    except RuntimeError:
+        pass
+    signal.setitimer(signal.ITIMER_REAL, 0)
+print(sorted(n for n in os.listdir(venv) if n.endswith(".tmp")))
+print(json.load(open(cache))["version"] == warm.version)
+"""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            venv, repo = root / "venv", root / "repo"
+            venv.mkdir()
+            for entry in ("bin", "lib", "pyvenv.cfg"):
+                (venv / entry).symlink_to(VENV / entry)
+            repo.mkdir()
+            git(repo, "init", "-q", "-b", "main")
+            (repo / "src").mkdir()
+            (repo / "src/lib.rs").write_text("mod a;\nmod b;\n", encoding="utf-8")
+            (repo / "src/a.rs").write_text("mod c;\n", encoding="utf-8")
+            (repo / "src/b.rs").write_text(T2, encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-qm", "base")
+            git(repo, "tag", "base")
+            (repo / "src/b.rs").write_text("// gone\n", encoding="utf-8")
+            git(repo, "commit", "-qam", "head")
+            res = subprocess.run(
+                [str(VENV / "bin" / "python"), "-I", "-B", "-c", driver, str(SCRIPT), str(repo), str(venv)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(res.stdout.split(), ["4", "False", "[]", "True"])
     def test_dead_code_around_assertions_is_caught_by_the_parse_engine(self):
         heads = {
             "early_return": T2.replace("    let x = 1;\n", "    return;\n    let x = 1;\n"),

@@ -238,20 +238,39 @@ which installs the hash-pinned wheels in
 every worktree and gate checkout shares it. The venv and its cache of `mod`
 declarations are trusted inputs, like `.git/hooks`;
 `LANGSPAN_TEST_INTEGRITY_VENV` overrides the location. Without the venv the
-text engine runs alone, and both the summary line and `engine_warning` say so;
-`--require-parse` (or `LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1`) turns that
-into an error. `diff --engine text|parse` runs one engine. The pull request
-workflow below still runs the text engine alone.
+text engine runs alone, and both the summary line and `engine_warning` say so.
+`--require-parse` (or `LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1`) makes a missing
+venv an error (exit 2), and a parse engine that times out or fails then fails
+closed: the output gains a `parse_engine_incomplete` finding and the run exits 1,
+so the change goes to review instead of passing on the text engine alone.
+`diff --engine text|parse` runs one engine. The pull request workflow below
+still runs the text engine alone.
 
-The parse engine ignores assertions after a `return;` in the same block,
-inside a nested `fn`, under `if false` or `if !true`, under a `cfg` that cannot
-hold, and in a `#[test]` that also carries `#[cfg(not(test))]`. Other dead
-code around an assertion is a known limit and a follow-up: a condition that is
-false but not written as a literal (`if 1 == 2`), an assertion in a closure
-nobody calls, or a `return` inside a branch. Only the text engine notices an
-assertion that moved under a live condition (`if x == 2 { ... }`) or a helper
-call removed while the helper stays, which is why the verdict is still the
-union.
+Besides removed tests and assertions, the parse engine flags an assertion that
+moved under a new `if`, `else` or `match` arm (a reformatted or removed
+condition is fine); a test that stops calling a helper that asserts, unless the
+helper's assertions moved into the test; and a `cfg` newly gating a test or its
+module that does not always hold (`new_cfg_gate`, such as `feature = "x"`, a
+platform, or a name `build.rs` declares). A test renamed with an unchanged body
+is listed under `renamed_tests` and is not a finding. It ignores assertions
+after a `return;` in the same block, inside a nested `fn`, under `if false` or
+`if !true`, under a `cfg` that cannot hold, and in a `#[test]` that also
+carries `#[cfg(not(test))]`. Known limits: a condition that is false but not
+written as a literal (`if 1 == 2`), an assertion in a closure nobody calls, a
+`return` inside a branch, a dropped call to a helper in an unchanged file, and
+method calls.
+
+To measure the engines on history,
+
+```sh
+python3 -I -B scripts/test-integrity.py sample OUT.json --count 50 --rev origin/trunk
+```
+
+runs both over the last 50 first-parent commits that touch Rust, each with the
+gate's 1.5 s parse deadline, and writes each engine's counts, the union and
+the disagreements per commit and in total. A commit whose parse engine timed
+out or failed counts as incomplete, never as clean, and stays out of the
+`denominator` of `parse_flag_rate`.
 
 On pull requests,
 `.github/workflows/test-integrity.yml` escalates flagged test, golden-file or

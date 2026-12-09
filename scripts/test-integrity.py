@@ -26,16 +26,33 @@
       after `return;`, `if false` and cfgs that cannot hold; and counts a
       file only when a crate root reaches it through `mod` declarations. At
       the merge base an undeclared cfg name may hold; in the working tree it
-      does not. --engine auto (default) lists the union of both, so the
-      parse engine only adds findings; without its venv the text engine runs
-      alone, stdout says why and --json adds `engine_warning`.
-      --require-parse (or LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1) makes
-      that an error (exit 2). --engine text or parse runs one engine; both
-      is auto plus, with --json, `engine`, `parse_verdict` and
-      `text_verdict` (each engine's findings, null when it did not run) and
-      `disagreements` ({"type": "text_only" or "parse_only", "finding"}).
-      --deadline SECONDS stops the parse engine in time to finish within
-      SECONDS and keeps the text result.
+      does not. It also flags an assertion moved under a new `if`, `else` or
+      `match` arm, a dropped call to a helper that asserts (unless the
+      helper's assertions moved into the caller), and a cfg newly gating a
+      test that does not always hold (`new_cfg_gate`). A test renamed with
+      an unchanged body is listed as renamed, not as a finding.
+
+      --engine auto (default) lists the union of both, so the parse engine
+      only adds findings; without its venv the text engine runs alone,
+      stdout says why and --json adds `engine_warning`. --require-parse (or
+      LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1) makes a missing venv an error
+      (exit 2) and fails closed when the parse engine times out or fails: a
+      `parse_engine_incomplete` finding and exit 1. --engine text or parse
+      runs one engine (a parse engine error exits 2, with `error` in the
+      JSON); both is auto plus, with --json, `engine`, `parse_verdict` and
+      `text_verdict` (each engine's findings, null when it did not run),
+      `disagreements` ({"type": "text_only" or "parse_only", "finding"},
+      counted as multisets) and `renamed_tests`. --deadline SECONDS stops
+      the parse engine in time to finish within SECONDS.
+
+  test-integrity.py sample OUT [--count N] [--rev REV] [--deadline SECONDS]
+      Run both engines over the last N (default 50) first-parent commits of
+      REV (default origin/trunk) that touch Rust, each with the gate's parse
+      deadline (default 1.5 s), and write per-commit and total counts to OUT
+      as JSON: parse_verdict, text_verdict, union, text_only, parse_only and
+      renamed_tests. Commits whose parse engine timed out or failed are
+      counted in `parse_incomplete`, never as clean, and are left out of
+      `denominator` and `parse_flag_rate`.
 
   test-integrity.py setup
       Create the parse engine's venv under the repository's Git common
@@ -59,6 +76,7 @@
       commit (one pull request in the merge group); exit 1 otherwise.
 """
 
+import collections
 import contextlib
 import hashlib
 import json
@@ -80,7 +98,7 @@ SELECTION = re.compile(
 )
 ASSERT = re.compile(r"\b(assert(_eq|_ne|_matches)?!|prop_assert(_eq|_ne)?!|should_panic)")
 TEST_ATTR = re.compile(r"#\[(test|tokio::test|rstest)\b|proptest!")
-IGNORE = re.compile(r"#\[ignore|cfg_attr\([^)]*ignore")
+IGNORE = re.compile(r"#\[ignore|cfg_attr\(.*\bignore\b")
 HEX_SHA = re.compile(r"^[0-9a-f]{40}$")
 MERGE_GROUP_PR = re.compile(r"^(?:refs/heads/)?gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]+$")
 APPROVER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
@@ -294,13 +312,15 @@ def finding(kind, path, detail):
         return f"removed assertion in {path}: {detail}", kind, path, detail
     if kind == "new_ignore_marker":
         return f"new ignore marker in {path}", kind, path, detail
+    if kind == "new_cfg_gate":
+        return f"new cfg gate on test in {path}: {detail}", kind, path, detail
     return detail, kind, path, detail
 
 
-def file_findings(since):
+def file_findings(since, *head):
     out = []
     name_status_raw = git(
-        "diff", "--name-status", "-z", "-M", "--no-color", "--no-ext-diff", "--no-textconv", since
+        "diff", "--name-status", "-z", "-M", "--no-color", "--no-ext-diff", "--no-textconv", since, *head
     )
     for status, paths in iter_name_status(name_status_raw):
         path = paths[-1]
@@ -318,7 +338,7 @@ def file_findings(since):
     return out
 
 
-def text_rust_findings(since):
+def text_rust_findings(since, *head):
     rust_diff = git(
         "diff",
         "-U0",
@@ -329,6 +349,7 @@ def text_rust_findings(since):
         "--no-ext-diff",
         "--no-textconv",
         since,
+        *head,
         "--",
         "*.rs",
     )
@@ -506,14 +527,23 @@ class RustModel:
             mods = {oid: mods[oid] for oid in self.used if oid in mods}
         elif not self.dirty:
             return
+        tmp = f"{self.cache_path}.{os.getpid()}.tmp"
+        blocked = hasattr(signal, "pthread_sigmask")
+        if blocked:
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
         try:
             os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
-            tmp = f"{self.cache_path}.{os.getpid()}.tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump({"version": self.version, "mods": mods}, fh)
             os.replace(tmp, self.cache_path)
+            self.dirty = False
         except OSError:
             pass
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            if blocked:
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
 
     @staticmethod
     def text(node, src):
@@ -575,21 +605,42 @@ class RustModel:
                 test = node
         return test, ignore, panic
 
-    def assertions(self, node, src, side):
-        found = []
-        stack = [node]
+    def scan(self, node, src, side):
+        """Live assertions [(text, line, guards)], calls of free functions [(name, line)] and identifiers under node.
+
+        guards are the conditions an assertion runs under: ("if", condition), ("else", condition)
+        or ("match", value, pattern).
+        """
+        found, calls, refs = [], [], []
+        stack = [(node, ())]
         while stack:
-            cur = stack.pop()
+            cur, guards = stack.pop()
             kind = cur.type
             if kind in ("line_comment", "block_comment", "char_literal", "function_item") or kind.endswith("string_literal"):
                 continue
             if kind == "if_expression":
                 cond = cur.child_by_field_name("condition")
-                if cond is not None and re.sub(r"\s+", "", self.text(cond, src)) in DEAD_CONDITIONS:
-                    alt = cur.child_by_field_name("alternative")
-                    if alt is not None:
-                        stack.append(alt)
+                alt = cur.child_by_field_name("alternative")
+                then = cur.child_by_field_name("consequence")
+                if cond is None or then is None:
+                    stack.extend((c, guards) for c in cur.children)
                     continue
+                key = self.norm(cond, src)
+                if re.sub(r"\s+", "", self.text(cond, src)) not in DEAD_CONDITIONS:
+                    stack += [(cond, guards), (then, guards + (("if", key),))]
+                if alt is not None:
+                    stack.append((alt, guards + (("else", key),)))
+                continue
+            if kind == "match_expression":
+                value = cur.child_by_field_name("value")
+                body = cur.child_by_field_name("body")
+                key = self.norm(value, src) if value is not None else ""
+                for arm in body.named_children if body is not None else []:
+                    pattern = arm.child_by_field_name("pattern")
+                    stack.append((arm, guards + (("match", key, self.norm(pattern, src) if pattern is not None else ""),)))
+                if value is not None:
+                    stack.append((value, guards))
+                continue
             if kind == "block":
                 off = False
                 for child in cur.named_children:
@@ -598,27 +649,38 @@ class RustModel:
                         off = off or (name == "cfg" and side.state([args[1:-1]]) is False)
                         continue
                     if not off:
-                        stack.append(child)
+                        stack.append((child, guards))
                     off = False
                     if child.type in ("expression_statement", "return_expression") and (
                             child.type == "return_expression" or child.named_children
                             and child.named_children[0].type == "return_expression"):
                         break
                 continue
+            if kind == "identifier":
+                refs.append(self.text(cur, src))
+            if kind == "call_expression":
+                callee = cur.child_by_field_name("function")
+                if callee is not None and callee.type == "generic_function":
+                    callee = callee.child_by_field_name("function")
+                if callee is not None and callee.type == "scoped_identifier" and not re.search(
+                        r"(^|::)[A-Z<]", self.text(callee, src)):
+                    callee = callee.child_by_field_name("name")
+                if callee is not None and callee.type == "identifier":
+                    calls.append((self.text(callee, src), self.line(cur, src)))
             if kind == "macro_invocation":
                 name = self.macro_name(cur, src)
                 tree = next((c for c in cur.children if c.type == "token_tree"), None)
                 if name in ASSERT_MACROS and tree is not None:
-                    found.append((name + " " + self.norm(tree, src), self.line(cur, src)))
+                    found.append((name + " " + self.norm(tree, src), self.line(cur, src), guards))
             elif kind == "token_tree":
                 kids = cur.children
                 for i in range(len(kids) - 2):
                     if (kids[i].type == "identifier" and kids[i + 1].type == "!"
                             and kids[i + 2].type == "token_tree" and self.text(kids[i], src) in ASSERT_MACROS):
                         found.append((self.text(kids[i], src) + " " + self.norm(kids[i + 2], src),
-                                      self.line(kids[i], src)))
-            stack.extend(cur.children)
-        return found
+                                      self.line(kids[i], src), guards))
+            stack.extend((c, guards) for c in cur.children)
+        return found, calls, refs
 
     def norm(self, node, src):
         tokens = []
@@ -640,12 +702,14 @@ class RustModel:
 
         def add(name, mod, cfgs, attrs, body, at):
             test, ignore, panic = self.classify(attrs)
+            cfgs = [re.sub(r"\s+", "", c) for c in cfgs + self.cfgs(attrs)]
+            asserts, calls, refs = self.scan(body, src, side) if body is not None else ([], [], [])
             out.append({
-                "file": path, "mod": mod, "name": name, "test": test is not None,
-                "on": compiled and side.state(cfgs + self.cfgs(attrs), test is not None) is not False,
+                "file": path, "mod": mod, "name": name, "test": test is not None, "cfgs": cfgs,
+                "on": compiled and side.state(cfgs, test is not None) is not False,
                 "ignore": self.line(ignore, src) if ignore is not None else None,
                 "panic": (panic[0], self.line(panic[1], src)) if panic else None,
-                "asserts": self.assertions(body, src, side) if body is not None else [],
+                "asserts": asserts, "calls": calls, "refs": refs, "body": self.norm(body, src) if body is not None else "",
                 "line": self.line(test if test is not None else at, src),
             })
 
@@ -811,18 +875,8 @@ def worktree_rev():
     return stash or "HEAD"
 
 
-def parse_rust_findings(since):
-    """Compare Rust functions at the merge base and the working tree; return (findings, uncompiled base files)."""
-    model = RustModel(os.path.join(venv_dir(), "mods-cache.json"))
-    head = worktree_rev()
-    changed = [p for p in git("diff", "--name-only", "-z", "--no-renames", since, head, "--", "*.rs").split("\0") if p]
-    base_side, head_side = Side(strict=False), Side(strict=True)
-    base_on, base_files = model.compiled(since, base_side)
-    head_on, head_files = model.compiled(head, head_side)
-    model.save()
-    files = sorted(set(changed) | {p for p in (base_on ^ head_on) if p in head_files})
-    old = [f for path, src in blobs(since, files).items() for f in model.functions(path, src, path in base_on, base_side)]
-    new = [f for path, src in blobs(head, files).items() for f in model.functions(path, src, path in head_on, head_side)]
+def pair(old, new):
+    """Pair base functions with head ones: same file, module and name; then same name and kind."""
     pairs, left = [], list(new)
     for key in (lambda f: (f["file"], f["mod"], f["name"]), lambda f: (f["name"], f["test"]) if f["name"] != "<const>" else id(f)):
         unmatched = []
@@ -834,17 +888,67 @@ def parse_rust_findings(since):
                 left.remove(match)
                 pairs.append((f, match))
         old = unmatched
-    out = []
-    added = [a for g in left if g["on"] for a, _ in g["asserts"]]
-    for f in old:
-        if f["on"]:
+    return pairs, old, left
+
+
+def same_test(f, g):
+    return (f["file"], f["mod"], f["body"], f["cfgs"], bool(f["ignore"]), f["panic"] and f["panic"][0]) == (
+        g["file"], g["mod"], g["body"], g["cfgs"], bool(g["ignore"]), g["panic"] and g["panic"][0])
+
+
+def bearing(functions):
+    """Names of functions that assert, directly or through calls among functions."""
+    functions = [f for f in functions if not f["test"]]
+    names = {f["name"] for f in functions if f["asserts"]}
+    grew = True
+    while grew:
+        grew = False
+        for f in functions:
+            if f["name"] not in names and any(name in names for name, _ in f["calls"]):
+                names.add(f["name"])
+                grew = True
+    return names
+
+
+def parse_rust_findings(since, head=None):
+    """Compare Rust functions at the merge base and head (default: the working tree).
+
+    Returns (findings, uncompiled base files, renamed tests as (file, old name, new name)).
+    """
+    model = RustModel(os.path.join(venv_dir(), "mods-cache.json"))
+    head = head or worktree_rev()
+    try:
+        changed = [p for p in git("diff", "--name-only", "-z", "--no-renames", since, head, "--", "*.rs").split("\0") if p]
+        base_side, head_side = Side(strict=False), Side(strict=True)
+        base_on, base_files = model.compiled(since, base_side)
+        model.save()
+        head_on, head_files = model.compiled(head, head_side)
+        model.save()
+    finally:
+        model.save()
+    files = sorted(set(changed) | {p for p in (base_on ^ head_on) if p in head_files})
+    old = [f for path, src in blobs(since, files).items() for f in model.functions(path, src, path in base_on, base_side)]
+    new = [f for path, src in blobs(head, files).items() for f in model.functions(path, src, path in head_on, head_side)]
+    helpers = bearing(old)
+    pairs, old_left, left = pair(old, new)
+    renamed, renames = [], {f["name"]: g["name"] for f, g in pairs}
+    for f in list(old_left):
+        if not f["on"]:
+            continue
+        match = next((g for g in left if g["on"] and g["test"] == f["test"] and same_test(f, g)), None)
+        if match is None and f["asserts"] and not f["test"]:
+            texts = sorted(a for a, _, _ in f["asserts"])
+            match = next((g for g in left if g["on"] and not g["test"]
+                          and sorted(a for a, _, _ in g["asserts"]) == texts), None)
+        if match is not None:
+            renames[f["name"]] = match["name"]
             if f["test"]:
-                out.append(finding("removed_test", f["file"], f["line"]))
-            for assertion, line in f["asserts"]:
-                if assertion in added:
-                    added.remove(assertion)
-                else:
-                    out.append(finding("removed_assertion", f["file"], line))
+                renamed.append((f["file"], f["name"], match["name"]))
+                old_left.remove(f)
+                left.remove(match)
+    out = []
+    added = collections.Counter(a for g in left if g["on"] for a, _, _ in g["asserts"])
+    dropped = []
     for f, g in pairs:
         if not f["on"]:
             continue
@@ -852,19 +956,53 @@ def parse_rust_findings(since):
             if f["test"]:
                 out.append(finding("removed_test", f["file"], f["line"]))
             if not g["on"]:
-                out += [finding("removed_assertion", f["file"], line) for _, line in f["asserts"] if not f["test"]]
+                out += [finding("removed_assertion", f["file"], line) for _, line, _ in f["asserts"] if not f["test"]]
                 continue
         if g["ignore"] and not f["ignore"]:
             out.append(finding("new_ignore_marker", g["file"], g["ignore"]))
+        if f["test"] and g["test"]:
+            for cfg in g["cfgs"]:
+                if cfg not in f["cfgs"] and cfg_value(cfg, head_side.known, True, test=True) is not True:
+                    out.append(finding("new_cfg_gate", g["file"], f"#[cfg({cfg})] on {g['name']}"))
         if f["panic"] and (g["panic"] or ("",))[0] != f["panic"][0]:
             out.append(finding("removed_assertion", f["file"], f["panic"][1]))
-        remaining = [a for a, _ in g["asserts"]]
-        for assertion, line in f["asserts"]:
-            if assertion in remaining:
-                remaining.remove(assertion)
-            else:
+        remaining = list(g["asserts"])
+        for assertion, line, guards in f["asserts"]:
+            kept = next((r for r in remaining if r[0] == assertion and set(r[2]) <= set(guards)), None)
+            if kept is None:
                 out.append(finding("removed_assertion", f["file"], line))
-    return out, base_files - base_on
+            else:
+                remaining.remove(kept)
+        extras = collections.Counter(a for a, _, _ in remaining)
+        added.update(extras)
+        calls = collections.Counter(g["refs"])
+        for name, line in f["calls"] if f["test"] else []:
+            target = renames.get(name, name)
+            if name not in helpers:
+                continue
+            if calls[target]:
+                calls[target] -= 1
+            else:
+                dropped.append((f["file"], name, line, extras))
+    for f in old_left:
+        if f["on"]:
+            if f["test"]:
+                out.append(finding("removed_test", f["file"], f["line"]))
+            for assertion, line, _ in f["asserts"]:
+                if added[assertion]:
+                    added[assertion] -= 1
+                else:
+                    out.append(finding("removed_assertion", f["file"], line))
+    by_name = {}
+    for f in old:
+        by_name.setdefault(f["name"], collections.Counter()).update(a for a, _, _ in f["asserts"])
+    for path, name, line, extras in dropped:
+        body = by_name.get(name)
+        if not body or body - extras:
+            out.append(finding("removed_assertion", path, line))
+        else:
+            extras -= body
+    return out, base_files - base_on, renamed
 
 
 @contextlib.contextmanager
@@ -895,49 +1033,85 @@ def as_json(found):
     return None if found is None else [{"kind": kind, "path": path, "detail": detail} for _, kind, path, detail in found]
 
 
-def diff(base, json_path=None, engine="auto", deadline=None, require_parse=False):
-    start = time.monotonic()
-    since = git("merge-base", base, "HEAD").strip()
-    head = git("rev-parse", "HEAD").strip()
-    files = file_findings(since)
-    text = None if engine == "parse" else files + text_rust_findings(since)
+def only_in(found, other):
+    """Findings of found that other lacks, as multisets (two equal findings need two matches)."""
+    left = collections.Counter(f[1:] for f in other)
+    out = []
+    for f in found:
+        if left[f[1:]]:
+            left[f[1:]] -= 1
+        else:
+            out.append(f)
+    return out
+
+
+def evaluate(since, head=None, engine="both", deadline=None, require_parse=False, start=None):
+    """Run the engines on since..head (default: the working tree); return a result dict.
+
+    `status` is "ok", or "error" with `error` set when a forced parse engine fails or is missing.
+    """
+    start = time.monotonic() if start is None else start
+    extra = [head] if head else []
+    files = file_findings(since, *extra)
+    text = None if engine == "parse" else files + text_rust_findings(since, *extra)
     parse = warning = None
+    renamed = []
+    hard = engine == "parse" or require_parse
     if engine != "text":
         try:
             with time_limit(None if deadline is None else deadline - (time.monotonic() - start) - DEADLINE_MARGIN):
-                rust, uncompiled = parse_rust_findings(since)
+                rust, uncompiled, renamed = parse_rust_findings(since, head)
             parse = [f for f in files if not (f[1] in ("deleted_test_file", "renamed_test_file")
                                               and f[2] in uncompiled)] + rust
         except EngineUnavailable as problem:
             warning = f"parse engine unavailable: {problem}; create it with `python3 -I -B scripts/test-integrity.py setup`"
+            if hard:
+                return {"status": "error", "error": warning}
         except ParseTimeout as problem:
             warning = f"parse engine {problem}"
         except Exception as problem:
-            if engine == "parse":
-                raise
             warning = f"parse engine failed: {type(problem).__name__}: {problem}"
-        if warning and (engine == "parse" or require_parse):
-            print(f"test-integrity: {warning}", file=sys.stderr)
-            return 2
-        if warning:
-            warning += "; text engine only"
-    text_keys = [f[1:] for f in text or []]
-    parse_keys = [f[1:] for f in parse or []]
+            if engine == "parse":
+                return {"status": "error", "error": warning}
+    if warning and hard:
+        incomplete = (f"parse engine incomplete: {warning}", "parse_engine_incomplete", "-", warning)
+        text = (text or []) + [incomplete]
+        warning += "; failing closed because the parse engine is required"
+    elif warning:
+        warning += "; text engine only"
     disagreements = [] if parse is None or text is None else (
-        [("text_only", f) for f in text if f[1:] not in parse_keys]
-        + [("parse_only", f) for f in parse if f[1:] not in text_keys])
+        [("text_only", f) for f in only_in(text, parse)] + [("parse_only", f) for f in only_in(parse, text)])
     if engine == "parse":
         used, findings = "parse", parse
     elif parse is None:
         used, findings = "text", text
     else:
         used, findings = "text+parse", text + [f for kind, f in disagreements if kind == "parse_only"]
+    return {"status": "ok", "engine": used, "findings": findings, "parse": parse, "text": text,
+            "disagreements": disagreements, "warning": warning, "renamed": renamed}
+
+
+def diff(base, json_path=None, engine="auto", deadline=None, require_parse=False):
+    start = time.monotonic()
+    since = git("merge-base", base, "HEAD").strip()
+    head = git("rev-parse", "HEAD").strip()
+    result = evaluate(since, None, engine, deadline, require_parse, start)
+    if result["status"] == "error":
+        print(f"test-integrity: {result['error']}", file=sys.stderr)
+        if json_path is not None:
+            with open(json_path, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({"base": since, "head": head, "findings": [], "error": result["error"]}) + "\n")
+        return 2
+    findings, parse, text, warning = result["findings"], result["parse"], result["text"], result["warning"]
+    disagreements = result["disagreements"]
+    renamed = [{"path": path, "from": old, "to": new} for path, old, new in result["renamed"]]
     if json_path is not None:
         payload = {"base": since, "head": head, "findings": as_json(findings)}
         if engine == "both":
             payload.update({
-                "engine": used, "parse_verdict": as_json(parse), "text_verdict": as_json(text),
+                "engine": result["engine"], "parse_verdict": as_json(parse), "text_verdict": as_json(text),
                 "disagreements": [{"type": kind, "finding": as_json([f])[0]} for kind, f in disagreements],
+                "renamed_tests": renamed,
             })
         if warning:
             payload["engine_warning"] = warning
@@ -947,15 +1121,82 @@ def diff(base, json_path=None, engine="auto", deadline=None, require_parse=False
         print(f"test-integrity: {line}")
     if not findings:
         print(f"test-integrity: no test, assertion, golden file or test selection removed or weakened since {since[:10]}")
-    if engine == "both" and disagreements is not None and parse is not None:
-        only = {kind: sum(k == kind for k, _ in disagreements) for kind in ("text_only", "parse_only")}
+    for item in renamed:
+        print(f"test-integrity: renamed test in {item['path']}: {item['from']} -> {item['to']} (same body; not a finding)")
+    if engine == "both" and parse is not None:
+        only = collections.Counter(kind for kind, _ in disagreements)
         print(f"test-integrity: findings by engine: parse {len(parse)}, text {len(text)}; "
               f"text only {only['text_only']}, parse only {only['parse_only']}")
-    if used == "text+parse":
+    if result["engine"] == "text+parse":
         print("test-integrity: engine: text+parse (the parse engine only adds findings)")
     else:
-        print(f"test-integrity: engine: {used}" + (f" ({warning})" if warning else ""))
+        print(f"test-integrity: engine: {result['engine']}" + (f" ({warning})" if warning else ""))
     return 1 if findings else 0
+
+
+def sample(out_path, count=50, rev="origin/trunk", deadline=1.5):
+    """Run both engines over the last `count` first-parent commits of rev that touch Rust; write a JSON summary.
+
+    Each commit gets the gate's parse deadline. A commit whose parse engine timed out or failed is counted
+    as incomplete, never as clean, and is left out of the parse flag-rate denominator.
+    """
+    commits = git("log", "--first-parent", "--format=%H", "-n", str(count), rev, "--", "*.rs").split()
+    rows = []
+    for commit in commits:
+        parents = git("rev-list", "--parents", "-n", "1", commit).split()
+        if len(parents) < 2:
+            continue
+        result = evaluate(parents[1], commit, "both", deadline)
+        parse, text = result["parse"], result["text"]
+        kinds = collections.Counter(kind for kind, _ in result["disagreements"])
+        rows.append({
+            "commit": commit, "subject": git("log", "-1", "--format=%s", commit).strip(),
+            "parse_verdict": None if parse is None else len(parse), "text_verdict": len(text),
+            "union": len(result["findings"]), "text_only": kinds["text_only"], "parse_only": kinds["parse_only"],
+            "renamed_tests": len(result["renamed"]), "parse_incomplete": parse is None,
+            "disagreements": [{"type": kind, "finding": as_json([f])[0]} for kind, f in result["disagreements"]],
+            "engine_warning": result["warning"],
+        })
+    measured = [r for r in rows if not r["parse_incomplete"]]
+
+    def flagged(key):
+        return sum(1 for r in measured if r[key])
+
+    summary = {
+        "rev": rev, "commits": len(rows), "deadline_seconds": deadline,
+        "parse_incomplete": len(rows) - len(measured), "denominator": len(measured),
+        "flagged": {key: flagged(key) for key in ("parse_verdict", "text_verdict", "union")},
+        "parse_only_flagged": sum(1 for r in measured if r["parse_verdict"] and not r["text_verdict"]),
+        "text_only_flagged": sum(1 for r in measured if r["text_verdict"] and not r["parse_verdict"]),
+        "findings": {key: sum(r[key] for r in measured)
+                     for key in ("parse_verdict", "text_verdict", "union", "text_only", "parse_only", "renamed_tests")},
+        "rows": rows,
+    }
+    summary["parse_flag_rate"] = round(summary["flagged"]["parse_verdict"] / len(measured), 4) if measured else None
+    with open(out_path, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(summary, indent=1) + "\n")
+    print(f"test-integrity: sampled {len(rows)} commits; {summary['parse_incomplete']} with the parse engine incomplete; "
+          f"of {len(measured)}: parse flags {summary['flagged']['parse_verdict']}, text {summary['flagged']['text_verdict']}, "
+          f"union {summary['flagged']['union']} (parse flag rate {summary['parse_flag_rate']}); wrote {out_path}")
+    return 0
+
+
+def parse_sample_args(args):
+    if not args or args[0].startswith("--"):
+        return None
+    options = {"--count": ("count", int), "--rev": ("rev", str), "--deadline": ("deadline", float)}
+    kwargs = {}
+    index = 1
+    while index < len(args):
+        if args[index] not in options or index + 1 >= len(args):
+            return None
+        name, convert = options[args[index]]
+        try:
+            kwargs[name] = convert(args[index + 1])
+        except ValueError:
+            return None
+        index += 2
+    return args[0], kwargs
 
 
 def format_fenced_block(text, info="text"):
@@ -1156,6 +1397,13 @@ def main(argv):
         return diff(*parsed)
     if argv == ["setup"]:
         return setup()
+    if argv and argv[0] == "sample":
+        parsed = parse_sample_args(argv[1:])
+        if parsed is None:
+            print(__doc__, file=sys.stderr)
+            return 2
+        reexec_into_venv(argv)
+        return sample(parsed[0], **parsed[1])
     if len(argv) == 2 and argv[0] == "fence":
         return fence_file(argv[1])
     if argv and argv[0] == "approval":

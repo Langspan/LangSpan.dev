@@ -1,5 +1,7 @@
 """Unit tests for scripts/test-integrity.py diff and --json output."""
 
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -673,6 +675,105 @@ class TestIntegrityDiff(unittest.TestCase):
         self.assertIn(("removed_test", "src/lib.rs"), {(f["kind"], f["path"]) for f in data["findings"]})
         self.assertIn("parse engine timed out", data["engine_warning"])
         self.assertIn("parse engine timed out", res.stdout.splitlines()[-1])
+
+    def run_in_process(self, *args, broken=False):
+        """Call diff() in this process with the parse engine raising when broken; return (rc, stdout, stderr)."""
+        mod = runpy.run_path(str(SCRIPT))
+        scope = mod["diff"].__globals__
+        if broken:
+            def explode(*_):
+                raise RuntimeError("parser exploded")
+            scope["parse_rust_findings"] = explode
+        old_cwd, old_venv = os.getcwd(), os.environ.get("LANGSPAN_TEST_INTEGRITY_VENV")
+        out, err = io.StringIO(), io.StringIO()
+        os.chdir(self.repo)
+        os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = self.env["LANGSPAN_TEST_INTEGRITY_VENV"]
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = scope["diff"](*args)
+        finally:
+            os.chdir(old_cwd)
+            if old_venv is None:
+                os.environ.pop("LANGSPAN_TEST_INTEGRITY_VENV")
+            else:
+                os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = old_venv
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_a_required_parse_engine_that_does_not_finish_fails_closed(self):
+        self.write("src/other.rs", "pub fn ok() {}\n")
+        self.commit("clean change")
+        out_json = self.repo / "closed.json"
+        res = self.run_integrity(
+            "diff", "--base", self.base, "--engine", "both", "--deadline", "0", "--require-parse", "--json", str(out_json)
+        )
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        self.assertEqual([f["kind"] for f in data["findings"]], ["parse_engine_incomplete"])
+        self.assertIn("failing closed", data["engine_warning"])
+        self.assertIn("test-integrity: parse engine incomplete: parse engine timed out", res.stdout)
+
+        relaxed = self.run_integrity("diff", "--base", self.base, "--deadline", "0")
+        self.assertEqual(relaxed.returncode, 0, relaxed.stdout + relaxed.stderr)
+        self.assertIn("text engine only", relaxed.stdout)
+
+        broken_json = self.repo / "broken.json"
+        rc, out, _ = self.run_in_process(self.base, str(broken_json), "auto", None, True, broken=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("parse engine incomplete: parse engine failed: RuntimeError: parser exploded", out)
+        rc, out, _ = self.run_in_process(self.base, str(broken_json), "auto", None, False, broken=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("parse engine failed: RuntimeError: parser exploded; text engine only", out)
+
+    def test_a_forced_parse_engine_error_exits_two_with_a_json_error(self):
+        out_json = self.repo / "error.json"
+        rc, out, err = self.run_in_process(self.base, str(out_json), "parse", broken=True)
+        self.assertEqual(rc, 2, out + err)
+        self.assertEqual(out, "")
+        self.assertIn("parse engine failed: RuntimeError: parser exploded", err)
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        self.assertEqual(data["findings"], [])
+        self.assertIn("parser exploded", data["error"])
+
+    def test_disagreements_count_repeated_findings(self):
+        only_in = runpy.run_path(str(SCRIPT))["only_in"]
+        same = ("removed assertion in a.rs: assert!(x);", "removed_assertion", "a.rs", "assert!(x);")
+        other = ("removed test in a.rs: #[test]", "removed_test", "a.rs", "#[test]")
+        self.assertEqual(only_in([same, same, other], [same]), [same, other])
+        self.assertEqual(only_in([same], [same, same]), [])
+
+    def test_the_text_engine_sees_ignore_inside_nested_cfg_attr(self):
+        self.write("src/lib.rs", "#[test]\n#[cfg_attr(all(), ignore)]\nfn keeps_check() {\n    assert_eq!(1, 1);\n}\n")
+        self.commit("ignore through cfg_attr")
+        res = self.run_integrity("diff", "--base", self.base, "--engine", "text")
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("test-integrity: new ignore marker in src/lib.rs", res.stdout)
+
+    def test_sample_counts_incomplete_parse_runs_apart(self):
+        self.write("src/lib.rs", "#[test]\nfn keeps_check() {\n}\n")
+        self.commit("drop an assertion")
+        self.write("src/more.rs", "pub fn more() {}\n")
+        self.commit("add a file")
+        out = self.repo / "sample.json"
+        res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(data["commits"], 2)
+        rows = {row["subject"]: row for row in data["rows"]}
+        self.assertEqual(rows["drop an assertion"]["text_verdict"], 1)
+        self.assertEqual(rows["add a file"]["union"], 0)
+        if self.engine == "parse":
+            self.assertEqual((data["denominator"], data["parse_incomplete"]), (2, 0))
+            self.assertEqual(data["flagged"], {"parse_verdict": 1, "text_verdict": 1, "union": 1})
+            self.assertEqual(data["parse_flag_rate"], 0.5)
+        else:
+            self.assertEqual((data["denominator"], data["parse_incomplete"]), (0, 2))
+            self.assertIsNone(data["parse_flag_rate"])
+        late = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD", "--deadline", "0")
+        self.assertEqual(late.returncode, 0, late.stdout + late.stderr)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual((data["denominator"], data["parse_incomplete"]), (0, 2))
+        self.assertTrue(all(row["parse_verdict"] is None for row in data["rows"]))
+        self.assertIn("2 with the parse engine incomplete", late.stdout)
 
     def test_merge_group_pr_parses_queue_head_ref(self):
         for ref, expected in [

@@ -165,8 +165,8 @@ def test_integrity_record(base):
                     "head": data["head"],
                     "findings": data["findings"],
                 }
-                record.update({key: data[key] for key in ("engine", "parse_verdict", "text_verdict", "disagreements", "engine_warning")
-                               if key in data})
+                keys = ("engine", "parse_verdict", "text_verdict", "disagreements", "renamed_tests", "engine_warning")
+                record.update({key: data[key] for key in keys if key in data})
             else:
                 detail = (result.stderr or "").strip().splitlines()
                 record = {
