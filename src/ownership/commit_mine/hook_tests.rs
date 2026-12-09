@@ -42,11 +42,19 @@ fn each_hook_gets_a_fresh_deadline() {
         fs::write(
             &hook,
             format!(
-                "#!/bin/sh\nset -e\n: > started-{name}.tmp\nmv started-{name}.tmp started-{name}\nread _ < go-{name}\necho '{name}' \"$@\" >> invoked\n"
+                "#!/bin/sh\nif [ \"${{1:-}}\" = \"--prewarm\" ]; then exit 0; fi\nset -e\n: > started-{name}.tmp\nmv started-{name}.tmp started-{name}\nread _ < go-{name}\necho '{name}' \"$@\" >> invoked\n"
             ),
         )
         .unwrap();
-        fs::set_permissions(hook, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        let warmed = std::process::Command::new(&hook)
+            .arg("--prewarm")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("pre-warm commit hook");
+        assert!(warmed.success(), "pre-warm {name} hook failed: {warmed}");
     }
     let timeout = Duration::from_secs(10);
     let step = Duration::from_secs(4);
@@ -198,12 +206,23 @@ fn check_hook_timeout(hooks: impl FnOnce(PathBuf) -> Hooks) {
     fs::write(
         &script,
         format!(
-            "#!/bin/sh\nset -e\ntest \"$GIT_EDITOR\" = :\ntest \"$GIT_INDEX_FILE\" = '{}'\ngit update-ref HEAD {new} {old}\nsleep 60 &\nprintf '%s %s\\n' \"$$\" \"$!\" > pids.tmp\nmv pids.tmp pids\nwait\n",
+            "#!/bin/sh\nif [ \"${{1:-}}\" = \"--prewarm\" ]; then exit 0; fi\nset -e\ntest \"$GIT_EDITOR\" = :\ntest \"$GIT_INDEX_FILE\" = '{}'\ngit update-ref HEAD {new} {old}\nsleep 60 &\nprintf '%s %s\\n' \"$$\" \"$!\" > pids.tmp\nmv pids.tmp pids\nwait\n",
             index.display()
         ),
     )
     .unwrap();
-    fs::set_permissions(script, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let warmed = std::process::Command::new(&script)
+        .arg("--prewarm")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("pre-warm pre-commit hook");
+    assert!(
+        warmed.success(),
+        "pre-warm pre-commit hook failed: {warmed}"
+    );
     let timeout = Duration::from_secs(10);
     let pids_path = root.join("pids");
     let done = AtomicBool::new(false);
