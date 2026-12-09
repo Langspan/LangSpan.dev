@@ -1953,10 +1953,18 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
 fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     let text = workflow("check.yml");
     assert!(text.contains(
-        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
+        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/trunk' && 'trunk') || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
     ));
     assert!(text.contains("\n  LANGSPAN_CHECK_RELEASE: ${{ github.event_name == 'schedule' }}\n"));
     assert!(workflow("release.yml").contains("cargo build"));
+    let concurrency = text
+        .split_once("\nconcurrency:\n")
+        .map(|(_, after)| after.lines().take(2).collect::<Vec<_>>().join("\n"))
+        .expect("check.yml has a top-level concurrency block");
+    assert!(
+        !concurrency.contains("queue:"),
+        "trunk pushes must keep GitHub's one-waiting-run queue so a newer push replaces an older waiting one: {concurrency}"
+    );
 }
 
 /// Issue #588 waited on a person marking the release's fixtures pull request

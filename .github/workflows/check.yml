@@ -111,10 +111,11 @@ env:
   SCCACHE_LIMIT_MB: 1536
 # One group per event and commit (per pull request for a pull request), so
 # the push to main never waits for, or replaces, the merge-queue run of the
-# same commit, nor the nightly run a push's. Only a newer push to a pull
-# request cancels its older run; every commit on main keeps its own result.
+# same commit, nor the nightly run a push's. A newer push to a pull request
+# cancels its older run. Pushes to trunk share one group: one runs, and only
+# the newest waits, so a burst of landings costs two full runs, not one each.
 concurrency:
-  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/trunk' && 'trunk') || github.sha }}
   cancel-in-progress: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}
 # The names of the jobs linux-result and macos-result, `Linux` and `macOS`,
 # are the check names a ruleset requires: keep them stable. The build and
