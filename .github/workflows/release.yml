@@ -673,7 +673,7 @@ jobs:
             --title "test: golden stores and frozen event-type list of $TAG" --body "$(cat <<EOF
           The release workflow wrote these with \`bash scripts/release-fixtures.sh $version\` on $TAG: the golden stores from that tag's demonstration and build (\`scripts/golden-stores.sh\`), their state snapshots (\`LANGSPAN_UPDATE_GOLDEN=1\` on \`tests/golden_stores.rs\`), the frozen event-type list, the generated table naming it, and the $version row in \`RELEASES\` (\`tests/protocol.rs\`), written by \`write_the_release_row\` from the tag's protocol version and the capabilities its requests name: the newest row's capability list when they are the same, otherwise a new \`NAMED_\` list before \`RELEASES\`.
 
-          To finish: review the new state snapshots, and any new \`NAMED_\` list (its comment says what it adds and drops; say why, with the issue), and merge this. Merging it updates the open release pull request's branch with main. The release pull request merged without these, so main fails until this lands (docs/development-process.md, Releases).
+          To finish: review the new state snapshots, and any new \`NAMED_\` list (compare it with the previous \`NAMED_\` list to see what it adds and drops; say why, with the issue), and merge this. Merging it updates the open release pull request's branch with main. The release pull request merged without these, so main fails until this lands (docs/development-process.md, Releases).
           EOF
           )"
 

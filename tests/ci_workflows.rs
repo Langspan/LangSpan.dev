@@ -1979,6 +1979,14 @@ fn the_release_fixtures_pull_request_opens_ready_as_the_release_app() {
         "release-fixtures-pr gets a GITHUB_TOKEN scope"
     );
     assert!(pr.contains("permission-pull-requests: write"));
+    assert!(
+        open.contains("any new \\`NAMED_\\` list (compare it with the previous \\`NAMED_\\` list to see what it adds and drops; say why, with the issue)"),
+        "release-fixtures-pr body does not tell reviewers to compare against the previous NAMED_ list"
+    );
+    assert!(
+        !open.contains("its comment says what it adds and drops"),
+        "release-fixtures-pr body still references a removed NAMED_ list comment"
+    );
 }
 
 /// ADR 0058: four releases on 29 November turned main and trunk red until
