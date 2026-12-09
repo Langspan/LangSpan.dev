@@ -12,6 +12,10 @@ mod doc_reads;
 mod support;
 
 #[cfg(unix)]
+#[path = "land_gate_ci/trunk_red.rs"]
+mod trunk_red;
+
+#[cfg(unix)]
 #[test]
 fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
     let root = support::scratch_dir("ls-tier1-model");
@@ -185,8 +189,13 @@ fi
 printf '%s|%s|%s|%s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-unset}" >> "$CARGO_ENV_LOG"
 "#,
     );
+    support::write_prewarmed_executable(bin.join("gh"), "#!/bin/sh\necho '[]'\n");
     fs::write(root.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
     support::git(&root, &["init", "-q"]);
+    support::git(
+        &root,
+        &["remote", "add", "origin", "https://github.com/acme/widgets.git"],
+    );
     support::git(&root, &["add", "."]);
     support::git(&root, &["commit", "-qm", "fixture"]);
     fs::write(root.join("src/lib.rs"), "pub fn b() {}\n").unwrap();

@@ -2,6 +2,8 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -12,6 +14,7 @@ import time
 TOTAL = 59
 DISCOVERY = 3
 TEST_INTEGRITY_SECONDS = 3.5
+TRUNK_RED_SECONDS = 10
 STEPS = (
     ("always", 2, "python3 -I -B scripts/gen-docs.py --check --root ."),
     ("always", 2, "python3 -I -B scripts/knowledge-check.py --check"),
@@ -216,6 +219,83 @@ def test_integrity_record(base):
     return json.dumps(record, separators=(",", ":"))
 
 
+class TrunkRed(ValueError):
+    """The landing may not go: trunk is red, or GitHub couldn't say whether it is."""
+
+
+def github_repo():
+    """OWNER/REPO of the remote .langspan/land.json lands to (default origin)."""
+    config = Path(__file__).resolve().parents[1] / ".langspan" / "land.json"
+    remote = json.loads(config.read_text(encoding="utf-8")).get("remote", "origin") if config.is_file() else "origin"
+    result = subprocess.run(["git", "remote", "get-url", "--", remote], capture_output=True, text=True, timeout=5)
+    url = result.stdout.strip()
+    found = re.search(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", url)
+    if result.returncode != 0 or not found:
+        raise TrunkRed(f"can't tell which GitHub repository remote {remote} ({url or 'unset'}) is, so the "
+                       "trunk-red check can't run. Point it at github.com/OWNER/REPO.")
+    return f"{found.group(1)}/{found.group(2)}"
+
+
+def gh_executable():
+    found = shutil.which("gh")
+    if found:
+        return found
+    for path in ("/opt/homebrew/bin/gh", "/usr/local/bin/gh"):
+        if os.access(path, os.X_OK):
+            return path
+    raise TrunkRed("gh is not installed or not on PATH, so the trunk-red check can't run. "
+                   "Install GitHub CLI, run `gh auth login`, and land again.")
+
+
+def open_trunk_red(repo):
+    argv = [gh_executable(), "issue", "list", "-R", repo, "--state", "open", "--label", "trunk-red",
+            "--limit", "20", "--json", "number,title,url"]
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=TRUNK_RED_SECONDS - 1)
+    except subprocess.TimeoutExpired:
+        raise TrunkRed(f"gh took over {TRUNK_RED_SECONDS - 1}s to list {repo}'s trunk-red issues. "
+                       "Check the network and land again.") from None
+    if result.returncode != 0:
+        detail = (result.stderr.strip().splitlines() or [f"exit {result.returncode}"])[-1]
+        raise TrunkRed(f"gh couldn't list {repo}'s trunk-red issues ({detail}). "
+                       "Run `gh auth status`, fix what it reports, and land again.")
+    try:
+        issues = json.loads(result.stdout)
+        return [(int(i["number"]), str(i["title"]), str(i["url"])) for i in issues]
+    except (ValueError, TypeError, KeyError):
+        raise TrunkRed(f"gh's list of {repo}'s trunk-red issues is unreadable; land again.") from None
+
+
+def repaired(message):
+    """The issue numbers MESSAGE's `Fixes-trunk-red: #N` lines name."""
+    return {int(n) for n in re.findall(r"(?im)^fixes-trunk-red:\s*(?:\S*/issues/|#)(\d+)\s*$", message)}
+
+
+def trunk_red_check(base):
+    """Refuse the landing while REPO has an open trunk-red issue.
+
+    A commit whose message has a `Fixes-trunk-red: #N` line for an open issue
+    repairs it; when every commit in the landing does, the landing goes.
+    """
+    print(f"land-gate: trunk-red check (limit {TRUNK_RED_SECONDS}s)", flush=True)
+    start = time.monotonic()
+    repo = github_repo()
+    issues = open_trunk_red(repo)
+    if issues:
+        numbers = {number for number, _, _ in issues}
+        log = subprocess.check_output(["git", "log", "--no-merges", "-z", "--format=%h %s%n%B",
+                                       f"{base}..HEAD", "--"], text=True, timeout=5)
+        unrelated = [entry.split("\n", 1)[0] for entry in log.split("\0")
+                     if entry.strip() and not repaired(entry) & numbers]
+        if unrelated:
+            listed = "; ".join(f"#{n} {title} ({url})" for n, title, url in issues)
+            raise TrunkRed(
+                f"trunk is red: {repo} has an open trunk-red issue: {listed}. Land only its repair, with a "
+                f"`Fixes-trunk-red: #{issues[0][0]}` line in each commit's message, or wait until the owner "
+                f"closes the issue. Commits without one: {'; '.join(unrelated)}")
+    print(f"land-gate: trunk-red check passed in {time.monotonic() - start:.2f}s", flush=True)
+
+
 def main():
     if os.getpgrp() != os.getpid():
         os.setpgid(0, 0)
@@ -228,14 +308,17 @@ def main():
     signal.alarm(DISCOVERY)
     base = resolve_base()
     lanes = plan(changed_paths(base))
-    if any(DISCOVERY + sum(seconds for seconds, _ in lane) > TOTAL for lane in lanes):
+    if DISCOVERY + TRUNK_RED_SECONDS > TOTAL or any(
+            DISCOVERY + sum(seconds for seconds, _ in lane) > TOTAL for lane in lanes):
         raise ValueError("declared tier1 lanes exceed the landing budget")
     signal.signal(signal.SIGALRM, lambda *_: stop("tier1 timed out"))
     signal.setitimer(signal.ITIMER_REAL, TOTAL - (time.monotonic() - start))
-    with ThreadPoolExecutor(max_workers=len(lanes) + 1) as workers:
+    with ThreadPoolExecutor(max_workers=len(lanes) + 2) as workers:
         integrity = workers.submit(test_integrity_record, base)
+        red = workers.submit(trunk_red_check, base)
         try:
             list(workers.map(run_lane, lanes))
+            red.result()
         finally:
             record = integrity.result()
             if record is not None:
@@ -246,5 +329,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+    except TrunkRed as error:
+        sys.exit(f"land-gate: refused: {error}")
+    except (ValueError, OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         sys.exit(f"land-gate: failed: {error}")
