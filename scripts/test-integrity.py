@@ -19,10 +19,9 @@
       listed, so each item gets a stated reason in the pull request. It
       reports; it judges nothing.
 
-      Rust is read by two engines; the last line of stdout names those that
-      ran. The text engine matches changed diff lines. The parse engine
-      (tree-sitter) compares functions by file, module and name, then by
-      name across files; ignores strings, comments, nested functions, code
+      Rust is read by the parse engine (tree-sitter), named on the last
+      line of stdout. It compares functions by file, module and name, then
+      by name across files; ignores strings, comments, nested functions, code
       after a statement that always leaves the block (return, panic!,
       todo!, unreachable!, unimplemented!, process::exit, panic_any,
       resume_unwind, or a block, `if true` or `let` holding one), `if false` and cfgs that cannot hold; and counts a
@@ -52,34 +51,32 @@
       grep` lookup fails, what it was for is flagged and `engine_warning`
       says so.
 
-      --engine auto (default) lists the union of both, so the parse engine
-      only adds findings; without its venv the text engine runs alone,
-      stdout says why and --json adds `engine_warning`. --require-parse (or
-      LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1) makes a missing venv an error
-      (exit 2) and fails closed when the parse engine times out or fails: a
-      `parse_engine_incomplete` finding in `findings` (not in either
-      engine's verdict) and exit 1. Tier 1 must never pass it. --engine text or parse
-      runs one engine (a parse engine error exits 2, with `error` in the
-      JSON); both is auto plus, with --json, `engine`, `parse_verdict` and
-      `text_verdict` (each engine's findings, null when it did not run),
-      `disagreements` ({"type": "text_only" or "parse_only", "finding"},
-      counted as multisets) and `renamed_tests`. --deadline SECONDS stops
-      the parse engine in time to finish within SECONDS (default 60, for a
-      CI run that starts with a cold cache; Tier 1 passes 3.0).
+      The parse engine needs its venv (see setup); without it, or with
+      other parser versions than the pinned ones, diff exits 2 (with
+      `error` in the JSON). A parse engine that times out or fails leaves
+      only the file-level findings, and stdout and --json `engine_warning`
+      say so. --require-parse (or LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1)
+      fails closed instead: a `parse_engine_incomplete` finding and exit 1.
+      Tier 1 must never pass it. --json also holds `engine` ("parse"),
+      `parse_verdict` (the parse engine's findings, null when it did not
+      finish) and `renamed_tests`. --deadline SECONDS stops the parse
+      engine in time to finish within SECONDS (default 60, for a CI run
+      that starts with a cold cache; Tier 1 passes 3.0). --engine stays
+      accepted for one release: auto, both and parse mean the parse
+      engine; text, the retired engine, exits 2.
 
   test-integrity.py sample OUT [--count N] [--rev REV] [--deadline SECONDS] [--labels FILE]
-      Run both engines over the last N (default 50) first-parent commits of
-      REV (default origin/trunk) that touch Rust, each with the gate's parse
-      deadline (default 3.0 s), and write per-commit and total counts to OUT
-      as JSON: parse_verdict, text_verdict, union, text_only, parse_only and
-      renamed_tests. Commits whose parse engine timed out or failed are
-      counted in `parse_incomplete`, never as clean, and are left out of
-      `denominator` and `parse_flag_rate`. FILE labels commits genuine,
-      benign or noise (JSON {COMMIT: LABEL or {"label", "text_only"}}, or
-      TSV COMMIT, LABEL[, TEXT_ONLY_LABEL]); stdout and OUT give the raw
-      flag rate, the noise rate, the flagged and text-only commits still
-      unlabelled, genuine text-only misses and `criterion_4` (noise under
-      5% of the denominator, no genuine text-only miss, nothing unlabelled).
+      Run the parse engine over the last N (default 50) first-parent
+      commits of REV (default origin/trunk) that touch Rust, each with the
+      gate's parse deadline (default 3.0 s), and write per-commit and total
+      counts to OUT as JSON: parse_verdict and renamed_tests. Commits whose
+      parse engine timed out or failed are counted in `parse_incomplete`,
+      never as clean, and are left out of `denominator` and
+      `parse_flag_rate`. FILE labels commits genuine, benign or noise (JSON
+      {COMMIT: LABEL or {"label": LABEL}}, or TSV COMMIT, LABEL; a third
+      column is ignored); stdout and OUT give the raw flag rate, the noise
+      rate, the flagged commits still unlabelled and `criterion_4` (noise
+      under 5% of the denominator and nothing unlabelled).
 
   test-integrity.py setup
       Create the parse engine's venv under the repository's Git common
@@ -129,23 +126,9 @@ SELECTION = re.compile(
     r"^(\.github/workflows/|\.config/nextest\.toml$|scripts/check\.sh$"
     r"|scripts/ci-test-times\.tsv$|scripts/ci-changes\.sh$|(.+/)?\.gitattributes$)"
 )
-ASSERT = re.compile(r"\b(assert(_eq|_ne|_matches)?!|prop_assert(_eq|_ne)?!|should_panic)")
-TEST_ATTR = re.compile(r"#\[(test|tokio::test|rstest)\b|proptest!")
-IGNORE = re.compile(r"#\[ignore|cfg_attr\(.*\bignore\b")
 HEX_SHA = re.compile(r"^[0-9a-f]{40}$")
 MERGE_GROUP_PR = re.compile(r"^(?:refs/heads/)?gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]+$")
 APPROVER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
-C_ESCAPES = {
-    "a": 0x07,
-    "b": 0x08,
-    "f": 0x0C,
-    "n": 0x0A,
-    "r": 0x0D,
-    "t": 0x09,
-    "v": 0x0B,
-    "\\": 0x5C,
-    '"': 0x22,
-}
 
 
 def counts(path, summaries=None):
@@ -193,104 +176,6 @@ def git(*args):
     ).stdout
 
 
-def unquote_git_path(token):
-    if len(token) < 2 or not (token.startswith('"') and token.endswith('"')):
-        return token
-    body = token[1:-1]
-    buf = bytearray()
-    index = 0
-    while index < len(body):
-        ch = body[index]
-        if ch != "\\":
-            buf.extend(ch.encode("utf-8"))
-            index += 1
-            continue
-        index += 1
-        if index >= len(body):
-            buf.append(ord("\\"))
-            break
-        esc = body[index]
-        if esc in C_ESCAPES:
-            buf.append(C_ESCAPES[esc])
-            index += 1
-        elif (
-            index + 2 < len(body)
-            and all("0" <= c <= "7" for c in body[index : index + 3])
-            and int(body[index : index + 3], 8) <= 0xFF
-        ):
-            buf.append(int(body[index : index + 3], 8))
-            index += 3
-        else:
-            buf.extend(esc.encode("utf-8"))
-            index += 1
-    return buf.decode("utf-8", errors="replace")
-
-
-def _read_quoted_token(text, start):
-    index = start + 1
-    while index < len(text):
-        ch = text[index]
-        if ch == "\\":
-            index += 2
-            continue
-        if ch == '"':
-            return text[start : index + 1], index + 1
-        index += 1
-    return None, start
-
-
-def _strip_diff_prefix(path, prefix):
-    return path[len(prefix) :] if path.startswith(prefix) else path
-
-
-def parse_diff_git_path(line):
-    prefix = "diff --git "
-    if not line.startswith(prefix):
-        return None
-    rest = line[len(prefix) :]
-    if not rest:
-        return None
-    if rest.startswith('"'):
-        src_tok, end = _read_quoted_token(rest, 0)
-        if src_tok is None or end >= len(rest) or rest[end] != " ":
-            return None
-        dst_tok = rest[end + 1 :]
-        src = _strip_diff_prefix(unquote_git_path(src_tok), "a/")
-        dst = _strip_diff_prefix(unquote_git_path(dst_tok), "b/")
-        return dst or src or None
-    if rest.endswith('"'):
-        marker = ' "b/'
-        pos = rest.find(marker)
-        if pos != -1:
-            src = _strip_diff_prefix(rest[:pos], "a/")
-            dst = _strip_diff_prefix(unquote_git_path(rest[pos + 1 :]), "b/")
-            return dst or src or None
-    if len(rest) >= 5 and len(rest) % 2 == 1:
-        mid = len(rest) // 2
-        if (
-            rest[mid] == " "
-            and rest.startswith("a/")
-            and rest[mid + 1 :] == "b/" + rest[2:mid]
-        ):
-            return rest[2:mid]
-    if rest.startswith("a/") and " b/" in rest:
-        _, dst_part = rest.rsplit(" b/", 1)
-        if dst_part:
-            return dst_part
-    return None
-
-
-def parse_header_path(rest, prefix):
-    if rest == "/dev/null":
-        return None
-    if rest.endswith("\t"):
-        rest = rest[:-1]
-    unquoted = unquote_git_path(rest)
-    if unquoted.startswith(prefix):
-        return unquoted[len(prefix) :]
-    return unquoted or None
-
-
 def iter_name_status(raw):
     tokens = raw.split("\0")
     index = 0
@@ -307,35 +192,6 @@ def iter_name_status(raw):
                 break
             yield status, [tokens[index]]
             index += 1
-
-
-def parse_rust_diff(diff_text):
-    current = None
-    in_hunk = False
-    for line in diff_text.splitlines():
-        if line.startswith("diff --git "):
-            in_hunk = False
-            current = parse_diff_git_path(line)
-            continue
-        if not in_hunk:
-            if line.startswith("--- "):
-                parsed = parse_header_path(line[4:], "a/")
-                if parsed is not None:
-                    current = parsed
-            elif line.startswith("+++ "):
-                parsed = parse_header_path(line[4:], "b/")
-                if parsed is not None:
-                    current = parsed
-            elif line.startswith("@@ "):
-                in_hunk = True
-            continue
-        path = current or "<unknown>"
-        if line.startswith("-") and TEST_ATTR.search(line):
-            yield "removed_test", path, line[1:].strip()[:80]
-        elif line.startswith("-") and ASSERT.search(line):
-            yield "removed_assertion", path, line[1:].strip()[:80]
-        elif line.startswith("+") and IGNORE.search(line):
-            yield "new_ignore_marker", path, line[1:].strip()[:80]
 
 
 def finding(kind, path, detail):
@@ -373,24 +229,6 @@ def file_findings(since, *head):
         elif SELECTION.search(paths[0]):
             out.append(finding("changed_ci_or_selection", paths[0], f"changed CI or test selection: {paths[0]}"))
     return out
-
-
-def text_rust_findings(since, *head):
-    rust_diff = git(
-        "diff",
-        "-U0",
-        "--no-color",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        "--text",
-        "--no-ext-diff",
-        "--no-textconv",
-        since,
-        *head,
-        "--",
-        "*.rs",
-    )
-    return [finding(kind, path, snippet) for kind, path, snippet in parse_rust_diff(rust_diff)]
 
 
 class EngineUnavailable(Exception):
@@ -650,16 +488,22 @@ class Side:
         return False if False in values else (True if all(v is True for v in values) else None)
 
 
+def load_parser():
+    """The tree_sitter and tree_sitter_rust modules; EngineUnavailable when they are missing or not the pinned ones."""
+    problem = parser_problem()
+    if problem:
+        raise EngineUnavailable(problem)
+    try:
+        import tree_sitter
+        import tree_sitter_rust
+    except ImportError as error:
+        raise EngineUnavailable(f"cannot import the parser ({error})") from None
+    return tree_sitter, tree_sitter_rust
+
+
 class RustModel:
     def __init__(self, cache_path):
-        problem = parser_problem()
-        if problem:
-            raise EngineUnavailable(problem)
-        try:
-            import tree_sitter
-            import tree_sitter_rust
-        except ImportError as error:
-            raise EngineUnavailable(f"cannot import the parser ({error})") from None
+        tree_sitter, tree_sitter_rust = load_parser()
         self.parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_rust.language()))
         with open(os.path.abspath(__file__), "rb") as fh:
             self.version = f"{sorted(PINS.items())} {hashlib.sha256(fh.read()).hexdigest()}"
@@ -1681,7 +1525,8 @@ def time_limit(seconds):
         signal.signal(signal.SIGALRM, previous)
 
 
-ENGINES = ("auto", "text", "parse", "both")
+ENGINES = ("auto", "parse", "both", "text")
+SETUP_HINT = "create it with `python3 -I -B scripts/test-integrity.py setup`"
 DEADLINE_MARGIN = 0.25
 
 
@@ -1689,89 +1534,60 @@ def as_json(found):
     return None if found is None else [{"kind": kind, "path": path, "detail": detail} for _, kind, path, detail in found]
 
 
-def only_in(found, other):
-    """Findings of found that other lacks, as multisets (two equal findings need two matches)."""
-    left = collections.Counter(f[1:] for f in other)
-    out = []
-    for f in found:
-        if left[f[1:]]:
-            left[f[1:]] -= 1
-        else:
-            out.append(f)
-    return out
+def evaluate(since, head=None, deadline=None, require_parse=False, start=None):
+    """Run the parse engine on since..head (default: the working tree); return a result dict.
 
-
-def evaluate(since, head=None, engine="both", deadline=None, require_parse=False, start=None):
-    """Run the engines on since..head (default: the working tree); return a result dict.
-
-    `status` is "ok", or "error" with `error` set when a forced parse engine fails or is missing.
+    `status` is "ok", or "error" with `error` set when the parse engine's venv is missing or wrong. A
+    parse engine that times out or fails leaves the file-level findings, and `parse_engine_incomplete`
+    too when require_parse.
     """
     start = time.monotonic() if start is None else start
-    extra = [head] if head else []
-    files = file_findings(since, *extra)
-    text = None if engine == "parse" else files + text_rust_findings(since, *extra)
+    try:
+        load_parser()
+    except EngineUnavailable as problem:
+        return {"status": "error", "error": f"parse engine unavailable: {problem}; {SETUP_HINT}"}
+    files = file_findings(since, *([head] if head else []))
     parse = warning = None
     renamed, notes = [], []
-    hard = engine == "parse" or require_parse
-    if engine != "text":
-        try:
-            with time_limit(None if deadline is None else deadline - (time.monotonic() - start) - DEADLINE_MARGIN):
-                rust, uncompiled, renamed, notes = parse_rust_findings(since, head)
-            parse = [f for f in files if not (f[1] in ("deleted_test_file", "renamed_test_file")
-                                              and f[2] in uncompiled)] + rust
-        except EngineUnavailable as problem:
-            warning = f"parse engine unavailable: {problem}; create it with `python3 -I -B scripts/test-integrity.py setup`"
-            if hard:
-                return {"status": "error", "error": warning}
-        except ParseTimeout as problem:
-            warning = f"parse engine {problem}"
-        except Exception as problem:
-            warning = f"parse engine failed: {type(problem).__name__}: {problem}"
-            if engine == "parse":
-                return {"status": "error", "error": warning}
-    incomplete = []
-    if warning and hard:
-        incomplete = [(f"parse engine incomplete: {warning}", "parse_engine_incomplete", "-", warning)]
+    try:
+        with time_limit(None if deadline is None else deadline - (time.monotonic() - start) - DEADLINE_MARGIN):
+            rust, uncompiled, renamed, notes = parse_rust_findings(since, head)
+        parse = [f for f in files if not (f[1] in ("deleted_test_file", "renamed_test_file")
+                                          and f[2] in uncompiled)] + rust
+    except EngineUnavailable as problem:
+        return {"status": "error", "error": f"parse engine unavailable: {problem}; {SETUP_HINT}"}
+    except ParseTimeout as problem:
+        warning = f"parse engine {problem}"
+    except Exception as problem:
+        warning = f"parse engine failed: {type(problem).__name__}: {problem}"
+    findings = files if parse is None else parse
+    if warning and require_parse:
+        findings = findings + [(f"parse engine incomplete: {warning}", "parse_engine_incomplete", "-", warning)]
         warning += "; failing closed because the parse engine is required"
     elif warning:
-        warning += "; text engine only"
+        warning += "; file-level findings only"
     if notes:
         warning = "; ".join(([warning] if warning else []) + notes)
-    disagreements = [] if parse is None or text is None else (
-        [("text_only", f) for f in only_in(text, parse)] + [("parse_only", f) for f in only_in(parse, text)])
-    if engine == "parse":
-        used, findings = "parse", parse or []
-    elif parse is None:
-        used, findings = "text", text
-    else:
-        used, findings = "text+parse", text + [f for kind, f in disagreements if kind == "parse_only"]
-    findings = findings + incomplete
-    return {"status": "ok", "engine": used, "findings": findings, "parse": parse, "text": text,
-            "disagreements": disagreements, "warning": warning, "renamed": renamed}
+    return {"status": "ok", "engine": "parse", "findings": findings, "parse": parse, "warning": warning,
+            "renamed": renamed}
 
 
-def diff(base, json_path=None, engine="auto", deadline=None, require_parse=False):
+def diff(base, json_path=None, deadline=None, require_parse=False):
     start = time.monotonic()
     since = git("merge-base", base, "HEAD").strip()
     head = git("rev-parse", "HEAD").strip()
-    result = evaluate(since, None, engine, deadline, require_parse, start)
+    result = evaluate(since, None, deadline, require_parse, start)
     if result["status"] == "error":
         print(f"test-integrity: {result['error']}", file=sys.stderr)
         if json_path is not None:
             with open(json_path, "w", encoding="utf-8") as fh:
                 fh.write(json.dumps({"base": since, "head": head, "findings": [], "error": result["error"]}) + "\n")
         return 2
-    findings, parse, text, warning = result["findings"], result["parse"], result["text"], result["warning"]
-    disagreements = result["disagreements"]
+    findings, warning = result["findings"], result["warning"]
     renamed = [{"path": path, "from": old, "to": new} for path, old, new in result["renamed"]]
     if json_path is not None:
-        payload = {"base": since, "head": head, "findings": as_json(findings)}
-        if engine == "both":
-            payload.update({
-                "engine": result["engine"], "parse_verdict": as_json(parse), "text_verdict": as_json(text),
-                "disagreements": [{"type": kind, "finding": as_json([f])[0]} for kind, f in disagreements],
-                "renamed_tests": renamed,
-            })
+        payload = {"base": since, "head": head, "findings": as_json(findings), "engine": result["engine"],
+                   "parse_verdict": as_json(result["parse"]), "renamed_tests": renamed}
         if warning:
             payload["engine_warning"] = warning
         with open(json_path, "w", encoding="utf-8") as fh:
@@ -1782,14 +1598,7 @@ def diff(base, json_path=None, engine="auto", deadline=None, require_parse=False
         print(f"test-integrity: no test, assertion, golden file or test selection removed or weakened since {since[:10]}")
     for item in renamed:
         print(f"test-integrity: renamed test in {item['path']}: {item['from']} -> {item['to']} (same body; not a finding)")
-    if engine == "both" and parse is not None:
-        only = collections.Counter(kind for kind, _ in disagreements)
-        print(f"test-integrity: findings by engine: parse {len(parse)}, text {len(text)}; "
-              f"text only {only['text_only']}, parse only {only['parse_only']}")
-    if result["engine"] == "text+parse":
-        print("test-integrity: engine: text+parse (the parse engine only adds findings)")
-    else:
-        print(f"test-integrity: engine: {result['engine']}" + (f" ({warning})" if warning else ""))
+    print(f"test-integrity: engine: {result['engine']}" + (f" ({warning})" if warning else ""))
     return 1 if findings else 0
 
 
@@ -1797,21 +1606,20 @@ LABELS = ("genuine", "benign", "noise")
 
 
 def load_labels(path):
-    """{commit or prefix: (label, label of its text-only findings)} from a JSON object (a label, or
-    {"label": ..., "text_only": ...} per commit) or TSV lines `COMMIT<TAB>LABEL[<TAB>TEXT_ONLY_LABEL]`."""
+    """{commit or prefix: label} from a JSON object (a label, or {"label": ...} per commit) or TSV lines
+    `COMMIT<TAB>LABEL`; a third TSV column, once the text engine's label, is ignored."""
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
     if text.lstrip().startswith("{"):
-        rows = [(k, *((v,) if isinstance(v, str) else (v.get("label"), v.get("text_only")))) for k, v in json.loads(text).items()]
+        rows = [(k, v.get("label") if isinstance(v, dict) else v) for k, v in json.loads(text).items()]
     else:
         rows = [line.split("\t") for line in text.splitlines() if line.strip() and not line.startswith("#")]
     labels = {}
     for row in rows:
-        commit, label, text_only = (list(row) + [None, None])[:3]
-        text_only = text_only or label
-        if not commit or label not in LABELS or text_only not in LABELS:
+        commit, label = (list(row) + [None, None])[:2]
+        if not commit or label not in LABELS:
             raise ValueError(f"{path}: {row!r} needs a commit and a label in {', '.join(LABELS)}")
-        labels[commit.strip()] = (label, text_only)
+        labels[commit.strip()] = label
     return labels
 
 
@@ -1820,10 +1628,10 @@ def label_of(labels, commit):
 
 
 def sample(out_path, count=50, rev="origin/trunk", deadline=3.0, labels=None):
-    """Run both engines over the last `count` first-parent commits of rev that touch Rust; write a JSON summary.
+    """Run the parse engine over the last `count` first-parent commits of rev that touch Rust; write a JSON summary.
 
     Each commit gets the gate's parse deadline. A commit whose parse engine timed out or failed is counted
-    as incomplete, never as clean, and is left out of the parse flag-rate denominator. With labels (from
+    as incomplete, never as clean, and is left out of the flag-rate denominator. With labels (from
     load_labels), the noise rate and criterion 4 are reported too.
     """
     labels = labels or {}
@@ -1833,64 +1641,44 @@ def sample(out_path, count=50, rev="origin/trunk", deadline=3.0, labels=None):
         parents = git("rev-list", "--parents", "-n", "1", commit).split()
         if len(parents) < 2:
             continue
-        result = evaluate(parents[1], commit, "both", deadline)
-        parse, text = result["parse"], result["text"]
-        kinds = collections.Counter(kind for kind, _ in result["disagreements"])
+        result = evaluate(parents[1], commit, deadline)
+        if result["status"] == "error":
+            print(f"test-integrity: {result['error']}", file=sys.stderr)
+            return 2
+        parse = result["parse"]
         rows.append({
             "commit": commit, "subject": git("log", "-1", "--format=%s", commit).strip(),
-            "parse_verdict": None if parse is None else len(parse), "text_verdict": len(text),
-            "union": len(result["findings"]), "text_only": kinds["text_only"], "parse_only": kinds["parse_only"],
-            "renamed_tests": len(result["renamed"]), "parse_incomplete": parse is None,
-            "disagreements": [{"type": kind, "finding": as_json([f])[0]} for kind, f in result["disagreements"]],
-            "engine_warning": result["warning"],
+            "parse_verdict": None if parse is None else len(parse), "renamed_tests": len(result["renamed"]),
+            "parse_incomplete": parse is None, "engine_warning": result["warning"],
+            "label": label_of(labels, commit),
         })
     measured = [r for r in rows if not r["parse_incomplete"]]
-
-    def flagged(key):
-        return sum(1 for r in measured if r[key])
-
+    flagged_rows = [r for r in measured if r["parse_verdict"]]
+    rate = (lambda n: round(n / len(measured), 4) if measured else None)
     summary = {
         "rev": rev, "commits": len(rows), "deadline_seconds": deadline,
         "parse_incomplete": len(rows) - len(measured), "denominator": len(measured),
-        "flagged": {key: flagged(key) for key in ("parse_verdict", "text_verdict", "union")},
-        "parse_only_flagged": sum(1 for r in measured if r["parse_verdict"] and not r["text_verdict"]),
-        "text_only_flagged": sum(1 for r in measured if r["text_verdict"] and not r["parse_verdict"]),
-        "findings": {key: sum(r[key] for r in measured)
-                     for key in ("parse_verdict", "text_verdict", "union", "text_only", "parse_only", "renamed_tests")},
-        "rows": rows,
-    }
-    rate = (lambda n: round(n / len(measured), 4) if measured else None)
-    summary["parse_flag_rate"] = rate(summary["flagged"]["parse_verdict"])
-    for r in rows:
-        r["label"], r["text_only_label"] = label_of(labels, r["commit"]) or (None, None)
-    flagged_rows = [r for r in measured if r["parse_verdict"]]
-    text_only_rows = [r for r in measured if r["text_only"]]
-    brief = (lambda r: {"commit": r["commit"], "subject": r["subject"]})
-    summary.update({
-        "raw_flag_rate": rate(len(flagged_rows)), "union_flag_rate": rate(summary["flagged"]["union"]),
+        "flagged": len(flagged_rows),
+        "findings": {key: sum(r[key] for r in measured) for key in ("parse_verdict", "renamed_tests")},
+        "parse_flag_rate": rate(len(flagged_rows)), "raw_flag_rate": rate(len(flagged_rows)),
         "labelled": {label: sum(1 for r in flagged_rows if r["label"] == label) for label in LABELS},
         "noise_rate": rate(sum(1 for r in flagged_rows if r["label"] == "noise")),
-        "unlabelled_flagged": [brief(r) for r in flagged_rows if r["label"] is None],
-        "text_only_commits": [dict(brief(r), label=r["text_only_label"]) for r in text_only_rows],
-        "genuine_text_only": sum(1 for r in text_only_rows if r["text_only_label"] == "genuine"),
-    })
-    open_items = summary["unlabelled_flagged"] or any(r["label"] is None for r in summary["text_only_commits"])
+        "unlabelled_flagged": [{"commit": r["commit"], "subject": r["subject"]}
+                               for r in flagged_rows if r["label"] is None],
+        "rows": rows,
+    }
     summary["criterion_4"] = (
-        "not met" if summary["genuine_text_only"] or (summary["noise_rate"] or 0) >= 0.05 or not measured
-        else "undetermined" if open_items or summary["parse_incomplete"] else "met")
+        "not met" if (summary["noise_rate"] or 0) >= 0.05 or not measured
+        else "undetermined" if summary["unlabelled_flagged"] or summary["parse_incomplete"] else "met")
     with open(out_path, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(summary, indent=1) + "\n")
     print(f"test-integrity: sampled {len(rows)} commits; {summary['parse_incomplete']} with the parse engine incomplete; "
-          f"of {len(measured)}: parse flags {summary['flagged']['parse_verdict']}, text {summary['flagged']['text_verdict']}, "
-          f"union {summary['flagged']['union']} (parse flag rate {summary['parse_flag_rate']}); wrote {out_path}")
+          f"of {len(measured)}: parse flags {len(flagged_rows)} (parse flag rate {summary['parse_flag_rate']}); "
+          f"wrote {out_path}")
     print(f"test-integrity: raw flag rate {summary['raw_flag_rate']} ({len(flagged_rows)}/{len(measured)}); "
-          f"noise rate {summary['noise_rate']}; genuine text-only misses {summary['genuine_text_only']}; "
-          f"criterion 4 {summary['criterion_4']}")
+          f"noise rate {summary['noise_rate']}; criterion 4 {summary['criterion_4']}")
     for item in summary["unlabelled_flagged"]:
         print(f"test-integrity: needs a label (flagged): {item['commit'][:10]} {item['subject']}")
-    for item in summary["text_only_commits"]:
-        if item["label"] is None:
-            print(f"test-integrity: needs a label (text only): {item['commit'][:10]} {item['subject']}")
     return 0
 
 
@@ -2105,9 +1893,13 @@ def main(argv):
         if parsed is None:
             print(__doc__, file=sys.stderr)
             return 2
-        if parsed[2] != "text":
-            reexec_into_venv(argv)
-        return diff(*parsed)
+        base, json_path, engine, deadline, require_parse = parsed
+        if engine == "text":
+            print("test-integrity: the text engine was retired; the parse engine is the only Rust engine "
+                  "(drop --engine, which is a no-op alias for one release)", file=sys.stderr)
+            return 2
+        reexec_into_venv(argv)
+        return diff(base, json_path, deadline, require_parse)
     if argv == ["setup"]:
         return setup()
     if argv and argv[0] == "sample":

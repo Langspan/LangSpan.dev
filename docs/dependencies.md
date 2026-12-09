@@ -79,10 +79,10 @@ manylinux x86_64, CPython 3.11 to 3.15), into a venv under the repository's Git
 common directory; neither has a runtime dependency, and together they take
 about 1.6 MB. Nothing in LangSpan's build links them. The install is their one
 network access; they make no request at run time and collect no telemetry.
-Without the venv the script falls back to its text engine and says so.
-Python's own `ast` cannot read Rust, and a hand-written Rust lexer is what the
-text engine's false positives came from; another Rust parser could replace
-them behind `RustModel` in the script.
+Without the venv the diff exits 2 and names the setup command; there is no
+fallback engine. Python's own `ast` cannot read Rust, and matching changed
+diff lines is what the retired text engine's false positives came from;
+another Rust parser could replace them behind `RustModel` in the script.
 
 The fuzz targets in `fuzz/` (`.github/workflows/fuzz.yml`,
 [issue #338](https://github.com/Langspan/LangSpan.dev/issues/338)) are a
