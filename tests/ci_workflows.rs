@@ -3400,6 +3400,33 @@ fn check_sh_ignores_a_process_it_did_not_start_that_names_the_target_directory()
 }
 
 #[test]
+fn linux_test_shards_run_the_parse_engine_cases_of_test_integrity_and_fail_without_its_venv() {
+    let check = workflow("check.yml");
+    let shard = job(&check, "linux-tests");
+    for line in [
+        "        env:\n          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv\n        run: python3 -I -B scripts/test-integrity.py setup\n",
+        "      - name: Run this shard of the tests\n        env:\n          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv\n          LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV: \"1\"\n",
+    ] {
+        assert!(shard.contains(line), "linux-tests lacks {line}");
+    }
+    let setup = shard.find("scripts/test-integrity.py setup").unwrap();
+    assert!(
+        setup < shard.find("name: Run this shard of the tests").unwrap(),
+        "linux-tests installs the parse engine after its tests ran"
+    );
+    let tests = read("tests/test_integrity.py");
+    assert!(
+        tests.contains("os.environ.get(\"LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV\") == \"1\"")
+            && tests.contains("@unittest.skipIf(VENV is None and not REQUIRE_VENV, NO_VENV)"),
+        "tests/test_integrity.py no longer fails its parse engine cases when CI requires the venv"
+    );
+    assert!(
+        !job(&check, "macos-tests").contains("LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV"),
+        "the parser wheels are pinned for manylinux only"
+    );
+}
+
+#[test]
 fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
     let text = workflow("check.yml");
     assert!(

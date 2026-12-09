@@ -1,7 +1,8 @@
 """Unit tests for scripts/test-integrity.py diff and --json output.
 
 TestIntegrityWithoutParser runs everywhere; TestIntegrityDiff needs the parse engine's venv
-(`python3 -I -B scripts/test-integrity.py setup`) and skips without it.
+(`python3 -I -B scripts/test-integrity.py setup`) and skips without it, unless
+LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV=1 (CI's Linux test shards), where a missing venv fails it.
 """
 
 import contextlib
@@ -41,6 +42,7 @@ def parse_venv():
 
 VENV = parse_venv()
 NO_VENV = "no parse engine venv; run `python3 -I -B scripts/test-integrity.py setup`"
+REQUIRE_VENV = os.environ.get("LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV") == "1"
 
 
 class Fixture(unittest.TestCase):
@@ -509,11 +511,17 @@ class TestIntegrityWithoutParser(Fixture):
         self.assertNotIn("Traceback", bad.stderr)
 
 
-@unittest.skipIf(VENV is None, NO_VENV)
+@unittest.skipIf(VENV is None and not REQUIRE_VENV, NO_VENV)
 class TestIntegrityDiff(Fixture):
     """Diff cases on the parse engine."""
 
     parser = True
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        if VENV is None:
+            raise AssertionError(f"LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV=1, but there is {NO_VENV}")
 
     def test_clean_diff_writes_empty_json_and_exits_zero(self):
         self.write("src/other.rs", "pub fn ok() -> usize { 1 }\n")

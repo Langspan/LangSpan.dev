@@ -413,6 +413,14 @@ jobs:
         run: |
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # The parse engine's venv for the cases of tests/test_integrity.py that
+      # need it; with LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV they fail, rather
+      # than skip, when it is missing. Its wheels are pinned for manylinux,
+      # so the macOS shards skip those cases.
+      - name: Install the parse engine for tests/test_integrity.py
+        env:
+          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
+        run: python3 -I -B scripts/test-integrity.py setup
       # Go and pytest for the tests in tests/auto_checks.rs that run a real
       # `go test` and pytest; LANGSPAN_REQUIRE_TOOLS fails them without
       # these. Only the full lane runs those tests. pytest goes into a
@@ -437,6 +445,8 @@ jobs:
           tmux -V
       - name: Run this shard of the tests
         env:
+          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
+          LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV: "1"
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
