@@ -540,7 +540,10 @@ mod unix {
         stop_on_panic(directory.clone(), check_runs.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
         let workspace_reader = Reader::start(directory.clone(), sender.clone())?;
-        let mut liveness_worker = LivenessWorker::start(sender.clone())?;
+        let mut liveness_worker = LivenessWorker::start(
+            sender.clone(),
+            std::sync::Arc::new(crate::process::HostProcessTable),
+        )?;
         let (scan_sender, scan_receiver) = mpsc::sync_channel(1);
         let (scan_result_sender, scan_results) = mpsc::sync_channel::<ScanResult>(1);
         std::thread::Builder::new()

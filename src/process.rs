@@ -367,6 +367,24 @@ pub fn probe_all(processes: &[ProcessIdentity]) -> Vec<LivenessStatus> {
     }
 }
 
+pub(crate) trait ProcessTable: Send + Sync {
+    fn probe_all(&self, processes: &[ProcessIdentity]) -> Vec<LivenessStatus>;
+
+    fn probe(&self, process: &ProcessIdentity) -> LivenessStatus {
+        self.probe_all(std::slice::from_ref(process))
+            .pop()
+            .unwrap_or(LivenessStatus::Unknown)
+    }
+}
+
+pub(crate) struct HostProcessTable;
+
+impl ProcessTable for HostProcessTable {
+    fn probe_all(&self, processes: &[ProcessIdentity]) -> Vec<LivenessStatus> {
+        probe_all(processes)
+    }
+}
+
 /// Whether a process name is the named host's. Cursor and Antigravity are
 /// added once their process names are recorded from a real host (roadmap
 /// J12). Claude Code's native install runs the file

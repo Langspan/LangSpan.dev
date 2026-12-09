@@ -1,11 +1,15 @@
 //! Off-owner liveness worker: request jobs re-enter via `job.probed` (re-probed if prior changed) and `periodic_pending` caps periodic batches at one in flight.
 
 use super::unix::{self, LIVENESS_COALESCE_MS, now_ms};
+use crate::process::ProcessTable;
 use crate::store::{Execution, Store};
 use langspan_core::{
     Command, ErrorCode, LivenessStatus, Outcome, ProcessIdentity, SessionLiveness, State,
 };
-use std::{ops::Bound, sync::mpsc};
+use std::{
+    ops::Bound,
+    sync::{Arc, mpsc},
+};
 
 pub(super) struct Probed {
     session_id: String,
@@ -30,13 +34,16 @@ pub(super) struct Worker {
 }
 
 impl Worker {
-    pub(super) fn start(owner: mpsc::SyncSender<unix::Job>) -> std::io::Result<Self> {
+    pub(super) fn start(
+        owner: mpsc::SyncSender<unix::Job>,
+        table: Arc<dyn ProcessTable>,
+    ) -> std::io::Result<Self> {
         let (sender, jobs) = mpsc::sync_channel::<Work>(16);
         let (periodic_tx, periodic) =
             mpsc::sync_channel::<Vec<(SessionLiveness, LivenessStatus)>>(1);
         std::thread::Builder::new()
             .name("langspan-liveness".into())
-            .spawn(move || run_worker(jobs, owner, periodic_tx))?;
+            .spawn(move || run_worker(jobs, owner, periodic_tx, &*table))?;
         Ok(Self {
             sender,
             periodic,
@@ -159,6 +166,7 @@ fn run_worker(
     jobs: mpsc::Receiver<Work>,
     owner: mpsc::SyncSender<unix::Job>,
     periodic_tx: mpsc::SyncSender<Vec<(SessionLiveness, LivenessStatus)>>,
+    table: &dyn ProcessTable,
 ) {
     while let Ok(work) = jobs.recv() {
         match work {
@@ -167,7 +175,7 @@ fn run_worker(
                     .iter()
                     .map(|prior| prior.process.clone())
                     .collect();
-                let statuses = crate::process::probe_all(&processes);
+                let statuses = table.probe_all(&processes);
                 let _ = periodic_tx.try_send(observations.into_iter().zip(statuses).collect());
             }
             Work::Request {
@@ -179,7 +187,7 @@ fn run_worker(
                     continue;
                 }
                 let Some((session_id, prepared)) =
-                    probe_command(&job.request.command, prior.as_ref(), generation)
+                    probe_command(&job.request.command, prior.as_ref(), generation, table)
                 else {
                     continue;
                 };
@@ -203,6 +211,7 @@ fn probe_command(
     command: &Command,
     prior: Option<&SessionLiveness>,
     generation: u64,
+    table: &dyn ProcessTable,
 ) -> Option<(String, Command)> {
     match command {
         Command::ObserveSessionLiveness {
@@ -210,7 +219,7 @@ fn probe_command(
             process,
             ..
         } => {
-            let status = crate::process::probe(process);
+            let status = table.probe(process);
             Some((
                 session_id.clone(),
                 Command::ObserveSessionLiveness {
@@ -229,7 +238,7 @@ fn probe_command(
             let prepared = match previous {
                 Some(prev) => {
                     let pair = [prev.process.clone(), process.clone()];
-                    let exited = (crate::process::probe_all(&pair).as_slice()
+                    let exited = (table.probe_all(&pair).as_slice()
                         == [LivenessStatus::Exited, LivenessStatus::Alive])
                     .then(|| prev.process.clone());
                     Command::SessionResume {
@@ -241,7 +250,7 @@ fn probe_command(
                 None => Command::ObserveSessionLiveness {
                     session_id: session_id.clone(),
                     process: process.clone(),
-                    status: crate::process::probe(process),
+                    status: table.probe(process),
                 },
             };
             Some((session_id.clone(), prepared))
@@ -317,6 +326,9 @@ fn record_batch(store: &mut Store, batch: Vec<(SessionLiveness, LivenessStatus)>
         }
     }
 }
+
+#[cfg(test)]
+mod sim_tests;
 
 #[cfg(test)]
 mod tests {
