@@ -1,6 +1,6 @@
 # Ratchet allowlist for scripts/test-deadlines.py: path<TAB>count.
 # A file not listed may hold none. Lower a count or remove the line as
-# raw sleeps and short (< 5 s) wait/poll ceilings migrate to tests/support/mod.rs;
+# raw sleeps and short (< 5 s) wait/poll ceilings migrate to tests/support/waits.rs;
 # never raise a count.
 tests/anchored_notes.rs	4
 tests/antigravity.rs	1

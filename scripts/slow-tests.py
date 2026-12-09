@@ -58,7 +58,7 @@ def main(argv):
     for seconds, binary, name in over:
         print(
             f"slow-tests.py: {binary} {name} took {seconds:.1f} s, over {LIMIT_S:.0f} s; "
-            "wait on the condition (tests/support/mod.rs) or shorten the delay it "
+            "wait on the condition (tests/support/waits.rs) or shorten the delay it "
             "tests, or name it slow_… with a comment saying why",
             file=sys.stderr,
         )

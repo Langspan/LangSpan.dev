@@ -3,7 +3,7 @@
 Usage: python3 -I -B scripts/test-deadlines.py DIR [--allowlist PATH]
 
 Raw sleeps and short hardcoded wait/poll ceilings flake under load. Wait on
-the real signal with the shared helpers in tests/support/mod.rs using a ceiling
+the real signal with the shared helpers in tests/support/waits.rs using a ceiling
 of at least 5 s, or mark a deliberate short-timeout test with
 `// INVARIANT: <reason>` on the same line or the line above.
 """
