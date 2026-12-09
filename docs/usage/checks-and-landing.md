@@ -72,6 +72,10 @@ waits (also in `status` and on the dashboard). `langspan land-cancel WORKSPACE
 If the push is refused because the target moved, it combines again and
 retries, at most three attempts, and lands a new tree only with a passing check
 for it. A refusal by a hook or a protection rule is not retried.
+When Git reports the push as stale and the target does not hold the
+candidate, a submission clears its saved push candidate, so a later run lands
+again instead of ending `push_unknown`. A failed push whose candidate is on the
+target anyway is recorded as landed, once.
 
 | Exit | Meaning |
 | --- | --- |

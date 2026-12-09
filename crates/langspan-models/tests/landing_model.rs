@@ -240,12 +240,12 @@ struct Landing {
     keeper_exits: u8,
     outside_writes: u8,
     faults: u8,
-    fix: bool,
+    before_fix: bool,
 }
 
 impl Landing {
     fn clears_pending(&self, definitive: bool) -> bool {
-        self.fix && definitive
+        !self.before_fix && definitive
     }
 
     fn step(&self, last: &World, action: Action) -> Option<(World, String)> {
@@ -548,21 +548,26 @@ fn landers() -> usize {
     }
 }
 
-fn model(fix: bool) -> Landing {
+fn model() -> Landing {
     let landers = landers();
     Landing {
         landers,
         ticks: 2 + landers as u8 / 2,
         keeper_exits: 1,
-        outside_writes: u8::from(fix),
-        faults: u8::from(fix),
-        fix,
+        outside_writes: 1,
+        faults: 1,
+        before_fix: false,
     }
 }
 
 #[test]
-fn a_refused_landing_whose_turn_is_lost_ends_push_unknown_today_issue_1385() {
-    let run = check(model(false));
+fn before_the_fix_a_refused_landing_whose_turn_is_lost_ends_push_unknown_issue_1385() {
+    let run = check(Landing {
+        outside_writes: 0,
+        faults: 0,
+        before_fix: true,
+        ..model()
+    });
     run.assert_safe();
     let trace = run
         .trace(DEFINITE)
@@ -585,7 +590,7 @@ fn a_refused_landing_whose_turn_is_lost_ends_push_unknown_today_issue_1385() {
 
 #[test]
 fn clearing_the_pending_write_on_a_definite_rejection_ends_every_landing() {
-    let run = check(model(true));
+    let run = check(model());
     run.assert_safe();
     if let Some(trace) = run.trace(DEFINITE) {
         panic!("a landing without a timed-out write does not land: {trace:?}");

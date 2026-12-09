@@ -869,7 +869,14 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
     let metadata: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let fast = profile(&read(".config/nextest.toml"), "ci-fast");
     assert_eq!(fast.matches("package(").count(), 2, "{fast}");
-    for term in ["rdeps(", "all()", "kind(test)", "package(~", "package(/"] {
+    for term in [
+        "rdeps(",
+        "all()",
+        "kind(test)",
+        "package(~",
+        "package(/",
+        "binary(",
+    ] {
         assert!(
             !fast.contains(term),
             "the ci-fast filter has {term}: {fast}"

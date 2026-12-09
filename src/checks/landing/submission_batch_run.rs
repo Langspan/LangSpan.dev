@@ -151,6 +151,19 @@ impl BatchRun {
         Ok(push)
     }
 
+    pub(in crate::checks::landing) fn refused(&self, error: &str) -> Result<(), Error> {
+        for (path, _) in &self.submissions {
+            update(path, |r| r.push = None)?;
+            super::owner::log(
+                path,
+                &format!(
+                    "The remote refused the write as stale, so nothing was written; the next try lands again. {error}"
+                ),
+            )?;
+        }
+        Ok(())
+    }
+
     pub(in crate::checks::landing) fn confirmed(
         &self,
         state: &Path,

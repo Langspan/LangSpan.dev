@@ -502,6 +502,21 @@ pub(crate) fn ask(
     Ok(response)
 }
 
+// Issue #1385: Git's own report that the write was refused as stale, from
+// the end of its output that `push_candidate` keeps; never the server's lines.
+fn rejected_as_stale(refusal: &str) -> bool {
+    let Some((_, said)) = refusal.rsplit_once("Git reported: ") else {
+        return false;
+    };
+    said.split(" | ").any(|line| {
+        line.starts_with("hint: Updates were rejected because")
+            || (line.starts_with("! [rejected]")
+                && ["(non-fast-forward)", "(fetch first)", "(stale info)"]
+                    .iter()
+                    .any(|why| line.ends_with(why)))
+    })
+}
+
 fn coordinator_error(code: &str, message: &str) -> crate::Error {
     let cause = format!("{code}: {message}");
     if code == ErrorCode::TurnLost.as_str() || code == ErrorCode::CoordinationUnavailable.as_str() {
@@ -1410,49 +1425,88 @@ fn attempt(
                 }
             },
         };
-        let Some(error) = refusal else {
-            record(attempts, &tip, commit, AttemptResult::Landed {});
-            let recorded = batch.confirmed(state_dir, root, &push);
-            return Ok(match recorded {
-                Ok(landing) => Landed::Landed {
-                    landing,
-                    attempts: attempts.clone(),
-                    notes: merged.notes,
-                    renames: merged.renames,
-                    waited_ms: 0,
-                    replayed: false,
-                    unfinished_push,
-                },
-                Err(error) => Landed::PushedNotRecorded {
-                    remote: target.remote.clone(),
-                    onto: target.onto.clone(),
-                    target_oid: tip,
+        if let Some(error) = refusal {
+            let now = integrate::remote_tip(
+                root,
+                &target.remote,
+                &target.onto,
+                Instant::now() + GIT_BUDGET,
+            )?;
+            if now == tip {
+                record(attempts, &tip, commit, AttemptResult::Refused {});
+                return Ok(Landed::Refused {
                     combined: merged,
-                    check_id: check.check_id,
-                    error: error.to_string(),
-                    verify,
+                    error,
                     attempts: attempts.clone(),
-                },
-            });
-        };
-        let now = integrate::remote_tip(
-            root,
-            &target.remote,
-            &target.onto,
-            Instant::now() + GIT_BUDGET,
-        )?;
-        if now == tip {
-            record(attempts, &tip, commit, AttemptResult::Refused {});
-            return Ok(Landed::Refused {
-                combined: merged,
-                error,
-                attempts: attempts.clone(),
-            });
+                });
+            }
+            if !integrate::is_ancestor(root, &merged.commit, &now, Instant::now() + GIT_BUDGET)? {
+                if rejected_as_stale(&error) {
+                    batch.refused(&error)?;
+                }
+                record(attempts, &tip, commit, AttemptResult::Moved {});
+                moved = true;
+                continue;
+            }
+            unfinished_push = Some(error);
         }
-        record(attempts, &tip, commit, AttemptResult::Moved {});
-        moved = true;
+        record(attempts, &tip, commit, AttemptResult::Landed {});
+        let recorded = batch.confirmed(state_dir, root, &push);
+        return Ok(match recorded {
+            Ok(landing) => Landed::Landed {
+                landing,
+                attempts: attempts.clone(),
+                notes: merged.notes,
+                renames: merged.renames,
+                waited_ms: 0,
+                replayed: false,
+                unfinished_push,
+            },
+            Err(error) => Landed::PushedNotRecorded {
+                remote: target.remote.clone(),
+                onto: target.onto.clone(),
+                target_oid: tip,
+                combined: merged,
+                check_id: check.check_id,
+                error: error.to_string(),
+                verify,
+                attempts: attempts.clone(),
+            },
+        });
     }
     Ok(Landed::GaveUp {
         attempts: attempts.clone(),
     })
+}
+
+#[cfg(test)]
+mod stale_refusal_tests {
+    use super::rejected_as_stale;
+
+    fn refusal(said: &str) -> String {
+        format!("push to \"origin\" failed (exit status: 1). Git reported: {said}")
+    }
+
+    #[test]
+    fn only_gits_own_stale_rejection_counts() {
+        let non_ff = "! [rejected] abc -> trunk (non-fast-forward) | error: failed to push some refs to 'hub' | hint: See the 'Note about fast-forwards' in 'git push --help' for details.";
+        let fetch_first = "hint: Updates were rejected because the remote contains work that you do not | hint: have locally. | hint: See the 'Note about fast-forwards' in 'git push --help' for details.";
+        assert!(rejected_as_stale(&refusal(non_ff)));
+        assert!(rejected_as_stale(&refusal(fetch_first)));
+        assert!(rejected_as_stale(&refusal(
+            "! [rejected] abc -> trunk (stale info)"
+        )));
+        for not_stale in [
+            "remote: ! [rejected] abc -> trunk (fetch first) | error: failed to push some refs to 'hub'",
+            "remote: hint: Updates were rejected because the remote contains work",
+            "! [remote rejected] abc -> trunk (pre-receive hook declined) | error: failed to push some refs to 'hub'",
+            "error: failed to push some refs to 'hub'",
+            "fatal: the remote end hung up unexpectedly",
+        ] {
+            assert!(!rejected_as_stale(&refusal(not_stale)), "{not_stale}");
+        }
+        assert!(!rejected_as_stale(
+            "! [rejected] abc -> trunk (non-fast-forward)"
+        ));
+    }
 }
