@@ -36,7 +36,7 @@ fn signal(flag: &str, pids: &[String]) {
     assert!(failed.is_empty(), "kill {flag} failed for {failed:?}");
 }
 
-// R1 and R3 read Git's English refusal, so every child runs in the C locale.
+// A landing forces the C locale on its write; these tests also keep every other child in it.
 fn submit_in_c(w: &World, oid: &str, env: &[(&str, &Path)]) -> PathBuf {
     let (c, unset) = (Path::new("C"), Path::new(""));
     let mut all = vec![("LC_ALL", c), ("LANG", c), ("LANGUAGE", unset)];

@@ -140,10 +140,15 @@ pub(crate) fn push_candidate(
         return Ok(None);
     }
     let written = write_status(&out, &destination);
-    let reported = match &written {
-        Some((_, summary)) => format!("{} | {said}", git::said(summary.as_bytes())),
-        None => said.clone(),
-    };
+    let summary = written
+        .as_ref()
+        .map(|(_, summary)| git::said(summary.as_bytes()))
+        .unwrap_or_default();
+    let reported = [summary.as_str(), said.as_str()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" | ");
     let cause = format!("push to {remote:?} failed ({status}). Git reported: {reported}");
     let transport = status.code() == Some(128) || said.contains("error: RPC failed");
     if transport && !crate::git::remote::permanent(&said) {
@@ -153,29 +158,36 @@ pub(crate) fn push_candidate(
     Ok(Some(Refusal { cause, status }))
 }
 
-// Git's porcelain status line for the one destination: `flag TAB from:to TAB
-// summary`, never translated. Server text arrives on standard error, not here.
+// Only Git's own `[rejected]` reasons are local Git text: `[remote rejected]` carries the
+// server's words and a pre-push hook's output joins this stream, so any count of
+// `flag TAB from:to TAB summary` lines for the destination but one is Other.
 fn write_status(out: &[u8], destination: &str) -> Option<(WriteStatus, String)> {
-    String::from_utf8_lossy(out).lines().find_map(|line| {
-        let mut fields = line.splitn(3, '\t');
-        let (flag, refs, summary) = (fields.next()?, fields.next()?, fields.next()?);
-        if flag.len() != 1 || refs.rsplit_once(':').map(|(_, to)| to) != Some(destination) {
-            return None;
-        }
-        let status = match (flag, summary) {
+    let text = String::from_utf8_lossy(out);
+    let lines: Vec<(&str, &str)> = text
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, '\t');
+            let (flag, refs, summary) = (fields.next()?, fields.next()?, fields.next()?);
+            let flag = matches!(flag, " " | "+" | "-" | "*" | "!" | "=").then_some(flag)?;
+            (refs.rsplit_once(':').map(|(_, to)| to) == Some(destination))
+                .then_some((flag, summary))
+        })
+        .collect();
+    let status = match lines.as_slice() {
+        [] => return None,
+        [
             (
                 "!",
                 "[rejected] (fetch first)"
                 | "[rejected] (non-fast-forward)"
                 | "[rejected] (stale info)",
-            ) => WriteStatus::Stale,
-            ("!", summary) if summary.starts_with("[remote rejected]") => {
-                WriteStatus::RemoteRejected
-            }
-            _ => WriteStatus::Other,
-        };
-        Some((status, summary.to_owned()))
-    })
+            ),
+        ] => WriteStatus::Stale,
+        [("!", summary)] if summary.starts_with("[remote rejected]") => WriteStatus::RemoteRejected,
+        _ => WriteStatus::Other,
+    };
+    let summaries: Vec<&str> = lines.iter().map(|(_, summary)| *summary).collect();
+    Some((status, summaries.join("; ")))
 }
 
 #[cfg(test)]
@@ -224,5 +236,34 @@ mod write_status_tests {
         assert_eq!(write_status(other_ref.as_bytes(), "refs/heads/trunk"), None);
         let human = " ! [rejected]        HEAD -> trunk (fetch first)\nremote: !\tx:refs/heads/trunk\t[rejected] (fetch first)\n";
         assert_eq!(write_status(human.as_bytes(), "refs/heads/trunk"), None);
+    }
+
+    #[test]
+    fn more_than_one_status_line_for_the_destination_is_other() {
+        let stale = "!\tHEAD:refs/heads/trunk\t[rejected] (fetch first)\n";
+        let forward = " \tHEAD:refs/heads/trunk\t0e1f2a3..4b5c6d7\n";
+        let declined = "!\tHEAD:refs/heads/trunk\t[remote rejected] (pre-receive hook declined)\n";
+        for out in [
+            format!("To ../hub2.git\n{stale}Done\nTo ../hub.git\n{forward}Done\n"),
+            format!("To ../hub.git\n{stale}{declined}Done\n"),
+            format!("{stale}To ../hub.git\n{declined}Done\n"),
+        ] {
+            let got = write_status(out.as_bytes(), "refs/heads/trunk").map(|(status, _)| status);
+            assert_eq!(got, Some(WriteStatus::Other), "{out}");
+        }
+        for flag in ["?", "!!", "x", ""] {
+            let out = format!("{flag}\tHEAD:refs/heads/trunk\t[rejected] (fetch first)\n");
+            assert_eq!(
+                write_status(out.as_bytes(), "refs/heads/trunk"),
+                None,
+                "{out}"
+            );
+        }
+        let bad_flag_then_stale = format!("?{}{stale}", &declined[1..]);
+        assert_eq!(
+            write_status(bad_flag_then_stale.as_bytes(), "refs/heads/trunk")
+                .map(|(status, _)| status),
+            Some(WriteStatus::Stale)
+        );
     }
 }

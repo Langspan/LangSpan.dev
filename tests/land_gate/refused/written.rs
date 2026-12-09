@@ -6,7 +6,7 @@ const GIT_IN_GERMAN: &str = r#"#!/bin/sh
 locale=${LC_ALL:-${LC_MESSAGES:-$LANG}}
 case " $* " in
 *" push "*)
-    echo "$locale" >> "$WORK/.git/push-locales"
+    echo "$locale/$LANGUAGE" >> "$WORK/.git/push-locales"
     case "$locale" in
     de*)
         said=$(mktemp)
@@ -43,7 +43,7 @@ fn git_in_german(w: &World) -> PathBuf {
     ))
 }
 
-fn lands_after_a_refused_write_and_a_lost_turn(env: &[(&str, &Path)]) -> World {
+fn lands_after_a_refused_write_and_a_lost_turn(env: &[(&str, &Path)]) -> (World, String) {
     let w = World::new();
     let oid = w.commit("Alice", "one", "1");
     move_the_remote_on_write(&w, 1);
@@ -68,30 +68,32 @@ fn lands_after_a_refused_write_and_a_lost_turn(env: &[(&str, &Path)]) -> World {
         "3",
         "the base, the outside commit and one landing"
     );
-    w
+    (w, log)
 }
 
 #[test]
 fn a_stale_refusal_in_a_translated_git_clears_the_pending_write() {
     let (none, german) = (Path::new(""), Path::new("de_DE.UTF-8"));
-    let w = lands_after_a_refused_write_and_a_lost_turn(&[
+    let (w, _) = lands_after_a_refused_write_and_a_lost_turn(&[
         ("LC_ALL", none),
         ("LANG", german),
         ("LC_MESSAGES", german),
+        ("LANGUAGE", Path::new("de")),
     ]);
     let locales = fs::read_to_string(w.work().join(".git/push-locales")).unwrap();
-    assert!(locales.lines().all(|locale| locale == "C"), "{locales}");
+    assert!(locales.lines().all(|locale| locale == "C/"), "{locales}");
 }
 
 #[test]
 fn a_stale_refusal_with_gits_advice_turned_off_clears_the_pending_write() {
-    lands_after_a_refused_write_and_a_lost_turn(&[
+    let (_, log) = lands_after_a_refused_write_and_a_lost_turn(&[
         ("GIT_CONFIG_COUNT", Path::new("2")),
         ("GIT_CONFIG_KEY_0", Path::new("advice.pushUpdateRejected")),
         ("GIT_CONFIG_VALUE_0", Path::new("false")),
         ("GIT_CONFIG_KEY_1", Path::new("advice.pushFetchFirst")),
         ("GIT_CONFIG_VALUE_1", Path::new("false")),
     ]);
+    assert!(!log.contains("hint:"), "{log}");
 }
 
 // The hook moves the remote and declines once, with a spoofed stale line.
@@ -103,11 +105,17 @@ if mkdir declined 2>/dev/null; then
 fi
 "#;
 
-fn a_write_declined_by(hook: &str) {
+const SPOOF_A_STALE_STATUS: &str =
+    "#!/bin/sh\nprintf '!\\tHEAD:refs/heads/trunk\\t[rejected] (fetch first)\\n'\n";
+
+fn a_write_declined_by(hook: &str, spoof: bool) {
     let w = World::new();
     let outside = outside_commit(&w);
     let oid = w.commit("Alice", "one", "1");
     support::write_executable(w.hub().join("hooks").join(hook), DECLINE_ONCE);
+    if spoof {
+        support::write_executable(w.work().join(".git/hooks/pre-push"), SPOOF_A_STALE_STATUS);
+    }
     let receipt = submit_in_c(&w, &oid, &[]);
     let r = terminal(&receipt);
     let log = owner_log(&receipt);
@@ -125,10 +133,15 @@ fn a_write_declined_by(hook: &str) {
 
 #[test]
 fn a_write_a_pre_receive_hook_declines_keeps_its_pending_write() {
-    a_write_declined_by("pre-receive");
+    a_write_declined_by("pre-receive", false);
+}
+
+#[test]
+fn a_declined_write_after_a_pre_push_hook_spoofs_a_stale_status_keeps_its_pending_write() {
+    a_write_declined_by("pre-receive", true);
 }
 
 #[test]
 fn a_write_an_update_hook_declines_keeps_its_pending_write() {
-    a_write_declined_by("update");
+    a_write_declined_by("update", false);
 }
