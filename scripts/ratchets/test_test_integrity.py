@@ -101,6 +101,17 @@ def verdicts(base_files, head_files, venv=None):
 
 
 T2 = "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n    assert!(x > 0);\n}\n"
+NEXTEST = """[[profile.default.overrides]]
+filter = "test(/(^|::)slow_/)"
+
+[profile.ci-fast]
+default-filter = '''
+kind(lib) - test(/(^|::)slow_/)
+'''
+
+[[profile.default.scripts]]
+filter = "binary(=docs) & test(/^the_(docs_lead_|threat_model_)/)"
+"""
 CHECK_CFG = '[package]\nname = "p"\nversion = "0.1.0"\n[lints.rust]\nunexpected_cfgs = {{ level = "warn", check-cfg = [\n{}] }}\n'
 CACHE_BASE = {"src/lib.rs": "#[cfg(foo)]\nmod t;\n", "src/t.rs": "#[test]\nfn t() {\n    assert_eq!(1, 1);\n}\n"}
 CACHE_HEAD = {"src/lib.rs": "#[cfg(foo)]\nmod t;\n", "src/t.rs": "// gone\n"}
@@ -669,6 +680,25 @@ class TestIntegrityDiff(unittest.TestCase):
             {"tests/a.rs": "#[test]\nfn new_name() {\n    assert_eq!(1, 2);\n}\n"},
             "removed test in tests/a.rs: #[test]",
         )
+
+    def test_a_rename_into_or_out_of_a_nextest_name_filter_is_a_finding(self):
+        nextest = {".config/nextest.toml": NEXTEST}
+        same = "#[test]\nfn {}() {{\n    assert_eq!(1, 1);\n}}\n"
+        for label, files, old_name, new_name in (
+            ("into_an_excluded_name", nextest, "t", "slow_t"),
+            ("out_of_a_selected_name", nextest, "the_docs_lead_t", "t"),
+            ("unreadable_config", {".config/nextest.toml": "[profile.ci\n"}, "t", "u"),
+            ("unparsed_filter", {".config/nextest.toml": '[profile.ci]\ndefault-filter = "test(t"\n'}, "t", "u"),
+        ):
+            with self.subTest(label):
+                self.assert_flagged(
+                    {**files, "tests/a.rs": same.format(old_name)},
+                    {**files, "tests/a.rs": same.format(new_name)},
+                    f"renamed test in tests/a.rs matches a name filter in .config/nextest.toml: {old_name} -> {new_name}",
+                )
+        res = run_diff({**nextest, "tests/a.rs": same.format("t")}, {**nextest, "tests/a.rs": same.format("u")}, both=True)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(res.data["renamed_tests"], [{"path": "tests/a.rs", "from": "t", "to": "u"}])
 
     def test_the_mod_cache_survives_timeouts_and_alarms(self):
         driver = """

@@ -709,6 +709,8 @@ class TestIntegrityDiff(unittest.TestCase):
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
         data = json.loads(out_json.read_text(encoding="utf-8"))
         self.assertEqual([f["kind"] for f in data["findings"]], ["parse_engine_incomplete"])
+        self.assertEqual(data["text_verdict"], [])
+        self.assertIsNone(data["parse_verdict"])
         self.assertIn("failing closed", data["engine_warning"])
         self.assertIn("test-integrity: parse engine incomplete: parse engine timed out", res.stdout)
 

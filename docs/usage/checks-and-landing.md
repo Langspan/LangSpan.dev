@@ -241,7 +241,8 @@ declarations are trusted inputs, like `.git/hooks`;
 text engine runs alone, and both the summary line and `engine_warning` say so.
 `--require-parse` (or `LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1`) makes a missing
 venv an error (exit 2), and a parse engine that times out or fails then fails
-closed: the output gains a `parse_engine_incomplete` finding and the run exits 1,
+closed: `findings` gains a `parse_engine_incomplete` finding (in neither
+engine's verdict) and the run exits 1,
 so the change goes to review instead of passing on the text engine alone.
 `diff --engine text|parse` runs one engine. The pull request workflow below
 still runs the text engine alone.
@@ -252,7 +253,10 @@ condition is fine); a test that stops calling a helper that asserts, unless the
 helper's assertions moved into the test; and a `cfg` newly gating a test or its
 module that does not always hold (`new_cfg_gate`, such as `feature = "x"`, a
 platform, or a name `build.rs` declares). A test renamed with an unchanged body
-is listed under `renamed_tests` and is not a finding. It ignores assertions
+is listed under `renamed_tests` and is not a finding, unless the old or new name
+matches a `test(...)` filter in `.config/nextest.toml` (such as the `slow_`
+prefix the fast lane skips) at the base or head, or that file cannot be read:
+then it is a `renamed_into_filter` finding. It ignores assertions
 after a `return;` in the same block, inside a nested `fn`, under `if false` or
 `if !true`, under a `cfg` that cannot hold, and in a `#[test]` that also
 carries `#[cfg(not(test))]`. Known limits: a condition that is false but not

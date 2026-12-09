@@ -30,14 +30,17 @@
       `match` arm, a dropped call to a helper that asserts (unless the
       helper's assertions moved into the caller), and a cfg newly gating a
       test that does not always hold (`new_cfg_gate`). A test renamed with
-      an unchanged body is listed as renamed, not as a finding.
+      an unchanged body is listed as renamed, not as a finding, unless
+      either name matches a `test(...)` filter in .config/nextest.toml at
+      the base or head, or that file cannot be read (`renamed_into_filter`).
 
       --engine auto (default) lists the union of both, so the parse engine
       only adds findings; without its venv the text engine runs alone,
       stdout says why and --json adds `engine_warning`. --require-parse (or
       LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1) makes a missing venv an error
       (exit 2) and fails closed when the parse engine times out or fails: a
-      `parse_engine_incomplete` finding and exit 1. --engine text or parse
+      `parse_engine_incomplete` finding in `findings` (not in either
+      engine's verdict) and exit 1. --engine text or parse
       runs one engine (a parse engine error exits 2, with `error` in the
       JSON); both is auto plus, with --json, `engine`, `parse_verdict` and
       `text_verdict` (each engine's findings, null when it did not run),
@@ -78,6 +81,7 @@
 
 import collections
 import contextlib
+import fnmatch
 import hashlib
 import json
 import os
@@ -314,6 +318,8 @@ def finding(kind, path, detail):
         return f"new ignore marker in {path}", kind, path, detail
     if kind == "new_cfg_gate":
         return f"new cfg gate on test in {path}: {detail}", kind, path, detail
+    if kind == "renamed_into_filter":
+        return f"renamed test in {path} matches a name filter in {NEXTEST_CONFIG}: {detail}", kind, path, detail
     return detail, kind, path, detail
 
 
@@ -910,6 +916,53 @@ def bearing(functions):
     return names
 
 
+NEXTEST_CONFIG = ".config/nextest.toml"
+
+
+def name_filters(rev):
+    """Test-name matchers from every `test(...)` in the nextest config's filters at rev; None if unreadable."""
+    try:
+        import tomllib
+        text = blobs(rev, [NEXTEST_CONFIG]).get(NEXTEST_CONFIG)
+        config = tomllib.loads(text.decode("utf-8")) if text is not None else {}
+    except Exception:
+        return None
+    expressions, stack = [], [config]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            expressions += [v for k, v in node.items() if k in ("filter", "default-filter") and isinstance(v, str)]
+            stack += [v for k, v in node.items() if not (k in ("filter", "default-filter") and isinstance(v, str))]
+        elif isinstance(node, list):
+            stack += node
+    matchers = []
+    for expression in expressions:
+        for found in re.finditer(r"\btest\(", expression):
+            rest = expression[found.end():]
+            end = rest.find("/)", 1) + 1 if rest.startswith("/") else rest.find(")")
+            if end <= 0:
+                return None
+            body = rest[:end].strip()
+            try:
+                if body.startswith("/"):
+                    matchers.append(re.compile(body[1:-1]).search)
+                elif body.startswith("="):
+                    matchers.append(lambda name, want=body[1:]: name == want)
+                elif body.startswith("#"):
+                    matchers.append(lambda name, glob=body[1:]: fnmatch.fnmatchcase(name, glob))
+                else:
+                    matchers.append(lambda name, part=body.lstrip("~"): part in name)
+            except re.error:
+                return None
+    return matchers
+
+
+def filtered(matchers, f, name):
+    """Whether a nextest name filter could select or skip test `name` in f's module (always, if unreadable)."""
+    names = [name] + ([f"{f['mod']}::{name}"] if f["mod"] else [])
+    return matchers is None or any(match(n) for match in matchers for n in names)
+
+
 def parse_rust_findings(since, head=None):
     """Compare Rust functions at the merge base and head (default: the working tree).
 
@@ -947,6 +1000,15 @@ def parse_rust_findings(since, head=None):
                 old_left.remove(f)
                 left.remove(match)
     out = []
+    if renamed:
+        matchers = [name_filters(rev) for rev in (since, head)]
+        matchers = None if None in matchers else matchers[0] + matchers[1]
+        for item in list(renamed):
+            path, old_name, new_name = item
+            f = next(f for f in old if f["file"] == path and f["name"] == old_name)
+            if filtered(matchers, f, old_name) or filtered(matchers, f, new_name):
+                renamed.remove(item)
+                out.append(finding("renamed_into_filter", path, f"{old_name} -> {new_name}"))
     added = collections.Counter(a for g in left if g["on"] for a, _, _ in g["asserts"])
     dropped = []
     for f, g in pairs:
@@ -1073,20 +1135,21 @@ def evaluate(since, head=None, engine="both", deadline=None, require_parse=False
             warning = f"parse engine failed: {type(problem).__name__}: {problem}"
             if engine == "parse":
                 return {"status": "error", "error": warning}
+    incomplete = []
     if warning and hard:
-        incomplete = (f"parse engine incomplete: {warning}", "parse_engine_incomplete", "-", warning)
-        text = (text or []) + [incomplete]
+        incomplete = [(f"parse engine incomplete: {warning}", "parse_engine_incomplete", "-", warning)]
         warning += "; failing closed because the parse engine is required"
     elif warning:
         warning += "; text engine only"
     disagreements = [] if parse is None or text is None else (
         [("text_only", f) for f in only_in(text, parse)] + [("parse_only", f) for f in only_in(parse, text)])
     if engine == "parse":
-        used, findings = "parse", parse
+        used, findings = "parse", parse or []
     elif parse is None:
         used, findings = "text", text
     else:
         used, findings = "text+parse", text + [f for kind, f in disagreements if kind == "parse_only"]
+    findings = findings + incomplete
     return {"status": "ok", "engine": used, "findings": findings, "parse": parse, "text": text,
             "disagreements": disagreements, "warning": warning, "renamed": renamed}
 
