@@ -5136,7 +5136,7 @@ fn every_published_release_has_a_frozen_list() {
 }
 
 /// One event of each type this build has: the event vectors, one per type
-/// (`tests/event_vectors.rs`).
+/// (`crates/langspan-core/tests/event_vectors.rs`).
 fn every_event_type() -> Vec<langspan_core::RecordedEvent> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
     let mut paths: Vec<_> = std::fs::read_dir(dir)

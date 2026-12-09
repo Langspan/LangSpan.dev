@@ -26,7 +26,7 @@ ports and adapters, one contract).
 - Freeze the reference: pin the base revision and keep `tests/cli_golden.rs`,
   `tests/cli_transcript.rs`, `tests/protocol.rs` and the byte vectors in
   `tests/outcome_vectors.rs`, `tests/command_vectors.rs` and
-  `tests/event_vectors.rs` unchanged.
+  `crates/langspan-core/tests/event_vectors.rs` unchanged.
 
 ## Method
 
