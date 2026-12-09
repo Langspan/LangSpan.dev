@@ -855,7 +855,7 @@ print(result["warning"])
         res = self.run_with_broken_grep(driver, {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"},
                                         {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    dbg!(assert_eq!(x, 1));\n}\n"})
         self.assertEqual(res.stdout.splitlines()[0], "['removed assertion in tests/a.rs: assert_eq!(x, 1);']")
-        self.assertIn("invoker lookup failed; assertions inside dbg! count as not run", res.stdout)
+        self.assertIn("invoker lookup failed; assertions inside assert_eq!, dbg! count as not run", res.stdout)
 
     def run_with_broken_grep(self, driver, base_files, head_files):
         """Run driver on a repository going from base_files to head_files; assert it exited 0."""
@@ -984,14 +984,15 @@ print(result["warning"])
             ("assert_eq_msg", 'assert_eq!(1, 1, "{:?}", assert_eq!(x, 1));'),
             ("matches_guard", "let _ = matches!(Some(1), Some(_) if {\n        assert_eq!(x, 1);\n        true\n    });"),
             ("debug_wrap", "debug_assert!({\n        assert_eq!(x, 1);\n        true\n    });"),
+            ("assert_block", "assert!({\n        assert_eq!(x, 1);\n        true\n    });"),
+            ("assert_eq_block", "assert_eq!({\n        assert_eq!(x, 1);\n        1\n    }, 1);"),
+            ("matches_block", "let _ = matches!({\n        assert_eq!(x, 1);\n        Some(1)\n    }, Some(_));"),
         ):
             with self.subTest(label):
                 self.assert_flagged(base, {"tests/a.rs": f"#[test]\nfn t() {{\n    let x = 1;\n    {line}\n}}\n"},
                                     "removed assertion in tests/a.rs: assert_eq!(x, 1);")
-        for line in ("assert!({\n        assert_eq!(x, 1);\n        true\n    });",
-                     "assert_eq!({\n        assert_eq!(x, 1);\n        1\n    }, 1);",
-                     "let _ = matches!({\n        assert_eq!(x, 1);\n        Some(1)\n    }, Some(_));"):
-            self.assert_clean(base, {"tests/a.rs": f"#[test]\nfn t() {{\n    let x = 1;\n    {line}\n}}\n"})
+        for line in ("assert!(matches!(Some(x), Some(1)));", "assert_eq!(dbg!(x), 1);"):
+            self.assert_clean(base, {"tests/a.rs": f"#[test]\nfn t() {{\n    let x = 1;\n    assert_eq!(x, 1);\n    {line}\n}}\n"})
 
     def test_assertions_after_a_statement_that_always_diverges_do_not_count(self):
         head = '#[test]\n#[should_panic(expected = "boom")]\nfn t() {{\n    let x = 1;\n{}}}\n'
@@ -1004,6 +1005,106 @@ print(result["warning"])
         self.assert_clean({"tests/a.rs": head.format(asserts + '    panic!("boom");\n')},
                           {"tests/a.rs": head.format('    if x == 2 {\n        panic!("boom");\n    }\n' + asserts
                                                      + '    panic!("boom");\n')})
+
+    R9_PLAIN = "#[test]\nfn t() {{\n    let x = compute();\n{}}}\nfn compute() -> i32 {{ 1 }}\n"
+    R9_PANICS = '#[test]\n#[should_panic(expected = "boom")]\nfn t() {{\n    let x = compute();\n{}}}\nfn compute() -> i32 {{ 1 }}\n'
+    R9_ASSERT = "    assert_eq!(x, 1);\n"
+
+    def r9_flags(self, cases):
+        for label, base, head in cases:
+            with self.subTest(label):
+                self.assert_flagged({"tests/a.rs": base}, {"tests/a.rs": head},
+                                    "removed assertion in tests/a.rs: assert_eq!(x, 1);")
+
+    def test_control_flow_inside_a_listed_macro_argument_is_a_condition(self):
+        plain, a = self.R9_PLAIN, self.R9_ASSERT
+        self.r9_flags([(label, plain.format(a), plain.format(body)) for label, body in (
+            ("r9_vec_closure", "    let _ = vec![|| assert_eq!(x, 1)];\n"),
+            ("r9_dbg_closure", "    dbg!(|| assert_eq!(x, 1));\n"),
+            ("r9_fmt_if", '    println!("{:?}", if x == 2 { assert_eq!(x, 1) });\n'),
+            ("r9_fmt_iffalse", '    println!("{:?}", if false { assert_eq!(x, 1) });\n'),
+            ("r9_vec_match", "    let _ = vec![match x { 2 => assert_eq!(x, 1), _ => () }];\n"),
+            ("r9_assert_or", "    assert!(true || { assert_eq!(x, 1); true });\n"),
+            ("r9_assert_and", "    assert!(false && { assert_eq!(x, 1); true } || true);\n"),
+            ("r9_vec_return", "    let _ = vec![{ if x == 1 { return; } }];\n" + a),
+        )])
+        for body in ("    let _ = vec![assert_eq!(x, 1)];\n", '    dbg!(&format!("{:?}", assert_eq!(x, 1)));\n'):
+            self.assert_clean({"tests/a.rs": plain.format(a)}, {"tests/a.rs": plain.format(body)})
+
+    def test_the_right_operand_of_and_or_or_is_a_condition(self):
+        plain, a = self.R9_PLAIN, self.R9_ASSERT
+        self.r9_flags([(label, plain.format(a), plain.format(body)) for label, body in (
+            ("r9_plain_or", "    let _ = true || { assert_eq!(x, 1); true };\n"),
+            ("r9_or_bare", "    let _ = x == 1 || { assert_eq!(x, 1); true };\n"),
+            ("r9_plain_and", "    let _ = false && { assert_eq!(x, 1); true };\n"),
+            ("r9_any_short", "    let _ = [1, 2].iter().any(|_| true) || [3].iter().any(|_| { assert_eq!(x, 1); true });\n"),
+        )])
+        self.assert_clean({"tests/a.rs": plain.format(a)},
+                          {"tests/a.rs": plain.format("    let _ = { assert_eq!(x, 1); true } || x == 2;\n")})
+
+    def test_a_listed_macro_redefined_by_any_spelling_is_not_trusted(self):
+        plain, a = self.R9_PLAIN, self.R9_ASSERT
+        noop = "macro_rules! noop { ($($t:tt)*) => { () }; }\n"
+        dbg = plain.format("    dbg!(assert_eq!(x, 1));\n")
+        self.r9_flags([(label, plain.format(a), head) for label, head in (
+            ("r9_rules_space", "macro_rules ! dbg { ($($t:tt)*) => { () }; }\n" + dbg),
+            ("r9_rules_raw", "macro_rules! r#dbg { ($($t:tt)*) => { () }; }\n" + dbg),
+            ("r9_use_as", noop + "use noop as dbg;\n" + dbg),
+            ("r9_use_as_vec", "macro_rules! noop { ($($t:tt)*) => { 0 }; }\nuse noop as vec;\n"
+             + plain.format("    let _ = vec![assert_eq!(x, 1)];\n")),
+            ("r9_use_path", "mod m {\n    macro_rules! noop { ($($t:tt)*) => { () }; }\n    pub(crate) use noop as dbg;\n}\n"
+             "use m::dbg;\n" + dbg),
+            ("r9_shadow_assert_rules", "macro_rules! assert_eq { ($($t:tt)*) => { () }; }\n" + plain.format(a)),
+            ("r9_shadow_assert_use", noop + "use noop as assert_eq;\n" + plain.format(a)),
+        )])
+        shadow = "macro_rules! assert_eq { ($($t:tt)*) => { () }; }\n"
+        self.assert_clean({"tests/a.rs": shadow + plain.format(a)},
+                          {"tests/a.rs": shadow + plain.format("    let y = 2;\n" + a)})
+        self.assert_clean({"tests/a.rs": plain.format(a)}, {"tests/a.rs": "use std::vec;\n" + dbg})
+
+    def test_every_written_form_of_a_diverging_statement_ends_the_block(self):
+        panics, plain, a = self.R9_PANICS, self.R9_PLAIN, self.R9_ASSERT
+        boom = '    panic!("boom");\n'
+        cases = [(label, panics.format(a + boom), panics.format(stop + a)) for label, stop in (
+            ("r9_brace_panic", '    panic! { "boom" }\n'),
+            ("r9_block_panic", '    { panic!("boom"); }\n'),
+            ("r9_let_panic", '    let _: () = panic!("boom");\n'),
+            ("r9_panic_any", '    std::panic::panic_any("boom");\n'),
+            ("r9_iftrue_panic", '    if true { panic!("boom"); }\n'),
+            ("r9_std_panic", '    std::panic!("boom");\n'),
+        )]
+        cases += [(label, use + plain.format(a), use + plain.format(stop + a)) for label, use, stop in (
+            ("r9_exit_use", "use std::process::exit;\n", "    exit(0);\n"),
+            ("r9_exit_alias", "use std::process::exit as quit;\n", "    quit(0);\n"),
+            ("r9_exit_braces", "use std::process::{self, exit as bye};\n", "    bye(0);\n"),
+            ("r9_exit_let", "", "    let _ = std::process::exit(0);\n"),
+            ("r9_exit_rooted", "", "    ::std::process::exit(0);\n"),
+            ("r9_resume_unwind", "use std::panic::resume_unwind;\n", "    resume_unwind(Box::new(1));\n"),
+        )]
+        self.r9_flags(cases)
+        for base, head in (
+            (panics.format(a + boom), panics.format(a + "    let y = 2;\n" + boom)),
+            (plain.format(a), plain.format("    match x {\n        1 => {}\n        _ => {\n            unreachable!();\n"
+                                           "        }\n    }\n" + a)),
+            (plain.format(a), plain.format('    let f = || {\n        panic!("no");\n    };\n    let _ = f;\n' + a)),
+            (plain.format(a), plain.format('    if x == 2 { panic!("boom"); }\n' + a)),
+        ):
+            self.assert_clean({"tests/a.rs": base}, {"tests/a.rs": head})
+
+    def test_reformatted_messages_generics_and_plain_macros_stay_clean(self):
+        plain, a = self.R9_PLAIN, self.R9_ASSERT
+        f = "fn f<T>(t: T) -> T { t }\n"
+        for base, head in (
+            (plain.format('    assert_eq!(x, 1, "x was {}", x);\n'),
+             plain.format('    assert_eq!(\n        x,\n        1,\n        "x was {}",\n        x\n    );\n')),
+            (plain.format("    assert_eq!(f::<u8>(x as u8), 1);\n") + f,
+             plain.format("    let y = 0;\n    assert_eq!(f::<u8>(x as u8), 1);\n") + f),
+            (plain.format("    assert_eq!(g::<u8, u8>(x), 1);\n") + "fn g<A, B>(x: i32) -> i32 { x }\n",
+             plain.format("    let z = 2;\n    assert_eq!(g::<u8, u8>(x), 1);\n") + "fn g<A, B>(x: i32) -> i32 { x }\n"),
+            (plain.format(a), plain.format("    let v = vec![1, 2];\n    assert_eq!(v.len(), 2);\n" + a)),
+            (plain.format(a), "fn dbg() {}\n" + plain.format("    dbg();\n    dbg!(assert_eq!(x, 1));\n")),
+        ):
+            self.assert_clean({"tests/a.rs": base}, {"tests/a.rs": head})
 
     def test_the_mod_cache_survives_timeouts_and_alarms(self):
         driver = """

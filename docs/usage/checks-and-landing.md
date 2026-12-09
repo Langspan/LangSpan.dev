@@ -259,9 +259,10 @@ still runs the text engine alone.
 
 Besides removed tests and assertions, the parse engine keeps an assertion or a
 helper call only if it runs under no condition it lacked before. A new `if`,
-`else`, `match` arm or loop around it flags, as does a closure not known to run
-or an earlier `if c { return; }` or `let ... else { return }`; a reformatted or
-removed condition is fine. A closure, or a function passed by name, runs when
+`else`, `match` arm or loop around it flags, as does the right side of `&&` or
+`||`, a closure not known to run, or an earlier `if c { return; }`,
+`let ... else { return }` or statement whose macro arguments hold a `return`;
+a reformatted or removed condition is fine. A closure, or a function passed by name, runs when
 it is called in place, bound to a name the function then calls, or passed to a
 known invoker: `for_each`, `try_for_each`, `fold`, `try_fold`, `any`, `all`,
 `find`, `find_map`, `position`, `rposition`, `retain`, `retain_mut`, the
@@ -287,13 +288,18 @@ and its kin (`assert_eq!`, `assert_ne!`, `assert_matches!` and the
 `println!`, `eprint!`, `eprintln!`, `write!`, `writeln!`, `matches!`, `dbg!`,
 `panic!`, `todo!`, `unimplemented!`, `unreachable!` and `proptest!` is under
 that macro as a condition: a macro may drop its input. `debug_assert!` and
-its kin are not on that list, since release builds skip them, and neither is
-a listed name the repository defines with `macro_rules!` (found by the same
+its kin are not on that list, since release builds skip them. A listed name,
+the assertion macros included, that the repository defines or imports at that
+revision is not trusted either: `macro_rules ! NAME` (also `r#NAME`), a rename
+`as NAME`, or a one-line `use` of a non-std `...::NAME` (found by the same
 `git grep`; if it fails, every listed macro counts as not running its input).
-Inside a listed macro, an assertion's message arguments (after its condition,
-or after both operands) run only when it fails, and what follows `if` in a
-`matches!` or `assert_matches!` pattern only when the pattern matches: both
-are conditions. Anything else is a condition.
+So an `assert_eq!` redefined at the head flags, and one redefined at both the
+base and head does not. A listed macro's arguments are read as tokens, not
+expressions, so an argument counts as run only when it is a whole listed macro
+call, such as `vec![assert_eq!(x, 1)]` or `&format!(..)`; anything else in it
+(a closure, `if`, `match`, `&&`, `||`, a block) is under that macro as a
+condition, and an assertion's message arguments (after its condition, or after
+both operands) run only when it fails. Anything else is a condition.
 
 A test that stops calling a helper that asserts flags, including a helper in an
 unchanged file of the same crate directory (looked up with `git grep` only for
@@ -316,10 +322,15 @@ fast lane skips) or an entry of the quarantine named in `.langspan/land.json`
 (its full test name, in the same test binary when the file tells which), at
 the base or head, or either file cannot be read: then it is a
 `renamed_into_filter` finding, or `renamed_into_quarantine`, naming the
-quarantine file, for a quarantine entry. It ignores assertions after a `return;`,
-or a statement-level `panic!`, `todo!`, `unimplemented!`, `unreachable!` or
-`std::process::exit(...)`, in the same block (so moving assertions after the
-`panic!` of a `#[should_panic]` test flags), inside a nested `fn`, under `if false` or `if !true`, under a
+quarantine file, for a quarantine entry. It ignores assertions after a
+statement that always leaves the block (so moving assertions after the
+`panic!` of a `#[should_panic]` test flags): `return`; `panic!`, `todo!`,
+`unimplemented!` or `unreachable!`, with any delimiters or path;
+`std::process::exit`, `std::panic::panic_any` or `std::panic::resume_unwind`,
+written with `std::` or `::std::`, from `process::` or `panic::`, or through a
+`use std::process::exit` (in braces too) and its `as` alias; a block holding
+one; an `if true` around one, or an `if`/`else` with one in every branch; or a
+`let` whose value is one. It also ignores assertions inside a nested `fn`, under `if false` or `if !true`, under a
 `cfg` that cannot hold, and in a `#[test]` that also carries
 `#[cfg(not(test))]`.
 
@@ -328,9 +339,12 @@ Known limits, shared by both engines unless noted:
 - Data flow: an assertion kept word for word whose operands changed meaning
   (a value computed differently, a variable rebound earlier), or a condition
   that is false but not written as a literal (`if 1 == 2`).
-- Early exits the parse engine does not see: `?`, a `panic!` or
-  `process::exit` inside a helper or under a condition, `loop {}`, `break`,
-  `continue` or a `match` arm that returns. The text engine sees none.
+- Early exits: `?`, `loop {}`, `break`, `continue` or a `match` arm that
+  returns. The text engine also misses the diverging statements the parse
+  engine handles.
+- Panics in helpers or under conditions: a `panic!` or exit inside a called
+  function, under an `if` that is not literally `true`, or written another way
+  (an exit function imported under another path, a `use` split over lines).
 - Runtime gates: a test that returns early on `cfg!(feature = ...)`, an
   environment variable or a skip flag, and features or targets CI never
   builds.
@@ -339,8 +353,9 @@ Known limits, shared by both engines unless noted:
 - Parse engine only: a loop whose header changed to iterate nothing (`0..0`),
   since a loop counts by its pattern; a lazy iterator stored in a variable and
   consumed later, which counts as not run (and flags); an invoker on the list
-  that skips its closure (`unwrap_or_else` on `Some`); and dropped method
-  calls, which are not tracked.
+  that skips its closure (`unwrap_or_else` on `Some`); a macro redefinition
+  through a `use` spread over several lines; and dropped method calls, which
+  are not tracked.
 
 To measure the engines on history,
 
