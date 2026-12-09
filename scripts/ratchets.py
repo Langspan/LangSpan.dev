@@ -84,6 +84,7 @@ _USE_KEYWORD = re.compile(r"\buse\s+")
 _USE_RENAME = re.compile(r"as\s+(\w+)\s*")
 _FN_KEYWORD = re.compile(r"\bfn\s+\w+")
 _SERDE_VALUE_PATHS = {("serde_json", "Value"), ("serde_json", "value", "Value")}
+_SERDE_MODULES = {("serde_json",), ("serde_json", "value")}
 _SERDE_WRITERS = {"to_string", "to_string_pretty", "to_vec", "to_vec_pretty", "to_value", "to_writer",
                   "to_writer_pretty"}
 _LET = re.compile(r"\blet\s+(?:mut\s+)?(\w+)\s*(?::([^=;]*))?=(?!=)")
@@ -1414,6 +1415,7 @@ class _UseScopes:
         for at in uses:
             names, globs = self.blocks.setdefault(around[at], ({}, {}))
             for path, local in _use_bindings(s, at)[0]:
+                path = path[:-1] if path[-1:] == ("self",) else path
                 if local == "*" and path == ("serde_json",):
                     globs.update({w: path + (w,) for w in _SERDE_WRITERS | {"Value"}})
                 elif local not in ("*", "self", "_"):
@@ -1421,6 +1423,17 @@ class _UseScopes:
         self.bound = {n for names, globs in self.blocks.values() for n in (*names, *globs)}
         self.writers = sorted({n for names, globs in self.blocks.values() for n, p in (*names.items(), *globs.items())
                                if p[0] == "serde_json" and p[-1] in _SERDE_WRITERS})
+        self.modules = sorted({n for names, _ in self.blocks.values() for n, p in names.items()
+                               if p in _SERDE_MODULES})
+
+    def through_modules(self, text, pos):
+        """(serde_json path, whether it is called) for each path in TEXT that starts with an
+        alias of serde_json or of its value module, such as `sj::to_string(` for `use serde_json as sj`."""
+        for name in self.modules:
+            for m in re.finditer(rf"(?<![.\w:]){name}\s*::\s*((?:\w+\s*::\s*)*\w+)(\s*\()?", text):
+                module = self.resolve(name, pos)
+                if module in _SERDE_MODULES:
+                    yield module + tuple(re.split(r"\s*::\s*", m.group(1))), bool(m.group(2))
 
     def resolve(self, name, pos):
         if name not in self.bound:
@@ -1449,10 +1462,13 @@ def _stderr_json_sites(source):
 
     def serde_value(type_path, pos):
         path = tuple(re.split(r"\s*::\s*", type_path))
-        return path in _SERDE_VALUE_PATHS or len(path) == 1 and uses.resolve(path[0], pos) in _SERDE_VALUE_PATHS
+        return (path in _SERDE_VALUE_PATHS or len(path) == 1 and uses.resolve(path[0], pos) in _SERDE_VALUE_PATHS
+                or any(p in _SERDE_VALUE_PATHS for p, _ in uses.through_modules(type_path, pos)))
 
-    def calls_writer(text, pos):
-        return any(serde_writer(w, pos) for w in uses.writers if re.search(rf"(?<![.\w:]){w}\s*\(", text))
+    def reaches_serde_json(text, pos):
+        return (any(serde_writer(w, pos) for w in uses.writers if re.search(rf"(?<![.\w:]){w}\s*\(", text))
+                or any(p in _SERDE_VALUE_PATHS or called and p[-1] in _SERDE_WRITERS
+                       for p, called in uses.through_modules(text, pos)))
 
     fns = []
     for m in _FN_KEYWORD.finditer(s):
@@ -1472,7 +1488,7 @@ def _stderr_json_sites(source):
     def holds_json(start, end, pos):
         args, text = s[start:end], raw[start:end]
         known = values.get(scope.get(pos), set())
-        return bool(_JSON_VALUE.search(args) or _JSON_LITERAL.search(text) or calls_writer(args, pos)
+        return bool(_JSON_VALUE.search(args) or _JSON_LITERAL.search(text) or reaches_serde_json(args, pos)
                     or any(re.search(rf"\b{re.escape(v)}\b", args) for v in known)
                     or any(c in known for c in _CAPTURE.findall(text))
                     or any(re.search(rf"\.\s*{re.escape(f)}\b", args) for f in fields))
@@ -1487,7 +1503,7 @@ def _stderr_json_sites(source):
         chain = _CHAIN.fullmatch(init)
         if re.fullmatch(r"\s*" + _STDERR_HANDLE + r"\s*", init):
             handles.add(m.group(1))
-        elif (_JSON_VALUE.search(init) or calls_writer(init, m.start()) or chain and chain.group(1) in known
+        elif (_JSON_VALUE.search(init) or reaches_serde_json(init, m.start()) or chain and chain.group(1) in known
               or _FORMAT.match(init) and holds_json(m.end(), m.end() + len(init), m.start())):
             known.add(m.group(1))
     handle = _STDERR_HANDLE + (rf"|\b(?:{'|'.join(sorted(handles))})\b" if handles else "")

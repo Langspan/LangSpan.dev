@@ -2014,6 +2014,27 @@ class StderrJsonRatchet(unittest.TestCase):
                 '    eprintln!("{n:?}");\n}\n'),
         })
 
+    def test_a_crate_or_module_alias_of_serde_json_is_followed(self):
+        self.assert_each_flagged({
+            "use serde_json as sj, sj::to_string": (
+                'use serde_json as sj;\nfn log(v: &V) -> R {\n    eprintln!("{}", sj::to_string(v)?);\n'
+                '    Ok(())\n}\n', 3),
+            "use serde_json as sj, &sj::Value": (
+                'use serde_json as sj;\nfn log(v: &sj::Value) {\n    eprintln!("{v}");\n}\n', 3),
+            "use serde_json::{self as sj}": (
+                'use serde_json::{self as sj};\nfn log(v: &V) -> R {\n'
+                '    std::io::stderr().write_all(&sj::to_vec(v)?)?;\n    Ok(())\n}\n', 3),
+            "use serde_json::value, value::Value": (
+                'use serde_json::value;\nfn log(v: value::Value) {\n    eprintln!("{v}");\n}\n', 3),
+            "use serde_json::value, value::to_value": (
+                'use serde_json::value;\nfn log(v: &V) -> R {\n    eprintln!("{}", value::to_value(v)?);\n'
+                '    Ok(())\n}\n', 3),
+        })
+        self.assert_none_flagged({
+            "use toml as sj": (
+                'use toml as sj;\nfn log(v: &V) -> R {\n    eprintln!("{}", sj::to_string(v)?);\n    Ok(())\n}\n'),
+        })
+
     def test_json_names_are_scoped_to_their_function_and_value_to_serde_json(self):
         self.assert_none_flagged({
             "a name reused in another function": (
