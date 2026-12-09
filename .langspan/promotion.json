@@ -9,7 +9,8 @@
     "scripts/install-ci-tools.sh", "scripts/fixed-sleeps.py", "scripts/fixed-sleeps.tsv",
     "scripts/ci-cache-prune.sh", "scripts/measure-ci.sh", "scripts/frozen-decision-oracle.sh",
     ".langspan/decision-approvals.json", ".langspan/decision-approvals/swarm.golden",
-    "scripts/advisory-ignores.py", "scripts/demo-two-developers.sh", ".config/nextest.toml"
+    "scripts/advisory-ignores.py", "scripts/demo-two-developers.sh", ".config/nextest.toml",
+    ".claude/settings.json", ".claude/hooks"
   ],
   "jobs": [
     "Linux build", "Linux lint", "Linux",
