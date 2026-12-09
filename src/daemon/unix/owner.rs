@@ -1,0 +1,394 @@
+use super::{
+    Activity, COMPACTION_EVERY, Execution, IndexJob, Job, LivenessWorker, MAX_HELD, Reader,
+    Registration, ScanResult, StateAnchor, Store, Transfer, WATCH_EVERY, auto_check_of,
+    boundary_session, compact_daily, forward_report, forward_transfer, handle, indexed_workspaces,
+    interface_message, is_report, is_transfer, next_workspace, notify, observe_elsewhere,
+    panic_for_test, scan_due, scan_timing_of, stale_report, touched_workspace,
+};
+use super::{AskedToStop, Inputs, auto_check, auto_check_message};
+use crate::daemon::report_worker::ReportJob;
+use crate::daemon::subscriptions::Hub;
+use crate::daemon::wake_worker::Wakes;
+use crate::time::clock::Clock;
+use langspan_core::{Command, Outcome};
+use std::{
+    collections::{BTreeMap, HashMap, VecDeque},
+    path::PathBuf,
+    sync::{Arc, mpsc},
+    time::{Duration, Instant},
+};
+use tokio::sync::Semaphore;
+
+pub(super) struct Parts {
+    pub(super) store: Store,
+    pub(super) graph_path: PathBuf,
+    pub(super) directory: PathBuf,
+    pub(super) transfer_sender: mpsc::SyncSender<Transfer>,
+    pub(super) report_sender: mpsc::SyncSender<ReportJob>,
+    pub(super) liveness_worker: LivenessWorker,
+    pub(super) workspace_reader: Reader,
+    pub(super) check_sender: mpsc::SyncSender<auto_check::Message>,
+    pub(super) hub: Hub,
+    pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
+    pub(super) scan_results: mpsc::Receiver<ScanResult>,
+    pub(super) index_sender: mpsc::SyncSender<IndexJob>,
+    pub(super) promotion_tick: tokio::sync::watch::Sender<()>,
+    pub(super) wakes: Wakes,
+    pub(super) notice_sender: mpsc::SyncSender<notify::Notice>,
+    pub(super) asked_to_stop: AskedToStop,
+    pub(super) anchor: StateAnchor,
+    pub(super) idle_limit: Option<Duration>,
+    pub(super) slots: Arc<Semaphore>,
+    pub(super) held: Arc<Semaphore>,
+    pub(super) max_clients: usize,
+    pub(super) activity: Activity,
+    pub(super) check_runs: auto_check::Runs,
+    pub(super) write_counts: auto_check::WriteCounts,
+    pub(super) retention_days: Option<u32>,
+    pub(super) handoff_after: Duration,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Flow {
+    Continue,
+    Stop {
+        level: &'static str,
+        reason: &'static str,
+        detail: String,
+        code: i32,
+    },
+}
+
+pub(super) struct Owner {
+    parts: Parts,
+    handoffs: notify::Handoffs,
+    scan_pending: bool,
+    graph_reader: Option<crate::graph::Index>,
+    scan_every: Duration,
+    urgent_after: Duration,
+    next_scan: Instant,
+    next_liveness: Instant,
+    previous_workspace: Option<String>,
+    previous_session: Option<String>,
+    scan_errors: BTreeMap<String, String>,
+    last_maintenance_error: Option<String>,
+    urgent: VecDeque<String>,
+    last_scanned: HashMap<String, Instant>,
+    next_compaction: Instant,
+    next_watch: Instant,
+    refusals: langspan_core::Refusals,
+}
+
+fn raise(notice_sender: &mpsc::SyncSender<notify::Notice>, notice: notify::Notice) {
+    let kind = notice.kind.name();
+    if notice_sender.try_send(notice).is_err() {
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level":"info","event":"notice_dropped","kind":kind,"reason":"queue_full"}),
+        );
+    }
+}
+
+impl Owner {
+    pub(super) fn start(mut parts: Parts, clock: &impl Clock) -> Self {
+        let handoffs = notify::Handoffs::default();
+        crate::daemon::wake_worker::record_interrupted(&mut parts.store);
+        let (scan_every, urgent_after) =
+            scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref());
+        let next_scan = clock.instant();
+        let next_liveness = clock.instant();
+        let next_compaction = clock.instant();
+        let next_watch = clock.instant() + WATCH_EVERY;
+        Self {
+            parts,
+            handoffs,
+            scan_pending: false,
+            graph_reader: None,
+            scan_every,
+            urgent_after,
+            next_scan,
+            next_liveness,
+            previous_workspace: None,
+            previous_session: None,
+            scan_errors: BTreeMap::new(),
+            last_maintenance_error: None,
+            urgent: VecDeque::new(),
+            last_scanned: HashMap::new(),
+            next_compaction,
+            next_watch,
+            refusals: langspan_core::Refusals::default(),
+        }
+    }
+
+    pub(super) fn wait(&self) -> Duration {
+        self.parts
+            .store
+            .maintenance_wait(Duration::from_millis(100))
+    }
+
+    pub(super) fn step(&mut self, clock: &impl Clock, job: Option<Job>) -> Flow {
+        if let Some(job) = job {
+            self.serve(clock, job);
+        }
+        let now = clock.now_ms();
+        self.maintain(now);
+        self.take_scan(now);
+        let parts = &mut self.parts;
+        if let Some(days) = parts.retention_days
+            && parts.store.compaction_due(self.next_compaction)
+        {
+            self.next_compaction = clock.instant() + COMPACTION_EVERY;
+            compact_daily(&mut parts.store, days);
+        }
+        parts.liveness_worker.drain_periodic(&mut parts.store, now);
+        if clock.instant() >= self.next_liveness {
+            parts
+                .liveness_worker
+                .poll_periodic(parts.store.state(), &mut self.previous_session);
+            let _ = parts.promotion_tick.send(());
+            parts.wakes.tick(parts.store.state());
+            for notice in
+                self.handoffs
+                    .due(parts.store.state(), clock.instant(), parts.handoff_after)
+            {
+                raise(&parts.notice_sender, notice);
+            }
+            self.next_liveness = clock.instant() + Duration::from_secs(1);
+        }
+        if let Some(signal) = parts.asked_to_stop.get() {
+            return Flow::Stop {
+                level: "info",
+                reason: "signal",
+                detail: format!("received {signal}"),
+                code: 0,
+            };
+        }
+        if clock.instant() >= self.next_watch {
+            self.next_watch = clock.instant() + WATCH_EVERY;
+            if let Some((reason, detail)) = parts.anchor.lost() {
+                return Flow::Stop {
+                    level: "warn",
+                    reason,
+                    detail,
+                    code: 1,
+                };
+            }
+            if let Some(limit) = parts.idle_limit
+                && parts.slots.available_permits() == parts.max_clients
+                && parts.held.available_permits() == MAX_HELD
+                && !parts.check_runs.any()
+                && parts.activity.idle_at(clock.instant()) >= limit
+            {
+                return Flow::Stop {
+                    level: "info",
+                    reason: "idle",
+                    detail: format!("no client for {} ms", limit.as_millis()),
+                    code: 0,
+                };
+            }
+        }
+        parts.hub.committed();
+        let tapped = parts.store.take_tapped();
+        for notice in notify::notices_for(parts.store.state(), &tapped) {
+            raise(&parts.notice_sender, notice);
+        }
+        self.start_scan(clock);
+        let parts = &mut self.parts;
+        let counts = parts.store.state().writes();
+        let mut published = parts.write_counts.lock().unwrap_or_else(|e| e.into_inner());
+        if *published != *counts {
+            published.clone_from(counts);
+        }
+        Flow::Continue
+    }
+
+    fn serve(&mut self, clock: &impl Clock, job: Job) {
+        let parts = &mut self.parts;
+        panic_for_test(&job.request.request_id);
+        if self.graph_reader.is_none() {
+            self.graph_reader = crate::graph::Index::open_reader(&parts.graph_path).ok();
+        }
+        if let Some(refused) = stale_report(parts.store.state(), &job) {
+            let _ = job.reply.send(refused);
+        } else if is_transfer(&job.request.command) {
+            forward_transfer(parts.store.state(), &parts.transfer_sender, job);
+        } else if is_report(&job.request.command) {
+            forward_report(&parts.store, &parts.report_sender, job);
+        } else if let Some((job, probed)) = parts.liveness_worker.dispatch(&parts.store, job)
+            && let Some((job, inputs)) = parts.workspace_reader.dispatch(&parts.store, job)
+        {
+            let inputs = match probed {
+                Some(prepared) => Inputs::Prepared(Box::new(prepared)),
+                None => inputs,
+            };
+            let store = &mut parts.store;
+            let graph_reader = self.graph_reader.as_ref();
+            let touched = touched_workspace(store.state(), &job.request.command);
+            let check_before = auto_check_of(store.state(), &job.request.command);
+            let boundary = boundary_session(&job.request.command);
+            let registration = crate::daemon::refusals::registration(&job.request.command);
+            let mut response = handle(store, graph_reader, &parts.directory, job.request, inputs);
+            crate::daemon::refusals::note(
+                &mut self.refusals,
+                registration,
+                store.state(),
+                &mut response,
+                clock.now_ms(),
+            );
+            let messages = [
+                auto_check_message(
+                    store.state(),
+                    graph_reader,
+                    check_before,
+                    boundary,
+                    &response,
+                ),
+                interface_message(store.state(), graph_reader, &response),
+            ];
+            for message in messages.into_iter().flatten() {
+                if let Err(error) = parts.check_sender.try_send(message) {
+                    crate::text::log_line::log_json(
+                        &serde_json::json!({"level":"warn","event":"auto_check_unavailable","detail":error.to_string()}),
+                    );
+                }
+            }
+            if let Some(id) = touched
+                && !self.urgent.contains(&id)
+                && self.urgent.len() < 64
+            {
+                self.urgent.push_back(id);
+            }
+            parts.hub.1.answer(store.state(), response, job.reply);
+        }
+    }
+
+    fn maintain(&mut self, now: u64) {
+        match self.parts.store.maintain(now) {
+            Ok(()) => {
+                self.last_maintenance_error = None;
+            }
+            Err(error) => {
+                let message = error.to_string();
+                if self.last_maintenance_error.as_ref() != Some(&message) {
+                    crate::text::log_line::log_json(
+                        &serde_json::json!({"level":"error","event":"maintenance_failed","detail":message}),
+                    );
+                    self.last_maintenance_error = Some(message);
+                }
+            }
+        }
+    }
+
+    fn take_scan(&mut self, now: u64) {
+        let parts = &mut self.parts;
+        let store = &mut parts.store;
+        let Ok(ScanResult { of, snapshot }) = parts.scan_results.try_recv() else {
+            return;
+        };
+        self.scan_pending = false;
+        let workspace_id = of.workspace_id.clone();
+        let recorded = if of.is_current(store.state()) {
+            snapshot
+                .and_then(|(snapshot, baseline)| {
+                    store.record_verified_scan(&workspace_id, &snapshot, baseline, now)?;
+                    let _ = parts.index_sender.try_send(IndexJob {
+                        of,
+                        scan: crate::graph::ScanView::of(&snapshot),
+                        live: indexed_workspaces(store.state()),
+                    });
+                    Ok(crate::store::bound_scan_coverage(
+                        &workspace_id,
+                        snapshot.coverage,
+                    ))
+                })
+                .map_err(|e| e.to_string())
+        } else {
+            Err("workspace changed before the observation could be recorded".into())
+        };
+        if store.state().workspaces().contains_key(&workspace_id) {
+            let command = Command::ObserveScan {
+                workspace_id: workspace_id.clone(),
+                failure: recorded.as_ref().err().cloned(),
+                coverage: recorded.as_ref().ok().cloned(),
+            };
+            let id =
+                crate::daemon::internal_request_id("scan-outcome", store.state().generation(), now);
+            let failure = match store.execute(&id, &command, &command, now) {
+                Ok(Execution {
+                    outcome: Outcome::Error { code, message },
+                    ..
+                }) => Some(format!("{code}: {message}")),
+                Ok(_) => None,
+                Err(error) => Some(error.to_string()),
+            };
+            if let Some(detail) = failure {
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"scan_outcome_not_recorded","workspace_id":workspace_id,"detail":detail}),
+                );
+            }
+            observe_elsewhere(store, self.graph_reader.as_ref(), &workspace_id, now);
+        }
+        match recorded {
+            Ok(_) => {
+                if self.scan_errors.remove(&workspace_id).is_some() {
+                    crate::text::log_line::log_json(
+                        &serde_json::json!({"level":"info","event":"git_observation_recovered","workspace_id":workspace_id}),
+                    );
+                }
+            }
+            Err(detail) => {
+                if self.scan_errors.get(&workspace_id) != Some(&detail) {
+                    crate::text::log_line::log_json(
+                        &serde_json::json!({"level":"warn","event":"git_observation_incomplete","workspace_id":workspace_id,"detail":detail}),
+                    );
+                    self.scan_errors.insert(workspace_id, detail);
+                }
+            }
+        }
+    }
+
+    fn start_scan(&mut self, clock: &impl Clock) {
+        let store = &mut self.parts.store;
+        let (last_scanned, urgent_after) = (&self.last_scanned, self.urgent_after);
+        let due = |id: &String| {
+            last_scanned
+                .get(id)
+                .is_none_or(|at| clock.instant().saturating_duration_since(*at) >= urgent_after)
+        };
+        if !scan_due(
+            clock.instant(),
+            self.next_scan,
+            self.scan_pending,
+            self.urgent.iter().any(due),
+        ) {
+            return;
+        }
+        let urgent = &mut self.urgent;
+        let previous_workspace = &mut self.previous_workspace;
+        let workspace =
+            std::iter::from_fn(|| urgent.iter().position(due).and_then(|at| urgent.remove(at)))
+                .find_map(|id| Registration::of(store.state(), &id))
+                .or_else(|| {
+                    let next = next_workspace(store.state(), previous_workspace.as_deref())
+                        .and_then(|(id, _)| Registration::of(store.state(), &id));
+                    if let Some(of) = &next {
+                        *previous_workspace = Some(of.workspace_id.clone());
+                    }
+                    next
+                });
+        if let Some(of) = workspace {
+            self.urgent.retain(|id| *id != of.workspace_id);
+            self.last_scanned
+                .insert(of.workspace_id.clone(), clock.instant());
+            let previous = store.previous_scan(&of.workspace_id);
+            match self.parts.scan_sender.try_send((of, previous)) {
+                Ok(()) => {
+                    self.scan_pending = true;
+                }
+                Err(error) => crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"error","event":"git_worker_unavailable","detail":error.to_string()}),
+                ),
+            }
+        }
+        self.next_scan = clock.instant() + self.scan_every;
+    }
+}

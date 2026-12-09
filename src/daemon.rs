@@ -324,8 +324,8 @@ mod unix {
         pub(super) fn touch(&self) {
             *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
         }
-        fn idle_for(&self) -> Duration {
-            self.0.lock().unwrap_or_else(|e| e.into_inner()).elapsed()
+        fn idle_at(&self, now: Instant) -> Duration {
+            now.saturating_duration_since(*self.0.lock().unwrap_or_else(|e| e.into_inner()))
         }
     }
 
@@ -540,7 +540,7 @@ mod unix {
         stop_on_panic(directory.clone(), check_runs.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
         let workspace_reader = Reader::start(directory.clone(), sender.clone())?;
-        let mut liveness_worker = LivenessWorker::start(
+        let liveness_worker = LivenessWorker::start(
             sender.clone(),
             std::sync::Arc::new(crate::process::HostProcessTable),
         )?;
@@ -590,7 +590,7 @@ mod unix {
                     )
                 })?;
         }
-        let mut wakes =
+        let wakes =
             super::wake_worker::start(sender.clone(), directory.clone(), check_runs.clone())?;
         let (notice_sender, notice_receiver) = mpsc::sync_channel::<notify::Notice>(notify::QUEUE);
         {
@@ -621,211 +621,54 @@ mod unix {
             _lock: lock,
             _index_ready: index_ready,
         };
+        let parts = owner::Parts {
+            store,
+            graph_path,
+            directory: owner_directory,
+            transfer_sender,
+            report_sender,
+            liveness_worker,
+            workspace_reader,
+            check_sender,
+            hub: owner_hub,
+            scan_sender,
+            scan_results,
+            index_sender,
+            promotion_tick,
+            wakes,
+            notice_sender,
+            asked_to_stop,
+            anchor,
+            idle_limit,
+            slots: owner_slots,
+            held: owner_held,
+            max_clients,
+            activity: owner_activity,
+            check_runs: check_runs.clone(),
+            write_counts,
+            retention_days,
+            handoff_after,
+        };
         std::thread::Builder::new()
             .name("langspan-owner".into())
             .spawn(move || {
                 let _owner_guard = owner_guard;
-                let mut handoffs = notify::Handoffs::default();
-                super::wake_worker::record_interrupted(&mut store);
-                let raise = |notice: notify::Notice| {
-                    let kind = notice.kind.name();
-                    if notice_sender.try_send(notice).is_err() {
-                        crate::text::log_line::log_json(&serde_json::json!({"level":"info","event":"notice_dropped","kind":kind,"reason":"queue_full"}));
-                    }
-                };
-                let mut scan_pending = false;
-                let mut graph_reader: Option<crate::graph::Index> = None;
-                let (scan_every, urgent_after) =
-                    scan_timing_of(std::env::var("LANGSPAN_TEST_SCAN_EVERY_MS").ok().as_deref());
-                let mut next_scan = Instant::now();
-                let mut next_liveness = Instant::now();
-                let mut previous_workspace: Option<String> = None;
-                let mut previous_session: Option<String> = None;
-                let mut scan_errors = std::collections::BTreeMap::<String, String>::new();
-                let mut last_maintenance_error: Option<String> = None;
-                let mut urgent = std::collections::VecDeque::<String>::new();
-                let mut last_scanned = std::collections::HashMap::<String, Instant>::new();
-                let mut next_compaction = Instant::now();
-                let mut next_watch = Instant::now() + WATCH_EVERY;
-                let mut refusals = langspan_core::Refusals::default();
+                let clock = crate::time::clock::HostClock;
+                let mut owner = owner::Owner::start(parts, &clock);
                 loop {
-                    match receiver.recv_timeout(store.maintenance_wait(Duration::from_millis(100))) {
-                        Ok(job) => {
-                            panic_for_test(&job.request.request_id);
-                            if graph_reader.is_none() {
-                                graph_reader = crate::graph::Index::open_reader(&graph_path).ok();
-                            }
-                            if let Some(refused) = stale_report(store.state(), &job) {
-                                let _ = job.reply.send(refused);
-                            } else if is_transfer(&job.request.command) {
-                                forward_transfer(store.state(), &transfer_sender, job);
-                            } else if is_report(&job.request.command) {
-                                forward_report(&store, &report_sender, job);
-                            } else if let Some((job, probed)) = liveness_worker.dispatch(&store, job)
-                                && let Some((job, inputs)) = workspace_reader.dispatch(&store, job)
-                            {
-                            let inputs = match probed {
-                                Some(prepared) => Inputs::Prepared(Box::new(prepared)),
-                                None => inputs,
-                            };
-                            let touched = touched_workspace(store.state(), &job.request.command);
-                            let check_before = auto_check_of(store.state(), &job.request.command);
-                            let boundary = boundary_session(&job.request.command);
-                            let registration = super::refusals::registration(&job.request.command);
-                            let mut response = handle(&mut store, graph_reader.as_ref(), &owner_directory, job.request, inputs);
-                            super::refusals::note(&mut refusals, registration, store.state(), &mut response, now_ms());
-                            let messages = [
-                                auto_check_message(store.state(), graph_reader.as_ref(), check_before, boundary, &response),
-                                interface_message(store.state(), graph_reader.as_ref(), &response),
-                            ];
-                            for message in messages.into_iter().flatten() {
-                                if let Err(error) = check_sender.try_send(message) {
-                                    crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"auto_check_unavailable","detail":error.to_string()}));
-                                }
-                            }
-                            if let Some(id) = touched
-                                && !urgent.contains(&id)
-                                && urgent.len() < 64
-                            {
-                                urgent.push_back(id);
-                            }
-                            owner_hub.1.answer(store.state(), response, job.reply);
-                            }
-                        }
+                    let job = match receiver.recv_timeout(owner.wait()) {
+                        Ok(job) => Some(job),
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
-                    }
-                    let now = now_ms();
-                    match store.maintain(now) {
-                        Ok(()) => { last_maintenance_error = None; }
-                        Err(error) => {
-                            let message = error.to_string();
-                            if last_maintenance_error.as_ref() != Some(&message) {
-                                crate::text::log_line::log_json(&serde_json::json!({"level":"error","event":"maintenance_failed","detail":message}));
-                                last_maintenance_error = Some(message);
-                            }
-                        }
-                    }
-                    if let Ok(ScanResult {of, snapshot}) = scan_results.try_recv() {
-                        scan_pending = false;
-                        let workspace_id = of.workspace_id.clone();
-                        let recorded = if of.is_current(store.state()) {
-                            snapshot.and_then(|(snapshot, baseline)| {
-                                store.record_verified_scan(&workspace_id, &snapshot, baseline, now)?;
-                                let _ = index_sender.try_send(IndexJob {
-                                    of,
-                                    scan: crate::graph::ScanView::of(&snapshot),
-                                    live: indexed_workspaces(store.state()),
-                                });
-                                Ok(crate::store::bound_scan_coverage(
-                                    &workspace_id,
-                                    snapshot.coverage,
-                                ))
-                            }).map_err(|e| e.to_string())
-                        } else { Err("workspace changed before the observation could be recorded".into()) };
-                        if store.state().workspaces().contains_key(&workspace_id) {
-                            let command = Command::ObserveScan {
-                                workspace_id: workspace_id.clone(),
-                                failure: recorded.as_ref().err().cloned(),
-                                coverage: recorded.as_ref().ok().cloned(),
-                            };
-                            let id = super::internal_request_id(
-                                "scan-outcome",
-                                store.state().generation(),
-                                now,
-                            );
-                            let failure = match store.execute(&id, &command, &command, now) {
-                                Ok(Execution {
-                                    outcome: Outcome::Error { code, message },
-                                    ..
-                                }) => Some(format!("{code}: {message}")),
-                                Ok(_) => None,
-                                Err(error) => Some(error.to_string()),
-                            };
-                            if let Some(detail) = failure {
-                                crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"scan_outcome_not_recorded","workspace_id":workspace_id,"detail":detail}));
-                            }
-                            observe_elsewhere(&mut store, graph_reader.as_ref(), &workspace_id, now);
-                        }
-                        match recorded {
-                            Ok(_) => {
-                                if scan_errors.remove(&workspace_id).is_some() {
-                                    crate::text::log_line::log_json(&serde_json::json!({"level":"info","event":"git_observation_recovered","workspace_id":workspace_id}));
-                                }
-                            }
-                            Err(detail) => {
-                                if scan_errors.get(&workspace_id) != Some(&detail) {
-                                    crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"git_observation_incomplete","workspace_id":workspace_id,"detail":detail}));
-                                    scan_errors.insert(workspace_id, detail);
-                                }
-                            }
-                        }
-                    }
-                    if let Some(days) = retention_days
-                        && store.compaction_due(next_compaction)
+                        Err(mpsc::RecvTimeoutError::Timeout) => None,
+                    };
+                    if let owner::Flow::Stop {
+                        level,
+                        reason,
+                        detail,
+                        code,
+                    } = owner.step(&clock, job)
                     {
-                        next_compaction = Instant::now() + COMPACTION_EVERY;
-                        compact_daily(&mut store, days);
-                    }
-                    liveness_worker.drain_periodic(&mut store, now);
-                    if Instant::now() >= next_liveness {
-                        liveness_worker.poll_periodic(store.state(), &mut previous_session);
-                        let _ = promotion_tick.send(());
-                        wakes.tick(store.state());
-                        for notice in handoffs.due(store.state(), Instant::now(), handoff_after) {
-                            raise(notice);
-                        }
-                        next_liveness = Instant::now() + Duration::from_secs(1);
-                    }
-                    if let Some(signal) = asked_to_stop.get() {
-                        stop(&check_runs, "info", "signal", &format!("received {signal}"), 0);
-                    }
-                    if Instant::now() >= next_watch {
-                        next_watch = Instant::now() + WATCH_EVERY;
-                        if let Some((reason, detail)) = anchor.lost() {
-                            stop(&check_runs, "warn", reason, &detail, 1);
-                        }
-                        if let Some(limit) = idle_limit
-                            && owner_slots.available_permits() == max_clients
-                            && owner_held.available_permits() == MAX_HELD
-                            && !check_runs.any()
-                            && owner_activity.idle_for() >= limit
-                        {
-                            stop(&check_runs, "info", "idle", &format!("no client for {} ms", limit.as_millis()), 0);
-                        }
-                    }
-                    owner_hub.committed();
-                    let tapped = store.take_tapped();
-                    for notice in notify::notices_for(store.state(), &tapped) {
-                        raise(notice);
-                    }
-                    let due = |id: &String| last_scanned.get(id).is_none_or(|at| at.elapsed() >= urgent_after);
-                    if scan_due(Instant::now(), next_scan, scan_pending, urgent.iter().any(due)) {
-                        let workspace = std::iter::from_fn(|| urgent.iter().position(due).and_then(|at| urgent.remove(at)))
-                            .find_map(|id| Registration::of(store.state(), &id))
-                            .or_else(|| {
-                                let next = next_workspace(store.state(), previous_workspace.as_deref())
-                                    .and_then(|(id, _)| Registration::of(store.state(), &id));
-                                if let Some(of) = &next {
-                                    previous_workspace = Some(of.workspace_id.clone());
-                                }
-                                next
-                            });
-                        if let Some(of) = workspace {
-                            urgent.retain(|id| *id != of.workspace_id);
-                            last_scanned.insert(of.workspace_id.clone(), Instant::now());
-                            let previous = store.previous_scan(&of.workspace_id);
-                            match scan_sender.try_send((of, previous)) {
-                                Ok(()) => { scan_pending = true; }
-                                Err(error) => crate::text::log_line::log_json(&serde_json::json!({"level":"error","event":"git_worker_unavailable","detail":error.to_string()})),
-                            }
-                        }
-                        next_scan = Instant::now() + scan_every;
-                    }
-                    let counts = store.state().writes();
-                    let mut published = write_counts.lock().unwrap_or_else(|e| e.into_inner());
-                    if *published != *counts {
-                        published.clone_from(counts);
+                        stop(&check_runs, level, reason, &detail, code);
                     }
                 }
             })?;
@@ -1463,6 +1306,8 @@ mod unix {
             }
         }
     }
+
+    mod owner;
 
     #[cfg(test)]
     mod capability_tests;
