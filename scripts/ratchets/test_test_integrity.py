@@ -852,6 +852,10 @@ print(result["warning"])
                                         {"tests/a.rs": "#[test]\nfn t() {\n    [1].into_iter().for_each(|x| assert_eq!(x, 1));\n}\n"})
         self.assertEqual(res.stdout.splitlines()[0], "['removed assertion in tests/a.rs: assert_eq!(x, 1);']")
         self.assertIn("invoker lookup failed; closures passed to for_each count as not run", res.stdout)
+        res = self.run_with_broken_grep(driver, {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"},
+                                        {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    dbg!(assert_eq!(x, 1));\n}\n"})
+        self.assertEqual(res.stdout.splitlines()[0], "['removed assertion in tests/a.rs: assert_eq!(x, 1);']")
+        self.assertIn("invoker lookup failed; assertions inside dbg! count as not run", res.stdout)
 
     def run_with_broken_grep(self, driver, base_files, head_files):
         """Run driver on a repository going from base_files to head_files; assert it exited 0."""
@@ -960,6 +964,46 @@ print(result["warning"])
                 self.assert_flagged(base, {"tests/a.rs": noop + "#[test]\nfn t() {\n    let x = 1;\n" + body + "}\n"},
                                     "removed assertion in tests/a.rs: assert_eq!(x, 1);")
         self.assert_clean(base, {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    let _ = vec![assert_eq!(x, 1)];\n}\n"})
+
+    def test_a_standard_macro_the_repository_redefines_is_not_trusted_to_run_its_input(self):
+        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"}
+        body = "#[test]\nfn t() {\n    let x = 1;\n    dbg!(assert_eq!(x, 1));\n}\n"
+        for label, files in (
+            ("shadow_vec", {"tests/a.rs": "macro_rules! dbg {\n    ($($t:tt)*) => {\n        ()\n    };\n}\n" + body}),
+            ("other_file", {"src/lib.rs": "#[macro_export]\nmacro_rules! dbg {\n    ($($t:tt)*) => {\n        ()\n    };\n}\n",
+                            "tests/a.rs": body}),
+        ):
+            with self.subTest(label):
+                self.assert_flagged({**files, **base}, files, "removed assertion in tests/a.rs: assert_eq!(x, 1);")
+        self.assert_clean(base, {"tests/a.rs": body})
+
+    def test_an_assertion_moved_into_a_conditional_part_of_a_standard_macro_flags(self):
+        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"}
+        for label, line in (
+            ("assert_msg", 'assert!(true, "{:?}", assert_eq!(x, 1));'),
+            ("assert_eq_msg", 'assert_eq!(1, 1, "{:?}", assert_eq!(x, 1));'),
+            ("matches_guard", "let _ = matches!(Some(1), Some(_) if {\n        assert_eq!(x, 1);\n        true\n    });"),
+            ("debug_wrap", "debug_assert!({\n        assert_eq!(x, 1);\n        true\n    });"),
+        ):
+            with self.subTest(label):
+                self.assert_flagged(base, {"tests/a.rs": f"#[test]\nfn t() {{\n    let x = 1;\n    {line}\n}}\n"},
+                                    "removed assertion in tests/a.rs: assert_eq!(x, 1);")
+        for line in ("assert!({\n        assert_eq!(x, 1);\n        true\n    });",
+                     "assert_eq!({\n        assert_eq!(x, 1);\n        1\n    }, 1);",
+                     "let _ = matches!({\n        assert_eq!(x, 1);\n        Some(1)\n    }, Some(_));"):
+            self.assert_clean(base, {"tests/a.rs": f"#[test]\nfn t() {{\n    let x = 1;\n    {line}\n}}\n"})
+
+    def test_assertions_after_a_statement_that_always_diverges_do_not_count(self):
+        head = '#[test]\n#[should_panic(expected = "boom")]\nfn t() {{\n    let x = 1;\n{}}}\n'
+        asserts = "    assert_eq!(x, 1);\n"
+        for label, stop in (('should_panic_early', '    panic!("boom");\n'), ("todo", "    todo!();\n"),
+                            ("unreachable", "    unreachable!();\n"), ("exit", "    std::process::exit(1);\n")):
+            with self.subTest(label):
+                self.assert_flagged({"tests/a.rs": head.format(asserts + stop)}, {"tests/a.rs": head.format(stop + asserts)},
+                                    "removed assertion in tests/a.rs: assert_eq!(x, 1);")
+        self.assert_clean({"tests/a.rs": head.format(asserts + '    panic!("boom");\n')},
+                          {"tests/a.rs": head.format('    if x == 2 {\n        panic!("boom");\n    }\n' + asserts
+                                                     + '    panic!("boom");\n')})
 
     def test_the_mod_cache_survives_timeouts_and_alarms(self):
         driver = """

@@ -282,12 +282,18 @@ revision finds them, cached by tree, and the files are parsed, cached by blob.
 A repository's own `for_each` or `and_then` may never call its closure, so a
 closure passed to it is a condition, as is every closure when the lookup fails
 (`engine_warning` says so). An assertion inside a macro other than `assert!`
-and its kin (`assert_eq!`, `assert_ne!`, `assert_matches!`, the `prop_assert`
-and `debug_assert` families), `vec!`, `format!`, `format_args!`, `print!`,
+and its kin (`assert_eq!`, `assert_ne!`, `assert_matches!` and the
+`prop_assert` family), `vec!`, `format!`, `format_args!`, `print!`,
 `println!`, `eprint!`, `eprintln!`, `write!`, `writeln!`, `matches!`, `dbg!`,
 `panic!`, `todo!`, `unimplemented!`, `unreachable!` and `proptest!` is under
-that macro as a condition: a macro may drop its input. Anything else is a
-condition.
+that macro as a condition: a macro may drop its input. `debug_assert!` and
+its kin are not on that list, since release builds skip them, and neither is
+a listed name the repository defines with `macro_rules!` (found by the same
+`git grep`; if it fails, every listed macro counts as not running its input).
+Inside a listed macro, an assertion's message arguments (after its condition,
+or after both operands) run only when it fails, and what follows `if` in a
+`matches!` or `assert_matches!` pattern only when the pattern matches: both
+are conditions. Anything else is a condition.
 
 A test that stops calling a helper that asserts flags, including a helper in an
 unchanged file of the same crate directory (looked up with `git grep` only for
@@ -310,8 +316,10 @@ fast lane skips) or an entry of the quarantine named in `.langspan/land.json`
 (its full test name, in the same test binary when the file tells which), at
 the base or head, or either file cannot be read: then it is a
 `renamed_into_filter` finding, or `renamed_into_quarantine`, naming the
-quarantine file, for a quarantine entry. It ignores assertions after a `return;` in the
-same block, inside a nested `fn`, under `if false` or `if !true`, under a
+quarantine file, for a quarantine entry. It ignores assertions after a `return;`,
+or a statement-level `panic!`, `todo!`, `unimplemented!`, `unreachable!` or
+`std::process::exit(...)`, in the same block (so moving assertions after the
+`panic!` of a `#[should_panic]` test flags), inside a nested `fn`, under `if false` or `if !true`, under a
 `cfg` that cannot hold, and in a `#[test]` that also carries
 `#[cfg(not(test))]`.
 
@@ -320,9 +328,9 @@ Known limits, shared by both engines unless noted:
 - Data flow: an assertion kept word for word whose operands changed meaning
   (a value computed differently, a variable rebound earlier), or a condition
   that is false but not written as a literal (`if 1 == 2`).
-- Early exits other than a quiet `return`: `?`, `panic!` in a helper,
-  `std::process::exit`, `loop {}`, `break`, `continue` or a `match` arm that
-  returns.
+- Early exits the parse engine does not see: `?`, a `panic!` or
+  `process::exit` inside a helper or under a condition, `loop {}`, `break`,
+  `continue` or a `match` arm that returns. The text engine sees none.
 - Runtime gates: a test that returns early on `cfg!(feature = ...)`, an
   environment variable or a skip flag, and features or targets CI never
   builds.

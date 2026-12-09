@@ -23,7 +23,8 @@
       ran. The text engine matches changed diff lines. The parse engine
       (tree-sitter) compares functions by file, module and name, then by
       name across files; ignores strings, comments, nested functions, code
-      after `return;`, `if false` and cfgs that cannot hold; and counts a
+      after `return;` or a statement-level panic!/todo!/unreachable!/
+      unimplemented!/process::exit, `if false` and cfgs that cannot hold; and counts a
       file only when a crate root reaches it through `mod` declarations. At
       the merge base an undeclared cfg name may hold; in the working tree it
       does not. An assertion or helper call counts as kept only under no
@@ -36,7 +37,9 @@
       Closures run only through standard invokers no function in the
       repository could stand in for; an assertion inside a macro other than
       the assert family and a few that evaluate their input (vec!, format!,
-      println!, write!, matches!, dbg!, ...) is under that macro.
+      println!, write!, matches!, dbg!, ...) that the repository does not
+      redefine is under that macro, as is one in an assertion's message or
+      a matches! guard.
       A cfg newly gating a test that does not always hold flags
       (`new_cfg_gate`). A test renamed with an unchanged body is listed as
       renamed, not as a finding, unless a `::`-suffix of its full nextest
@@ -473,10 +476,12 @@ DECLARED_CFG = re.compile(r"""['"]cfg\(\s*([A-Za-z_][A-Za-z0-9_]*)|rustc-(?:chec
 PATH_ARG = re.compile(r'\bpath\s*=\s*"([^"]+)"')
 MOD_WORD = re.compile(rb"\bmod\b")
 EAGER_MACROS = ASSERT_MACROS | frozenset({
-    "debug_assert", "debug_assert_eq", "debug_assert_ne", "vec", "format", "format_args", "print", "println",
-    "eprint", "eprintln", "write", "writeln", "matches", "dbg", "panic", "todo", "unimplemented", "unreachable",
-    "proptest",
+    "vec", "format", "format_args", "print", "println", "eprint", "eprintln", "write", "writeln", "matches", "dbg",
+    "panic", "todo", "unimplemented", "unreachable", "proptest",
 })
+DIVERGING_MACROS = frozenset({"panic", "todo", "unimplemented", "unreachable"})
+EXIT_CALL = re.compile(r"(?:(?:::)?std::)?process::exit")
+TWO_OPERANDS = frozenset({"assert_eq", "assert_ne", "prop_assert_eq", "prop_assert_ne", "assert_matches"})
 INVOKERS = frozenset({
     "for_each", "try_for_each", "fold", "try_fold", "any", "all", "find", "find_map", "position", "rposition",
     "retain", "retain_mut", "sort_by", "sort_by_key", "sort_unstable_by", "sort_unstable_by_key", "max_by",
@@ -724,9 +729,7 @@ class RustModel:
                     if not off:
                         stack.append((child, guards + extra))
                     off = False
-                    if child.type in ("expression_statement", "return_expression") and (
-                            child.type == "return_expression" or child.named_children
-                            and child.named_children[0].type == "return_expression"):
+                    if self.diverges(child, src):
                         break
                     extra += self.early_return(child, src)
                 continue
@@ -744,24 +747,62 @@ class RustModel:
                 tree = next((c for c in cur.children if c.type == "token_tree"), None)
                 if name in ASSERT_MACROS and tree is not None:
                     found.append((name + " " + self.norm(tree, src), self.line(cur, src), guards))
-                if name not in EAGER_MACROS:
-                    stack.extend((c, guards + (("macro", name),)) for c in cur.children)
-                    continue
-            elif kind == "token_tree":
+                stack.extend((c, guards + (("eager" if name in EAGER_MACROS else "macro", name),)) for c in cur.children)
+                continue
+            if kind == "token_tree":
                 kids = cur.children
+                before = cur.prev_sibling
+                owner = (self.macro_name(cur.parent, src) if cur.parent is not None and cur.parent.type == "macro_invocation"
+                         else self.text(before.prev_sibling, src) if before is not None and before.type == "!"
+                         and before.prev_sibling is not None and before.prev_sibling.type == "identifier" else "")
+                extra = self.parts(owner, kids, src)
                 inner = {}
                 for i in range(len(kids) - 2):
                     if kids[i].type == "identifier" and kids[i + 1].type == "!" and kids[i + 2].type == "token_tree":
                         name = self.text(kids[i], src)
                         if name in ASSERT_MACROS:
-                            found.append((name + " " + self.norm(kids[i + 2], src), self.line(kids[i], src), guards))
-                        if name not in EAGER_MACROS:
-                            inner[i + 2] = guards + (("macro", name),)
-                stack.extend((c, inner.get(i, guards)) for i, c in enumerate(kids))
+                            found.append((name + " " + self.norm(kids[i + 2], src), self.line(kids[i], src),
+                                          guards + extra[i]))
+                        inner[i + 2] = guards + extra[i + 2] + (("eager" if name in EAGER_MACROS else "macro", name),)
+                stack.extend((c, inner.get(i, guards + extra[i])) for i, c in enumerate(kids))
                 continue
             stack.extend((c, guards) for c in cur.children)
         calls = [c[:3] for c in calls if not c[3] or c[0] not in bound | params]
         return found, calls, bound
+
+    def parts(self, owner, kids, src):
+        """The conditions each token of a macro's own token tree runs under: an assertion's message
+        arguments (after the condition, or after both operands) run only when it fails, and the tokens after
+        `if` in a `matches!` or `assert_matches!` pattern only when the pattern matches."""
+        out, segment, guard = [], 0, None
+        for i, k in enumerate(kids):
+            if k.type == ",":
+                segment, guard = segment + 1, None
+                out.append(())
+                continue
+            if k.type == "if" and segment == 1 and owner in ("matches", "assert_matches"):
+                rest = list(kids[i + 1:])
+                end = next((j for j, c in enumerate(rest) if c.type == ","), len(rest) - 1)
+                guard = ("if", " ".join(self.norm(c, src) for c in rest[:end]))
+            if owner in ASSERT_MACROS and segment >= (2 if owner in TWO_OPERANDS else 1):
+                out.append((("message", owner),))
+            else:
+                out.append((guard,) if guard else ())
+        return out
+
+    def diverges(self, statement, src):
+        """Whether a block statement always leaves the block: `return`, or a statement-level `panic!`,
+        `todo!`, `unimplemented!`, `unreachable!` or `std::process::exit(...)`."""
+        if statement.type == "return_expression":
+            return True
+        node = statement.named_children[0] if statement.type == "expression_statement" and statement.named_children else None
+        if node is None:
+            return False
+        if node.type == "macro_invocation":
+            return self.macro_name(node, src) in DIVERGING_MACROS
+        callee = node.child_by_field_name("function") if node.type == "call_expression" else None
+        return node.type == "return_expression" or callee is not None and bool(
+            EXIT_CALL.fullmatch(re.sub(r"\s+", "", self.text(callee, src))))
 
     def param_name(self, param, src):
         """A parameter's name when its pattern is a plain identifier, else None."""
@@ -1289,6 +1330,8 @@ def parse_rust_findings(since, head=None):
         base_defs = Defs(model, since, old, base_on, base_side, files)
         invokers = {name for f in old + new for _, _, guards, *_ in f["asserts"] + f["calls"]
                     for g in guards if g[0] == "runs" for name in g[1:]} - {"for"}
+        invokers |= {g[1] + "!" for f in old + new for _, _, guards, *_ in f["asserts"] + f["calls"]
+                     for g in guards if g[0] == "eager"}
         user = defined_signatures(model, (since, head), invokers)
         base_defs.user = invokers if user is None else user
         for f in old + new:
@@ -1299,8 +1342,11 @@ def parse_rust_findings(since, head=None):
     notes = [f"helper lookup failed for {', '.join(sorted(base_defs.failed))}; dropped calls to them are flagged"
              ] if base_defs.failed else []
     if user is None:
-        shown = sorted({sig.lstrip(".").rsplit("/", 1)[0] for sig in invokers})
-        notes.append("invoker lookup failed; closures passed to " + ", ".join(shown) + " count as not run")
+        shown = sorted({sig.lstrip(".").rsplit("/", 1)[0] for sig in invokers if not sig.endswith("!")})
+        macros = sorted(sig for sig in invokers if sig.endswith("!"))
+        notes.append("invoker lookup failed; " + "; ".join(
+            ([f"closures passed to {', '.join(shown)} count as not run"] if shown else [])
+            + ([f"assertions inside {', '.join(macros)} count as not run"] if macros else [])))
     return out, base_files - base_on, renamed, notes
 
 
@@ -1390,11 +1436,14 @@ def compare(old, new, since, head, head_side, base_defs):
 
 
 def settle(f, user):
-    """Resolve each ("runs", names) guard of f: dropped when the crate defines none of the names (the standard
-    invoker runs it), else a closure guard. Rewrites f's assertions and calls in place."""
+    """Resolve each ("runs", names) guard of f: dropped when the repository defines none of the names (the
+    standard invoker runs it), else a closure guard; and each ("eager", name) guard of a standard macro:
+    dropped unless the repository defines a macro of that name, else a ("macro", name) guard. Rewrites f's
+    assertions and calls in place."""
     def fix(guards):
-        return tuple(g if g[0] != "runs" else ("closure",) + g[1:] for g in guards
-                     if g[0] != "runs" or set(g[1:]) & user)
+        return tuple(("closure",) + g[1:] if g[0] == "runs" else ("macro", g[1]) if g[0] == "eager" else g
+                     for g in guards if g[0] not in ("runs", "eager") or set(g[1:]) & user
+                     or g[0] == "eager" and g[1] + "!" in user)
     f["asserts"] = [(t, line, fix(guards)) for t, line, guards in f["asserts"]]
     f["calls"] = [(n, line, fix(guards), *rest) for n, line, guards, *rest in f["calls"]]
 
@@ -1403,13 +1452,16 @@ def defined_signatures(model, revs, signatures):
     """Those of the call signatures (`.name/N`, `name/N`) a function anywhere in the repository's Rust can
     answer at any of revs: a method with a receiver and N other parameters answers `.name/N` and
     `name/N+1`, a function without one answers `name/N`, and a `fn NAME` the parser does not see as a
-    function (written by a macro) answers every signature of NAME. One `git grep` per revision, cached by
-    tree. None if a lookup fails."""
+    function (written by a macro) answers every signature of NAME; `NAME!` is answered by a
+    `macro_rules! NAME`. One `git grep` per revision, cached by tree. None if a lookup fails."""
     found = set()
     names = {sig.lstrip(".").rsplit("/", 1)[0] for sig in signatures}
     if not names:
         return found
-    pattern = "fn[[:space:]]+(" + "|".join(sorted(names)) + ")([^A-Za-z0-9_]|$)"
+    fns = sorted(n for n in names if not n.endswith("!"))
+    macros = sorted(n[:-1] for n in names if n.endswith("!"))
+    pattern = "(" + "|".join(([f"fn[[:space:]]+({'|'.join(fns)})"] if fns else [])
+                             + ([f"macro_rules![[:space:]]*({'|'.join(macros)})"] if macros else [])) + ")([^A-Za-z0-9_]|$)"
     for rev in revs:
         key = "fns:" + git("rev-parse", rev + "^{tree}").strip() + ":" + ",".join(sorted(names))
         if key not in model.mods:
@@ -1420,12 +1472,13 @@ def defined_signatures(model, revs, signatures):
             hits = {}
             for line in result.stdout.splitlines():
                 _, path, match = line.split(":", 2)
-                hits.setdefault(path, set()).add(re.sub(r"^fn\s+|[^A-Za-z0-9_]$", "", match))
+                word = re.match(r"(fn|macro_rules!)\s*([A-Za-z0-9_]+)", match)
+                hits.setdefault(path, set()).add(word[2] + ("" if word[1] == "fn" else "!"))
             model.mods[key] = {path: sorted(hit) for path, hit in hits.items()}
             model.dirty = True
         model.used.add(key)
         hits = model.mods[key]
-        functions = model.summaries(rev, sorted(hits))
+        functions = model.summaries(rev, sorted(p for p, hit in hits.items() if any(n[-1] != "!" for n in hit)))
         for path, hit in hits.items():
             seen = {f["name"] for f in functions if f["file"] == path}
             found.update(sig for sig in signatures for name in set(hit) - seen
