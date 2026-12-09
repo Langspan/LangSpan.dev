@@ -1470,11 +1470,15 @@ fn measured_shards_balance_the_recorded_times_on_both_platforms() {
 }
 
 #[test]
-fn pull_requests_read_the_build_cache_and_only_main_writes_it() {
+fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
     let text = workflow("check.yml");
     assert!(
         !text.contains("Swatinem/rust-cache"),
         "the build cache has one owner"
+    );
+    assert!(
+        !text.contains("mozilla-actions/sccache-action"),
+        "sccache must not introduce an unapproved third-party action"
     );
     for (id, built) in [
         ("linux", ""),
@@ -1509,8 +1513,8 @@ fn pull_requests_read_the_build_cache_and_only_main_writes_it() {
             "{id} restores the build cache on a cold run"
         );
         assert!(job.contains(
-            &format!("if: ${{{{ !cancelled() && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}}}\n        env:\n          LIMIT_MB: ${{{{ env.CACHE_LIMIT_MB }}}}\n        run: bash scripts/ci-cache-prune.sh{built}\n")
-        ), "{id} could save a cache off main, or not after a failed test");
+            &format!("if: ${{{{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}}}\n        env:\n          LIMIT_MB: ${{{{ env.CACHE_LIMIT_MB }}}}\n        run: bash scripts/ci-cache-prune.sh{built}\n")
+        ), "{id} could save a cache off trusted pushes, or not after a failed test");
         let save = job
             .split("uses: actions/cache/save@")
             .nth(1)
@@ -1573,8 +1577,8 @@ fn cargo_audit_has_its_own_cache_and_the_build_cache_paths_stay_put() {
         .nth(1)
         .expect("linux doesn't save cargo-audit");
     assert!(save.starts_with(
-        "        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}\n"
-    ), "cargo-audit could be saved off main, or not after a failed test");
+        "        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}\n"
+    ), "cargo-audit could be saved off trusted pushes, or not after a failed test");
     assert!(save.contains("key: ${{ steps.keys.outputs.audit }}"));
 }
 
@@ -1610,6 +1614,70 @@ fn ci_downloads_cargo_nextest_checked_against_a_pinned_digest_for_each_platform(
     );
 }
 
+#[test]
+fn ci_downloads_sccache_checked_against_a_pinned_digest_for_each_platform() {
+    let script = read("scripts/install-ci-tools.sh");
+    assert!(
+        script.contains("https://github.com/mozilla/sccache/releases/download/v$sccache"),
+        "the installer doesn't download sccache's upstream release"
+    );
+    for platform in ["  Linux-x86_64)\n", "  Darwin-arm64)\n"] {
+        let block = script
+            .split(platform)
+            .nth(1)
+            .and_then(|rest| rest.split(";;").next())
+            .unwrap_or_else(|| panic!("the installer has no {platform:?} case"));
+        let sha = block
+            .split("sccache_sha=")
+            .nth(1)
+            .and_then(|rest| rest.lines().next())
+            .unwrap_or_else(|| panic!("{platform:?} pins no sccache_sha"));
+        assert!(
+            sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
+            "{platform:?} sccache_sha {sha:?} isn't a SHA-256"
+        );
+    }
+    assert!(script.contains("\"$sccache_sha\""));
+}
+
+#[test]
+fn sccache_uses_local_disk_with_trusted_ref_saves_and_stats_summary() {
+    let text = workflow("check.yml");
+    for id in ["linux", "macos"] {
+        let job = job(&text, id);
+        for part in [
+            "SCCACHE_PREFIX: sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
+            "SCCACHE_HASH: ${{ github.sha }}\n",
+            "echo \"sccache-prefix=$SCCACHE_PREFIX\"\n",
+            "echo \"sccache=$SCCACHE_PREFIX$SCCACHE_HASH\"\n",
+            "path: ~/.cache/sccache\n",
+            "key: ${{ steps.keys.outputs.sccache }}\n",
+            "restore-keys: ${{ steps.keys.outputs.sccache-prefix }}\n",
+            "echo \"SCCACHE_DIR=$HOME/.cache/sccache\" >> \"$GITHUB_ENV\"\n",
+            "RUSTC_WRAPPER: sccache\n",
+            "sccache --show-stats\n",
+            "sccache --stop-server",
+            "if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.tools.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' }}\n",
+            "if: ${{ !cancelled() && steps.sccache-size.outputs.save == 'true' }}\n        uses: actions/cache/save@",
+        ] {
+            assert!(job.contains(part), "{id} lacks {part}");
+        }
+        let restore = steps(&job)
+            .into_iter()
+            .find(|step| step.contains("id: sccache-cache\n"))
+            .unwrap_or_else(|| panic!("{id} has no sccache-cache restore step"));
+        assert!(
+            restore.contains("if: steps.changes.outputs.code == 'true' && !inputs.cold\n"),
+            "{id} restores sccache on a cold run: {restore}"
+        );
+    }
+    let threat = read("docs/security/threat-model.md");
+    assert!(
+        threat.contains("refs/heads/trunk") && threat.contains("sccache"),
+        "threat-model.md must document trunk cache saves and sccache"
+    );
+}
+
 /// The steps of a job, each from its `- ` line to the next.
 fn steps(job: &str) -> Vec<String> {
     job.split("\n      - ")
@@ -1630,9 +1698,9 @@ fn a_cold_run_on_main_saves_under_keys_the_skipped_restores_did_not_name() {
         "a save reads a key from a restore that a cold run skips"
     );
     for (id, kinds) in [
-        ("linux", &["build", "audit"][..]),
+        ("linux", &["build", "audit", "sccache"][..]),
         ("linux-lint", &["build"][..]),
-        ("macos", &["build"][..]),
+        ("macos", &["build", "sccache"][..]),
     ] {
         let job = job(&text, id);
         let steps = steps(&job);
@@ -1675,9 +1743,9 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     let macos = job(&text, "macos");
     assert!(
         macos.contains(
-            "bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest\n"
+            "bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest sccache\n"
         ),
-        "macOS installs more than the test runner"
+        "macOS installs more than the test runner and sccache"
     );
     assert!(!macos.contains("cargo-audit"), "{macos}");
     assert!(macos.contains(

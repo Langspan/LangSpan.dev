@@ -24,13 +24,14 @@ machete=0.10.1
 audit=0.23.0
 nextest=0.9.152
 llvm_cov=0.9.2
+sccache=0.21.0
 
 tools=" ${*:-cargo-deny cargo-machete cargo-audit cargo-nextest} "
 for tool in $tools; do
   case $tool in
-    cargo-deny | cargo-machete | cargo-audit | cargo-nextest | cargo-llvm-cov) ;;
+    cargo-deny | cargo-machete | cargo-audit | cargo-nextest | cargo-llvm-cov | sccache) ;;
     *)
-      echo "install-ci-tools.sh: no tool $tool; choose from cargo-deny cargo-machete cargo-audit cargo-nextest cargo-llvm-cov" >&2
+      echo "install-ci-tools.sh: no tool $tool; choose from cargo-deny cargo-machete cargo-audit cargo-nextest cargo-llvm-cov sccache" >&2
       exit 2
       ;;
   esac
@@ -44,6 +45,7 @@ case "$(uname -s)-$(uname -m)" in
     machete_sha=785d381985140ffa172246d82089adeb7f2eb9c774d961c48f77a4494023afb5
     nextest_target=x86_64-unknown-linux-gnu
     nextest_sha=d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a
+    sccache_sha=178e37c0b0d48f8f95f72b6ea9e1f2c1327be93822dc98de36d25c851dc65c80
     check() { sha256sum -c -; }
     ;;
   Darwin-arm64)
@@ -53,6 +55,7 @@ case "$(uname -s)-$(uname -m)" in
     # nextest publishes one universal (x86_64 and arm64) macOS binary.
     nextest_target=universal-apple-darwin
     nextest_sha=2fadf57df4243e691f088ee3bff4f4ab9af16da0c95a1db84b5cb1685e098a76
+    sccache_sha=64d017986906adbec6cadbae46d3c43ede9ce9a330c5a79fc4f00aaa80abecb1
     check() { shasum -a 256 -c -; }
     ;;
   *)
@@ -95,6 +98,11 @@ if wanted cargo-nextest; then
   fetch cargo-nextest "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$nextest" \
     "cargo-nextest-$nextest-$nextest_target.tar.gz" "$nextest_sha" cargo-nextest
   "$dir/cargo-nextest" nextest --version
+fi
+if wanted sccache; then
+  fetch sccache "https://github.com/mozilla/sccache/releases/download/v$sccache" \
+    "sccache-v$sccache-$target.tar.gz" "$sccache_sha"
+  "$dir/sccache" --version
 fi
 
 # cargo-audit, the second advisory check, and cargo-llvm-cov are built from
