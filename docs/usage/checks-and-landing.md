@@ -214,7 +214,25 @@ Rust changes run format and `cargo check --all-targets` for the changed
 packages, so a test that no longer compiles is refused too.
 Docs-only and scripts-only changes skip Cargo. A timeout refuses the push.
 Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
-and appends one JSON line per run to the gate log. On pull requests,
+and appends one JSON line per run to the gate log. It reads Rust with two
+engines and logs both: `engines` holds each engine's findings, and `findings`
+and `engine` name the verdict. The text engine matches changed diff lines. The
+parse engine reads the files with tree-sitter, so a string or comment opened on
+an unchanged line, a moved test and code that never compiles (under
+`cfg(any())`, or in a file no crate root reaches through `mod`) are judged by
+what they are. It runs when its venv exists; create the venv once per clone with
+
+```sh
+python3 -I -B scripts/test-integrity.py setup
+```
+
+which installs the hash-pinned wheels in
+`scripts/ratchets/test-integrity-requirements.txt` into
+`langspan/test-integrity-venv` under the repository's Git common directory, so
+every worktree and gate checkout shares it. Without the venv the text engine
+gives the verdict and the output says so. `diff --engine text|parse|both`
+forces a choice. The pull request workflow below still runs the text engine.
+On pull requests,
 `.github/workflows/test-integrity.yml` escalates flagged test, golden-file or
 CI-selection changes to human review. The `Test integrity` check fails until an
 `OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the

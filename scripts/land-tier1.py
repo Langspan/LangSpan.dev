@@ -149,7 +149,8 @@ def test_integrity_record(base):
         with tempfile.TemporaryDirectory(prefix="ls-tier1-integrity-") as tmpdir:
             out_path = Path(tmpdir) / "findings.json"
             result = subprocess.run(
-                [sys.executable, "-I", "-B", str(script), "diff", "--base", base, "--json", str(out_path)],
+                [sys.executable, "-I", "-B", str(script), "diff", "--base", base, "--engine", "both",
+                 "--json", str(out_path)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -164,6 +165,7 @@ def test_integrity_record(base):
                     "head": data["head"],
                     "findings": data["findings"],
                 }
+                record.update({key: data[key] for key in ("engine", "engines") if key in data})
             else:
                 detail = (result.stderr or "").strip().splitlines()
                 record = {

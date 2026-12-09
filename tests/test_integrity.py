@@ -15,7 +15,25 @@ SCRIPT = REPO_ROOT / "scripts" / "test-integrity.py"
 TIER1 = REPO_ROOT / "scripts" / "land-tier1.py"
 
 
+def parse_venv():
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    venv = Path(os.environ.get("LANGSPAN_TEST_INTEGRITY_VENV") or Path(common) / "langspan" / "test-integrity-venv")
+    return venv if common and (venv / "bin" / "python").exists() else None
+
+
+VENV = parse_venv()
+NO_VENV = "no parse engine venv; run `python3 -I -B scripts/test-integrity.py setup`"
+
+
 class TestIntegrityDiff(unittest.TestCase):
+    engine = "text"
+
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory(prefix="ls-test-integrity-")
         self.addCleanup(self._dir.cleanup)
@@ -24,6 +42,7 @@ class TestIntegrityDiff(unittest.TestCase):
             **os.environ,
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_CONFIG_NOSYSTEM": "1",
+            "LANGSPAN_TEST_INTEGRITY_VENV": str(VENV if self.engine == "parse" else self.repo / "no-venv"),
         }
         self.git("init", "-q", "-b", "trunk")
         self.git("config", "user.name", "Fixture")
@@ -549,6 +568,68 @@ class TestIntegrityDiff(unittest.TestCase):
                 self.assertIn(("removed_test", rel), found)
                 self.assertIn(("removed_assertion", rel), found)
 
+    def test_the_engine_in_use_is_named(self):
+        self.write("src/lib.rs", "fn keeps_check() {}\n")
+        self.commit("remove test and assertion")
+        res = self.run_integrity("diff", "--base", self.base)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("test-integrity: removed test in src/lib.rs: #[test]", res.stdout)
+        last = res.stdout.splitlines()[-1]
+        if self.engine == "parse":
+            self.assertEqual(last, "test-integrity: engine: parse")
+        else:
+            self.assertTrue(last.startswith("test-integrity: engine: text (parse engine unavailable: "), last)
+            self.assertIn("scripts/test-integrity.py setup", last)
+            forced = self.run_integrity("diff", "--base", self.base, "--engine", "parse")
+            self.assertEqual(forced.returncode, 2, forced.stdout + forced.stderr)
+            self.assertIn("parse engine unavailable", forced.stderr)
+
+    def test_both_engines_are_recorded_and_the_parse_verdict_wins(self):
+        self.write(
+            "src/lib.rs",
+            "#[test]\nfn keeps_check() {\n    assert_eq!(1, 1);\n}\n"
+            'const FIXTURE: &str = r#"\n#[test]\nfn inner() {\n    assert!(a());\n}\n"#;\n',
+        )
+        base = self.commit("string fixture")
+        self.write(
+            "src/lib.rs",
+            "#[test]\nfn keeps_check() {\n    assert_eq!(1, 1);\n}\n"
+            'const FIXTURE: &str = r#"\nfn inner() {}\n"#;\n',
+        )
+        self.commit("edit the string")
+        out_json = self.repo / "both.json"
+        res = self.run_integrity("diff", "--base", base, "--engine", "both", "--json", str(out_json))
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        text_kinds = {item["kind"] for item in data["engines"]["text"]}
+        self.assertEqual(text_kinds, {"removed_test", "removed_assertion"})
+        self.assertEqual(data["engine"], self.engine)
+        if self.engine == "parse":
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertEqual(data["engines"]["parse"], [])
+            self.assertEqual(data["findings"], [])
+            self.assertIn("test-integrity: findings by engine: parse 0, text 2", res.stdout)
+        else:
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+            self.assertIsNone(data["engines"]["parse"])
+            self.assertEqual(data["findings"], data["engines"]["text"])
+            self.assertIn("test-integrity: findings by engine: parse unavailable, text 2", res.stdout)
+
+        tier1 = runpy.run_path(str(TIER1))
+        old_cwd, old_venv = os.getcwd(), os.environ.get("LANGSPAN_TEST_INTEGRITY_VENV")
+        os.chdir(self.repo)
+        os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = self.env["LANGSPAN_TEST_INTEGRITY_VENV"]
+        try:
+            record = json.loads(tier1["test_integrity_record"](base))
+        finally:
+            os.chdir(old_cwd)
+            if old_venv is None:
+                os.environ.pop("LANGSPAN_TEST_INTEGRITY_VENV")
+            else:
+                os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = old_venv
+        self.assertEqual(record["engine"], self.engine)
+        self.assertEqual(record["engines"], data["engines"])
+        self.assertEqual(record["findings"], data["findings"])
+
     def test_merge_group_pr_parses_queue_head_ref(self):
         for ref, expected in [
             ("refs/heads/gh-readonly-queue/main/pr-42-deadbeef1234", "42"),
@@ -630,6 +711,13 @@ class TestIntegrityDiff(unittest.TestCase):
         bad = self.run_integrity("merge-group-pr", "refs/heads/gh-readonly-queue/main/pr-42-deadbeef1234", "--base")
         self.assertEqual(bad.returncode, 2)
         self.assertNotIn("Traceback", bad.stderr)
+
+
+@unittest.skipIf(VENV is None, NO_VENV)
+class TestIntegrityDiffParseEngine(TestIntegrityDiff):
+    """Every diff case above again, on the parse engine."""
+
+    engine = "parse"
 
 
 if __name__ == "__main__":

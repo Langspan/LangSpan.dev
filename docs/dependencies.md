@@ -68,6 +68,21 @@ source file uses; it reads the sources only and makes no network request.
 installs it from PyPI with `pipx`, and its online audits query the GitHub API
 with the job's read-only token.
 
+The parse engine of `scripts/test-integrity.py diff` uses two Python wheels
+from PyPI, `tree-sitter` 0.27.0 (MIT, the parser runtime) and
+`tree-sitter-rust` 0.24.2 (MIT, the same Rust grammar version
+`langspan-graph` links). `python3 -I -B scripts/test-integrity.py setup`
+installs them, binary wheels only and each checked against the SHA-256 hashes
+in `scripts/ratchets/test-integrity-requirements.txt` (macOS arm64 and
+manylinux x86_64, CPython 3.11 to 3.15), into a venv under the repository's Git
+common directory; neither has a runtime dependency, and together they take
+about 1.6 MB. Nothing in LangSpan's build links them. The install is their one
+network access; they make no request at run time and collect no telemetry.
+Without the venv the script falls back to its text engine and says so.
+Python's own `ast` cannot read Rust, and a hand-written Rust lexer is what the
+text engine's false positives came from; another Rust parser could replace
+them behind `RustModel` in the script.
+
 The fuzz targets in `fuzz/` (`.github/workflows/fuzz.yml`,
 [issue #338](https://github.com/Langspan/LangSpan.dev/issues/338)) are a
 separate package with its own workspace and `fuzz/Cargo.lock`, so they add

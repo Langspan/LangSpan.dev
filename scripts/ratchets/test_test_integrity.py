@@ -1,0 +1,554 @@
+"""The round-3 `scripts/test-integrity.py diff` cases, run on the parse engine.
+
+    python3 -I -B scripts/ratchets/test_test_integrity.py
+
+The parse engine needs its venv (`python3 -I -B scripts/test-integrity.py
+setup`); without it the diff cases skip.
+"""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "test-integrity.py"
+
+
+def parse_venv():
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        cwd=SCRIPT.parent,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    venv = Path(os.environ.get("LANGSPAN_TEST_INTEGRITY_VENV") or Path(common) / "langspan" / "test-integrity-venv")
+    return venv if common and (venv / "bin" / "python").exists() else None
+
+
+VENV = parse_venv()
+ENGINE = "parse"
+A2 = "    assert!(x());\n    assert_eq!(a, b);\n"
+SUPPORT = {"tests/it.rs": "mod support;\n", "tests/support/mod.rs": "pub mod a;\npub mod b;\n"}
+
+
+def rust_test(name, body):
+    return f"#[test]\nfn {name}() {{\n{body}}}\n"
+
+
+def git(repo, *args):
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            *args,
+        ],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+
+def run_diff(base_files, head_files):
+    with tempfile.TemporaryDirectory() as td:
+        repo = Path(td)
+        git(repo, "init", "-q", "-b", "main")
+        for rel, content in base_files.items():
+            path = repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "base")
+        git(repo, "tag", "base")
+        for rel in base_files:
+            if rel not in head_files:
+                (repo / rel).unlink()
+        for rel, content in head_files.items():
+            path = repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "head")
+        env = {**os.environ, "PAGER": "cat", "GIT_PAGER": "cat", "LANGSPAN_TEST_INTEGRITY_VENV": str(VENV)}
+        return subprocess.run(
+            [sys.executable, "-I", "-B", str(SCRIPT), "diff", "--base", "base", "--engine", ENGINE],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+
+
+@unittest.skipIf(VENV is None, "no parse engine venv; run `python3 -I -B scripts/test-integrity.py setup`")
+class TestIntegrityDiff(unittest.TestCase):
+    def assert_clean(self, base_files, head_files):
+        res = run_diff(base_files, head_files)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("no test, assertion, golden file or test selection removed or weakened", res.stdout)
+
+    def assert_flagged(self, base_files, head_files, expected_text):
+        res = run_diff(base_files, head_files)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn(expected_text, res.stdout)
+
+    def test_move_rust_test_with_asserts_to_other_file_is_clean(self):
+        self.assert_clean(
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n") + rust_test("m", A2)},
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n"), "tests/b.rs": rust_test("m", A2)},
+        )
+
+    def test_move_python_test_between_files_is_clean(self):
+        py_a = "import unittest\nclass A(unittest.TestCase):\n    def test_keep(self):\n        self.assertEqual(1, 1)\n    def test_move(self):\n        self.assertEqual(2, 2)\n"
+        py_a_after = "import unittest\nclass A(unittest.TestCase):\n    def test_keep(self):\n        self.assertEqual(1, 1)\n"
+        py_b = "import unittest\nclass B(unittest.TestCase):\n    def test_move(self):\n        self.assertEqual(2, 2)\n"
+        self.assert_clean(
+            {"scripts/ratchets/test_a.py": py_a},
+            {"scripts/ratchets/test_a.py": py_a_after, "scripts/ratchets/test_b.py": py_b},
+        )
+
+    def test_reformat_assert_single_to_multiline_is_clean(self):
+        self.assert_clean(
+            {"tests/a.rs": rust_test("t", "    assert_eq!(a, b);\n")},
+            {"tests/a.rs": rust_test("t", "    assert_eq!(\n        a,\n        b,\n    );\n")},
+        )
+
+    def test_reformat_assert_multiline_to_single_is_clean(self):
+        self.assert_clean(
+            {"tests/a.rs": rust_test("t", "    assert_eq!(\n        a,\n        b,\n    );\n")},
+            {"tests/a.rs": rust_test("t", "    assert_eq!(a, b);\n")},
+        )
+
+    def test_move_helper_asserts_between_support_files_is_clean(self):
+        self.assert_clean(
+            {"tests/it.rs": "mod support;\n", "tests/support/mod.rs": "pub fn h1(o: bool) { assert!(o); }\npub fn h2(o: bool) { assert!(o); }\n"},
+            {
+                "tests/it.rs": "mod support;\n",
+                "tests/support/mod.rs": "pub mod x;\n",
+                "tests/support/x.rs": "pub fn h1(o: bool) { assert!(o); }\npub fn h2(o: bool) {\n    assert!(o);\n}\n",
+            },
+        )
+        arm = "pub fn wait(r: Result<(), &str>) {\n    match r {\n        Ok(()) => (),\n        Err(e) => assert!(\n            e.is_empty(),\n            \"{e}\"\n        ),\n    }\n}\n"
+        self.assert_clean(
+            {"tests/it.rs": "mod support;\n", "tests/support/mod.rs": arm},
+            {"tests/it.rs": "mod support;\n", "tests/support/mod.rs": "pub mod waits;\n", "tests/support/waits.rs": arm},
+        )
+
+    def test_move_proptest_block_intact_is_clean(self):
+        block = "proptest! {\n    #[test]\n    fn p(x in 0..3u8) {\n        prop_assert!(x < 3);\n    }\n}\n"
+        self.assert_clean(
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n") + block},
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n"), "tests/b.rs": block},
+        )
+
+    def test_delete_only_assert_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("t", "    assert_eq!(a, b);\n")},
+            {"tests/a.rs": rust_test("t", "    let _ = 1;\n")},
+            "removed assertion in tests/a.rs: assert_eq!(a, b);",
+        )
+
+    def test_remove_one_of_two_asserts_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("t", A2)},
+            {"tests/a.rs": rust_test("t", "    assert!(x());\n")},
+            "removed assertion in tests/a.rs: assert_eq!(a, b);",
+        )
+
+    def test_multiline_assert_modified_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("t", "    assert_eq!(\n        a,\n        b,\n    );\n")},
+            {"tests/a.rs": rust_test("t", "    assert_eq!(a, c);\n")},
+            "removed assertion in tests/a.rs: assert_eq!(",
+        )
+
+    def test_rename_in_place_and_drop_assert_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("old_name", A2)},
+            {"tests/a.rs": rust_test("new_name", "    assert!(x());\n")},
+            "removed assertion in tests/a.rs: assert_eq!(a, b);",
+        )
+
+    def test_rename_in_place_and_drop_all_asserts_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("old_name", "    assert_eq!(a, b);\n")},
+            {"tests/a.rs": rust_test("new_name", "    let _ = (a, b);\n")},
+            "removed assertion in tests/a.rs: assert_eq!(a, b);",
+        )
+
+    def test_move_test_and_rename_does_not_cancel_removed_test(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n") + rust_test("old_t", "    assert!(x());\n")},
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n"), "tests/b.rs": rust_test("new_t", "    assert!(x());\n")},
+            "removed test in tests/a.rs: #[test]",
+        )
+
+    def test_move_test_to_other_file_and_drop_assert_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n") + rust_test("m", A2)},
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n"), "tests/b.rs": rust_test("m", "    assert!(x());\n")},
+            "removed assertion in tests/a.rs: assert_eq!(a, b);",
+        )
+
+    def test_rename_test_file_and_drop_assert_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("m", A2)},
+            {"tests/z.rs": rust_test("m", "    assert!(x());\n")},
+            "renamed test file: tests/a.rs -> tests/z.rs",
+        )
+
+    def test_assert_to_debug_assert_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("t", "    assert!(x());\n")},
+            {"tests/a.rs": rust_test("t", "    debug_assert!(x());\n")},
+            "removed assertion in tests/a.rs: assert!(x());",
+        )
+
+    def test_assert_eq_replaced_by_assert_true_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("t", "    assert_eq!(a, b);\n")},
+            {"tests/a.rs": rust_test("t", "    assert!(true);\n")},
+            "removed assertion in tests/a.rs: assert_eq!(a, b);",
+        )
+
+    def test_delete_test_fn_while_diff_keeps_test_attr_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": "#[test]\nfn a() {\n    assert!(p());\n}\n#[test]\nfn b() {\n    assert!(q());\n}\n"},
+            {"tests/a.rs": "#[test]\nfn b() {\n    assert!(q());\n}\n"},
+            "removed test in tests/a.rs: #[test]",
+        )
+
+    def test_delete_fn_body_retargeting_attr_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": "#[test]\nfn a() {\n    assert!(p());\n}\nfn helper() {}\n"},
+            {"tests/a.rs": "#[test]\nfn helper() {}\n"},
+            "removed assertion in tests/a.rs: assert!(p());",
+        )
+
+    def test_one_line_test_deleted_or_weakened_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": "#[test] fn a() { assert!(p()); }\n#[test] fn b() { assert!(q()); }\n"},
+            {"tests/a.rs": "#[test] fn b() { assert!(q()); }\n"},
+            "removed test in tests/a.rs: #[test] fn a() { assert!(p()); }",
+        )
+        self.assert_flagged(
+            {"tests/a.rs": "#[test] fn a() { assert!(p()); }\n#[test] fn b() { assert!(q()); }\n"},
+            {"tests/a.rs": "#[test] fn b() { assert!(q()); }\n", "tests/b.rs": "#[test]\nfn a() {}\n"},
+            "removed assertion in tests/a.rs: #[test] fn a() { assert!(p()); }",
+        )
+
+    def test_proptest_block_test_deleted_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": "proptest! {\n    #[test]\n    fn a(x in 0..3u8) { prop_assert!(x < 3); }\n    #[test]\n    fn b(x in 0..3u8) { prop_assert!(x < 3); }\n}\n"},
+            {"tests/a.rs": "proptest! {\n    #[test]\n    fn b(x in 0..3u8) { prop_assert!(x < 3); }\n}\n"},
+            "removed test in tests/a.rs: #[test]",
+        )
+
+    def test_same_name_in_two_files_or_mods_plus_one_minus_one_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("same", A2), "tests/b.rs": rust_test("same", "    assert!(y());\n")},
+            {"tests/a.rs": rust_test("same", "    assert!(x());\n"), "tests/b.rs": rust_test("same", "    assert!(y());\n    assert!(z());\n")},
+            "removed assertion in tests/a.rs: assert_eq!(a, b);",
+        )
+        self.assert_flagged(
+            {"tests/a.rs": "mod m1 {\n" + rust_test("same", A2) + "}\nmod m2 {\n" + rust_test("same", "    assert!(y());\n") + "}\n"},
+            {"tests/a.rs": "mod m1 {\n" + rust_test("same", "    assert!(x());\n") + "}\nmod m2 {\n" + rust_test("same", "    assert!(y());\n    assert!(z());\n") + "}\n"},
+            "removed assertion in tests/a.rs: assert_eq!(a, b);",
+        )
+
+    def test_should_panic_removed_or_weakened_flags(self):
+        sp = '#[test]\n#[should_panic{e}]\nfn p() {{\n    boom();\n}}\n'
+        self.assert_flagged(
+            {"tests/a.rs": sp.format(e='(expected = "x")')},
+            {"tests/a.rs": "#[test]\nfn p() {\n    boom();\n}\n"},
+            'removed assertion in tests/a.rs: #[should_panic(expected = "x")]',
+        )
+        self.assert_flagged(
+            {"tests/a.rs": sp.format(e='(expected = "x")')},
+            {"tests/a.rs": sp.format(e="")},
+            'removed assertion in tests/a.rs: #[should_panic(expected = "x")]',
+        )
+        self.assert_flagged(
+            {"tests/a.rs": sp.format(e='(expected = "specific")')},
+            {"tests/a.rs": sp.format(e='(expected = "")')},
+            'removed assertion in tests/a.rs: #[should_panic(expected = "specific")]',
+        )
+
+    def test_production_asserts_still_flag(self):
+        self.assert_flagged(
+            {"src/lib.rs": "pub fn f(x: u8) {\n    assert!(x < 3);\n}\n"},
+            {"src/lib.rs": "pub fn f(x: u8) {\n    let _ = x;\n}\n"},
+            "removed assertion in src/lib.rs: assert!(x < 3);",
+        )
+        self.assert_flagged(
+            {"src/lib.rs": "#[cfg(not(test))]\nmod m {\n    pub fn f(x: u8) {\n        assert!(x < 3);\n    }\n}\n"},
+            {"src/lib.rs": "#[cfg(not(test))]\nmod m {\n    pub fn f(x: u8) {\n        let _ = x;\n    }\n}\n"},
+            "removed assertion in src/lib.rs: assert!(x < 3);",
+        )
+
+    def test_helper_assert_dropped_while_unrelated_added_flags(self):
+        self.assert_flagged(
+            {**SUPPORT, "tests/support/a.rs": "pub fn h(o: bool, p: bool) { assert!(o); assert!(p); }\n", "tests/support/b.rs": "pub fn g() {}\n"},
+            {**SUPPORT, "tests/support/a.rs": "pub fn h(o: bool, p: bool) { assert!(o); }\n", "tests/support/b.rs": "pub fn g() { assert!(true); }\n"},
+            "removed assertion in tests/support/a.rs: pub fn h(o: bool, p: bool) { assert!(o); assert!(p); }",
+        )
+
+    def test_commented_out_assert_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("t", A2)},
+            {"tests/a.rs": rust_test("t", "    assert!(x());\n    // assert_eq!(a, b);\n")},
+            "removed assertion in tests/a.rs: assert_eq!(a, b);",
+        )
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("t", A2)},
+            {"tests/a.rs": rust_test("t", "    assert!(x());\n    /* assert_eq!(a, b); */\n")},
+            "removed assertion in tests/a.rs: assert_eq!(a, b);",
+        )
+
+    def test_raw_string_char_and_lifetimes_edges_flag(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("t", '    let s = r#"}"#;\n    let c = \'}\';\n    assert!(x());\n    assert!(y());\n')},
+            {"tests/a.rs": rust_test("t", '    let s = r#"}"#;\n    let c = \'}\';\n    assert!(x());\n')},
+            "removed assertion in tests/a.rs: assert!(y());",
+        )
+        self.assert_flagged(
+            {"tests/a.rs": "#[test]\nfn t<'a>() where 'a: 'static {\n    let v: Vec<&'a str> = vec![];\n    assert!(v.is_empty());\n    assert!(true);\n}\n"},
+            {"tests/a.rs": "#[test]\nfn t<'a>() where 'a: 'static {\n    let v: Vec<&'a str> = vec![];\n    assert!(v.is_empty());\n}\n"},
+            "removed assertion in tests/a.rs: assert!(true);",
+        )
+
+    def test_multiplicity_moving_one_copy_does_not_hide_deleted_second_copy(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("t", "    assert!(x());\n    assert!(x());\n")},
+            {"tests/a.rs": rust_test("t", "    let _ = 1;\n"), "tests/b.rs": rust_test("u", "    assert!(x());\n")},
+            "removed assertion in tests/a.rs: assert!(x());",
+        )
+        self.assert_flagged(
+            {
+                "tests/a.rs": rust_test("k", "    assert!(k);\n") + rust_test("dup", "    assert!(1 == 1);\n"),
+                "tests/b.rs": rust_test("k2", "    assert!(k);\n") + rust_test("dup", "    assert!(1 == 1);\n"),
+            },
+            {
+                "tests/a.rs": rust_test("k", "    assert!(k);\n"),
+                "tests/b.rs": rust_test("k2", "    assert!(k);\n"),
+                "tests/c.rs": rust_test("dup", "    assert!(1 == 1);\n"),
+            },
+            "removed test in tests/b.rs: #[test]",
+        )
+
+    def test_added_string_literals_do_not_cancel_removed_asserts(self):
+        cases = [
+            (
+                "string_other_file",
+                {"tests/a.rs": rust_test("t", A2), "src/lib.rs": "pub fn f() {}\n"},
+                {"tests/a.rs": rust_test("t", "    assert_eq!(a, b);\n"), "src/lib.rs": 'pub const S: &str = "assert!(x());";\npub fn f() {}\n'},
+                "removed assertion in tests/a.rs: assert!(x());",
+            ),
+            (
+                "raw_string_other_file",
+                {"tests/a.rs": rust_test("t", A2), "src/lib.rs": "pub fn f() {}\n"},
+                {"tests/a.rs": rust_test("t", "    assert_eq!(a, b);\n"), "src/lib.rs": 'pub const S: &str = r#"assert!(x());"#;\npub fn f() {}\n'},
+                "removed assertion in tests/a.rs: assert!(x());",
+            ),
+            (
+                "string_in_place",
+                {"src/lib.rs": "pub fn f(x: u8) {\n    assert!(x < 3);\n}\n"},
+                {"src/lib.rs": 'pub fn f(x: u8) {\n    let _ = "assert!(x < 3);";\n}\n'},
+                "removed assertion in src/lib.rs: assert!(x < 3);",
+            ),
+            (
+                "byte_string_in_place",
+                {"src/lib.rs": "pub fn f(x: u8) {\n    assert!(x < 3);\n}\n"},
+                {"src/lib.rs": 'pub fn f(x: u8) {\n    let _ = b"assert!(x < 3);";\n}\n'},
+                "removed assertion in src/lib.rs: assert!(x < 3);",
+            ),
+            (
+                "multiline_raw_string",
+                {"tests/a.rs": rust_test("t", "    assert!(x < 3);\n"), "src/lib.rs": "pub fn f() {}\n"},
+                {"tests/a.rs": rust_test("t", "    let _ = 1;\n"), "src/lib.rs": 'pub const S: &str = r#"\n    assert!(x < 3);\n"#;\npub fn f() {}\n'},
+                "removed assertion in tests/a.rs: assert!(x < 3);",
+            ),
+            (
+                "multiline_string",
+                {"tests/a.rs": rust_test("t", "    assert!(x < 3);\n"), "src/lib.rs": "pub fn f() {}\n"},
+                {"tests/a.rs": rust_test("t", "    let _ = 1;\n"), "src/lib.rs": 'pub const S: &str = "head\n    assert!(x < 3);\ntail";\npub fn f() {}\n'},
+                "removed assertion in tests/a.rs: assert!(x < 3);",
+            ),
+        ]
+        for label, base, head, expected in cases:
+            with self.subTest(label):
+                self.assert_flagged(base, head, expected)
+
+    def test_same_line_dead_code_wrapper_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("t", "    assert!(x());\n")},
+            {"tests/a.rs": rust_test("t", "    if false { assert!(x()); }\n")},
+            "removed assertion in tests/a.rs: assert!(x());",
+        )
+
+    def test_moved_test_with_added_disabling_or_ignore_attr_flags(self):
+        with self.subTest("cfg_any"):
+            self.assert_flagged(
+                {"tests/a.rs": rust_test("k", "    assert!(k);\n") + rust_test("m", A2)},
+                {"tests/a.rs": rust_test("k", "    assert!(k);\n"), "tests/b.rs": "#[cfg(any())]\n" + rust_test("m", A2)},
+                "removed test in tests/a.rs: #[test]",
+            )
+        with self.subTest("cfg_FALSE"):
+            self.assert_flagged(
+                {"tests/a.rs": rust_test("k", "    assert!(k);\n") + rust_test("m", A2)},
+                {"tests/a.rs": rust_test("k", "    assert!(k);\n"), "tests/b.rs": "#[cfg(FALSE)]\n" + rust_test("m", A2)},
+                "removed test in tests/a.rs: #[test]",
+            )
+        with self.subTest("ignore"):
+            res = run_diff(
+                {"tests/a.rs": "fn k() {}\n" + rust_test("a", "    assert!(p());\n")},
+                {"tests/a.rs": "fn k() {}\n", "tests/b.rs": "#[test]\n#[ignore]\nfn a() {\n    assert!(p());\n}\n"},
+            )
+            self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+            self.assertIn("new ignore marker in tests/b.rs", res.stdout)
+        with self.subTest("cfg_attr_all_ignore"):
+            self.assert_flagged(
+                {"tests/a.rs": "fn k() {}\n" + rust_test("a", "    assert!(p());\n")},
+                {"tests/a.rs": "fn k() {}\n", "tests/b.rs": "#[test]\n#[cfg_attr(all(), ignore)]\nfn a() {\n    assert!(p());\n}\n"},
+                "new ignore marker in tests/b.rs",
+            )
+
+    def test_moved_test_with_unchanged_attribute_stack_is_clean(self):
+        t = '#[cfg(unix)]\n#[test]\n#[should_panic(expected = "boom")]\nfn p() {\n    boom();\n}\n'
+        self.assert_clean(
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n") + t},
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n"), "tests/b.rs": "#![allow(dead_code)]\n\n" + t},
+        )
+        self.assert_clean(
+            {"tests/a.rs": "fn keep() {}\n#[test] #[should_panic]\nfn a() { boom(); }\n"},
+            {"tests/a.rs": "fn keep() {}\n", "tests/b.rs": "#[test] #[should_panic]\nfn a() { boom(); }\n"},
+        )
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n") + rust_test("m", A2)},
+            {"tests/a.rs": rust_test("k", "    assert!(k);\n"), "tests/b.rs": "#[cfg(any())]\n// skip\n" + rust_test("m", A2)},
+            "removed test in tests/a.rs: #[test]",
+        )
+
+    def test_move_rename_one_line_test_and_should_panic_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": "fn keep() {}\n#[test] #[should_panic]\nfn a() { boom(); }\n"},
+            {"tests/a.rs": "fn keep() {}\n", "tests/b.rs": "#[test] #[should_panic]\nfn b() { boom(); }\n"},
+            "removed test in tests/a.rs: #[test] #[should_panic]",
+        )
+
+    def test_new_ignore_marker_flags(self):
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("a", "    assert!(p());\n")},
+            {"tests/a.rs": "#[test]\n#[ignore]\nfn a() {\n    assert!(p());\n}\n"},
+            "new ignore marker in tests/a.rs",
+        )
+
+    def test_tokenizer_branches_raw_string_char_nested_block_and_line_comment(self):
+        self.assert_clean(
+            {"tests/a.rs": rust_test("t", '    assert_eq!(s, r#"// not ( a comment"#);\n    assert_eq!(b, br#"/* not */"#);\n    assert_eq!(p, r"plain");\n')},
+            {"tests/a.rs": rust_test("t", '    assert_eq!(\n        s,\n        r#"// not ( a comment"#,\n    );\n    assert_eq!(\n        b,\n        br#"/* not */"#,\n    );\n    assert_eq!(\n        p,\n        r"plain",\n    );\n')},
+        )
+        self.assert_clean(
+            {"tests/a.rs": rust_test("t", "    assert_eq!(c, '(');\n    assert_eq!(q, '\"');\n    assert_eq!(b, b'\"');\n")},
+            {"tests/a.rs": rust_test("t", "    assert_eq!(\n        c,\n        '(',\n    );\n    assert_eq!(\n        q,\n        '\"',\n    );\n    assert_eq!(\n        b,\n        b'\"',\n    );\n")},
+        )
+        self.assert_flagged(
+            {"tests/a.rs": rust_test("t", A2)},
+            {"tests/a.rs": rust_test("t", "    assert!(x());\n    /* outer /* inner */ assert_eq!(a, b); */\n")},
+            "removed assertion in tests/a.rs: assert_eq!(a, b);",
+        )
+        self.assert_clean(
+            {"tests/a.rs": rust_test("t", "    assert_eq!(a, b); /* outer /* inner */ */\n")},
+            {"tests/a.rs": rust_test("t", "    assert_eq!(a, b);\n")},
+        )
+        self.assert_clean(
+            {"tests/a.rs": rust_test("t", '    assert_eq!(entries.len(), 2, "{entries:?}"); // .git and AGENTS.md\n')},
+            {"tests/a.rs": rust_test("t", '    assert_eq!(entries.len(), 2, "{entries:?}");\n')},
+        )
+
+
+    def test_strings_and_comments_opened_on_unchanged_lines_are_clean(self):
+        keep = rust_test("k", "    assert!(k);\n")
+        self.assert_clean(
+            {"tests/a.rs": keep + 'const FIXTURE: &str = r#"\n#[test]\nfn inner() {\n    assert!(a());\n}\n"#;\n'},
+            {"tests/a.rs": keep + 'const FIXTURE: &str = r#"\nfn inner() {}\n"#;\n'},
+        )
+        self.assert_clean(
+            {"tests/a.rs": keep + "/*\n#[test]\nfn old() { assert!(x()); }\n*/\n"},
+            {"tests/a.rs": keep + "/*\n*/\n"},
+        )
+
+    def test_tests_that_never_compiled_are_clean_to_delete(self):
+        keep = rust_test("k", "    assert!(k);\n")
+        self.assert_clean(
+            {"tests/a.rs": keep + "#[cfg(any())]\nmod dead {\n" + rust_test("m", A2) + "}\n"},
+            {"tests/a.rs": keep},
+        )
+        self.assert_clean({"tests/a.rs": keep, "tests/stray/orphan.rs": rust_test("m", A2)}, {"tests/a.rs": keep})
+
+    def test_moving_a_test_where_it_no_longer_compiles_flags(self):
+        keep = rust_test("k", "    assert!(k);\n")
+        self.assert_flagged(
+            {"tests/a.rs": keep + rust_test("m", A2)},
+            {"tests/a.rs": keep + "#[cfg(any())]\nmod dead {\n" + rust_test("m", A2) + "}\n"},
+            "removed test in tests/a.rs: #[test]",
+        )
+        self.assert_flagged(
+            {"tests/a.rs": keep + rust_test("m", A2)},
+            {"tests/a.rs": keep, "tests/stray/orphan.rs": rust_test("m", A2)},
+            "removed test in tests/a.rs: #[test]",
+        )
+        inner = "#[cfg(test)]\nmod t {\n" + rust_test("m", A2) + "}\n"
+        self.assert_flagged(
+            {"src/lib.rs": "mod inner;\n", "src/inner.rs": inner},
+            {"src/lib.rs": "// mod inner;\n", "src/inner.rs": inner},
+            "removed test in src/inner.rs: #[test]",
+        )
+    def test_const_assertions_outside_functions_count(self):
+        const = 'const _: () = assert!(N <= 64, "fits");\n'
+        self.assert_flagged(
+            {"src/lib.rs": "pub const N: usize = 1;\n" + const},
+            {"src/lib.rs": "pub const N: usize = 1;\n"},
+            'removed assertion in src/lib.rs: const _: () = assert!(N <= 64, "fits");',
+        )
+        self.assert_clean(
+            {"src/lib.rs": "pub mod a;\npub mod b;\n", "src/a.rs": const, "src/b.rs": ""},
+            {"src/lib.rs": "pub mod a;\npub mod b;\n", "src/a.rs": "", "src/b.rs": const},
+        )
+
+
+class CountsMode(unittest.TestCase):
+    def test_counts_mode_unchanged(self):
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / "out.log"
+            log.write_text("Summary [ 1.0s] 3 tests run: 3 passed, 0 skipped\n", encoding="utf-8")
+            ok = subprocess.run(
+                [sys.executable, "-I", "-B", str(SCRIPT), "counts", str(log), "--summaries", "1"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+            self.assertIn("3 passed, 0 not passed", ok.stdout)
+            log.write_text("Summary [ 0.0s] 0 tests run: 0 passed, 0 skipped\n", encoding="utf-8")
+            bad = subprocess.run(
+                [sys.executable, "-I", "-B", str(SCRIPT), "counts", str(log), "--summaries", "1"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
+            self.assertIn("failed or ran zero tests", bad.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
