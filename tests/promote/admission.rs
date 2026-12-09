@@ -23,10 +23,16 @@ fn enforced() -> World {
     w.commit("verify.sh", "test -f b.txt && test ! -f broken");
     w.commit("change.md", "candidate");
     git(&work, &["push", "-q", "origin", "trunk"]);
-    support::write_executable(
-        w.base.join("bin/gh"),
-        include_str!("../fixtures/promotion-gh.py"),
-    );
+    let gh = w.base.join("bin/gh");
+    support::write_executable(&gh, include_str!("../fixtures/promotion-gh.py"));
+    let warmed = Command::new(&gh)
+        .arg("--prewarm")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("pre-warm fake gh stub");
+    assert!(warmed.success(), "pre-warm fake gh stub failed: {warmed}");
     for (name, value) in [
         ("issues", json!([])),
         ("open", json!([])),

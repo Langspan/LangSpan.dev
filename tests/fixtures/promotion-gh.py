@@ -6,6 +6,9 @@ import socket
 import subprocess
 import sys
 
+if sys.argv[1:] == ["--prewarm"]:
+    sys.exit(0)
+
 directory = Path(__file__).parent
 remote = directory.parent / "hub.git"
 args = sys.argv[1:]
