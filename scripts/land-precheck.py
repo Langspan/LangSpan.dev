@@ -6,13 +6,15 @@ import sys
 import tempfile
 
 
-RUN_STATIC_LANE = """
+RUN_STATIC_LANES = """
+from concurrent.futures import ThreadPoolExecutor
 import runpy, subprocess, sys
 gate = runpy.run_path(sys.argv[1])
 try:
     static, _cargo, *rest = gate["plan"](gate["changed_paths"]())
-    static += [step for lane in rest for step in lane if step[1][0] not in ("cargo", "node")]
-    gate["run_lane"](static)
+    lanes = [static] + [lane for lane in rest if all(step[1][0] not in ("cargo", "node") for step in lane)]
+    with ThreadPoolExecutor(max_workers=len(lanes)) as workers:
+        list(workers.map(gate["run_lane"], lanes))
 except (OSError, ValueError, subprocess.CalledProcessError) as error:
     sys.exit(f"land-precheck: {error}")
 """
@@ -43,7 +45,7 @@ def precheck(base, tip, scratch):
     git("checkout", "-q", "--detach", base, cwd=policy)
     print(f"land-precheck: base {base}, candidate tree {tree}", flush=True)
     return subprocess.run(
-        [sys.executable, "-I", "-B", "-c", RUN_STATIC_LANE, policy / "scripts/land-tier1.py"],
+        [sys.executable, "-I", "-B", "-c", RUN_STATIC_LANES, policy / "scripts/land-tier1.py"],
         cwd=candidate, env={**os.environ, "LANGSPAN_GATE_BASE": base, "LANGSPAN_GATE_TIP": tip,
              "LANGSPAN_GATE_POLICY": str(policy)},
         start_new_session=True, timeout=65,
