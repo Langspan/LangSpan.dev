@@ -2100,6 +2100,25 @@ fn cache_prune(dir: &Path) -> (String, String) {
 }
 
 #[test]
+fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_lockfile() {
+    let prune = read("scripts/ci-cache-prune.sh");
+    assert!(
+        prune.contains("\ncargo clean --locked --workspace\n"),
+        "{prune}"
+    );
+    assert!(!prune.contains("cargo clean --locked -p"), "{prune}");
+    let text = workflow("check.yml");
+    for id in ["linux", "linux-lint", "macos"] {
+        let job = job(&text, id);
+        assert!(
+            job.contains("BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n")
+                && job.contains("BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}\n"),
+            "{id}'s build cache key changed"
+        );
+    }
+}
+
+#[test]
 fn main_saves_no_build_cache_from_a_run_that_built_no_tests() {
     let dir = temp_dir("cache-prune");
     fs::create_dir_all(dir.join("target/debug/deps")).unwrap();
