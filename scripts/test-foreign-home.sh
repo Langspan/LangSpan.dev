@@ -63,7 +63,7 @@ case $stage in
         --message-format json >"$archive/binaries-metadata.json"
       cargo metadata --format-version 1 --locked >"$archive/cargo-metadata.json"
     else
-      cargo nextest archive --workspace --locked --archive-file "$archive"
+      cargo nextest archive --workspace --locked --zstd-long --archive-file "$archive"
     fi
     ;;
   shard)

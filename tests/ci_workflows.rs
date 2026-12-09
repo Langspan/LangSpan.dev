@@ -2249,6 +2249,22 @@ fn the_build_cache_is_saved_only_within_its_size_limit() {
 }
 
 #[test]
+fn the_ci_test_archive_uses_long_distance_matching() {
+    let script = read("scripts/test-foreign-home.sh");
+    assert!(
+        script.contains(
+            "cargo nextest archive --workspace --locked --zstd-long --archive-file \"$archive\"\n"
+        ),
+        "{script}"
+    );
+    assert_eq!(
+        script.matches("cargo nextest archive").count(),
+        1,
+        "{script}"
+    );
+}
+
+#[test]
 fn the_suite_runs_under_nextest_with_retries_only_off_pull_requests() {
     let script = read("scripts/test-foreign-home.sh");
     assert!(script.contains("cargo nextest run --workspace --locked"));
