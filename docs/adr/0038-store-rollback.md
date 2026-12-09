@@ -141,7 +141,10 @@ without the new data where ignoring it is safe. The refusal is:
 ```
 
 It never names the state directory. Paths are relative to the state
-directory, except the two repository files.
+directory, except the repository files and the index export. A file a person
+edits by hand keeps its parse error and adds "; if a newer LangSpan wrote it,
+upgrade, or move FILE aside", since an unknown key there may be a typo;
+`config.json` names the key to remove instead.
 
 | File | New field | New variant or version |
 | --- | --- | --- |
@@ -165,6 +168,19 @@ directory, except the two repository files.
 | `spool/ID.json` | Removed unsent (ADR 0014) | Removed unsent |
 | `journal/…` entries and `journal/pre/OPERATION` | Ignored; inside a file version, skipped | Skipped |
 | `shell/…` run records and edit marks, `shell-changes/…` notes | Ignored; inside a file version, skipped | Skipped |
+| `review/REPO.json` | Refused | Refused |
+| `websocket-clients.json` | Refused | None to meet |
+| `swarm/ID/launch.json`, `swarm/panes/KEY` | Refused | None to meet |
+| `swarm/calls/ID` | Ignored | Refused |
+| `swarm/choice.json` | Ignored | None to meet |
+| `watchers/SESSION/turn` | None to meet | Refused |
+| `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `issue-areas.json`, `setup-connections/…` | Skipped | Skipped |
+| `config.json` | Refused, naming the key to remove | None to meet |
+| `prices.json` | Hand-edited: the parse error, with the newer-build advice added | Same |
+| `.langspan/land.json` (repository) | Hand-edited: the parse error, with the newer-build advice added | Refused |
+| `.langspan/wsjf.json` (repository) | Hand-edited: the parse error, with the newer-build advice added | Refused |
+| `.langspan/work-mix.json` (repository) | Hand-edited: the parse error, with the newer-build advice added | Names the version and the versions this build reads |
+| A source index export (`langspan graph import`) | Header refused: "the export was written by a newer LangSpan (…); upgrade, or export it again with this build"; a file record with a new field is counted as malformed | Header schema refused the same way |
 
 "Ignored" fields are dropped if this build rewrites the file. These files
 hold progress and evidence that this build acts on only through fields it
@@ -174,11 +190,15 @@ variant or a version instead, which the earlier build refuses or skips.
 ownership records that must not stop an agent's tool call: a skipped journal
 entry leaves its lines unattributed and a skipped shell record leaves the
 run's changes uncontested, the same as a lost report, and a spool entry is
-owed for at most an hour.
+owed for at most an hour. A skipped rename continuation or receipt, wait
+refusal, issue-area list or setup receipt makes the hook say less or ask
+again, never act on what it can't read. A file record of an index export
+that this build can't read is left out and counted, like any malformed one,
+so the import still says how much it loaded.
 
 The owner-decision rows are in `src/checks/landing/`, frozen while that code
 is refactored. Each change routes the parse error through
-`fs::local::newer_record`, as the dispatch files do, or, for the proof
+`text::newer_record`, as the dispatch files do, or, for the proof
 record, compares only the identity fields this build writes.
 
 ## Consequences

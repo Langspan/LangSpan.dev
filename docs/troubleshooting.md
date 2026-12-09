@@ -126,12 +126,30 @@ history; `config.json`, `graph.sqlite3`, and landing state stay. See
 ~/.local/state/langspan/dispatch/started.jsonl was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/dispatch/started.jsonl aside
 ```
 
-**Cause:** a newer build wrote a field, variant or version into a landing or
-dispatch state file that this build doesn't know.
+**Cause:** a newer build wrote a field, variant or version this build doesn't
+know into a state file: landing, dispatch, review, swarm, WebSocket client or
+hook state.
 
 **Fix:** start the newer build again, or move only the named file aside. The
 other state files stay. [ADR 0038](adr/0038-store-rollback.md) lists which
 files are refused this way and which are read without the new data.
+
+### A configuration file has a key this build doesn't know
+
+```text
+~/.local/state/langspan/config.json has `from_the_future`, a key this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from ~/.local/state/langspan/config.json
+```
+
+A file you edit by hand, such as `prices.json`, `.langspan/land.json`,
+`.langspan/wsjf.json` or `.langspan/work-mix.json`, keeps its usual error and
+ends with `; if a newer LangSpan wrote it, upgrade, or move FILE aside`.
+
+**Cause:** the key is misspelled, or a newer build documents it and this one
+doesn't.
+
+**Fix:** correct the key, remove it, or start the newer build. A source index
+export from a newer build is refused with `the export was written by a newer
+LangSpan`; export it again with this build.
 
 ## Setup and install errors
 
