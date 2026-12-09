@@ -5062,6 +5062,69 @@ printf '%s\n' "$json" | jq -r "$filter"
 }
 
 #[test]
+fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
+    let text = workflow("test-integrity.yml");
+    let check = job(&text, "test-integrity");
+    let steps = steps(&check);
+    let position = |needle: &str| {
+        steps
+            .iter()
+            .position(|step| step.contains(needle))
+            .unwrap_or_else(|| panic!("test-integrity has no step with {needle:?}:\n{check}"))
+    };
+    let choose = position("name: Choose the checker\n");
+    let setup = position("name: Install the parse engine\n");
+    let diff = position("id: diff\n");
+    assert!(choose < setup && setup < diff, "{check}");
+    for part in [
+        "git show \"$BASE_SHA:scripts/test-integrity.py\" > \"$checker\"",
+        "git show \"$BASE_SHA:scripts/ratchets/test-integrity-requirements.txt\" > \"$requirements\"",
+        "grep -q -- '--require-parse' \"$checker\"",
+    ] {
+        assert!(steps[choose].contains(part), "{}", steps[choose]);
+    }
+    assert!(
+        steps[setup].contains(
+            "run: python3 -I -B \"$RUNNER_TEMP/test-integrity/test-integrity.py\" setup\n"
+        ),
+        "{}",
+        steps[setup]
+    );
+    for step in [setup, diff] {
+        assert!(
+            steps[step]
+                .contains("LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv\n"),
+            "{}",
+            steps[step]
+        );
+    }
+    assert!(
+        steps[diff].contains("diff --base \"$BASE_SHA\" --require-parse --json \"$out\""),
+        "{}",
+        steps[diff]
+    );
+    assert!(
+        steps[diff]
+            .contains("if [ \"$rc\" -ne 0 ] && [ \"$rc\" -ne 1 ]; then\n            exit \"$rc\"")
+    );
+    let script = read("scripts/test-integrity.py");
+    for marker in steps[choose].split("grep -q -- '").skip(1) {
+        let marker = marker.split('\'').next().unwrap_or_default();
+        assert!(
+            script.contains(marker),
+            "the checker no longer contains {marker:?}, so CI would judge every pull request with its own copy"
+        );
+    }
+    let requirements = read("scripts/ratchets/test-integrity-requirements.txt");
+    assert!(requirements.contains("--hash=sha256:"), "{requirements}");
+    let tier1 = read("scripts/land-tier1.py");
+    assert!(
+        !tier1.contains("require-parse") && !tier1.contains("REQUIRE_PARSE"),
+        "Tier 1 passes --require-parse"
+    );
+}
+
+#[test]
 fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privilege_jobs() {
     let text = workflow("test-integrity.yml");
     let on = text

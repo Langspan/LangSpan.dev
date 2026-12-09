@@ -31,26 +31,52 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - id: diff
-        name: Check test integrity diff
+      # The checker and its pinned parser requirements come from the base
+      # commit, so a pull request cannot weaken the check that judges it. A
+      # base too old for --require-parse falls back to this commit's copy.
+      - name: Choose the checker
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected base sha: $BASE_SHA" >&2; exit 1; }
-          checker="$RUNNER_TEMP/test-integrity.py"
+          dir="$RUNNER_TEMP/test-integrity"
+          mkdir -p "$dir/ratchets"
+          checker="$dir/test-integrity.py"
+          requirements="$dir/ratchets/test-integrity-requirements.txt"
           if git show "$BASE_SHA:scripts/test-integrity.py" > "$checker" 2>/dev/null \
+            && git show "$BASE_SHA:scripts/ratchets/test-integrity-requirements.txt" > "$requirements" 2>/dev/null \
             && grep -q -- '--json' "$checker" \
-            && grep -q -- '--src-prefix=a/' "$checker" \
-            && grep -q -- 'author_association' "$checker"; then
-            :
+            && grep -q -- 'author_association' "$checker" \
+            && grep -q -- '--require-parse' "$checker"; then
+            echo "checker: scripts/test-integrity.py at the base, $BASE_SHA"
           else
             cp scripts/test-integrity.py "$checker"
+            cp scripts/ratchets/test-integrity-requirements.txt "$requirements"
+            echo "checker: scripts/test-integrity.py at this commit (the base's lacks a needed option)"
           fi
+      # The parse engine's venv: hash-pinned wheels only, no source builds.
+      # Without it the diff below exits 2 and the check fails.
+      - name: Install the parse engine
+        env:
+          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
+        run: python3 -I -B "$RUNNER_TEMP/test-integrity/test-integrity.py" setup
+      # --require-parse: a missing venv exits 2, and a parse engine that
+      # times out or fails flags the diff (parse_engine_incomplete), never
+      # a silent pass. The local Tier 1 gate never passes it.
+      - id: diff
+        name: Check test integrity diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected base sha: $BASE_SHA" >&2; exit 1; }
+          checker="$RUNNER_TEMP/test-integrity/test-integrity.py"
           out="$RUNNER_TEMP/test-integrity-findings.json"
           text="$RUNNER_TEMP/test-integrity-findings.txt"
           set +e
-          python3 -I -B "$checker" diff --base "$BASE_SHA" --json "$out" > "$text"
+          python3 -I -B "$checker" diff --base "$BASE_SHA" --require-parse --json "$out" > "$text"
           rc=$?
           set -e
           cat "$text"
@@ -90,7 +116,7 @@ jobs:
           COUNT: ${{ steps.diff.outputs.count }}
         run: |
           set -euo pipefail
-          checker="$RUNNER_TEMP/test-integrity.py"
+          checker="$RUNNER_TEMP/test-integrity/test-integrity.py"
           text="$RUNNER_TEMP/test-integrity-findings.txt"
           if [ "$EVENT_NAME" = "merge_group" ]; then
             [[ "$MERGE_GROUP_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected merge_group base sha: $MERGE_GROUP_BASE_SHA" >&2; exit 1; }
