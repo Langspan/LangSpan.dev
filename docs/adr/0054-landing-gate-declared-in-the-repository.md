@@ -34,11 +34,10 @@ to 75 seconds with every local build slot held). Measured on an Apple M5 Max
 MacBook with a fresh empty Cargo target directory and no other build running
 (one sample each): building and running the wire tests cold took 35.1 seconds
 on `-p langspan` at commit `a5421f75` (before the move) and 15.0 seconds on
-`-p langspan-core` at commit `11454e93`. On the same machine (one sample each)
-at commit `02ff1390`, the Tier 1 gate took 37.1 seconds cold and 15.6 seconds
-warm. The wire lane took 37.0 seconds in that cold run because it waited on the
-build lock held by `cargo check`. Commit `02ff1390` changes docs only, so its
-code is identical to `11454e93`.
+`-p langspan-core` with this change applied to `a5421f75`. On the same machine
+(one sample each) with this change applied to `a5421f75`, the Tier 1 gate took
+37.1 seconds cold and 15.6 seconds warm. The wire lane took 37.0 seconds in
+that cold run because it waited on the build lock held by `cargo check`.
 
 ## Context
 
