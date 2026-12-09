@@ -18,8 +18,8 @@ STEPS = (
     ("always", 2, "python3 -I -B scripts/fixed-sleeps.py tests"),
     ("workflows", 2, "actionlint -shellcheck="),
     ("rust", 9, "cargo fmt --all --check"),
-    ("always", 10, "python3 -I -B scripts/ratchets.py --check ."),
-    ("always", 24, "python3 -I -B scripts/content-check.py --committed ."),
+    ("always", 20, "python3 -I -B scripts/ratchets.py --check ."),
+    ("always", 15, "python3 -I -B scripts/content-check.py --committed ."),
     ("always", 2, "python3 -I -B scripts/model-refs.py"),
     ("always", 2, "python3 -I -B scripts/skill-size.py"),
 )
