@@ -1741,6 +1741,17 @@ class Comments(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.counted(path, text), [])
 
+    def test_html_scripts_are_whole_script_elements_and_splice_markers_are_allowed(self):
+        cases = {
+            "another element named script-x": ("<script-x>\n// not a script\n</script-x>\n<script>\nf();\n</script>\n", []),
+            "a last script without its closing tag": ("<p>x</p>\n<script>\nf();\n// unclosed\n", [(4, "html")]),
+            "the page's splice markers": ("<script>\n/*langspan:live-model*/\n/*langspan:demo-scenes*/\n</script>\n", []),
+            "prose after a marker-like word": ("<script>\n/* langspan: prose after it */\n</script>\n", [(2, "html")]),
+        }
+        for name, (page, want) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.counted("a.html", page), want)
+
     def test_a_division_is_not_a_regex_literal(self):
         self.assertEqual(self.counted("a.js", "const h = w / 2; // half\nconst q = (a) / b / c;\n"),
                          [(1, "js")])

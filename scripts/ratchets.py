@@ -46,7 +46,8 @@ kind (`rs`, `rs-doc`, `js`, `mjs`, `ts`, `py`, `sh`, and `html` for the
 JavaScript in an HTML page's `<script>` elements) over every file
 `git ls-files` lists, tests included, except fixtures, fuzz corpora, vendored
 code and docs/evidence/ (ADR 0064). `// SAFETY:` comments, shebangs, SPDX
-lines and tool directives with a reason don't count. `--tighten` on that file
+lines, tool directives with a reason and the dashboard page's
+`/*langspan:NAME*/` splice markers don't count. `--tighten` on that file
 lowers each row to its count.
 """
 from bisect import bisect_right
@@ -1979,6 +1980,7 @@ COMMENT_FIX = (
 _ALLOWED_COMMENT = re.compile(
     r"(?://|#|/\*)\s*(?:SPDX-License-Identifier:"
     r"|layer:\s*\S+\s*$"
+    r"|langspan:[a-z][a-z-]*\*/$"
     r"|INVARIANT:\s*\S"
     r"|eslint-disable(?:-next-line|-line)?\s.*?\s--\s*\S"
     r"|shellcheck\s+disable=\S+\s+#?\s*\S"
@@ -1988,7 +1990,7 @@ _ALLOWED_COMMENT = re.compile(
 _SAFETY = re.compile(r"(?://|/\*)\s*SAFETY:")
 _REGEX_AFTER_MARK = set("(,=:[!&|?{};+-*%<>~^")
 _REGEX_AFTER_WORD = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "yield", "await"}
-_SCRIPT_ELEMENT = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.I | re.S)
+_SCRIPT_ELEMENT = re.compile(r"<script(?=[\s/>])[^>]*>(.*?)(?:</script\s*>|\Z)", re.I | re.S)
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*(['\"]?)([A-Za-z_]\w*)\2")
 
 
