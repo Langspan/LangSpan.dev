@@ -776,15 +776,6 @@ class TestIntegrityDiff(unittest.TestCase):
             "removed assertion in tests/a.rs: check(x);",
         )
 
-    def test_an_assertion_moved_into_a_function_the_test_now_calls_is_clean(self):
-        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"}
-        self.assert_clean(base, {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    check(x);\n}\nfn check(x: i32) {\n    assert_eq!(x, 1);\n}\n"})
-        self.assert_flagged(
-            base,
-            {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    check(x, false);\n}\nfn check(x: i32, on: bool) {\n    if on {\n        assert_eq!(x, 1);\n    }\n}\n"},
-            "removed assertion in tests/a.rs: assert_eq!(x, 1);",
-        )
-
     def test_an_argument_added_to_an_assertion_always_flags(self):
         def files(signature, first, second):
             return {"src/lib.rs": f"pub fn close({signature}) -> bool {{\n    a < 2.0\n}}\n"
@@ -801,20 +792,6 @@ class TestIntegrityDiff(unittest.TestCase):
             with self.subTest(label):
                 self.assert_flagged(base, files(signature, f"a, 1.0, {inserted}", f"a, 2.0, {inserted}"),
                                     "removed assertion in src/lib.rs: assert!(close(a, 1.0));")
-
-    def test_an_assertion_moved_into_a_callee_must_keep_its_operands(self):
-        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = compute();\n    assert_eq!(x, 1);\n}\nfn compute() -> i32 {\n    1\n}\n"}
-        helper = "fn check(x: i32) {\n    assert_eq!(x, 1);\n}\nfn compute() -> i32 {\n    1\n}\n"
-        for label, test_body, extra in (
-            ("vacuous_callee", "    let x = compute();\n    check(1);\n    let _ = x;\n", helper),
-            ("callee_local", "    let _x = compute();\n    check();\n",
-             "fn check() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\nfn compute() -> i32 {\n    1\n}\n"),
-            ("referenced_not_called", "    let x = compute();\n    let _f: fn(i32) = check;\n    let _ = x;\n", helper),
-        ):
-            with self.subTest(label):
-                self.assert_flagged(base, {"tests/a.rs": "#[test]\nfn t() {\n" + test_body + "}\n" + extra},
-                                    "removed assertion in tests/a.rs: assert_eq!(x, 1);")
-        self.assert_clean(base, {"tests/a.rs": "#[test]\nfn t() {\n    let x = compute();\n    check(x);\n}\n" + helper})
 
     def test_closures_and_functions_run_only_through_known_invokers(self):
         base = "#[test]\nfn t() {\n    let v = vec![1];\n    let x = &v[0];\n    assert_eq!(*x, 1);\n}\n"
@@ -927,20 +904,6 @@ print(result["warning"])
             "renamed test in src/tests/x.rs matches a name filter",
         )
 
-    def test_a_callee_that_rebinds_or_changes_a_parameter_does_not_excuse_a_move(self):
-        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = compute();\n    assert_eq!(x, 1);\n}\nfn compute() -> i32 {\n    1\n}\n"}
-        tail = "fn compute() -> i32 {\n    1\n}\n"
-        for label, callee, call in (
-            ("shadow_param", "fn check(x: i32) {\n    let x = {\n        let _ = x;\n        1\n    };\n    assert_eq!(x, 1);\n}\n", "check(x)"),
-            ("mut_param", "fn check(mut x: i32) {\n    x = 1;\n    assert_eq!(x, 1);\n}\n", "check(x)"),
-            ("mut_ref_param", "fn check(x: &mut i32) {\n    *x = 1;\n    assert_eq!(x, 1);\n}\n", "check(&mut x)"),
-            ("closure_param", "fn check(x: i32) {\n    let run = |x: i32| assert_eq!(x, 1);\n    run(1);\n    let _ = x;\n}\n", "check(x)"),
-        ):
-            with self.subTest(label):
-                mutable = "mut " if "mut" in call else ""
-                head = {"tests/a.rs": f"#[test]\nfn t() {{\n    let {mutable}x = compute();\n    {call};\n}}\n" + callee + tail}
-                self.assert_flagged(base, head, "removed assertion in tests/a.rs: assert_eq!(x, 1);")
-
     def test_a_crate_function_named_like_an_invoker_is_not_trusted_to_run_closures(self):
         base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"}
         noop = ("struct Noop;\nimpl Noop {\n    fn for_each<F: FnMut(i32)>(self, _f: F) {}\n"
@@ -955,15 +918,48 @@ print(result["warning"])
         self.assert_clean(base, {"tests/a.rs": "#[test]\nfn t() {\n    let _all: Vec<()> = [1].into_iter().map(|x| assert_eq!(x, 1)).collect();\n}\n"
                                  + other_arity})
 
-    def test_a_moved_assertion_is_matched_to_the_callee_its_path_names(self):
-        mods = ("mod a {\n    pub fn check(_x: i32) {}\n}\nmod b {\n    pub fn check(x: i32) {\n        assert_eq!(x, 1);\n    }\n}\n"
-                "fn check(_x: i32) {}\n")
-        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n" + mods}
-        for label, call in (("name_collision", "a::check(x)"), ("ambiguous_bare_name", "check(x)")):
+    def test_an_assertion_moved_into_a_function_the_test_calls_flags(self):
+        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = compute();\n    assert_eq!(x, 1);\n}\nfn compute() -> i32 {\n    1\n}\n"}
+        tail = "fn compute() -> i32 {\n    1\n}\n"
+        mods = "mod a {\n    pub fn check(_x: i32) {}\n}\nmod b {\n    pub fn check(x: i32) {\n        assert_eq!(x, 1);\n    }\n}\n"
+        for label, call, callee in (
+            ("same_operands", "check(x)", "fn check(x: i32) {\n    assert_eq!(x, 1);\n}\n"),
+            ("vacuous_callee", "check(1)", "fn check(x: i32) {\n    assert_eq!(x, 1);\n}\n"),
+            ("shadow_param", "check(x)", "fn check(x: i32) {\n    let x = {\n        let _ = x;\n        1\n    };\n    assert_eq!(x, 1);\n}\n"),
+            ("mut_param", "check(x)", "fn check(mut x: i32) {\n    x = 1;\n    assert_eq!(x, 1);\n}\n"),
+            ("name_collision", "a::check(x)", mods),
+            ("named_module", "b::check(x)", mods),
+        ):
             with self.subTest(label):
-                self.assert_flagged(base, {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    " + call + ";\n}\n" + mods},
+                head = {"tests/a.rs": f"#[test]\nfn t() {{\n    let x = compute();\n    {call};\n}}\n" + callee + tail}
+                self.assert_flagged(base, head, "removed assertion in tests/a.rs: assert_eq!(x, 1);")
+        cell = "use std::cell::Cell;\n#[test]\nfn t() {\n    let c = Cell::new(compute());\n    let x = &c;\n"
+        with self.subTest("cell_param"):
+            self.assert_flagged({"tests/a.rs": cell + "    assert_eq!(x.get(), 1);\n}\n" + tail},
+                                {"tests/a.rs": cell + "    check(x);\n}\nfn check(x: &Cell<i32>) {\n    x.set(1);\n"
+                                 "    assert_eq!(x.get(), 1);\n}\n" + tail},
+                                "removed assertion in tests/a.rs: assert_eq!(x.get(), 1);")
+
+    def test_an_invoker_name_defined_anywhere_in_the_repository_is_not_trusted(self):
+        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"}
+        head = {"tests/a.rs": "#[test]\nfn t() {\n    [1].into_iter().for_each(|x| assert_eq!(x, 1));\n}\n"}
+        for label, files in (
+            ("other_crate", {"crates/other/Cargo.toml": '[package]\nname = "other"\nversion = "0.1.0"\n',
+                             "crates/other/src/lib.rs": "pub struct Noop;\nimpl Noop {\n    pub fn for_each<F: FnMut(i32)>(self, _f: F) {}\n}\n"}),
+            ("macro_impl", {"src/lib.rs": "macro_rules! noop {\n    () => {\n        pub fn for_each<F: FnMut(i32)>(_f: F) {}\n    };\n}\nnoop!();\n"}),
+        ):
+            with self.subTest(label):
+                self.assert_flagged({**files, **base}, {**files, **head}, "removed assertion in tests/a.rs: assert_eq!(x, 1);")
+
+    def test_an_assertion_moved_into_an_unknown_macro_flags(self):
+        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"}
+        noop = "macro_rules! noop {\n    ($($t:tt)*) => {};\n}\n"
+        for label, body in (("noop_macro", "    noop! {\n        assert_eq!(x, 1);\n    }\n"),
+                            ("nested_in_vec", "    let _ = vec![noop!(assert_eq!(x, 1))];\n")):
+            with self.subTest(label):
+                self.assert_flagged(base, {"tests/a.rs": noop + "#[test]\nfn t() {\n    let x = 1;\n" + body + "}\n"},
                                     "removed assertion in tests/a.rs: assert_eq!(x, 1);")
-        self.assert_clean(base, {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    b::check(x);\n}\n" + mods})
+        self.assert_clean(base, {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    let _ = vec![assert_eq!(x, 1)];\n}\n"})
 
     def test_the_mod_cache_survives_timeouts_and_alarms(self):
         driver = """

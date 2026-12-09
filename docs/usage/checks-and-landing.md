@@ -248,9 +248,12 @@ venv an error (exit 2), and a parse engine that times out or fails then fails
 closed: `findings` gains a `parse_engine_incomplete` finding (in neither
 engine's verdict) and the run exits 1,
 so the change goes to review instead of passing on the text engine alone.
-`--deadline SECONDS` bounds the parse engine; Tier 1 passes 1.5 s, and without
-the flag it is 60 s, because a CI run starts with a cold cache and a large diff
-must not time out at random under `--require-parse`.
+Tier 1 must never pass `--require-parse`: its 1.5 s deadline and a cold cache
+would turn a large diff into a `parse_engine_incomplete` finding. Use it where
+the deadline is generous. `--deadline SECONDS` bounds the parse engine; Tier 1
+passes 1.5 s, and without the flag it is 60 s, because a CI run starts with a
+cold cache and a large diff must not time out at random under
+`--require-parse`.
 `diff --engine text|parse` runs one engine. The pull request workflow below
 still runs the text engine alone.
 
@@ -270,31 +273,32 @@ known invoker: `for_each`, `try_for_each`, `fold`, `try_fold`, `any`, `all`,
 `repeat_with`, `successors`) counts only when the same chain ends in a consumer
 (`collect`, `count`, `sum`, `product`, `last`, `nth`, an eager invoker, `max`,
 `min`, `unzip`), is passed to `extend` or a consumer, or is what a `for` loop
-iterates. These names are trusted only when no function in the crate directories
-of the changed files, at the base or head, could be the one called: one of the
+iterates. These names are trusted only when no function anywhere in the
+repository's Rust, at the base or head, could be the one called: one of the
 same name taking `self` and as many other arguments, for a method call, or as
-many arguments in all, for a path call (looked up with `git grep` and parsed,
-cached by blob). A crate's own `for_each` or `and_then` may never call its closure,
-so a closure passed to it is a condition, as is every closure when the lookup
-fails (`engine_warning` says so). Anything else is a condition.
+many arguments in all, for a path call, and any `fn` of that name the parser
+does not see as a function (one a `macro_rules!` writes). One `git grep` per
+revision finds them, cached by tree, and the files are parsed, cached by blob.
+A repository's own `for_each` or `and_then` may never call its closure, so a
+closure passed to it is a condition, as is every closure when the lookup fails
+(`engine_warning` says so). An assertion inside a macro other than `assert!`
+and its kin (`assert_eq!`, `assert_ne!`, `assert_matches!`, the `prop_assert`
+and `debug_assert` families), `vec!`, `format!`, `format_args!`, `print!`,
+`println!`, `eprint!`, `eprintln!`, `write!`, `writeln!`, `matches!`, `dbg!`,
+`panic!`, `todo!`, `unimplemented!`, `unreachable!` and `proptest!` is under
+that macro as a condition: a macro may drop its input. Anything else is a
+condition.
 
 A test that stops calling a helper that asserts flags, including a helper in an
 unchanged file of the same crate directory (looked up with `git grep` only for
 the dropped names and cached by blob; if the lookup fails, the dropped call
 flags and `engine_warning` says so), unless the helper's assertions moved into
 the test under the call's conditions; a local variable of the helper's name
-does not keep the call. An assertion that moved into a function the test now
-calls (a call, to the one function defined in a changed file that its name and
-written module path, such as `b::check`, can mean; a name several functions
-share is never matched) is kept only when each parameter the moved assertion
-uses is passed the expression the test's assertion had in its place, and the
-assertion uses no local of that function, no parameter it rebinds (`let x`,
-a pattern, a closure parameter) and no parameter it can change (`mut x`,
-`x: &mut T`):
-`assert_eq!(x, 1)` moved into `check(x)` is kept, into `check(1)` it flags. An
-edited assertion always flags, even one that only gained an argument when a
-function's signature grew: in a 50-commit sample, excusing that changed no
-commit's verdict, while an inserted tolerance or mode can loosen the check.
+does not keep the call. An assertion moved out of the test into a function it
+calls always flags, as does an edited assertion, even one that only gained an
+argument when a function's signature grew. In a 50-commit sample, excusing
+either changed no commit's verdict, and each excuse could hide a weakening: a
+vacuous or mutated operand in the callee, or an inserted tolerance or mode.
 
 A `cfg` newly gating a test or its module that does not always hold flags
 (`new_cfg_gate`, such as `feature = "x"`, a platform, or a name `build.rs`
@@ -306,19 +310,29 @@ fast lane skips) or an entry of the quarantine named in `.langspan/land.json`
 (its full test name, in the same test binary when the file tells which), at
 the base or head, or either file cannot be read: then it is a
 `renamed_into_filter` finding, or `renamed_into_quarantine`, naming the
-quarantine file, for a quarantine entry. Other selection by name (a script's own
-pattern, say) is not covered. It ignores assertions after a `return;` in the
+quarantine file, for a quarantine entry. It ignores assertions after a `return;` in the
 same block, inside a nested `fn`, under `if false` or `if !true`, under a
 `cfg` that cannot hold, and in a `#[test]` that also carries
 `#[cfg(not(test))]`.
 
-Known limits: a condition that is false but not written as a literal
-(`if 1 == 2`); a loop whose header changed to iterate nothing (`0..0`), since
-a loop counts by its pattern; a lazy iterator stored in a variable and
-consumed later, which counts as not run (and flags); an invoker on the list
-that skips its closure (`unwrap_or_else` on `Some`); a quiet early exit through
-`?`, `break`, `continue` or a `match` arm; and dropped method calls, which are
-not tracked.
+Known limits, shared by both engines unless noted:
+
+- Data flow: an assertion kept word for word whose operands changed meaning
+  (a value computed differently, a variable rebound earlier), or a condition
+  that is false but not written as a literal (`if 1 == 2`).
+- Early exits other than a quiet `return`: `?`, `panic!` in a helper,
+  `std::process::exit`, `loop {}`, `break`, `continue` or a `match` arm that
+  returns.
+- Runtime gates: a test that returns early on `cfg!(feature = ...)`, an
+  environment variable or a skip flag, and features or targets CI never
+  builds.
+- Selection by name outside `.config/nextest.toml` and the quarantine: a CLI
+  `-E` filter in a script or workflow, `ci-test-times.tsv`, or a shard list.
+- Parse engine only: a loop whose header changed to iterate nothing (`0..0`),
+  since a loop counts by its pattern; a lazy iterator stored in a variable and
+  consumed later, which counts as not run (and flags); an invoker on the list
+  that skips its closure (`unwrap_or_else` on `Some`); and dropped method
+  calls, which are not tracked.
 
 To measure the engines on history,
 

@@ -32,19 +32,20 @@
       `let ... else { return }` flags it. A test that stops calling a helper
       that asserts (in any file of its crate directory) flags, unless the
       helper's assertions moved into the test under the call's conditions;
-      an assertion moved into a function the test now calls does not, when
-      the call's name and module path mean one function and each parameter
-      the assertion uses, neither rebound nor mutable there, is passed the
-      expression it had in the test. Closures run only through standard
-      invokers the crate does not define itself.
+      an assertion moved into a function the test calls, or edited, flags.
+      Closures run only through standard invokers no function in the
+      repository could stand in for; an assertion inside a macro other than
+      the assert family and a few that evaluate their input (vec!, format!,
+      println!, write!, matches!, dbg!, ...) is under that macro.
       A cfg newly gating a test that does not always hold flags
       (`new_cfg_gate`). A test renamed with an unchanged body is listed as
       renamed, not as a finding, unless a `::`-suffix of its full nextest
       name matches a `test(...)` filter in .config/nextest.toml or an
       entry of the landing quarantine (its full name, in its binary), at
       the base or head, or either file cannot be read
-      (`renamed_into_filter`, or `renamed_into_quarantine`). If the helper lookup's `git grep` fails, the
-      dropped calls it was for are flagged and `engine_warning` says so.
+      (`renamed_into_filter`, or `renamed_into_quarantine`). If a `git
+      grep` lookup fails, what it was for is flagged and `engine_warning`
+      says so.
 
       --engine auto (default) lists the union of both, so the parse engine
       only adds findings; without its venv the text engine runs alone,
@@ -52,7 +53,7 @@
       LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1) makes a missing venv an error
       (exit 2) and fails closed when the parse engine times out or fails: a
       `parse_engine_incomplete` finding in `findings` (not in either
-      engine's verdict) and exit 1. --engine text or parse
+      engine's verdict) and exit 1. Tier 1 must never pass it. --engine text or parse
       runs one engine (a parse engine error exits 2, with `error` in the
       JSON); both is auto plus, with --json, `engine`, `parse_verdict` and
       `text_verdict` (each engine's findings, null when it did not run),
@@ -471,6 +472,11 @@ MANIFEST_PATH = re.compile(r'^\s*path\s*=\s*"([^"]+\.rs)"', re.M)
 DECLARED_CFG = re.compile(r"""['"]cfg\(\s*([A-Za-z_][A-Za-z0-9_]*)|rustc-(?:check-)?cfg=(?:cfg\()?([A-Za-z_][A-Za-z0-9_]*)""")
 PATH_ARG = re.compile(r'\bpath\s*=\s*"([^"]+)"')
 MOD_WORD = re.compile(rb"\bmod\b")
+EAGER_MACROS = ASSERT_MACROS | frozenset({
+    "debug_assert", "debug_assert_eq", "debug_assert_ne", "vec", "format", "format_args", "print", "println",
+    "eprint", "eprintln", "write", "writeln", "matches", "dbg", "panic", "todo", "unimplemented", "unreachable",
+    "proptest",
+})
 INVOKERS = frozenset({
     "for_each", "try_for_each", "fold", "try_fold", "any", "all", "find", "find_map", "position", "rposition",
     "retain", "retain_mut", "sort_by", "sort_by_key", "sort_unstable_by", "sort_unstable_by_key", "max_by",
@@ -650,9 +656,8 @@ class RustModel:
         return test, ignore, panic
 
     def scan(self, node, src, side, bound=()):
-        """Live assertions [(text, line, guards)], calls [(name, line, guards, argument texts or None for a
-        function passed by name, module path written before the name)] and the names the body binds
-        (locals, patterns, closure parameters; parameters of the function only when rebound).
+        """Live assertions [(text, line, guards)], calls [(name, line, guards)] and the names the body binds
+        (locals, patterns, closure parameters).
 
         guards are the conditions an assertion or call runs under: ("if", condition), ("else", condition),
         ("match", value, pattern), a loop header, a closure nobody visibly calls, or a condition after which
@@ -726,46 +731,37 @@ class RustModel:
                     extra += self.early_return(child, src)
                 continue
             if kind == "call_expression":
-                written = cur.child_by_field_name("function")
-                callee = self.free_function(written, src)
-                args = cur.child_by_field_name("arguments")
+                callee = self.free_function(cur.child_by_field_name("function"), src)
                 if callee is not None:
-                    calls.append((self.text(callee, src), self.line(cur, src), guards,
-                                  tuple(self.norm(a, src) for a in args.named_children) if args is not None else (),
-                                  self.module_path(written, src), False))
+                    calls.append((self.text(callee, src), self.line(cur, src), guards, False))
             runs = self.runs(cur.parent, src) if kind == "arguments" and cur.parent is not None else ()
             for c in cur.named_children if runs else []:
                 named = self.free_function(c, src)
                 if named is not None:
-                    calls.append((self.text(named, src), self.line(c, src), guards + (("runs",) + runs,), None,
-                                  self.module_path(c, src), named == c))
+                    calls.append((self.text(named, src), self.line(c, src), guards + (("runs",) + runs,), named == c))
             if kind == "macro_invocation":
                 name = self.macro_name(cur, src)
                 tree = next((c for c in cur.children if c.type == "token_tree"), None)
                 if name in ASSERT_MACROS and tree is not None:
                     found.append((name + " " + self.norm(tree, src), self.line(cur, src), guards))
+                if name not in EAGER_MACROS:
+                    stack.extend((c, guards + (("macro", name),)) for c in cur.children)
+                    continue
             elif kind == "token_tree":
                 kids = cur.children
+                inner = {}
                 for i in range(len(kids) - 2):
-                    if (kids[i].type == "identifier" and kids[i + 1].type == "!"
-                            and kids[i + 2].type == "token_tree" and self.text(kids[i], src) in ASSERT_MACROS):
-                        found.append((self.text(kids[i], src) + " " + self.norm(kids[i + 2], src),
-                                      self.line(kids[i], src), guards))
+                    if kids[i].type == "identifier" and kids[i + 1].type == "!" and kids[i + 2].type == "token_tree":
+                        name = self.text(kids[i], src)
+                        if name in ASSERT_MACROS:
+                            found.append((name + " " + self.norm(kids[i + 2], src), self.line(kids[i], src), guards))
+                        if name not in EAGER_MACROS:
+                            inner[i + 2] = guards + (("macro", name),)
+                stack.extend((c, inner.get(i, guards)) for i, c in enumerate(kids))
+                continue
             stack.extend((c, guards) for c in cur.children)
-        calls = [c[:5] for c in calls if not c[5] or c[0] not in bound | params]
+        calls = [c[:3] for c in calls if not c[3] or c[0] not in bound | params]
         return found, calls, bound
-
-    def mutable_params(self, params, src):
-        """Names of parameters a function can change in place: `mut x`, or `x: &mut T`."""
-        found = set()
-        for param in params.named_children if params is not None else []:
-            pattern, kind = param.child_by_field_name("pattern"), param.child_by_field_name("type")
-            mutable = any(c.type == "mutable_specifier" for c in param.children) or pattern is not None and (
-                pattern.type == "mut_pattern") or kind is not None and (
-                kind.type == "reference_type" and any(c.type == "mutable_specifier" for c in kind.children))
-            if mutable and pattern is not None:
-                found.update(self.text(n, src) for n in self.nodes(pattern, "identifier"))
-        return found
 
     def param_name(self, param, src):
         """A parameter's name when its pattern is a plain identifier, else None."""
@@ -773,13 +769,6 @@ class RustModel:
         if pattern is not None and pattern.type == "mut_pattern" and pattern.named_children:
             pattern = pattern.named_children[0]
         return self.text(pattern, src) if pattern is not None and pattern.type == "identifier" else None
-
-    def module_path(self, callee, src):
-        """The module path written before a free function's name (`a::b` in `a::b::f`), else ""."""
-        if callee is not None and callee.type == "generic_function":
-            callee = callee.child_by_field_name("function")
-        path = callee.child_by_field_name("path") if callee is not None and callee.type == "scoped_identifier" else None
-        return self.norm(path, src).replace(" ", "") if path is not None else ""
 
     def free_function(self, callee, src):
         """The name node of a free function path (`f`, `m::f`, `f::<T>`), else None."""
@@ -933,8 +922,7 @@ class RustModel:
                 "file": path, "mod": mod, "name": name, "test": test is not None, "cfgs": cfgs, "method": method,
                 "receiver": params is not None and any(c.type == "self_parameter" for c in params.named_children),
                 "params": [self.param_name(c, src) for c in params.named_children if c.type == "parameter"]
-                if params is not None else [], "locals": sorted(set(local) | self.mutable_params(params, src)),
-                "impl": impl,
+                if params is not None else [], "impl": impl,
                 "on": compiled and side.state(cfgs, test is not None) is not False,
                 "ignore": self.line(ignore, src) if ignore is not None else None,
                 "panic": (panic[0], self.line(panic[1], src)) if panic else None,
@@ -1026,8 +1014,7 @@ class RustModel:
             for row in self.mods[key]:
                 f = dict(zip(SUMMARY, row), file=path)
                 f["asserts"] = [(t, line, tuple(tuple(g) for g in guards)) for t, line, guards in f["asserts"]]
-                f["calls"] = [(n, line, tuple(tuple(g) for g in guards), tuple(a) if a is not None else None, path)
-                              for n, line, guards, a, path in f["calls"]]
+                f["calls"] = [(n, line, tuple(tuple(g) for g in guards)) for n, line, guards in f["calls"]]
                 out.append(f)
         return out
 
@@ -1302,7 +1289,7 @@ def parse_rust_findings(since, head=None):
         base_defs = Defs(model, since, old, base_on, base_side, files)
         invokers = {name for f in old + new for _, _, guards, *_ in f["asserts"] + f["calls"]
                     for g in guards if g[0] == "runs" for name in g[1:]} - {"for"}
-        user = defined_signatures(model, (since, head), invokers, base_defs.scopes)
+        user = defined_signatures(model, (since, head), invokers)
         base_defs.user = invokers if user is None else user
         for f in old + new:
             settle(f, base_defs.user)
@@ -1348,10 +1335,6 @@ def compare(old, new, since, head, head_side, base_defs):
                 kind = "renamed_into_quarantine" if file and file != NEXTEST_CONFIG else "renamed_into_filter"
                 detail = f"{old_name} -> {new_name}" + ("" if file else " (a name filter file cannot be read)")
                 out.append(finding(kind, path, f"{file}: {detail}" if kind == "renamed_into_quarantine" else detail))
-    head_defs = {}
-    for g in new:
-        if g["on"] and not g["test"] and not g["method"]:
-            head_defs.setdefault(g["name"], []).append(g)
     added = collections.Counter(a for g in left if g["on"] for a, _, _ in g["asserts"])
     dropped = []
     for f, g in pairs:
@@ -1379,10 +1362,7 @@ def compare(old, new, since, head, head_side, base_defs):
                 unmatched.append(assertion)
             else:
                 remaining.remove(kept)
-        for assertion, line, guards in unmatched:
-            if moved_into_callee(assertion.split(" "), set(guards), g["calls"], head_defs, 3, frozenset(), {}):
-                continue
-            out.append(finding("removed_assertion", f["file"], line))
+        out += [finding("removed_assertion", f["file"], line) for _, line, _ in unmatched]
         added.update(a for a, _, _ in remaining)
         head_calls = list(g["calls"])
         for name, line, guards, *_ in f["calls"] if f["test"] else []:
@@ -1409,47 +1389,6 @@ def compare(old, new, since, head, head_side, base_defs):
     return out, renamed
 
 
-def moved_into_callee(tokens, guards, calls, defs, depth, outer, env):
-    """Whether a function the head calls (a call expression, to the one function defined in a changed file
-    that its name and written module path can mean), or one it calls in turn, runs the assertion (tokens)
-    under no condition beyond guards, counting the conditions of the calls on the way, with each parameter
-    it uses bound at the call to the expression the base assertion has in its place. An assertion that
-    uses a local of the callee, or a parameter the callee rebinds or can change, is never matched."""
-    for name, _, call_guards, args, path in calls:
-        here = outer | set(call_guards)
-        if args is None or not here <= guards:
-            continue
-        candidates = [d for d in defs.get(name, []) if in_module(d, path)]
-        if len(candidates) != 1:
-            continue
-        d = candidates[0]
-        if len(d["params"]) != len(args):
-            continue
-        bound = {p: substitute(a.split(" "), env) for p, a in zip(d["params"], args) if p}
-        for text, _, inner in d["asserts"]:
-            words = text.split(" ")
-            if here | set(inner) <= guards and not set(words) & set(d["locals"]) and substitute(words, bound) == tokens:
-                return True
-        if depth > 1 and moved_into_callee(tokens, guards, d["calls"], defs, depth - 1, here, bound):
-            return True
-    return False
-
-
-def in_module(d, path):
-    """Whether function d can be what a call with module path `path` (as written, `a::b`) names."""
-    wanted = [p for p in path.split("::") if p and p not in ("crate", "self", "super")]
-    if not wanted:
-        return True
-    inline = [p for p in d["mod"].split("::") if p]
-    for start in [m.end() for m in TARGET_DIR.finditer(d["file"])] or [0]:
-        parts = d["file"][start:-3].split("/")
-        while parts and parts[-1] in ("lib", "main", "mod"):
-            parts.pop()
-        if (parts + inline)[-len(wanted):] == wanted:
-            return True
-    return False
-
-
 def settle(f, user):
     """Resolve each ("runs", names) guard of f: dropped when the crate defines none of the names (the standard
     invoker runs it), else a closure guard. Rewrites f's assertions and calls in place."""
@@ -1460,36 +1399,41 @@ def settle(f, user):
     f["calls"] = [(n, line, fix(guards), *rest) for n, line, guards, *rest in f["calls"]]
 
 
-def defined_signatures(model, revs, signatures, scopes):
-    """Those of the call signatures (`.name/N`, `name/N`) a function of the crate directories (scopes) can
+def defined_signatures(model, revs, signatures):
+    """Those of the call signatures (`.name/N`, `name/N`) a function anywhere in the repository's Rust can
     answer at any of revs: a method with a receiver and N other parameters answers `.name/N` and
-    `name/N+1`, a function without one answers `name/N`. None if a lookup fails."""
+    `name/N+1`, a function without one answers `name/N`, and a `fn NAME` the parser does not see as a
+    function (written by a macro) answers every signature of NAME. One `git grep` per revision, cached by
+    tree. None if a lookup fails."""
     found = set()
     names = {sig.lstrip(".").rsplit("/", 1)[0] for sig in signatures}
-    if not names or not scopes:
+    if not names:
         return found
     pattern = "fn[[:space:]]+(" + "|".join(sorted(names)) + ")([^A-Za-z0-9_]|$)"
     for rev in revs:
-        result = subprocess.run(["git", "--no-optional-locks", "grep", "-l", "-E", pattern, rev, "--", *scopes],
-                                capture_output=True, text=True, check=False)
-        if result.returncode not in (0, 1):
-            return None
-        paths = sorted({line.split(":", 1)[1] for line in result.stdout.splitlines() if ":" in line})
-        for f in model.summaries(rev, [p for p in paths if p.endswith(".rs")]):
+        key = "fns:" + git("rev-parse", rev + "^{tree}").strip() + ":" + ",".join(sorted(names))
+        if key not in model.mods:
+            result = subprocess.run(["git", "--no-optional-locks", "grep", "-o", "-E", pattern, rev, "--", "*.rs"],
+                                    capture_output=True, text=True, check=False)
+            if result.returncode not in (0, 1):
+                return None
+            hits = {}
+            for line in result.stdout.splitlines():
+                _, path, match = line.split(":", 2)
+                hits.setdefault(path, set()).add(re.sub(r"^fn\s+|[^A-Za-z0-9_]$", "", match))
+            model.mods[key] = {path: sorted(hit) for path, hit in hits.items()}
+            model.dirty = True
+        model.used.add(key)
+        hits = model.mods[key]
+        functions = model.summaries(rev, sorted(hits))
+        for path, hit in hits.items():
+            seen = {f["name"] for f in functions if f["file"] == path}
+            found.update(sig for sig in signatures for name in set(hit) - seen
+                         if sig.lstrip(".").rsplit("/", 1)[0] == name)
+        for f in functions:
             arity = len(f["params"])
             found.update([f".{f['name']}/{arity}", f"{f['name']}/{arity + 1}"] if f["receiver"] else [f"{f['name']}/{arity}"])
     return found & set(signatures)
-
-
-def substitute(words, env):
-    """words with each identifier bound in env replaced by its tokens (not after `.` or `::`)."""
-    out = []
-    for i, w in enumerate(words):
-        if w in env and (i == 0 or words[i - 1] not in (".", "::")):
-            out += env[w]
-        else:
-            out.append(w)
-    return out
 
 
 def inlined(asserts, guards, extras):
