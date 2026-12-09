@@ -4,6 +4,7 @@
 //! receipts, and published only after commit. Receipts retain original outcomes;
 //! replay validity is calculated from the current recovered state.
 
+use faults::{FaultPoint, Faults, StoreEnv};
 use langspan_core::{
     ClockAnchor, Command, Event, LeaseStatus, Outcome, Route, State, TODAY_EVENTS, apply, decide,
     expiry_events, shrink_status,
@@ -49,6 +50,7 @@ mod sql;
 pub mod chain;
 mod collisions;
 mod event_reader;
+pub(crate) mod faults;
 #[cfg(unix)]
 pub(crate) mod fixture_gate;
 #[cfg(unix)]
@@ -62,6 +64,8 @@ mod replay;
 mod report_reader;
 mod retention;
 mod scan;
+#[cfg(test)]
+mod sim_tests;
 mod usage;
 
 pub(crate) use event_reader::{Committed, EventReader};
@@ -254,7 +258,7 @@ fn check_existing_store(connection: &Connection, path: &Path) -> StoreResult<Opt
     check_upgrade_floor(connection, version, path).map(Some)
 }
 
-fn create_fresh_schema(connection: &mut Connection) -> StoreResult<()> {
+fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> StoreResult<()> {
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     transaction.execute_batch(
         "CREATE TABLE events (
@@ -293,11 +297,11 @@ fn create_fresh_schema(connection: &mut Connection) -> StoreResult<()> {
     transaction.execute_batch(OLDEST_WRITER)?;
     transaction.execute(
         "INSERT INTO newest_writer (id, version) VALUES (1, ?1)",
-        [env!("CARGO_PKG_VERSION")],
+        [build_version],
     )?;
     transaction.execute(
         "INSERT INTO oldest_writer (id, version) VALUES (1, ?1)",
-        [env!("CARGO_PKG_VERSION")],
+        [build_version],
     )?;
     transaction.execute_batch(GENERATION_MARKER_INDEX)?;
     transaction.execute_batch(INTENT_EVENT_INDEX)?;
@@ -470,6 +474,22 @@ impl Store {
         path: &Path,
         wall_ms: Box<dyn Fn() -> u64 + Send>,
     ) -> StoreResult<Self> {
+        Self::open_with(
+            path,
+            StoreEnv {
+                wall_ms,
+                faults: &faults::NoFaults,
+                build_version: env!("CARGO_PKG_VERSION"),
+            },
+        )
+    }
+
+    pub(crate) fn open_with(path: &Path, env: StoreEnv<'_>) -> StoreResult<Self> {
+        let StoreEnv {
+            wall_ms,
+            faults,
+            build_version,
+        } = env;
         if path.exists() {
             let ro = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
             ro.busy_timeout(Duration::from_millis(250))?;
@@ -487,12 +507,15 @@ impl Store {
         }
         connection.pragma_update(None, "synchronous", "FULL")?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
+        faults.at(FaultPoint::AfterWal)?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version == 0 {
-            create_fresh_schema(&mut connection)?;
+            create_fresh_schema(&mut connection, build_version)?;
+            faults.at(FaultPoint::AfterFreshSchema)?;
         }
 
-        let (state, snapshot_seq) = Self::recover_as_newest_writer(&connection, path)?;
+        let (state, snapshot_seq) =
+            Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
         let head = chain::start(&connection)?;
         let generation = state
             .generation()
@@ -515,6 +538,7 @@ impl Store {
             clock_ms: crate::time::clock::now_ms(),
             wall_ms: (store.wall_ms)(),
         };
+        faults.at(FaultPoint::BeforeBoot)?;
         store.commit(&boot_events(generation, anchor)?, None)?;
         Ok(store)
     }
@@ -884,7 +908,12 @@ impl Store {
     /// `recover`, then record this build as the newest writer if it is. When
     /// a newer build wrote the store and this one cannot read it, the error
     /// is one line naming that build (ADR 0038).
-    fn recover_as_newest_writer(connection: &Connection, path: &Path) -> StoreResult<(State, u64)> {
+    fn recover_as_newest_writer(
+        connection: &Connection,
+        path: &Path,
+        build_version: &str,
+        faults: &dyn Faults,
+    ) -> StoreResult<(State, u64)> {
         connection.execute_batch(NEWEST_WRITER)?;
         let newest = connection
             .query_row("SELECT version FROM newest_writer", [], |row| {
@@ -892,7 +921,7 @@ impl Store {
             })
             .optional()?
             .and_then(|version| release(&version));
-        let this = release(env!("CARGO_PKG_VERSION"));
+        let this = release(build_version);
         let recovered = Self::recover(connection).map_err(|error| match (newest, this) {
             (Some(newer), Some(this)) if newer > this => {
                 let [major, minor, patch] = newer;
@@ -900,7 +929,7 @@ impl Store {
                 let name = store_file_name(path);
                 format!(
                     "this store was last written by LangSpan {newer} and holds records this build ({}) cannot read; start LangSpan {newer} or later, or stop the daemon, move {} (and {name}-wal, {name}-shm if present) aside, and restart to start with an empty store (this discards coordination history)",
-                    env!("CARGO_PKG_VERSION"),
+                    build_version,
                     path.display()
                 )
                 .into()
@@ -911,9 +940,10 @@ impl Store {
             connection.execute(
                 "INSERT INTO newest_writer (id, version) VALUES (1, ?1)
                  ON CONFLICT (id) DO UPDATE SET version = excluded.version",
-                [env!("CARGO_PKG_VERSION")],
+                [build_version],
             )?;
         }
+        faults.at(FaultPoint::BetweenWriters)?;
         connection.execute_batch(OLDEST_WRITER)?;
         let oldest: Option<String> = connection
             .query_row("SELECT version FROM oldest_writer", [], |row| row.get(0))
@@ -931,7 +961,7 @@ impl Store {
                 {
                     connection.execute(
                         "UPDATE oldest_writer SET version = ?1 WHERE id = 1",
-                        [env!("CARGO_PKG_VERSION")],
+                        [build_version],
                     )?;
                 }
             }
@@ -1922,7 +1952,7 @@ mod tests {
             let _: String = conn
                 .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
                 .unwrap();
-            create_fresh_schema(&mut conn).unwrap();
+            create_fresh_schema(&mut conn, env!("CARGO_PKG_VERSION")).unwrap();
             let newest: Option<String> = conn
                 .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
                 .optional()
@@ -1965,7 +1995,7 @@ mod tests {
                  END;",
             )
             .unwrap();
-            let err = create_fresh_schema(&mut conn)
+            let err = create_fresh_schema(&mut conn, env!("CARGO_PKG_VERSION"))
                 .expect_err("create_fresh_schema must fail when oldest_writer insert aborts");
             assert!(err.to_string().contains("simulated crash"), "{err}");
             let version: i64 = conn
