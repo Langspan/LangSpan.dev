@@ -968,18 +968,7 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
 
 fn tmux_stub(sandbox: &TmuxSandbox, script: &str) -> Tmux {
     let stub = sandbox.root.join("tmux");
-    support::write_executable(
-        &stub,
-        format!("#!/bin/sh\nif [ \"${{1:-}}\" = \"--prewarm\" ]; then exit 0; fi\n{script}\n"),
-    );
-    let warmed = Command::new(&stub)
-        .arg("--prewarm")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .expect("pre-warm tmux stub");
-    assert!(warmed.success(), "pre-warm tmux stub failed: {warmed}");
+    support::write_prewarmed_executable(&stub, format!("#!/bin/sh\n{script}\n"));
 
     let mut env = sandbox.base_env();
     env.path = Some(support::launch_path(&sandbox.root));

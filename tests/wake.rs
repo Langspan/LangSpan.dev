@@ -29,7 +29,6 @@ const TEXT: &str = "Finish the retry test in tests/retry.rs.";
 /// then exit 0), `hold` (start one, then stay until stopped) or `silent`
 /// (exit 1 without one, as a host that is not signed in does).
 const HOST: &str = r#"#!/bin/sh
-if [ "${1:-}" = "--prewarm" ]; then exit 0; fi
 out="$WAKE_TEST_RECORD"
 if [ "$WAKE_TEST_MODE" = hold ]; then trap 'echo term > "$out/signal"; exit 143' TERM; fi
 for arg in "$@"; do printf '%s\n' "$arg"; done > "$out/args"
@@ -65,15 +64,7 @@ impl Wake {
         support::git(&root, &["add", "README.md"]);
         support::git(&root, &["commit", "-qm", "init"]);
         let host = base.join("bin/claude");
-        support::write_executable(&host, HOST);
-        let warmed = Command::new(&host)
-            .arg("--prewarm")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .expect("pre-warm wake host stub");
-        assert!(warmed.success(), "pre-warm wake host stub failed: {warmed}");
+        support::write_prewarmed_executable(&host, HOST);
         let state = base.join("state");
         support::owner_grants(&state, true);
         let daemon = support::Owned::spawn(

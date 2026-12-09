@@ -813,7 +813,6 @@ pub fn langspan_executable() -> std::path::PathBuf {
         .into()
 }
 
-#[allow(dead_code)]
 #[track_caller]
 pub fn write_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<[u8]>) {
     let path = path.as_ref();
@@ -841,5 +840,36 @@ pub fn write_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<[u8]
         use std::os::unix::fs::PermissionsExt;
         file.set_permissions(std::fs::Permissions::from_mode(0o755))
             .unwrap();
+    }
+}
+
+#[allow(dead_code)]
+#[track_caller]
+pub fn write_prewarmed_executable(path: impl AsRef<std::path::Path>, body: impl AsRef<str>) {
+    let (path, body) = (path.as_ref(), body.as_ref());
+    let body = match body.strip_prefix("#!/bin/sh\n") {
+        Some(rest) if !body.contains("--prewarm") => {
+            format!("#!/bin/sh\nif [ \"${{1:-}}\" = \"--prewarm\" ]; then exit 0; fi\n{rest}")
+        }
+        _ => {
+            assert!(
+                body.contains("--prewarm"),
+                "{} ignores --prewarm",
+                path.display()
+            );
+            body.to_owned()
+        }
+    };
+    write_executable(path, body);
+    #[cfg(unix)]
+    {
+        let warmed = std::process::Command::new(path)
+            .arg("--prewarm")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap_or_else(|error| panic!("pre-warm {}: {error}", path.display()));
+        assert!(warmed.success(), "pre-warm {}: {warmed}", path.display());
     }
 }
