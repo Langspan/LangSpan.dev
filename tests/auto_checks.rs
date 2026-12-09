@@ -554,7 +554,8 @@ const FAILING: &str =
 
 #[test]
 fn with_the_automatic_check_off_nothing_runs_after_a_batch_of_writes() {
-    let f = Fixture::new(100);
+    let debounce_ms = 100;
+    let f = Fixture::new(debounce_ms);
     let batch = f.write_batch("call-1", "one\n");
     assert_eq!(batch.coverage, "batch_recorded", "{}", batch.detail);
     f.enable(60, FAILING);
@@ -562,10 +563,11 @@ fn with_the_automatic_check_off_nothing_runs_after_a_batch_of_writes() {
     let (_, shown, _) = f.cli(&["check", "auto", "work"]);
     assert!(shown.contains("Automatic check is off"), "{shown}");
     f.write_batch("call-2", "two\n");
-    // Fifteen times the debounce.
-    support::holds_for("no check ran", Duration::from_millis(1500), || {
-        f.log_lines().is_empty()
-    });
+    support::holds_for(
+        "no check ran",
+        Duration::from_millis(15 * debounce_ms),
+        || f.log_lines().is_empty(),
+    );
     assert!(f.checks().is_empty());
     assert!(f.prompt("p1").context().is_none());
 }
