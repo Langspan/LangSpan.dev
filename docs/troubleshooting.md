@@ -143,18 +143,22 @@ a newer LangSpan wrote".
 ### A configuration file has a key this build doesn't know
 
 ```text
-~/.local/state/langspan/config.json has `from_the_future`, a key this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from ~/.local/state/langspan/config.json
+~/.local/state/langspan/config.json has `from_the_future`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from ~/.local/state/langspan/config.json
 ```
 
-A file you edit by hand, such as `prices.json`, `.langspan/land.json`,
+A file you edit by hand, such as `prices.json`, keeps its usual error and ends
+with `; if a newer LangSpan wrote it, upgrade, or move FILE aside`. A
+repository file LangSpan reads from Git, such as `.langspan/land.json`,
 `.langspan/wsjf.json`, `.langspan/work-mix.json`, `.langspan/promotion.json` or
-`.langspan/quarantine.json`, keeps its usual error and
-ends with `; if a newer LangSpan wrote it, upgrade, or move FILE aside`.
+`.langspan/quarantine.json`, ends with `; if a newer LangSpan wrote it,
+upgrade, or change it at REVISION` instead, naming the commit or branch it was
+read at.
 
 **Cause:** the key is misspelled, or a newer build documents it and this one
 doesn't.
 
-**Fix:** correct the key, remove it, or start the newer build. A source index
+**Fix:** correct the key or value, remove it, or start the newer build. For a
+repository file, commit the fix on the integration branch. A source index
 export from a newer build is refused with `the export was written by a newer
 LangSpan`; export it again with this build.
 

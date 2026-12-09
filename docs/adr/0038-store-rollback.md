@@ -144,7 +144,12 @@ It never names the state directory. Paths are relative to the state
 directory, except the repository files and the index export. A file a person
 edits by hand keeps its parse error and adds "; if a newer LangSpan wrote it,
 upgrade, or move FILE aside", since an unknown key there may be a typo;
-`config.json` names the key to remove instead.
+`config.json` names the key to remove instead. A repository file is read from
+Git at a revision, where moving it aside does nothing, so its advice is
+"upgrade, or change it at REVISION" (the revision advice), and its version
+refusal is "FILE at REVISION was written by a newer LangSpan (…); upgrade, or
+change it at REVISION". `.langspan/land.json` keeps the state-file advice when
+`langspan setup` reads it from the working copy.
 
 | File | New field | New variant or version |
 | --- | --- | --- |
@@ -161,10 +166,10 @@ upgrade, or move FILE aside", since an unknown key there may be a typo;
 | `land-gate-WORKSPACE.log` failure record | Ignored | None to meet |
 | `promotion-proof/lsh1-full-*` (read when checking saved proof) | Ignored | Skipped |
 | `land-gate-base/BASE.json` | Not read, with one warning line naming the file; the base is asked again | Same |
-| `land-submissions/WORKSPACE/KEY/receipt.json` | Refused, including a new field in its `Command` | Refused, including a new command |
-| `promotion-proof/lsh1-full-*` (checked before verifying) | A key this build doesn't write is refused; known keys must still match exactly | None to meet |
-| `.langspan/promotion.json` (repository) | Hand-edited: "`.langspan/promotion.json` at REVISION is not valid: …", with the newer-build advice added | Same |
-| `.langspan/quarantine.json` (repository) | Hand-edited: the parse error, with the newer-build advice added | Names the version, with the newer-build advice added |
+| `land-submissions/WORKSPACE/KEY/receipt.json` | A new top-level field is ignored; a new field in its `Command` is refused | Refused, including a new command |
+| `promotion-proof/lsh1-full-*` (checked before verifying) | A key this build doesn't write is refused, naming it as from a newer LangSpan or an edited record; known keys must still match exactly | None to meet |
+| `.langspan/promotion.json` (repository) | Hand-edited: "`.langspan/promotion.json` at REVISION is not valid: …", with the revision advice added | Same |
+| `.langspan/quarantine.json` (repository) | Hand-edited: the parse error, with the revision advice added | Names the version and revision, with the revision advice added |
 | `spool/ID.json` | Removed unsent (ADR 0014) | Removed unsent |
 | `journal/…` entries and `journal/pre/OPERATION` | Ignored; inside a file version, skipped with a warning; `commit --mine` names the unattributed lines | Same |
 | `shell/…` run records and edit marks, `shell-changes/…` notes | Ignored; inside a file version, skipped with a warning | Same |
@@ -177,9 +182,9 @@ upgrade, or move FILE aside", since an unknown key there may be a typo;
 | `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `issue-areas.json`, `setup-connections/…` | Skipped | Skipped |
 | `config.json` | Refused, naming the key to remove | None to meet |
 | `prices.json` | Hand-edited: the parse error, with the newer-build advice added | Same |
-| `.langspan/land.json` (repository) | Hand-edited: the parse error, with the newer-build advice added | Refused |
-| `.langspan/wsjf.json` (repository) | Hand-edited: the parse error, with the newer-build advice added | Refused |
-| `.langspan/work-mix.json` (repository) | Hand-edited: the parse error, with the newer-build advice added | Names the version and the versions this build reads |
+| `.langspan/land.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
+| `.langspan/wsjf.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
+| `.langspan/work-mix.json` (repository) | Hand-edited: the parse error, with the revision advice added | Names the version and the versions this build reads |
 | A source index export (`langspan graph import`) | Header refused: "the export was written by a newer LangSpan (…); upgrade, or export it again with this build"; a file record with a new field is counted as malformed | Header schema refused the same way |
 
 "Ignored" fields are dropped if this build rewrites the file. These files
