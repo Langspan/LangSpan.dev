@@ -31,8 +31,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # The checker comes from the base commit, so a pull request cannot
-      # weaken the check that judges it. A base whose checker has the parse
+      # The checker script comes from the base commit, so a pull request
+      # cannot weaken it by editing scripts/test-integrity.py. This workflow
+      # file itself runs from the merge ref, so edits to it need their own
+      # review. An unfetched base fails. A base whose checker has the parse
       # engine (--require-parse) runs it with its pinned requirements; a base
       # whose checker predates it runs that checker as it is, with no venv
       # and no --require-parse; a base checker with neither fails closed.
@@ -49,6 +51,7 @@ jobs:
           checker="$dir/test-integrity.py"
           requirements="$dir/ratchets/test-integrity-requirements.txt"
           has() { grep -q -- "$1" "$checker"; }
+          git cat-file -e "$BASE_SHA^{commit}" || { echo "::error title=Test integrity base missing::base $BASE_SHA not fetched"; exit 1; }
           if git show "$BASE_SHA:scripts/test-integrity.py" > "$checker" 2>/dev/null; then
             if has '--json' && has 'author_association' && has '--require-parse' \
               && git show "$BASE_SHA:scripts/ratchets/test-integrity-requirements.txt" > "$requirements" 2>/dev/null; then
