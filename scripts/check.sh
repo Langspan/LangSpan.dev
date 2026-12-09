@@ -201,7 +201,7 @@ tests=0
 if [ "${LANGSPAN_SELECT_MODE:-full}" = selected ] && [ -n "${LANGSPAN_SELECT_TARGETS:-}" ] && [ -n "${LANGSPAN_SELECT_FILTER:-}" ]; then
   if [ "$lane" = fast ]; then
     # shellcheck disable=SC2086 # space-separated cargo target flags from ci-shards.py select
-    sh "$policy_scripts/test-foreign-home.sh" $LANGSPAN_SELECT_TARGETS --ignore-default-filter -E "$LANGSPAN_SELECT_FILTER" || tests=$?
+    sh "$policy_scripts/test-foreign-home.sh" $LANGSPAN_SELECT_TARGETS -E "$LANGSPAN_SELECT_FILTER" || tests=$?
   else
     # shellcheck disable=SC2086 # space-separated cargo target flags from ci-shards.py select
     sh "$policy_scripts/test-foreign-home.sh" $LANGSPAN_SELECT_TARGETS || tests=$?

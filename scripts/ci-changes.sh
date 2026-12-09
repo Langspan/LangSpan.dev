@@ -57,7 +57,7 @@ elif [ "$EVENT" = push ] && [ "$(git rev-parse HEAD^1)" = "$BEFORE" ]; then
   from=HEAD^1
 fi
 if [ -n "$from" ]; then
-  changed=$(git diff --name-only "$from" "$to")
+  changed=$(git diff --no-renames --name-only "$from" "$to")
   if [ "$EVENT" = pull_request ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '\.md$' | grep -q . \
       && ! printf '%s\n' "$changed" | grep -Eq "$KNOWLEDGE_PATHS"; then
     code=false

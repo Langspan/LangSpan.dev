@@ -187,7 +187,7 @@ jobs:
           AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
           AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}
           SCCACHE_PREFIX: sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
-          SCCACHE_HASH: ${{ github.sha }}
+          SCCACHE_HASH: ${{ hashFiles('Cargo.lock') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
@@ -195,7 +195,9 @@ jobs:
             echo "audit-prefix=$AUDIT_PREFIX"
             echo "audit=$AUDIT_PREFIX$AUDIT_HASH"
             echo "sccache-prefix=$SCCACHE_PREFIX"
-            echo "sccache=$SCCACHE_PREFIX$SCCACHE_HASH"
+            # One sccache entry per job, lockfile and UTC day: a key per
+            # commit would save a new entry on every push and evict others.
+            echo "sccache=$SCCACHE_PREFIX$SCCACHE_HASH-$(date -u +%Y%m%d)"
           } >> "$GITHUB_OUTPUT"
       # Every run falls back to the latest trusted entry for the same toolchain
       # when none is under its exact key, so a lockfile change rebuilds only
@@ -602,13 +604,15 @@ jobs:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
           BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
           SCCACHE_PREFIX: sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
-          SCCACHE_HASH: ${{ github.sha }}
+          SCCACHE_HASH: ${{ hashFiles('Cargo.lock') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
             echo "build=$BUILD_PREFIX$BUILD_HASH"
             echo "sccache-prefix=$SCCACHE_PREFIX"
-            echo "sccache=$SCCACHE_PREFIX$SCCACHE_HASH"
+            # One sccache entry per job, lockfile and UTC day: a key per
+            # commit would save a new entry on every push and evict others.
+            echo "sccache=$SCCACHE_PREFIX$SCCACHE_HASH-$(date -u +%Y%m%d)"
           } >> "$GITHUB_OUTPUT"
       # The build cache as on Linux: macOS keeps entries of its own (the key
       # names the job and platform), every run falls back to the latest

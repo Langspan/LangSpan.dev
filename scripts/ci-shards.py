@@ -19,6 +19,12 @@ and prints a nextest filterset for one shard.
   balance [--platform P] --shards N
                                 Print each shard's expected seconds, from the
                                 times file alone.
+  select --event E [--root DIR] (--from A --to B | --paths-file F | PATH...)
+                                Print which tests a change needs. Only a pull
+                                request that touches test targets alone
+                                narrows: to those targets, every target that
+                                reads the test tree, and ratchets. Anything
+                                else runs the full suite.
 
 A unit is one test the times file names, or the rest of a binary's tests.
 Units go longest first to the shard that would then finish first; ties go
@@ -68,7 +74,7 @@ HEADER = """\
 #   python3 -I -B scripts/ci-shards.py record --platform linux run-*/junit-linux-*/junit.xml
 """
 
-SELECTABLE_EVENTS = frozenset({"pull_request", "merge_group"})
+SELECTABLE_EVENTS = frozenset({"pull_request"})
 FALLBACK_EXACT = frozenset(
     {
         "Cargo.toml",
@@ -104,27 +110,7 @@ FALLBACK_PREFIXES = (
     "packaging/",
     "fuzz/",
 )
-DOC_DIR_PREFIXES = ("docs/", ".agents/skills/", ".claude/skills/")
-DOC_TEST_TARGETS = (
-    ("langspan", "adr_numbers"),
-    ("langspan", "cla"),
-    ("langspan", "claims"),
-    ("langspan", "demo"),
-    ("langspan", "engineering_knowledge"),
-    ("langspan", "formal_model_sources"),
-    ("langspan", "install_script"),
-    ("langspan", "process_rules"),
-    ("langspan", "protocol"),
-    ("langspan", "protocol_conformance"),
-    ("langspan", "public_claims"),
-    ("langspan", "ratchets"),
-    ("langspan", "readme_and_agent_docs"),
-    ("langspan", "rename_holds"),
-    ("langspan", "skill_rules"),
-    ("langspan", "tool_count_in_docs"),
-    ("langspan", "versions_in_docs"),
-    ("langspan", "writing_style"),
-)
+READS_TESTS = re.compile(r'tests/|"tests"|ls-files|read_dir|WalkDir|walkdir')
 ROOT_TEST_FILE = re.compile(r"^tests/([A-Za-z0-9_]+)\.rs$")
 ROOT_TEST_SUBMODULE = re.compile(r"^tests/([A-Za-z0-9_]+)/.+\.rs$")
 GRAPH_TEST_FILE = re.compile(r"^crates/langspan-graph/tests/([A-Za-z0-9_]+)\.rs$")
@@ -309,23 +295,46 @@ def normalize_relpath(raw):
     return path
 
 
+def readers_of_tests(root):
+    """Return the root test targets whose source (or own submodules) may read
+    test files or walk the repository: a deliberate superset."""
+    readers = set()
+    tests_dir = os.path.join(root, "tests")
+    for entry in sorted(os.listdir(tests_dir)):
+        match = ROOT_TEST_FILE.fullmatch(f"tests/{entry}")
+        if not match:
+            continue
+        name = match.group(1)
+        sources = [os.path.join(tests_dir, entry)]
+        sub = os.path.join(tests_dir, name)
+        for dirpath, _, files in os.walk(sub):
+            sources.extend(os.path.join(dirpath, f) for f in files if f.endswith(".rs"))
+        for source in sources:
+            with open(source, encoding="utf-8", errors="replace") as handle:
+                if READS_TESTS.search(handle.read()):
+                    readers.add(("langspan", name))
+                    break
+    return readers
+
+
 def select_paths(event, paths, root=None):
     """Return impacted target selection for a diff path list with strict PR/MQ parity.
 
-    Only pull_request and merge_group may narrow to verified test-only or docs-only
-    targets; both events map identical diffs to identical selections. Every shared,
-    core, production-source, build, workflow, deleted, or unmapped path falls back
-    conservatively to the full suite.
+    Only a pull request may narrow, and only for a diff that touches test
+    targets alone: it runs those targets, every target that reads the test
+    tree (readers_of_tests) and ratchets. A merge group, push, schedule or
+    manual run, a diff with any other path (Markdown included), a deleted or
+    unmapped path, or a missing root runs the full suite.
     """
     if event not in SELECTABLE_EVENTS:
         label = sanitize_reason(event or "unknown")
         return full_selection(f"full: event '{label}' always runs the full suite")
     if not paths:
         return full_selection("full: no changed paths resolved; falling back to the full suite")
+    if root is None:
+        return full_selection("full: no repository root to find the targets that read tests")
 
     selected = set()
-    saw_test = False
-    saw_doc = False
     for raw in paths:
         path = normalize_relpath(raw)
         if path is None:
@@ -340,45 +349,41 @@ def select_paths(event, paths, root=None):
         root_test = ROOT_TEST_FILE.fullmatch(path)
         if root_test:
             name = root_test.group(1)
-            if name == "mod" or (root is not None and not os.path.isfile(os.path.join(root, path))):
+            if name == "mod" or not os.path.isfile(os.path.join(root, path)):
                 return full_selection(f"full: test path '{path}' cannot be mapped safely; falling back to the full suite")
             selected.add(("langspan", name))
             selected.add(("langspan", "ratchets"))
-            saw_test = True
             continue
 
         root_sub = ROOT_TEST_SUBMODULE.fullmatch(path)
         if root_sub:
             name = root_sub.group(1)
-            if root is not None and not (
+            if not (
                 os.path.isfile(os.path.join(root, f"tests/{name}.rs"))
                 and os.path.isfile(os.path.join(root, path))
             ):
                 return full_selection(f"full: test submodule '{path}' has no parent test target; falling back to the full suite")
             selected.add(("langspan", name))
             selected.add(("langspan", "ratchets"))
-            saw_test = True
             continue
 
         graph_test = GRAPH_TEST_FILE.fullmatch(path)
         if graph_test:
             name = graph_test.group(1)
-            if name == "mod" or (root is not None and not os.path.isfile(os.path.join(root, path))):
+            if name == "mod" or not os.path.isfile(os.path.join(root, path)):
                 return full_selection(f"full: graph test path '{path}' cannot be mapped safely; falling back to the full suite")
             selected.add(("langspan-graph", name))
             selected.add(("langspan", "ratchets"))
-            saw_test = True
-            continue
-
-        if path.endswith(".md") and ("/" not in path or path.startswith(DOC_DIR_PREFIXES)):
-            selected.update(DOC_TEST_TARGETS)
-            saw_doc = True
             continue
 
         return full_selection(f"full: unmapped path '{path}' requires the full suite")
 
     if not selected:
         return full_selection("full: no targets mapped; falling back to the full suite")
+    try:
+        selected |= readers_of_tests(root)
+    except OSError:
+        return full_selection("full: could not read the test tree; falling back to the full suite")
 
     ordered = sorted(selected)
     binary_ids = [checked(f"{pkg}::{target}", "binary id") for pkg, target in ordered]
@@ -387,8 +392,7 @@ def select_paths(event, paths, root=None):
     for name in test_names:
         cargo_args.extend(["--test", name])
     filter_expr = " | ".join(f"binary_id(={bid})" for bid in binary_ids)
-    kind = "test-and-docs-only" if (saw_test and saw_doc) else ("test-only" if saw_test else "docs-only")
-    reason = sanitize_reason(f"selected {len(binary_ids)} target(s) for {kind} diff: {', '.join(binary_ids)}")
+    reason = sanitize_reason(f"selected {len(binary_ids)} target(s) for a test-only diff, readers of the test tree included")
     return {
         "mode": "selected",
         "targets": binary_ids,
@@ -405,7 +409,7 @@ def select_cmd(args):
             return full_selection("full: incomplete git diff range; falling back to the full suite")
         try:
             proc = subprocess.run(
-                ["git", "--no-optional-locks", "diff", "--name-only", args.from_rev, args.to_rev],
+                ["git", "--no-optional-locks", "diff", "--no-renames", "--name-only", args.from_rev, args.to_rev],
                 cwd=root or ".",
                 capture_output=True,
                 text=True,

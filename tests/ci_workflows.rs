@@ -1695,9 +1695,9 @@ fn sccache_uses_local_disk_with_trusted_ref_saves_and_stats_summary() {
         let job = job(&text, id);
         for part in [
             "SCCACHE_PREFIX: sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
-            "SCCACHE_HASH: ${{ github.sha }}\n",
+            "SCCACHE_HASH: ${{ hashFiles('Cargo.lock') }}\n",
             "echo \"sccache-prefix=$SCCACHE_PREFIX\"\n",
-            "echo \"sccache=$SCCACHE_PREFIX$SCCACHE_HASH\"\n",
+            "echo \"sccache=$SCCACHE_PREFIX$SCCACHE_HASH-$(date -u +%Y%m%d)\"\n",
             "path: ~/.cache/sccache\n",
             "key: ${{ steps.keys.outputs.sccache }}\n",
             "restore-keys: ${{ steps.keys.outputs.sccache-prefix }}\n",
@@ -1723,6 +1723,10 @@ fn sccache_uses_local_disk_with_trusted_ref_saves_and_stats_summary() {
     assert!(
         threat.contains("refs/heads/trunk") && threat.contains("sccache"),
         "threat-model.md must document trunk cache saves and sccache"
+    );
+    assert!(
+        threat.contains("the lockfile and the UTC day") && !threat.contains("the toolchain and the commit SHA"),
+        "threat-model.md must name the sccache key's parts"
     );
 }
 

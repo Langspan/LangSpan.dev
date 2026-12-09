@@ -67,7 +67,7 @@ class SelectorUnitTests(unittest.TestCase):
         cls.mod = load_shards()
 
     def test_always_full_events(self):
-        for event in ("push", "promotion", "schedule", "workflow_dispatch", "", "unknown"):
+        for event in ("merge_group", "push", "promotion", "schedule", "workflow_dispatch", "", "unknown"):
             result = self.mod.select_paths(event, ["tests/adopt.rs"], root=REPO_ROOT)
             self.assertEqual(result["mode"], "full", event)
             self.assertEqual(result["targets"], [], event)
@@ -104,6 +104,13 @@ class SelectorUnitTests(unittest.TestCase):
             ".langspan/dispatch.md",
             "docs/evidence/demo/trace.json",
             "unmapped_root_file.txt",
+            "docs/roadmap.md",
+            "docs/usage.md",
+            "docs/security/threat-model.md",
+            "AGENTS.md",
+            "README.md",
+            "CHANGELOG.md",
+            ".agents/skills/delivery-engineering/SKILL.md",
         ]
         for path in fallback_cases:
             for event in ("pull_request", "merge_group"):
@@ -125,27 +132,30 @@ class SelectorUnitTests(unittest.TestCase):
         )
         self.assertEqual(result["mode"], "full")
 
-    def test_single_integration_test_selects_target_and_ratchets(self):
+    def test_single_integration_test_selects_target_readers_and_ratchets(self):
         result = self.mod.select_paths("pull_request", ["tests/adopt.rs"], root=REPO_ROOT)
         self.assertEqual(result["mode"], "selected")
-        self.assertEqual(result["targets"], ["langspan::adopt", "langspan::ratchets"])
-        self.assertEqual(
-            result["cargo_args"],
-            ["--bin", "langspan", "--test", "adopt", "--test", "ratchets"],
-        )
-        self.assertEqual(
-            result["filter"],
-            "binary_id(=langspan::adopt) | binary_id(=langspan::ratchets)",
-        )
+        readers = sorted(f"{pkg}::{name}" for pkg, name in self.mod.readers_of_tests(REPO_ROOT))
+        self.assertIn("langspan::ci_workflows", readers)
+        self.assertIn("langspan::engineering_knowledge", readers)
+        self.assertEqual(result["targets"], sorted(set(readers) | {"langspan::adopt", "langspan::ratchets"}))
+        self.assertEqual(result["cargo_args"][:2], ["--bin", "langspan"])
+        self.assertIn("binary_id(=langspan::adopt)", result["filter"])
+        self.assertIn("binary_id(=langspan::ratchets)", result["filter"])
+
+    def test_no_root_falls_back_to_full(self):
+        result = self.mod.select_paths("pull_request", ["tests/adopt.rs"], root=None)
+        self.assertEqual(result["mode"], "full")
 
     def test_integration_test_submodule_maps_to_parent_target(self):
         result = self.mod.select_paths(
-            "merge_group",
+            "pull_request",
             ["tests/land_gate_ci/contracts.rs"],
             root=REPO_ROOT,
         )
         self.assertEqual(result["mode"], "selected")
-        self.assertEqual(result["targets"], ["langspan::land_gate_ci", "langspan::ratchets"])
+        self.assertIn("langspan::land_gate_ci", result["targets"])
+        self.assertIn("langspan::ratchets", result["targets"])
 
     def test_graph_integration_test_maps_to_graph_package_and_ratchets(self):
         result = self.mod.select_paths(
@@ -154,51 +164,58 @@ class SelectorUnitTests(unittest.TestCase):
             root=REPO_ROOT,
         )
         self.assertEqual(result["mode"], "selected")
-        self.assertEqual(result["targets"], ["langspan::ratchets", "langspan-graph::calls"])
-        self.assertEqual(
-            result["filter"],
-            "binary_id(=langspan::ratchets) | binary_id(=langspan-graph::calls)",
-        )
-
-    def test_docs_only_selects_doc_test_targets(self):
-        for path in ("docs/roadmap.md", "AGENTS.md", "README.md", ".agents/skills/delivery-engineering/SKILL.md"):
-            result = self.mod.select_paths("merge_group", [path], root=REPO_ROOT)
-            self.assertEqual(result["mode"], "selected", path)
-            self.assertIn("langspan::writing_style", result["targets"], path)
-            self.assertIn("langspan::engineering_knowledge", result["targets"], path)
-            self.assertIn("langspan::ratchets", result["targets"], path)
-            self.assertIn("langspan::readme_and_agent_docs", result["targets"], path)
+        self.assertIn("langspan-graph::calls", result["targets"])
+        self.assertIn("langspan::ratchets", result["targets"])
+        self.assertIn("binary_id(=langspan-graph::calls)", result["filter"])
 
     def test_mixed_safe_and_fallback_falls_back_to_full(self):
-        result = self.mod.select_paths(
-            "pull_request",
-            ["tests/adopt.rs", "src/lib.rs"],
-            root=REPO_ROOT,
-        )
-        self.assertEqual(result["mode"], "full")
-        self.assertIn("src/lib.rs", result["reason"])
+        for extra in ("src/lib.rs", "docs/roadmap.md"):
+            result = self.mod.select_paths(
+                "pull_request",
+                ["tests/adopt.rs", extra],
+                root=REPO_ROOT,
+            )
+            self.assertEqual(result["mode"], "full", extra)
+            self.assertIn(extra, result["reason"])
 
-    def test_mixed_test_and_doc_unions_targets(self):
-        result = self.mod.select_paths(
-            "merge_group",
-            ["tests/adopt.rs", "docs/roadmap.md"],
-            root=REPO_ROOT,
-        )
-        self.assertEqual(result["mode"], "selected")
-        self.assertIn("langspan::adopt", result["targets"])
-        self.assertIn("langspan::writing_style", result["targets"])
+    def test_a_target_that_reads_the_test_tree_runs_with_any_test_change(self):
+        with tempfile.TemporaryDirectory(prefix="ls-select-readers-") as root:
+            os.makedirs(os.path.join(root, "tests", "walker"))
+            files = {
+                "tests/plain.rs": "#[test] fn t() {}\n",
+                "tests/other.rs": "#[test] fn o() {}\n",
+                "tests/walker.rs": "mod scan;\n",
+                "tests/walker/scan.rs": 'fn f() { let _ = std::fs::read_dir("tests"); }\n',
+                "tests/naming.rs": 'const P: &str = "tests/plain.rs";\n',
+            }
+            for rel, content in files.items():
+                with open(os.path.join(root, rel), "w", encoding="utf-8") as fh:
+                    fh.write(content)
+            result = self.mod.select_paths("pull_request", ["tests/plain.rs"], root=root)
+            self.assertEqual(result["mode"], "selected")
+            self.assertEqual(
+                result["targets"],
+                ["langspan::naming", "langspan::plain", "langspan::ratchets", "langspan::walker"],
+            )
+            self.assertNotIn("langspan::other", result["targets"])
 
-    def test_strict_pr_and_merge_group_parity_across_fixture_diffs(self):
+    def test_merge_group_never_selects_less_than_the_pull_request(self):
         fixture_diffs = [
-            ("single integration test", {"tests/adopt.rs": "// edit\n"}, "selected"),
-            ("test submodule", {"tests/land_gate_ci/contracts.rs": "// edit\n"}, "selected"),
-            ("docs only", {"docs/roadmap.md": "# Roadmap\n"}, "selected"),
-            ("agent knowledge doc", {"AGENTS.md": "# Agents\n"}, "selected"),
-            ("production source", {"src/cli/run.rs": "fn main() {}\n"}, "full"),
-            ("shared support", {"tests/support/mod.rs": "pub fn x() {}\n"}, "full"),
-            ("workspace manifest", {"Cargo.toml": "[package]\n"}, "full"),
-            ("core crate", {"crates/langspan-core/src/lib.rs": "pub fn f() {}\n"}, "full"),
-            ("workflow change", {".github/workflows/check.yml": "name: ci\n"}, "full"),
+            ("single integration test", {"tests/adopt.rs": "// edit\n"}, [], "selected"),
+            ("test submodule", {"tests/land_gate_ci/contracts.rs": "// edit\n"}, [], "selected"),
+            ("docs only", {"docs/roadmap.md": "# Roadmap\n"}, [], "full"),
+            ("agent knowledge doc", {"AGENTS.md": "# Agents\n"}, [], "full"),
+            ("production source", {"src/cli/run.rs": "fn main() {}\n"}, [], "full"),
+            ("shared support", {"tests/support/mod.rs": "pub fn x() {}\n"}, [], "full"),
+            ("workspace manifest", {"Cargo.toml": "[package]\n"}, [], "full"),
+            ("core crate", {"crates/langspan-core/src/lib.rs": "pub fn f() {}\n"}, [], "full"),
+            ("workflow change", {".github/workflows/check.yml": "name: ci\n"}, [], "full"),
+            (
+                "shared support renamed into a test directory",
+                {},
+                [("tests/support/mod.rs", "tests/adopt/helpers.rs")],
+                "full",
+            ),
         ]
         with tempfile.TemporaryDirectory(prefix="ls-select-parity-") as outer:
             tmp = os.path.join(outer, "repo")
@@ -218,17 +235,24 @@ class SelectorUnitTests(unittest.TestCase):
                 ".github/workflows/check.yml": "name: base\n",
             }
             base = commit_files(tmp, base_files, "base")
-            for label, changes, expected_mode in fixture_diffs:
+            for label, changes, renames, expected_pr in fixture_diffs:
                 git(tmp, "checkout", "-q", "-f", base)
-                head = commit_files(tmp, changes, label)
+                if renames:
+                    for old, new in renames:
+                        os.makedirs(os.path.dirname(os.path.join(tmp, new)), exist_ok=True)
+                        git(tmp, "mv", old, new)
+                    git(tmp, "commit", "-q", "-m", label)
+                    head = git(tmp, "rev-parse", "HEAD")
+                else:
+                    head = commit_files(tmp, changes, label)
                 pr_proc = run_select("--event", "pull_request", "--root", tmp, "--from", base, "--to", head)
                 mg_proc = run_select("--event", "merge_group", "--root", tmp, "--from", base, "--to", head)
                 self.assertEqual(pr_proc.returncode, 0, f"{label} PR: {pr_proc.stderr}")
                 self.assertEqual(mg_proc.returncode, 0, f"{label} MG: {mg_proc.stderr}")
                 pr_out = json.loads(pr_proc.stdout)
                 mg_out = json.loads(mg_proc.stdout)
-                self.assertEqual(pr_out, mg_out, f"PR/MQ parity mismatch on {label}")
-                self.assertEqual(pr_out["mode"], expected_mode, f"{label}: {pr_out}")
+                self.assertEqual(pr_out["mode"], expected_pr, f"{label}: {pr_out}")
+                self.assertEqual(mg_out["mode"], "full", f"{label}: {mg_out}")
 
                 outputs = {}
                 for event in ("pull_request", "merge_group"):
@@ -268,13 +292,9 @@ class SelectorUnitTests(unittest.TestCase):
                     with open(summary_file, encoding="utf-8") as fh:
                         summary = fh.read()
                     self.assertIn("Test selection", summary, f"{label} {event}")
-                    self.assertIn(expected_mode, summary, f"{label} {event}")
-                for key in ("select_mode", "select_targets", "select_filter", "select_reason"):
-                    self.assertEqual(
-                        outputs["pull_request"][key],
-                        outputs["merge_group"][key],
-                        f"ci-changes.sh PR/MQ mismatch on {label} key {key}",
-                    )
+                self.assertEqual(outputs["pull_request"]["select_mode"], expected_pr, label)
+                self.assertEqual(outputs["merge_group"]["select_mode"], "full", label)
+                self.assertEqual(outputs["merge_group"]["select_targets"], "", label)
 
     def test_sanitizes_control_chars_in_github_output(self):
         proc = run_select(
@@ -292,7 +312,7 @@ class SelectorUnitTests(unittest.TestCase):
     def test_bad_git_range_falls_back_to_full(self):
         proc = run_select(
             "--event",
-            "merge_group",
+            "pull_request",
             "--root",
             REPO_ROOT,
             "--from",
