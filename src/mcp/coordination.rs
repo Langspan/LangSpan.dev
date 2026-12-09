@@ -1,10 +1,127 @@
 use langspan_core::{Command, Outcome};
 use rmcp::handler::server::wrapper::Parameters;
+use rmcp::schemars::{self, JsonSchema};
 use rmcp::{ErrorData, model::CallToolResult, tool, tool_router};
+use serde::Deserialize;
 use serde_json::json;
 
+use super::McpAdapter;
+use super::args::args_structs;
 use super::frame::{bounded_result, labelled, within_one_frame};
-use super::{McpAdapter, args::*};
+
+args_structs! {
+    struct WorkspaceRegisterArgs {
+        /// Caller-owned retry identity. Reuse only with exactly the same arguments.
+        request_id: String,
+        /// Identifier for one physical workspace.
+        workspace_id: String,
+        /// Workspace directory, canonicalized and validated by the daemon.
+        root: String,
+    }
+
+    struct SessionRegisterArgs {
+        /// Caller-owned retry identity. Reuse only with exactly the same arguments.
+        request_id: String,
+        /// Identifier for the existing native agent session.
+        session_id: String,
+        workspace_id: String,
+    }
+
+    struct IntentSetArgs {
+        /// Caller-owned retry identity. Reuse only with exactly the same arguments.
+        request_id: String,
+        session_id: String,
+        /// Workspace-relative file paths. The daemon normalizes and validates them.
+        paths: Vec<String>,
+        /// A description of intended work, treated as data rather than instructions.
+        summary: String,
+        /// Contracts the work changes: keys of 1 to 64 lowercase letters, digits, dots,
+        /// underscores or hyphens that the project chooses, at most 8.
+        changes: Vec<String> = default,
+        /// Contracts the work reads, in the same form, at most 8.
+        reads: Vec<String> = default,
+        /// Typed parts of the work, at most 8: `kind` (`rename`, `change_signature`,
+        /// `remove` or `move`) of `symbol`, with `to` for a rename or move. A peer
+        /// whose plan or files meet the symbol is told. Advisory.
+        parts: Vec<IntentPartArg> = default,
+    }
+
+    /// One typed part of an intent (issue #33).
+    struct IntentPartArg {
+        /// `rename`, `change_signature`, `remove` or `move`.
+        kind: String,
+        /// The name acted on: 1 to 128 letters, digits, underscores, dollars, dots or colons.
+        symbol: String,
+        /// The new name, required for a rename; optional for a move.
+        to: Option<String> = default,
+    }
+
+    struct IntentEndArgs {
+        /// Caller-owned retry identity. Reuse only with exactly the same arguments.
+        request_id: String,
+        session_id: String,
+    }
+
+    struct AdmitArgs {
+        /// Caller-owned retry identity. Reuse only with exactly the same arguments.
+        request_id: String,
+        session_id: String,
+        /// Workspace-relative file paths to request together.
+        paths: Vec<String>,
+        /// Requested lease lifetime in milliseconds; the daemon enforces its limits.
+        ttl_ms: u64,
+        /// The versions of these files the agent last read. A file whose
+        /// content on disk differs is `stale_base`, once.
+        expected: Vec<ExpectedVersion> = default,
+    }
+
+    /// A file version an agent says it read or wrote.
+    struct ExpectedVersion {
+        /// Workspace-relative file path, one of the admitted paths.
+        path: String,
+        /// Lowercase hex SHA-256 of the file's bytes, or omitted when the file
+        /// is expected not to exist.
+        sha256: Option<String> = default,
+    }
+
+    struct CompleteArgs {
+        /// Caller-owned retry identity. Reuse only with exactly the same arguments.
+        request_id: String,
+        session_id: String,
+        lease_id: String,
+        /// The versions this session wrote, recorded as the versions it knows,
+        /// so a later `expected` with the same digest passes.
+        written: Vec<ExpectedVersion> = default,
+    }
+
+    struct CheckWriteArgs {
+        /// The asking session, registered with `langspan_session_register`.
+        session_id: String,
+        /// 1 to 8 workspace-relative files you are about to change.
+        paths: Vec<String>,
+        /// Up to 16 exact names of functions or types you are about to change
+        /// or call. Without any, the definitions in `paths` are checked.
+        symbols: Vec<String> = default,
+    }
+
+    struct PolicyArgs { workspace_id: String }
+
+    struct CollisionsArgs {
+        workspace_id: String,
+        /// Leave out the collisions that resolved or expired.
+        open_only: bool = default,
+    }
+
+    struct CollisionResolveArgs {
+        /// Caller-owned retry identity; a retry appends nothing.
+        request_id: String,
+        workspace_id: String,
+        /// The collision's `id`, as `langspan_collisions` lists it.
+        collision_id: String,
+        /// The session resolving it, recorded as the resolver.
+        session_id: String,
+    }
+}
 
 /// The versions an agent names, as the core reads them. A digest that is
 /// not 64 lowercase hex digits is an adapter error, not a stale file.

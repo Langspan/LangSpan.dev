@@ -1,4 +1,4 @@
-use super::args::DoctorArgs;
+use super::observe::DoctorArgs;
 use crate::install::user_install::detect::UserHome;
 use rmcp::model::CallToolResult;
 use std::path::{Path, PathBuf};

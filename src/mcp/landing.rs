@@ -1,10 +1,210 @@
 use langspan_core::Command;
 use rmcp::handler::server::wrapper::Parameters;
+use rmcp::schemars::{self, JsonSchema};
 use rmcp::{ErrorData, model::CallToolResult, tool, tool_router};
+use serde::Deserialize;
 use serde_json::json;
 
-use super::{McpAdapter, args::*};
+use super::{McpAdapter, args::args_structs};
 use crate::checks::landing;
+
+args_structs! {
+    struct IntegrateCheckArgs {
+        /// Caller-owned retry identity. It becomes the check record's ID; a
+        /// retry on the same combined tree returns that record without running
+        /// the command again.
+        request_id: String,
+        workspace_id: String,
+        /// The target branch on the remote `origin`, fetched fresh.
+        onto: String,
+        /// The check's name; a landing relies on a passing check of this name.
+        name: String,
+        /// 1 to 15 branches or commits, combined onto the target in this order.
+        branches: Vec<String>,
+        /// The command as separate arguments, run without a shell, for example
+        /// ["cargo", "test"]. 1 to 64 arguments.
+        command: Vec<String>,
+        /// Seconds before the command is stopped, 1 to 3600. Keep it within
+        /// your own tool-call time limit.
+        timeout_s: u64,
+        /// Replay each branch's commits onto the target instead of merging it,
+        /// for linear history. Default false. Land with the same value.
+        rebase: bool = default,
+        /// Add one commit on top of each branch that uses the target's new
+        /// names where the branch's added lines still use renamed ones
+        /// (identifier_renames), when that is certain; otherwise the result is
+        /// not_adapted and nothing runs. Default false. Land with the same value.
+        adapt_renames: bool = default,
+        /// True to also compare the branches' definitions before the command
+        /// runs: check.symbol_findings names signatures two branches changed
+        /// differently, calls one branch added that no longer fit another's
+        /// signature, and names one branch removed that another uses.
+        /// Advisory: never changes the result.
+        symbols: Option<bool> = default,
+    }
+
+    struct LandArgs {
+        /// Caller-owned retry identity. It becomes the landing's ID; a retry
+        /// after a landing reports that landing. After any other result use a
+        /// new ID.
+        request_id: String,
+        workspace_id: String,
+        /// The target branch on the remote `origin`.
+        onto: String,
+        /// The check whose passing record for exactly the combined tree is
+        /// required.
+        name: String,
+        /// The same branches, in the same order, as the check combined.
+        branches: Vec<String>,
+        /// False for a dry run: nothing is pushed and no turn is taken.
+        apply: bool,
+        /// The landing session, shown to another landing that finds the turn
+        /// taken.
+        session_id: Option<String>,
+        /// With apply: seconds to wait in line for the push turn while another
+        /// landing holds it, 0 to 3600, default 240; 0 returns busy at once.
+        /// Keep it within your own tool-call time limit.
+        wait_s: Option<u64>,
+        /// Replay each branch's commits onto the target instead of merging it:
+        /// linear history, new commits (listed in rebased). Default false. Use
+        /// the same value as the check.
+        rebase: bool = default,
+        /// Rewrite the branch's uses of names the target renamed, in one new
+        /// commit on top of the branch (see langspan_integrate_check). Default
+        /// false. Use the same value as the check.
+        adapt_renames: bool = default,
+    }
+
+    struct LandQueueArgs {
+        workspace_id: String,
+        /// The target branch whose push turn is read.
+        onto: String,
+    }
+
+    struct FlakyTestsArgs {
+        workspace_id: String,
+        /// Only this check's tests; every check's when left out.
+        name: Option<String> = default,
+    }
+
+    struct LandCancelArgs {
+        workspace_id: String,
+        onto: String,
+        /// The request_id of the landing that is waiting.
+        request_id: String,
+    }
+
+    struct CommitMineArgs {
+        /// Caller-owned identity of this attempt, returned with the result. A
+        /// retry is safe: changes already committed are no longer uncommitted,
+        /// so a second run commits only what is still this session's.
+        request_id: String,
+        workspace_id: String,
+        /// The committing session: its own changes, and its subagents', are
+        /// committed.
+        session_id: String,
+        /// The commit message.
+        message: String,
+        /// Commit only these files (relative to the workspace root). In them,
+        /// lines no session wrote, such as a script's output, are this
+        /// session's unless another session has uncommitted changes there.
+        paths: Vec<String> = default,
+    }
+
+    struct AdoptArgs {
+        /// Caller-owned identity of this attempt, returned with the result. A
+        /// retry is safe: an adoption already recorded is answered as
+        /// `already_adopted`, and any lines still credited to the ended session
+        /// are credited then.
+        request_id: String,
+        /// The session that takes the work over: the caller's own.
+        session_id: String,
+        /// The ended session whose uncommitted lines to take over.
+        from: String,
+    }
+
+    struct MyChangesArgs {
+        /// Caller-owned identity of this call, returned with the result. It
+        /// changes nothing, so any retry is safe.
+        request_id: String,
+        workspace_id: String,
+        /// The session whose changes, and whose subagents', are listed as its
+        /// own.
+        session_id: String,
+    }
+
+    struct RefactorArgs {
+        /// Caller-owned identity of this call, returned with the result. With
+        /// apply it names the write: the same ID again is answered as the same
+        /// call, so a retry after a refusal takes a new one.
+        request_id: String,
+        workspace_id: String,
+        operation: RefactorOperation,
+        /// The name of the definition to change: one identifier.
+        symbol: String,
+        /// For rename: its new name, one identifier. For move: the file it
+        /// moves to, relative to the workspace's root.
+        to: Option<String> = default,
+        /// For add_parameter: the parameter as the definition writes it, for
+        /// example `retries: u32`.
+        parameter: Option<String> = default,
+        /// For add_parameter: the argument every call passes for it, for
+        /// example `3`.
+        default: Option<String> = default,
+        /// The session the change is journaled as, `SOURCE.HOST` (for example
+        /// `claude-code.alice`); needed only with apply.
+        session_id: Option<String> = default,
+        /// Write the change. Without it nothing is written.
+        apply: bool = default,
+    }
+}
+
+/// The refactor to run.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum RefactorOperation {
+    /// Rename one definition and every identifier written as its name.
+    Rename,
+    /// Add a last parameter to one definition and a default argument to
+    /// every call.
+    AddParameter,
+    /// Move one definition to a sibling file of the same language.
+    Move,
+}
+
+impl RefactorArgs {
+    /// Run the operation the arguments ask for: its report, and exit code 1
+    /// when apply wrote nothing. `Err` says why it could not be asked.
+    pub(super) fn run(
+        &self,
+        state_dir: &std::path::Path,
+    ) -> Result<(crate::refactor::Report, u8), crate::Error> {
+        if self.apply && self.session_id.is_none() {
+            return Err("apply needs session_id: the session the change is journaled as (SOURCE.HOST, for example claude-code.alice)".into());
+        }
+        use crate::refactor::{On, Step, StepKind};
+        let step = Step {
+            operation: match self.operation {
+                RefactorOperation::Rename => StepKind::Rename,
+                RefactorOperation::AddParameter => StepKind::AddParameter,
+                RefactorOperation::Move => StepKind::Move,
+            },
+            symbol: self.symbol.clone(),
+            to: self.to.clone(),
+            parameter: self.parameter.clone(),
+            default: self.default.clone(),
+        };
+        let on = On {
+            workspace: &self.workspace_id,
+            session: self.session_id.as_deref(),
+            request_id: Some(&self.request_id),
+            apply: self.apply,
+        };
+        let report = step.run(state_dir, &on)?;
+        let code = u8::from(self.apply && !report.applied);
+        Ok((report, code))
+    }
+}
 
 #[tool_router(router = landing_router, vis = "pub(super)")]
 impl McpAdapter {

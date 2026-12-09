@@ -1,12 +1,123 @@
 use langspan_core::{Command, Outcome};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, ContentBlock};
+use rmcp::schemars::{self, JsonSchema};
 use rmcp::{ErrorData, tool, tool_router};
+use serde::Deserialize;
 use serde_json::json;
 
 use super::frame::{bounded_result, within_one_frame};
-use super::{McpAdapter, activity, args::*, doctor};
+use super::{McpAdapter, activity, args::args_structs, doctor};
 use crate::person::{briefing_stats, report, today};
+
+args_structs! {
+    struct StatusArgs {
+        /// Read every record, history included, one page at a time, instead of
+        /// the bounded view of what matters now.
+        all: bool = default,
+        /// With `all`: the previous page's `next`, to read the page after it.
+        after: Option<String> = default,
+    }
+
+    struct EventsArgs {
+        /// Return events with a sequence greater than this value.
+        after: u64,
+        /// Maximum number of events; the daemon enforces its limits.
+        limit: u32,
+    }
+
+    struct ChangesArgs {
+        /// Identifier of the physical workspace whose observed changes to read.
+        workspace_id: String,
+        /// Return change events with a sequence greater than this value.
+        after: u64,
+        /// Maximum number of events; the daemon also bounds the response bytes.
+        limit: u32,
+    }
+
+    struct BriefArgs {
+        /// Caller-owned retry identity. Reuse only with exactly the same arguments.
+        request_id: String,
+        /// The asking session. Its own work is never part of its briefing.
+        session_id: String,
+        /// Maximum number of peer sessions to return, 1 to 16.
+        max_peers: u32,
+    }
+
+    struct RecapArgs {
+        workspace_id: String,
+        /// List only the notes carrying this tag: 1 to 32 bytes of lower-case
+        /// letters, digits and '-'.
+        tag: Option<String> = default,
+        /// Also say what happened after this event sequence number.
+        since_seq: Option<u64> = default,
+        /// Also say what happened since the workspace's newest gap of at least
+        /// two hours (or `LANGSPAN_AWAY_AFTER_MS`) without an interactive
+        /// session at work.
+        since_away: Option<bool> = default,
+    }
+
+    struct BriefingStatsArgs { workspace_id: String }
+
+    struct TodayArgs {
+        /// One workspace; absent for every workspace.
+        workspace_id: Option<String> = default,
+        /// An RFC 3339 time the window starts at, such as
+        /// 2026-11-25T09:00:00+01:00; absent for local midnight.
+        since: Option<String> = default,
+    }
+
+    struct ReportArgs {
+        workspace_id: String,
+        /// An RFC 3339 time the window starts at, such as
+        /// 2027-03-01T00:00:00Z; absent for every recorded event.
+        since: Option<String> = default,
+    }
+
+    struct DoctorArgs {
+        /// A workspace root to check for leftovers; omit to check the
+        /// registered ones.
+        root: Option<String>,
+        /// Continue from this finding index when an earlier reply was cut to fit
+        /// one MCP frame; omit to start at 0.
+        offset: Option<u32> = default,
+    }
+
+    struct ExamplesArgs {
+        workspace_id: String,
+        /// Your session ID: each example then says whether you were offered it.
+        session_id: Option<String> = default,
+    }
+
+    struct ActivityArgs {
+        /// Identifier of the workspace whose activity to read.
+        workspace_id: String,
+        /// List events with a sequence greater than this; 0 reads the newest.
+        after_seq: u64,
+        /// Maximum number of events, 1 to 50.
+        limit: u32,
+    }
+}
+
+impl BriefArgs {
+    pub(super) fn command(&self) -> langspan_core::Command {
+        langspan_core::Command::Brief {
+            session_id: self.session_id.clone(),
+            max_peers: self.max_peers,
+            deliver: true,
+            mid_turn: false,
+            left: Vec::new(),
+            recent: false,
+            recent_window_ms: None,
+            mcp: true,
+            changes_only: false,
+            confirm: false,
+            confirm_messages: false,
+            confirm_inflight: false,
+            remote_messages: true,
+        }
+    }
+}
 
 #[tool_router(router = observe_router, vis = "pub(super)")]
 impl McpAdapter {

@@ -1,8 +1,162 @@
 use langspan_core::Command;
 use rmcp::handler::server::wrapper::Parameters;
+use rmcp::schemars::{self, JsonSchema};
 use rmcp::{ErrorData, model::CallToolResult, tool, tool_router};
+use serde::Deserialize;
 
-use super::{McpAdapter, args::*, frame::recall_result};
+use super::{McpAdapter, args::args_structs, frame::recall_result};
+
+args_structs! {
+    struct DecisionsArgs { workspace_id: String }
+
+    struct ShowMessageArgs {
+        workspace_id: String,
+        /// The ID a briefing line names after "(cut; langspan messages show --".
+        message_id: String,
+    }
+
+    struct MessageStatusArgs {
+        workspace_id: String,
+        /// The message's ID, as its send returned it, or "last" for the newest
+        /// message `session_id` sent.
+        message_id: String,
+        /// The sending session, for "last"; absent means the owner's newest.
+        session_id: Option<String>,
+    }
+
+    struct RecallArgs {
+        workspace_id: String,
+        /// 1 to 200 bytes, at most 8 words separated by spaces. A note is found
+        /// when every word appears in its text or paths, without case.
+        query: String,
+        /// Only notes about this workspace-relative file or about the whole
+        /// workspace.
+        path: Option<String> = default,
+        /// Most notes to return, 1 to 50; 10 when absent.
+        limit: Option<u32> = default,
+    }
+
+    struct RememberArgs {
+        /// Caller-owned retry identity. It becomes the note's ID.
+        request_id: String,
+        workspace_id: String,
+        /// The recording session, if it is registered. Its own notes are not
+        /// repeated back to it.
+        session_id: Option<String>,
+        /// One line, at most 400 bytes.
+        text: String,
+        /// Workspace-relative files the note is about; empty for the whole
+        /// workspace. At most 8.
+        paths: Vec<String>,
+        /// Anchor the note to the one indexed definition of this name in
+        /// `paths` (or in the workspace when empty). Refused as
+        /// `symbol_ambiguous` or `symbol_not_found`, with up to 8 candidates.
+        symbol: Option<String> = default,
+        /// Up to 4 tags, each 1 to 32 bytes of lower-case letters, digits and
+        /// '-'.
+        tags: Vec<String> = default,
+        /// Tell the note in the tool result of another session's first write
+        /// of one of `paths`, once, instead of at a prompt: the tag
+        /// `tripwire`. A tripwire informs; the write goes through.
+        tripwire: bool = default,
+    }
+
+    struct DecideArgs {
+        /// Caller-owned retry identity. It becomes the decision's ID.
+        request_id: String,
+        workspace_id: String,
+        /// The recording session, if it is registered: the decision's author.
+        session_id: Option<String>,
+        /// What was decided: one line of 1 to 400 bytes.
+        text: String,
+        /// Workspace-relative files the decision holds, 1 to 8.
+        paths: Vec<String>,
+        /// Literal lines that must stay, at most 4, each at most 200 bytes.
+        keep: Vec<String> = default,
+        /// Literal lines that must not come back, at most 4, each at most 200
+        /// bytes. A decision needs at least one keep or avoid line.
+        avoid: Vec<String> = default,
+    }
+
+    struct ForgetArgs {
+        /// Caller-owned retry identity.
+        request_id: String,
+        workspace_id: String,
+        note_id: String,
+    }
+
+    struct SendMessageArgs {
+        /// Caller-owned retry identity. It becomes the message's ID.
+        request_id: String,
+        workspace_id: String,
+        /// The sending session. It is never delivered its own message.
+        session_id: String,
+        /// The receiving session's ID, as a briefing or recap shows it; absent
+        /// for every other session of the workspace.
+        to: Option<String>,
+        /// One line, at most 400 bytes.
+        text: String,
+        /// Workspace-relative files it is about; may be empty. At most 8.
+        paths: Vec<String>,
+        /// Address it to the sessions concerned with any of these files (held,
+        /// declared, edited or read), decided at each of their briefings for 30
+        /// minutes. At most 8; not with `to` or `remote`.
+        to_paths: Vec<String> = default,
+        /// Address it to the sessions working on a file that defines or mentions
+        /// this name in the index, decided at each of their briefings for 30
+        /// minutes. Not with `to`, `to_paths` or `remote`.
+        to_symbol: Option<String> = default,
+        /// Also publish it to the sessions on other machines, for 30 minutes,
+        /// readable by everyone who can fetch the repository. Only where the
+        /// owner turned message sharing on; not with `to`.
+        remote: bool = default,
+        /// Push it into the receiving session at once, when that session turned
+        /// pushes on; needs `to`. The result says whether it was pushed, and if
+        /// not why; a message not pushed waits for the next hook.
+        now: bool = default,
+    }
+
+    struct RetractMessageArgs {
+        /// Caller-owned retry identity; a retry returns the first result.
+        request_id: String,
+        workspace_id: String,
+        /// The session that sent the message. Only its sender may withdraw it.
+        session_id: String,
+        /// The message's ID, as its send returned it, or "last" for this
+        /// session's newest message.
+        message_id: String,
+    }
+
+    struct HandoffArgs {
+        /// Caller-owned retry identity. It becomes the handoff's ID.
+        request_id: String,
+        /// The session handing off its work.
+        session_id: String,
+        /// One line, at most 400 bytes: where the work stands and what is next.
+        text: String,
+        /// Workspace-relative files it is about; may be empty. At most 8.
+        paths: Vec<String>,
+    }
+}
+
+impl SendMessageArgs {
+    /// The command it asks for; the caller's own claim names the sender, so
+    /// its source is `mcp` (issue #64).
+    pub(super) fn command(self) -> langspan_core::Command {
+        langspan_core::Command::SendMessage {
+            workspace_id: self.workspace_id,
+            from: Some(self.session_id),
+            to: self.to,
+            text: self.text,
+            paths: self.paths,
+            to_paths: self.to_paths,
+            to_symbol: self.to_symbol.map(langspan_core::ToSymbol::named),
+            remote: self.remote,
+            sender_source: Some("mcp".into()),
+            now: self.now,
+        }
+    }
+}
 
 #[tool_router(router = messages_router, vis = "pub(super)")]
 impl McpAdapter {

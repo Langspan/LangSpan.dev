@@ -1,8 +1,108 @@
 use langspan_core::Command;
 use rmcp::handler::server::wrapper::Parameters;
+use rmcp::schemars::{self, JsonSchema};
 use rmcp::{ErrorData, model::CallToolResult, tool, tool_router};
+use serde::Deserialize;
 
-use super::{McpAdapter, args::*, frame::history_result};
+use super::{McpAdapter, args::args_structs, frame::history_result};
+
+args_structs! {
+    struct GraphNameArgs {
+        workspace_id: String,
+        /// The exact symbol or identifier name. Matching is by name only.
+        name: String,
+        /// Maximum results, 1 to 200.
+        limit: u32,
+    }
+
+    struct GraphSymbolArgs {
+        workspace_id: String,
+        /// The exact symbol name. Matching is by name only.
+        name: String,
+        /// Maximum results, 1 to 200.
+        limit: u32,
+        /// Also return, per definition: `body_digest` (SHA-256 of the
+        /// definition's own bytes), `calls` (names called within it, with counts
+        /// and first line), `callers` (call sites of this name elsewhere, found
+        /// by name), `notes` on its file and `last_check`.
+        detail: bool = default,
+        /// Rank the definitions as a prompt's code briefing does: a file
+        /// `session_id` edited or read, then one a live peer is editing, then
+        /// exported, then path order. Each definition gets `rank_reasons` and
+        /// `dependents`, up to 5 other files that mention its name, ranked the
+        /// same way and then by mention count.
+        rank: bool = default,
+        /// The asking session's ID, for `rank`. Without it nothing ranks as
+        /// the session's own.
+        session_id: Option<String> = default,
+        /// When `name` was renamed, look up its newest name instead; the
+        /// answer's `renamed` lists the recorded renames followed.
+        renamed: bool = default,
+    }
+
+    struct GraphPathArgs {
+        workspace_id: String,
+        /// Workspace-relative path of the file whose exports to examine.
+        path: String,
+        /// Maximum results per list, 1 to 200.
+        limit: u32,
+        /// Levels of dependents to follow, 1 to 3 (default 1). Above 1 the
+        /// answer adds `levels`.
+        depth: Option<u32> = default,
+    }
+
+    struct BlindSpotsArgs {
+        workspace_id: String,
+        /// Maximum paths per list, 1 to 200.
+        limit: u32,
+    }
+
+    struct SymbolPathArgs {
+        workspace_id: String,
+        /// The exact name of the function, method or type the chain starts at.
+        from: String,
+        /// The exact name the chain ends at.
+        to: String,
+        /// The most calls a chain may have, 1 to 6 (default 4).
+        max_hops: Option<u32> = default,
+    }
+
+    struct PlanWorkArgs {
+        workspace_id: String,
+        /// The planned units, 1 to 32.
+        units: Vec<PlanUnitArg>,
+    }
+
+    struct PlanUnitArg {
+        /// A name for the unit, unique in the plan.
+        id: String,
+        /// Files the unit will change, up to 64.
+        paths: Vec<String> = default,
+        /// Names the unit will change in them, up to 64.
+        symbols: Vec<String> = default,
+    }
+
+    struct MapArgs {
+        workspace_id: String,
+        /// Area depth, 1 to 3 (default 1): an area is a module path's first
+        /// depth + 1 parts, so `src/api` at depth 1.
+        depth: Option<u32> = default,
+    }
+
+    struct HistoryArgs {
+        workspace_id: String,
+        /// The definition's name, as `langspan_symbol` takes it: 1 to 128 bytes,
+        /// no spaces.
+        name: String,
+        /// Only changes to the definition in this workspace-relative file.
+        path: Option<String> = default,
+        /// Most entries to return, 1 to 50; 10 when absent.
+        limit: Option<u32> = default,
+        /// Only changes recorded before this sequence number: an earlier
+        /// answer's `next_seq`, to read on.
+        before_seq: Option<u64> = default,
+    }
+}
 
 #[tool_router(router = graph_router, vis = "pub(super)")]
 impl McpAdapter {
