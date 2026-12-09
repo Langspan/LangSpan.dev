@@ -361,10 +361,21 @@ mod tests {
             std::env::temp_dir().join(format!("langspan-demo-test-{}", std::process::id()));
         fs::write(
             &script,
-            "#!/bin/sh\necho 'cannot open the store' >&2\nexit 1\n",
+            "#!/bin/sh\nif [ \"${1:-}\" = \"--prewarm\" ]; then exit 0; fi\necho 'cannot open the store' >&2\nexit 1\n",
         )
         .unwrap();
         fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        let warmed = std::process::Command::new(&script)
+            .arg("--prewarm")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("pre-warm demo coordinator script");
+        assert!(
+            warmed.success(),
+            "pre-warm demo coordinator script failed: {warmed}"
+        );
         let error = crate::cli::run_demo(&script, &mut out).unwrap_err();
         let _ = fs::remove_file(&script);
         assert_eq!(
