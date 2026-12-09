@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import subprocess
 import tempfile
 import time
 from unittest.mock import patch
@@ -24,11 +25,19 @@ def langspan():
 
 @unittest.skipUnless(os.name == "posix", "the coordinator needs Unix sockets")
 class HolderWaitStandin(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        subprocess.run([langspan(), "--version"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="langspan-holder-")
         self.out = Path(self.temp.name) / "out"
+        self.autostart = patch.dict(os.environ, {"LANGSPAN_AUTOSTART": "off"})
+        self.autostart.start()
 
     def tearDown(self):
+        self.autostart.stop()
         self.temp.cleanup()
 
     def test_delayed_second_write_still_meets_the_holder(self):
@@ -88,10 +97,13 @@ class CoordinatorLifetime(unittest.TestCase):
             pid_file = Path(temp, "daemon.pid")
             fake = Path(temp, "langspan")
             fake.write_text("#!/bin/sh\n"
+                            "if [ \"$1\" = --prewarm ]; then exit 0; fi\n"
                             "if [ \"$1\" = daemon ]; then echo $$ > '%s'; exec sleep 600; fi\n"
                             "while [ ! -s '%s' ]; do sleep 0.05; done\n"
                             "kill -INT $PPID; sleep 5\n" % (pid_file, pid_file))
             fake.chmod(0o700)
+            subprocess.run([str(fake), "--prewarm"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             with self.assertRaises(KeyboardInterrupt):
                 driver.Coordinator(str(fake), Path(temp, "state"), Path(temp, "daemon.log"))
             pid = int(pid_file.read_text())
