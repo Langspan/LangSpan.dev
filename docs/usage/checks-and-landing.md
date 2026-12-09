@@ -456,8 +456,9 @@ the head of each update to `trunk` gets runs, so name that head in the
 comment, or leave the ID out to use the head of `origin/trunk`. The hook
 takes the repository from `-R`/`--repo` (before or after `issue close`), an
 issue URL, the API path or a `GH_REPO=` prefix. It checks only the Bash
-tool's commands: `close_issue` in `.langspan/land.json` runs from
-`langspan land` and doesn't pass through it.
+tool's commands. This repository's `.langspan/land.json` sets no
+`close_issue`, so `langspan land` leaves fixed issues open; close each one
+after trunk CI on its landing commit is green.
 The hook guards against slips, not evasion. It doesn't see a close in:
 
 - a command run through `bash -c`, `eval` or backticks;

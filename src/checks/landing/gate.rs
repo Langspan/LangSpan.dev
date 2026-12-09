@@ -901,7 +901,7 @@ mod tests {
         .unwrap();
         assert_eq!(config.close_issue.unwrap()[3], "{issue}");
         let ours = parse(include_bytes!("../../../.langspan/land.json")).unwrap();
-        assert!(ours.close_issue.is_some_and(|close| close[0] == "gh"));
+        assert!(ours.close_issue.is_none());
         for close in [r#"[]"#, r#"["gh", "issue", "close"]"#, r#"["", "{issue}"]"#] {
             let text = format!(
                 r#"{{"version": 1, "onto": "t", "gate": ["make"], "close_issue": {close}}}"#
