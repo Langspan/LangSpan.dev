@@ -5,6 +5,7 @@
 //! runner for the page's scripts; what they test is pure, with no DOM,
 //! clock or network.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -24,7 +25,7 @@ fn the_live_view_names_every_adapters_edit_tools() {
         let at = table
             .find(&key)
             .unwrap_or_else(|| panic!("EDIT_TOOLS_BY_HOST has no {host} row"));
-        &table[at..at + table[at..].find(']').unwrap()]
+        &table[at + key.len()..at + table[at..].find(']').unwrap()]
     };
     let cursor: Vec<&str> = langspan::hook::cursor::ADMITTED_TOOLS
         .into_iter()
@@ -36,13 +37,18 @@ fn the_live_view_names_every_adapters_edit_tools() {
         ("cursor", &cursor),
         ("antigravity", &langspan::hook::antigravity::EDIT_TOOLS),
     ];
+    assert_eq!(
+        table.matches(": [").count(),
+        hosts.len(),
+        "src/dashboard/dashboard-live.js EDIT_TOOLS_BY_HOST has a row for a host this test does not know; add the host's adapter list here"
+    );
     for (host, tools) in hosts {
-        for tool in tools {
-            assert!(
-                row(host).contains(&format!("\"{tool}\"")),
-                "src/dashboard/dashboard-live.js EDIT_TOOLS_BY_HOST[{host}] lacks {tool}; add it so its edits draw as edits"
-            );
-        }
+        let listed: BTreeSet<&str> = row(host).split('"').skip(1).step_by(2).collect();
+        let adapter: BTreeSet<&str> = tools.iter().copied().collect();
+        assert_eq!(
+            listed, adapter,
+            "src/dashboard/dashboard-live.js EDIT_TOOLS_BY_HOST[{host}] must list exactly that adapter's edit tools, so its edits draw as edits"
+        );
     }
 }
 
