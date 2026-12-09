@@ -458,11 +458,25 @@ takes the repository from `-R`/`--repo` (before or after `issue close`), an
 issue URL, the API path or a `GH_REPO=` prefix. It checks only the Bash
 tool's commands: `close_issue` in `.langspan/land.json` runs from
 `langspan land` and doesn't pass through it.
-The hook guards against slips, not evasion. It doesn't read commands run
-through `bash -c`, `eval` or backticks, words split by quotes, such as
-`"g"h` or `clo""se`, a script written from a here-document and run later
-(`cat > fix.sh <<'EOF' ... EOF`, then `sh fix.sh`), or a here-document fed
-to a shell it doesn't name, such as `"$CMD" -s <<'EOF'`.
+The hook guards against slips, not evasion. It doesn't see a close in:
+
+- a command run through `bash -c`, `eval` or backticks;
+- words split by quotes, such as `"g"h` or `clo""se`;
+- a script written from a here-document and run later
+  (`cat > fix.sh <<'EOF' ... EOF`, then `sh fix.sh`);
+- a here-document fed to a shell it doesn't name, such as
+  `"$CMD" -s <<'EOF'`;
+- a double-quoted command substitution, such as `x="$(gh issue close 5)"`,
+  even when a here-document inside it feeds a shell, or when it sits inside
+  a here-document's argument.
+
+It also denies some commands that close nothing, because it can't read them:
+
+- an apostrophe in a `#` comment before a here-document;
+- a double-quoted `$( )` inside another one, with an apostrophe in its
+  here-document body;
+- a quoted here-document delimiter whose line ends in a carriage return
+  (CRLF line endings).
 
 Repositories opt into promotion checks with `.langspan/promotion.json`,
 alongside the version 1 landing configuration. It identifies the push workflow,
