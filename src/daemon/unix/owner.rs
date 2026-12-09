@@ -134,7 +134,9 @@ impl Owner {
         self.take_scan(now);
         let parts = &mut self.parts;
         if let Some(days) = parts.retention_days
-            && parts.store.compaction_due(self.next_compaction)
+            && parts
+                .store
+                .compaction_due(self.next_compaction, clock.instant())
         {
             self.next_compaction = clock.instant() + COMPACTION_EVERY;
             compact_daily(&mut parts.store, days);

@@ -342,9 +342,7 @@ fn run_writer_seed(seed: u64, reach: &mut WriterReach) {
 #[test]
 fn the_store_refuses_a_pre_floor_or_unfinished_writer_without_writing() {
     let mut reach = WriterReach::default();
-    for seed in 0..SEEDS {
-        run_writer_seed(seed, &mut reach);
-    }
+    crate::time::run_dst_seeds(SEEDS, |seed| run_writer_seed(seed, &mut reach));
     let WriterReach {
         floor,
         unfinished,
@@ -537,9 +535,7 @@ fn run_crash_seed(seed: u64, reach: &mut CrashReach) {
 #[test]
 fn a_crash_midway_through_store_init_never_loses_or_lowers_anything() {
     let mut reach = CrashReach::default();
-    for seed in 0..SEEDS {
-        run_crash_seed(seed, &mut reach);
-    }
+    crate::time::run_dst_seeds(SEEDS, |seed| run_crash_seed(seed, &mut reach));
     for point in POINTS {
         assert!(
             reach.points.contains(&point),

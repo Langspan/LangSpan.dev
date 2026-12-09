@@ -598,8 +598,8 @@ impl Store {
     /// Whether the daily compaction scheduled at `at` runs now: once its
     /// time has come and no row waits to be chained, since a compaction
     /// would first chain them all at once (#700).
-    pub(crate) fn compaction_due(&self, at: Instant) -> bool {
-        Instant::now() >= at && !self.chain_pending()
+    pub(crate) fn compaction_due(&self, at: Instant, now: Instant) -> bool {
+        now >= at && !self.chain_pending()
     }
 
     /// Chain one batch of the rows that wait; whether any still waits.
@@ -1027,12 +1027,12 @@ mod tests {
         let idle = Duration::from_millis(100);
         let mut store = Store::open(&path).unwrap();
         assert_eq!(store.maintenance_wait(idle), Duration::ZERO);
-        assert!(!store.compaction_due(Instant::now()));
+        assert!(!store.compaction_due(Instant::now(), Instant::now()));
         store.maintain(1).unwrap();
         assert_eq!(store.maintenance_wait(idle), Duration::ZERO);
         store.maintain(1).unwrap();
         assert_eq!(store.maintenance_wait(idle), idle);
-        assert!(store.compaction_due(Instant::now()));
+        assert!(store.compaction_due(Instant::now(), Instant::now()));
         drop(store);
         assert!(chain::verify(&path).unwrap().ok);
         std::fs::remove_dir_all(&directory).unwrap();

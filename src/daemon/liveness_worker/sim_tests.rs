@@ -241,7 +241,8 @@ fn run_seed(seed: u64) -> Reach {
 
 #[test]
 fn slow_probe_never_stalls_owner_and_stale_batch_never_wins() {
-    let reach: Vec<Reach> = (0..SEEDS).map(run_seed).collect();
+    let mut reach = Vec::new();
+    crate::time::run_dst_seeds(SEEDS, |seed| reach.push(run_seed(seed)));
     assert!(
         reach.iter().any(|seed| seed.newer),
         "no seed raced newer evidence"

@@ -102,6 +102,16 @@ enum Ending {
     Idle,
 }
 
+impl Ending {
+    fn name(self) -> &'static str {
+        match self {
+            Ending::Signal => "a signal",
+            Ending::Removed => "a removed state directory",
+            Ending::Idle => "the idle limit",
+        }
+    }
+}
+
 struct Sim {
     seed: u64,
     rng: SplitMix64,
@@ -454,11 +464,13 @@ fn owner_steps_never_block_on_probes_and_stop_for_the_logged_reason() {
         .build()
         .unwrap();
     let _entered = runtime.enter();
-    let reach: Vec<Reach> = (0..SEEDS).map(run_seed).collect();
+    let mut reach = Vec::new();
+    crate::time::run_dst_seeds(SEEDS, |seed| reach.push(run_seed(seed)));
     for ending in [Ending::Signal, Ending::Removed, Ending::Idle] {
         assert!(
             reach.iter().any(|seed| seed.ending == ending),
-            "no seed reached an ending"
+            "no seed ended by {}",
+            ending.name()
         );
     }
     assert!(
