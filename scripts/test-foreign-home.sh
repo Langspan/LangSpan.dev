@@ -58,12 +58,12 @@ case $stage in
     ;;
   archive)
     if [ -d "$archive" ]; then
-      cargo nextest run --workspace --locked --no-run "$@"
+      cargo nextest run --workspace --locked --no-run
       cargo nextest list --workspace --locked --list-type binaries-only \
-        --message-format json "$@" >"$archive/binaries-metadata.json"
+        --message-format json >"$archive/binaries-metadata.json"
       cargo metadata --format-version 1 --locked >"$archive/cargo-metadata.json"
     else
-      cargo nextest archive --workspace --locked --archive-file "$archive" "$@"
+      cargo nextest archive --workspace --locked --archive-file "$archive"
     fi
     ;;
   shard)
@@ -92,16 +92,7 @@ case $stage in
     fi
     skip=
     if [ "${LANGSPAN_BENCH_DRY_RUNS:-}" = skip ]; then skip=--skip-dry-runs; fi
-    if [ "${LANGSPAN_SELECT_MODE:-full}" = selected ] && [ -n "${LANGSPAN_SELECT_FILTER:-}" ]; then
-      cargo nextest list "$@" --ignore-default-filter -E "$LANGSPAN_SELECT_FILTER" --message-format json >"$nextest_dir/all-tests.json"
-    else
-      cargo nextest list "$@" --message-format json >"$nextest_dir/all-tests.json"
-    fi
-    total_tests=$(python3 -I -B "$policy_scripts/ci-shards.py" count "$nextest_dir/all-tests.json")
-    if [ "$total_tests" = 0 ]; then
-      echo "test-foreign-home.sh: nextest listed 0 tests for shard $LANGSPAN_TEST_SHARD" >&2
-      exit 1
-    fi
+    cargo nextest list "$@" --message-format json >"$nextest_dir/all-tests.json"
     # shellcheck disable=SC2086 # $skip is one flag or none
     plan=$(python3 -I -B "$policy_scripts/ci-shards.py" assign $skip --shard "$LANGSPAN_TEST_SHARD" \
       "$nextest_dir/all-tests.json")
@@ -116,10 +107,6 @@ case $stage in
     set -- "$@" -E "$filter"
     if [ -n "${LANGSPAN_TEST_THREADS:-}" ]; then
       set -- "$@" --test-threads="$LANGSPAN_TEST_THREADS"
-    fi
-    if [ "$expected" = 0 ]; then
-      echo "test-foreign-home.sh: shard $LANGSPAN_TEST_SHARD has 0 assigned tests; all $total_tests selected tests run on other shards"
-      exit 0
     fi
     ;;
 esac

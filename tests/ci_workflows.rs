@@ -1667,25 +1667,25 @@ fn impacted_target_selector_passes_its_python_unit_and_parity_tests() {
 }
 
 #[test]
-fn check_yml_wires_impacted_target_selection_for_both_pr_and_merge_group() {
+fn check_yml_wires_test_selection_into_the_pull_request_lane_only() {
     let text = workflow("check.yml");
     let linux = job(&text, "linux");
     for part in [
-        "select_mode: ${{ steps.changes.outputs.select_mode }}\n",
-        "select_filter: ${{ steps.changes.outputs.select_filter }}\n",
         "LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}\n",
         "LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}\n",
         "LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}\n",
     ] {
         assert!(linux.contains(part), "linux lacks {part}");
     }
-    let shards = job(&text, "linux-tests");
-    for part in [
-        "LANGSPAN_SELECT_MODE: ${{ needs.linux.outputs.select_mode }}\n",
-        "LANGSPAN_SELECT_FILTER: ${{ needs.linux.outputs.select_filter }}\n",
-    ] {
-        assert!(shards.contains(part), "linux-tests lacks {part}");
-    }
+    assert!(
+        !job(&text, "linux-tests").contains("LANGSPAN_SELECT"),
+        "the full lane's shards must never narrow"
+    );
+    let check = read("scripts/check.sh");
+    assert!(check.contains(
+        "if [ \"$lane\" = fast ] && [ \"${LANGSPAN_SELECT_MODE:-full}\" = selected ]"
+    ));
+    assert!(!read("scripts/test-foreign-home.sh").contains("LANGSPAN_SELECT"));
 }
 
 #[test]
