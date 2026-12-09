@@ -257,7 +257,12 @@ jobs:
           retention-days: 14
       # The archive and the cargo-nextest that made it, for this run's
       # shards: they test exactly what this job built, and build nothing.
-      # Already compressed, so stored as is, and kept a day.
+      # Already compressed, so stored as is, and kept a day. The archive
+      # uses zstd long-distance matching (scripts/test-foreign-home.sh):
+      # ~280 test binaries repeat the same library code and line tables
+      # further apart than zstd's default window, so the artifact each
+      # shard downloads shrank from 3,619,604,496 to 2,179,344,272 bytes
+      # (run 48383493620's archive, recompressed).
       - name: Put the test runner beside the test archive
         if: steps.changes.outputs.code == 'true' && !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
         run: cp "$HOME/.cache/langspan-ci-tools/cargo-nextest" "$RUNNER_TEMP/cargo-nextest"
