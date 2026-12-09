@@ -12,6 +12,7 @@ import subprocess
 import sys
 import sysconfig
 import tempfile
+import time
 import types
 import unittest
 from unittest import mock
@@ -996,6 +997,52 @@ class TestIntegritySetup(unittest.TestCase):
                 self.assert_venv_untouched()
                 self.assertEqual(code, 1, err)
                 self.assertIn("existing venv kept", err)
+
+    def failing_rename(self, rollback_fails):
+        real_rename = os.rename
+
+        def rename(src, dst):
+            if os.fspath(dst) == str(self.venv) and (rollback_fails or os.path.basename(src) == "new"):
+                raise OSError(f"rename refused: {src}")
+            return real_rename(src, dst)
+        return rename
+
+    def test_a_failed_swap_puts_the_old_venv_back(self):
+        self.working_venv()
+        with mock.patch.object(os, "rename", side_effect=self.failing_rename(rollback_fails=False)):
+            code, err = self.run_setup(self.stub())
+        self.assert_venv_untouched()
+        self.assertEqual(code, 1, err)
+        self.assertIn("existing venv kept", err)
+
+    def test_a_failed_rollback_keeps_the_old_venv_and_names_it(self):
+        self.working_venv()
+        with mock.patch.object(os, "rename", side_effect=self.failing_rename(rollback_fails=True)):
+            code, err = self.run_setup(self.stub())
+        self.assertEqual(code, 1, err)
+        self.assertNotIn("existing venv kept", err)
+        self.assertFalse(self.venv.exists())
+        [scratch] = list(self.parent.iterdir())
+        self.assertEqual(sorted(p.name for p in scratch.iterdir()), ["old"])
+        self.assertEqual(sorted(p.name for p in (scratch / "old").iterdir()), ["sentinel.txt"])
+        self.assertEqual((scratch / "old" / "sentinel.txt").read_bytes(), b"working venv\n")
+        self.assertIn(str(scratch / "old"), err)
+
+    def test_setup_removes_only_stale_staging_dirs_without_a_moved_aside_venv(self):
+        stale, live, stranded = (self.parent / f".venv-setup-{n}" for n in ("stale", "live", "stranded"))
+        for path in (stale / "new", live / "new", stranded / "old"):
+            path.mkdir(parents=True)
+            (path / "sentinel.txt").write_bytes(b"x\n")
+        two_hours_ago = time.time() - 7200
+        for path in (stale, stranded):
+            os.utime(path, (two_hours_ago, two_hours_ago))
+        code, err = self.run_setup(self.stub())
+        self.assertEqual(code, 0, err)
+        self.assertEqual(sorted(p.name for p in self.parent.iterdir()),
+                         [".venv-setup-live", ".venv-setup-stranded", "venv"])
+        self.assertTrue((live / "new" / "sentinel.txt").is_file())
+        self.assertTrue((stranded / "old" / "sentinel.txt").is_file())
+        self.assertIn(str(stranded), err)
 
     def test_a_successful_install_replaces_or_creates_the_venv(self):
         for existing in (True, False):

@@ -479,6 +479,15 @@ def install_venv(venv, requirements):
     subprocess.run([python, "-I", "-c", "import tree_sitter, tree_sitter_rust"], check=True)
 
 
+class StrandedVenv(Exception):
+    def __init__(self, path):
+        super().__init__(path)
+        self.path = path
+
+
+STALE_SETUP_SECONDS = 3600
+
+
 def swap_in(staged, venv, scratch):
     if not os.path.lexists(venv):
         os.rename(staged, venv)
@@ -488,8 +497,28 @@ def swap_in(staged, venv, scratch):
     try:
         os.rename(staged, venv)
     except OSError:
-        os.rename(old, venv)
+        try:
+            os.rename(old, venv)
+        except OSError as err:
+            raise StrandedVenv(old) from err
         raise
+
+
+def clear_stale_setups(venv):
+    parent, prefix = os.path.dirname(venv), f".{os.path.basename(venv)}-setup-"
+    for name in sorted(os.listdir(parent)):
+        path = os.path.join(parent, name)
+        try:
+            stale = (name.startswith(prefix) and os.path.isdir(path) and not os.path.islink(path)
+                     and time.time() - os.lstat(path).st_mtime > STALE_SETUP_SECONDS)
+        except OSError:
+            continue
+        if not stale:
+            continue
+        if os.path.lexists(os.path.join(path, "old")):
+            print(f"test-integrity: {path} holds a venv an earlier setup moved aside; left in place", file=sys.stderr)
+        else:
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def setup():
@@ -504,16 +533,22 @@ def setup():
     venv = venv_dir()
     parent = os.path.dirname(venv)
     os.makedirs(parent, exist_ok=True)
+    clear_stale_setups(venv)
     scratch = tempfile.mkdtemp(prefix=f".{os.path.basename(venv)}-setup-", dir=parent)
+    staged, stranded = os.path.join(scratch, "new"), False
     try:
-        staged = os.path.join(scratch, "new")
         install_venv(staged, requirements)
         swap_in(staged, venv, scratch)
+    except StrandedVenv as err:
+        stranded = True
+        print(f"test-integrity: setup failed and could not put the old venv back at {venv}; "
+              f"it is kept at {err.path}: {err.__cause__}", file=sys.stderr)
+        return 1
     except (OSError, subprocess.CalledProcessError) as err:
         print(f"test-integrity: setup failed, existing venv kept: {err}", file=sys.stderr)
         return 1
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        shutil.rmtree(staged if stranded else scratch, ignore_errors=True)
     print(f"test-integrity: parse engine ready in {venv}")
     return 0
 
