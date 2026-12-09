@@ -41,7 +41,8 @@ fix warnings rather than silence them. The scanner is lexical, not a Rust
 parser; it is exact for rustfmt-formatted code.
 
 Comment lines are the exception: scripts/ratchets/comments.tsv caps them per
-kind (`rs`, `rs-doc`, `js`, `mjs`, `ts`, `py`, `sh`) over every file
+kind (`rs`, `rs-doc`, `js`, `mjs`, `ts`, `py`, `sh`, and `html` for the
+JavaScript in an HTML page's `<script>` elements) over every file
 `git ls-files` lists, tests included, except fixtures, fuzz corpora, vendored
 code and docs/evidence/ (ADR 0064). `// SAFETY:` comments, shebangs, SPDX
 lines and tool directives with a reason don't count. `--tighten` on that file
@@ -1915,8 +1916,8 @@ def save_baseline(root, path, baseline):
 
 
 COMMENT_KINDS = {".rs": "rs", ".js": "js", ".cjs": "js", ".mjs": "mjs", ".ts": "ts", ".tsx": "ts",
-                 ".py": "py", ".sh": "sh"}
-COMMENT_KEYS = ("rs", "rs-doc", "js", "mjs", "ts", "py", "sh")
+                 ".py": "py", ".sh": "sh", ".html": "html"}
+COMMENT_KEYS = ("rs", "rs-doc", "js", "mjs", "ts", "py", "sh", "html")
 UNCOUNTED_DIRS = {"fixtures", "corpus", "vendor", "node_modules"}
 UNCOUNTED_PREFIXES = ("docs/evidence/",)
 COMMENT_FIX = (
@@ -1936,6 +1937,7 @@ _ALLOWED_COMMENT = re.compile(
 _SAFETY = re.compile(r"(?://|/\*)\s*SAFETY:")
 _REGEX_AFTER_MARK = set("(,=:[!&|?{};+-*%<>~^")
 _REGEX_AFTER_WORD = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "yield", "await"}
+_SCRIPT_ELEMENT = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.I | re.S)
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*(['\"]?)([A-Za-z_]\w*)\2")
 
 
@@ -2008,6 +2010,12 @@ def _regex_end(src, i):
     return i + 1
 
 
+def _html_comments(src):
+    """(start, end) of each JavaScript comment inside the page's `<script>` elements."""
+    return [(m.start(1) + a, m.start(1) + b)
+            for m in _SCRIPT_ELEMENT.finditer(src) for a, b in _js_comments(m.group(1))]
+
+
 def _sh_comments(src):
     """(start, end) of each comment, past quotes, `$#`, `${#x}` and here-document bodies."""
     spans, heredocs, i, n = [], [], 0, len(src)
@@ -2069,8 +2077,8 @@ def comment_lines(path, src):
     """[(line, kind)] of the counted comment lines of one file, 1-based and in order."""
     ext = os.path.splitext(path)[1]
     kind = COMMENT_KINDS[ext]
-    spans = {"rs": _rust_comments, "py": lambda s: _py_comments(s, path), "sh": _sh_comments}.get(
-        kind, _js_comments)(src)
+    spans = {"rs": _rust_comments, "py": lambda s: _py_comments(s, path), "sh": _sh_comments,
+             "html": _html_comments}.get(kind, _js_comments)(src)
     counted, safety = {}, None
     for start, end in spans:
         text, first = src[start:end], src.count("\n", 0, start) + 1

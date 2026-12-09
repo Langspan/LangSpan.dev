@@ -1603,8 +1603,9 @@ class Comments(unittest.TestCase):
         "web/app.ts": "// ts\nlet a = 1;\n",
         "tools/run.py": "#!/usr/bin/env python3\n# py\nx = 1\n",
         "tools/run.sh": "#!/bin/sh\n# sh\necho hi\n",
+        "web/page.html": "<p>// text</p>\n<script>\n// inline\nlet a = 1;\n</script>\n",
     }
-    CAPS = "rs\t1\nrs-doc\t2\njs\t1\nmjs\t2\nts\t1\npy\t1\nsh\t1\n"
+    CAPS = "rs\t1\nrs-doc\t2\njs\t1\nmjs\t2\nts\t1\npy\t1\nsh\t1\nhtml\t1\n"
 
     def setUp(self):
         self.ws = Workspace(self)
@@ -1620,8 +1621,19 @@ class Comments(unittest.TestCase):
 
     def test_the_base_counts_each_language_and_rust_docs_apart(self):
         self.assertEqual(ratchets.comment_counts(self.ws.root),
-                         {"rs": 1, "rs-doc": 2, "js": 1, "mjs": 2, "ts": 1, "py": 1, "sh": 1})
+                         {"rs": 1, "rs-doc": 2, "js": 1, "mjs": 2, "ts": 1, "py": 1, "sh": 1, "html": 1})
         self.assertEqual(self.ws.check(), ([], []))
+
+    def test_an_html_pages_inline_script_comments_count_and_its_markup_does_not(self):
+        page = ("<!-- markup -->\n<p>// text /* text */</p>\n<script src=\"a.js\"></script>\n"
+                "<script>\nconst u = '// not';\n/* one\n   two */\nf(); // trailing\n</script>\n"
+                "<style>/* css */</style>\n<script type=\"module\">\n// module\n</script>\n")
+        self.assertEqual(self.counted("a.html", page),
+                         [(6, "html"), (7, "html"), (8, "html"), (12, "html")])
+        self.ws.write("web/page.html", self.BASE["web/page.html"].replace("let a", "// more\nlet a"))
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1)
+        self.assertIn("html: 2 comment lines, cap 1; 1 new comment lines in web/page.html:4", failures[0])
 
     def test_a_new_plain_comment_fails_naming_its_line_and_the_fix(self):
         self.ws.write("src/a.rs", self.BASE["src/a.rs"] + "fn b() {\n    // explain b\n}\n")
