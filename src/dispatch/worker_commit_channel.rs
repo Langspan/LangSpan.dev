@@ -110,7 +110,9 @@ pub(super) fn load_job_commits(state_dir: &Path, job_id: &str) -> Result<Vec<Str
     let Some(bytes) = local::read_private(&path, JOB_FILE_LIMIT)? else {
         return Ok(Vec::new());
     };
-    let mut record: JobRecord = serde_json::from_slice(&bytes)?;
+    let mut record: JobRecord = serde_json::from_slice(&bytes).map_err(|error| {
+        local::newer_record(&path, &error).map_or_else(|| Error::from(error), Error::from)
+    })?;
     if record.job.job_id != job_id {
         return Err(format!("worker-commit record has a different job ID than {job_id}").into());
     }
@@ -1033,5 +1035,21 @@ mod tests {
         assert_eq!(exp_resp.status, "refused", "{exp_resp:?}");
         assert!(exp_resp.error.as_deref().unwrap_or("").contains("expired"));
         exp_ch.finish();
+    }
+
+    #[test]
+    fn a_job_record_from_a_newer_build_is_refused_naming_the_file() {
+        let state = std::env::temp_dir().join(format!("ls-wcc-newer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&state);
+        let dir = state.join(JOBS_DIR);
+        local::replace_private(&dir, "j.json", br#"{"from_the_future":1,"job":{}}"#).unwrap();
+        let path = dir.join("j.json").display().to_string();
+        assert_eq!(
+            load_job_commits(&state, "j").unwrap_err().to_string(),
+            format!(
+                "{path} was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move {path} aside"
+            )
+        );
+        fs::remove_dir_all(state).unwrap();
     }
 }

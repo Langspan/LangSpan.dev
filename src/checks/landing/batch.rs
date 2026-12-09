@@ -113,14 +113,19 @@ fn read_small<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 }
 
 /// The waiting landing at `path`, or `None`. One LangSpan before 0.52.0
-/// recorded, without `submitted`, is removed with a warning.
+/// recorded, without `submitted`, is removed with a warning; one a newer
+/// LangSpan recorded is kept for it, with a warning.
 fn read_entry(path: &Path) -> Option<Entry> {
-    match read_record(path) {
+    match classify(path) {
         Ok(entry) => Some(entry),
-        Err(Some(_)) => {
+        Err(Some(Unread::Earlier(_))) => {
             if fs::remove_file(path).is_ok() {
                 warn(removed(path));
             }
+            None
+        }
+        Err(Some(Unread::Newer(line))) => {
+            warn(line);
             None
         }
         Err(None) => None,
@@ -139,23 +144,36 @@ fn warn(message: String) {
 }
 
 /// The record at `path`; when there is none to read, the line that names
-/// one from before 0.52.0.
+/// one from before 0.52.0 or from a newer LangSpan.
 fn read_record<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Option<String>> {
+    classify(path)
+        .map_err(|unread| unread.map(|(Unread::Earlier(line) | Unread::Newer(line))| line))
+}
+
+/// A record this build can't read, by who wrote it, with the line that
+/// says so.
+enum Unread {
+    Earlier(String),
+    Newer(String),
+}
+
+fn classify<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Option<Unread>> {
     let meta = fs::symlink_metadata(path).map_err(|_| None)?;
     if !meta.is_file() || meta.len() > MAX_FILE {
         return Err(None);
     }
     serde_json::from_slice(&fs::read(path).map_err(|_| None)?).map_err(|error| {
         let message = error.to_string();
-        ["submitted", "retryable"]
+        if ["submitted", "retryable"]
             .iter()
             .any(|field| message.starts_with(&format!("missing field `{field}`")))
-            .then(|| {
-                format!(
-                    "skipped {}: a landing batch record written by LangSpan before 0.52.0; move it aside and land its commits again",
-                    path.display()
-                )
-            })
+        {
+            return Some(Unread::Earlier(format!(
+                "skipped {}: a landing batch record written by LangSpan before 0.52.0; move it aside and land its commits again",
+                path.display()
+            )));
+        }
+        crate::fs::local::newer_record(path, &error).map(Unread::Newer)
     })
 }
 
@@ -715,6 +733,26 @@ mod tests {
             (Some("s1"), &commits[..])
         );
         assert_ne!(again.queued_ms, 1);
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn a_waiting_landing_from_a_newer_build_is_skipped_with_one_line_and_kept() {
+        let state = std::env::temp_dir().join(format!("ls-batch-newer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&state);
+        private_dir(&directory(&state, "ws")).unwrap();
+        let path = directory(&state, "ws").join("newer.json");
+        let newer = br#"{"session":"s1","commits":["c1"],"queued_ms":1,"submitted":false,"process":{"pid":1,"start_token":"t","from_the_future":1}}"#;
+        fs::write(&path, newer).unwrap();
+        let shown = path.display().to_string();
+        assert_eq!(
+            read_record::<Entry>(&path).unwrap_err(),
+            Some(format!(
+                "{shown} was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move {shown} aside"
+            ))
+        );
+        assert!(waiting(&state, "ws", &|_| true).is_empty());
+        assert_eq!(fs::read(&path).unwrap(), newer);
         fs::remove_dir_all(state).unwrap();
     }
 }

@@ -467,9 +467,11 @@ pub fn records(state_dir: &Path) -> Result<Vec<Started>, Error> {
                 continue;
             }
             Err(e) => {
-                return Err(
-                    format!("{}: a line is not a start record: {e}", path.display()).into(),
-                );
+                return Err(local::newer_record(&path, &e)
+                    .unwrap_or_else(|| {
+                        format!("{}: a line is not a start record: {e}", path.display())
+                    })
+                    .into());
             }
         };
         if let Some(job_id) = &record.job_id {
@@ -1317,6 +1319,35 @@ mod tests {
         local::replace_private(&state.join(DIR), RECORDS, b"not json\n").unwrap();
         let error = records(&state).unwrap_err().to_string();
         assert!(error.contains("a line is not a start record"), "{error}");
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn a_start_record_from_a_newer_build_is_refused_naming_the_file() {
+        let state = std::env::temp_dir().join(format!("ls-started-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        local::private_directory(&state).unwrap();
+        local::private_directory(&state.join(DIR)).unwrap();
+        let path = state.join(DIR).join(RECORDS).display().to_string();
+        for (line, unknown) in [
+            (
+                r#"{"host":"claude-code","issue":1,"attempt":1,"model":"m","at_ms":1,"log":"x","from_the_future":1}"#,
+                "from_the_future",
+            ),
+            (
+                r#"{"host":"future-host","issue":1,"attempt":1,"model":"m","at_ms":1,"log":"x"}"#,
+                "future-host",
+            ),
+        ] {
+            local::replace_private(&state.join(DIR), RECORDS, format!("{line}\n").as_bytes())
+                .unwrap();
+            assert_eq!(
+                records(&state).unwrap_err().to_string(),
+                format!(
+                    "{path} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {path} aside"
+                )
+            );
+        }
         std::fs::remove_dir_all(state).unwrap();
     }
 

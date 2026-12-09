@@ -376,6 +376,8 @@ fn load_state(state_dir: &Path, repository: &str, onto: &str) -> Result<RepairSt
                 "promotion repair state at {} was written by LangSpan before 0.52.0; move it aside",
                 path.display()
             )
+        } else if let Some(newer) = local::newer_record(&path, &error) {
+            newer
         } else {
             format!(
                 "invalid promotion repair state at {}: {error}",
@@ -1498,6 +1500,36 @@ mod tests {
         let mut current = RepairState::default();
         save_state(&state_dir, "repo", "main", &mut current).unwrap();
         assert!(load_state(&state_dir, "repo", "main").is_ok());
+        let _ = fs::remove_dir_all(&state_dir);
+    }
+
+    #[test]
+    fn repair_state_from_a_newer_build_is_refused_naming_the_file_or_read_without_its_new_field() {
+        let state_dir =
+            std::env::temp_dir().join(format!("ls-promote-newer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&state_dir);
+        local::private_directory(&dir(&state_dir)).unwrap();
+        let name = state_file_name("repo", "main");
+        let path = dir(&state_dir).join(&name).display().to_string();
+        let variant = r#"{"active":{"kind":"from_the_future"},"other":{},"released":{}}"#;
+        local::replace_private(&dir(&state_dir), &name, variant.as_bytes()).unwrap();
+        let error = load_state(&state_dir, "repo", "main")
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            error,
+            format!(
+                "{path} was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move {path} aside"
+            )
+        );
+        let field = r#"{"active":null,"other":{},"released":{},"from_the_future":1}"#;
+        local::replace_private(&dir(&state_dir), &name, field.as_bytes()).unwrap();
+        assert!(
+            load_state(&state_dir, "repo", "main")
+                .unwrap()
+                .active
+                .is_none()
+        );
         let _ = fs::remove_dir_all(&state_dir);
     }
 }

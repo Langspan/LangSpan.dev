@@ -222,11 +222,16 @@ fn check_policy_file_metadata(path: &Path) -> Result<bool, Error> {
 
 fn parse_policy(path: &Path, bytes: &[u8]) -> Result<PolicyFile, Error> {
     let policy: PolicyFile = serde_json::from_slice(bytes).map_err(|error| {
-        format!(
-            "{} is not a valid worker-commit policy: {error}",
-            path.display()
-        )
+        local::newer_record(path, &error).unwrap_or_else(|| {
+            format!(
+                "{} is not a valid worker-commit policy: {error}",
+                path.display()
+            )
+        })
     })?;
+    if policy.version > POLICY_VERSION {
+        return Err(local::written_by_newer(path, &format!("version {}", policy.version)).into());
+    }
     if policy.version != POLICY_VERSION {
         return Err(format!(
             "{} uses unsupported version {} (expected {POLICY_VERSION})",
@@ -644,6 +649,29 @@ mod tests {
                 is_worker_commit_allowed(&state_corrupt, &wt, "work").is_err(),
                 "expected corrupt policy {:?} to fail closed",
                 String::from_utf8_lossy(bad)
+            );
+        }
+    }
+
+    #[test]
+    fn a_policy_from_a_newer_build_is_refused_naming_the_file() {
+        let scratch = Scratch::new("newer");
+        let state = scratch.private_state("state");
+        let path = policy_path(&state);
+        let shown = path.display().to_string();
+        for (bytes, unknown) in [
+            (
+                &br#"{"version":1,"grants":[],"from_the_future":1}"#[..],
+                "from_the_future",
+            ),
+            (&br#"{"version":2,"grants":[]}"#[..], "version 2"),
+        ] {
+            local::replace_private(&state, POLICY_FILE, bytes).unwrap();
+            assert_eq!(
+                read_policy(&state).unwrap_err().to_string(),
+                format!(
+                    "{shown} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {shown} aside"
+                )
             );
         }
     }

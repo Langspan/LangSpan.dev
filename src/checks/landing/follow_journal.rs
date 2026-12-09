@@ -336,3 +336,28 @@ impl<'a> Journal<'a> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_checkpoint_from_a_newer_build_is_read_without_its_new_field() {
+        let dir = super::super::tests::dir("newer-checkpoint");
+        local::private_directory(&dir).unwrap();
+        let recovery = json!({"root":dir.canonicalize().unwrap(),"destination":null,
+            "deadline_ms":crate::shell::now_ms()+60_000,"attempts":0,"candidate":null,"tree":null,
+            "pr":null,"workflow_attempts":[],"from_the_future":1});
+        let state = json!({"run_id":"1","state":"running","decisions":[],"recovery":recovery});
+        local::replace_private(&dir, "state.json", &serde_json::to_vec(&state).unwrap()).unwrap();
+        let mut journal = Journal::new(&dir).unwrap();
+        assert!(
+            journal
+                .resume(Some((&dir, false)), &dir.join("again"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(journal.checkpoint.is_some());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
