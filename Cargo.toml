@@ -98,6 +98,11 @@ path = "tests/live/claude_skill_general.rs"
 name = "claude_revert_hold"
 path = "tests/live/claude_revert_hold.rs"
 
+# Issue #22 (ADR 0049): wake starts Claude Code headless for an owner message nobody took; ignored.
+[[test]]
+name = "claude_wake"
+path = "tests/live/claude_wake.rs"
+
 # Issue #865: a write bringing back a line a standing decision avoids is held once; ignored.
 [[test]]
 name = "claude_decision_hold"
