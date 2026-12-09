@@ -9,6 +9,13 @@ use langspan::install::{Presence, UserRegistration, Vendor, plan_user_for, quote
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
+#[path = "claude_plugin/issue_close.rs"]
+mod issue_close;
+
+#[cfg(unix)]
+mod support;
+
 const PLUGIN: &str = "packaging/claude-code-plugin";
 /// A placeholder the test removes: the plugin names no state directory, so
 /// the hook finds the same default every other command does.
