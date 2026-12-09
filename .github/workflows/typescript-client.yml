@@ -56,7 +56,7 @@ jobs:
             ~/.cargo/git/db
             target
             ~/.cache/langspan-ci-tools/cargo-nextest
-          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-
       # Node setup is independent of the Rust build: do it before the
       # parallel step so npm and cargo overlap. This workflow never waits

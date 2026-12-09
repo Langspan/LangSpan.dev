@@ -1542,7 +1542,7 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
             .unwrap_or_else(|| panic!("{id} restores no build cache"));
         for part in [
             "BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
-            "BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}\n",
+            "BUILD_HASH: ${{ hashFiles('Cargo.lock') }}\n",
             "echo \"build-prefix=$BUILD_PREFIX\"\n",
             "echo \"build=$BUILD_PREFIX$BUILD_HASH\"\n",
         ] {
@@ -2147,9 +2147,37 @@ fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_loc
         let job = job(&text, id);
         assert!(
             job.contains("BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n")
-                && job.contains("BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}\n"),
+                && job.contains("BUILD_HASH: ${{ hashFiles('Cargo.lock') }}\n"),
             "{id}'s build cache key changed"
         );
+    }
+    let prefix = "rust-v1-${{ runner.os }}-${{ runner.arch }}-";
+    let toolchain = "-${{ hashFiles('rust-toolchain.toml') }}-";
+    let lockfile = "${{ hashFiles('Cargo.lock') }}";
+    for (name, keys) in [
+        ("check.yml", 3),
+        ("macos-postmerge.yml", 1),
+        ("bench.yml", 1),
+        ("typescript-client.yml", 1),
+        ("dst-nightly.yml", 2),
+    ] {
+        let text = workflow(name);
+        let lines: Vec<&str> = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| line.starts_with("BUILD_HASH: ") || line.starts_with(&format!("key: {prefix}")))
+            .collect();
+        assert_eq!(lines.len(), keys, "{name}: {lines:?}");
+        for line in lines {
+            assert!(
+                line.ends_with(lockfile) && !line.contains("install-ci-tools"),
+                "{name}: the build cache key is OS, arch, job, toolchain and Cargo.lock only: {line}"
+            );
+            assert!(
+                line.starts_with("BUILD_HASH: ") || line.contains(toolchain),
+                "{name}: {line}"
+            );
+        }
     }
 }
 
