@@ -1682,9 +1682,11 @@ fn check_yml_wires_test_selection_into_the_pull_request_lane_only() {
         "the full lane's shards must never narrow"
     );
     let check = read("scripts/check.sh");
-    assert!(check.contains(
-        "if [ \"$lane\" = fast ] && [ \"${LANGSPAN_SELECT_MODE:-full}\" = selected ]"
-    ));
+    assert!(
+        check.contains(
+            "if [ \"$lane\" = fast ] && [ \"${LANGSPAN_SELECT_MODE:-full}\" = selected ]"
+        )
+    );
     assert!(!read("scripts/test-foreign-home.sh").contains("LANGSPAN_SELECT"));
 }
 
@@ -1725,7 +1727,8 @@ fn sccache_uses_local_disk_with_trusted_ref_saves_and_stats_summary() {
         "threat-model.md must document trunk cache saves and sccache"
     );
     assert!(
-        threat.contains("the lockfile and the UTC day") && !threat.contains("the toolchain and the commit SHA"),
+        threat.contains("the lockfile and the UTC day")
+            && !threat.contains("the toolchain and the commit SHA"),
         "threat-model.md must name the sccache key's parts"
     );
 }
