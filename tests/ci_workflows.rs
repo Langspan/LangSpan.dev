@@ -1641,6 +1641,54 @@ fn ci_downloads_sccache_checked_against_a_pinned_digest_for_each_platform() {
 }
 
 #[test]
+fn impacted_target_selector_passes_its_python_unit_and_parity_tests() {
+    let out = Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tests/ci_workflows",
+            "-p",
+            "test_*.py",
+        ])
+        .current_dir(root())
+        .output()
+        .expect("python3 runs selector unit tests");
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{report}");
+    assert!(!report.contains("Ran 0 tests"), "{report}");
+}
+
+#[test]
+fn check_yml_wires_impacted_target_selection_for_both_pr_and_merge_group() {
+    let text = workflow("check.yml");
+    let linux = job(&text, "linux");
+    for part in [
+        "select_mode: ${{ steps.changes.outputs.select_mode }}\n",
+        "select_filter: ${{ steps.changes.outputs.select_filter }}\n",
+        "LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}\n",
+        "LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}\n",
+        "LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}\n",
+    ] {
+        assert!(linux.contains(part), "linux lacks {part}");
+    }
+    let shards = job(&text, "linux-tests");
+    for part in [
+        "LANGSPAN_SELECT_MODE: ${{ needs.linux.outputs.select_mode }}\n",
+        "LANGSPAN_SELECT_FILTER: ${{ needs.linux.outputs.select_filter }}\n",
+    ] {
+        assert!(shards.contains(part), "linux-tests lacks {part}");
+    }
+}
+
+#[test]
 fn sccache_uses_local_disk_with_trusted_ref_saves_and_stats_summary() {
     let text = workflow("check.yml");
     for id in ["linux", "macos"] {

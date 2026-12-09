@@ -146,6 +146,8 @@ jobs:
       contents: read
     outputs:
       code: ${{ steps.changes.outputs.code }}
+      select_mode: ${{ steps.changes.outputs.select_mode }}
+      select_filter: ${{ steps.changes.outputs.select_filter }}
     steps:
       # Two commits deep: a pull request's run checks out the merge commit,
       # whose first parent is the base, so the change is HEAD^1..HEAD with
@@ -253,6 +255,9 @@ jobs:
           LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}
+          LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}
+          LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}
+          LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}
           RUSTC_WRAPPER: sccache
           # Job linux-lint runs lint beside this job.
           LANGSPAN_CHECK_LINT: "false"
@@ -481,6 +486,8 @@ jobs:
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
           LANGSPAN_BENCH_DRY_RUNS: skip
+          LANGSPAN_SELECT_MODE: ${{ needs.linux.outputs.select_mode }}
+          LANGSPAN_SELECT_FILTER: ${{ needs.linux.outputs.select_filter }}
         run: sh scripts/check.sh
       # No test took over 10 s unless it is named `slow_…` (issue #311,
       # docs/development-process.md#slow-tests). It reports without failing

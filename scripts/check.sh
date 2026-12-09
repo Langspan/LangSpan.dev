@@ -198,7 +198,15 @@ fi
 # landing's gate, scripts/land-gate.sh). The rest still runs, and the check
 # ends with 86 when nothing else failed.
 tests=0
-if [ "$lane" = fast ]; then
+if [ "${LANGSPAN_SELECT_MODE:-full}" = selected ] && [ -n "${LANGSPAN_SELECT_TARGETS:-}" ] && [ -n "${LANGSPAN_SELECT_FILTER:-}" ]; then
+  if [ "$lane" = fast ]; then
+    # shellcheck disable=SC2086 # space-separated cargo target flags from ci-shards.py select
+    sh "$policy_scripts/test-foreign-home.sh" $LANGSPAN_SELECT_TARGETS --ignore-default-filter -E "$LANGSPAN_SELECT_FILTER" || tests=$?
+  else
+    # shellcheck disable=SC2086 # space-separated cargo target flags from ci-shards.py select
+    sh "$policy_scripts/test-foreign-home.sh" $LANGSPAN_SELECT_TARGETS || tests=$?
+  fi
+elif [ "$lane" = fast ]; then
   # An assignment, so the script's failure stops the check.
   targets=$(sh "$policy_scripts/ci-fast-targets.sh")
   # shellcheck disable=SC2086 # one argument per line, none with a space
