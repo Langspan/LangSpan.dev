@@ -236,10 +236,8 @@ mod tests {
         assert!(in_reach("src/a/b.rs", Some(&prefixes), rust));
         assert!(!in_reach("src/ab.rs", Some(&prefixes), rust));
         assert!(!in_reach("src/a/b.ts", Some(&prefixes), rust));
-        // Named explicitly, whatever its extension.
         assert!(in_reach("README", Some(&prefixes), rust));
         assert!(in_reach("x/y.rs", Some(&[String::new()]), rust));
-        // No extensions: every file.
         assert!(in_reach("tests/golden/a.txt", None, &[]));
         assert!(in_reach("Makefile", None, &[]));
     }
@@ -274,7 +272,6 @@ mod tests {
         let runs = crate::shell::formatters("cargo fmt && prettier --write . && cargo fmt");
         let text = text(&found, &runs);
         assert!(text.starts_with(NOTICE), "{text}");
-        // Each tool's way to scope it, once.
         assert_eq!(text.matches("`rustfmt FILE...`").count(), 1, "{text}");
         assert!(text.contains("`prettier --write FILE...`"), "{text}");
         assert!(!text.contains("cargo nextest"), "{text}");

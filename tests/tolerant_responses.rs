@@ -3,7 +3,7 @@
 //! carries, which stay strict (ADR 0015). Pure parsing of the committed
 //! vectors: no daemon, socket or repository.
 
-use langspan::protocol::{Request, Response};
+use langspan::protocol::{CAPABILITIES, Request, Response};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -102,7 +102,6 @@ const STRICT: &[&str] = &[
     "status-outcome-v10.json /outcome/state/sessions/claude-code.alice",
     "status-outcome-v10.json /outcome/state/workspaces/app",
     "status-records-outcome-v10.json /outcome/records/N/workspace",
-    // These pane observations and stamps are also persisted in swarm events and snapshots.
     "swarm-outcome-v10.json /outcome/swarm/members/N/pane",
     "swarm-outcome-v10.json /outcome/swarm/members/N/pane/started",
     "swarm-outcome-v10.json /outcome/swarm/started",
@@ -121,10 +120,8 @@ const STRICT: &[&str] = &[
     "unread-lines-outcome-v10.json /outcome/lines/N/lines/N",
     "unread-lines-response-v3.json /outcome/lines/N",
     "unread-lines-response-v3.json /outcome/lines/N/lines/N",
-    // A turn's token counts, which a `usage_recorded` event carries.
     "usage-outcome-v10.json /outcome/usage/rows/N/tokens",
     "usage-outcome-v10.json /outcome/usage/tokens",
-    // Wake's records, which its events and the snapshot carry (ADR 0049).
     "wake-outcome-v10.json /outcome/wake",
     "wake-outcome-v10.json /outcome/wake/last",
     "wake-outcome-v10.json /outcome/wake/last/at",
@@ -182,8 +179,6 @@ fn with_an_unknown_field(
                 .unwrap()
                 .as_object_mut()
                 .unwrap();
-            // A copy of a sibling: a map takes it as one more entry, and a
-            // struct sees a field it does not know.
             let sibling = object.values().next().cloned().unwrap_or(json!(1));
             object.insert("from_a_later_build".into(), sibling);
             let generic: Vec<&str> = pointer
@@ -243,4 +238,144 @@ fn requests_and_events_reject_a_field_they_do_not_know_at_every_level() {
     });
     assert!(events.len() > 100, "{} event places", events.len());
     assert!(accepted.is_empty(), "events accepted: {accepted:#?}");
+}
+
+const UNDOCUMENTED_RESPONSE_FIELDS: &[&str] = &[
+    "build_errors /outcome/briefing/checks/N/errors",
+    "composition_table /outcome/lease/rebased_over",
+    "intent_contracts /outcome/intent/parts",
+    "intent_contracts /outcome/intent/reads",
+    "intent_contracts /outcome/overlaps",
+    "intent_overlaps /outcome/overlaps",
+    "notice_recipients /outcome/recap/notice_recipients",
+    "observed_unadmitted /outcome/report/hosts/N/counts/edits_observed_unadmitted",
+    "observed_unadmitted /outcome/report/sessions/N/counts/edits_observed_unadmitted",
+    "recap_since /outcome/recap/since",
+    "reservations /outcome/briefing/reserved",
+    "swarm_add /outcome/swarm/members/N/requested",
+    "swarm_add /outcome/swarm/members/N/requested_wall_ms",
+    "swarm_add /outcome/swarm/members/N/unstarted_reason",
+    "swarm_observations /outcome/swarm/members/N/joined",
+    "swarm_observations /outcome/swarm/members/N/waiting/wait_source",
+    "swarm_wait_source /outcome/events/N/event/wait_source",
+    "versioned_keys /outcome/lease/renamed_to",
+];
+
+fn added_fields(with: &Value, without: &Value, at: String, out: &mut BTreeSet<(String, String)>) {
+    match (with, without) {
+        (Value::Object(w), Value::Object(wo)) => {
+            for (key, value) in w {
+                let next = format!("{at}/{key}");
+                match wo.get(key) {
+                    None => {
+                        out.insert((next, key.clone()));
+                    }
+                    Some(other) => added_fields(value, other, next, out),
+                }
+            }
+        }
+        (Value::Array(w), Value::Array(wo)) => {
+            for (left, right) in w.iter().zip(wo.iter()) {
+                added_fields(left, right, format!("{at}/N"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn documented_unversioned_rows(markdown: &str) -> Vec<Vec<String>> {
+    let mut in_section = false;
+    let mut rows = Vec::new();
+    for line in markdown.lines() {
+        if line.trim() == "### Fields added without a new version" {
+            in_section = true;
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        if line.starts_with("##") {
+            break;
+        }
+        if !line.starts_with("| ") || line.starts_with("| Field |") || line.starts_with("| ---") {
+            continue;
+        }
+        let tokens: Vec<String> = line
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_owned)
+            .collect();
+        if !tokens.is_empty() {
+            rows.push(tokens);
+        }
+    }
+    rows
+}
+
+#[test]
+fn response_fields_added_without_a_new_version_have_a_retries_and_recovery_row() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let doc = std::fs::read_to_string(root.join("docs/usage/retries-and-recovery.md")).unwrap();
+    let rows = documented_unversioned_rows(&doc);
+    assert!(
+        !rows.is_empty(),
+        "docs/usage/retries-and-recovery.md#fields-added-without-a-new-version must list response fields added without a new version; restore the section and table"
+    );
+    let mut undocumented = BTreeSet::new();
+    let mut checked = 0usize;
+    for entry in std::fs::read_dir(root.join("fixtures/capabilities")).unwrap() {
+        let dir = entry.unwrap().path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let cap = dir.file_name().unwrap().to_string_lossy().to_string();
+        if !CAPABILITIES
+            .iter()
+            .any(|(name, since)| *name == cap && since.is_none())
+        {
+            continue;
+        }
+        let with_path = dir.join("with.json");
+        let without_path = dir.join("without.json");
+        if !with_path.is_file() || !without_path.is_file() {
+            continue;
+        }
+        let with: Value = serde_json::from_slice(&std::fs::read(&with_path).unwrap()).unwrap();
+        let without: Value =
+            serde_json::from_slice(&std::fs::read(&without_path).unwrap()).unwrap();
+        let _: Response = serde_json::from_value(with.clone()).unwrap();
+        let _: Response = serde_json::from_value(without.clone()).unwrap();
+        let outcome = with["outcome"]["type"].as_str().unwrap_or_default();
+        checked += 1;
+        let mut fields = BTreeSet::new();
+        added_fields(&with, &without, String::new(), &mut fields);
+        for (pointer, field) in fields {
+            let documented = rows.iter().any(|tokens| {
+                tokens.iter().any(|token| token == &field)
+                    && tokens.iter().any(|token| token == &cap || token == outcome)
+            });
+            if !documented {
+                undocumented.insert(format!("{cap} {pointer}"));
+            }
+        }
+    }
+    assert!(checked >= 10, "only {checked} capability vectors checked");
+    let allowed: BTreeSet<String> = UNDOCUMENTED_RESPONSE_FIELDS
+        .iter()
+        .map(|entry| entry.to_string())
+        .collect();
+    let missing: Vec<_> = undocumented.difference(&allowed).collect();
+    assert!(
+        missing.is_empty(),
+        "response fields added without a new protocol version need a row in \
+         docs/usage/retries-and-recovery.md#fields-added-without-a-new-version; \
+         add a row naming each capability and field: {missing:#?}"
+    );
+    let stale: Vec<_> = allowed.difference(&undocumented).collect();
+    assert!(
+        stale.is_empty(),
+        "now documented or gone from fixtures/capabilities; remove from \
+         UNDOCUMENTED_RESPONSE_FIELDS in tests/tolerant_responses.rs: {stale:#?}"
+    );
 }

@@ -183,7 +183,6 @@ impl Claude {
             let value: Value = serde_json::from_str(line).ok()?;
             let text = value.to_string();
             let at = text.find("Interface change in")?;
-            // The notice sits in a JSON string inside the event's JSON.
             let unescaped = text[at..]
                 .replace("\\\\", "\\")
                 .replace("\\\"", "\"")
@@ -242,7 +241,6 @@ fn the_notice_reaches_a_real_session(fixture: &Fixture) {
         found.then_some(()).ok_or(text)
     });
 
-    // Session B reads the caller and ends.
     let b = claude(
         &root,
         &state,
@@ -254,7 +252,6 @@ fn the_notice_reaches_a_real_session(fixture: &Fixture) {
         b.session, b.tools, b.answer
     );
 
-    // Session A adds a parameter to the definition, with Edit for that file only.
     let allowed = format!("Edit({x})");
     let a = claude(
         &root,
@@ -278,7 +275,6 @@ fn the_notice_reaches_a_real_session(fixture: &Fixture) {
         base.display()
     );
 
-    // B, resumed: its hook context holds the interface change.
     let b2 = claude(
         &root,
         &state,

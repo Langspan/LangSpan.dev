@@ -106,7 +106,6 @@ def export(source_dir, destination):
                 events = [public_event(e) for e in record["events"]]
                 edits = [{k: e[k] for k in ("call", "file", "content")} for e in record["edits"]]
                 for edit in edits:
-                    # Exports are reviewed before committing. Fail closed on common local or secret markers.
                     if re.search(r"/(?:Users|Volumes|home|private|tmp)/|https?://|BEGIN .*PRIVATE KEY|"
                                  r"(?i:bearer\s+|(?:token|password|secret)\s*=)|[\w.+-]+@[\w.-]+\.[a-z]+",
                                  edit["content"]):

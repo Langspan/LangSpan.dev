@@ -40,10 +40,6 @@ pub(super) fn inflight_mentioned(
         for (place, (other, (path, name, kind, signature, renamed_from))) in
             offered.into_iter().enumerate()
         {
-            // A rename (roadmap D7) is told to files that still use the
-            // old name as well as to those that use the new one. For briefings
-            // (`among` is `Some`), skip names in more than `INFLIGHT_NAME_FILES`
-            // files of the asking workspace (issue #952).
             let mut mentioned_in = std::collections::BTreeSet::new();
             let mut any_specific = false;
             for candidate in std::iter::once(&name).chain(renamed_from.as_ref()) {

@@ -261,7 +261,6 @@ pub(crate) mod tests {
         let private = scratch.0.join("private");
         create_private_directory(&private).unwrap();
         assert!(is_private(&private));
-        // Children created by std inherit the entries, marked inherited.
         let inner = private.join("inner");
         fs::create_dir(&inner).unwrap();
         assert!(!is_private(&inner));
@@ -285,7 +284,6 @@ pub(crate) mod tests {
             file.write_all(b"{}").unwrap();
             assert!(is_owner_only(&file).unwrap());
         }
-        // Reopening with or without create keeps contents and ACL.
         for create in [false, true] {
             let reopened = open_private_file(&private, create).unwrap();
             assert!(is_owner_only(&reopened).unwrap());

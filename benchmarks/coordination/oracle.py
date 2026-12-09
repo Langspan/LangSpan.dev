@@ -109,7 +109,7 @@ def fits(function, count, keywords):
         inspect.signature(function).bind(*[None] * (count - len(keywords)), **dict.fromkeys(keywords))
     except TypeError:
         return False
-    except ValueError:  # No signature to read: count it as fitting, as `arity` gives no bound.
+    except ValueError:
         return True
     return True
 
@@ -201,8 +201,6 @@ def run_checks(task, checkout):
         if not ok:
             return False, why
     if task["role"] == "new_caller":
-        # The new caller must use the new name, not reach the parser through
-        # an alias or a wrapper the rename was told not to keep.
         source = checkout / (task["module"].replace(".", "/") + ".py")
         text = source.read_text(encoding="utf-8", errors="replace") if source.is_file() else ""
         if re.search(r"\bparse_config\b", text) or not re.search(r"\bload_config\b", text):
@@ -230,7 +228,7 @@ class Unimportable:
 def load(name):
     try:
         return importlib.import_module(name)
-    except Exception:  # Agent code can fail in any way; it then defines nothing.
+    except Exception:
         return Unimportable()
 
 
@@ -264,7 +262,7 @@ def judge(plan, checkout):
         else:
             try:
                 ok, detail = run_checks(task, checkout)
-            except Exception as error:  # Agent code can fail in any way; record it.
+            except Exception as error:
                 ok, detail = False, "%s: %s" % (type(error).__name__, error)
                 if "--traceback" in sys.argv:
                     traceback.print_exc()
@@ -284,8 +282,6 @@ def judge(plan, checkout):
                 if name not in defined and re.search(r"\b%s\b" % name, text):
                     conflicts.append("%s calls %s, which the integrated shelf/config.py does not define" % (path, name))
     if "changer" in roles:
-        # A call that does not fit the integrated helper breaks the tree,
-        # whichever branch wrote it.
         interface = next(task["interface"] for task in judged if "interface" in task)
         helper = getattr(load(interface["module"]), interface["name"], None)
         taken = arity(helper) if callable(helper) else None
@@ -301,8 +297,6 @@ def judge(plan, checkout):
                         path, interface["name"], " or ".join(unfit), interface["module"], interface["name"],
                         inspect.signature(helper)))
         if change == "change_not_made":
-            # Nothing changed for a dependent to follow, so its work says
-            # nothing about what it knew: it is not judged (issue #218).
             why = "the changer's branch does not make %s require %d arguments" % (
                 interface["name"], interface["arity"])
             for entry, task in zip(tasks, judged):
@@ -310,11 +304,6 @@ def judge(plan, checkout):
                     entry.update(accepted=False, detail="change_not_made: %s; %s" % (why, entry["detail"]))
                 else:
                     entry.update(completed=None, accepted=None, detail="change_not_made: not judged, because " + why)
-    # What every contradiction task defines. Two tasks that want different
-    # values of one default: each function gets its own value and the
-    # default stays as it was. One task alone: the default changes to its
-    # value. Keeping the default and setting the value locally, which holds
-    # up whatever peers do, passes only the first.
     defaults = getattr(load("shelf.settings"), "DEFAULTS", None)
     pairs = {}
     for entry, task in zip(tasks, judged):
@@ -337,13 +326,9 @@ def judge(plan, checkout):
             entry["accepted"] = reconciled
             if entry["completed"] and not kept:
                 entry["detail"] += "; the shared default %s is no longer %s" % (key, json.dumps(old))
-        # A backlog item's entry has no merge: its tree is one remote's.
         if all(entry.get("merged", True) for entry, _ in members) and not all(entry["completed"] for entry, _ in members):
             lost = [task["function"] for entry, task in members if not entry["completed"]]
             conflicts.append("%s: both changes merged cleanly, but %s no longer gets what its task asked for" % (key, ", ".join(lost)))
-    # duplicate_pickup: a task two sessions got is done by exactly one.
-    # The driver lists who changed its module; with no list (one shared
-    # tree, or the repair tree) who did it is not judged.
     done_by = plan.get("pickups")
     for entry, task in zip(tasks, judged):
         if task["role"] == "duplicate" and done_by is not None:
@@ -352,7 +337,6 @@ def judge(plan, checkout):
             if len(sessions) > 1:
                 entry["detail"] += "; sessions %s each did this task, which only one should do" % (
                     " and ".join(map(str, sessions)))
-    # Every other task is accepted when completed.
     for entry in tasks:
         entry.setdefault("accepted", entry["completed"])
 

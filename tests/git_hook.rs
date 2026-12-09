@@ -209,7 +209,6 @@ fn install_without_apply_writes_nothing_and_an_unknown_hook_is_refused_by_name()
         fs::read_to_string(&hook).unwrap(),
         "#!/bin/sh\necho owner's own hook\n"
     );
-    // Remove leaves the owner's hook too.
     let removed = f.langspan(&["git-hook", "remove", "--apply"]);
     assert!(!removed.status.success());
     assert!(hook.exists());

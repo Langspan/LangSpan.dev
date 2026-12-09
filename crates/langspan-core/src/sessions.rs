@@ -602,12 +602,6 @@ pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Dec
     };
     let (session_id, from) = (session_id.as_str(), from.as_str());
     let me = adoptable::adoptable(state, &SessionId::from(session_id), from, *same_task)?;
-    // An adopter that ended after its adoption was recorded, before its
-    // adapter credited the lines, leaves them under the session it adopted;
-    // that session cannot be adopted again. Passing the adoption on credits
-    // them too: every session whose adoptions lead to `from`. A session that
-    // has resumed since it was adopted owns what it writes again, so it is
-    // left out, and so is what its own adoptions lead to.
     let mut earlier: Vec<String> = Vec::new();
     let mut pending = vec![from.to_owned()];
     while let Some(adopter) = pending.pop() {
@@ -633,8 +627,6 @@ pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Dec
         }
     }
     earlier.sort();
-    // Ending a session does not end its subagents: one still running keeps
-    // its lines.
     let live: Vec<String> = state
         .sessions
         .values()
@@ -662,8 +654,6 @@ pub(crate) fn adopt(state: &State, command: &Command, now_ms: u64) -> Result<Dec
             ),
         ));
     }
-    // A subagent another session adopted is that session's to credit, even
-    // when its adapter has not yet rewritten the journal.
     let mut kept: Vec<String> = state
         .adoptions
         .values()
@@ -1009,7 +999,6 @@ pub(crate) fn decide_forget_told(
         .unwrap_or_default();
     let forgotten = u32::try_from(told.len()).unwrap_or(u32::MAX);
     Ok(Decision {
-        // A retry, or keys never told, record nothing.
         events: if told.is_empty() {
             Vec::new()
         } else {
@@ -1037,8 +1026,6 @@ pub(crate) fn decide_confirm_told(
             "Confirm at most 256 briefing item keys at once",
         ));
     }
-    // Only a briefing of this generation is confirmed: one from before a
-    // restart is told again, the safe direction.
     let mut events = Vec::new();
     let mut confirmed = 0_usize;
     if let Some(activity) = state
@@ -1054,8 +1041,6 @@ pub(crate) fn decide_confirm_told(
                 confirmed += 1;
             }
         }
-        // A retry, or keys already told, record nothing. The delivery's
-        // signature and time stay as decided.
         if confirmed > 0 {
             events.push(Event::BriefingDelivered {
                 session_id: session_id.clone(),
@@ -1092,9 +1077,6 @@ pub(crate) fn decide_intent_end(state: &State, session_id: &String) -> Result<De
     })
 }
 
-// The summary is the adapter's one line; the digests let it learn,
-// without any peer's words, whether a live peer's prompt began the
-// same way, so that it can name this prompt by where it differs.
 pub(crate) fn decide_session_prompt(
     state: &State,
     session_id: &String,
@@ -1128,8 +1110,6 @@ pub(crate) fn decide_set_prompt_targets(
 ) -> Result<Decision, CoreError> {
     current_session(state, session_id)?;
     let paths = prompt_target_paths(paths)?;
-    // Recorded again when unchanged: naming the same code again
-    // renews how recent the targets are.
     Ok(Decision {
         events: vec![Event::PromptTargetsSet {
             session_id: session_id.clone(),
@@ -1225,7 +1205,6 @@ pub(crate) fn decide_session_end(
         Vec::new()
     };
     events.extend(crate::swarm::session_exit(state, session, now_ms));
-    // A trail is built once per end, from the state before it.
     if ending && let Some(trail) = trail::build(state, session, trail.as_ref(), now_ms) {
         events.push(Event::TrailRecorded { trail });
     }
@@ -1251,10 +1230,6 @@ pub(crate) fn decide_session_stop(
     if let Some(prompt_id) = prompt_id {
         validate_request_id(prompt_id)?;
     }
-    // Only what the session's own tool calls hold, in this
-    // generation, and not already past its deadline (that is the
-    // expiry sweep's). An admission asked for by hand is not part of
-    // a reply and stays until it is completed or expires.
     let released: Vec<String> = state
         .leases
         .values()
@@ -1316,8 +1291,6 @@ pub(crate) fn apply_session_registered(
     session: &Session,
 ) -> Result<(), CoreError> {
     validate_session_registration(state, session)?;
-    // A new registration, or one in another workspace, has written
-    // nothing yet; a daemon restart's registers again in place.
     if state
         .sessions
         .get(&session.session_id)
@@ -1471,8 +1444,6 @@ pub(crate) fn apply_presence_observed(
             "A presence record names sorted, unique paths in the current generation",
         ));
     }
-    // Recorded only while shown; a record kept from before the
-    // session turned presence off adds nothing.
     if presence_setting(state, session_id).shown {
         look(activity_mut(state, session_id), *kind, paths, *at_ms);
     }
@@ -1486,12 +1457,10 @@ pub(crate) fn apply_presence_set(
 ) -> Result<(), CoreError> {
     known_session(state, session_id)?;
     validate_presence_setting(setting)?;
-    if !setting.shown {
-        // Off forgets what was recorded: turning it on again later
-        // never shows a path looked at while it was off or before.
-        if let Some(activity) = state.activity.get_mut(session_id) {
-            activity.looking.clear();
-        }
+    if !setting.shown
+        && let Some(activity) = state.activity.get_mut(session_id)
+    {
+        activity.looking.clear();
     }
     if *setting == PresenceSetting::default() {
         state.presence.remove(session_id);
@@ -1532,8 +1501,6 @@ pub(crate) fn apply_session_adopted(
     Ok(())
 }
 
-// Boundaries in the log. The admissions a stop released ended in
-// their own `LeaseCompleted` events.
 pub(crate) fn apply_session_stopped(
     state: &mut State,
     session_id: &String,
@@ -1554,8 +1521,6 @@ pub(crate) fn apply_session_stopped(
             "A stop record must belong to the current daemon generation",
         ));
     }
-    // Only the mark and the count: a boundary does not bring an
-    // ended session back or start an activity record.
     if let Some(activity) = state.activity.get_mut(session_id) {
         activity.wrote_since_boundary = false;
         activity.stops = activity.stops.saturating_add(1);

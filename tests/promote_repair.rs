@@ -121,8 +121,7 @@ impl World {
         let base = support::scratch_dir("lspr");
         fs::create_dir_all(base.join("bin")).unwrap();
         let gh = base.join("bin/gh");
-        fs::write(&gh, GH).unwrap();
-        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&gh, GH);
         fs::write(
             base.join("bin/rules.json"),
             json!([{
@@ -157,8 +156,7 @@ impl World {
         fs::create_dir_all(work.join("crates/langspan-core/src")).unwrap();
 
         let check_script = work.join("scripts/focused-compile.sh");
-        fs::write(&check_script, FOCUSED_CHECK).unwrap();
-        fs::set_permissions(&check_script, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&check_script, FOCUSED_CHECK);
 
         let mut land_cfg = json!({
             "version": 1,
@@ -352,7 +350,6 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
     w.register_session("codex.worker-a");
     w.register_session("codex.worker-b");
 
-    // Step 1: worker-a lands #1039 (makes State.workspaces private; breaks Linux-only prepare.rs).
     let sha_1039 = w.land_commit(
         "codex.worker-a",
         "crates/langspan-core/src/state.rs",
@@ -361,7 +358,6 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
     );
     w.calls();
 
-    // Open #1039 snapshot PR.
     let (code, opened) = w.promote(&["--merge"]);
     assert_eq!(
         (code, opened["result"].as_str()),
@@ -371,7 +367,6 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
     let branch_1039 = format!("promote/{}", &sha_1039[..12]);
     assert!(w.hub(&["rev-parse", &branch_1039]).starts_with(&sha_1039));
 
-    // GitHub reports #1039 required Linux failure (+ earlier Linux build sub-job + non-required CLA failure).
     let job_url = "https://github.com/acme/shop/actions/runs/46880253133/job/143457077299";
     w.write_job_log(
         "143457077299",
@@ -447,7 +442,6 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
     assert!(text.contains("src/daemon/prepare.rs:2"), "{text}");
     assert!(text.contains("log data: \""), "{text}");
 
-    // Step 2: Duplicate poll / follower restart on #1039 sends NO second notice.
     let (code, dup) = w.promote(&["--merge"]);
     assert_eq!(
         (code, dup["repair"]["notice_sent"].as_bool()),
@@ -455,7 +449,6 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
     );
     assert_eq!(w.messages().len(), 1, "still only one notice after restart");
 
-    // Step 3: Unrelated #1040 (dashboard change) reaches origin/trunk.
     let work = w.work();
     git(&work, &["fetch", "-q", "origin", "trunk"]);
     git(&work, &["checkout", "-q", "-B", "trunk", "origin/trunk"]);
@@ -503,7 +496,6 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
         "unchanged failure still has 1 notice"
     );
 
-    // Step 4: An incomplete fix declares Fixes-promotion but still breaks Linux.
     let bad_fix = w.land_commit(
         "codex.worker-a",
         "src/daemon/prepare.rs",
@@ -533,7 +525,6 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
     let branch_bad = format!("promote/{}", &bad_fix[..12]);
     assert_eq!(git(&work, &["ls-remote", "origin", &branch_bad]).trim(), "");
 
-    // Step 5: Real repair #1041 fixes prepare.rs and lands with Fixes-promotion.
     let sha_1041 = w.land_commit(
         "codex.worker-a",
         "src/daemon/prepare.rs",
@@ -566,13 +557,11 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
     let create = calls.iter().find(|c| c[1] == "create").unwrap();
     let branch_1041 = format!("promote/{}", &sha_1041[..12]);
     assert!(create.iter().any(|w| w == &branch_1041), "{create:?}");
-    // The new promotion carries both #1040 (unrelated ready work) and #1041 (repair).
     let body_pos = create.iter().position(|w| w == "--body").unwrap();
     let body = &create[body_pos + 1];
     assert!(body.contains("unrelated change"), "{body}");
     assert!(body.contains("read State through its accessors"), "{body}");
 
-    // Step 6: Full promotion CI passes on #1041 -> merges to main and clears red line.
     w.set_open(json!([{
         "number": 1041,
         "url": "https://github.com/acme/shop/pull/1041",
@@ -606,7 +595,6 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
             .is_some()
     );
     assert_eq!(green["merged_back"]["result"].as_str(), Some("merged"));
-    // main now contains the repaired code.
     assert!(
         w.hub(&["show", "main:src/daemon/prepare.rs"])
             .contains("state.workspaces()")
@@ -615,7 +603,6 @@ fn replays_1039_1040_1041_routes_once_suppresses_unrelated_verifies_fix_and_merg
 
 #[test]
 fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() {
-    // Subcase A: responsible landing session has ended.
     let w = World::new(false);
     w.register_session("codex.ended");
     let sha = w.land_commit(
@@ -641,8 +628,6 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
             "detailsUrl": "https://github.com/acme/shop/actions/runs/50/job/555"
         }]
     }]));
-    // Simulate an unavailable owner inbox. Keeping the active failure must not
-    // suppress delivery once the destination is writable again.
     let owner_dir = w.base.join("state/promote-repair/owner");
     fs::write(&owner_dir, "unavailable").unwrap();
     let (_, unsent) = w.promote(&["--merge"]);
@@ -673,14 +658,12 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
     let msgs = w.messages();
     assert!(msgs.is_empty(), "an owner notice must not be broadcast");
 
-    // A later normal CLI invocation surfaces the retained owner diagnostic.
     let human = w.run(&["promote", "--merge"]);
     let report = String::from_utf8(human.stdout).unwrap();
     for expected in ["Owner fallback:", "Fixes-promotion:", "workspaces", &sha] {
         assert!(report.contains(expected), "{report}");
     }
 
-    // Duplicate poll does not spam owner.
     let (_, dup) = w.promote(&["--merge"]);
     assert_eq!(dup["repair"]["notice_sent"].as_bool(), Some(false));
     assert!(w.messages().is_empty());
@@ -713,8 +696,6 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
             .all(|c| !matches!(c[1].as_str(), "create" | "close"))
     );
 
-    // A platform-specific defect cannot be verified by running a command on
-    // another OS, even when the local command would succeed.
     let work = w.work();
     let config_path = work.join(".langspan/land.json");
     let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
@@ -762,7 +743,6 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
             .all(|c| !matches!(c[1].as_str(), "create" | "close"))
     );
 
-    // Subcase B: two live sessions landed commits; neither touched blamed prepare.rs -> ambiguous.
     let w2 = World::new(false);
     w2.register_session("codex.one");
     w2.register_session("codex.two");
@@ -801,8 +781,6 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
     );
     assert!(w2.messages().is_empty());
 
-    // Replay with one unknown landing: the remaining attributed commit is
-    // unrelated, so it cannot make its session responsible for the batch.
     let directory = w2.base.join("state/promote-repair");
     for entry in fs::read_dir(&directory).unwrap().flatten() {
         if entry.file_name().to_string_lossy().starts_with("repo-") {
@@ -829,7 +807,6 @@ fn falls_back_visibly_to_owner_when_session_ended_or_attribution_is_ambiguous() 
 
 #[test]
 fn infrastructure_failures_and_superseded_heads_are_handled_separately() {
-    // Subcase A: Infrastructure failure (runner shutdown) does NOT suppress retry on newer head.
     let w = World::new(true);
     w.register_session("codex.worker-a");
     let sha1 = w.land_commit("codex.worker-a", "a.txt", "a\n", "feat: a");
@@ -854,7 +831,6 @@ fn infrastructure_failures_and_superseded_heads_are_handled_separately() {
     assert_eq!(infra["repair"]["kind"].as_str(), Some("infrastructure"));
     assert_eq!(infra["repair"]["notice_sent"].as_bool(), Some(true));
 
-    // Newer unrelated commit arrives on trunk -> NOT suppressed for an infra failure!
     let work = w.work();
     git(&work, &["fetch", "-q", "origin", "trunk"]);
     git(&work, &["checkout", "-q", "-B", "trunk", "origin/trunk"]);
@@ -873,7 +849,6 @@ fn infrastructure_failures_and_superseded_heads_are_handled_separately() {
     );
     assert_eq!(retried["head"].as_str(), Some(sha2.as_str()));
 
-    // Subcase B: Superseded head (trunk rewritten without failed commit) is NOT suppressed.
     let w2 = World::new(true);
     w2.register_session("codex.worker-a");
     let base_main = w2.hub(&["rev-parse", "main"]);
@@ -905,7 +880,6 @@ fn infrastructure_failures_and_superseded_heads_are_handled_separately() {
         (1, Some("reproducible"))
     );
 
-    // Rewrite trunk from main (dropping `bad` completely -> superseded head).
     let work2 = w2.work();
     git(&work2, &["checkout", "-q", "-B", "trunk", &base_main]);
     fs::write(work2.join("fresh.txt"), "fresh\n").unwrap();

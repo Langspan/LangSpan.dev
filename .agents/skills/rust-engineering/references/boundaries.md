@@ -1,18 +1,12 @@
 # Rust implementation boundaries
 
-Use the versions and features in the checkout's Cargo.toml and Cargo.lock. The links below match the versions inspected for this skill.
-
 ## Tasks, cancellation and children
-
-`src/daemon/connection.rs::chain_links` moves owned values into a blocking SQLite read. A dropped Tokio join handle detaches work. Aborting an already running blocking closure cannot interrupt it. When a timeout must bound real work, put the deadline on its I/O or implement an observed shutdown path in the worker. Check what happens when the caller disappears immediately after dispatch. [Tokio 1.54.1 join handles](https://docs.rs/tokio/1.54.1/tokio/task/struct.JoinHandle.html) · [Blocking tasks](https://docs.rs/tokio/1.54.1/tokio/task/fn.spawn_blocking.html)
 
 Returning an empty table for a killed listing could make a live process appear to have exited. For a new child-process path, account for pipe backpressure, a bounded read, timeout, kill and wait, including errors before the normal wait. Use the sampler's two named cases as an example on macOS: `a_failed_or_killed_listing_is_an_error_not_an_empty_table` and `a_listing_of_only_missing_processes_is_empty`.
 
 ## Wire and storage
 
 At the MCP boundary, preserve the request ID and existing machine-readable error when adding human context. Use the existing tool result serializer and check the actual client-visible shape. A test that serializes just the core state cannot establish that shape. [rmcp 3.11.0](https://docs.rs/rmcp/3.11.0/rmcp/) · [Serde 1.0.229](https://docs.rs/serde/1.0.229/serde/)
-
-In `src/store/replay.rs`, treating a read error or an undecodable receipt as absence would allow a retry to repeat work. Exercise replay from an existing store in `tests/golden_stores.rs`. For transactional changes, include an interrupted write, reopen a disposable database, then check both durable effects and receipt identity. [rusqlite 0.43.0](https://docs.rs/rusqlite/0.43.0/rusqlite/trait.OptionalExtension.html) · [SQLite transactions](https://sqlite.org/lang_transaction.html)
 
 ## Terminal ownership
 

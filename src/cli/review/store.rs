@@ -172,11 +172,18 @@ pub(super) fn load(
         return Ok(None);
     };
     let store: ReviewStore = serde_json::from_slice(&bytes).map_err(|error| {
-        format!(
-            "cannot read review store {}: {error}; repair or remove the corrupt file",
-            path.display()
-        )
+        crate::text::newer_record(&path, &error).unwrap_or_else(|| {
+            format!(
+                "cannot read review store {}: {error}; repair or remove the corrupt file",
+                path.display()
+            )
+        })
     })?;
+    if store.version > STORE_VERSION {
+        return Err(
+            crate::text::written_by_newer(&path, &format!("version {}", store.version)).into(),
+        );
+    }
     if store.version != STORE_VERSION {
         return Err(format!(
             "review store {} has unsupported version {}; expected {STORE_VERSION}",
@@ -365,7 +372,6 @@ mod tests {
         let state_dir = scratch_state("concurrent");
         let repo_common = state_dir.join("repo.git");
 
-        // Seed 6 concerns C1..=C6 before launching concurrent writers.
         let seed_concerns: Vec<String> = (1..=6).map(|i| format!("seeded concern {i}")).collect();
         let (_, seeded, unresolved) = record_handoff(
             &state_dir,
@@ -385,9 +391,6 @@ mod tests {
         assert_eq!(seeded.len(), 6);
         assert_eq!(unresolved, 6);
 
-        // 6 threads record new handoffs (2 concerns each = 12 new concerns),
-        // 6 threads resolve C1..=C6, and 2 extra threads contend on C1 so
-        // only one of the three C1 resolvers may succeed.
         let total_threads = 6 + 6 + 2;
         let barrier = Arc::new(Barrier::new(total_threads));
         let mut handles = Vec::with_capacity(total_threads);
@@ -467,15 +470,12 @@ mod tests {
             results.push(handle.join().expect("worker thread panicked"));
         }
 
-        // First 6 handoffs must all succeed.
         for (idx, res) in results[0..6].iter().enumerate() {
             assert!(res.is_ok(), "handoff thread {idx} failed: {res:?}");
         }
-        // C2..=C6 resolvers (indices 7..12) must all succeed.
         for (offset, res) in results[7..12].iter().enumerate() {
             assert!(res.is_ok(), "resolver C{} failed: {res:?}", offset + 2);
         }
-        // Exactly 1 of the 3 C1 contenders (indices 6, 12, 13) succeeds; the other 2 see already-resolved.
         let c1_results = [&results[6], &results[12], &results[13]];
         let c1_ok = c1_results.iter().filter(|r| r.is_ok()).count();
         assert_eq!(c1_ok, 1, "expected exactly one C1 winner: {c1_results:?}");
@@ -525,5 +525,33 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&state_dir);
+    }
+
+    #[test]
+    fn a_review_store_from_a_newer_build_is_refused_naming_the_file() {
+        let state_dir = scratch_state("newer");
+        let repo_common = state_dir.join("repo.git");
+        let (dir, name) = store_location(&state_dir, &repo_common);
+        let shown = dir.join(&name).display().to_string();
+        for (bytes, unknown) in [
+            (
+                &br#"{"version":1,"repo_common_dir":"r","next_concern_num":1,"from_the_future":1}"#
+                    [..],
+                "from_the_future",
+            ),
+            (
+                &br#"{"version":2,"repo_common_dir":"r","next_concern_num":1}"#[..],
+                "version 2",
+            ),
+        ] {
+            replace_private(&dir, &name, bytes).unwrap();
+            assert_eq!(
+                load(&state_dir, &repo_common).unwrap_err().to_string(),
+                format!(
+                    "{shown} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {shown} aside"
+                )
+            );
+        }
+        std::fs::remove_dir_all(state_dir).unwrap();
     }
 }

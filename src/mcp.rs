@@ -15,9 +15,9 @@ use rmcp::transport::{async_rw::AsyncRwTransport, stdio};
 use rmcp::{ErrorData, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use serde_json::json;
 
+pub use crate::hosts::tool_names::TOOL_NAMES;
 use crate::protocol::{MAX_FRAME_BYTES, Request, Response};
-pub use crate::tool_names::TOOL_NAMES;
-use crate::{ipc::client, process::bounded::wait_for_deadline_async};
+use crate::{checks::landing, ipc::client, process::bounded::wait_for_deadline_async};
 
 mod activity;
 mod args;
@@ -71,8 +71,6 @@ impl McpAdapter {
             Ok(Response {
                 outcome: Outcome::Status { state, summary },
                 ..
-            // Activity is stamped with the daemon's clock, which this
-            // process, on the same machine, reads too.
             }) => tool_list::hooks_reporting_in_view(
                 &state,
                 summary.as_ref(),
@@ -241,7 +239,6 @@ impl McpAdapter {
             if bytes <= REPLY_BYTES || asked <= crate::store::MIN_PAGE_BYTES {
                 return Ok(within_one_frame(result, "mcp-status"));
             }
-            // In proportion, with a tenth to spare, and always smaller.
             let smaller = asked.saturating_mul(REPLY_BYTES) / bytes * 9 / 10;
             page_bytes = Some(smaller.clamp(crate::store::MIN_PAGE_BYTES, asked - 1));
         }
@@ -308,20 +305,18 @@ impl McpAdapter {
 }
 
 impl McpAdapter {
-    /// The activity view of `workspace_id`: events after `after_seq` (at
+    /// The activity view of `workspace_id`: events after `cursor` (at
     /// most `limit`), the state and the last scan, from three daemon reads.
     /// Nothing is recorded, delivered or acknowledged.
     async fn activity_view(
         &self,
         workspace_id: &str,
-        after_seq: u64,
+        cursor: activity::EventCursor,
         limit: u32,
     ) -> Result<serde_json::Value, serde_json::Value> {
-        // 0 reads the newest events, not the oldest.
-        let after_seq = if after_seq == 0 {
-            self.head_seq().await?.saturating_sub(u64::from(limit))
-        } else {
-            after_seq
+        let after_seq = match cursor {
+            activity::EventCursor::Latest => cursor.resolve(self.head_seq().await?, limit),
+            activity::EventCursor::After(seq) => seq,
         };
         let state = match self
             .ask("mcp-activity".into(), Command::Status)
@@ -400,21 +395,21 @@ impl McpAdapter {
     ) -> Result<CallToolResult, ErrorData> {
         let request_id = args.request_id.clone();
         self.locally(request_id, move |state_dir| {
-            let report = crate::landing::integrate_check(
+            let report = landing::integrate_check(
                 &state_dir,
                 &args.request_id,
-                &crate::landing::Target {
+                &landing::Target {
                     workspace_id: args.workspace_id,
                     remote: "origin".into(),
                     onto: args.onto,
                     name: args.name,
                     branches: args.branches,
-                    shape: crate::integrate::Shape {
+                    shape: crate::checks::integrate::Shape {
                         rebase: args.rebase,
                         adapt_renames: args.adapt_renames,
                     },
                 },
-                &crate::landing::Check {
+                &landing::Check {
                     argv: args.command,
                     timeout_s: args.timeout_s,
                     symbols: args.symbols.unwrap_or(false),
@@ -437,16 +432,16 @@ impl McpAdapter {
     ) -> Result<CallToolResult, ErrorData> {
         let request_id = args.request_id.clone();
         self.locally(request_id, move |state_dir| {
-            let report = crate::landing::land(
+            let report = landing::land(
                 &state_dir,
                 &args.request_id,
-                &crate::landing::Target {
+                &landing::Target {
                     workspace_id: args.workspace_id,
                     remote: "origin".into(),
                     onto: args.onto,
                     name: args.name,
                     branches: args.branches,
-                    shape: crate::integrate::Shape {
+                    shape: crate::checks::integrate::Shape {
                         rebase: args.rebase,
                         adapt_renames: args.adapt_renames,
                     },
@@ -454,7 +449,7 @@ impl McpAdapter {
                 args.apply,
                 None,
                 args.session_id.as_deref(),
-                args.wait_s.unwrap_or(crate::landing::DEFAULT_WAIT_S),
+                args.wait_s.unwrap_or(landing::DEFAULT_WAIT_S),
             )?;
             let code = report.exit_code();
             Ok((report, code))
@@ -471,7 +466,7 @@ impl McpAdapter {
         Parameters(args): Parameters<LandQueueArgs>,
     ) -> Result<CallToolResult, ErrorData> {
         self.locally("read".into(), move |state_dir| {
-            let view = crate::landing::queue(&state_dir, &args.workspace_id, &args.onto)?;
+            let view = landing::queue(&state_dir, &args.workspace_id, &args.onto)?;
             Ok((view, 0))
         })
         .await
@@ -585,7 +580,7 @@ impl McpAdapter {
     ) -> Result<CallToolResult, ErrorData> {
         let request_id = args.request_id.clone();
         self.locally(request_id, move |state_dir| {
-            let left = crate::landing::cancel(
+            let left = landing::cancel(
                 &state_dir,
                 &args.workspace_id,
                 &args.onto,
@@ -610,8 +605,8 @@ impl McpAdapter {
             ("commit_failed", "commit_task_failed"),
             "",
             move |state_dir| {
-                let root = crate::landing::workspace_root(&state_dir, &args.workspace_id)?;
-                let report = crate::commit::commit_mine(
+                let root = landing::workspace_root(&state_dir, &args.workspace_id)?;
+                let report = crate::ownership::commit::commit_mine(
                     &state_dir,
                     &root,
                     (&args.session_id, "mcp"),
@@ -680,8 +675,9 @@ impl McpAdapter {
             ("my_changes_failed", "my_changes_task_failed"),
             "",
             move |state_dir| {
-                let root = crate::landing::workspace_root(&state_dir, &args.workspace_id)?;
-                let status = crate::commit::status_mine(&state_dir, &root, &args.session_id)?;
+                let root = landing::workspace_root(&state_dir, &args.workspace_id)?;
+                let status =
+                    crate::ownership::commit::status_mine(&state_dir, &root, &args.session_id)?;
                 Ok((status, 0))
             },
         )
@@ -841,8 +837,6 @@ impl McpAdapter {
         if written.is_empty() {
             return self.forward(request_id, complete).await;
         }
-        // The versions are recorded only for a completion the daemon made,
-        // under a request ID of their own so a retry replays both.
         let response = match self.ask(request_id.clone(), complete).await {
             Ok(response) => response,
             Err(failed) => return Ok(CallToolResult::structured_error(failed)),
@@ -870,7 +864,6 @@ impl McpAdapter {
         &self,
         Parameters(args): Parameters<StatusArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        // Read operations do not store receipts, so a stable read ID is enough.
         if args.all || args.after.is_some() {
             self.status_records(args.after).await
         } else {
@@ -1099,16 +1092,17 @@ impl McpAdapter {
         &self,
         Parameters(args): Parameters<RecapArgs>,
     ) -> Result<CallToolResult, ErrorData> {
-        let since = match crate::since::asked(args.since_seq, args.since_away.unwrap_or(false)) {
-            Ok(since) => since,
-            Err(message) => {
-                return Ok(CallToolResult::structured_error(json!({
-                    "type": "adapter_error",
-                    "code": "invalid_since",
-                    "message": message,
-                })));
-            }
-        };
+        let since =
+            match crate::briefing::since::asked(args.since_seq, args.since_away.unwrap_or(false)) {
+                Ok(since) => since,
+                Err(message) => {
+                    return Ok(CallToolResult::structured_error(json!({
+                        "type": "adapter_error",
+                        "code": "invalid_since",
+                        "message": message,
+                    })));
+                }
+            };
         self.forward(
             "mcp-recap".into(),
             Command::Recap {
@@ -1242,9 +1236,6 @@ impl McpAdapter {
             Ok(response) => response,
             Err(failed) => return Ok(CallToolResult::structured_error(failed)),
         };
-        // The bounded text in place of the full answer, which the CLI's
-        // `--json` gives. It is made from the daemon's answer itself, which
-        // as a tool result can be larger than a frame.
         match &response.outcome {
             Outcome::Today { today } => {
                 let shown = today::shown(&today.window);
@@ -1283,8 +1274,6 @@ impl McpAdapter {
             Ok(response) => response,
             Err(failed) => return Ok(CallToolResult::structured_error(failed)),
         };
-        // The bounded text in place of the full answer, which the CLI's
-        // `--json` gives.
         match &response.outcome {
             Outcome::Report { report } => Ok(CallToolResult::success(vec![ContentBlock::text(
                 report::mcp_text(report),
@@ -1451,7 +1440,11 @@ impl McpAdapter {
             ));
         }
         match self
-            .activity_view(&args.workspace_id, args.after_seq, args.limit)
+            .activity_view(
+                &args.workspace_id,
+                activity::EventCursor::from_wire(args.after_seq),
+                args.limit,
+            )
             .await
         {
             Ok(view) => Ok(within_one_frame(
@@ -1463,7 +1456,6 @@ impl McpAdapter {
     }
 }
 
-// Every tool is routed whether it is listed or not.
 #[tool_handler]
 impl ServerHandler for McpAdapter {
     fn get_info(&self) -> rmcp::model::ServerConfig {
@@ -1503,8 +1495,6 @@ impl ServerHandler for McpAdapter {
             tools,
             meta: None,
             next_cursor: None,
-            // The list can change, so it is never cached; and it depends on
-            // this server's workspace, so it is not shared.
             ttl_ms: supports_cache_hints.then_some(0),
             cache_scope: supports_cache_hints.then_some(rmcp::model::CacheScope::Private),
         })
@@ -1545,7 +1535,11 @@ impl ServerHandler for McpAdapter {
             ));
         };
         let view = self
-            .activity_view(workspace_id, 0, activity::MAX_EVENTS)
+            .activity_view(
+                workspace_id,
+                activity::EventCursor::Latest,
+                activity::MAX_EVENTS,
+            )
             .await
             .map_err(|failed| {
                 let message = failed.get("message").and_then(serde_json::Value::as_str);
@@ -1621,7 +1615,6 @@ pub async fn serve(
     let (input, output) = stdio();
     let transport =
         AsyncRwTransport::new_server(input, output).with_max_line_length(MAX_FRAME_BYTES);
-    // Workspace roots are canonical; so is the directory compared with them.
     let cwd = std::env::current_dir().and_then(std::fs::canonicalize).ok();
     let adapter = McpAdapter {
         state_dir,
@@ -1735,8 +1728,6 @@ mod tests {
     fn a_view_that_left_workspaces_out_lists_every_tool() {
         use super::tool_list::hooks_reporting_in_view as reporting;
         use std::path::Path;
-        // The state without session `codex.b`: its JSON form, less that
-        // session's entries.
         let mut json = serde_json::to_value(hooked_state()).unwrap();
         for field in ["sessions", "activity"] {
             json[field].as_object_mut().unwrap().remove("codex.b");
@@ -1761,12 +1752,10 @@ mod tests {
         ));
 
         let (mut view, mut summary) = (whole.clone(), whole_summary.clone());
-        // As if only leaving the nested workspace out made it fit.
         langspan_core::shrink_status(&mut view, &mut summary, |view, _| {
             !view.workspaces().contains_key("inner")
         });
         assert!(view.sessions().contains_key("claude-code.a"));
-        // The view alone would find the outer workspace's hooks reporting.
         assert!(super::hooks_reporting(
             &view,
             "claude-code",
@@ -1783,7 +1772,6 @@ mod tests {
         use std::path::Path;
         let state = hooked_state();
         let quiet = super::HOOK_QUIET_MS;
-        // Claude Code in the outer workspace, from its root or below it.
         assert!(reporting(
             &state,
             "claude-code",
@@ -1798,7 +1786,6 @@ mod tests {
             2_000,
             quiet
         ));
-        // The nested workspace is the deepest: only Codex reported there.
         assert!(!reporting(
             &state,
             "claude-code",
@@ -1814,7 +1801,6 @@ mod tests {
             quiet
         ));
         assert!(!reporting(&state, "codex", Path::new("/r"), 2_000, quiet));
-        // A prefix that is not a path ancestor is not the workspace.
         assert!(!reporting(
             &state,
             "claude-code",
@@ -1822,7 +1808,6 @@ mod tests {
             2_000,
             quiet
         ));
-        // Activity from an earlier generation does not count.
         assert!(!reporting(
             &state,
             "claude-code",
@@ -1830,7 +1815,6 @@ mod tests {
             2_000,
             quiet
         ));
-        // Quiet for the whole period: no longer reporting.
         assert!(reporting(
             &state,
             "claude-code",
@@ -1845,7 +1829,6 @@ mod tests {
             1_000 + quiet,
             quiet
         ));
-        // An unregistered directory, or no state at all.
         assert!(!reporting(
             &state,
             "claude-code",
@@ -1905,7 +1888,6 @@ mod tests {
             },
             0,
         );
-        // Only hook runs, never a prompt or an edit.
         let at = 5 * quiet;
         run(
             &mut state,
@@ -1923,7 +1905,6 @@ mod tests {
             at + 1,
             quiet
         ));
-        // A prompt long ago, then only hook runs: still reporting.
         let mut activity = state.activity()["claude-code.reader"].clone();
         activity.last_ms = 1;
         langspan_core::StatusRecord::Activity {
@@ -1939,7 +1920,6 @@ mod tests {
             at + quiet - 1,
             quiet
         ));
-        // Once the hook runs stop for the whole period, it is not.
         assert!(!reporting(
             &state,
             "claude-code",
@@ -1954,7 +1934,7 @@ mod tests {
         use super::ToolList;
         assert_eq!(ToolList::parse(None, None), Ok(ToolList::All));
         assert_eq!(ToolList::parse(Some("all"), None), Ok(ToolList::All));
-        for host in crate::tool_names::HOOKED_HOSTS {
+        for host in crate::hosts::tool_names::HOOKED_HOSTS {
             assert_eq!(
                 ToolList::parse(Some("hooked"), Some(host)),
                 Ok(ToolList::Hooked {
@@ -1972,7 +1952,6 @@ mod tests {
         ] {
             assert!(ToolList::parse(tools, host).is_err(), "{tools:?} {host:?}");
         }
-        // Every hidden tool is one the server serves.
         for name in super::HIDDEN_WHEN_HOOKED {
             assert!(super::TOOL_NAMES.contains(name), "{name}");
         }
@@ -2032,7 +2011,6 @@ mod tests {
         assert_eq!(error["outcome"], "landed");
         assert_eq!(error["exit_code"], 0);
         assert!(error["message"].as_str().unwrap().contains("--json"));
-        // One that fits is sent as it is.
         let small = CallToolResult::structured(json!({"result": "landed", "exit_code": 0}));
         assert_eq!(super::within_one_frame(small.clone(), "land-1"), small);
     }

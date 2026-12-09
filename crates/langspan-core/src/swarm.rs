@@ -9,10 +9,10 @@ mod notices;
 mod rebind;
 pub(crate) use add::expired_requests;
 pub(crate) use notices::{confirm_notices, wait_notice};
-pub(crate) use rebind::check_replaced;
+pub(crate) use rebind::{check_replaced, message_recipient};
 
 pub const MAX_SWARM: usize = 4;
-pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST, CODEX_HOST];
+pub const SWARM_HOSTS: &[&str] = &[CLAUDE_CODE_HOST, CODEX_HOST, ANTIGRAVITY_HOST];
 const JOIN_WAIT_MS: u64 = 20_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -150,11 +150,21 @@ pub(crate) enum WaitSource {
     Unknown,
 }
 
+type SourceLabel = WaitSource;
+
+fn hooks() -> SourceLabel {
+    WaitSource::Hooks
+}
+
+fn read_source<'de, D: serde::Deserializer<'de>>(input: D) -> Result<SourceLabel, D::Error> {
+    WaitSource::deserialize(input)
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SwarmWait {
     pub kind: WaitKind,
     pub since: Stamp,
-    #[serde(default)]
+    #[serde(default = "hooks", deserialize_with = "read_source")]
     pub(crate) wait_source: WaitSource,
 }
 
@@ -205,6 +215,8 @@ pub struct Swarm {
     session_exit_notices: BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "crate::is_zero_u64")]
     notice_sequence: u64,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    agy_member_by_reserved_id: BTreeMap<String, String>,
 }
 
 /// Only the reserved roster enters a member's brief.
@@ -259,7 +271,7 @@ fn validate_reservation(state: &State, r: &SwarmReservation) -> Result<(), CoreE
     if !SWARM_HOSTS.contains(&r.host.as_str()) {
         return Err(error(
             "host_not_offered",
-            "Choose Claude Code or Codex for this swarm.",
+            "Choose Claude Code, Codex or Antigravity for this swarm.",
         ));
     }
     validate_id(&r.name, "member name")?;
@@ -332,6 +344,7 @@ fn reserve(
         pending_notices: Vec::new(),
         session_exit_notices: BTreeMap::new(),
         notice_sequence: 0,
+        agy_member_by_reserved_id: BTreeMap::new(),
         swarm_id: swarm_id.into(),
         workspace_id: workspace.into(),
         started,
@@ -360,6 +373,7 @@ impl Swarm {
             pending_notices: Vec::new(),
             session_exit_notices: BTreeMap::new(),
             notice_sequence: 0,
+            agy_member_by_reserved_id: BTreeMap::new(),
             swarm_id: self.swarm_id.clone(),
             workspace_id: self.workspace_id.clone(),
             members: self.members.clone(),
@@ -549,25 +563,17 @@ fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), Cor
         Event::SessionWaitingObserved {
             session_id,
             waiting,
+            wait_source,
             at,
             ..
         } => {
-            let member = swarm.session(state, session_id)?;
-            if member.state != SwarmMemberState::Joined || *waiting == Some(WaitKind::NotJoined) {
-                return Err(invalid(
-                    "Only a joined session can report a permission prompt, question or idle pane.",
-                ));
-            }
-            if member.waiting.map(|w| w.kind) != *waiting {
-                member.waiting = waiting.map(|kind| SwarmWait {
-                    kind,
-                    since: *at,
-                    wait_source: WaitSource::Hooks,
-                });
-            }
+            swarm.session(state, session_id)?.observe_wait(
+                *waiting,
+                wait_source.as_deref(),
+                *at,
+            )?;
         }
         Event::SwarmStopped { .. } => {
-            // Keep the last observed pane and member state for cleanup on retry.
             swarm.stopped = true;
             for member in &mut swarm.members {
                 member.waiting = None;
@@ -777,6 +783,7 @@ pub(crate) fn decide_swarm(
         Command::ObserveSessionWaiting {
             session_id,
             waiting,
+            wait_source,
         } => {
             let session = current_session(state, session_id)?;
             let swarm = live_in(state, &session.workspace_id)
@@ -785,6 +792,7 @@ pub(crate) fn decide_swarm(
                 swarm_id: swarm.swarm_id.clone(),
                 session_id: session_id.clone(),
                 waiting: *waiting,
+                wait_source: wait_source.clone(),
                 at,
             }
         }
@@ -923,7 +931,7 @@ impl SwarmMember {
                 (
                     CLAUDE_CODE_HOST | CODEX_HOST | ANTIGRAVITY_HOST,
                     "SessionStart"
-                )
+                ) | (ANTIGRAVITY_HOST, "PreInvocation")
             )
         {
             return Err(invalid("Expected the joined session's first start hook."));
@@ -935,8 +943,34 @@ impl SwarmMember {
         Ok(())
     }
 
-    // Bound the JSON keys and punctuation, then count the present values.
-    // Small lanes keep their previous allowance of 345 bytes plus identifiers.
+    fn observe_wait(
+        &mut self,
+        waiting: Option<WaitKind>,
+        source: Option<&str>,
+        at: Stamp,
+    ) -> Result<(), CoreError> {
+        if self.state != SwarmMemberState::Joined || waiting == Some(WaitKind::NotJoined) {
+            return Err(invalid(
+                "Only a joined session can report a permission prompt, question or idle pane.",
+            ));
+        }
+        let source = match source {
+            None => hooks(),
+            Some("inferred") if matches!(waiting, None | Some(WaitKind::Permission)) => {
+                WaitSource::Inferred
+            }
+            _ => return Err(invalid("Only a permission wait can be inferred.")),
+        };
+        if self.waiting.map(|w| (w.kind, w.wait_source)) != waiting.map(|kind| (kind, source)) {
+            self.waiting = waiting.map(|kind| SwarmWait {
+                kind,
+                since: at,
+                wait_source: source,
+            });
+        }
+        Ok(())
+    }
+
     fn dashboard_bytes(&self, waiting: Option<SwarmWait>) -> usize {
         let decimal = |n: u64| n.checked_ilog10().unwrap_or(0) as usize + 1;
         let stamp = |at: Stamp| 24 + decimal(at.generation) + decimal(at.at_ms);
@@ -979,7 +1013,9 @@ impl SwarmMember {
             });
         }
         if self.state != SwarmMemberState::Started {
-            return self.waiting;
+            return self.waiting.filter(|w| {
+                self.reservation.host != crate::ANTIGRAVITY_HOST || w.kind != WaitKind::Idle
+            });
         }
         let pane = self.pane.as_ref()?;
         let started = pane.started;
@@ -989,7 +1025,6 @@ impl SwarmMember {
             let anchor = state
                 .clock_anchor
                 .filter(|a| a.generation == state.generation)?;
-            // For an unanchored start, allow a full window from this boot.
             pane.started_wall_ms.map_or_else(
                 || now.saturating_sub(anchor.clock_ms),
                 |start| anchor.wall(now).saturating_sub(start),
@@ -1058,7 +1093,6 @@ pub(crate) fn views(state: &State, now: u64) -> (Vec<SwarmView>, u32) {
                     session_id: m.reservation.session_id.clone(),
                     kind,
                 });
-            // Each lane shows its own wait, the derived not-joined included.
             let mut roster = swarm.roster();
             if swarm.running() && roster.members.len() > MAX_SWARM {
                 roster.members.retain(|m| m.live() || m.departed_lead());

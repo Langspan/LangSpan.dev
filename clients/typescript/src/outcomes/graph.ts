@@ -1,7 +1,3 @@
-// Outcomes: scans, hosts, checkouts and uncoordinated changes; the source
-// graph and write checks; interface notices, outlines and what is told
-// between steps (`Outcome` in `crates/langspan-core/src/outcome.rs`, in its
-// order).
 
 import type {
   BlindSpots,

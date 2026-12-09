@@ -83,9 +83,10 @@ shows what it started.**
 - **One loop per state directory.** The loop holds a lock in
   `dispatch/loop.lock`; a second one is refused and names the first.
 - **Records.** Each start is a line of `dispatch/started.jsonl`: the
-  issue, the attempt, the model, the host's process identity, the time and
-  the log. The number of attempts comes from it, and there is no cap. The
-  prompt given is kept beside the log.
+  host, the issue, the attempt, the model, the host's process identity, the
+  time and the log. The number of attempts comes from it, and there is no
+  cap. The prompt given is kept beside the log. A line without the host was
+  recorded by LangSpan < 0.29 and is reported as such, not read.
 - **Refill.** With `--refill N`, a pass that leaves more than 2 slots free
   appends up to N open issues to the queue file, highest first by their
   priority labels (`P1`, `P2`, `moscow: must`, `moscow: should`,

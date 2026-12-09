@@ -64,7 +64,7 @@ does decides whether the window may reach past them.
 | --- | --- |
 | Text | At most 40 lines and at most eight files per session, with a count of the rest. |
 | `--json` | Carries `window` (`from_ms`, `to_ms`, Unix milliseconds), `sessions`, `refusals`, `checks`, `landings`, `open`, `truncated` and, when there are any, `undated` and `omitted_sessions`. |
-| MCP `langspan_today` | `workspace_id` and `since`, both optional. Returns the same text, labelled as data, within 2,400 bytes. |
+| MCP `langspan_today` | `workspace_id` and `since`, both optional. Returns the same text, labeled as data, within 2,400 bytes. |
 | Daemon down | Exits 1 with "coordination unavailable". |
 
 The text also carries one line with this month's refusal count

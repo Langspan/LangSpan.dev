@@ -77,7 +77,6 @@ def measure(base):
             canaries["grader_read_denied"] = denied.returncode != 0 and "not permitted" in denied.stderr.lower()
             touch = call(wrapper, ["/usr/bin/touch", base/"outside-write"])
             canaries["outside_write_denied"] = touch.returncode != 0 and not (base/"outside-write").exists()
-            # Observe bind itself separately from the Rust fixture's readiness timeout.
             bind = call(wrapper, ["/usr/bin/perl", "-MSocket", "-e",
                                   'socket(S,PF_UNIX,SOCK_STREAM,0) && bind(S,sockaddr_un($ARGV[0])) or die "$!";',
                                   scratch/"control.sock"])

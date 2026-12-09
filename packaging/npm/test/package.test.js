@@ -1,12 +1,7 @@
-// Tests the npm package against a release that a local HTTP server serves:
-// real downloads, the system's tar, the staging script and the launcher as
-// child processes. The archives hold a shell script in place of the binary,
-// the same for every target, so each target's install runs on this machine;
-// with LANGSPAN_BIN set, the launcher also runs that real binary.
 'use strict';
 
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -15,15 +10,13 @@ const path = require('node:path');
 const { after, before, test } = require('node:test');
 
 const PACKAGE = path.join(__dirname, '..');
-const { install, pinned } = require(path.join(PACKAGE, 'install.js'));
+const { MAX_ARCHIVE_BYTES, install, pinned } = require(path.join(PACKAGE, 'install.js'));
 const PLATFORMS = [
   ['darwin', 'arm64', 'aarch64-apple-darwin'],
   ['darwin', 'x64', 'x86_64-apple-darwin'],
   ['linux', 'arm64', 'aarch64-unknown-linux-gnu'],
   ['linux', 'x64', 'x86_64-unknown-linux-gnu'],
 ];
-// Prints its arguments, then standard input for `stdin`; ends by SIGTERM for
-// `signal`, else with the exit status its first argument names.
 const BINARY = `#!/bin/sh
 printf '<%s>\\n' "$@"
 [ "$1" = stdin ] && cat
@@ -38,7 +31,6 @@ const requests = [];
 
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
-/** Packs one archive per target under `folder`, as the release workflow lays them out. */
 function publish(folder, binary) {
   const release = path.join(base, folder, 'v9.9.9');
   fs.mkdirSync(release, { recursive: true });
@@ -56,7 +48,6 @@ function publish(folder, binary) {
   return sums;
 }
 
-/** A package staged from `sums` by the real staging script. */
 function staged(name, sums = path.join(base, 'SHA256SUMS')) {
   const out = path.join(base, name);
   const run = spawnSync(process.execPath, [path.join(PACKAGE, 'stage.js'), sums, out], { encoding: 'utf8' });
@@ -64,8 +55,25 @@ function staged(name, sums = path.join(base, 'SHA256SUMS')) {
   return out;
 }
 
-const launch = (root, args, options = {}) =>
-  spawnSync(process.execPath, [path.join(root, 'bin', 'langspan.js'), ...args], { encoding: 'utf8', ...options });
+function launch(root, args, options = {}) {
+  return new Promise((resolve, reject) => {
+    const { input, ...spawnOptions } = options;
+    const child = spawn(process.execPath, [path.join(root, 'bin', 'langspan.js'), ...args], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      ...spawnOptions,
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (status, signal) => resolve({ status, signal, stdout, stderr }));
+    if (input !== undefined) child.stdin.end(input);
+    else child.stdin.end();
+  });
+}
 
 before(async () => {
   base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'langspan-npm-'));
@@ -74,9 +82,7 @@ before(async () => {
   server = http.createServer((request, response) => {
     requests.push(request.url);
     fs.readFile(path.join(base, request.url), (error, bytes) => {
-      // Tests block the event loop in `spawnSync` between requests; closing
-      // each response avoids a stale keep-alive socket returning ECONNRESET.
-      response.writeHead(error ? 404 : 200, { Connection: 'close' }).end(error ? 'not found' : bytes);
+      response.writeHead(error ? 404 : 200).end(error ? 'not found' : bytes);
     });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -85,6 +91,7 @@ before(async () => {
 
 after(() => {
   server.close();
+  server.closeAllConnections();
   fs.rmSync(base, { recursive: true, force: true });
 });
 
@@ -97,10 +104,10 @@ test('each platform installs its pinned archive with one download, and the launc
     assert.match(done, /SHA-256 matches this package's SHA256SUMS: [0-9a-f]{64}\n/);
     assert.deepEqual(fs.readdirSync(path.join(root, 'vendor')), ['langspan']);
 
-    const run = launch(root, ['7', 'two words', '', '--flag=*', '$HOME']);
+    const run = await launch(root, ['7', 'two words', '', '--flag=*', '$HOME']);
     assert.equal(run.stdout, '<7>\n<two words>\n<>\n<--flag=*>\n<$HOME>\n');
     assert.equal(run.status, 7);
-    const piped = launch(root, ['stdin'], { input: 'a hook event' });
+    const piped = await launch(root, ['stdin'], { input: 'a hook event' });
     assert.equal(piped.stdout, '<stdin>\na hook event');
     assert.equal(piped.status, 0);
   }
@@ -109,33 +116,32 @@ test('each platform installs its pinned archive with one download, and the launc
 test('the launcher ends by the signal that ended the binary', async () => {
   const root = staged('signal');
   await install({ root, base: `${url}/release` });
-  assert.equal(launch(root, ['signal']).signal, 'SIGTERM');
+  assert.equal((await launch(root, ['signal'])).signal, 'SIGTERM');
 });
 
-test('the launcher runs the real binary with its output and exit status', { skip: !process.env.LANGSPAN_BIN && 'LANGSPAN_BIN is not set' }, () => {
+test('the launcher runs the real binary with its output and exit status', { skip: !process.env.LANGSPAN_BIN && 'LANGSPAN_BIN is not set' }, async () => {
   const root = staged('real');
   fs.mkdirSync(path.join(root, 'vendor'));
   fs.symlinkSync(process.env.LANGSPAN_BIN, path.join(root, 'vendor', 'langspan'));
   for (const args of [['--version'], ['no-such-command']]) {
     const direct = spawnSync(process.env.LANGSPAN_BIN, args, { encoding: 'utf8' });
-    const run = launch(root, args);
+    const run = await launch(root, args);
     assert.deepEqual([run.status, run.stdout, run.stderr], [direct.status, direct.stdout, direct.stderr]);
   }
-  assert.notEqual(launch(root, ['no-such-command']).status, 0);
+  assert.notEqual((await launch(root, ['no-such-command'])).status, 0);
 });
 
 test('an archive that differs from the pinned digest installs nothing', async () => {
   const root = staged('altered-root');
   await assert.rejects(install({ root, base: `${url}/altered` }), /does not match the one this package pins; nothing was installed/);
   assert.equal(fs.existsSync(path.join(root, 'vendor')), false);
-  assert.equal(launch(root, ['status']).status, 127);
+  assert.equal((await launch(root, ['status'])).status, 127);
 });
 
 test('a failed download, or one over the size bound, installs nothing', async () => {
   const root = staged('failed');
   await assert.rejects(install({ root, base: `${url}/missing` }), /could not download http:.*\/missing\/v9\.9\.9\/.* \(HTTP 404\); nothing was installed/);
   await assert.rejects(install({ root, base: `${url}/release`, maxBytes: 16 }), /it is more than 16 bytes\); nothing was installed/);
-  // A port nothing listens on: one a server had and gave up.
   const closed = http.createServer();
   await new Promise((resolve) => closed.listen(0, '127.0.0.1', resolve));
   const { port } = closed.address();
@@ -162,8 +168,8 @@ test('the install script of an unstaged package fails without a download', () =>
   assert.deepEqual(fs.readdirSync(root), ['install.js']);
 });
 
-test('the launcher without a binary says how to install it', () => {
-  const run = launch(staged('no-binary'), ['status']);
+test('the launcher without a binary says how to install it', async () => {
+  const run = await launch(staged('no-binary'), ['status']);
   assert.equal(run.status, 127);
   assert.match(run.stderr, /could not run .*vendor\/langspan \(ENOENT\)[^]*npm rebuild langspan/);
 });
@@ -188,7 +194,6 @@ test('staging refuses checksums that are not one whole release', () => {
     [sums.replace(/^.*x86_64-apple-darwin\.tar\.gz\n/m, ''), /lists no archive for x86_64-apple-darwin/],
     [sums.replace('langspan-v9.9.9-x86_64-apple-darwin.tar.gz', 'langspan-v9.9.8-x86_64-apple-darwin.tar.gz'), /archives of 2 versions/],
     [`${sums}${digest}  langspan-v9.9.9-x86_64-apple-darwin.tar.gz\n`, /lists two archives for x86_64-apple-darwin/],
-    // A name that holds a path is not an archive line.
     [sums.replace('langspan-v9.9.9-x86_64-apple-darwin.tar.gz', '../langspan-v9.9.9-x86_64-apple-darwin.tar.gz'), /lists no archive for x86_64-apple-darwin/],
   ];
   for (const [index, [text, says]] of cases.entries()) {
@@ -200,4 +205,11 @@ test('staging refuses checksums that are not one whole release', () => {
     assert.match(run.stderr, /^langspan npm stage: SHA256SUMS lists/);
     assert.equal(fs.existsSync(`${file}-out`), false);
   }
+});
+
+test('MAX_ARCHIVE_BYTES matches scripts/install.sh', () => {
+  const installer = fs.readFileSync(path.join(PACKAGE, '..', '..', 'scripts', 'install.sh'), 'utf8');
+  const match = installer.match(/download "\$base\/\$archive" "\$tmp\/\$archive" (\d+)/);
+  assert.ok(match, 'scripts/install.sh must pass the archive byte bound to download');
+  assert.equal(MAX_ARCHIVE_BYTES, Number(match[1]));
 });

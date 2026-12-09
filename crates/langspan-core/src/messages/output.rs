@@ -116,8 +116,6 @@ fn apply_message_acknowledged(
     session_id: &String,
 ) -> Result<(), CoreError> {
     known_session(state, session_id)?;
-    // Sessions of this generation that a message for everyone is
-    // still owed to; once none is left it is done.
     let current: Vec<String> = state
         .sessions
         .values()
@@ -126,57 +124,51 @@ fn apply_message_acknowledged(
         })
         .map(|session| session.session_id.clone())
         .collect();
-    if let Some(messages) = state.messages.get_mut(workspace_id) {
-        // A message the cap already dropped has nothing left to mark.
-        if let Some(index) = messages
+    if let Some(messages) = state.messages.get_mut(workspace_id)
+        && let Some(index) = messages
             .iter()
             .position(|message| &message.message_id == message_id)
+    {
+        let message = &mut messages[index];
+        if matches!(&message.to, Recipient::NextSession { reserved_for: Some(owner) } if owner != session_id)
         {
-            let message = &mut messages[index];
-            if matches!(&message.to, Recipient::NextSession { reserved_for: Some(owner) } if owner != session_id)
-            {
-                return Err(error(
-                    "invalid_event",
-                    "Only the reserved session can acknowledge this handoff",
-                ));
-            }
-            // The history keeps every reader, for a withdrawal.
-            if owed_to(message, session_id, true)
-                && let Some(record) =
-                    state
-                        .message_history
-                        .get_mut(workspace_id)
-                        .and_then(|history| {
-                            history
-                                .iter_mut()
-                                .find(|record| &record.message_id == message_id)
-                        })
-                && !record.acknowledged.contains(session_id)
-            {
-                record.acknowledged.push(session_id.clone());
-            }
-            let done = match message.to {
-                Recipient::Everyone {} => {
-                    if !message.acknowledged.contains(session_id) {
-                        message.acknowledged.push(session_id.clone());
-                    }
-                    current
-                        .iter()
-                        .all(|session| !owed_to(message, session, false))
+            return Err(error(
+                "invalid_event",
+                "Only the reserved session can acknowledge this handoff",
+            ));
+        }
+        if owed_to(message, session_id, true)
+            && let Some(record) = state
+                .message_history
+                .get_mut(workspace_id)
+                .and_then(|history| {
+                    history
+                        .iter_mut()
+                        .find(|record| &record.message_id == message_id)
+                })
+            && !record.acknowledged.contains(session_id)
+        {
+            record.acknowledged.push(session_id.clone());
+        }
+        let done = match message.to {
+            Recipient::Everyone {} => {
+                if !message.acknowledged.contains(session_id) {
+                    message.acknowledged.push(session_id.clone());
                 }
-                // A session that becomes concerned later is still owed it:
-                // it stays held until the cap drops it.
-                Recipient::Paths { .. } => {
-                    if !message.acknowledged.contains(session_id) {
-                        message.acknowledged.push(session_id.clone());
-                    }
-                    false
-                }
-                Recipient::Session { .. } | Recipient::NextSession { .. } => true,
-            };
-            if done {
-                messages.remove(index);
+                current
+                    .iter()
+                    .all(|session| !owed_to(message, session, false))
             }
+            Recipient::Paths { .. } => {
+                if !message.acknowledged.contains(session_id) {
+                    message.acknowledged.push(session_id.clone());
+                }
+                false
+            }
+            Recipient::Session { .. } | Recipient::NextSession { .. } => true,
+        };
+        if done {
+            messages.remove(index);
         }
     }
     Ok(())

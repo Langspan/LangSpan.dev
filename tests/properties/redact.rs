@@ -65,7 +65,6 @@ fn near_the_limit(secret: &str, limit: usize, slack: usize) -> String {
     let room = limit.saturating_sub(secret.len() + slack + 1);
     let mut text = "run x ".repeat(room / 6 + 1);
     text.truncate(room);
-    // A key starts a word.
     text.push(' ');
     text.push_str(secret);
     text

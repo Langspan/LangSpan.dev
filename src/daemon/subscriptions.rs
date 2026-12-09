@@ -50,7 +50,10 @@ enum Control {
 pub(super) struct Hub(mpsc::SyncSender<Control>, pub(super) relay::Relay);
 
 impl Hub {
-    pub(super) fn start(state_dir: &Path) -> Result<Self, crate::Error> {
+    pub(super) fn start(
+        state_dir: &Path,
+        _store: &crate::store::Store,
+    ) -> Result<Self, crate::Error> {
         let reader = EventReader::open(&state_dir.join("state.sqlite3")).map_err(|e| {
             format!("open the subscriptions' reader on the coordination store: {e}")
         })?;
@@ -102,9 +105,8 @@ fn fan_out(controls: &mpsc::Receiver<Control>, reader: &EventReader) {
                 Err(error) => {
                     let message = error.to_string();
                     if last_error.as_ref() != Some(&message) {
-                        eprintln!(
-                            "{}",
-                            serde_json::json!({"level":"error","event":"subscriptions_read_failed","detail":message})
+                        crate::text::log_line::log_json(
+                            &serde_json::json!({"level":"error","event":"subscriptions_read_failed","detail":message}),
                         );
                         last_error = Some(message);
                     }
@@ -316,7 +318,6 @@ mod tests {
         assert_eq!(started(Some(0), (0, 0)), 0);
         assert_eq!(started(Some(0), (1, 40)), 0);
         assert_eq!(started(Some(40), (1, 40)), 40);
-        // Compacted through 29: the event after 29 is the oldest kept.
         assert_eq!(started(Some(29), (30, 40)), 29);
         assert_eq!(started(Some(4096), (1, 2 * RESUME_EVENTS)), 4096);
     }

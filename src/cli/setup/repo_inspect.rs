@@ -21,7 +21,7 @@ fn git(root: &Path, args: &[&str], limit: usize) -> Result<Option<String>, Error
     let (status, out) = crate::git::run_with_env(root, args, &[], deadline(), limit)?;
     match status.code() {
         Some(0) => Ok(Some(String::from_utf8(out)?.trim_end().to_owned())),
-        Some(1) => Ok(None), // Git found no matching ref.
+        Some(1) => Ok(None),
         _ => Err(format!("Could not read the repository ({status}). Check its Git state.").into()),
     }
 }
@@ -30,7 +30,7 @@ pub(super) fn remotes(root: &Path) -> Result<Vec<String>, Error> {
     let out = git(root, &["remote"], 8192)?.ok_or("Could not read the configured Git remotes.")?;
     Ok(out
         .lines()
-        .filter(|r| crate::integrate::revision(r).is_ok())
+        .filter(|r| crate::checks::integrate::revision(r).is_ok())
         .map(str::to_owned)
         .collect())
 }
@@ -41,14 +41,17 @@ pub(super) fn remote_head(root: &Path, remote: &str) -> Result<Option<String>, E
     Ok(
         git(root, &["symbolic-ref", "--quiet", &reference], 4096)?.and_then(|s| {
             s.strip_prefix(&prefix)
-                .and_then(|name| crate::integrate::revision(name).ok())
+                .and_then(|name| crate::checks::integrate::revision(name).ok())
                 .map(str::to_owned)
         }),
     )
 }
 
 pub(super) fn branch(root: &Path, remote: &str, name: &str) -> Result<Option<String>, Error> {
-    if crate::integrate::revision(name).is_err() || name == "HEAD" || name.starts_with("refs/") {
+    if crate::checks::integrate::revision(name).is_err()
+        || name == "HEAD"
+        || name.starts_with("refs/")
+    {
         return Ok(None);
     }
     for reference in [
@@ -101,14 +104,14 @@ pub(super) fn in_index(root: &Path) -> Result<bool, Error> {
 pub(super) fn policy_at(
     root: &Path,
     revision: &str,
-) -> Result<Option<crate::landing::gate::Config>, Error> {
+) -> Result<Option<crate::checks::landing::gate::Config>, Error> {
     let Some(record) = kind(root, revision, POLICY)?.filter(|r| !r.is_empty()) else {
         return Ok(None);
     };
     if !record.starts_with("100644 blob ") && !record.starts_with("100755 blob ") {
         return Err(format!("{POLICY} on {revision} is not a regular file.").into());
     }
-    Ok(Some(crate::landing::gate::read(
+    Ok(Some(crate::checks::landing::gate::read(
         root,
         revision,
         deadline(),

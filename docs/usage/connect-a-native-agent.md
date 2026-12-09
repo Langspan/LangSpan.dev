@@ -313,7 +313,7 @@ Remove the managed entries with the matching vendor:
 
 ### What a hook decides
 
-A hook returns a labelled denial for a fresh current conflict or a fresh
+A hook returns a labeled denial for a fresh current conflict or a fresh
 `stale_base` result. Admission, unsupported input, unavailable coordination, and
 unknown outcomes return no permission decision. The agent's existing prompts and
 rules remain in control.
@@ -397,13 +397,13 @@ Linked worktrees, subagents and mixed-host runs are not yet observed.
 An empty `mcp_config.json`, which Antigravity leaves at both levels, is taken as
 an empty configuration. Antigravity's App, CLI and IDE all read these files.
 
-Its `hooks.json` maps hook names to definitions, so LangSpan's entries are the
-definition named `langspan`, beside your own. Each installed command names its
+LangSpan uses the `langspan` hook group at user level and, on trunk,
+`langspan-project` in the workspace. Each installed command names its
 event with `--event`. Each has a 5-second timeout:
 
 | Event | Matcher | What LangSpan does |
 | --- | --- | --- |
-| `PreToolUse` | `edit_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `run_command` | Admission; a conflict or stale source is `{"decision":"deny"}` with a labelled reason, anything else `{"decision":"allow"}` |
+| `PreToolUse` | `edit_file`, `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `run_command` | Admission; a conflict or stale source is `{"decision":"deny"}` with a labeled reason, anything else `{"decision":"allow"}` |
 | `PostToolUse` | the same, and `read_file` and `view_file` | Records the result, the version read, or the shell command's changes |
 | `SessionStart` | none | Registers the session and adds the briefing as a system message in `injectSteps` |
 | `PreInvocation` | none | Before each model call: news from peers since the session was last told, as a system message; at the first call of an execution, the prompt summary and code briefing too |
@@ -420,7 +420,7 @@ an earlier install wrote it: run the install command again.
 | Other events | Every other event's answer, other than a briefing, is `{}`. |
 | Session | A conversation is one session in each workspace it works in, appearing as `antigravity.<conversationId>.w<digest of the workspace>`; with several workspace folders, each is registered and briefed at `SessionStart` and `PreInvocation`. |
 | Tool call | Identified by its `stepIdx`. |
-| User-level hook | Steps aside for the workspace's `.agents/hooks.json` only while that file's `langspan` definition is not `"enabled": false`. |
+| User-level hook | Steps aside when the workspace's `.agents/hooks.json` contains an enabled LangSpan project hook. |
 | Not registered | Antigravity has no session-end event, and its `Stop` requires a decision, so neither is registered. |
 | Held regions | An `edit_file` or `replace_file_content` holds the region it replaces; `write_to_file` and `multi_replace_file_content` hold the whole file. |
 | Limits | `admit --ttl-ms` is capped at 60 seconds. A resumed conversation (`--conversation`) sends no `SessionStart`, so its first `PreInvocation` registers it. |
@@ -473,7 +473,7 @@ skips an unapproved hook. `hermes hooks list` shows which it approved, and
 
 | Event | Matcher | What LangSpan does |
 | --- | --- | --- |
-| `pre_tool_call` | `write_file`, `patch`, `terminal` | Admission; a conflict or stale source is `{"decision":"block"}` with a labelled reason, which the model gets as the tool's error. Anything else prints nothing |
+| `pre_tool_call` | `write_file`, `patch`, `terminal` | Admission; a conflict or stale source is `{"decision":"block"}` with a labeled reason, which the model gets as the tool's error. Anything else prints nothing |
 | `post_tool_call` | the same, and `read_file` and `search_files` | Records the result, the version read, or the shell command's changes |
 | `pre_llm_call` | none | Once per turn: at the first, registers the session and adds the start briefing; at every turn, the prompt summary and news from peers, as `{"context": ...}` |
 | `on_session_finalize` | none | Ends the session when the CLI or gateway tears it down |
@@ -492,30 +492,21 @@ real run showed and what is still unverified.
 ## Removing an earlier Gemini CLI install
 
 LangSpan no longer supports Gemini CLI: Google deprecated it in favor of the
-Antigravity CLI. To remove LangSpan's entries from an earlier install, run these
-commands. Without `--apply`, each one previews its change:
+Antigravity CLI. LangSpan no longer removes what an earlier install wrote:
+`langspan hook gemini-cli` (which an earlier install's hooks run),
+`install --hosts gemini-cli`, `uninstall --hosts gemini-cli` and
+`hooks install|remove gemini-cli` are refused with one line that names the
+files to clean. Clean them by hand:
 
-```sh
-./target/release/langspan uninstall --hosts gemini-cli --apply
-./target/release/langspan hooks remove gemini-cli --root /path/to/checkout --apply
-```
-
-| Command | Removes |
+| File | Remove |
 | --- | --- |
-| `uninstall --hosts gemini-cli` | LangSpan's user-level hooks and its `langspan` MCP server entry from `~/.gemini/settings.json` (`$GEMINI_CLI_HOME/.gemini/settings.json` when `GEMINI_CLI_HOME` is set), and LangSpan's marked skill section from `~/.gemini/GEMINI.md`. |
-| `hooks remove gemini-cli` | LangSpan's project hooks from `.gemini/settings.json`. |
+| `~/.gemini/settings.json` | The hook entries whose command runs `langspan hook gemini-cli`, and the `langspan` entry under `mcpServers`. |
+| `.gemini/settings.json` in each project | The hook entries whose command runs `langspan hook gemini-cli`. |
+| `~/.gemini/GEMINI.md` | The section between LangSpan's marker lines, which Antigravity also reads. |
 
-Every other byte of these files stays. `langspan doctor` reports leftover
-LangSpan Gemini CLI hooks or MCP entries as FIX, with the command that removes
-them.
-
-Until you remove them, LangSpan's leftover Gemini CLI hooks do nothing: the
-hook prints `{}`, so Gemini CLI's own approval decides, and it records nothing
-and starts no coordinator.
-
-At session start it prints one line on stderr that
-says how to remove the hook. This compatibility path is kept for one release.
-`hooks install gemini-cli` and `install --hosts gemini-cli` are refused.
+Until you remove them, each leftover hook prints that line on stderr and exits
+1, which Gemini CLI reports as a warning without blocking the tool. It records
+nothing and starts no coordinator.
 [ADR 0033](../adr/0033-gemini-cli-adapter.md) records the removal.
 
 ## The LangSpan skill
@@ -561,8 +552,8 @@ install before any write, and `uninstall --apply` removes only LangSpan's. Every
 command and tool they name is checked against the help and the MCP tool list.
 
 An earlier Gemini CLI install may have written a LangSpan section to
-`~/.gemini/GEMINI.md`, which Antigravity also reads. `langspan uninstall --hosts
-gemini-cli --apply` removes that section.
+`~/.gemini/GEMINI.md`, which Antigravity also reads. Remove it by hand
+([removing an earlier Gemini CLI install](#removing-an-earlier-gemini-cli-install)).
 
 ### What the skill install leaves alone
 

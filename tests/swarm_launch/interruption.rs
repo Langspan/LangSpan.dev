@@ -3,8 +3,8 @@ use std::os::unix::process::ExitStatusExt;
 
 fn interrupt(f: &Fixture, checkpoint: &str, extra: &[&str]) {
     let real = f.base.join("tools/tmux");
-    let wrapper = f.base.join("bin/tmux");
-    fs::write(
+    let wrapper = f.tmux_stub_path();
+    support::write_executable(
         &wrapper,
         format!(
             r#"#!/bin/sh
@@ -21,13 +21,13 @@ exec "{tmux}" "$@"
             base = f.base.display(),
             tmux = real.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
     let out = support::in_home(&mut cli, &f.home())
         .current_dir(f.root())
         .env("PATH", f.path())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_TEST_SWARM_CALL_MS", "15000")
         .env_remove("TMUX")
         .env_remove("TMUX_PANE")
         .env_remove("LANGSPAN_SWARM")

@@ -160,6 +160,12 @@ fi
 
 if [ "$portable" = true ]; then
   cargo fmt --all -- --check
+  if [ -n "${LANGSPAN_GATE_BASE:-}" ] || git rev-parse -q --verify refs/langspan/land/origin/trunk >/dev/null 2>&1 ||
+    git rev-parse -q --verify refs/remotes/origin/trunk >/dev/null 2>&1; then
+    python3 -I -B "$policy_scripts/content-check.py" --committed .
+  else
+    echo "check.sh: no origin/trunk and no LANGSPAN_GATE_BASE, so no commit messages to check"
+  fi
   cargo deny --locked check
   # cargo-audit reads the RustSec database too, with the ignores deny.toml
   # lists (the script checks each has a reason and a review date still ahead).

@@ -113,7 +113,6 @@ fn java_method_calls_and_constructor_calls_count_their_arguments() {
         ],
         "`this(x)` names no constructor by its text"
     );
-    // A call split over several lines spans all of them.
     let wrapped = calls(
         Language::Java,
         b"class A {\n  void f() {\n    orders.place(\n        cart,\n        coupon);\n  }\n}\n",
@@ -157,14 +156,12 @@ fn csharp_method_calls_and_constructor_calls_count_their_arguments() {
         ],
         "a target-typed `new(...)` and an initializer without arguments name no constructor's count"
     );
-    // A call split over several lines spans all of them.
     let wrapped = calls(
         Language::CSharp,
         b"class A\n{\n    void F()\n    {\n        orders.Place(\n            cart,\n            coupon);\n    }\n}\n",
     )
     .unwrap();
     assert_eq!((wrapped[0].line, wrapped[0].lines), (5, (5, 7)));
-    // In a null-conditional chain, the call is named by its last member.
     assert_eq!(
         found(
             Language::CSharp,
@@ -186,7 +183,6 @@ fn c_calls_count_their_arguments_and_say_whether_they_go_through_a_struct() {
             found(language, source),
             [
                 call("place", 3, Some(2), false),
-                // A function-like macro is called as a function is.
                 call("MAX", 3, Some(2), false),
                 call("notify", 4, Some(1), true),
                 call("log", 5, Some(2), true),
@@ -291,7 +287,6 @@ fn parameter_counts_of_signatures_as_the_index_stores_them() {
             Some((2, Some(2), false)),
         ),
         (Java, "abstract int size()", Some((0, Some(0), false))),
-        // A receiver parameter names the type of `this`; it is never passed.
         (
             Java,
             "void f(Orders this, int a)",
@@ -314,7 +309,6 @@ fn parameter_counts_of_signatures_as_the_index_stores_them() {
             "public Order Place(Cart cart, Coupon coupon)",
             Some((2, Some(2), false)),
         ),
-        // A default makes a parameter optional; `params` takes any number.
         (
             CSharp,
             "public static List<T> Of<T>(string name, int limit = 10, params T[] items) where T : class",
@@ -341,8 +335,6 @@ fn parameter_counts_of_signatures_as_the_index_stores_them() {
             "void IPlacer.Cancel(Order order)",
             Some((1, Some(1), false)),
         ),
-        // An extension method is called as `cart.Total()` or as
-        // `Carts.Total(cart)`, and both are member calls: no single count.
         (CSharp, "public static int Total(this Cart cart)", None),
         (
             CSharp,
@@ -363,13 +355,10 @@ fn parameter_counts_of_signatures_as_the_index_stores_them() {
             "extern int log_line(const char *format, ...)",
             Some((1, None, false)),
         ),
-        // `(void)` takes none; a parameter needs no name in a prototype.
         (C, "static int count(void)", Some((0, Some(0), false))),
         (CHeader, "int sum(int, int *)", Some((2, Some(2), false))),
         (C, "int (*picker(int kind))(int)", Some((1, Some(1), false))),
-        // `f()` declares no parameters before C23 and so accepts any call.
         (C, "int legacy()", None),
-        // A function-like macro, a type and two declarators have no count.
         (CHeader, "#define CLAMP(x, lo, hi)", None),
         (
             CHeader,
@@ -377,11 +366,8 @@ fn parameter_counts_of_signatures_as_the_index_stores_them() {
             None,
         ),
         (CHeader, "int f(int a), g(int b)", None),
-        // Two definitions of one name, or a signature cut at its bound,
-        // have no single count.
         (Rust, "pub fn f(a: u8) | pub fn f(a: u8, b: u8)", None),
         (Rust, "pub fn f(a: u8, b: u…", None),
-        // Not a function.
         (Rust, "pub struct Upload", None),
     ] {
         assert_eq!(counts(language, signature), expected, "{signature}");
@@ -446,9 +432,7 @@ fn ruby_parameter_counts() {
     assert_eq!(a("def audit"), counts(0, Some(0)));
     assert_eq!(a("def place cart, note"), counts(2, Some(2)));
     assert_eq!(a("def all(first, *rest, &block)"), counts(1, None));
-    // Keyword parameters depend on how a call spells its hash.
     assert_eq!(a("def place(cart, retries: 3)"), None);
-    // Not a method.
     assert_eq!(a("class Orders < Base"), None);
     assert_eq!(a("MAX"), None);
 }
@@ -493,7 +477,6 @@ fn php_parameter_counts() {
         a("public function __construct(private Cart $cart, public ?int $k = null)"),
         counts(1, Some(2))
     );
-    // Not a function.
     assert_eq!(a("class Orders extends Base"), None);
     assert_eq!(a("MAX"), None);
 }
@@ -507,10 +490,8 @@ fn cpp_call_sites_count_arguments_and_say_when_they_cannot() {
             [
                 call("place", 2, Some(2), true),
                 call("audit", 3, Some(0), true),
-                // A qualified or templated callee is named by its last part.
                 call("total", 4, Some(3), false),
                 call("first", 5, Some(1), false),
-                // A pack expansion passes any number.
                 call("forward", 6, None, false),
                 call("count", 7, Some(0), false),
             ]
@@ -529,12 +510,10 @@ fn cpp_parameter_counts() {
         })
     };
     assert_eq!(a("int total(int a, int b)"), counts(2, Some(2)));
-    // A default can be left out.
     assert_eq!(
         a("template <typename T> T first(const T& items, int n = 1)"),
         counts(1, Some(2))
     );
-    // C++'s `()` takes none, unlike C's.
     assert_eq!(a("int count()"), counts(0, Some(0)));
     assert_eq!(arity(Language::C, "int count()"), None);
     assert_eq!(a("int log(const char *format, ...)"), counts(1, None));
@@ -542,7 +521,6 @@ fn cpp_parameter_counts() {
         a("template <typename... Args> void forward(int n, Args... rest)"),
         counts(1, None)
     );
-    // As stored for a member and for a method defined outside its class.
     assert_eq!(
         a("virtual Order place(Cart cart) const"),
         counts(1, Some(1))
@@ -552,7 +530,6 @@ fn cpp_parameter_counts() {
         a("Order shop::Orders::place(Cart cart, int n) const"),
         counts(2, Some(2))
     );
-    // Not a function.
     assert_eq!(a("class Orders"), None);
     assert_eq!(a("namespace shop"), None);
 }
@@ -567,7 +544,6 @@ fn kotlin_call_sites_count_arguments_and_say_when_they_cannot() {
             call("audit", 3, Some(0), true),
             call("total", 4, Some(2), false),
             call("listOf", 5, None, false),
-            // The trailing lambda is one more argument.
             call("retry", 6, Some(2), false),
             call("send", 6, Some(0), false),
             call("each", 7, Some(1), false),
@@ -577,7 +553,6 @@ fn kotlin_call_sites_count_arguments_and_say_when_they_cannot() {
     );
     let multiline = "fun run() {\n    retry(3) {\n        send()\n    }\n}\n";
     let retry = calls(Language::Kotlin, multiline.as_bytes()).unwrap();
-    // A write to the lambda's lines may change the call.
     assert_eq!(retry[0].lines, (2, 4), "{retry:?}");
 }
 
@@ -604,12 +579,10 @@ fn kotlin_parameter_counts() {
         a("fun log(vararg lines: String, level: Int)"),
         counts(1, None)
     );
-    // As stored for a method: modifiers a top-level function cannot take.
     assert_eq!(
         a("override suspend fun save(order: Order)"),
         counts(1, Some(1))
     );
-    // Not a function.
     assert_eq!(a("class Orders(val cart: Cart)"), None);
     assert_eq!(a("const val LIMIT"), None);
 }
@@ -623,18 +596,15 @@ fn swift_call_sites_count_arguments_and_trailing_closures() {
             call("place", 2, Some(2), true),
             call("audit", 3, Some(0), true),
             call("total", 4, Some(2), false),
-            // The trailing closure is one more argument.
             call("retry", 5, Some(2), false),
             call("send", 5, Some(0), false),
             call("apply", 6, Some(1), false),
             call("Point", 7, Some(2), false),
-            // `items[0]` is a subscript, not a call; each closure counts.
             call("load", 9, Some(2), false),
         ]
     );
     let multiline = "func run() {\n    retry(3) {\n        send()\n    }\n}\n";
     let retry = calls(Language::Swift, multiline.as_bytes()).unwrap();
-    // A write to the closure's lines may change the call.
     assert_eq!(retry[0].lines, (2, 4), "{retry:?}");
 }
 
@@ -661,10 +631,8 @@ fn swift_parameter_counts() {
         a("func g<T>(_ x: T, done: @escaping () -> Void = {}) throws -> T"),
         counts(1, Some(2))
     );
-    // As stored for a method and an initializer.
     assert_eq!(a("override func save(_ order: Order)"), counts(1, Some(1)));
     assert_eq!(a("init?(items: [Item], limit: Int)"), counts(2, Some(2)));
-    // Not a function.
     assert_eq!(a("class Basket: Base"), None);
     assert_eq!(a("let limit"), None);
 }

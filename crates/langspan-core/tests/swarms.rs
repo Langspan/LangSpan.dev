@@ -12,6 +12,9 @@ mod join_observation;
 #[path = "swarms/rebind.rs"]
 mod rebind;
 
+#[path = "swarms/reserved_recipient.rs"]
+mod reserved_recipient;
+
 #[test]
 fn a_pane_closing_after_session_end_confirms_one_exit_and_one_placed_notice() {
     let mut r = Run::default();
@@ -42,7 +45,6 @@ fn a_pane_closing_after_session_end_confirms_one_exit_and_one_placed_notice() {
     let first = serde_json::to_value(r.send(deliver.clone(), 6).outcome).unwrap();
     let notices = &first["briefing"]["swarm"]["notices"];
     assert_eq!(notices[0][1], "claude-2 left the swarm: its pane closed.");
-    // The first delivery placed nothing. Restart the reducer from the log.
     let mut replay = State::default();
     for e in &r.log {
         apply(&mut replay, e).unwrap();
@@ -310,7 +312,6 @@ fn dashboard_ranks_waits_and_derives_not_joined_after_twenty_seconds() {
     r.ok(wait(1, Some("idle")), 5, 1);
     assert_eq!(r.first(20_002)["session_id"], id(1));
     assert_eq!(r.first(20_003)["kind"], "not_joined");
-    // Each member carries its own wait, the derived one included.
     let members = &r.dashboard(20_003)["swarms"][0]["members"];
     assert_eq!(members[3]["waiting"]["kind"], "not_joined");
     assert_eq!(members[3]["waiting"]["wait_source"], "unknown");

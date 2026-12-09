@@ -25,8 +25,6 @@ import matrix
 
 HERE = Path(__file__).resolve().parent
 VERSION = 1
-# The real hosts a record's agent can name, as LangSpan names a session's
-# host (the part of its ID before the first dot). The stand-in is no host.
 HOSTS = ("claude-code",)
 
 

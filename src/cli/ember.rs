@@ -129,8 +129,6 @@ pub(crate) fn cells(pose: Pose, colour: bool) -> Vec<Vec<Cell>> {
         };
         Some(if colour { ink } else { Ink::Text })
     };
-    // The hop lifts Ember two pixels, one cell row, into the room the sign
-    // takes while waiting; waiting never hops.
     let row = |y: usize| -> &[u8] {
         let y = if pose.hop { y + 2 } else { y };
         PIXELS.get(y).map_or(&[], |r| r.as_bytes())

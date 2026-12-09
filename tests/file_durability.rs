@@ -70,6 +70,7 @@ fn sample_record(session_id: &str, workspace: &Path, started_ms: u64, command: &
         "session_id": session_id,
         "workspace": shell::workspace_identity(workspace),
         "started_ms": started_ms,
+        "started_clock_ms": started_ms,
         "admitted": true,
         "before": { "Err": "synthetic" },
         "finished_ms": null,
@@ -285,7 +286,6 @@ fn shell_state_writes_refuse_symlink_targets_and_symlink_parents() {
     let outside = scratch.base.join("outside.txt");
     fs::write(&outside, b"untouched").unwrap();
 
-    // Symlinked change-notes parent directory is refused without writing to target.
     let target_dir = scratch.base.join("target-notes");
     fs::create_dir(&target_dir).unwrap();
     fs::set_permissions(&target_dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -303,7 +303,6 @@ fn shell_state_writes_refuse_symlink_targets_and_symlink_parents() {
     assert_eq!(fs::read_dir(&target_dir).unwrap().count(), 0);
     fs::remove_file(scratch.state.join("shell-changes")).unwrap();
 
-    // Create a legitimate change note, replace it with a symlink, and confirm refusal.
     shell::note_changes(
         &scratch.state,
         &scratch.work,
@@ -345,7 +344,6 @@ fn shell_state_writes_refuse_symlink_targets_and_symlink_parents() {
     );
     assert_eq!(assert_clean_and_owner_only(&ws_notes_dir), 0);
 
-    // Symlinked edit-mark parent directory is refused without writing to target.
     let shell_dir = scratch.state.join("shell");
     fs::create_dir(&shell_dir).unwrap();
     fs::set_permissions(&shell_dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -367,7 +365,6 @@ fn shell_state_writes_refuse_symlink_targets_and_symlink_parents() {
     assert_eq!(fs::read_dir(&target_edits).unwrap().count(), 0);
     fs::remove_file(shell_dir.join("edits")).unwrap();
 
-    // Symlinked edit-mark target file is refused without touching target or leaving temps.
     let edits_dir = shell_dir.join("edits");
     fs::create_dir(&edits_dir).unwrap();
     fs::set_permissions(&edits_dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -385,7 +382,6 @@ fn shell_state_writes_refuse_symlink_targets_and_symlink_parents() {
     );
     assert_eq!(assert_clean_and_owner_only(&edits_dir), 0);
 
-    // Symlinked shell run record target is refused without touching target or leaving temps.
     let run_link = shell_dir.join("op-run.run");
     symlink(&outside, &run_link).unwrap();
     let record = sample_record("alice", &scratch.work, shell::now_ms(), "echo hi");
@@ -424,7 +420,6 @@ fn shell_state_writes_refuse_directory_targets_and_leave_no_temp_files() {
         }
     };
 
-    // Existing directory at shell run record path: refused, untouched, no temp leaked.
     let run_dir = shell_dir.join("op-dir.run");
     fs::create_dir(&run_dir).unwrap();
     let run_sentinel = run_dir.join("keep");
@@ -435,7 +430,6 @@ fn shell_state_writes_refuse_directory_targets_and_leave_no_temp_files() {
     assert_eq!(fs::read(&run_sentinel).unwrap(), b"stay");
     assert_no_tmp_files(&shell_dir);
 
-    // Existing directory at edit mark path: refused, untouched, no temp leaked.
     let mark_dir = edits_dir.join("op-dir.json");
     fs::create_dir(&mark_dir).unwrap();
     let mark_sentinel = mark_dir.join("keep");
@@ -446,7 +440,6 @@ fn shell_state_writes_refuse_directory_targets_and_leave_no_temp_files() {
     assert_eq!(fs::read(&mark_sentinel).unwrap(), b"stay");
     assert_no_tmp_files(&edits_dir);
 
-    // Existing directory at change note path: refused, untouched, no temp leaked.
     shell::note_changes(
         &scratch.state,
         &scratch.work,

@@ -68,9 +68,9 @@ impl UserSid {
         if (needed as usize) < size_of::<TOKEN_USER>() {
             return Err(invalid_data("the token reported too small a TOKEN_USER"));
         }
-        // u64 keeps the buffer 8-byte aligned for TOKEN_USER.
-        let mut buffer = vec![0u64; (needed as usize).div_ceil(8)];
-        let length = buffer.len() * 8;
+        const { assert!(align_of::<TOKEN_USER>() <= align_of::<u64>()) };
+        let mut buffer = vec![0u64; (needed as usize).div_ceil(size_of::<u64>())];
+        let length = buffer.len() * size_of::<u64>();
         let length_u32 =
             u32::try_from(length).map_err(|_| invalid_data("TOKEN_USER is too large"))?;
         // SAFETY: `buffer` is 8-byte aligned, writable for `length` bytes, and `token` has TOKEN_QUERY.

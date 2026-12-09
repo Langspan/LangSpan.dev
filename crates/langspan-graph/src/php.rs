@@ -21,7 +21,6 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
             include(node, source, graph);
             return None;
         }
-        // `$place` names a variable, not a mention of a method `place`.
         "variable_name" => return Some(node.named_child(0).map(|n| n.id())),
         "namespace_definition" => return Some(node.child_by_field_name("name").map(|n| n.id())),
         _ => {}
@@ -42,7 +41,6 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
     let Some(name_text) = valid_name(name, source) else {
         return Some(Some(name.id()));
     };
-    // A class constant's `private` is on the declaration around its elements.
     let whole = match (kind, node.parent()) {
         ("const_element", Some(decl)) => decl,
         _ => node,

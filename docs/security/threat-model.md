@@ -149,7 +149,7 @@ the coordinator carries on.
 | Spoofing (another user's client) | Every instance has a protected DACL that grants only the current user and SYSTEM. The coordinator also reads each client's process ID and refuses one whose token user isn't its own, as `peer_is_owner` does on Unix. No run with a second user account is retained; that is slice (e). |
 | Tampering | Remote clients are refused (`PIPE_REJECT_REMOTE_CLIENTS`). The frames, their 64 KiB bound and the protocol version are the socket's. |
 | Information disclosure | The name shows other local users the owner's SID and 16 hex digits of a digest of the state-directory path; neither is a credential. The client opens the pipe at the identification impersonation level, so the coordinator can learn who it is but can't act as it. A taken name's holder isn't contacted to name it, since that would send a request to an untrusted process. |
-| Denial of service | Another user who takes the name first stops the coordinator from starting; it reports the name as taken. The client's connect, reads and writes all stop at the request's deadline: the connect retries a busy pipe only until then, and an overlapped read or write still running then is cancelled. |
+| Denial of service | Another user who takes the name first stops the coordinator from starting; it reports the name as taken. The client's connect, reads and writes all stop at the request's deadline: the connect retries a busy pipe only until then, and an overlapped read or write still running then is canceled. |
 | Elevation of privilege | Each Win32 call is one documented `unsafe` block in `langspan-windows`; no handle or raw pointer leaves the crate. The process ID check opens the peer with `PROCESS_QUERY_LIMITED_INFORMATION` only. |
 
 A same-user process can stand in for the coordinator, as on Unix. A process
@@ -293,7 +293,7 @@ long-running process started from a host's hook.
 | **Tampering**: the service runs something other than the installed binary | The file names the absolute binary `install` resolves (the Homebrew `opt` link under Homebrew) and the absolute state directory; the unit refuses paths that systemd would split or expand (whitespace, quotes, `\`, `%`, `$`); the plist escapes XML markup. The file is written owner-only (`0600`) with an atomic rename, and shown in full before it is written. | Anyone who can write the user's `~/.config/systemd/user` or `~/Library/LaunchAgents`, or the binary, can already run code as the user. |
 | **Tampering**: two hooks start two coordinators for one state directory | The daemon's own `daemon.lock` stops a second one before it touches the socket. A caller starts a process only under `autostart.lock`, after checking again, and not within 30 seconds of a recorded start. Tested with two concurrent real hooks (`tests/setup.rs`). | None known. |
 | **Repudiation**: a coordinator runs and nobody knows who started it | The caller logs `coordinator_started` with the process ID to its stderr, and a line naming itself to `daemon.log`; the service manager's own logs record a service start. | `daemon.log` is plain text in the owner-only state directory, not tamper-evident. |
-| **Information disclosure**: the coordinator inherits a host's secrets | The on-demand start clears the environment and keeps an allow-list (`HOME`, `PATH`, locale, `XDG_*`, `SSH_AUTH_SOCK`, `GIT_SSH*`, desktop session variables, `LANGSPAN_STATE_DIR`, and the host configuration directories `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, which name directories, not secrets; `GEMINI_CLI_HOME` serves removing an earlier Gemini CLI install); API keys and tokens in the host's environment are dropped. The login service file names only `PATH` and those three host directories from setup's environment. Setup reads no host credential or sign-in file: it reads only the files `install` reads, with the same key-level rules. `daemon.log` is created `0600` inside the `0700` state directory. | `SSH_AUTH_SOCK` lets the coordinator use the user's SSH agent, which remote publication already needs. |
+| **Information disclosure**: the coordinator inherits a host's secrets | The on-demand start clears the environment and keeps an allow-list (`HOME`, `PATH`, locale, `XDG_*`, `SSH_AUTH_SOCK`, `GIT_SSH*`, desktop session variables, `LANGSPAN_STATE_DIR`, and the host configuration directories `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, which name directories, not secrets); API keys and tokens in the host's environment are dropped. The login service file names only `PATH` and those three host directories from setup's environment. Setup reads no host credential or sign-in file: it reads only the files `install` reads, with the same key-level rules. `daemon.log` is created `0600` inside the `0700` state directory. | `SSH_AUTH_SOCK` lets the coordinator use the user's SSH agent, which remote publication already needs. |
 | **Denial of service**: starting the coordinator holds a hook past its budget, or a failing coordinator is restarted from every hook | A hook spends at most half of its remaining budget, including the lock wait, then answers as before; `langspan mcp` waits at most 2 seconds. A start within the last 30 seconds is not repeated. The started process has standard input and output on `/dev/null`, so the host never waits on it. Every `launchctl` and `systemctl` call is bounded to 10 seconds. | A coordinator that crashes at start is tried again every 30 seconds by hooks, or every 5 seconds (systemd) or 10 (launchd) by the service, each adding to `daemon.log`. The on-demand start moves a log over 8 MiB aside; the service's log is not rotated. |
 | **Elevation of privilege** | The service is per user (`gui/UID`, `systemd --user`), never system-wide, and no `sudo` is run. `--home` installs no service, so a spare home cannot change the login user's manager. `LANGSPAN_AUTOSTART=off` turns the on-demand start off. | A user-level hook already runs code on every session; the on-demand start makes that code also leave a process running. |
 
@@ -382,9 +382,8 @@ recorded events. It is off by default.
 every session ([ADR 0034](../adr/0034-langspan-skill.md)):
 `~/.claude/skills/langspan/SKILL.md`, a section of `~/.codex/AGENTS.md`,
 Antigravity's rule file, and, with `hooks install cursor --skill`, the project
-rule `.cursor/rules/langspan.mdc`. `uninstall --hosts gemini-cli` still
-removes the section an earlier Gemini CLI install wrote to
-`~/.gemini/GEMINI.md`. This text reaches the model directly, so it
+rule `.cursor/rules/langspan.mdc`. A section an earlier Gemini CLI install
+wrote to `~/.gemini/GEMINI.md` is left for the owner to remove by hand. This text reaches the model directly, so it
 is an installed configuration that shapes what agents do.
 
 | Threat | Control | Residual risk |
@@ -609,21 +608,20 @@ fail closed.
 
 Gemini CLI support was removed (issue #246,
 [ADR 0033](../adr/0033-gemini-cli-adapter.md)). LangSpan no longer installs
-Gemini CLI hooks or coordinates Gemini CLI sessions. For one release, two
-boundaries remain so that an earlier install keeps working and can be removed:
-the compatibility hook `langspan hook gemini-cli`, and the reads and removals
-of LangSpan's entries in `.gemini/settings.json`, `~/.gemini/settings.json`
-(under `GEMINI_CLI_HOME` when set) and `~/.gemini/GEMINI.md` by `uninstall`,
-`hooks remove` and `doctor`.
+Gemini CLI hooks, coordinates Gemini CLI sessions, or reads or removes what an
+earlier install wrote. One boundary remains: `langspan hook gemini-cli`, which
+an earlier install's hooks still run, and `--hosts gemini-cli` are refused with
+one line on stderr that names `~/.gemini/settings.json`, each project's
+`.gemini/settings.json` and `~/.gemini/GEMINI.md` for the owner to clean by hand.
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |
-| Spoofing | The compatibility hook trusts nothing in the event: it records nothing, so a forged event can at most print the one removal line on stderr. |
-| Tampering | The hook reads its event from stdin within a size bound and parses it only to tell a `SessionStart`. It starts no coordinator, writes no file and sends nothing to the socket. `uninstall --hosts gemini-cli` and `hooks remove gemini-cli` remove only entries in LangSpan's exact generated shape, through the installer's guarded writer (dry run without `--apply`, symlinks refused, 1 MiB bound, a change made meanwhile planned against again), and keep every other byte. |
-| Repudiation | The hook keeps no record. The dry run of a removal prints what it would change. |
-| Information disclosure | `~/.gemini/settings.json` may hold the owner's MCP server credentials in an `env` block. LangSpan reads it only to find its own entries, and the dry run shows only those. |
+| Spoofing | The hook reads nothing from the event, so a forged event changes nothing. |
+| Tampering | The hook does not read stdin, starts no coordinator, writes no file and sends nothing to the socket. No Gemini CLI file is read or written. |
+| Repudiation | The hook keeps no record. |
+| Information disclosure | `~/.gemini/settings.json` may hold the owner's MCP server credentials in an `env` block; LangSpan no longer reads it. |
 | Denial of service | The hook does no coordination work and exits at once. |
-| Elevation of privilege | The hook prints `{}`, which gives no decision, so Gemini CLI's own approval decides, and exits 0. It never answers `allow`. |
+| Elevation of privilege | The hook exits 1 with nothing on stdout: Gemini CLI reports a warning and its own approval decides. It never answers `allow` and never exits 2, which Gemini CLI reads as a block. |
 
 ## Hermes session directory
 
@@ -1348,7 +1346,7 @@ messages, notes and workspace roots.
 | Tampering (demonstration data) | `--demo` scenes are compiled into the binary and served only by a `--demo` run, labeled "Simulated data"; that run serves no `/api/state` or `/api/events`. The live page is composed without them, and a test checks that it never contains them, so simulated data cannot be shown as the coordinator's. |
 | Repudiation | Reads are not recorded: the dashboard leaves no trace in the event log. The server logs its start and address to stderr, not who read it. |
 | Information disclosure | Loopback only unless `--allow-network` is given, which warns; a non-loopback address is refused otherwise, and an IPv4-mapped loopback address counts as non-loopback. Plain HTTP: off the machine, the token and view are only as private as the channel, so the documented way from a phone is an SSH tunnel or a private VPN reverse proxy on loopback (`--allow-host`). Responses are `no-store`, `no-referrer`, `nosniff` and not frameable. A teammate's work is shown as it was published to this machine; nothing new leaves the machine. The page requests nothing beyond its own origin: `/api/*` data routes and the compile-time static `/manifest.webmanifest` and brand icons, which carry no token or coordination state. The view's row IDs add a teammate's published participant ID, which the publication already carries on the Git remote. The page keeps an accepted token in same-origin `localStorage` so a saved home-screen shortcut can reopen `/` without putting the token in the manifest or icon URLs, and clears it on a 401 or 403. |
-| Denial of service | At most 16 connections at once, the rest closed unanswered; one thread each. A request head of at most 8 KiB and 64 headers, 2 s per read and 5 s in total, then 408 or 431. Each view is one socket request to the coordinator (an `/api/events` page that names a path makes a second, for the workspace roots), under its own 64 KiB frame and deadlines; the denial search reads at most the newest 5,000 receipts and events. A page polls every 2 s; many open pages multiply that load. `/api/value` (issue #669) reads the log in pages of 1,000 events for at most 10 s per request, one request at a time, and keeps what it folded, so a later request reads only newer events; it reads the transcripts and runs Git again on each request. |
+| Denial of service | At most 16 connections at once, the rest closed unanswered; one thread each. A request head of at most 8 KiB and 64 headers, 2 s per read and 5 s in total, then 408 or 431. Each view is one socket request to the coordinator (an `/api/events` page that names a path makes a second, for the workspace roots), under its own 64 KiB frame and deadlines; the denial search reads at most the newest 5,000 receipts and events. A page polls every 2 s; many open pages multiply that load. `/api/value` (issue #669) reads 1,000-event pages from the log for at most 10 s per request, one request at a time, and keeps what it folded, so a later request reads only newer events; it reads the transcripts and runs Git again on each request. |
 | Elevation of privilege | The server runs as the owner and can only read. It has no route that changes state or reads a file other than through the coordinator's view. Its one command is read-only `git check-ignore` (issue #491), through the same Git runner as the observer, in a workspace root that `Command::Dashboard` names, to drop ignored paths from `/api/events`. The paths are the page's own, passed after `--` as arguments, never a shell; absolute paths and paths with `..` are not asked. Each call takes at most 256 paths and 1 MiB of output, and all of a page's calls share a 2 s deadline. A failure or timeout leaves the paths shown. Git reads that repository's ignore files and configuration, as the observer already does. For `/api/value` it also runs read-only `git log`, `git for-each-ref` and `git symbolic-ref` in the repository at `--root`, with the branch after `--end-of-options`, 16 MiB of output and a 20 s deadline. Commit subjects are matched against `feat` and `fix` and dropped; tag names are served as JSON data, at most 100 characters. It reads the work-mix policy (issue #741) with read-only `git cat-file blob` from the landing branch, at most 4 KiB: it is parsed into three percentages and, in version 2, a limit per area from 1 to 64, and a file with any other key, another version or shares not adding up to 100 is refused with the parser's reason, which can quote a key name from the file; nothing else from it reaches the page. Its work in progress keeps only the earliest issue number in each session's latest prompt, never the prompt's text, and serves GitHub's `area:` label names as text of at most 80 characters, placed with `textContent` like every other value. It reads the backlog ranking (`.langspan/wsjf.json`, issue #743) the same way, at most 256 KiB: it is parsed into issue numbers and scores of at most 1,000, at most 2,000 issues, and a file with any other key, another version, a size of 0 or an issue scored twice is refused with the reason; only those numbers reach the page, and only for issues GitHub lists as open. It reads the Claude Code transcripts with the reader and bounds of `langspan tokens`, which keeps only usage counts, message IDs and times. |
 
 ## Value view data and GitHub through `gh`
@@ -1677,7 +1675,7 @@ print reaches an agent.
 | Tampering | Replay never writes to the store. A read-only connection to a store no process holds open can leave SQLite's empty `-wal` and its `-shm` index beside it, created with the store file's owner-only mode; neither holds content, and the coordinator opens them as its own. Replay trusts the log it folds: an edited log replays as edited, so `events verify` and a head written down elsewhere check the log, not replay. An event that does not parse stops the replay with an error instead of being skipped. |
 | Repudiation | Replay shows what the log held at a sequence, not who wrote it or what an agent did with it. |
 | Information disclosure | Replay prints notes and messages that `status --all` already shows to the same owner-only account; the head digest reveals nothing of the events. |
-| Denial of service | Replay reads from the newest snapshot to SEQ in one read transaction, and `doctor` reads the whole log once for the head. Neither blocks the daemon's writes (WAL); each costs a pass over the log in its own process. |
+| Denial of service | Replay reads from the newest snapshot to SEQ in one read transaction, and `doctor` reads the whole log once for the head. Neither blocks the daemon's writes (WAL); each makes a pass over the log from its own process. |
 | Elevation of privilege | Replay decides nothing and holds nothing: it calls `apply`, never `decide`, and the state it builds lives only in its own process. |
 
 ## Worktrees, processes and passive observations
@@ -1978,7 +1976,7 @@ fails them; it doesn't leave them skipped.
 
 The Linux benchmark dry runs run on the owner's self-hosted runner, which
 keeps its disk between jobs
-([self-hosted runner](../development-process.md#self-hosted-runner)); no
+([`tests/ci_workflows.rs`](../../tests/ci_workflows.rs)); no
 `check.yml` job does, so no required check runs there. The threat is a
 fork's code leaving something on the machine that a later run on `main`
 executes. The job picks the runner only for an event other than

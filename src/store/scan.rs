@@ -578,7 +578,6 @@ mod tests {
         ));
         assert_eq!(store.state().scan_coverage().get("w1"), Some(&bounded));
 
-        // Rescan with identical bounded coverage emits no duplicate event.
         let events_before: i64 = store
             .connection
             .query_row("SELECT count(*) FROM events", [], |row| row.get(0))
@@ -594,7 +593,6 @@ mod tests {
             .expect("count");
         assert_eq!(events_after, events_before);
 
-        // Also verify `record_scan` bounds `summary.coverage` cleanly.
         let snapshot = Snapshot {
             root: "/scan-test-ws".into(),
             common_dir: "/scan-test-ws/.git".into(),

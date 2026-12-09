@@ -91,7 +91,7 @@ mod tests {
             .map(|n| format!("pub fn function_number_{n}(value: u32) -> u32 {{ value + {n} }}\n"))
             .collect();
         fs::write(dir.join("src/lib.rs"), &body).unwrap();
-        let digest = crate::sha256::hex(&crate::sha256::digest(body.as_bytes()));
+        let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
         let scan = ScanView {
             files: BTreeMap::from([("src/lib.rs".to_owned(), digest)]),
             ..ScanView::default()
@@ -137,7 +137,6 @@ mod tests {
             )
             .unwrap();
         assert_eq!(rows, 1);
-        // No live workspaces listed: nothing is forgotten.
         assert_eq!(index.retain(&[]).unwrap(), 0);
         let _ = fs::remove_dir_all(&dir);
     }

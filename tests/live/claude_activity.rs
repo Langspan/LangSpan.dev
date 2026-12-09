@@ -90,7 +90,6 @@ fn an_attached_activity_resource_reaches_the_model_with_a_peers_declared_path() 
         "--request-id",
         "w1",
     ]);
-    // A peer session declares work the attached session has never seen.
     cli(&["session", "start", "peer-a", "live", "--request-id", "s1"]);
     cli(&[
         "intent",

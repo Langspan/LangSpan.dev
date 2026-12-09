@@ -94,7 +94,6 @@ pub(super) fn plan_query(
         ErrorCode::UnknownWorkspace,
         "workspace is not registered".into(),
     ))?;
-    // Reject a bad plan before reading the index.
     plan_work(units, &[], &[]).map_err(|e| (ErrorCode::InvalidRequest, e.message))?;
     let ((links, truncated), coverage) = match graph {
         Some(graph) => read_links(graph, &of, units)

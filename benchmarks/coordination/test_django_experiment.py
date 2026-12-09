@@ -29,10 +29,10 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import django_evidence as evidence  # noqa: E402
-import django_experiment as exp  # noqa: E402
-import driver  # noqa: E402
-import test_django_fixture  # noqa: E402
+import django_evidence as evidence  # noqa: E402 imported after the sys.path insert above
+import django_experiment as exp  # noqa: E402 imported after the sys.path insert above
+import driver  # noqa: E402 imported after the sys.path insert above
+import test_django_fixture  # noqa: E402 imported after the sys.path insert above
 
 
 class PublicEvidenceTests(unittest.TestCase):
@@ -188,11 +188,9 @@ class ScheduleTests(unittest.TestCase):
         ]
         sched = exp.build_schedule(tasks)
         self.assertEqual(len(sched), 180)
-        # No duplicate (task_id, arm) pairs.
         pairs = [(item["task_id"], item["arm"]) for item in sched]
         self.assertEqual(len(set(pairs)), 180)
 
-        # Verify exact (k + a) mod 5 rotation for every task k = 1..36.
         for k in range(1, 37):
             slice_k = sched[(k - 1) * 5 : k * 5]
             expected_arms = [exp.ARMS[(k + a) % 5] for a in range(5)]
@@ -200,7 +198,6 @@ class ScheduleTests(unittest.TestCase):
             self.assertEqual([s["arm_order"] for s in slice_k], [1, 2, 3, 4, 5])
             self.assertTrue(all(s["task_index"] == k for s in slice_k))
 
-        # Verify balanced slot distribution across all 36 tasks (7 or 8 per arm in each slot).
         for slot in range(5):
             counts = {arm: 0 for arm in exp.ARMS}
             for k in range(36):
@@ -232,7 +229,7 @@ class StandinExecutionAndRepairTests(unittest.TestCase):
         self.assertEqual(done.returncode, exp.EXIT_OK, done.stdout + done.stderr)
         summary = json.loads((out / "run-summary.json").read_text(encoding="utf-8"))
         self.assertEqual(summary["status"], "completed")
-        self.assertEqual(summary["executed_this_run"], 15)  # 3 mechanisms * 5 arms
+        self.assertEqual(summary["executed_this_run"], 15)
         self.assertEqual(summary["skipped_resumed"], 0)
 
         attempts_path = out / "attempts.jsonl"
@@ -255,7 +252,6 @@ class StandinExecutionAndRepairTests(unittest.TestCase):
                 self.assertEqual(row["broadcast"]["delivered_to"], [2])
 
     def test_stale_then_repair_pass_and_fail_and_change_not_made(self):
-        # 1. stale_then_repair_pass
         out_rp = self.root / "run-repair-pass"
         done_rp = _run_cli(
             "run", "--django", str(self.django_repo), "--tasks-json", str(self.catalog),
@@ -280,7 +276,6 @@ class StandinExecutionAndRepairTests(unittest.TestCase):
             if row["arm"] in ("worktrees", "broadcast", "langspan"):
                 self.assertTrue(row["silent_interference"], row["arm"])
 
-        # 2. stale_then_repair_fail
         out_rf = self.root / "run-repair-fail"
         done_rf = _run_cli(
             "run", "--django", str(self.django_repo), "--tasks-json", str(self.catalog),
@@ -298,7 +293,6 @@ class StandinExecutionAndRepairTests(unittest.TestCase):
             self.assertEqual(row["tasks_accepted"], 0)
             self.assertEqual(len(row["attempts"]), 2)
 
-        # 3. change_not_made triggers repair attempt 2 and passes
         out_cnm = self.root / "run-cnm"
         done_cnm = _run_cli(
             "run", "--django", str(self.django_repo), "--tasks-json", str(self.catalog),
@@ -355,7 +349,6 @@ class StandinExecutionAndRepairTests(unittest.TestCase):
 
     def test_resumability_skips_completed_pairs_with_zero_duplicates(self):
         out = self.root / "run-resume"
-        # First pass: run task 1 only (5 trials).
         d1 = _run_cli(
             "run", "--django", str(self.django_repo), "--tasks-json", str(self.catalog),
             "--out-dir", str(out), "--agent", "standin",
@@ -365,13 +358,11 @@ class StandinExecutionAndRepairTests(unittest.TestCase):
         s1 = json.loads((out / "run-summary.json").read_text(encoding="utf-8"))
         self.assertEqual(s1["executed_this_run"], 5)
 
-        # Simulate mid-task interruption by truncating attempts.jsonl to 3 rows.
         all_5 = exp.load_attempts_jsonl(out / "attempts.jsonl")
         (out / "attempts.jsonl").write_text(
             "\n".join(json.dumps(r) for r in all_5[:3]) + "\n", encoding="utf-8"
         )
 
-        # Second pass: run tasks 1 and 2 (10 total pairs); must skip 3 and run 7.
         d2 = _run_cli(
             "run", "--django", str(self.django_repo), "--tasks-json", str(self.catalog),
             "--out-dir", str(out), "--agent", "standin",
@@ -401,7 +392,6 @@ class StoppingRuleTests(unittest.TestCase):
 
     def test_per_condition_usd_cap_stops_further_trials_for_capped_arm(self):
         out = self.root / "stop-arm-usd"
-        # Single arm, 3 tasks: each worktrees trial has 2 sessions * $100 = $200 >= $180 cap.
         done = _run_cli(
             "run", "--django", str(self.django_repo), "--tasks-json", str(self.catalog),
             "--out-dir", str(out), "--agent", "standin",
@@ -420,8 +410,6 @@ class StoppingRuleTests(unittest.TestCase):
 
     def test_per_condition_token_cap_governs_when_cost_usd_is_null(self):
         out = self.root / "stop-arm-tokens-null-usd"
-        # 2 sessions * 25M = 50M tokens/trial, cost_usd=null -> trial 1 (50M < 75M), trial 2 (100M >= 75M),
-        # trial 3 must be skipped by token cap even though USD cap is tiny ($0.01) because cost_usd is null.
         done = _run_cli(
             "run", "--django", str(self.django_repo), "--tasks-json", str(self.catalog),
             "--out-dir", str(out), "--agent", "standin",
@@ -442,7 +430,6 @@ class StoppingRuleTests(unittest.TestCase):
         self.assertIsNone(rs["spend"]["by_arm"]["worktrees"]["usd"])
 
     def test_full_experiment_usd_and_token_caps_halt_matrix(self):
-        # Full-experiment USD cap across all 5 arms.
         out_usd = self.root / "stop-total-usd"
         done_usd = _run_cli(
             "run", "--django", str(self.django_repo), "--tasks-json", str(self.catalog),
@@ -458,7 +445,6 @@ class StoppingRuleTests(unittest.TestCase):
         self.assertIn("full-experiment USD ceiling", rs_usd["stop_reason"])
         self.assertLessEqual(rs_usd["executed_this_run"], 3)
 
-        # Full-experiment token cap across all 5 arms.
         out_tok = self.root / "stop-total-tokens"
         done_tok = _run_cli(
             "run", "--django", str(self.django_repo), "--tasks-json", str(self.catalog),
@@ -615,7 +601,6 @@ class ClaudeControlsAndPreflightTests(unittest.TestCase):
         for rule in driver.PEER_GIT_RULES:
             self.assertIn(rule, argv)
 
-        # Repair uses worktrees config (no LangSpan skill or LangSpan tools).
         r_argv = exp.build_claude_argv(
             executable="/usr/local/bin/claude",
             prompt="Repair",
@@ -668,12 +653,10 @@ class ClaudeControlsAndPreflightTests(unittest.TestCase):
         self.assertFalse(parsed["auth_quota_error"])
         self.assertFalse(parsed["zero_turn_crash"])
 
-        # HTTP 429 error detection.
         err_429 = exp.parse_claude_stream("", "HTTP 429 rate_limit_error", exit_code=1, wall_clock_s=1.0)
         self.assertEqual(err_429["status"], "auth_quota_error")
         self.assertTrue(err_429["auth_quota_error"])
 
-        # Zero-turn host crash detection.
         crash = exp.parse_claude_stream(
             json.dumps({"type": driver.TOOL_CHECK_TYPE, "status": "passed", "unexpected": []}),
             "segmentation fault", exit_code=139, wall_clock_s=0.2,
@@ -722,7 +705,6 @@ class ClaudeControlsAndPreflightTests(unittest.TestCase):
         self.assertEqual(res["cost_usd"], 0.12)
         self.assertEqual(res["tool_check"]["status"], "passed")
 
-        # Tool guard must reject an unexpected tool (WebSearch) and mark tool_check_failed.
         bad_fake = self.root / "bad-fake-claude"
         bad_fake.write_text(
             f"#!{sys.executable} -I\n"
@@ -758,7 +740,6 @@ class ClaudeControlsAndPreflightTests(unittest.TestCase):
         self.assertEqual(len(base_rows), 1)
         self.assertTrue(base_rows[0]["passed"])
 
-        # Break the base test suite in a second repo and confirm preflight stops before any trial.
         broken_repo, _ = test_django_fixture.make_synthetic_django_repo(self.root / "broken-src")
         test_file = broken_repo / "tests/utils_tests/test_text.py"
         test_file.write_text(
@@ -791,7 +772,6 @@ class StatisticalSummaryAndDecisionTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_wilson_mcnemar_holm_and_wilcoxon_math(self):
-        # Wilson 95% CI sanity checks.
         lo0, hi0 = exp.wilson_ci(0, 36)
         self.assertEqual(lo0, 0.0)
         self.assertGreater(hi0, 0.05)
@@ -805,29 +785,24 @@ class StatisticalSummaryAndDecisionTests(unittest.TestCase):
         self.assertEqual(hi_all, 1.0)
         self.assertGreater(lo_all, 0.88)
 
-        # Exact two-sided McNemar p-values.
         self.assertEqual(exp.mcnemar_exact_p(0, 0), 1.0)
-        self.assertAlmostEqual(exp.mcnemar_exact_p(6, 0), 2 * (1 / 64), places=6)  # 0.03125
-        self.assertAlmostEqual(exp.mcnemar_exact_p(10, 1), 2 * (1 + 11) / 2048, places=6)  # 0.01171875
+        self.assertAlmostEqual(exp.mcnemar_exact_p(6, 0), 2 * (1 / 64), places=6)
+        self.assertAlmostEqual(exp.mcnemar_exact_p(10, 1), 2 * (1 + 11) / 2048, places=6)
         self.assertAlmostEqual(exp.mcnemar_exact_p(3, 1), 0.625, places=6)
 
-        # Holm-Bonferroni adjustment.
         adj = exp.holm_bonferroni([0.01, 0.04, 0.03, 0.20])
         self.assertEqual(adj, [0.04, 0.09, 0.09, 0.2])
 
-        # Wilcoxon signed-rank exact on clear positive shift.
         w = exp.wilcoxon_signed_rank([10, 20, 30, 40, 50, 60, 70, 80])
         self.assertEqual(w["statistic"], 0.0)
         self.assertAlmostEqual(w["p_value"], 2 / 256, places=6)
 
-        # Bootstrap CI determinism with fixed seed.
         c1 = exp.bootstrap_median_ci([1, 2, 3, 4, 5, 6, 7, 8], resamples=500)
         c2 = exp.bootstrap_median_ci([1, 2, 3, 4, 5, 6, 7, 8], resamples=500)
         self.assertEqual(c1, c2)
         self.assertEqual(c1[0], 4.5)
 
     def test_decision_rule_incomplete_and_complete_outcomes(self):
-        # 1. Incomplete matrix (< 36 tasks per arm) must explicitly mark incomplete.
         partial_rows = []
         for idx, tid in enumerate(exp.FROZEN_TASK_IDS[:10], 1):
             mech = tid.split("__")[1]
@@ -839,7 +814,6 @@ class StatisticalSummaryAndDecisionTests(unittest.TestCase):
         self.assertFalse(partial_sum["decision_rule"]["complete"])
         self.assertIsNone(partial_sum["decision_rule"]["ship_broadcast_default"])
 
-        # 2. Complete 36 tasks/arm where all 3 criteria pass -> ship_broadcast_default.
         def build_full(bc_fp_fail=0, bc_pr_fail=0, bc_tokens=1500, ls_tokens=2000):
             rows = []
             for idx, tid in enumerate(exp.FROZEN_TASK_IDS, 1):
@@ -861,18 +835,15 @@ class StatisticalSummaryAndDecisionTests(unittest.TestCase):
         self.assertTrue(ship["decision_rule"]["complete"])
         self.assertTrue(ship["decision_rule"]["ship_broadcast_default"])
 
-        # 3. Fail Criterion 1 (2 fewer post-repair passing tasks out of 36 > 3pp / > 1 task).
         fail_c1 = build_full(bc_fp_fail=2, bc_pr_fail=2, bc_tokens=1200, ls_tokens=2000)
         self.assertEqual(fail_c1["decision_rule"]["status"], "keep_langspan_or_no_switch")
         self.assertFalse(fail_c1["decision_rule"]["ship_broadcast_default"])
         self.assertFalse(fail_c1["decision_rule"]["criteria"]["criterion_1_post_repair_within_3pp"]["met"])
 
-        # 4. Fail Criterion 2 (6 discordant first-pass pairs favoring langspan: p = 0.03125 < 0.05 and >= 4).
         fail_c2 = build_full(bc_fp_fail=6, bc_pr_fail=0, bc_tokens=1200, ls_tokens=2000)
         self.assertFalse(fail_c2["decision_rule"]["ship_broadcast_default"])
         self.assertFalse(fail_c2["decision_rule"]["criteria"]["criterion_2_first_pass_not_worse"]["met"])
 
-        # 5. Fail Criterion 3 (broadcast tokens/accepted >= langspan).
         fail_c3 = build_full(bc_fp_fail=0, bc_pr_fail=0, bc_tokens=2500, ls_tokens=2000)
         self.assertFalse(fail_c3["decision_rule"]["ship_broadcast_default"])
         self.assertFalse(fail_c3["decision_rule"]["criteria"]["criterion_3_fewer_tokens_per_accepted_task"]["met"])
@@ -905,7 +876,6 @@ class StatisticalSummaryAndDecisionTests(unittest.TestCase):
         summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
         md = (out / "summary.md").read_text(encoding="utf-8")
 
-        # Worktrees had 0 accepted tasks and null cost_usd -> quotients null / undefined.
         wt = summary["arms"]["worktrees"]
         self.assertEqual(wt["tasks_accepted"], 0)
         self.assertIsNone(wt["cost_usd_total"])

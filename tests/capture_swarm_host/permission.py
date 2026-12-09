@@ -40,7 +40,7 @@ class PermissionCapture(unittest.TestCase):
 import json, os, subprocess, sys
 from pathlib import Path
 assert len(sys.argv) == 1
-config = json.loads(Path('.agents/hooks.json').read_text())['langspan']
+config = json.loads(Path('.agents/hooks.json').read_text())['langspan-project']
 def fire(event):
     entry = config[event][0]
     command = entry.get('hooks', config[event])[-1]['command']
@@ -100,7 +100,9 @@ exec {tmux} "$@"
         executable(tools / "sleep", """#!/bin/sh
 if [ "$1" = 10 ]; then echo grace >> "$HOME/graces"; else exec /bin/sleep "$@"; fi
 """)
-        env = dict(HOME=str(home), PATH=f"{tools}:{os.environ['PATH']}", TERM="xterm")
+        for tool in ("git", "uuidgen", "python3"):
+            (tools / tool).symlink_to(Path(shutil.which(tool)).resolve())
+        env = dict(HOME=str(home), PATH=f"{tools}:/usr/bin:/bin", TERM="xterm")
         out = home / "out"
         master, slave = pty.openpty()
         try:

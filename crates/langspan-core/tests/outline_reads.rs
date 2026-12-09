@@ -52,10 +52,8 @@ fn each_session_is_outlined_once_per_file_version() {
     assert!(read(&mut state, "r1", "alice", "src/store.rs", 1));
     assert!(was_outlined(&state, "alice", "src/store.rs", &digest(1)));
     assert!(!read(&mut state, "r2", "alice", "src/store.rs", 1));
-    // Another session, another file: each outlined once.
     assert!(read(&mut state, "r3", "bob", "src/store.rs", 1));
     assert!(read(&mut state, "r4", "alice", "src/other.rs", 1));
-    // A changed file starts afresh, and replaces the old version.
     assert!(read(&mut state, "r5", "alice", "src/store.rs", 2));
     assert!(!was_outlined(&state, "alice", "src/store.rs", &digest(1)));
     assert!(!read(&mut state, "r6", "alice", "src/store.rs", 2));

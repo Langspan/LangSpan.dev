@@ -21,9 +21,6 @@ and the constraints in `AGENTS.md`.
 
 ## Protect first
 
-- Keep `decide` and `apply` as the only entry points and the store's single
-  write path.
-
 ## Method
 
 1. **Inventory** the actors, shared resources, owners, operations,
@@ -48,14 +45,12 @@ and the constraints in `AGENTS.md`.
      retry with the same request ID and arguments. Count the durable effects
      and recheck any authority that can expire.
    - Let a claim lapse, let another holder take the task, then deliver the
-     first holder's result. Only the current claim may complete it.
+     first holder's result.
    - Show a trace that reaches the intended success, so a safety property
      can't pass on a model where nothing happens. Remove each guard in turn
      and keep the counterexample it lets through.
 8. **Report the scope:** what is proved, what is checked to which bounds, and
    what is open.
-
-For an executable proof boundary and counterexample method, use the [worked bounded check](references/bounded-check.md).
 
 ## Tools
 
@@ -70,12 +65,6 @@ For an executable proof boundary and counterexample method, use the [worked boun
 - Good: two landings queue. The test releases the first holder, shows the
   second gets its turn, then repeats with the holder killed to show expiry
   recovers.
-- Bad: "agents are stuck, so add retries". Retries don't fix a cycle in the
-  wait-for graph.
-- Bad: one green run of a race test, reported as proof of freedom from
-  races.
-- Bad: "never charged twice" passes because a typo made payment
-  unreachable.
 
 ## Evidence and acceptance
 
@@ -87,12 +76,10 @@ For an executable proof boundary and counterexample method, use the [worked boun
 
 - Continue with a different technique when one finds nothing: a model, a
   new generator or a different fault.
-- Stop when each property is proved, bounded or has a counterexample.
 - Escalate a property whose fix changes a protocol, a lease rule or an ADR.
 
 ## Failure modes
 
 - Confusing safety with progress.
 - Treating a stale snapshot as authoritative.
-- Testing only the happy path.
 - Sleeping in a test instead of waiting for an observed event.

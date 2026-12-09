@@ -353,7 +353,6 @@ mod tests {
             text.contains("Refusal outcomes: claude-code 3000 adapted, 1000 pending"),
             "{text}"
         );
-        // Codex's reads are marked as not reported, not shown as zero.
         let codex = text
             .lines()
             .find(|line| line.starts_with("codex "))
@@ -365,7 +364,6 @@ mod tests {
     #[test]
     fn the_mcp_text_fits_with_forty_sessions_and_keeps_every_host_total() {
         let mut full = report(40);
-        // The core lists at most 16; the adapter must fit whatever it gets.
         let text = mcp_text(&full);
         assert!(text.len() <= MCP_BYTES, "{} bytes", text.len());
         for host in [
@@ -382,7 +380,6 @@ mod tests {
         }
         assert!(text.contains("more session(s) not shown"), "{text}");
         assert!(text.starts_with("LangSpan coordination report"));
-        // Nothing is dropped when it fits.
         full.sessions.truncate(1);
         let small = mcp_text(&full);
         assert!(!small.contains("not shown"), "{small}");

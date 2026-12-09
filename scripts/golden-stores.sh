@@ -1,28 +1,25 @@
 #!/usr/bin/env bash
-# Write the golden stores of one release (ADR 0015): run that release's own
-# two-developer demonstration with that release's own build, and keep each
-# coordinator's state file, compacted with VACUUM INTO.
-#
-# Usage: bash scripts/golden-stores.sh VERSION [BINARY]
-#   VERSION  a released version, such as 0.4.0; its tag is vVERSION.
-#   BINARY   `langspan` built from that tag with its lockfile. Without it, the
-#            script builds one: the tag's tree (git archive, so the checkout
-#            is not touched) with `cargo build --locked`, run in that tree
-#            so its own rust-toolchain.toml applies. A debug build writes
-#            the same stores (what differs is test switches the
-#            demonstration never sets) in a quarter of a release build's
-#            time. The builds share target/golden-stores/ to reuse compiled
-#            dependencies, with release-fixtures.sh's tests too.
-#
-# RELEASE_REF, when set, names the commit to build and take the
-# demonstration from instead of the tag: scripts/release-fixtures.sh sets it
-# to HEAD on the release pull request, before the tag exists (ADR 0058).
-#
-# Writes tests/fixtures/store-VERSION/alice.sqlite3 and bob.sqlite3, run from
-# anywhere in the repository. An existing directory is never replaced. Then
-# write each store's state snapshot: run `tests/golden_stores.rs` with
-# LANGSPAN_UPDATE_GOLDEN=1 and review the new `<store>.state.json` files.
 set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Write the golden stores of one release (ADR 0015) by running that release's
+two-developer demonstration and compacting each store with VACUUM INTO.
+
+Usage: bash scripts/golden-stores.sh VERSION [BINARY]
+  VERSION      released version such as 0.4.0 (tag vVERSION)
+  BINARY       langspan binary built from that tag (built via git archive if omitted)
+  RELEASE_REF  env override for the commit to build instead of tag vVERSION
+
+Writes tests/fixtures/store-VERSION/alice.sqlite3 and bob.sqlite3 without
+overwriting existing directories. Then run tests/golden_stores.rs with
+LANGSPAN_UPDATE_GOLDEN=1 and review the generated <store>.state.json files.
+EOF
+}
+
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
 
 [ $# -eq 1 ] || [ $# -eq 2 ] || { echo "usage: $0 VERSION [BINARY]" >&2; exit 2; }
 version=$1

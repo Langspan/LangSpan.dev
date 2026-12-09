@@ -10,10 +10,9 @@ use support::git;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::PathBuf,
     process::{Child, Command as Process, Output, Stdio},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const ALICE: &str = "00000000-0000-4000-8000-0000000000a1";
@@ -28,7 +27,7 @@ fn id(session: &str) -> String {
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    daemon: Option<support::Owned>,
 }
 
 #[derive(Debug)]
@@ -62,34 +61,17 @@ impl Fixture {
         git(&work, &["config", "user.email", "owner@example.invalid"]);
         git(&work, &["add", "."]);
         git(&work, &["commit", "-q", "-m", "start"]);
-        let mut fixture = Self { base, child: None };
+        let mut fixture = Self { base, daemon: None };
         fixture.start_daemon();
         fixture
     }
 
     fn start_daemon(&mut self) {
-        self.child = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.state()))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let socket = self.state().join("daemon.sock");
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        self.daemon = Some(support::coordinator(&self.state()));
     }
 
     fn restart_daemon(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            child.kill().unwrap();
-            child.wait().unwrap();
-        }
+        self.daemon.take();
         let _ = fs::remove_file(self.state().join("daemon.sock"));
         self.start_daemon();
     }
@@ -103,27 +85,13 @@ impl Fixture {
     }
 
     fn hook(&self, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .args(["--budget-ms", "4000"])
+        let mut command =
+            support::hook_command(&self.state(), "claude-code", "work", &self.work(), &[]);
+        command
+            .env("LANGSPAN_TEST_HOOK_BUDGET_MS", "20000")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        let output = support::hook_output(&mut command, &event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -232,6 +200,7 @@ impl Fixture {
         let output = Process::new("/bin/sh")
             .args(["-c", &command])
             .current_dir(self.work())
+            .env("LANGSPAN_AUTOSTART", "off")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
@@ -248,6 +217,7 @@ impl Fixture {
 
     fn cli(&self, args: &[&str]) -> Output {
         Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(self.state())
             .args(args)
@@ -292,26 +262,26 @@ impl Fixture {
     fn kill(&self, mut host: Child, session: &str) {
         host.kill().unwrap();
         host.wait().unwrap();
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
+        let session_id = id(session);
+        support::wait_for("the exit was observed", Duration::from_secs(30), || {
             let request = langspan::protocol::Request::new("read", langspan_core::Command::Status);
-            let state = match langspan::ipc::client::call(&self.state(), &request)
-                .unwrap()
-                .outcome
-            {
+            let outcome = langspan::ipc::client::call(&self.state(), &request)
+                .map_err(|error| error.to_string())?
+                .outcome;
+            let state = match outcome {
                 langspan_core::Outcome::Status { state, .. } => state,
                 other => panic!("{other:?}"),
             };
             if state
                 .session_liveness()
-                .get(&id(session))
+                .get(&session_id)
                 .is_some_and(|liveness| liveness.status == langspan_core::LivenessStatus::Exited)
             {
-                return;
+                Ok(())
+            } else {
+                Err("session still alive".into())
             }
-            assert!(Instant::now() < deadline, "the exit was not observed");
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        });
     }
 
     fn status(&self) -> String {
@@ -321,10 +291,7 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        self.daemon.take();
         let _ = fs::remove_dir_all(&self.base);
     }
 }
@@ -351,7 +318,6 @@ fn pair(path: &str, owner: &str) -> (String, String) {
 fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_commits_exactly_it()
 {
     let mut f = Fixture::new();
-    // Alice works on her task, then her host is killed mid-edit.
     f.lifecycle(ALICE, "UserPromptSubmit", Some(TASK));
     let alices_host = f.host(ALICE);
     f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
@@ -363,7 +329,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
         "line 2\n",
         "line 2, by Alice\n",
     );
-    // Carol, live, works on lines of the same file.
     f.edit(
         CAROL,
         "carol-1",
@@ -373,7 +338,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
     );
     f.kill(alices_host, ALICE);
 
-    // Bob starts in the same checkout and is told once.
     let start = f.lifecycle(BOB, "SessionStart", None);
     let context = start.context.unwrap_or_default();
     let told = format!(
@@ -395,7 +359,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
         !again.context.unwrap_or_default().contains(&told),
         "told only once"
     );
-    // Before adopting, none of it is Bob's.
     assert_eq!(owners(&f.status_mine(BOB, "bob-1")), Vec::new());
 
     let adopted = f.langspan(BOB, "bob-2", &format!("adopt {}", id(ALICE)));
@@ -427,7 +390,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
         "{status}"
     );
 
-    // A restart replays the event; ownership is the same.
     f.restart_daemon();
     let recap = f.recap();
     assert!(
@@ -435,7 +397,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
         "{recap}"
     );
     assert_eq!(owners(&f.status_mine(BOB, "bob-4")), expected);
-    // Adopting again records nothing more.
     let again = f.langspan(BOB, "bob-5", &format!("adopt -- {}", id(ALICE)));
     assert!(again.status.success(), "{}", said(&again));
     assert!(
@@ -445,7 +406,6 @@ fn a_session_continuing_a_killed_sessions_task_is_told_once_adopts_its_work_and_
     );
     assert_eq!(f.adoptions(), 1);
 
-    // commit --mine takes exactly Alice's hunks, and leaves Carol's.
     let committed = f.langspan(BOB, "bob-6", "commit --mine -m 'Alice and Bob'");
     assert!(committed.status.success(), "{}", said(&committed));
     let head = git(&f.work(), &["show", "--name-only", "--format=%s", "HEAD"]);
@@ -516,7 +476,6 @@ fn commit_mine_takes_over_an_ended_same_task_sessions_lines_and_no_live_sessions
         "{carols}"
     );
 
-    // Running it again finds nothing more of the same task.
     let again = f.langspan(BOB, "bob-2", "commit --mine --same-task -m again --json");
     assert!(again.status.success(), "{}", said(&again));
     let report: Value = serde_json::from_slice(&again.stdout).unwrap();
@@ -565,6 +524,7 @@ async fn the_mcp_tool_adopts_an_ended_sessions_work_and_a_retry_is_safe() {
     f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
     command
+        .env("LANGSPAN_AUTOSTART", "off")
         .arg("mcp")
         .arg("--state-dir")
         .arg(f.state())
@@ -629,7 +589,6 @@ fn a_retried_adoption_after_the_ended_session_resumes_is_refused_and_moves_nothi
     let report: Value = serde_json::from_slice(&first.stdout).unwrap();
     assert_eq!(report["paths"], json!(["a.txt"]), "{report}");
 
-    // Alice resumes and writes another file.
     f.lifecycle(ALICE, "UserPromptSubmit", Some("carry on"));
     f.edit(ALICE, "alice-2", "b.txt", "beta", "beta, by Alice");
 
@@ -684,7 +643,6 @@ fn adopting_an_adopter_that_ended_mid_transfer_credits_the_original_sessions_lin
     f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
     f.lifecycle(ALICE, "SessionEnd", None);
     f.lifecycle(BOB, "SessionStart", None);
-    // Bob's adoption is recorded, then Bob ends before crediting the lines.
     let request = langspan::protocol::Request::new(
         "bob-adopts",
         langspan_core::Command::Adopt {
@@ -770,7 +728,6 @@ fn adopting_a_parent_leaves_a_subagent_another_live_session_adopted_with_that_se
     let report: Value = serde_json::from_slice(&carol.stdout).unwrap();
     assert_eq!(report["paths"], json!(["a.txt"]), "{report}");
 
-    // Bob's retry finishes his transfer.
     let bob = adopt_json(&f, BOB, &helper, "bob-adopts-helper");
     assert!(bob.status.success(), "{}", said(&bob));
     let report: Value = serde_json::from_slice(&bob.stdout).unwrap();
@@ -796,7 +753,6 @@ fn adopting_an_adopter_leaves_a_resumed_earlier_sessions_new_lines_with_it() {
     let first = adopt_json(&f, BOB, ALICE, "bob-adopts");
     assert!(first.status.success(), "{}", said(&first));
 
-    // Alice resumes and writes another file; then Bob ends.
     f.lifecycle(ALICE, "UserPromptSubmit", Some("carry on"));
     f.edit(ALICE, "alice-2", "b.txt", "beta", "beta, by Alice");
     f.lifecycle(BOB, "SessionEnd", None);

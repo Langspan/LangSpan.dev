@@ -3,6 +3,7 @@
 //! backoff, both off the state owner's thread.
 
 use super::unix::{Job, ask, now_ms};
+use crate::text::log_line::log_json;
 use langspan_core::{Command, Outcome};
 use std::{
     path::{Path, PathBuf},
@@ -46,9 +47,8 @@ pub(super) fn host_worker(
     let home = match crate::install::user_install::detect::UserHome::new(None) {
         Ok(home) => home,
         Err(error) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"host_check_unavailable","detail":error.to_string()})
+            log_json(
+                &serde_json::json!({"level":"warn","event":"host_check_unavailable","detail":error.to_string()}),
             );
             return;
         }
@@ -71,12 +71,9 @@ pub(super) fn host_worker(
             _ => None,
         };
         let failure = match known {
-            // The owner is busy or stopping: the next check counts.
             None => Some("the state owner did not answer".to_owned()),
             Some((roots, held)) => {
                 let reports = crate::install::user_install::detect::report(&home, &directory);
-                // A host that could not be inspected keeps the notice
-                // it has, and the reason is logged.
                 let observation = crate::install::user_install::detect::observe(
                     &reports, &roots, &directory, &held,
                 );
@@ -98,9 +95,8 @@ pub(super) fn host_worker(
         };
         if failure != last_failure {
             if let Some(detail) = &failure {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"host_check_failed","detail":detail})
+                log_json(
+                    &serde_json::json!({"level":"warn","event":"host_check_failed","detail":detail}),
                 );
             }
             last_failure = failure;
@@ -137,7 +133,7 @@ struct Linked {
     last_publish: Option<Instant>,
     /// The failure last logged and the wait it caused.
     failure: Option<(String, Duration)>,
-    backoff: crate::remote::Backoff,
+    backoff: crate::git::remote::Backoff,
     refused: Refused,
     retire_refused: Refused,
 }
@@ -151,7 +147,7 @@ struct Linked {
 struct Refused {
     what: String,
     detail: String,
-    backoff: crate::remote::Backoff,
+    backoff: crate::git::remote::Backoff,
 }
 
 impl Refused {
@@ -159,7 +155,7 @@ impl Refused {
         (self.what == what && !self.backoff.due(Instant::now())).then(|| self.detail.clone())
     }
     fn hold(what: &str, class: &'static str, detail: &str) -> Self {
-        let mut backoff = crate::remote::Backoff::default();
+        let mut backoff = crate::git::remote::Backoff::default();
         backoff.refused(class, Instant::now());
         Self {
             what: what.to_owned(),
@@ -201,14 +197,12 @@ fn remote_pass(
         retire_refused,
         ..
     } = linked;
-    // Ordering and replay are decided by the core from each sender's
-    // sequence, so every attempt is its own request.
     let generation = generation.to_string();
     let id = |kind: &str, subject: &str| {
         super::coordinator_wire_id(kind, &[&link.workspace_id, subject, &generation])
     };
     let deadline = Instant::now() + REMOTE_DEADLINE;
-    let received = crate::remote::fetch_for_pass(root, link, deadline)?;
+    let received = crate::git::remote::fetch_for_pass(root, link, deadline)?;
     let mut rejected = Vec::new();
     for publication in received.publications {
         let request_id = id("remote-observe", &publication.participant);
@@ -223,8 +217,6 @@ fn remote_pass(
             rejected.push(format!("{code}: {message}"));
         }
     }
-    // A ref that was there and is gone is a withdrawal, but only when
-    // every participant on the remote was listed.
     if received.complete {
         for participant in seen
             .iter()
@@ -245,13 +237,9 @@ fn remote_pass(
             .filter(|participant| participant != &link.participant)
             .collect();
     }
-    // A move to the other namespace leaves the old ref behind; it is
-    // removed once the new one is on the remote, checked every pass.
-    // A refusal here never stops publication: it is reported, and a
-    // refusal for good is asked again only after the longest wait.
     let retire = match retire_refused.held("retire") {
         Some(detail) => Some(detail),
-        None => match crate::remote::retire_other(root, link, deadline) {
+        None => match crate::git::remote::retire_other(root, link, deadline) {
             Ok(()) => {
                 *retire_refused = Refused::default();
                 None
@@ -264,7 +252,6 @@ fn remote_pass(
             }
         },
     };
-    // Reported through the same once-per-change path as any failure.
     let rejections = |rejected: &[String]| match rejected.first() {
         _ if retire.is_some() => Err(retire.clone().unwrap_or_default()),
         None => Ok(()),
@@ -287,27 +274,21 @@ fn remote_pass(
     else {
         return Err(String::from("the daemon did not return this workspace's outbox").into());
     };
-    // Messages count as content: one left out of a push (the first one,
-    // or one too large) goes out at the next heartbeat.
     let heartbeat = (!publication.work.is_empty() || !publication.messages.is_empty())
         && last_publish.is_none_or(|at| at.elapsed() >= REMOTE_HEARTBEAT);
     if !changed && !heartbeat {
         return rejections(&rejected).map_err(RemoteFailure::from);
     }
-    // A refusal is the destination's answer about this content: a move
-    // to another remote or namespace is asked afresh.
     let refusal_key = format!(
         "{}\n{}\n{signature}",
         link.remote,
-        crate::remote::peer_ref(link)
+        crate::git::remote::peer_ref(link)
     );
     if let Some(detail) = refused.held(&refusal_key) {
         return Err(detail.into());
     }
-    let payload = match crate::remote::publish(root, directory, link, &publication, deadline) {
+    let payload = match crate::git::remote::publish(root, directory, link, &publication, deadline) {
         Ok(payload) => payload,
-        // The host answered: the pass's own backoff is not touched, so
-        // receipt goes on; only this push waits.
         Err(refusal) if refusal.permanent => {
             *refused = Refused::hold(&refusal_key, "publish", &refusal.detail);
             return Err(refusal.detail.into());
@@ -319,9 +300,6 @@ fn remote_pass(
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
     *last_publish = Some(Instant::now());
-    // Recorded after the push: the log holds what left, not what was
-    // tried. If recording fails, the same sequence is pushed again next
-    // pass, which replaces the ref with the same content.
     match ask(
         sender,
         id("remote-published", &publication.sequence.to_string()),
@@ -331,7 +309,6 @@ fn remote_pass(
             signature,
             payload,
             published_at_ms,
-            // Where this push went: the owner may have moved meanwhile.
             as_branch: Some(link.publish_as_branch),
         },
     ) {
@@ -359,12 +336,12 @@ fn remote_withdraw(
         return Err(detail.into());
     }
     let deadline = Instant::now() + REMOTE_DEADLINE;
-    crate::remote::fetch_for_pass(root, link, deadline)?;
-    let crate::remote::Withdrawal::Refused {
+    crate::git::remote::fetch_for_pass(root, link, deadline)?;
+    let crate::git::remote::Withdrawal::Refused {
         remote_ref,
         said,
         mut told,
-    } = crate::remote::withdraw(root, link, deadline).map_err(network("withdraw"))?
+    } = crate::git::remote::withdraw(root, link, deadline).map_err(network("withdraw"))?
     else {
         ask(
             sender,
@@ -385,15 +362,13 @@ fn remote_withdraw(
     };
     let mut detail = None;
     if !told {
-        let (publication, target) = crate::remote::withdrawal(link, &remote_ref);
-        match crate::remote::publish(root, directory, &target, &publication, deadline) {
+        let (publication, target) = crate::git::remote::withdrawal(link, &remote_ref);
+        match crate::git::remote::publish(root, directory, &target, &publication, deadline) {
             Ok(payload) => {
                 told = true;
                 let published_at_ms = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-                // Recorded like any publication, so `remote sent` shows
-                // it and enabling again never reuses the number.
                 if let Some(Outcome::Error { code, message }) = ask(
                     sender,
                     super::coordinator_wire_id(
@@ -426,15 +401,13 @@ fn remote_withdraw(
             }
         }
     }
-    let mut message = crate::remote::refused_withdrawal(link, &remote_ref, &said, told);
+    let mut message = crate::git::remote::refused_withdrawal(link, &remote_ref, &said, told);
     if let Some(detail) = detail {
         message.push_str(&format!(" ({detail})"));
     }
-    if !crate::remote::permanent(&said) {
+    if !crate::git::remote::permanent(&said) {
         return Err(network("withdraw")(message));
     }
-    // The host will refuse again: ask it again only after the longest
-    // wait, in case the owner deleted the ref by hand meanwhile.
     if told {
         *refused = Refused::hold(WHAT, "withdraw", &message);
     }
@@ -483,8 +456,6 @@ pub(super) fn remote_worker(
                     &mut entry.refused,
                 )
             };
-            // Local coordination never waits for this: only this
-            // workspace's next remote pass is delayed.
             let failure = match result {
                 Ok(()) => {
                     entry.backoff.succeeded();
@@ -495,9 +466,8 @@ pub(super) fn remote_worker(
                     let detail = lock.detail();
                     let failure = Some((detail.clone(), Duration::ZERO));
                     if entry.failure != failure {
-                        eprintln!(
-                            "{}",
-                            serde_json::json!({"level":"warn","event":"remote_ref_locked","workspace_id":workspace_id,"detail":detail,"lock_path":lock.path,"age_seconds":lock.age.as_secs(),"retry_in_ms":0})
+                        log_json(
+                            &serde_json::json!({"level":"warn","event":"remote_ref_locked","workspace_id":workspace_id,"detail":detail,"lock_path":lock.path,"age_seconds":lock.age.as_secs(),"retry_in_ms":0}),
                         );
                     }
                     entry.failure = failure;
@@ -514,21 +484,80 @@ pub(super) fn remote_worker(
                     Some((detail, wait))
                 }
             };
-            // Logged once per change of failure or of the wait it causes.
             match (&failure, &entry.failure) {
-                (None, Some(_)) => eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"info","event":"remote_recovered","workspace_id":workspace_id})
-                ),
+                (None, Some(_)) => {
+                    log_json(
+                        &serde_json::json!({"level":"info","event":"remote_recovered","workspace_id":workspace_id}),
+                    );
+                }
                 (Some((detail, wait)), previous) if previous.as_ref() != failure.as_ref() => {
-                    eprintln!(
-                        "{}",
-                        serde_json::json!({"level":"warn","event":"remote_unavailable","workspace_id":workspace_id,"detail":detail,"retry_in_ms":wait.as_millis() as u64})
-                    )
+                    log_json(
+                        &serde_json::json!({"level":"warn","event":"remote_unavailable","workspace_id":workspace_id,"detail":detail,"retry_in_ms":wait.as_millis() as u64}),
+                    );
                 }
                 _ => {}
             }
             entry.failure = failure;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::text::log_line::write_json_line;
+    use langspan_core::RemoteLink;
+
+    struct WriteRecorder(Vec<Vec<u8>>);
+
+    impl std::io::Write for WriteRecorder {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.push(buf.to_vec());
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn write_json_line_emits_a_refused_withdrawal_in_one_write() {
+        let participant = "4cd15d75f6dde20779806d27d9775866";
+        let remote_ref = format!("refs/heads/langspan/peers/{participant}");
+        let link = RemoteLink {
+            workspace_id: "app".into(),
+            remote: "origin".into(),
+            participant: participant.into(),
+            name: "Alice".into(),
+            share_task: false,
+            sequence: 2,
+            signature: "sig".into(),
+            enabled: false,
+            withdrawn: false,
+            publish_as_branch: true,
+            share_messages: false,
+        };
+        let detail = crate::git::remote::refused_withdrawal(
+            &link,
+            &remote_ref,
+            &format!("remote: error: refusing to delete {remote_ref}"),
+            true,
+        );
+        let entry = serde_json::json!({
+            "level": "warn",
+            "event": "remote_unavailable",
+            "workspace_id": "app",
+            "detail": detail,
+            "retry_in_ms": 0,
+        });
+        let mut recorder = WriteRecorder(Vec::new());
+        write_json_line(&mut recorder, &entry).unwrap();
+        assert_eq!(recorder.0.len(), 1);
+        assert!(recorder.0[0].ends_with(b"\n"));
+        let parsed: serde_json::Value = serde_json::from_slice(&recorder.0[0]).unwrap();
+        let parsed_detail = parsed["detail"].as_str().unwrap();
+        assert!(parsed_detail.contains(&format!("refused to delete {remote_ref}")));
+        assert!(parsed_detail.contains("still on the remote"));
+        assert!(parsed_detail.contains(&format!("git push origin --delete {remote_ref}")));
     }
 }

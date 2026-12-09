@@ -87,8 +87,6 @@ fn role(node: tree_sitter::Node, source: &[u8]) -> Role {
         parent.child_by_field_name(field) == Some(child)
     };
     let mut current = node;
-    // A path or member chain, `a::b::name` or `a.name`, is the callee
-    // when its last segment is the name: three steps up at most.
     for _ in 0..4 {
         let Some(parent) = current.parent() else {
             break;
@@ -131,7 +129,6 @@ fn list(node: tree_sitter::Node, source: &[u8]) -> Option<List> {
         });
     };
     let item = text(last, source);
-    // C#'s `name: value`.
     let named = last.kind() == "argument" && last.child_by_field_name("name").is_some();
     let ends = LAST_ONLY.contains(&last.kind())
         || named

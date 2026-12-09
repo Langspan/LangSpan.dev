@@ -12,7 +12,7 @@
 //! coordinator that cannot start (a damaged store, a full disk) costs each
 //! hook a lock and a file read, not a process and a wait.
 
-use crate::{local, process::bounded::wait_for_deadline};
+use crate::{fs::local, process::bounded::wait_for_deadline};
 use std::{
     ffi::OsString,
     fs,
@@ -31,13 +31,10 @@ pub const RETRY_AFTER_MS: u64 = 30_000;
 const LOG_LIMIT: u64 = 8 << 20;
 /// The variables the started coordinator keeps from its caller's
 /// environment. Everything else, such as a host's API keys, is dropped.
-const KEPT_ENV: [&str; 20] = [
+const KEPT_ENV: [&str; 19] = [
     "HOME",
-    // Where the hosts keep their configuration: the coordinator's host
-    // checks read the same directories as the session that started it.
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
-    "GEMINI_CLI_HOME",
     "PATH",
     "USER",
     "LOGNAME",
@@ -57,10 +54,9 @@ const KEPT_ENV: [&str; 20] = [
 ];
 /// The variables `UserHome` reads to find directories in a home. An
 /// explicit home ignores them, so a coordinator started for one gets none.
-const HOME_OVERRIDES: [&str; 6] = [
+const HOME_OVERRIDES: [&str; 5] = [
     "CLAUDE_CONFIG_DIR",
     "CODEX_HOME",
-    "GEMINI_CLI_HOME",
     "LANGSPAN_STATE_DIR",
     "XDG_STATE_HOME",
     "XDG_CONFIG_HOME",
@@ -86,10 +82,6 @@ pub fn child_environment(
             })
         })
         .map(|(name, value)| {
-            // The coordinator runs in `/`: a relative host directory
-            // resolves here, against the caller's working directory, as
-            // `UserHome` resolves it for setup and the hooks. A value that
-            // cannot be resolved is kept as written.
             let relative = !value.is_empty() && !Path::new(&value).is_absolute();
             if relative
                 && crate::hosts::HOST_DIRS.iter().any(|dir| name == *dir)
@@ -122,7 +114,7 @@ pub enum Outcome {
 
 impl Outcome {
     /// One structured log line for stderr, or none when nothing happened.
-    pub fn log_line(&self, state_dir: &Path) -> Option<String> {
+    pub fn log_line(&self, state_dir: &Path) -> Option<serde_json::Value> {
         let line = match self {
             Outcome::Running | Outcome::Skipped("disabled") => return None,
             Outcome::Started { pid, ready } => serde_json::json!({
@@ -147,7 +139,7 @@ impl Outcome {
                 "state_dir": state_dir,
             }),
         };
-        Some(line.to_string())
+        Some(line)
     }
 }
 
@@ -319,7 +311,6 @@ fn start(
     home: Option<&Path>,
     deadline: Instant,
 ) -> Result<Outcome, crate::Error> {
-    // A coordinator started here would exit at once.
     local::check_socket_fits(state_dir)?;
     local::private_directory(state_dir)?;
     let directory = fs::canonicalize(state_dir)?;
@@ -328,7 +319,6 @@ fn start(
         match lock.try_lock() {
             Ok(()) => break,
             Err(fs::TryLockError::WouldBlock) => {
-                // Another caller is starting one: wait for it, within bound.
                 if Instant::now() >= deadline {
                     return Ok(Outcome::Skipped("another_caller_starting"));
                 }
@@ -337,16 +327,12 @@ fn start(
             Err(fs::TryLockError::Error(error)) => return Err(error.into()),
         }
     }
-    // Checked again under the lock: the caller that held it may have
-    // started one meanwhile.
     if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
         return Ok(Outcome::Running);
     }
     let now = crate::time::clock::now_ms();
     let mut recorded = String::new();
     (&lock).take(64).read_to_string(&mut recorded)?;
-    // A record from before a reboot is larger than the clock now and is
-    // ignored, as is one that is not a number.
     if let Ok(last) = recorded.trim().parse::<u64>()
         && last <= now
         && now - last < RETRY_AFTER_MS
@@ -426,7 +412,6 @@ mod tests {
             ("PATH", "/home/u/.cargo/bin:/usr/bin"),
             ("CLAUDE_CONFIG_DIR", "/cfg/claude"),
             ("CODEX_HOME", "/cfg/codex"),
-            ("GEMINI_CLI_HOME", "/cfg/gemini"),
             ("XDG_STATE_HOME", "/home/u/state"),
             ("XDG_RUNTIME_DIR", "/run/user/1"),
             ("ANTHROPIC_API_KEY", "secret"),
@@ -485,7 +470,6 @@ mod tests {
         for (name, dir) in [
             ("CLAUDE_CONFIG_DIR", "/cfg/claude"),
             ("CODEX_HOME", "/cfg/codex"),
-            ("GEMINI_CLI_HOME", "/cfg/gemini"),
         ] {
             assert_eq!(value(&env, name), Some(resolved(dir).as_str()), "{name}");
         }
@@ -496,22 +480,15 @@ mod tests {
 
     #[test]
     fn a_relative_host_directory_resolves_against_the_callers_directory() {
-        // The coordinator runs in `/`, so `./config/codex` kept as written
-        // would point it at `/config/codex`.
         let mut vars = caller();
-        vars.retain(|(name, _)| name != "CODEX_HOME" && name != "GEMINI_CLI_HOME");
+        vars.retain(|(name, _)| name != "CODEX_HOME" && name != "CLAUDE_CONFIG_DIR");
         vars.push(("CODEX_HOME".into(), "./config/codex".into()));
-        vars.push(("GEMINI_CLI_HOME".into(), "".into()));
+        vars.push(("CLAUDE_CONFIG_DIR".into(), "".into()));
         let env = child_environment(vars, None);
         let expected = std::path::absolute("./config/codex").unwrap();
         assert!(expected.is_absolute());
         assert_eq!(value(&env, "CODEX_HOME"), expected.to_str());
-        assert_eq!(
-            value(&env, "CLAUDE_CONFIG_DIR"),
-            Some(resolved("/cfg/claude").as_str())
-        );
-        // An empty override means none, as `UserHome` reads it.
-        assert_eq!(value(&env, "GEMINI_CLI_HOME"), Some(""));
+        assert_eq!(value(&env, "CLAUDE_CONFIG_DIR"), Some(""));
     }
 
     #[test]

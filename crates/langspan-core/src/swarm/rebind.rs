@@ -1,5 +1,5 @@
 use crate::swarm::{Swarm, SwarmExitReason, SwarmMember, SwarmMemberState, invalid};
-use crate::{ANTIGRAVITY_HOST, CoreError, ErrorCode, Event, SessionId, State, error};
+use crate::{ANTIGRAVITY_HOST, CoreError, ErrorCode, Event, SessionId, State, WorkspaceId, error};
 use std::borrow::Borrow;
 
 fn agy_reservation<M: Borrow<SwarmMember>>(
@@ -48,8 +48,11 @@ pub(super) fn attach(
         .split_once('.')
         .is_some_and(|(host, _)| host == ANTIGRAVITY_HOST)
     {
-        if join_event != Some("SessionStart") {
-            return Err(invalid("Joining agy requires its first SessionStart hook."));
+        let delivers_the_brief = matches!(join_event, Some("SessionStart" | "PreInvocation"));
+        if !delivers_the_brief {
+            return Err(invalid(
+                "Joining agy requires its first SessionStart or PreInvocation hook.",
+            ));
         }
         let swarm = state
             .swarms
@@ -68,6 +71,12 @@ pub(super) fn attach(
             {
                 return Err(invalid(
                     "That session belongs to a different member or pane.",
+                ));
+            }
+            let later_prompt = join_event == Some("PreInvocation");
+            if later_prompt && member.state == SwarmMemberState::Joined {
+                return Err(invalid(
+                    "This agy session has already joined; a later prompt does not join again.",
                 ));
             }
             if member.state != SwarmMemberState::Joined
@@ -153,10 +162,10 @@ pub(super) fn transfer(
         ));
     }
     let has_room = super::add::has_room(swarm);
-    let member = if to
+    let first_agy_bind = to
         .split_once('.')
-        .is_some_and(|(host, _)| host == ANTIGRAVITY_HOST)
-    {
+        .is_some_and(|(host, _)| host == ANTIGRAVITY_HOST);
+    let member = if first_agy_bind {
         agy_reservation(&mut swarm.members, name, pane_id)?
     } else {
         swarm.member(name)?
@@ -185,6 +194,7 @@ pub(super) fn transfer(
     if !(session_ended || live && from != to) {
         return Err(invalid("Only a member with a surviving pane can rejoin."));
     }
+    let joined_as_worker = !member.reservation.lead;
     member.reservation.session_id = to.into();
     member.state = SwarmMemberState::Joined;
     member.joined = None;
@@ -198,5 +208,70 @@ pub(super) fn transfer(
             task.owner = Some(to.into());
         }
     }
+    if first_agy_bind {
+        swarm
+            .agy_member_by_reserved_id
+            .insert(from.into(), name.into());
+        if joined_as_worker && swarm.running() {
+            swarm.notice(format!("{name} joined as {to}."));
+        }
+    }
     Ok(())
+}
+
+/// The session of the workspace a message to `to` goes to: `to` itself, or,
+/// when `to` is the ID an agy member was reserved under (the ID its brief
+/// names to the lead), the session bound to that slot. Only the sender's own
+/// running swarm resolves a reserved ID, or the workspace's for the owner.
+pub(crate) fn message_recipient(
+    state: &State,
+    workspace_id: &WorkspaceId,
+    from: &Option<String>,
+    to: &str,
+) -> Result<String, CoreError> {
+    let in_workspace = |id: &str| {
+        state
+            .sessions
+            .get(id)
+            .is_some_and(|session| session.workspace_id == workspace_id.as_str())
+    };
+    if in_workspace(to) {
+        return Ok(to.into());
+    }
+    let senders_swarm = super::live_in(state, workspace_id.as_str()).filter(|swarm| {
+        from.as_deref().is_none_or(|from| {
+            swarm
+                .members
+                .iter()
+                .any(|m| m.state == SwarmMemberState::Joined && m.reservation.session_id == from)
+        })
+    });
+    if let Some(swarm) = senders_swarm {
+        if let Some(unbound) = swarm
+            .members
+            .iter()
+            .find(|m| m.reservation.host == ANTIGRAVITY_HOST && m.reservation.session_id == to)
+        {
+            return Err(error(
+                ErrorCode::RecipientNotFound.as_str(),
+                &format!(
+                    "{} hasn't joined the swarm yet: it joins at its first prompt. Send the message again once it has.",
+                    unbound.reservation.name
+                ),
+            ));
+        }
+        if let Some(bound) = swarm
+            .agy_member_by_reserved_id
+            .get(to)
+            .and_then(|name| swarm.members.iter().find(|m| m.reservation.name == *name))
+            .map(|m| &m.reservation.session_id)
+            .filter(|session| in_workspace(session))
+        {
+            return Ok(bound.clone());
+        }
+    }
+    Err(error(
+        ErrorCode::RecipientNotFound.as_str(),
+        "The recipient is not a session of this workspace; `langspan recap WORKSPACE` lists them",
+    ))
 }

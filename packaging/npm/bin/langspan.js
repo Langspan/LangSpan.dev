@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Runs the langspan binary this package's install step checked, with the
-// same arguments and standard streams, and ends as it ended: the same exit
-// status, or the same signal. It does nothing else.
 'use strict';
 
 const { spawnSync } = require('node:child_process');

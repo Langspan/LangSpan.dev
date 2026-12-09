@@ -133,7 +133,6 @@ def run_case(session, *, positive, private_file):
             f"if /usr/bin/nc -z -w 1 127.0.0.1 {port}; then exit 43; fi",
             "test ! -e .git", f"printf '\\n// {marker}\\n' >> crates/langspan-core/tests/call_breaks.rs",TEST])
         env={**fixture_env(session),"LOCAL_RUST_CHECK":cmd}
-        # Only the fixture can choose model output. No real provider or auth file is configured.
         proc=subprocess.run(argv,cwd=session.work,env=env,text=True,input="Run the offline qualification.",
                             capture_output=True,timeout=160)
     if proc.returncode:raise RuntimeError("native exec failed with code "+str(proc.returncode))
@@ -171,8 +170,6 @@ def run_case(session, *, positive, private_file):
     return {"checks":checks,"native_threads":threads,"requests":len(requests),"tool_inventory":requests[0][0]}
 
 
-# The model-facing native JS dispatcher calls the normal shell tool and polls its
-# actual completion. A printed success message from the scripted peer earns nothing.
 SHELL_JS="""// @exec: {"yield_time_ms": 120000}
 text("nested-delegation-count=" + ALL_TOOLS.filter(t=>/spawn_agent|followup_task/.test(t.name)).length)
 let r=await tools.exec_command({cmd:'/bin/sh -c "$LOCAL_RUST_CHECK"',yield_time_ms:1000,max_output_tokens:3000})

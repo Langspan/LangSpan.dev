@@ -197,8 +197,6 @@ class Arm:
         if result.returncode != 0:
             raise SystemExit("%s: %s failed: %s" % (path, args[1:3], result.stderr.decode()[-400:]))
         found = coverage(result.stderr)
-        # A hook past its budget answers nothing: a real failure of the
-        # path, counted and kept in the timings.
         if expect and found == "timeout":
             self.timeouts[path] += 1
         elif expect and found not in expect:
@@ -216,7 +214,6 @@ class Arm:
         missed = self.timeouts["write_check"]
         check = self.event(ME, "PreToolUse", "Write", target, "w%d" % i)
         self.timed("write_check", self.hook, check, ("admitted",))
-        # After a check that timed out, the write has no admission.
         finished = ("observed",) if self.timeouts["write_check"] == missed else ("observed", "observed_unadmitted")
         self.timed("write_done", self.hook, self.event(ME, "PostToolUse", "Write", target, "w%d" % i), finished)
         self.timed("status", self.cli + ["status"])
@@ -239,6 +236,22 @@ class Arm:
         shutil.rmtree(self.base, ignore_errors=True)
 
 
+MAX_UNIX_SOCKET_BYTES = 100
+
+
+def validate_base_socket_path(base, prefix):
+    if os.name == "nt":
+        return
+    resolved = os.path.realpath(base)
+    sample = os.path.join(resolved, prefix + "X" * 8, "s", "daemon.sock")
+    size = len(sample.encode("utf-8"))
+    if size > MAX_UNIX_SOCKET_BYTES:
+        raise SystemExit(
+            f"--base {base!r} resolves to a {size}-byte daemon.sock path "
+            f"(limit {MAX_UNIX_SOCKET_BYTES} bytes on Unix); pass a shorter --base"
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--langspan", action="append", required=True, help="a build to time; repeat to compare")
@@ -251,9 +264,9 @@ def main():
     options = parser.parse_args()
     if options.dirty < options.peers or options.files <= options.dirty:
         raise SystemExit("need --peers <= --dirty < --files")
+    validate_base_socket_path(options.base, "hp")
     arms = []
     try:
-        # A Unix socket path is limited to about 100 bytes: keep --base short.
         for langspan in options.langspan:
             arm = Arm(langspan, options.base, options)
             arms.append(arm)

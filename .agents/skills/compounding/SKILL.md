@@ -11,7 +11,6 @@ lessons are codified or you have explicitly judged why they aren't worth keeping
 ## Load
 
 Read EXE-012 and EXE-013 in the [engineering standard](../../../docs/engineering-standard.md#every-failure-leaves-a-permanent-defense).
-Use the [catalog](../../../docs/engineering/catalog.md) to find the method that owns the decision.
 
 ## Protect first
 
@@ -39,14 +38,8 @@ failure even while its cause and fix remain open.
 
 ## Tools
 
-For a catalog change, follow
-[Maintaining the engineering knowledge](../../../docs/engineering/maintaining.md).
-
 ## Examples
 
-- A second landing overwrote a failure log. The regression saves the path
-  from the failure message, runs a second gate, then opens the original
-  path and checks the test name and error. [Two-gate regression](../../../tests/land_gate.rs)
 - A timing test failed under load. Keep the test name, load and duration.
   Claim a scheduling change helps only after measuring comparable runs.
 
@@ -62,6 +55,4 @@ the lesson would change a contract or the evidence supports competing decisions.
 
 ## Failure modes
 
-- A new rule restates a check that already catches the failure.
 - An open issue appears in the report as a shipped fix.
-- A single successful run becomes a general performance claim.

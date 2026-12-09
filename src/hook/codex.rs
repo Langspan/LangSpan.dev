@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::{collections::BTreeSet, io::Read, path::Path, time::Instant};
 
-pub use crate::hosts::CODEX_SOURCE as SOURCE;
+use crate::hosts::CODEX_SOURCE as SOURCE;
 
 const PATCH_SUCCESS: &str = "Success. Updated the following files:\n";
 
@@ -51,14 +51,13 @@ fn parse_event(
         .map_err(|_| Reply::none("unknown", "malformed Codex hook JSON"))?;
     if event.hook_event_name == "PermissionRequest" {
         let session = host_identity(event.session_id.as_deref())?;
-        hook::swarm::observe(
+        hook::swarm::observe_now(
             &config.state_dir,
             SOURCE,
             &session,
             event.agent_id.is_some(),
             (&event.hook_event_name, event.tool_name.as_deref()),
             deadline,
-            None,
         );
         return Err(Reply::none("observed", "Codex requested permission"));
     }
@@ -93,7 +92,6 @@ fn parse_event(
     let phase = if is_pre {
         Phase::Pre
     } else {
-        // Do not infer success merely from a callback or an unfamiliar shape.
         let result = event
             .tool_response
             .as_ref()
@@ -131,7 +129,6 @@ fn parse_event(
     if !Path::new(cwd).is_absolute() {
         return Err(unsupported("Codex working directory must be absolute"));
     }
-    // A user-level install decides the patch under its first file's repository (roadmap A14).
     let target = raw_paths
         .first()
         .map(|path| Path::new(cwd).join(path).to_string_lossy().into_owned());
@@ -148,7 +145,6 @@ fn parse_event(
         .map(|path| file_key(&config.root, Some(cwd), path))
         .collect::<Result<_, _>>()
         .map_err(unsupported)?;
-    // A section whose file cannot be keyed is held whole.
     let (mut edits, mut contents) = (Vec::new(), Vec::new());
     for (path, section) in unique_sections(command) {
         let Ok(key) = file_key(&config.root, Some(cwd), &path) else {
@@ -170,9 +166,7 @@ fn parse_event(
             input_fingerprint: hook::input_fingerprint("apply_patch", &input),
             edits,
             phase,
-            // The shared hook delivers news only after a successful patch.
             mid_turn_context: true,
-            // Subagent events are refused above; a parent here is only a derived session's plain ID.
             parent,
             // Codex reads through shell commands, which no hook reports.
             snapshot_unknown: true,
@@ -305,7 +299,7 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
     if Instant::now() >= deadline {
         return Reply::none("timeout", "Codex hook deadline elapsed before parsing");
     }
-    let body = match crate::input::read_event(input, "Codex") {
+    let body = match crate::fs::input::read_event(input, "Codex") {
         Ok(body) => body,
         Err(reply) => return reply,
     };
@@ -325,7 +319,7 @@ pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::MAX_EVENT_BYTES;
+    use crate::fs::input::MAX_EVENT_BYTES;
     use std::{
         fs,
         path::PathBuf,
@@ -408,7 +402,6 @@ mod tests {
 
     #[test]
     fn codex_retry_ids_match_independent_vectors_and_do_not_collide_with_claude() {
-        // Independently calculated with Python hashlib and big-endian u64 lengths.
         let session = "00000000-0000-4000-8000-000000000001";
         let ids = hook::identities_for(SOURCE, session, "call_example");
         assert_eq!(ids.operation_id, "lsh1-op-f499381dc1577d650e005317bd5d5604");
@@ -474,7 +467,6 @@ mod tests {
         no_id.as_object_mut().unwrap().remove("tool_use_id");
         let mut no_session = f.event(false);
         no_session["session_id"] = serde_json::json!("");
-        // Bash is covered (tests/shell_writes.rs); other tools are not.
         let mut shell = f.event(false);
         shell["tool_name"] = serde_json::json!("spawn_agent");
         let mut outside = f.event(false);
@@ -576,7 +568,6 @@ mod tests {
             ]);
         };
         add_worktree(&linked);
-        // Cover both sibling worktrees and the common nested .worktrees layout.
         let install = f.0.join("main-anchor");
         add_worktree(&install);
         let mut event = f.event(false);

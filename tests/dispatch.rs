@@ -84,8 +84,7 @@ impl World {
         support::git(&root, &["push", "-q", "origin", "trunk"]);
         for (name, text) in [("gh", GH), ("claude", CLAUDE)] {
             let path = base.join("bin").join(name);
-            fs::write(&path, text).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            support::write_executable(&path, text);
         }
         let state = base.join("state");
         let daemon = support::coordinator(&state);
@@ -326,8 +325,7 @@ esac
     let worker = CLAUDE
         .replace("$CLAUDE_CONFIG_DIR", "$CODEX_HOME")
         .replace("claude-starts", "codex-starts");
-    fs::write(&executable, format!("{stub}\n{worker}")).unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&executable, format!("{stub}\n{worker}"));
     let dir = world.base.join("agents");
     let home = std::env::var("HOME").unwrap();
     let own_codex = PathBuf::from(home).join(".codex");
@@ -435,7 +433,6 @@ fn codex_dispatch_on_linked_shared_checkout_preserves_queue_parked_limits_and_co
     let rewrite = format!("url.{}.insteadOf", remote.display());
     support::git(&primary, &["config", &rewrite, url]);
     support::git(&primary, &["push", "-q", "origin", "main:trunk"]);
-    // Real linked shared checkout (git worktree), plus a symlink alias to test resolved-path CWD.
     support::git(
         &primary,
         &[
@@ -484,8 +481,7 @@ esac
 "#;
     for (name, text) in [("gh", GH), ("claude", CLAUDE), ("codex", codex_stub)] {
         let path = base.join("bin").join(name);
-        fs::write(&path, text).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&path, text);
     }
 
     let _daemon = support::coordinator(&state);
@@ -503,8 +499,6 @@ esac
             .env("DISPATCH_TEST_MODE", "exit")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            // Present valid Claude Code sign-in and API tokens to prove Codex
-            // never falls back to Claude Code and strips ambient credentials.
             .env("CLAUDE_CONFIG_DIR", &agents)
             .env("OPENAI_API_KEY", "should-be-stripped")
             .env("GH_TOKEN", "should-be-stripped")
@@ -555,7 +549,6 @@ esac
     let parked = base.join("parked.tsv");
     fs::write(&parked, "1 -\n").unwrap();
 
-    // Symlink to ~/.codex must be refused, with zero starts on Claude Code.
     let link_to_own = base.join("link-to-own-codex");
     std::os::unix::fs::symlink(base.join("fakehome/.codex"), &link_to_own).unwrap();
     let base_args = [
@@ -583,7 +576,6 @@ esac
         String::from_utf8_lossy(&symlink_refused.stderr).contains("CODEX_HOME"),
         "{symlink_refused:?}"
     );
-    // Missing sign-in and unavailable sandbox both leave issues pending and start zero Claude agents.
     for (flag, expected_msg) in [(None, "CODEX_HOME"), (Some("signed-in"), "sandbox")] {
         if let Some(file) = flag {
             fs::write(agents.join(file), "").unwrap();
@@ -599,7 +591,6 @@ esac
     assert!(!base.join("record/codex-starts").exists());
     assert!(!state.join("dispatch/started.jsonl").exists());
 
-    // Enable the sandbox and seed an earlier Claude Code attempt for #2.
     fs::write(agents.join("sandbox-ready"), "").unwrap();
     let dispatch_dir = state.join("dispatch");
     if !dispatch_dir.exists() {
@@ -629,7 +620,6 @@ esac
     .unwrap();
     drop(started_file);
 
-    // Dry run reports host and strong model for the retry without starting anything.
     let dry = run_cli(
         &[
             "dispatch",
@@ -661,7 +651,6 @@ esac
         "{dry_out}"
     );
 
-    // Pass 1 (human output, --max 1): retries #2 on Codex with strong model; #1 parked; #3 waits on concurrency limit.
     let pass1 = run_cli(&base_args, Some(&agents));
     assert!(pass1.status.success(), "{pass1:?}");
     let pass1_out = String::from_utf8_lossy(&pass1.stdout);
@@ -674,8 +663,6 @@ esac
         "concurrency limit --max 1 held: {pass1_out}"
     );
 
-    // Verify sandbox probe and worker received canonical linked root, BOTH git-dir and git-common-dir,
-    // empty domain allowlist, allowed unix sockets, hooks enabled, and zero forbidden flags.
     let common_git = primary.join(".git").canonicalize().unwrap();
     let worktree_git = common_git.join("worktrees/linked").canonicalize().unwrap();
     let sandbox_args = fs::read_to_string(base.join("record/sandbox-args")).unwrap();
@@ -693,7 +680,6 @@ esac
             "sandbox args missing {required}:\n{sandbox_args}"
         );
     }
-    // Probe left no temporary files in either Git directory.
     for git_dir in [&common_git, &worktree_git] {
         let leftover: Vec<_> = fs::read_dir(git_dir)
             .unwrap()
@@ -767,31 +753,9 @@ esac
         "{retry_prompt}"
     );
 
-    // Exercise commit ownership (`langspan commit --mine`) inside the linked shared checkout:
-    // a peer edits shared.txt line 1 (left uncommitted); Codex edits shared.txt line 3 and commits only its own hunk.
     let run_hook = |host: &str, event: Value| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
-            .args(["hook", host, "--state-dir"])
-            .arg(&state)
-            .args(["--workspace", "shared", "--root"])
-            .arg(&linked)
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        assert!(child.wait().unwrap().success());
+        let output = support::hook_call(&state, host, "shared", &linked, &[], &event);
+        assert!(output.status.success(), "{output:?}");
     };
     run_hook(
         "claude-code",
@@ -816,7 +780,6 @@ esac
         }),
     );
 
-    // Codex session registers and applies its own patch in the linked shared checkout.
     run_hook(
         "codex",
         json!({"hook_event_name": "SessionStart", "session_id": "worker2", "cwd": linked, "source": "startup", "transcript_path": null}),
@@ -873,7 +836,6 @@ esac
     );
     support::git(&linked, &["push", "-q", "origin", "trunk"]);
 
-    // Pass 2 (--json, --max 2): #2 is landed, so #3 (failed-promotion fix) and #4 (needs #2) both start on Codex.
     let pass2 = run_cli(
         &[
             "dispatch",
@@ -944,8 +906,7 @@ printf '%s\n' "$last" > "$out/prompt"
 if [ "$DISPATCH_TEST_MODE" = hold ]; then while :; do sleep 1; done; fi
 echo done
 "#;
-    fs::write(&executable, stub).unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&executable, stub);
     world.issues(&[(1, &[])]);
     let queue = world.queue("1 -\n");
     let run = [
@@ -1079,12 +1040,10 @@ fn a_pass_starts_the_queue_in_order_with_a_fixed_command_line_and_no_bypass() {
     assert_eq!(status["on"], true);
     assert_eq!(status["running"].as_array().unwrap().len(), 2);
 
-    // The agents still run: nothing more starts, and nothing starts twice.
     let second = world.pass(&queue, &["--max", "3"]);
     assert_eq!(started(&second), Vec::<u64>::new());
     assert_eq!(skipped(&second, 1), "an agent is working on it");
 
-    // #1's agent ends and a commit on the integration branch fixes it.
     let one_pid = world.records()[0]["process"]["pid"].as_u64().unwrap();
     kill(one_pid);
     fs::write(world.root().join("one.txt"), "1\n").unwrap();
@@ -1096,7 +1055,6 @@ fn a_pass_starts_the_queue_in_order_with_a_fixed_command_line_and_no_bypass() {
     assert_eq!(started(&third), [2, 4], "#1 landed, so #4's need is met");
     assert_eq!(world.records().len(), 4);
 
-    // A second loop for the same state directory is refused while one runs.
     let queue_arg = queue.to_str().unwrap();
     let mut looping = support::Owned::spawn(
         Command::new(env!("CARGO_BIN_EXE_langspan"))
@@ -1183,27 +1141,12 @@ fn a_headless_session_started_elsewhere_holds_its_slot_and_its_issue() {
     let world = World::new("elsewhere", "hold");
     world.grant(true);
     world.issues(&[(7, &[]), (8, &[]), (9, &[])]);
-    // A host's hooks, as Claude Code runs them under `claude -p`.
     let hook = |event: Value| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env("CLAUDE_CODE_SESSION_ATTENDED", "0")
-            .env("LANGSPAN_TEST_HOST_PID", "") // No host ancestor (#1145).
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(world.state())
-            .args(["--workspace", "demo", "--root"])
-            .arg(world.root())
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut stdin = child.stdin.take().unwrap();
-        stdin.write_all(event.to_string().as_bytes()).unwrap();
-        drop(stdin);
-        assert!(child.wait().unwrap().success());
+        let mut command =
+            support::hook_command(&world.state(), "claude-code", "demo", &world.root(), &[]);
+        command.env("CLAUDE_CODE_SESSION_ATTENDED", "0");
+        let output = support::hook_output(&mut command, &event);
+        assert!(output.status.success(), "{output:?}");
     };
     let root = world.root();
     hook(
@@ -1318,7 +1261,6 @@ fn a_dry_run_changes_nothing_and_a_bypass_setting_is_refused() {
     );
 }
 
-// Process and file behavior: the parked file is read again on every pass.
 #[test]
 fn an_issue_parked_between_two_passes_does_not_start() {
     let world = World::new("parked", "hold");
@@ -1349,7 +1291,6 @@ fn worker_commit_policy_cli_enforces_owner_only_boundary_and_live_revocation() {
     let root = world.root();
     let root_str = root.to_str().unwrap();
 
-    // Off by default: status reports 0 grants and allowed=false.
     let status = world.langspan(&["dispatch", "worker-commit", "status", "--json"], &[]);
     assert!(status.status.success(), "{status:?}");
     let body: Value = serde_json::from_slice(&status.stdout).unwrap();
@@ -1372,7 +1313,6 @@ fn worker_commit_policy_cli_enforces_owner_only_boundary_and_live_revocation() {
     let body: Value = serde_json::from_slice(&check_off.stdout).unwrap();
     assert_eq!(body["allowed"], false);
 
-    // Rejects relative paths, symlinks, detached/non-local refs, and overlapping state dir.
     let rel = world.langspan(
         &[
             "dispatch",
@@ -1424,7 +1364,6 @@ fn worker_commit_policy_cli_enforces_owner_only_boundary_and_live_revocation() {
         assert!(!bad.status.success(), "expected {bad_branch} refused");
     }
 
-    // State dir inside checkout is refused before creating the directory.
     let inside_state = root.join("embedded-state");
     let overlap = Command::new(env!("CARGO_BIN_EXE_langspan"))
         .current_dir(&root)
@@ -1477,7 +1416,6 @@ fn worker_commit_policy_cli_enforces_owner_only_boundary_and_live_revocation() {
         "{missing_workspace:?}"
     );
 
-    // Enable for exact canonical worktree + local branch: creates 0600 policy file.
     let enabled = world.langspan(
         &[
             "dispatch",
@@ -1505,7 +1443,6 @@ fn worker_commit_policy_cli_enforces_owner_only_boundary_and_live_revocation() {
         & 0o777;
     assert_eq!(mode, 0o600);
 
-    // Status immediately sees allowed=true for exact match and false for other branch.
     let check_on = world.langspan(
         &[
             "dispatch",
@@ -1543,8 +1480,6 @@ fn worker_commit_policy_cli_enforces_owner_only_boundary_and_live_revocation() {
         false
     );
 
-    // Enrolled Codex dispatch runs the policy-boundary probe and refuses launch
-    // when the sandbox cannot prove write denial in the policy directory.
     world.issues(&[(1, &[])]);
     let queue = world.queue("1 -\n");
     let codex_bin = world.base.join("bin/codex");
@@ -1568,8 +1503,7 @@ esac
 {worker_body}
 "#
     );
-    fs::write(&codex_bin, leaky_codex).unwrap();
-    fs::set_permissions(&codex_bin, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&codex_bin, leaky_codex);
 
     let run_codex = [
         "dispatch",
@@ -1589,7 +1523,6 @@ esac
     assert!(stderr.contains("policy directory"), "{stderr}");
     assert!(world.records().is_empty(), "blocked launch started nothing");
 
-    // Live revocation via disable immediately returns to default un-enrolled dispatch.
     let disabled = world.langspan(
         &[
             "dispatch",
@@ -1627,7 +1560,6 @@ esac
         false
     );
 
-    // With worker-commit off again, default Codex dispatch runs normally.
     let un_enrolled = world.langspan(&run_codex, &[]);
     assert!(un_enrolled.status.success(), "{un_enrolled:?}");
     assert_eq!(world.records().len(), 1);

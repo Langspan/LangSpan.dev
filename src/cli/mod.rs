@@ -17,6 +17,7 @@ pub mod replay;
 mod review;
 pub mod setup;
 pub mod skill;
+pub mod task_skills;
 
 pub use dispatch_attempts::{dispatch_attempt, dispatch_status};
 pub use review::run as review;
@@ -38,7 +39,7 @@ pub fn ask(
     id: String,
     command: Command,
 ) -> Result<Outcome, crate::Error> {
-    crate::landing::ask(state_dir, id, command).map(|response| response.outcome)
+    crate::checks::landing::ask(state_dir, id, command).map(|response| response.outcome)
 }
 
 /// A partial UTF-8 key must return control to the bounded event poll.
@@ -85,7 +86,7 @@ pub fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
             .take_while(|dir| {
                 !main_only && git.as_ref().is_none_or(|git| dir.starts_with(&git.root))
             })
-            .chain(main)
+            .chain(main.filter(|_| !vendor.project_hooks_at_cwd_only()))
             .find_map(|dir| hook::install_at(vendor, state, dir))
             .map(|(_, reg)| {
                 resolve(Config::new(
@@ -97,19 +98,29 @@ pub fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
             })
             .transpose()
     };
-    match (project(Vendor::ClaudeCode)?, project(Vendor::Codex)?) {
-        (Some(claude), Some(codex))
-            if claude.workspace_id != codex.workspace_id || claude.root != codex.root =>
-        {
-            Err(format!(
-                "Claude Code uses workspace {} at {}, and Codex uses {} at {}. Configure both project hooks for the same workspace before starting a swarm.",
-                claude.workspace_id, claude.root.display(), codex.workspace_id, codex.root.display()
-            ).into())
+    let mut selected: Option<Config> = None;
+    for vendor in Vendor::ALL.into_iter().filter(|v| v.supports_swarm()) {
+        if let Some(config) = project(vendor)? {
+            if let Some(first) = &selected {
+                if first.workspace_id != config.workspace_id || first.root != config.root {
+                    return Err(format!(
+                        "{} uses workspace {} at {}, and {} uses {} at {}. Configure both project hooks for the same workspace before starting a swarm.",
+                        crate::hosts::display_name(first.vendor.name()), first.workspace_id, first.root.display(),
+                        crate::hosts::display_name(vendor.name()), config.workspace_id, config.root.display()
+                    ).into());
+                }
+            } else {
+                selected = Some(config);
+            }
         }
-        (Some(config), _) | (None, Some(config)) => Ok(config),
-        (None, None) => resolve(Config {
-            user_level: true,
-            ..Config::new(state.into(), "", PathBuf::new(), Vendor::ClaudeCode)
-        }),
     }
+    selected.map_or_else(
+        || {
+            resolve(Config {
+                user_level: true,
+                ..Config::new(state.into(), "", PathBuf::new(), Vendor::ClaudeCode)
+            })
+        },
+        Ok,
+    )
 }

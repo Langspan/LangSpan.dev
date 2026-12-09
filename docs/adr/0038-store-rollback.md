@@ -36,7 +36,7 @@ events or the snapshot don't read or apply and the store names a newer build, th
 store doesn't open and the coordinator reports:
 
 ```text
-open coordination store: this store was last written by LangSpan 0.6.0 and holds records this build (0.5.2) cannot read; start LangSpan 0.6.0 or later on this state directory, or move the state directory aside to start with an empty store
+open coordination store: this store was last written by LangSpan 0.6.0 and holds records this build (0.5.2) cannot read; start LangSpan 0.6.0 or later, or stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store (this discards coordination history)
 ```
 
 Without a newer build named, the error is the existing one naming the
@@ -64,9 +64,11 @@ What a build promises to builds before and after it.
   from then on, a build with this ADR refuses with the line above. Releases up
   to 0.5.1 have no `newest_writer` table and can't be changed: they stop with
   `invalid persisted event at sequence N` and a list of known kinds. In both
-  cases, roll back by starting the later build again, or by stopping the
-  coordinator and moving the state directory aside, which starts an empty
-  store and keeps the old history in the moved directory.
+  cases, recover by starting the later build again, or by stopping the
+  coordinator and moving only these files out of the state directory:
+  `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present.
+  That discards coordination history and starts an empty store while keeping
+  `config.json`, `graph.sqlite3`, and landing state intact.
 - **CLI output.** `--json` output, exit codes and the hook replies are the
   stable interface; a change to them is a breaking change in the release
   notes. Human-readable text is pinned in `tests/golden/` so every change is
@@ -86,6 +88,128 @@ change, name the compatibility impact in the release notes. A reviewer checks wh
 the change means for older builds. Revisit if an earlier binary refuses a store
 for a reason the notes omitted.
 [ADR 0058](0058-a-release-pull-request-carries-its-fixtures.md)
+
+**Amended 8 December 2026 (store compatibility floor at 0.53.0 and `oldest_writer`).**
+Opening an existing store now checks a minimum compatibility floor of `0.53.0`
+on a plain `SQLITE_OPEN_READ_ONLY` connection (which still reads any
+uncheckpointed `-wal` without checkpointing or modifying it) before any
+read-write open:
+- A store with `user_version < 4` (written by LangSpan `< 0.2.0`), no
+  `newest_writer` table or row (written by LangSpan `< 0.6.0`), an unrecognized
+  or non-text `newest_writer` value, `newest_writer < 0.53.0`, or a missing
+  `events.digest` column or `chain_gaps` table (`upgrade to 0.53 did not
+  finish`) is refused with one actionable line naming the writer, stating
+  LangSpan `>= 0.53.0` can no longer upgrade stores written before `0.53.0`,
+  and instructing the owner to stop the daemon, move only these files out of
+  the state directory: `state.sqlite3`, and `state.sqlite3-wal` and
+  `state.sqlite3-shm` if present (keeping `config.json`, `graph.sqlite3`, and
+  landing state intact), and restart. The refused `state.sqlite3` and `state.sqlite3-wal` files are left
+  byte-for-byte untouched.
+- A fresh store (including an empty 0-byte `state.sqlite3`) is created directly
+  at schema version 4 with all tables (including `chain_gaps`, `newest_writer`,
+  and `oldest_writer`), both initial writer rows, and all indexes inside one
+  transaction; the v1→v2→v3→v4 migration steps, per-open index creation, and
+  in-place `digest` column migration are removed. Background chaining of
+  unchained rows (`digest IS NULL`) stays because a `0.53.0`/`0.54.0` store can
+  still hold unchained rows if stopped before background chaining finished.
+- A one-row `oldest_writer` table is a best-effort marker recording the oldest
+  `oldest_writer`-aware LangSpan version that has written to the store. Fresh
+  stores record the current release version; an existing `>= 0.53.0` store
+  opened without an `oldest_writer` row records `unknown, before 0.55` (never
+  parseable as a release `>= 0.53.0`). Because pre-0.55 builds do not know
+  about `oldest_writer`, rolling back to a pre-0.55 build can write events
+  without lowering it; `oldest_writer` therefore cannot detect rollbacks on its
+  own. `langspan doctor` reports both `oldest` and `newest` writer versions (or
+  a not-ok finding with the same refusal reason when a store is below the
+  floor). Event and snapshot replay tolerances for pre-0.53.0 shapes stay until
+  older stores are past retention or refused.
+- Both store refusals (below-floor and newer-build) use the same file-level
+  recovery instruction: never tell the owner to move or delete the whole state
+  directory. For a newer-build store, the primary guidance stays running
+  LangSpan `{newer}` or later; the fallback is to stop the daemon, move only
+  `state.sqlite3` (and `state.sqlite3-wal`, `state.sqlite3-shm` if present)
+  aside, and restart, noting that this discards coordination history.
+
+**Amended 8 December 2026 (state files outside the store).** Landing,
+dispatch, hook and ownership state lives in files beside the store, and an
+earlier build can meet a field, enum variant or version a newer build wrote
+there. Each file either refuses in one line naming that file, or is read
+without the new data where ignoring it is safe. The refusal is:
+
+```text
+<file> was written by a newer LangSpan (`<name>` is unknown to this build); upgrade, or move <file> aside
+```
+
+It never names the state directory. Paths are relative to the state
+directory, except the repository files and the index export. A file a person
+edits by hand keeps its parse error and adds "; if a newer LangSpan wrote it,
+upgrade, or move FILE aside", since an unknown key there may be a typo;
+`config.json` names the key to remove instead. A repository file is read from
+Git at a revision, where moving it aside does nothing, so its advice is
+"upgrade, or change it at REVISION" (the revision advice), and its version
+refusal is "FILE at REVISION was written by a newer LangSpan (…); upgrade, or
+change it at REVISION". `.langspan/land.json` keeps the state-file advice when
+`langspan setup` reads it from the working copy.
+
+| File | New field | New variant or version |
+| --- | --- | --- |
+| `dispatch/started.jsonl` | Refused | Refused |
+| `dispatch/failures.json` | Ignored | Refused |
+| `dispatch/worker-commit-jobs/JOB.json` | Refused | Refused |
+| `dispatch/worker-commit-receipts/JOB.json` | Refused | Refused |
+| `worker-commit-policy.json` | Refused | Refused |
+| `promote-repair/repo-HASH.json` | Ignored | Refused |
+| `promote-repair/landings.json` | Ignored | None to meet |
+| `promote-follow/KEY/state.json`, `runs/ID.json`, `pending/lsh1-push-*.json` | Ignored | None to meet |
+| `land-batch/WORKSPACE/*.json`, `done/*.json` | Ignored; inside `process`, skipped with the line and kept | None to meet |
+| `land-queue/*.json`, `land-queue/ran/*.json` | Ignored | None to meet |
+| `land-gate-WORKSPACE.log` failure record | Ignored | None to meet |
+| `promotion-proof/lsh1-full-*` (read when checking saved proof) | Ignored | Skipped |
+| `land-gate-base/BASE.json` | Not read, with one warning line naming the file; the base is asked again | Same |
+| `land-submissions/WORKSPACE/KEY/receipt.json` | A new top-level field is ignored; a new field in its `Command` is refused | Refused, including a new command |
+| `promotion-proof/lsh1-full-*` (checked before verifying) | A key this build doesn't write is refused, naming it as from a newer LangSpan or an edited record; known keys must still match exactly | None to meet |
+| `.langspan/promotion.json` (repository) | Hand-edited: "`.langspan/promotion.json` at REVISION is not valid: …", with the revision advice added | Same |
+| `.langspan/quarantine.json` (repository) | Hand-edited: the parse error, with the revision advice added | Names the version and revision, with the revision advice added |
+| `spool/ID.json` | Removed unsent (ADR 0014) | Removed unsent |
+| `journal/…` entries and `journal/pre/OPERATION` | Ignored; inside a file version, skipped with a warning; `commit --mine` names the unattributed lines | Same |
+| `shell/…` run records and edit marks, `shell-changes/…` notes | Ignored; inside a file version, skipped with a warning | Same |
+| `review/REPO.json` | Refused | Refused |
+| `websocket-clients.json` | Refused | None to meet |
+| `swarm/ID/launch.json`, `swarm/panes/KEY` | Refused | None to meet |
+| `swarm/calls/ID` | Ignored | Refused |
+| `swarm/choice.json` | Ignored | None to meet |
+| `watchers/SESSION/turn` | None to meet | Refused |
+| `rename-continuations/…`, `rename-receipts/…`, `waited-refused/…`, `issue-areas.json`, `setup-connections/…` | Skipped | Skipped |
+| `config.json` | Refused, naming the key to remove | None to meet |
+| `prices.json` | Hand-edited: the parse error, with the newer-build advice added | Same |
+| `.langspan/land.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
+| `.langspan/wsjf.json` (repository) | Hand-edited: the parse error, with the revision advice added | Refused, naming the revision |
+| `.langspan/work-mix.json` (repository) | Hand-edited: the parse error, with the revision advice added | Names the version and the versions this build reads |
+| A source index export (`langspan graph import`) | Header refused: "the export was written by a newer LangSpan (…); upgrade, or export it again with this build"; a file record with a new field is counted as malformed | Header schema refused the same way |
+
+"Ignored" fields are dropped if this build rewrites the file. These files
+hold progress and evidence that this build acts on only through fields it
+knows. A newer build that needs an earlier one to honor a new field adds a
+variant or a version instead, which the earlier build refuses or skips.
+"Skipped" and "removed unsent" files are hook and
+ownership records that must not stop an agent's tool call: a skipped journal
+entry leaves its lines unattributed and a skipped shell record leaves the
+run's changes uncontested, the same as a lost report. Each skip writes one
+warning line naming the file and the unknown name, and `commit --mine` lists
+the files, with the session that wrote them, whose lines it counted as no
+session's because their entry was skipped. A spool entry is
+owed for at most an hour. A skipped rename continuation or receipt, wait
+refusal, issue-area list or setup receipt makes the hook say less or ask
+again, never act on what it can't read. A file record of an index export
+that this build can't read is left out and counted, like any malformed one,
+so the import still says how much it loaded.
+
+The five rows in `src/checks/landing/` were changed by owner decision while
+that code is otherwise frozen, in their refusal text only: the receipt goes
+through `text::newer_record`, as the dispatch files do; the two repository
+files through `text::or_newer`, as `land.json` does; the proof record names
+a key this build doesn't write before it compares the rest; and the base
+result logs its warning through `text::log_line`.
 
 ## Consequences
 

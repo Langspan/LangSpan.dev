@@ -9,6 +9,22 @@
 use super::*;
 use langspan_core::WaitKind;
 
+#[cfg(unix)]
+pub(super) use crate::fs::swarm_call::Step;
+
+#[cfg(unix)]
+pub(super) fn record(state: &Path, swarm: &str, session: &str, event: Step, deadline: Instant) {
+    let _ = crate::process::bounded::poll_until(deadline, Duration::from_millis(2), || {
+        let result = crate::fs::swarm_call::record(state, swarm, session, event);
+        let busy = result
+            .as_ref()
+            .err()
+            .and_then(|e| e.downcast_ref::<std::io::Error>())
+            .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock);
+        Ok((!busy).then_some(()))
+    });
+}
+
 /// The variable the launcher sets in each pane: the swarm's ID.
 pub(crate) const SWARM_ENV: &str = "LANGSPAN_SWARM";
 
@@ -37,50 +53,110 @@ pub(crate) fn change(event: &str, detail: Option<&str>) -> Option<Option<WaitKin
         ("Notification", Some("idle_prompt")) => Some(WaitKind::Idle),
         ("PreToolUse" | "PermissionRequest", Some("AskUserQuestion")) => Some(WaitKind::Question),
         ("PermissionRequest", Some(_)) => Some(WaitKind::Permission),
-        // Not StopFailure: a failed reply is not the session waiting.
         ("Stop", _) => Some(WaitKind::Idle),
         ("UserPromptSubmit" | "PostToolBatch", _) => None,
         _ => return None,
     })
 }
 
+pub(crate) enum WaitingAction {
+    None,
+    SendNow {
+        session_id: String,
+        command: Command,
+    },
+    Defer(OutputConfirmation),
+}
+
+pub(crate) fn plan_observation(
+    source: &str,
+    host_session: &str,
+    subagent: bool,
+    (event, detail): (&str, Option<&str>),
+    pending_output: &[OutputConfirmation],
+) -> WaitingAction {
+    if subagent
+        || !Vendor::from_name(source).is_some_and(Vendor::supports_swarm)
+        || !valid_host_id(host_session)
+    {
+        return WaitingAction::None;
+    }
+    let Some(waiting) = change(event, detail) else {
+        return WaitingAction::None;
+    };
+    let session_id = format!("{source}.{host_session}");
+    let command = Command::ObserveSessionWaiting {
+        session_id: session_id.clone(),
+        waiting,
+        wait_source: None,
+    };
+    if let Some((_, lock)) = pending_output.last() {
+        return WaitingAction::Defer((command, lock.clone()));
+    }
+    WaitingAction::SendNow {
+        session_id,
+        command,
+    }
+}
+
 /// Report what `event` says of the session's waiting, for a swarm member
 /// of a host swarms are offered for. A subagent's events are its parent's
 /// session, which does not wait on them. Every outcome is ignored.
-pub(crate) fn observe(
+pub(crate) fn observe_now(
     state_dir: &Path,
     source: &str,
     host_session: &str,
     subagent: bool,
     (event, detail): (&str, Option<&str>),
     deadline: Instant,
-    after_output: Option<&mut Vec<OutputConfirmation>>,
 ) {
-    if swarm_id().is_none()
-        || subagent
-        || !Vendor::from_name(source).is_some_and(Vendor::supports_swarm)
-        || !valid_host_id(host_session)
-        || Instant::now() >= deadline
-    {
+    if swarm_id().is_none() || Instant::now() >= deadline {
         return;
     }
-    let Some(waiting) = change(event, detail) else {
-        return;
-    };
-    let session_id = format!("{source}.{host_session}");
-    let command = Command::ObserveSessionWaiting {
-        session_id: session_id.clone(),
-        waiting,
-    };
-    // A slow report can consume the entire deadline. If the reply carries
-    // a message, let the host write and acknowledge it first.
-    if let Some(output) = after_output
-        && let Some((_, lock)) = output.last()
+    if let WaitingAction::SendNow {
+        session_id,
+        command,
+    } = plan_observation(source, host_session, subagent, (event, detail), &[])
     {
-        output.push((command, lock.clone()));
+        send_waiting(state_dir, &session_id, event, command, deadline);
+    }
+}
+
+pub(crate) fn observe_for_reply(
+    state_dir: &Path,
+    source: &str,
+    host_session: &str,
+    subagent: bool,
+    (event, detail): (&str, Option<&str>),
+    deadline: Instant,
+    reply_output: &mut Vec<OutputConfirmation>,
+) {
+    if swarm_id().is_none() || Instant::now() >= deadline {
         return;
     }
-    // Each report is its own request: the core records only a change.
+    match plan_observation(
+        source,
+        host_session,
+        subagent,
+        (event, detail),
+        reply_output,
+    ) {
+        WaitingAction::None => {}
+        WaitingAction::Defer(confirmation) => reply_output.push(confirmation),
+        WaitingAction::SendNow {
+            session_id,
+            command,
+        } => send_waiting(state_dir, &session_id, event, command, deadline),
+    }
+}
+
+fn send_waiting(
+    state_dir: &Path,
+    session_id: &str,
+    event: &str,
+    command: Command,
+    deadline: Instant,
+) {
     let nonce = format!(
         "{}-{}",
         std::process::id(),
@@ -89,29 +165,45 @@ pub(crate) fn observe(
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     );
-    let request = Request::new(wire_id("waiting", &[&session_id, event, &nonce]), command);
+    let request = Request::new(wire_id("waiting", &[session_id, event, &nonce]), command);
     let _stale_flag_at_worst = client::call_until(state_dir, &request, deadline);
 }
 
-/// At a session's start in a swarm pane, join the swarm the launcher
-/// reserved this session in. True when the coordinator accepted it, so the
-/// start briefing makes room for the brief, which comes first; the rest
-/// shares what is left. A session the swarm did not reserve, or a swarm that
-/// stopped, is refused and starts as any other.
+pub(super) fn join_event<'a>(
+    kind: &LifecycleKind,
+    source: &str,
+    event_name: &'a str,
+) -> Option<&'a str> {
+    match kind {
+        LifecycleKind::Start => Some("SessionStart"),
+        LifecycleKind::Prompt {
+            prompt: Some(_prompt_text_comes_only_with_its_first_model_call),
+        } if Vendor::from_name(source).is_some_and(Vendor::joins_swarm_at_first_prompt) => {
+            Some(event_name)
+        }
+        _ => None,
+    }
+}
+
+/// At a join hook in a swarm pane, join the swarm the launcher reserved this
+/// session in. True when the coordinator accepted it, so the briefing makes
+/// room for the brief, which comes first; the rest shares what is left. A
+/// session the swarm did not reserve, or a swarm that stopped, is refused
+/// and goes on as any other.
 pub(super) fn attach<T>(
     step: &impl Fn(&str, Command) -> Result<T, Failure>,
-    starting: bool,
+    join_event: Option<&str>,
     source: &str,
     session_id: &str,
 ) -> (bool, usize) {
-    let joined = starting
-        && swarm_id()
+    let joined = join_event.is_some_and(|join_event| {
+        swarm_id()
             .filter(|_| Vendor::from_name(source).is_some_and(Vendor::joins_swarm_on_start))
             .is_some_and(|swarm_id| {
                 let member = std::env::var("LANGSPAN_SWARM_MEMBER").ok();
-                let named = member.is_some();
+                let refusal_worth_reporting = member.is_some() && join_event == "SessionStart";
                 let join = Command::SwarmAttach {
-                    join_event: Some("SessionStart".into()),
+                    join_event: Some(join_event.into()),
                     swarm_id,
                     member,
                     pane_id: std::env::var("TMUX_PANE").ok(),
@@ -119,15 +211,13 @@ pub(super) fn attach<T>(
                 };
                 step("swarm-attach", join)
                     .inspect_err(|failure| {
-                        if named && let Failure::Rejected(reason) = failure {
-                            eprintln!(
-                                "{}",
-                                serde_json::json!({"event":"swarm_attach_refused","detail":reason})
-                            );
+                        if refusal_worth_reporting && let Failure::Rejected(reason) = failure {
+                            crate::text::log_line::log_json(&serde_json::json!({"event":"swarm_attach_refused","detail":reason}));
                         }
                     })
                     .is_ok()
-            });
+            })
+    });
     (joined, if joined { context::SWARM_BRIEF_ROOM } else { 0 })
 }
 
@@ -193,5 +283,44 @@ mod tests {
         for (event, detail, expected) in cases {
             assert_eq!(change(event, detail), expected, "{event} {detail:?}");
         }
+    }
+
+    #[test]
+    fn plan_observation_defers_when_reply_carries_pending_output() {
+        let send_now = plan_observation("claude-code", "s1", false, ("Stop", None), &[]);
+        assert!(matches!(
+            send_now,
+            WaitingAction::SendNow { ref session_id, .. } if session_id == "claude-code.s1"
+        ));
+        let path = std::env::temp_dir().join(format!("ls-swarm-defer-{}", std::process::id()));
+        let file = std::sync::Arc::new(
+            std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .open(&path)
+                .unwrap(),
+        );
+        let dummy_confirm = (
+            Command::ObserveSessionWaiting {
+                session_id: "claude-code.s1".into(),
+                waiting: None,
+                wait_source: None,
+            },
+            std::sync::Arc::clone(&file),
+        );
+        let deferred =
+            plan_observation("claude-code", "s1", false, ("Stop", None), &[dummy_confirm]);
+        let _ = std::fs::remove_file(&path);
+        assert!(matches!(
+            deferred,
+            WaitingAction::Defer((
+                Command::ObserveSessionWaiting {
+                    waiting: Some(WaitKind::Idle),
+                    ..
+                },
+                ref lock
+            )) if std::sync::Arc::ptr_eq(lock, &file)
+        ));
     }
 }

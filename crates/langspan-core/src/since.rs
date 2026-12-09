@@ -128,7 +128,6 @@ fn away_mark(state: &State, query: &SinceQuery<'_>, after_ms: u64) -> Option<Mar
         })
         .collect();
     let mut current: BTreeMap<&str, &Session> = BTreeMap::new();
-    // Timed interactive work `(seq, wall_ms)` using the session's mode at that point.
     let mut work: Vec<(u64, u64)> = Vec::new();
     for recorded in query.events {
         let event = &recorded.event;
@@ -169,7 +168,6 @@ fn away_mark(state: &State, query: &SinceQuery<'_>, after_ms: u64) -> Option<Mar
     if !work.is_empty() {
         return None;
     }
-    // No interactive work in the read events: check whether unread older events predate the gap.
     let oldest = if query.earlier {
         placement
             .covered_from(None)
@@ -222,7 +220,6 @@ pub fn since(state: &State, query: &SinceQuery<'_>) -> Option<Since> {
         .last()
         .map_or(from_seq, |r| r.seq.max(from_seq));
     let after = || query.events.iter().filter(move |r| r.seq > from_seq);
-    // Sequence numbers have no gaps except retention, so fewer events means truncation.
     let read = u64::try_from(after().count()).unwrap_or(u64::MAX);
     let mut since = Since {
         from_seq,

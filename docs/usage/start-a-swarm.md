@@ -4,6 +4,8 @@
 task in a shared checkout.
 **Covers:** starting Claude Code and Codex in `tmux` panes,
 the control pane, the task ledger and stopping a swarm.
+As of 6 December 2026, Antigravity swarm start is available only on trunk
+(unreleased). Native swarm acceptance is pending.
 
 A **swarm** is the group of agents you start together on one task. You pick one
 **lead** and up to three other agents (4 members at most). LangSpan opens each
@@ -18,10 +20,12 @@ hand stay coordinated as before.
   ([ADR 0055](../adr/0055-windows.md)).
 - **`tmux`:** version 3.2 or later. Setup and `langspan doctor` check for
   `tmux` and print the install command for your platform if it is missing.
-- **Agents:** Install Claude Code or Codex and its LangSpan hooks for the
+- **Agents:** Install each host you choose and its LangSpan hooks for the
   workspace. For Codex, enable `features.hooks`, open Codex at the resolved
   checkout path and review the LangSpan hooks in `/hooks`. The launcher
   asks Codex which hooks are active and trusted before opening panes.
+  To try Antigravity on trunk, install `agy` and enable the workspace hooks in
+  `.agents/hooks.json`.
 
 ## Start from your checkout
 
@@ -39,11 +43,13 @@ From the command line, run:
 ```sh
 langspan swarm start --lead claude-code --with claude-code
 langspan swarm start --lead codex --with claude-code,codex
+# Trunk only (unreleased), pending native acceptance as of 6 December 2026
+langspan swarm start --lead antigravity --with claude-code
 ```
 
-The launcher uses the workspace of the Claude Code or Codex project hooks
+The launcher uses the workspace of the offered hosts' project hooks
 that run in this checkout. In a linked worktree, the inherited hook resolves
-the worktree's own workspace. If both hosts apply, their workspace IDs and
+the worktree's own workspace. If several hosts apply, their workspace IDs and
 roots must agree. A conflict names both registrations before any pane opens.
 
 One live swarm is allowed per workspace. Starting a second swarm in the same

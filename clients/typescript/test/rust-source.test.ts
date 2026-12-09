@@ -1,9 +1,3 @@
-// The client's types against the Rust source they are written from, so a
-// change to the coordinator's wire shapes fails here until the client
-// follows: every command `Command` decodes, every `Outcome`, the structured
-// values both carry, the error codes, the capabilities and the frame limit.
-// The rule for each field is `wireField` in test/source.ts. This reads files
-// only; it starts no coordinator.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -28,7 +22,6 @@ const read = (path: string) => readFileSync(new URL(path, repo), "utf8").replace
 const dir = (name: string) => new URL(`${name}/`, src);
 const files = (folder: URL, names: string[]) => names.map((name) => new URL(`${name}.ts`, folder));
 
-/** The interfaces of `files` keyed by the value of their `key` field. */
 function byTag(paths: URL[], key: string): Map<string, Shape> {
   const found = new Map<string, Shape>();
   for (const path of paths) {

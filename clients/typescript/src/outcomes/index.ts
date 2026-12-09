@@ -1,7 +1,3 @@
-// Every outcome a coordinator answers with, as `Outcome` in
-// `crates/langspan-core/src/outcome.rs` encodes it. test/rust-source.test.ts
-// checks each one, field by field, against that enum. A newer coordinator
-// can answer with a `type` this list lacks; `isKnownOutcome` tells.
 
 import type {
   WorkspaceOutcome,
@@ -386,7 +382,6 @@ export type Outcome =
   | ReadOutlineOutcome
   | BetweenStepsOutcome;
 
-// `OUTCOME_TYPES` and `Outcome` name the same set; tsc fails here when they drift.
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const typesMatchOutcomes: Same<OutcomeType, Outcome["type"]> = true;
 void typesMatchOutcomes;

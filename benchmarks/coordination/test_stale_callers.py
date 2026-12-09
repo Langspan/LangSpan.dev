@@ -10,7 +10,6 @@ import unittest
 import stale_callers
 
 HERE = Path(__file__).resolve().parent
-# The change's first write, in langspan-follow.json and worktrees-ignore.json.
 CHANGE = {"langspan-follow": 2152108261023458, "worktrees-ignore": 2152102353923250}
 
 
@@ -99,7 +98,6 @@ class StaleCallers(unittest.TestCase):
         self.assertEqual([item["kind"] for item in found["items"]], ["stale_at_change", "fixed"])
 
     def test_a_caller_file_written_another_way_is_unknown(self):
-        # A caller Bash added or removed: no Write or Edit call names it.
         for path, text in (("shelf/features/extra.py", "from shelf.dates import days_left\nx = days_left(1)\n"),
                            ("shelf/features/extra.py", "x = 1\n"), ("shelf/report.py", None)):
             trial = recorded("langspan-follow")
@@ -107,23 +105,19 @@ class StaleCallers(unittest.TestCase):
             found = measure(trial)
             self.assertEqual(found["status"], "unknown", path)
             self.assertIn(path, found["reason"])
-        # A file that cannot hold a caller does not make the trial unknown.
         trial = recorded("langspan-follow")
         trial["committed"][1]["notes/s2.md"] = "done\n"
         self.assertEqual(measure(trial)["status"], "reported")
-        # Nor does a list of changed files the driver could not read.
         found = measure(recorded("langspan-follow"), changed=lambda index: None)
         self.assertEqual(found["status"], "unknown")
         self.assertIn("changed files", found["reason"])
 
     def test_a_file_that_differs_from_its_replayed_writes_is_unknown(self):
-        # A write the transcript does not show, such as one made with Bash.
         trial = recorded("langspan-follow")
         trial["committed"][1]["shelf/features/gone.py"] += "\nlate = days_left\n"
         found = measure(trial)
         self.assertEqual(found["status"], "unknown")
         self.assertIn("shelf/features/gone.py", found["reason"])
-        # So is a changed helper the transcript never shows written.
         trial = recorded("worktrees-ignore")
         del trial["transcripts"][0][1:4]
         self.assertEqual(measure(trial)["status"], "unknown")
@@ -145,7 +139,6 @@ class StaleCallers(unittest.TestCase):
         trial = recorded("worktrees-ignore")
         call = trial["transcripts"][1][1]["message"]["content"][0]["input"]
         call["file_path"] = "/bench/work/s2/../s1/shelf/features/gone.py"
-        # The session's own module was then never written, as committed says.
         trial["committed"][1] = {}
         found = measure(trial)
         self.assertEqual((found["status"], found["writes_admitted"], found["stale_files"]), ("reported", 0, 0))
@@ -169,13 +162,8 @@ class StaleCallers(unittest.TestCase):
             self.assertEqual((found["status"], found["stale_files"]), ("reported", 0))
 
     def test_a_shared_checkout_is_replayed_from_every_session_s_writes(self):
-        # Every session's checkout holds its peers' files too: a peer's
-        # recorded write is not a write made another way, and the measure is
-        # the one the same writes give in separate checkouts.
         for name in ("langspan-follow", "worktrees-ignore"):
             self.assertEqual(measure(shared(recorded(name))), measure(recorded(name)), name)
-        # A session's Edit of a file a peer wrote applies to the peer's text,
-        # in clock order; the session's own replay alone cannot make it.
         trial = shared(recorded("langspan-follow"))
         orders = trial["committed"][0]["shelf/orders.py"]
         trial["transcripts"][1][4:4] = write_call("edit-peer", "Edit", {
@@ -184,13 +172,10 @@ class StaleCallers(unittest.TestCase):
                                                                   "datetime.date.today()) ")
         found = measure(trial)
         self.assertEqual(found["status"], "reported", found.get("reason"))
-        # The same Edit before the peer's write replaces text that is not there yet.
         trial["transcripts"][1][-6]["monotonic_ns"] = CHANGE["langspan-follow"] - 1
         found = measure(trial)
         self.assertEqual(found["status"], "unknown")
         self.assertIn("shelf/orders.py", found["reason"])
-        # A write made another way in the shared checkout is still unknown, and
-        # the reason names the sessions that share it.
         trial = shared(recorded("langspan-follow"))
         trial["committed"][0]["shelf/features/gone.py"] += "\nlate = days_left\n"
         found = measure(trial)
@@ -199,8 +184,6 @@ class StaleCallers(unittest.TestCase):
         self.assertIn("shelf/features/gone.py", found["reason"])
 
     def test_a_shared_checkout_s_caller_is_fixed_by_whichever_session_writes_it(self):
-        # In one checkout a file is one file: session 1's write that leaves
-        # session 2's stale caller in the new form fixes it.
         trial = shared(recorded("langspan-follow"))
         fix = trial["transcripts"][1][4:7]
         del trial["transcripts"][1][4:7]
@@ -211,8 +194,6 @@ class StaleCallers(unittest.TestCase):
                           found["fixed_after_s"]), ("reported", 1, 1, 0, fixed), found)
         self.assertEqual(found["items"][-1], {"session": 1, "path": "shelf/features/gone.py", "after_s": fixed,
                                               "kind": "fixed"})
-        # Session 1's later write that puts the old form back leaves session
-        # 2's file stale again, though only session 2's writes are counted.
         gone, later = "/bench/work/trunk/shelf/features/gone.py", 2152112000000000
         old = "from shelf.dates import days_left\n\n\ndef count_expired(items):\n" \
               "    return sum(1 for name, day in items if days_left(day) is None)\n"
@@ -224,7 +205,6 @@ class StaleCallers(unittest.TestCase):
         self.assertEqual(found["items"][-1], {"session": 1, "path": "shelf/features/gone.py",
                                               "after_s": (later - CHANGE["langspan-follow"]) / 1e9,
                                               "kind": "stale_write"})
-        # A stale caller in a file no dependent wrote is not one.
         trial = shared(recorded("langspan-follow"))
         trial["transcripts"][0][-2:-2] = write_call("own", "Write", {"content": old}, later,
                                                     "/bench/work/trunk/shelf/features/own.py")

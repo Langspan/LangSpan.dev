@@ -2,10 +2,7 @@
 
 Guidance is a rule in `AGENTS.md` or `CLAUDE.md`, a skill, or a prompt line.
 It earns its place only if the agent does better with it than without it, by
-more than the run-to-run noise. Reading a line can't show that, because every
-line looks useful when read (EXE-003, VER-007). The source is SRC-012. Its
-figures are Uber's and the creator's, as reported, and none is a LangSpan
-result.
+more than the run-to-run noise.
 
 ## The test
 
@@ -21,12 +18,9 @@ result.
    fixes how.
 4. Record, separately for each run, whether the skill loaded, whether its
    own checker ran, and whether the task passed the protected check. A
-   skill's checker can pass while the outcome doesn't change: in one test the
-   agent ignored a design skill's recommended palette on every run (SRC-034).
+   skill's checker can pass while the outcome doesn't change.
 5. For a remembered fact or rule, put the fact behind a later decision and
-   record when the host supplied it and what the agent did next. Saved is not
-   read: on one machine 19 of over 355 sessions opened a memory file while 80
-   wrote one (SRC-030).
+   record when the host supplied it and what the agent did next.
 6. Keep failed and incomplete runs. A line absorbed by the model, within the
    floor, isn't proof it does nothing: it is only no longer shown to help.
 
@@ -58,9 +52,6 @@ the result stays within the floor. Record the prompt with the change.
 
 ## Skills
 
-- A skill that never fires is no skill. The routing benchmark
-  (`benchmarks/skills`) measures whether a skill is chosen; ablation measures
-  whether it helps once chosen. Both are needed.
 - Move a step that runs the same every time into a script.
 - As reported by Uber, the kinds that kept winning handed the agent something
   from inside the company (documents, internal sites, the data warehouse);
@@ -71,7 +62,5 @@ the result stays within the floor. Record the prompt with the change.
 ## Failure modes
 
 - Reading a line and judging it by how useful it sounds.
-- One run per arm, with no A/A pair.
 - A judge that knows which arm had the guidance.
 - Cutting a line before finding what it was for.
-- Counting a skill that never fires as a skill that helps.

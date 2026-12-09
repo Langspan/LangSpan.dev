@@ -114,7 +114,6 @@ fn two_real_sessions_work_the_groups_plan_gives_with_no_conflicting_admission() 
         let output = support::hook_call(&state, "claude-code", "live", &root, &[], &event);
         assert!(output.status.success(), "{output:?}");
     };
-    // A session that starts the workspace's index and does no work.
     hook(
         json!({"session_id": "starter-0034", "cwd": root, "hook_event_name": "SessionStart",
                 "source": "startup", "transcript_path": "/dev/null"}),
@@ -127,8 +126,6 @@ fn two_real_sessions_work_the_groups_plan_gives_with_no_conflicting_admission() 
         found.then_some(()).ok_or(text)
     });
 
-    // The person's plan: three units. `net` changes the file that defines
-    // `upload`, `cli` the file that calls it, `ui` a file that does neither.
     let units = base.join("units.json");
     let planned = json!([
         {"id": "net", "paths": ["src/net.rs"]},
@@ -203,7 +200,6 @@ fn two_real_sessions_work_the_groups_plan_gives_with_no_conflicting_admission() 
         })
         .collect();
 
-    // Both admissions granted while both sessions are running.
     let events = support::wait_for("both admissions", Duration::from_secs(180), || {
         let page: Value = serde_json::from_str(&run(
             langspan().args(["events", "--limit", "1000", "--json"])
@@ -235,7 +231,6 @@ fn two_real_sessions_work_the_groups_plan_gives_with_no_conflicting_admission() 
         );
         transcripts += &format!("session {id}\ntools: {tools:?}\nanswer:\n{answer}\n\n");
     }
-    // The owner retains these under `docs/evidence/` (issue #34).
     if let Some(dir) = std::env::var_os("LANGSPAN_LIVE_EVIDENCE_DIR") {
         let dir = Path::new(&dir);
         fs::write(

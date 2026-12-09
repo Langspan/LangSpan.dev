@@ -4,18 +4,19 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    CURSOR_CONFIG_VERSION, GEMINI_REMOVED, Registration, UserRegistration, Vendor, is_managed_for,
+    CURSOR_CONFIG_VERSION, Registration, UserRegistration, Vendor, is_managed_for,
     is_user_managed_for,
 };
 
 fn remove_managed(
     vendor: Vendor,
+    table: &str,
     settings: &mut Map<String, Value>,
     prune_empty: bool,
     ours: &dyn Fn(&Value) -> bool,
 ) -> usize {
     let mut removed = 0;
-    let Some(Value::Object(hooks)) = settings.get_mut(vendor.table()) else {
+    let Some(Value::Object(hooks)) = settings.get_mut(table) else {
         return 0;
     };
     for event in vendor.hook_events() {
@@ -34,8 +35,6 @@ fn remove_managed(
                 entries.retain(|hook| !ours(hook));
                 let changed = before - entries.len();
                 removed += changed;
-                // An unrelated empty group belongs to the user. Only remove a
-                // group made empty by removing one of our own entries.
                 return changed == 0 || !entries.is_empty();
             }
             true
@@ -44,11 +43,12 @@ fn remove_managed(
             hooks.shift_remove(event);
         }
     }
-    if prune_empty && removed > 0 && hooks.is_empty() {
-        // Cursor's `version` stays: LangSpan cannot tell whether it added it.
-        // A user-level file left holding only it is removed by `uninstall`
-        // (`json_left_empty`).
-        settings.shift_remove(vendor.table());
+    if prune_empty
+        && removed > 0
+        && (hooks.is_empty()
+            || vendor == Vendor::Antigravity && hooks.keys().all(|key| key == "enabled"))
+    {
+        settings.shift_remove(table);
     }
     removed
 }
@@ -146,7 +146,25 @@ fn plan_hooks(
         Some(Value::Object(map)) => map,
         Some(_) => return Err("settings file must contain a JSON object".into()),
     };
-    let table = vendor.table();
+    let table = if vendor == Vendor::Antigravity && !user {
+        let old = super::ANTIGRAVITY_HOOK_NAME;
+        if settings.get(old).is_some_and(|value| !value.is_object()) {
+            return Err(format!(
+                "settings `{old}` must be a JSON object; nothing was changed"
+            ));
+        }
+        let disabled =
+            settings.get(old).and_then(|group| group.get("enabled")) == Some(&Value::Bool(false));
+        let removed = remove_managed(vendor, old, &mut settings, true, ours);
+        if command.is_some() && removed > 0 && disabled {
+            settings
+                .entry(super::ANTIGRAVITY_PROJECT_GROUP)
+                .or_insert(json!({"enabled":false}));
+        }
+        super::ANTIGRAVITY_PROJECT_GROUP
+    } else {
+        vendor.table()
+    };
     if let Some(hooks) = settings.get(table)
         && !hooks.is_object()
     {
@@ -154,12 +172,7 @@ fn plan_hooks(
             "settings `{table}` must be a JSON object; nothing was changed"
         ));
     }
-    if vendor.removed() && command.is_some() {
-        return Err(GEMINI_REMOVED.into());
-    }
-    // Retain existing key positions when replacing a registration. Removal
-    // prunes only containers emptied by our own entries, using ordered removal.
-    remove_managed(vendor, &mut settings, command.is_none(), ours);
+    remove_managed(vendor, table, &mut settings, command.is_none(), ours);
     if let Some(command) = command {
         if vendor == Vendor::Cursor && !settings.contains_key("version") {
             settings.insert("version".into(), json!(CURSOR_CONFIG_VERSION));
@@ -177,18 +190,16 @@ fn plan_hooks(
                 .as_array_mut()
                 .ok_or_else(|| format!("settings `{table}.{event}` must be an array"))?;
             let mut entry = vendor.hook_entry(event, command(event));
-            // Cursor puts the matcher on the entry; the others on its group.
             let mut group = Map::new();
             let holder = if vendor.flat(event) {
                 &mut entry
             } else {
                 &mut group
             };
-            if index < tool_events {
-                holder.insert(
-                    "matcher".into(),
-                    vendor.matcher_for(event, outline_reads).into(),
-                );
+            if index < tool_events
+                && let Some(matcher) = vendor.matcher_for(event, outline_reads)
+            {
+                holder.insert("matcher".into(), matcher.into());
             }
             if vendor.flat(event) {
                 groups.push(Value::Object(entry));

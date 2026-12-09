@@ -15,7 +15,7 @@ use serde::Deserialize;
 
 use langspan_core::{Outcome, TokenCounts, UsageTotals};
 
-use crate::{Error, local};
+use crate::{Error, fs::local};
 
 /// The price file's name in the state directory.
 const PRICES: &str = "prices.json";
@@ -56,7 +56,13 @@ impl Prices {
             format!("{file} is not a price file LangSpan can use: {why}; fix it or remove it")
                 .into()
         };
-        let prices: Self = serde_json::from_slice(&bytes).map_err(|e| fix(&e.to_string()))?;
+        let prices: Self = serde_json::from_slice(&bytes).map_err(|e| {
+            Error::from(crate::text::or_newer(
+                &path,
+                &e,
+                fix(&e.to_string()).to_string(),
+            ))
+        })?;
         if prices.currency.len() != 3 || !prices.currency.bytes().all(|b| b.is_ascii_uppercase()) {
             return Err(fix("`currency` is a three-letter code such as USD"));
         }
@@ -220,7 +226,30 @@ fn notes(usage: &UsageTotals) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{session, short};
+    use super::{PRICES, Prices, local, session, short};
+
+    #[test]
+    fn a_price_file_for_a_newer_build_is_refused_naming_the_file() {
+        let state = std::env::temp_dir().join(format!("ls-prices-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        local::replace_private(
+            &state,
+            PRICES,
+            br#"{"currency":"USD","per_million_tokens":{},"from_the_future":1}"#,
+        )
+        .unwrap();
+        let shown = state.join(PRICES).display().to_string();
+        let error = Prices::load(&state).unwrap_err().to_string();
+        assert!(
+            error.starts_with(&format!(
+                "{shown} is not a price file LangSpan can use: unknown field `from_the_future`"
+            )) && error.ends_with(&format!(
+                "; fix it or remove it; if a newer LangSpan wrote it, upgrade, or move {shown} aside"
+            )),
+            "{error}"
+        );
+        std::fs::remove_dir_all(state).unwrap();
+    }
 
     #[test]
     fn counts_and_session_ids_are_shortened_as_the_table_shows_them() {

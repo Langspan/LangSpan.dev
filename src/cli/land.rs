@@ -3,12 +3,12 @@
 
 use crate::check::{check_name, unique};
 use crate::flags::number;
+use langspan::checks::landing::gate::AfterLand;
 use langspan::cli::options::no_unused_options;
 use langspan::cli::render::{
     print_combined, print_conflict, print_inconclusive, print_not_rewritten, print_notes,
     print_renames, print_replay_conflict,
 };
-use langspan::landing::gate::AfterLand;
 use std::collections::BTreeMap;
 
 /// `integrate check` and `land`: the shared operations in
@@ -23,7 +23,7 @@ pub(crate) fn integrate(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::landing::{self, Check, Integrated, Target};
+    use langspan::checks::landing::{self, Check, Integrated, Target};
     use langspan_core::CheckResult;
     if landing.is_some() && !options.contains_key("--onto") && command.is_empty() {
         return land_commits(state_dir, &[&[workspace], branches].concat(), options, json);
@@ -44,7 +44,7 @@ pub(crate) fn integrate(
         )
     });
     let check_again = options.remove("--check-again").is_some();
-    let shape = langspan::integrate::Shape {
+    let shape = langspan::checks::integrate::Shape {
         rebase: options.remove("--rebase").is_some(),
         adapt_renames: options.remove("--adapt-renames").is_some(),
     };
@@ -169,8 +169,8 @@ pub(crate) fn integrate(
 
 /// A landing held while the integration branch is red (issue #739): why,
 /// what it waits for, and the line that lets a fix through.
-fn print_line_stopped(report: &langspan::landing::Landed, remote: &str, onto: &str) {
-    let langspan::landing::Landed::LineStopped {
+fn print_line_stopped(report: &langspan::checks::landing::Landed, remote: &str, onto: &str) {
+    let langspan::checks::landing::Landed::LineStopped {
         red,
         undeclared,
         fix_line,
@@ -201,11 +201,11 @@ fn print_line_stopped(report: &langspan::landing::Landed, remote: &str, onto: &s
 
 /// A landing's result for a person, for both forms of `land`.
 fn print_landed(
-    report: &langspan::landing::Landed,
-    target: &langspan::landing::Target,
+    report: &langspan::checks::landing::Landed,
+    target: &langspan::checks::landing::Target,
     wait_s: u64,
 ) {
-    use langspan::landing::Landed;
+    use langspan::checks::landing::Landed;
     use langspan_core::CheckResult;
     let (workspace, onto, remote, name, branches) = (
         &target.workspace_id,
@@ -230,7 +230,7 @@ fn print_landed(
             waiting,
             ..
         } => {
-            use langspan::landing::Unavailable;
+            use langspan::checks::landing::Unavailable;
             let held = match (holder, held_ms) {
                 (Some(holder), Some(held_ms)) => format!(
                     "another landing is in progress by {} onto {remote}/{onto} (turn {}, held for {} s)",
@@ -462,14 +462,14 @@ fn print_landed(
 }
 
 /// `land [COMMIT...]` without `--onto`: the operation in
-/// `langspan::landing::gate`, the gate's real error first when it fails.
+/// `langspan::checks::landing::gate`, the gate's real error first when it fails.
 pub(crate) fn land_commits(
     state_dir: &std::path::Path,
     commits: &[&str],
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::landing::{self, Landed, gate};
+    use langspan::checks::landing::{self, Landed, gate};
     let root = match options.remove("--root") {
         Some(root) => std::path::PathBuf::from(root),
         None => std::env::current_dir()?,
@@ -487,7 +487,8 @@ pub(crate) fn land_commits(
         .remove("--request-id")
         .unwrap_or_else(|| unique("land", commits));
     no_unused_options(options)?;
-    let session = session.or_else(|| langspan::commit::running_session(state_dir, &root).ok());
+    let session =
+        session.or_else(|| langspan::ownership::commit::running_session(state_dir, &root).ok());
     let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
     if submit {
         let session = session
@@ -521,7 +522,7 @@ pub(crate) fn land_commits(
         onto: config.onto.clone(),
         name: "land-gate".into(),
         branches: result.picked.clone(),
-        shape: langspan::integrate::Shape::default(),
+        shape: langspan::checks::integrate::Shape::default(),
     };
     let (remote, onto) = (&config.remote, &config.onto);
     if commits.is_empty() && result.picked.is_empty() {
@@ -584,13 +585,13 @@ pub(crate) fn land_commits(
 }
 
 /// `promote [--merge] [--dry-run]`: the operation in
-/// `langspan::landing::promote`, its result printed for a person.
+/// `langspan::checks::landing::promote`, its result printed for a person.
 pub(crate) fn promote(
     state_dir: &std::path::Path,
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::landing::promote;
+    use langspan::checks::landing::promote;
     let root = match options.remove("--root") {
         Some(root) => std::path::PathBuf::from(root),
         None => std::env::current_dir()?,
@@ -608,7 +609,7 @@ pub(crate) fn promote(
         return Err("give one of --merge, --dry-run or --follow".into());
     }
     if follow {
-        let followed = langspan::landing::follow::follow(state_dir, &root)?;
+        let followed = langspan::checks::landing::follow::follow(state_dir, &root)?;
         let code = followed
             .runs
             .last()
@@ -648,8 +649,8 @@ fn green_line(onto: &str, head: &str) -> String {
 }
 
 /// What `promote` found and did, for a person.
-fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
-    use langspan::landing::promote::{Line, MergedBack, Promoted};
+fn print_promotion(promotion: &langspan::checks::landing::promote::Promotion) {
+    use langspan::checks::landing::promote::{Line, MergedBack, Promoted};
     let (onto, into) = (&promotion.onto, &promotion.into);
     match &promotion.merged_back {
         Some(MergedBack::Merged { commit, main }) => {
@@ -791,7 +792,7 @@ fn print_promotion(promotion: &langspan::landing::promote::Promotion) {
 }
 
 /// `ship BRANCH COMMIT...` and `ship BRANCH --sync`: the operations in
-/// `langspan::integrate::ship`, with their results printed for a person.
+/// `langspan::checks::integrate::ship`, with their results printed for a person.
 pub(crate) fn ship(
     branch: &str,
     commits: &[&str],
@@ -799,7 +800,7 @@ pub(crate) fn ship(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::integrate::ship::{self, Shipped};
+    use langspan::checks::integrate::ship::{self, Shipped};
     if apply {
         return Err("ship has no dry run and takes no --apply: it pushes when run".into());
     }
@@ -819,7 +820,9 @@ pub(crate) fn ship(
                 "ship --sync takes no commits: it merges the default branch into BRANCH".into(),
             );
         }
-        base = langspan::landing::promote::integration_branch_sync_base(&root, &remote, branch);
+        base = langspan::checks::landing::promote::integration_branch_sync_base(
+            &root, &remote, branch,
+        );
         ship::sync(&root, &remote, branch, base.as_deref())?
     } else {
         let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
@@ -900,7 +903,7 @@ pub(crate) fn landing_queue(
             .remove("--request-id")
             .ok_or("--request-id ID is required: the request ID of the waiting landing")?;
         no_unused_options(options)?;
-        let left = langspan::landing::cancel(
+        let left = langspan::checks::landing::cancel(
             state_dir,
             workspace,
             &onto,
@@ -921,7 +924,7 @@ pub(crate) fn landing_queue(
         return Ok(0);
     }
     no_unused_options(options)?;
-    let view = langspan::landing::queue(state_dir, workspace, &onto)?;
+    let view = langspan::checks::landing::queue(state_dir, workspace, &onto)?;
     if json {
         println!("{}", serde_json::to_string(&view)?);
         return Ok(0);
@@ -965,7 +968,7 @@ pub(crate) fn landing_queue(
 }
 
 /// `catch-up`: bring the checkout's branch up to date with the integration
-/// branch file by file (`langspan::integrate::catch_up`), then tell the
+/// branch file by file (`langspan::checks::integrate::catch_up`), then tell the
 /// sessions whose edits it merged into, or whose edits hold it back.
 pub(crate) fn catch_up(
     state_dir: &std::path::Path,
@@ -973,7 +976,7 @@ pub(crate) fn catch_up(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::integrate::catch_up::{self, CaughtUp};
+    use langspan::checks::integrate::catch_up::{self, CaughtUp};
     if apply {
         return Err(
             "catch-up has no dry run and takes no --apply: it changes the checkout when run".into(),

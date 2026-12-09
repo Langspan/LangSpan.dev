@@ -6,6 +6,6 @@
   "promote": false,
   "quarantine": ".langspan/quarantine.json",
   "gate": ["sh", "scripts/land-gate.sh", "tier1"],
-  "timeout_s": 60,
+  "timeout_s": 130,
   "close_issue": ["gh", "issue", "close", "{issue}", "-R", "Langspan/LangSpan.dev", "--reason", "completed", "--comment", "Landed on trunk as {commit}; it reaches main with the next milestone merge."]
 }

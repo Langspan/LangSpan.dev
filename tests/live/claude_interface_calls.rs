@@ -129,7 +129,6 @@ fn a_new_file_calling_a_peers_changed_function_is_held_once_then_written() {
     support::git(&work, &["commit", "-q", "-m", "base"]);
     cli(&["workspace", "add", "live", root, "--request-id", "ws"]);
     wait("the index", || {
-        // Answered with an error until the first scan is done.
         let found = Command::new(langspan)
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
@@ -141,7 +140,6 @@ fn a_new_file_calling_a_peers_changed_function_is_held_once_then_written() {
         found["outcome"]["coverage"]["current_files"] == 2
     });
 
-    // The peer changes `resize`; the coordinator records the notice.
     peer_writes(&state, &work, "src/api.rs", API_NOW);
     wait("the interface notice", || {
         let events = cli(&["events", "--limit", "1000", "--json"]);
@@ -189,7 +187,6 @@ fn a_new_file_calling_a_peers_changed_function_is_held_once_then_written() {
         .collect();
     let _ = child.wait();
 
-    // The agent's tool calls and the results it saw, in order.
     let mut steps: Vec<(&str, String)> = Vec::new();
     for event in &events {
         for block in event["message"]["content"].as_array().into_iter().flatten() {

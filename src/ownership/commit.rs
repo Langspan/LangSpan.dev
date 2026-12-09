@@ -51,7 +51,7 @@ pub use super::status_mine::{MINE_LISTED, MineFile, MineHunk, MineStatus, status
 use super::{attribution::*, commit_diff::*, commit_mine::*, status_mine::*};
 use crate::{
     hosts::port::{Config, Reply, ShellCall},
-    journal::{self, Entry},
+    ownership::journal::{self, Entry},
     shell::GitStep,
 };
 #[cfg(test)]
@@ -75,10 +75,6 @@ const NAMED: usize = 8;
 pub const HELD: &str = "LangSpan held this commit:";
 /// The longest `git commit` this waits for (its hooks run inside it).
 pub(super) const COMMIT_TIMEOUT: Duration = Duration::from_secs(600);
-
-// ---------------------------------------------------------------------------
-// Reading what a command would take
-// ---------------------------------------------------------------------------
 
 // `core.safecrlf=false` keeps Git's advisory LF/CRLF notice off stderr when
 // `core.autocrlf` is set (Git for Windows' default), so `git_bounded` does not
@@ -168,7 +164,6 @@ fn untracked_with_prefix(
         "--full-name",
         "--",
     ];
-    // Without a pathspec, `git add -A` takes the whole tree, wherever it runs.
     if pathspecs.is_empty() {
         args.push(":/");
     }
@@ -230,7 +225,6 @@ fn taken(
             Some(cwd) => start.join(cwd),
             None => start.to_path_buf(),
         };
-        // A command for another repository is not this checkout's concern.
         let Ok(dir) = fs::canonicalize(&dir) else {
             return Err("a Git command in a directory that does not exist".into());
         };
@@ -266,10 +260,6 @@ fn taken(
     }
     Ok(files)
 }
-
-// ---------------------------------------------------------------------------
-// The guard
-// ---------------------------------------------------------------------------
 
 /// The guard's answer for one shell command.
 pub enum Guarded {
@@ -342,7 +332,7 @@ pub(super) fn live_lines(
             made: None,
             named: None,
         };
-        let state = &crate::file_state::file_state;
+        let state = &crate::fs::file_state::file_state;
         let owners = file_owners(me, root, file, &claims, entries, state, reading);
         for (index, sessions) in owners.foreign.iter().enumerate() {
             let where_ = match file.hunks.get(index) {
@@ -374,8 +364,6 @@ pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant
         Err(why) => return Guarded::Passed(format!("commit guard: no decision ({why})")),
     };
     let passed = |why: String| Guarded::Passed(format!("commit guard: {why}"));
-    // Decisions get two thirds of the time left; the shell snapshot that
-    // follows needs the rest.
     let now = Instant::now();
     let until = now + deadline.saturating_duration_since(now) * 2 / 3;
     let start = match &call.cwd {
@@ -386,8 +374,6 @@ pub fn guard_hook(config: &Config, me: &str, call: &ShellCall, deadline: Instant
         Ok(files) => files,
         Err(error) => return passed(format!("no decision ({error})")),
     };
-    // Only the journal entries of the paths the command would take: the
-    // guard's cost grows with the changed files, not with the journal.
     let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
     let entries = journal::entries_for(&config.state_dir, &config.root, &paths);
     if !entries.iter().any(|entry| !is_own(me, &entry.session_id)) {
@@ -543,7 +529,6 @@ mod tests {
         assert_eq!((f.hunks[1].old_start, f.hunks[1].old_len), (18, 0));
         assert_eq!(f.hunks[0].removed, vec![line_key(b"line 2\n")]);
         assert_eq!(f.hunks[0].added, vec![line_key(b"line 2, mine\n")]);
-        // The last line lost its newline: a changed line, keyed without it.
         assert_eq!(f.hunks[2].added, vec![line_key(b"end")]);
         assert_eq!(f.hunks[2].removed, vec![line_key(b"end\n")]);
         assert_eq!(files[1].path, "a b c");
@@ -579,8 +564,6 @@ mod tests {
             adopted_from: None,
         }
     }
-
-    // Issue #106: a hunk split between sessions.
 
     /// Two hunks of adjacent lines: three inserted lines (this session's,
     /// another's, this session's), then two changed lines (another's, then
@@ -644,8 +627,6 @@ mod tests {
             [Owner::Own, them.clone(), Owner::Own, them, Owner::Own]
         );
 
-        // This session's three pieces: the two insertions on either side of
-        // another's line are one hunk in the patch.
         let text = String::from_utf8(patch(&file, &[0, 2, 4])).unwrap();
         assert!(
             text.ends_with(
@@ -659,7 +640,6 @@ mod tests {
             .replace("3\n", "3\nmine 1\nmine 2\n")
             .replace("eleven\n", "eleven, mine\n");
         assert_eq!(String::from_utf8(mine).unwrap(), want);
-        // Every piece, applied, is the whole diff.
         let all = apply_exactly(base.as_bytes(), &file, &[0, 1, 2, 3, 4]).unwrap();
         let want = base
             .replace("3\n", "3\nmine 1\ntheirs\nmine 2\n")
@@ -675,7 +655,6 @@ mod tests {
         assert!(why.contains("line 10"), "{why}");
         let short = apply_exactly(b"1\n2\n", &file, &[1]).unwrap_err();
         assert!(short.contains("past the end"), "{short}");
-        // A line without its newline is compared without it.
         let files = parse_diff(DIFF_TEXT.as_bytes()).unwrap();
         let base: String = (1..=19).map(|n| format!("{n}\n")).collect::<String>() + "end\n";
         let ended = apply_exactly(base.as_bytes(), &files[0], &[2]).unwrap();
@@ -685,8 +664,6 @@ mod tests {
     #[test]
     fn a_hunk_is_not_split_where_one_sessions_line_replaced_anothers_or_no_session_wrote_one() {
         use Side::{Mine as M, Theirs as T};
-        // Another session's removed line and this session's added one: the
-        // added line could go before or after it.
         assert_eq!(pieces(&[T], &[M]), Err(ORDER));
         assert_eq!(pieces(&[M, T], &[T, M]), Err(ORDER));
         assert_eq!(pieces(&[M, T], &[M, T]), Ok(vec![(M, 1, 1), (T, 1, 1)]));
@@ -700,7 +677,6 @@ mod tests {
             pieces(&[M, T, M], &[]),
             Ok(vec![(M, 1, 0), (T, 1, 0), (M, 1, 0)])
         );
-        // Each session's changed line next to the other's, three in a row.
         assert_eq!(
             pieces(&[M, T, M], &[M, T, M]),
             Ok(vec![(M, 1, 1), (T, 1, 1), (M, 1, 1)])
@@ -710,24 +686,15 @@ mod tests {
             Ok(vec![(T, 1, 0), (M, 1, 1), (T, 1, 0)])
         );
 
-        // The review's case: "A B C" became "B X" by this session, then
-        // another removed B. X could have taken A's place or C's, so it
-        // could go before B or after it.
         assert_eq!(pieces(&[M, T, M], &[M]), Err(ORDER));
-        // The same with the sessions the other way round.
         assert_eq!(pieces(&[T, M, T], &[T]), Err(ORDER));
-        // One removed run and two added runs of a side, with the other's
-        // between: which added run took the removed run's place is not known.
         assert_eq!(pieces(&[M], &[M, T, M]), Err(ORDER));
         assert_eq!(pieces(&[T], &[T, M, T]), Err(ORDER));
-        // Where the other session's added run fixes the order, it is split.
         assert_eq!(
             pieces(&[M, T, M], &[M, T]),
             Ok(vec![(M, 1, 1), (T, 1, 1), (M, 1, 0)])
         );
 
-        // Another session removed a line this session added: the journal
-        // says a line of one replaced the other's, wherever it was.
         let mut entries = adjacent_entries();
         entries.push(entry("them", &[], &[b"gone, mine\n"]));
         entries.push(entry("me", &[b"gone, mine\n"], &[]));
@@ -737,7 +704,6 @@ mod tests {
         assert_eq!(why, vec![Some(REPLACED); 2]);
         assert_eq!(file.hunks.len(), 2);
 
-        // A line no session wrote: the hunk stays whole, and not known.
         let entries = vec![entry("me", &[b"mine 1\n", b"mine 2\n"], &[])];
         let claims = journal::by_file(&entries);
         let mut file = parse_diff(ADJACENT.as_bytes()).unwrap().remove(0);
@@ -816,7 +782,6 @@ mod tests {
             want.as_bytes()
         );
 
-        // The index holds another version than the diff was made from.
         let index = git_dir.join("moved.index");
         git_in(&repo.0, &["read-tree", "HEAD"], Some(&index), deadline).unwrap();
         stage(&repo.0, &git_dir, &staged, Some(&index), deadline).unwrap();
@@ -843,10 +808,6 @@ mod tests {
         let before = fs::read(&index).unwrap();
         let whole = parse_diff(ABC.as_bytes()).unwrap().remove(0);
 
-        // Split as if X took A's place: this session's pieces would stage
-        // "X B", X moved above the other session's uncommitted B. And as if
-        // it took C's place: "B X". Neither is the one order, so neither is
-        // staged, and the split itself refuses it.
         let entries = vec![
             entry("me", &[b"X\n"], &[b"A\n", b"C\n"]),
             entry("them", &[], &[b"B\n"]),
@@ -861,8 +822,6 @@ mod tests {
         ] {
             let mut file = whole.clone();
             file.hunks = cut(&whole.hunks[0], 0, &layout);
-            // The patch would apply exactly where it says: only the order
-            // check stops it.
             assert!(apply_exactly(b"A\nB\nC\n", &file, &[0, 2]).is_ok());
             let staged = vec![(file, Choice::Hunks(vec![0, 2]))];
             let error = stage(&repo.0, &git_dir, &staged, Some(&index), deadline).unwrap_err();
@@ -874,8 +833,6 @@ mod tests {
             assert_eq!(fs::read(&index).unwrap(), before);
         }
 
-        // One piece of this session's two, or a piece of each session's,
-        // is not this session's change in place either.
         let mut file = parse_diff(ADJACENT.as_bytes()).unwrap().remove(0);
         let entries = adjacent_entries();
         let claims = journal::by_file(&entries);
@@ -886,8 +843,6 @@ mod tests {
         }
         assert_eq!(in_one_order(&file, &[0, 2, 4]), Ok(()));
         assert_eq!(in_one_order(&file, &[1, 3]), Ok(()));
-        // A split not in the one order is refused, though it is
-        // otherwise this session's whole side.
         let mut moved = file.clone();
         moved.hunks.truncate(3);
         let wrong = cut(
@@ -912,7 +867,6 @@ mod tests {
         let owner = |index: usize| hunk_owner("me", &files[0].hunks[index], claims.get("f.txt"));
         assert_eq!(owner(0), Owner::Own);
         assert_eq!(owner(1), Owner::Others(BTreeSet::from(["them".to_owned()])));
-        // A subagent's lines are its parent's own.
         assert_eq!(owner(2), Owner::Own);
         let none: BTreeMap<&str, journal::FileLines<'_>> = BTreeMap::new();
         assert_eq!(
@@ -966,7 +920,6 @@ mod tests {
         assert_eq!(owned, [(2, 1, "mine"), (19, 2, "others"), (21, 1, "none")]);
         assert_eq!(listed.hunks[1].sessions, ["them"]);
 
-        // Nothing of it this session's: not listed, but counted as others'.
         let (listed, theirs) = mine_file(
             &files[0],
             &owners(vec![them(), Owner::Nobody, Owner::Nobody], false),
@@ -976,8 +929,6 @@ mod tests {
         let (listed, theirs) = mine_file(&files[0], &owners(vec![Owner::Nobody; 3], false), false);
         assert!(listed.is_none() && !theirs);
 
-        // A new binary file attributed whole, and one partly its own that
-        // can be committed only whole: commit --mine would refuse it.
         let (listed, _) = mine_file(&files[1], &owners(vec![Owner::Own], true), true);
         let listed = listed.unwrap();
         assert_eq!(
@@ -1072,7 +1023,6 @@ mod tests {
                 .unwrap();
             assert!(output.status.success(), "git {arguments:?}: {output:?}");
         };
-        // Journal digests and Git diffs must describe the same fixture bytes.
         fs::write(root.join(".gitattributes"), "*.txt -text\n").unwrap();
         let files: Vec<String> = (0..42).map(|n| format!("f{n:02}.txt")).collect();
         for file in &files {
@@ -1083,8 +1033,6 @@ mod tests {
         git(&["config", "user.email", "owner@example.invalid"]);
         git(&["add", "."]);
         git(&["commit", "-q", "-m", "start"]);
-        // Another session's writes of 40 files, ten each, and this
-        // session's one write each of the first two.
         let write = |session: &str, operation: &str, path: &str, content: &str| {
             let paths = vec![path.to_owned()];
             journal::before_edit(&state, operation, &root, &paths);
@@ -1127,7 +1075,7 @@ mod tests {
             presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
             outline_reads: false,
             usage: false,
-            vendor: crate::vendor::Vendor::ClaudeCode,
+            vendor: crate::hosts::vendor::Vendor::ClaudeCode,
             user_level: false,
         };
         let call = |command: &str| ShellCall {
@@ -1145,16 +1093,12 @@ mod tests {
             Guarded::Passed(detail) => detail,
             _ => panic!("not passed"),
         };
-        // Only this session's entries are on the two paths: no coordinator
-        // call (none runs here), and only those two entries are read.
         assert!(
             detail.contains("no other session's uncommitted lines are journaled"),
             "{detail}"
         );
         assert_eq!(journal::entry_reads(), 2);
 
-        // Another session's entries on a path it would take are read, and
-        // only that path's: here the coordinator is down, so no decision.
         let detail = match guard_hook(
             &config,
             "claude-code.me",
@@ -1205,7 +1149,7 @@ mod tests {
             presence_window_ms: langspan_core::PRESENCE_WINDOW_MS,
             outline_reads: false,
             usage: false,
-            vendor: crate::vendor::Vendor::ClaudeCode,
+            vendor: crate::hosts::vendor::Vendor::ClaudeCode,
             user_level: false,
         };
         let call = ShellCall {
@@ -1222,7 +1166,6 @@ mod tests {
             "{detail}"
         );
 
-        // Staging an untracked LF file runs `git update-index --add`.
         fs::write(repo.0.join("new.txt"), "hello\n").unwrap();
         let mut files = untracked(&repo.0, &repo.0, &["new.txt".into()], deadline).unwrap();
         let new_file = files.remove(0);

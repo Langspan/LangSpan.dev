@@ -56,7 +56,7 @@ being coordinated under the ID.
 | Aspect | Detail |
 | --- | --- |
 | Kept | The ID, notes, pending messages, check records, landings, the automatic check and the remote setting. |
-| Cancelled | An automatic check waiting or running in the old root; the next writes in NEW_ROOT are checked there. |
+| Canceled | An automatic check waiting or running in the old root; the next writes in NEW_ROOT are checked there. |
 | Dropped | File versions sessions read under the old root, so a session's next edit of an existing file has an unknown base until it reads it again. |
 | Restarted | The next scan and the source index start again from NEW_ROOT. |
 | User-level hooks | Need nothing: an event from NEW_ROOT joins the moved ID. |

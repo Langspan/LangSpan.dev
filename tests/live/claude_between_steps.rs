@@ -100,8 +100,6 @@ fn a_notice_reaches_an_interactive_session_that_is_idle_for_30_seconds() {
         .arg(&root)
         .arg("--apply"));
 
-    // The receiving session: reads `src/main.rs`, which calls `upload`, then
-    // runs a 100 s command (no hook call from it meanwhile).
     let session = Command::new("python3")
         .arg("-I")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/live/pty_claude_between.py"))
@@ -128,13 +126,9 @@ fn a_notice_reaches_an_interactive_session_that_is_idle_for_30_seconds() {
         Duration::from_secs(150),
         || root.join("started").exists(),
     );
-    // The condition is a quiet period: the 100 s command is still running,
-    // so the session makes no hook call, for 35 s on the monotonic clock.
     support::holds_for("the command is still running", QUIET, || {
         !root.join("done").exists()
     });
-    // A peer changes the signature `src/main.rs` calls, as a complete edit
-    // through the real hook binary.
     let content = "pub fn upload(path: &str, retries: u32) -> bool {\n    retries > 0 && !path.is_empty()\n}\n";
     let mut event = json!({
         "session_id": "peer", "cwd": root, "hook_event_name": "PreToolUse",
@@ -185,7 +179,6 @@ fn a_notice_reaches_an_interactive_session_that_is_idle_for_30_seconds() {
         })
         .count();
     assert_eq!(told, 1, "{events:#}\nstate kept in {}", base.display());
-    // The owner retains these under `docs/evidence/` (issue #282).
     if let Some(dir) = std::env::var_os("LANGSPAN_LIVE_EVIDENCE_DIR") {
         let dir = Path::new(&dir);
         fs::write(dir.join("session-output.txt"), &answer).unwrap();

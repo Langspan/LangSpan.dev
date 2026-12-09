@@ -51,8 +51,6 @@ impl Log {
             state: State::default(),
             events: Vec::new(),
         };
-        // As the store starts a generation, the conflict table's record
-        // between `booted` and the clock anchor.
         log.record(Event::Booted { generation: 1 });
         log.record(Event::ConflictTableLoaded {
             sha256: "0".repeat(64),
@@ -236,13 +234,11 @@ fn observed_unadmitted_requires_changed_paths() {
 fn a_codex_sessions_first_edit_of_an_existing_file_is_base_unknown() {
     let codex = "codex.bob";
     let mut log = Log::ready(&[codex]);
-    // Codex reports no read: its first edit has nothing to compare with.
     let first = log.edit(codex, "1", "src/lib.rs", present('a'), '1', START + MINUTE);
     let Outcome::Admitted { lease } = first else {
         panic!("{first:?}");
     };
     assert_eq!(lease.base_unknown, ["src/lib.rs"]);
-    // The hook records the file as it was then; the next edit is compared.
     log.source(codex, "src/lib.rs", present('a'), SourceOrigin::Snapshot);
     log.complete(codex, "1", START + MINUTE + 1);
     log.source(codex, "src/lib.rs", present('b'), SourceOrigin::Write);
@@ -255,7 +251,6 @@ fn a_codex_sessions_first_edit_of_an_existing_file_is_base_unknown() {
         START + 2 * MINUTE,
     );
     log.complete(codex, "2", START + 2 * MINUTE + 1);
-    // A new file has no earlier version to miss.
     log.edit(
         codex,
         "3",
@@ -276,7 +271,6 @@ fn a_codex_sessions_first_edit_of_an_existing_file_is_base_unknown() {
     let total = host(&report, "codex");
     assert_eq!(total.not_reported, ["reads_reported"]);
     assert_eq!(report.sessions[0].host, "codex");
-    // The events of the start have no time by design: none is undated.
     assert_eq!(report.undated, 0);
 }
 
@@ -293,7 +287,6 @@ fn a_session_that_ends_with_its_intent_set_leaves_one_open() {
         session_id: session.into(),
         trail: None,
     };
-    // Alice sets an intent twice (an update) and ends the session with it.
     log.run("i-a1", intent(alice, "rework the parser"), START + MINUTE);
     log.run(
         "i-a2",
@@ -301,7 +294,6 @@ fn a_session_that_ends_with_its_intent_set_leaves_one_open() {
         START + 2 * MINUTE,
     );
     log.run("e-a", end(alice), START + 3 * MINUTE);
-    // Bob ends his intent first.
     log.run("i-b", intent(bob, "rework the parser"), START + MINUTE);
     log.run(
         "ie-b",
@@ -325,7 +317,6 @@ fn a_session_that_ends_with_its_intent_set_leaves_one_open() {
         (1, 1, 0)
     );
 
-    // An intent set before the window, left open by an end inside it.
     let mut log = Log::ready(&[alice]);
     log.run("i-a", intent(alice, "rework the parser"), START + MINUTE);
     log.prompt(alice, START + 30 * MINUTE);
@@ -362,7 +353,6 @@ fn an_intent_set_before_the_events_read_is_left_open_when_its_session_ends() {
         },
         START + 30 * MINUTE,
     );
-    // Read from the first prompt on, as if the log held only that many.
     let start = log
         .events
         .iter()
@@ -464,7 +454,6 @@ fn a_removed_workspace_ends_its_intents_for_the_report() {
         refusal_window_ms: REFUSAL_WINDOW_MS,
     });
     assert_eq!(row(&whole, alice).intents_left_open, 0, "{whole:#?}");
-    // Read from the first prompt on: the removal is in the older events.
     let start = log
         .events
         .iter()
@@ -495,8 +484,6 @@ fn a_refusal_followed_by_an_identical_retry_that_is_admitted_counts_once() {
     let (alice, bob) = ("claude-code.alice", "codex.bob");
     let mut log = Log::ready(&[alice, bob]);
     log.source(alice, "src/lib.rs", present('a'), SourceOrigin::Read);
-    // Bob holds the file; alice's edit is refused. (A second delivery of the
-    // same call is answered from the store's receipt: `tests/report.rs`.)
     log.edit(bob, "hold", "src/lib.rs", present('a'), 'b', START + MINUTE);
     let refused = log.edit(
         alice,
@@ -507,7 +494,6 @@ fn a_refusal_followed_by_an_identical_retry_that_is_admitted_counts_once() {
         START + MINUTE + 1,
     );
     assert!(matches!(refused, Outcome::Conflict { .. }), "{refused:?}");
-    // A different call is refused too, and the session never sends it again.
     log.edit(
         alice,
         "other",
@@ -517,7 +503,6 @@ fn a_refusal_followed_by_an_identical_retry_that_is_admitted_counts_once() {
         START + MINUTE + 3,
     );
     log.complete(bob, "hold", START + MINUTE + 10_000);
-    // The identical call under a new tool-call ID, admitted now.
     let retry = log.edit(
         alice,
         "again",
@@ -528,7 +513,6 @@ fn a_refusal_followed_by_an_identical_retry_that_is_admitted_counts_once() {
     );
     assert!(matches!(retry, Outcome::Admitted { .. }), "{retry:?}");
     log.complete(alice, "again", START + MINUTE + 20_001);
-    // Admitted again later: the refusal was already answered.
     log.edit(
         alice,
         "third",
@@ -562,7 +546,6 @@ fn a_refusal_followed_by_an_identical_retry_that_is_admitted_counts_once() {
 fn a_refusal_recorded_before_input_digests_were_kept_is_no_retry() {
     let alice = "claude-code.alice";
     let mut log = Log::ready(&[alice]);
-    // An older build's record: no input digest.
     log.record(Event::WriteRefused {
         session_id: alice.into(),
         workspace_id: "work".into(),
@@ -592,8 +575,6 @@ fn a_refusal_recorded_before_input_digests_were_kept_is_no_retry() {
 fn host_totals_are_the_sum_of_every_session_listed_or_not() {
     let sessions: Vec<String> = (0..40)
         .map(|index| {
-            // `gemini.`: a session recorded before Gemini CLI support was
-            // removed, which counts as `other`.
             let host = ["claude-code", "codex", "cursor", "antigravity", "gemini"][index % 5];
             format!("{host}.s{index:02}")
         })
@@ -615,7 +596,6 @@ fn host_totals_are_the_sum_of_every_session_listed_or_not() {
             log.source(session, "src/lib.rs", present('a'), SourceOrigin::Read);
         }
     }
-    // A session of another workspace is in no row.
     log.register("claude-code.far", "elsewhere");
     log.edit(
         "claude-code.far",
@@ -653,7 +633,6 @@ fn host_totals_are_the_sum_of_every_session_listed_or_not() {
             .sum::<u32>(),
         14
     );
-    // With every row kept, each total is exactly the sum of its rows.
     let mut few = Log::ready(&["claude-code.a", "claude-code.b", "codex.c"]);
     for (index, session) in ["claude-code.a", "claude-code.b", "codex.c"]
         .iter()
@@ -711,7 +690,6 @@ fn the_window_leaves_out_older_events_and_says_what_it_covered() {
     assert!(!windowed.truncated);
     assert_eq!(windowed.covered_from_ms, None);
 
-    // Only the newest events were read, and older ones exist.
     let start = log
         .events
         .iter()
@@ -743,7 +721,6 @@ fn the_window_leaves_out_older_events_and_says_what_it_covered() {
     assert!(cut.truncated, "{cut:#?}");
     assert_eq!(cut.covered_from_ms, Some(WALL));
     assert_eq!(row(&cut, alice).edits_admitted, 2, "{cut:#?}");
-    // An empty log: no rows, nothing truncated.
     let empty = Log::ready(&[]).report_from(0, false);
     assert!(empty.sessions.is_empty() && empty.hosts.is_empty());
 }
@@ -797,7 +774,6 @@ fn a_session_registered_again_elsewhere_keeps_its_earlier_events_in_its_old_work
         from_ms: 0,
         to_ms: WALL + 600 * MINUTE,
     };
-    // Read from the first prompt on: the first registration is older.
     let start = log
         .events
         .iter()
@@ -890,7 +866,6 @@ fn a_window_before_the_retention_cutoff_is_truncated_though_every_event_left_was
     assert!(!at.truncated, "{at:#?}");
     assert_eq!(at.covered_from_ms, None);
 
-    // Truncated by the limit too: the later of the two bounds is given.
     let start = log
         .events
         .iter()
@@ -1019,7 +994,6 @@ fn a_session_unknown_to_a_partial_history_is_not_counted_and_the_report_is_parti
             refusal_window_ms: REFUSAL_WINDOW_MS,
         })
     };
-    // Nothing of the older history folded.
     let none = BTreeMap::new();
     let partial = cut(&none, &none, Some(&ReportKnown::default()));
     assert!(partial.partial, "{partial:#?}");
@@ -1028,7 +1002,6 @@ fn a_session_unknown_to_a_partial_history_is_not_counted_and_the_report_is_parti
         "{partial:#?}"
     );
     assert_eq!(row(&partial, bob), &ReportCounts::default(), "{partial:#?}");
-    // The same older events folded, with what they make known.
     let (mut open, mut known) = (BTreeMap::new(), ReportKnown::default());
     for recorded in &log.events[..start] {
         open_intents(&mut open, &recorded.event);
@@ -1040,8 +1013,6 @@ fn a_session_unknown_to_a_partial_history_is_not_counted_and_the_report_is_parti
     assert_eq!(row(&full, alice).intents_left_open, 1, "{full:#?}");
     assert_eq!(full, cut(&open, &members, None));
 }
-
-// What a session did after a refusal (H9).
 
 /// The report runs in the daemon's single store worker, so settling
 /// refusals must cost each event index lookups, not a scan of what is
@@ -1081,7 +1052,6 @@ fn settling_refusals_costs_each_event_a_lookup_not_a_scan_of_those_pending() {
     let outcomes = log.outcomes(alice);
     let took = started.elapsed();
     eprintln!("{} events, report {took:?}", log.events.len());
-    // Bob never held a refused path, and Alice wrote none of them.
     assert_eq!(outcomes, BTreeMap::from([("abandoned".to_owned(), 25_000)]));
     assert!(took < LIMIT, "the report took {took:?}");
 }
@@ -1178,12 +1148,10 @@ fn a_write_one_millisecond_inside_the_window_settles_it_and_one_at_its_end_does_
             Some('c'),
             at,
         );
-        // The admission has no time of its own: the prompt places it.
         log.prompt(alice, at + gap);
         log.edit(alice, "1", "src/lib.rs", present('a'), 'c', at + gap);
         assert_eq!(log.outcomes(alice), only(expected), "gap {gap}");
     }
-    // Not settled yet while the window is open; abandoned once it closes.
     let mut log = Log::ready(&[alice]);
     log.refused(
         alice,
@@ -1215,7 +1183,6 @@ fn a_shell_write_is_retried_unchanged_unless_read_and_unknown_read_on_codex() {
     }
     assert_eq!(log.outcomes(alice), only("retried_unchanged"));
     assert_eq!(log.outcomes(bob), only("unknown_read"));
-    // After a reported read, a shell write is adapted.
     log.refused(
         alice,
         RefusalKind::StaleBase,
@@ -1246,7 +1213,6 @@ fn a_conflict_written_after_a_restart_is_waited_and_one_before_it_is_settled_by_
         START + MINUTE + 1,
     );
     assert!(matches!(refused, Outcome::Conflict { .. }), "{refused:?}");
-    // The daemon restarts: Bob's admission is not carried over.
     log.record(Event::Booted { generation: 2 });
     log.record(Event::ClockAnchored {
         anchor: ClockAnchor {
@@ -1272,7 +1238,6 @@ fn a_conflict_written_after_a_restart_is_waited_and_one_before_it_is_settled_by_
 #[test]
 fn what_the_events_cannot_tell_is_unknown() {
     let alice = "claude-code.alice";
-    // A refusal recorded before digests were kept, then a different call.
     let mut log = Log::ready(&[alice]);
     log.refused(
         alice,
@@ -1291,7 +1256,6 @@ fn what_the_events_cannot_tell_is_unknown() {
         START + 2 * MINUTE,
     );
     assert_eq!(log.outcomes(alice), only("unknown"));
-    // A conflict whose holder's admission is not in the events read.
     let mut log = Log::ready(&[alice]);
     log.refused(
         alice,
@@ -1325,7 +1289,6 @@ fn a_held_commit_a_refusal_before_the_window_and_other_files_open_or_settle_noth
         START + MINUTE,
     );
     assert_eq!(log.outcomes(alice), BTreeMap::new());
-    // Refused before the window starts: not counted, so no outcome.
     log.refused(
         alice,
         RefusalKind::StaleBase,
@@ -1347,7 +1310,6 @@ fn a_held_commit_a_refusal_before_the_window_and_other_files_open_or_settle_noth
         log.outcomes_at(alice, WALL + 2 * MINUTE, WALL + 600 * MINUTE),
         BTreeMap::new()
     );
-    // A write of another file leaves the refusal pending.
     let mut log = Log::ready(&[alice]);
     log.refused(
         alice,
@@ -1426,8 +1388,6 @@ fn a_holder_taking_the_path_again_is_holding_it() {
 #[test]
 fn a_holder_ending_its_session_is_not_its_admission_ending() {
     let (alice, bob) = ("claude-code.alice", "codex.bob");
-    // Bob holds src/lib.rs, Alice is refused, Bob's session ends, and Alice
-    // writes the path through a shell while Bob's admission is still open.
     let mut log = Log::ready(&[alice, bob]);
     log.edit(bob, "hold", "src/lib.rs", present('a'), 'b', START + MINUTE);
     let refused = log.edit(
@@ -1443,7 +1403,6 @@ fn a_holder_ending_its_session_is_not_its_admission_ending() {
     log.shell_wrote(alice, "src/lib.rs", START + 2 * MINUTE);
     assert_eq!(log.outcomes(alice), only("retried_unchanged"));
 
-    // The same, with a read before the shell write: adapted, not waited.
     let mut log = Log::ready(&[alice, bob]);
     log.edit(bob, "hold", "src/lib.rs", present('a'), 'b', START + MINUTE);
     log.edit(
@@ -1459,7 +1418,6 @@ fn a_holder_ending_its_session_is_not_its_admission_ending() {
     log.shell_wrote(alice, "src/lib.rs", START + 2 * MINUTE);
     assert_eq!(log.outcomes(alice), only("adapted"));
 
-    // Bob's admission then expires, and Alice writes: waited.
     let mut log = Log::ready(&[alice, bob]);
     log.edit(bob, "hold", "src/lib.rs", present('a'), 'b', START + MINUTE);
     log.edit(
@@ -1486,8 +1444,6 @@ fn a_holder_ending_its_session_is_not_its_admission_ending() {
     assert!(matches!(retry, Outcome::Admitted { .. }), "{retry:?}");
     assert_eq!(log.outcomes(alice), only("waited"));
 
-    // Refused only after Bob's session ended: the holder is still known,
-    // and when the admission completes, Alice's write is waited.
     let mut log = Log::ready(&[alice, bob]);
     log.edit(bob, "hold", "src/lib.rs", present('a'), 'b', START + MINUTE);
     log.end(bob);
@@ -1513,7 +1469,6 @@ fn a_holder_ending_its_session_is_not_its_admission_ending() {
     assert!(matches!(retry, Outcome::Admitted { .. }), "{retry:?}");
     assert_eq!(log.outcomes(alice), only("waited"));
 
-    // The ending session's own refusals still settle abandoned at once.
     let mut log = Log::ready(&[alice, bob]);
     log.edit(bob, "hold", "src/lib.rs", present('a'), 'b', START + MINUTE);
     log.edit(

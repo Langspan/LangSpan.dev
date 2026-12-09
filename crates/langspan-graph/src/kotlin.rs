@@ -34,7 +34,6 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
     let (symbol_kind, name) = match kind {
         "function_declaration" if top => (SymbolKind::Function, node.child_by_field_name("name")?),
         "function_declaration" if member => (SymbolKind::Method, node.child_by_field_name("name")?),
-        // A local function: its name is not a mention of anything else.
         "function_declaration" => return Some(node.child_by_field_name("name").map(|n| n.id())),
         "class_declaration" if has_keyword(node, "interface") => {
             (SymbolKind::Interface, node.child_by_field_name("name")?)
@@ -130,7 +129,6 @@ pub(crate) fn call_site(node: Node, source: &[u8]) -> Option<Call> {
     let (name, member) = match callee.kind() {
         "identifier" => (callee, false),
         "navigation_expression" => (last_named_child(callee)?, true),
-        // `f(x) { ... }`: the inner call is the one reported.
         _ => return None,
     };
     if name.kind() != "identifier" {
@@ -161,7 +159,6 @@ pub(crate) fn call_site(node: Node, source: &[u8]) -> Option<Call> {
             _ => {}
         }
     }
-    // `f(x) { ... }` parses as a call of the call `f(x)`.
     if let Some(outer) = node.parent()
         && outer.kind() == "call_expression"
         && outer.named_child(0).is_some_and(|f| f.id() == node.id())

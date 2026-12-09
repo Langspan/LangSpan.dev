@@ -1,37 +1,31 @@
 #!/usr/bin/env bash
-# Measure the Rust checks (check.yml) from GitHub's run data: workflow
-# completion per event, the merge-queue gate, the Linux and macOS build and
-# test-shard job times, whether each build job
-# found its build cache (cold, a fallback entry, or its exact key), and how
-# many dependency crates it compiled. Read-only: it calls `gh api` and
-# changes nothing on GitHub.
-#
-#   bash scripts/measure-ci.sh [--since ISO] [--until ISO] [--logs N] [--rows DIR]
-#
-# --since/--until  bound the runs by creation time (UTC, e.g. 2026-11-27T04:06:11Z).
-# --logs N         read the logs of the newest N pull-request and N merge-queue
-#                  runs (default 10; 0 skips logs). Logs give cache and compile facts.
-# --rows DIR       also write one row per run (runs.tsv) and per job (jobs.tsv).
-#
-# Only completed first attempts that succeeded or failed count; cancelled and
-# rerun attempts are left out, and counted. A run that built nothing (a
-# Markdown-only change) is counted apart from the lane medians. "Workflow
-# completion" is the run's creation to its last update, so it includes
-# queueing and the macOS job. The merge queue doesn't wait for macOS, so the
-# "merge-queue gate" ends instead when the last required check (Linux,
-# Workflows, and Content from its own workflow on the same commit) ends.
-# Needs gh (signed in), jq and cargo (for the workspace's crate names).
 set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Measure the Rust checks (check.yml) from GitHub's run data: workflow completion,
+merge-queue gate, Linux/macOS build and shard times, build cache hit rate, and
+compiled dependency crate counts. Read-only (calls `gh api`).
+
+Usage: bash scripts/measure-ci.sh [--since ISO] [--until ISO] [--logs N] [--rows DIR]
+  --since/--until  bound runs by creation time (UTC, e.g. 2026-11-27T04:06:11Z)
+  --logs N         read logs of newest N PR and N merge-queue runs (default 10; 0 skips)
+  --rows DIR       write one row per run (runs.tsv) and per job (jobs.tsv)
+
+Needs gh (signed in), jq, and cargo.
+EOF
+}
 
 REPO=${MEASURE_CI_REPO:-Langspan/LangSpan.dev}
 SINCE="" UNTIL="" LOGS=10 ROWS=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    -h|--help) usage; exit 0 ;;
     --since) SINCE=${2:?--since needs a time}; shift 2 ;;
     --until) UNTIL=${2:?--until needs a time}; shift 2 ;;
     --logs) LOGS=${2:?--logs needs a number}; shift 2 ;;
     --rows) ROWS=${2:?--rows needs a directory}; shift 2 ;;
-    *) echo "measure-ci: unknown argument $1; see the usage at the top of $0" >&2; exit 2 ;;
+    *) echo "measure-ci: unknown argument $1; run $0 --help" >&2; exit 2 ;;
   esac
 done
 case "$LOGS" in ''|*[!0-9]*) echo "measure-ci: --logs takes a whole number, not $LOGS" >&2; exit 2 ;; esac
@@ -50,19 +44,10 @@ jq '[.[] | select(.status == "completed" and .run_attempt == 1
                   and (.event == "pull_request" or .event == "merge_group" or .event == "push"))]' \
   "$TMP/all.json" > "$TMP/runs.json"
 
-# The Content workflow's merge-queue runs: Content is a required check that
-# runs in its own workflow, matched to a Rust checks run by commit.
 gh api --paginate "repos/$REPO/actions/workflows/content.yml/runs?per_page=100&created=$created" \
   --jq '.workflow_runs[]' | jq -s '[.[] | select(.status == "completed" and .run_attempt == 1
                                          and .event == "merge_group")]' > "$TMP/content.json"
 
-# One row per job: the run's facts and the job's own times and steps. Two
-# layouts: earlier runs built and tested in one `Linux` and one `macOS` job;
-# sharded runs build in `Linux build` and `macOS build`, test in `Linux tests
-# K` and `macOS tests K` (the `Run this shard` step), and report the required
-# `Linux` and `macOS` checks from small result jobs. `built` marks a job that
-# ran the build's check step (so its log has cache and compile facts),
-# `shard` a shard that ran; `group` names the shards of a platform together.
 : > "$TMP/jobs.jsonl"
 for id in $(jq -r '.[].id' "$TMP/runs.json"); do
   gh api "repos/$REPO/actions/runs/$id/attempts/1/jobs?per_page=50" --jq '
@@ -77,7 +62,6 @@ for id in $(jq -r '.[].id' "$TMP/runs.json"); do
                   | (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)] | first)}' >> "$TMP/jobs.jsonl"
 done
 
-# The workspace's own crates; any other "Compiling" line is a dependency.
 cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name' > "$TMP/workspace"
 
 # Cargo colors its output. A gh that has --allow-escape-sequences rewrites
@@ -87,9 +71,7 @@ cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[].name' 
 RAW=()
 if gh api --help 2>&1 | grep -q -- '--allow-escape-sequences'; then RAW=(--allow-escape-sequences); fi
 
-# Cache and compile facts from a job's log, within the build cache restore
-# and the scripts/check.sh step only (installing tools compiles crates too).
-log_facts() { # JOB_ID -> JSON
+log_facts() {
   if ! gh api ${RAW[@]+"${RAW[@]}"} "repos/$REPO/actions/jobs/$1/logs" > "$TMP/log" 2> "$TMP/log.err"; then
     echo "measure-ci: could not read the log of job $1 ($(head -c 200 "$TMP/log.err" | tr '\n' ' ')); its cache and compile facts are left out" >&2
     echo '{"log": false}'; return

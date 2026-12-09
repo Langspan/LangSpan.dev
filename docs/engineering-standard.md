@@ -2,20 +2,17 @@
 
 The principles LangSpan's code and reviews follow. Each row names the check
 that holds it, or starts with "Convention:" and says why a person must judge
-it. `tests/readme_and_agent_docs.rs` fails a row that does neither, and
+it. `scripts/knowledge-check.py` fails a row that does neither, and
 [the catalog](engineering/catalog.md) gives each principle an ID and a skill.
 
 ## The review groups
 
 1. **Product experience**: the [named principles](#engineering-and-product-principles).
-2. **Systems correctness**: state the forbidden outcome, the condition for progress and the authoritative transition; keep counterexamples and bounds.
-3. **Engineering assurance**: the [review practices](engineering.md#reviewing-agent-changes).
-4. **Ambitious execution**: the [practices below](#ambitious-goals-and-empirical-verification).
-5. **Interface design**: the [terminal standards](#product-experience-standards) and [interaction design](#interaction-design), checked in a real terminal.
-6. **Product communication**: [Stop → Stay → Feel → Finish → Send](#product-communication).
-7. **Verification integrity**: [the principles](#verification-integrity) that keep an implementer from redefining what passes.
-8. **Multi-agent execution**: [sizing and coordinating](#multi-agent-execution) shared work.
-9. **Organic engineering**: [checks before rules](#organic-engineering).
+2. **Engineering assurance**: the [review practices](engineering.md#reviewing-agent-changes).
+3. **Ambitious execution**: the [practices below](#ambitious-goals-and-empirical-verification).
+4. **Interface design**: the [terminal standards](#product-experience-standards) and [interaction design](#interaction-design), checked in a real terminal.
+5. **Multi-agent execution**: [sizing and coordinating](#multi-agent-execution) shared work.
+6. **Organic engineering**: [checks before rules](#organic-engineering).
 
 ## Every failure leaves a permanent defense
 
@@ -34,7 +31,7 @@ The owner adopted Lauren Tan's recommendations ([SRC-017](engineering/sources.md
 | --- | --- | --- |
 | Inverted pyramid | Invest in the codebase and static checks before text or orchestration. | Convention: a change that adds a rule to a doc or skill names the stronger layer it considered and why it can't hold the rule. |
 | Codebase as the prompt | Agents copy what they find. Block new instances of a bad pattern, then shrink the old ones. | `scripts/ratchets.py`, run by `tests/ratchets.rs`, and `scripts/fixed-sleeps.py`. |
-| Restricted APIs | Allow a hazardous API only inside the one abstraction that handles it. | `tests/ratchets.rs` runs the bans in `scripts/ratchets.py` ([list](#restricted-apis-in-langspan)). |
+| Restricted APIs | Allow a hazardous API only inside the one abstraction that handles it. | `tests/ratchets.rs` runs the bans in `scripts/ratchets.py`. |
 | Structural boundaries | Folder structure states ownership; dependency rules state layering. | `crates/langspan-core/tests/architecture.rs` and the module-dependency ratchet in `scripts/ratchets.py`. |
 | Timers as a symptom | A sleep added to make something work hides an ordering conflict; wait on an observable event. | `scripts/fixed-sleeps.py` and the sleep ratchet in `scripts/ratchets.py`. |
 | Code over comments | Put the information in a name, type, test or diagnostic ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)). | The comment ratchet in `scripts/ratchets.py`, run by `tests/ratchets.rs`. |
@@ -48,10 +45,6 @@ The owner adopted Lauren Tan's recommendations ([SRC-017](engineering/sources.md
 | Verification-weighted budget | Plan about 70% of a crew's tokens for verification. | Convention: tokens aren't measured by purpose. |
 | Foundation before automation | Automate a loop only after it produces accepted work by hand. | Convention: a reviewer checks the automated loop's acceptance and repair rates. |
 | Post-release outer ring | After a release, use it as a user would and fix what breaks. | Convention: not built. |
-
-### Restricted APIs in LangSpan
-
-`RESTRICTED_APIS` in `scripts/ratchets.py` lists each restricted API, its owner and its exceptions, and its failure names the replacement. The clippy panic lints in `scripts/check.sh` deny `unwrap`, `expect` and `panic!` outside tests. The [migration order](engineering/restricted-api-migration.md) covers the remaining process and sleep calls.
 
 ## Ambitious goals and empirical verification
 
@@ -73,20 +66,13 @@ Pursue one measurable objective through the simplest correct change, starting fr
 
 ### Lauren’s four engineering prompts
 
-Use each only for a scoped, authorized objective with a named contract and baseline:
-
-- **Make this 100× faster.** Profile the whole path; keep p50, p95, p99 and timeouts before and after.
-- **Delete half the codebase without breaking anything.** Show equivalence with contract, host and security-boundary checks.
-- **Turn every bug we’ve ever fixed into a property test.** Show each test failing on the defect.
-- **Find all implicit invariants. Formally prove them or find counterexamples.** State the proven domain, bounds and open cases.
+Use each only for a scoped, authorized objective with a named contract and baseline.
 
 ### Product communication
 
 Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story five jobs: a recognizable situation, a reason to continue, a concrete consequence, the real ending, and a verifiable takeaway. Label simulated inputs.
 
 ## Verification integrity
-
-The implementing agent can't decide alone what counts as correct. Record the baseline revision and acceptance criteria before a rewrite.
 
 | Principle | What to do and what the reviewer checks | Evidence to inspect |
 | --- | --- | --- |
@@ -102,10 +88,6 @@ The implementing agent can't decide alone what counts as correct. Record the bas
 | Lossless failure summary | A shortened result keeps the exit status, counts and each failure's identity. | `scripts/test-integrity.py` fails a result with no counts. |
 | Protected acceptance criteria | Only the owner authorizes a change to a contract or its reference evidence. | Convention: the owner judges intent. |
 
-## Standards are enforced in CI
-
-A rule that matters has a check. A rule without one is marked **Convention** with the reason.
-
 ## Principles
 
 | Principle | In this codebase | Check |
@@ -117,14 +99,11 @@ A rule that matters has a check. A rule without one is marked **Convention** wit
 | Information hiding | Private or `pub(crate)` unless another crate needs it. | `scripts/ratchets.py` and the `unreachable_pub` lint in `src/lib.rs`. |
 | Design by contract | Parse input into typed, size-bounded structures at the edge. | `tests/parser_properties.rs` and `tests/protocol.rs`. |
 | Fail fast | Input-driven code returns an actionable error; unparseable stored data stops the load. | `scripts/check.sh` panic lints and `tests/store.rs`. |
-| Least privilege | Local sockets, owner-only files, no credentials. | `tests/daemon.rs` and `scripts/test-foreign-home.sh`. |
 | Defense in depth | A safety control denies when it fails. | `deny.toml`, `scripts/advisory-ignores.py` and `scripts/content-check.py`. |
 | KISS | The least code that solves the problem. | Convention: no tool judges simplicity. |
 | YAGNI | No abstraction before its second use. | Convention: no tool sees an unused option; `scripts/check.sh` runs `cargo machete`. |
 
 ## Engineering and product principles
-
-Use these names in designs and reviews. A linked suite is where to exercise the criterion.
 
 | Principle | Meaning and application to LangSpan | Acceptance criterion |
 | --- | --- | --- |
@@ -144,8 +123,6 @@ Use these names in designs and reviews. A linked suite is where to exercise the 
 Safety is not liveness, retry grace is not lease extension, graceful degradation is not failing open, and running a test is not the test being effective.
 
 ## Product experience standards
-
-Review the changed path in a real terminal.
 
 - **TUI-first.** Extend the existing terminal flow before adding an interface.
 - **Keyboard-first.** Finish the task, back, cancel and recovery by keyboard.
@@ -184,8 +161,6 @@ Review the rendered behavior, not the code.
 On the website and dashboard (owner, 4 December 2026, [SRC-001](engineering/sources.md#registry)): interface motion under 300 ms, modals up to 500 ms, exits shorter than entrances, popovers from scale 0.95 at their trigger.
 
 ## Multi-agent execution
-
-More agents help only while there is ready, independent, checkable work. Use LangSpan's own records and landing gate, not a second task owner.
 
 | Principle | Meaning and application to LangSpan | Acceptance criterion |
 | --- | --- | --- |

@@ -67,8 +67,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         .then(|| edit_mark::EditStart::prepare(config, &ids, &operation.paths));
     let marked_after = matches!(operation.phase, Phase::Post(_))
         .then(|| edit_mark::versions(&config.root, &operation.paths));
-    // The versions a completed edit or read left on disk, read now: they are
-    // what is recorded, now or when a report that fails is sent again.
     let files = match operation.phase {
         Phase::Post(ToolResult::Succeeded) | Phase::Read => {
             observed_files(&config.root, &operation.paths)
@@ -111,8 +109,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         operation.parent.as_deref(),
         matches!(operation.phase, Phase::Pre | Phase::ShellPre { .. }),
     );
-    // The line journal (ADR 0026): the files an edit starts from, and what
-    // it changed in them. Kept on this machine whatever the daemon answers.
     let mut journaled = None;
     match operation.phase {
         Phase::Pre => worktree::before_edit(
@@ -170,8 +166,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         ),
         Phase::ShellPost => session.shell_post(&ids, &identity, operation.mid_turn_context),
     };
-    // The paths a completed shell command read are where its session is
-    // looking (roadmap A13). Advisory: the reply is the same either way.
     if matches!(operation.phase, Phase::ShellPost)
         && config.presence
         && !matches!(
@@ -181,7 +175,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         && let Some(call) = operation.shell.as_ref()
     {
         let paths = shell_looked_at(&config.root, call);
-        // A command that changed nothing has not attached the session.
         let looked = if paths.is_empty() {
             Ok(0)
         } else {
@@ -204,7 +197,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if let Some(Err(error)) = journaled {
         reply.detail = format!("{}; line journal: {error}", reply.detail);
     }
-    // An edit that is refused does not run, so it is not marked.
     let marked = match (operation.phase, prepared, marked_after) {
         (Phase::Pre, Some(edit), _) if !reply.coverage.starts_with("denied") => Some(
             edit.and_then(|mark| mark.publish(Some(deadline)))
@@ -256,9 +248,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     if let Some(resent) = resent {
         reply.detail = format!("{}; {resent}", reply.detail);
     }
-    // After a completed tool call, tell the model what changed around it
-    // since it was last told. Only when something did, and never in place
-    // of a decision.
     let completed = matches!(
         operation.phase,
         Phase::Read | Phase::Post(ToolResult::Succeeded) | Phase::ShellPost
@@ -273,9 +262,6 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
     {
         place_news(&session, &ids, &mut reply);
     }
-    // Whatever this reply places in the model's context is counted: a
-    // mid-turn briefing, an alert at a write, a formatter's notice (review
-    // comment 4711488164). One record per hook run and phase.
     session.record_context(
         wire_id(
             "context-tool",
@@ -289,15 +275,17 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         reply_context_bytes(&reply.stdout),
         false,
     );
-    // Process evidence is advisory. Record it only after the coordination
-    // lifecycle, so a rejected attachment cannot suppress the tool result.
+    report_advisory_liveness(&session, &ids, &reply);
+    reply
+}
+
+fn report_advisory_liveness(session: &Session<'_>, ids: &Identities, reply: &Reply) {
     if !matches!(
         reply.coverage,
         "timeout" | "unavailable" | "unknown" | "unsupported"
     ) {
-        session.report_liveness(&ids, None);
+        session.report_liveness(ids, None);
     }
-    reply
 }
 /// The request ID of the report a spool entry stands for: the one its first
 /// call to record the observation carries, so a resend is the same request.
@@ -340,7 +328,7 @@ fn resend_owed(
     let now = Instant::now();
     let until = now + deadline.saturating_duration_since(now) / 2;
     if !super::spool::directory(&config.state_dir).is_dir()
-        || !crate::client::accepts(&config.state_dir, until)
+        || !crate::ipc::client::accepts(&config.state_dir, until)
     {
         return None;
     }
@@ -385,14 +373,12 @@ fn resend(config: &Config, until: Instant, entry: &super::spool::Entry) -> super
             paths,
             files,
         } => {
-            // A report sent again is late: no break alert is due with it.
             session.observe(&ids, &identity, paths.clone(), *result, files.clone());
         }
         super::spool::Report::Read { files } => {
             session.read(&ids, files.clone());
         }
         super::spool::Report::Shell => {
-            // A report sent again is late: its tool result is gone.
             session.shell_post(&ids, &identity, false);
         }
     }

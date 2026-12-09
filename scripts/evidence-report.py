@@ -34,13 +34,11 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
-# 2: "closes" holds only issues in the queried repository.
 VERSION = 2
 AGENT_MARKER = "Generated with [Claude Code]"
 AGENT_EMAILS = {"noreply@anthropic.com"}
 NEEDS_OWNER = "needs-owner"
 MAX_LIMIT = 1000
-# A saved report of MAX_LIMIT pull requests is far below this.
 MAX_RECORD_BYTES = 64 * 1024 * 1024
 KINDS = ["merge", "approval", "review", "comment", "commit", "needs-owner"]
 PR_FIELDS = "number,mergedAt,mergedBy,labels,closingIssuesReferences,reviews,comments,commits"

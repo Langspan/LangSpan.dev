@@ -1,4 +1,3 @@
-// The coordinator's error codes and the two errors the client throws.
 
 /**
  * Every error code this coordinator build writes, sorted by name. The list

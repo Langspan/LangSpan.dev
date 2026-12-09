@@ -435,8 +435,6 @@ fn a_partial_scan_is_recorded_with_its_coverage_and_omissions_are_not_deletions(
     assert_eq!(coverage.too_large_paths, ["big.bin"]);
     assert_eq!(coverage.omitted, 5);
 
-    // A late file changes: it is versioned first, and the clean files it
-    // pushes out of the selection are not reported deleted.
     fixture.write("f7.txt", b"changed");
     store.record_scan("work", &scan(), 2).unwrap();
     let (events, _) = changes(&mut store, 0);
@@ -528,7 +526,6 @@ fn a_real_change_no_session_reported_names_the_registered_codex_session() {
             .unwrap_or_default()
     };
     store.record_scan("work", &fixture.scan(), 1).unwrap();
-    // No Codex session yet: an unreported change names nobody.
     fixture.write("a.txt", b"by hand");
     store.record_scan("work", &fixture.scan(), 2).unwrap();
     assert!(uncoordinated(&store).is_empty());
@@ -542,7 +539,6 @@ fn a_real_change_no_session_reported_names_the_registered_codex_session() {
     };
     store.execute("s", &register, &register, 3).unwrap();
 
-    // A write the session reported is coordinated.
     fixture.write("b.txt", b"reported");
     let version = fixture.scan().files["b.txt"].clone();
     let written = Command::ObserveSource {
@@ -561,7 +557,6 @@ fn a_real_change_no_session_reported_names_the_registered_codex_session() {
     store.record_scan("work", &fixture.scan(), 5).unwrap();
     assert!(uncoordinated(&store).is_empty());
 
-    // An edit with no hook event behind it names the Codex session.
     fixture.write("a.txt", b"no hook ran");
     store.record_scan("work", &fixture.scan(), 6).unwrap();
     let recorded = uncoordinated(&store);
@@ -576,7 +571,6 @@ fn a_real_change_no_session_reported_names_the_registered_codex_session() {
         ["a.txt"]
     );
 
-    // A checkout change explains its own files.
     drop(store);
     let mut store = Store::open(&fixture.database).unwrap();
     store.execute("s2", &register, &register, 7).unwrap();
@@ -637,7 +631,6 @@ fn a_commit_of_a_session_edit_no_scan_saw_is_not_a_checkout_change() {
         .unwrap_or_default();
     assert!(checkouts.is_empty(), "{checkouts:?}");
 
-    // HEAD moving to a version no session wrote is still a checkout change.
     git(&fixture.root, &["reset", "--quiet", "--hard", "HEAD~1"]);
     store.record_scan("work", &fixture.scan(), 5).unwrap();
     assert_eq!(store.state().checkouts().get("work").map(Vec::len), Some(1));

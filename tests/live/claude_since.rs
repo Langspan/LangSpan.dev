@@ -89,14 +89,11 @@ fn a_session_after_an_idle_gap_is_briefed_on_what_happened_and_quotes_it() {
         .arg(&root)
         .arg("--apply"));
 
-    // The evening session does some work, then the workspace goes idle.
     claude(
         &root,
         &state,
         "Reply with the single word FIN followed by ISHED, joined, and nothing else.",
     );
-    // The condition is the idle gap: twice `LANGSPAN_AWAY_AFTER_MS` since the
-    // evening session ended, measured on the monotonic clock.
     let idle_since = Instant::now();
     while idle_since.elapsed() < Duration::from_secs(4) {
         std::thread::sleep(Duration::from_millis(100));

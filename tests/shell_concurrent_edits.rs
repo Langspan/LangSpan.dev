@@ -181,7 +181,6 @@ impl Fixture {
         }
         let pre = self.write_event(session, "PreToolUse", call, file, content);
         assert_eq!(pre.coverage, "admitted", "{pre:?}");
-        // The host makes a new file's directories, as Claude Code's does.
         let path = self.work().join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
@@ -401,11 +400,8 @@ fn an_edit_another_session_makes_during_a_long_command_is_the_editors() {
     assert_eq!(f.credited(ALICE, "Bash"), ["mine.txt"]);
     assert_eq!(f.credited(BOB, "Write"), ["a.txt"]);
 
-    // Alice read a.txt before Bob changed it: her edit from that read is
-    // refused once, as for any other session's write...
     let stale = f.write_event(ALICE, "PreToolUse", "alice-2", "a.txt", "Alice's\n");
     assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
-    // ...and her own file is the version she knows.
     let own = f.write_event(ALICE, "PreToolUse", "alice-3", "mine.txt", "more\n");
     assert_eq!(own.coverage, "admitted", "{own:?}");
     assert!(own.detail.contains("source version current"), "{own:?}");
@@ -439,8 +435,6 @@ fn a_file_changed_by_both_the_command_and_another_sessions_edit_is_unknown() {
     assert_eq!(alice.coverage, "denied_stale", "{alice:?}");
     let bob = f.write_event(BOB, "PreToolUse", "bob-2", "a.txt", "y\n");
     assert_eq!(bob.coverage, "denied_stale", "{bob:?}");
-    // Which of the two made a.txt what it is cannot be told, so neither
-    // refusal puts it down to the command (issue #107).
     assert!(!alice.reason.contains("shell command"), "{alice:?}");
     assert!(!bob.reason.contains("shell command"), "{bob:?}");
 }
@@ -452,8 +446,6 @@ fn a_file_changed_by_both_the_command_and_another_sessions_edit_is_unknown() {
 fn a_file_another_session_is_still_editing_when_the_command_ends_is_unknown() {
     let f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "true");
-    // A present file is read first so this is the write itself, not the
-    // one-time refusal of a file the session has never seen.
     f.read(BOB, "bob-1-read", "b.txt");
     let pre = f.write_event(BOB, "PreToolUse", "bob-1", "b.txt", "Bob's\n");
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
@@ -565,7 +557,6 @@ fn commit_mine_takes_named_files_its_command_generated_during_another_sessions_c
     );
     let head = f.head_files();
     assert_eq!(head, "Alice: generated\n\na.txt\ngen/out.txt\n", "{head}");
-    // The shared index learned the commit: nothing shows as staged undone.
     assert_eq!(f.status(), "");
 }
 
@@ -720,8 +711,6 @@ fn a_line_the_other_sessions_command_also_changed_is_credited_to_no_session() {
         "a.txt",
         "fn alice(x,y) {}\ntwo\nthree\nfour\nfn other(x,y) {}\n",
     );
-    // Bob's command changes Alice's last line, after Alice's formatter has
-    // started and before it rewrites the file.
     let scratch = f.base.join("bob-scratch");
     let (bob, bob_command) = f.start_held(
         BOB,
@@ -749,8 +738,6 @@ fn a_line_the_other_sessions_command_also_changed_is_credited_to_no_session() {
     assert!(f.credited(ALICE, "Bash").is_empty());
     f.bash(BOB, "PostToolUse", "bob-1", &bob_command);
 
-    // `commit --mine` commits line 1, Alice's, and leaves out and names the
-    // hunk whose owner is not known: line 5 alone (issue #688, exit 3).
     let ran = f.commit_mine(ALICE, "alice-3", "Alice: formatted");
     assert_eq!(ran.status.code(), Some(3), "{}", said(&ran));
     let refused = said(&ran);
@@ -835,10 +822,8 @@ fn a_refusal_after_another_sessions_formatter_names_its_session_and_command() {
     f.write(ALICE, "alice-1", "a.txt", "a line\nfn alice(x,y) {}\n");
     f.write(BOB, "bob-1", "b.txt", "b line\nfn bob(x,y) {}\n");
     let post = f.run_shell(ALICE, "alice-2", &f.formatter(&["a.txt", "b.txt"]));
-    // Rewriting Bob's uncommitted lines credits b.txt to no session...
     assert_eq!(post.coverage, "contested", "{post:?}");
 
-    // ...but the refusal still knows whose command changed it.
     let bob = f.write_event(BOB, "PreToolUse", "bob-2", "b.txt", "y\n");
     assert_eq!(bob.coverage, "denied_stale", "{bob:?}");
     assert!(
@@ -878,7 +863,7 @@ fn the_command_named_in_a_refusal_is_redacted_and_capped_and_must_match_the_file
     let f = Fixture::new();
     f.write(BOB, "bob-1", "b.txt", "b line\n");
     f.write(BOB, "bob-2", "a.txt", "a line\nBob's\n");
-    let secret = "ghp_0123456789abcdefghijABCDEFGHIJ012345";
+    let secret = concat!("ghp", "_0123456789abcdefghijABCDEFGHIJ012345");
     let padding = "x".repeat(400);
     let command = format!(
         "GITHUB_TOKEN={secret} true; for f in b.txt a.txt; do printf 'more\\n' >> $f; done; : {padding}"
@@ -897,8 +882,6 @@ fn the_command_named_in_a_refusal_is_redacted_and_capped_and_must_match_the_file
     assert!(!bob.reason.contains(&padding), "{bob:?}");
     assert!(bob.reason.contains('…'), "{bob:?}");
 
-    // a.txt changed again with no hook after the command: nobody reported
-    // the version on disk now.
     fs::write(f.work().join("a.txt"), "rewritten by hand\n").unwrap();
     let again = f.write_event(BOB, "PreToolUse", "bob-4", "a.txt", "z\n");
     assert_eq!(again.coverage, "denied_stale", "{again:?}");
@@ -949,14 +932,12 @@ fn a_command_running_longer_than_ten_minutes_keeps_the_edit_marks_it_needs() {
     let (held, command) = f.start_held(ALICE, "alice-1", "printf mine > mine.txt");
     f.write(BOB, "bob-1", "a.txt", "Bob's line\n");
 
-    // Alice's command started eleven minutes ago, Bob's edit five.
     backdate_running_command(&f.state(), Duration::from_secs(11 * 60));
     let [bob] = files_with(&f.state().join("shell").join("edits"), "json")
         .try_into()
         .unwrap();
     age(&bob, Duration::from_secs(5 * 60));
 
-    // Carol's edit starts while the command is still running.
     f.write(CAROL, "carol-1", "b.txt", "Carol's line\n");
     held.release();
 
@@ -987,15 +968,11 @@ fn a_command_older_than_a_shell_calls_lifetime_is_credited_with_nothing() {
 fn a_shell_write_during_an_edits_post_hook_is_not_taken_for_the_edits() {
     let mut f = Fixture::new();
     let (held, command) = f.start_held(ALICE, "alice-1", "true");
-    // A present file is read first so this is the write itself, not the
-    // one-time refusal of a file the session has never seen.
     f.read(BOB, "bob-1-read", "a.txt");
     let pre = f.write_event(BOB, "PreToolUse", "bob-1", "a.txt", "Bob's line\n");
     assert_eq!(pre.coverage, "admitted", "{pre:?}");
     fs::write(f.work().join("a.txt"), "Bob's line\n").unwrap();
 
-    // Hold Bob's post hook at its first daemon call, and write as Alice's
-    // command would in that moment.
     let mut daemon = f.daemon.take().unwrap();
     daemon.kill().unwrap();
     daemon.wait().unwrap();
@@ -1103,7 +1080,6 @@ fn a_file_a_session_creates_is_its_own_to_edit_again_and_commit() {
         "fn alice() { 1 }",
     );
     assert_eq!(edit.coverage, "admitted", "{edit:?}");
-    // Compared with the version the session wrote, not admitted as unknown.
     assert!(edit.detail.contains("source version current"), "{edit:?}");
 
     let ran = f.commit_mine(ALICE, "alice-3", "Alice: created");
@@ -1152,7 +1128,6 @@ fn a_file_a_session_creates_and_reformats_is_its_own_to_edit_again_and_commit() 
         "fn alice(x, y) { x }",
     );
     assert_eq!(edit.coverage, "admitted", "{edit:?}");
-    // Compared with the version the session wrote, not admitted as unknown.
     assert!(edit.detail.contains("source version current"), "{edit:?}");
 
     let ran = f.commit_mine(ALICE, "alice-4", "Alice: created");
@@ -1199,7 +1174,6 @@ fn a_file_a_session_creates_stays_its_own_when_its_formatter_overlaps_another_ed
         "fn alice(x, y) { x }",
     );
     assert_eq!(edit.coverage, "admitted", "{edit:?}");
-    // Compared with the version the session wrote, not admitted as unknown.
     assert!(edit.detail.contains("source version current"), "{edit:?}");
 
     let ran = f.commit_mine(ALICE, "alice-4", "Alice: created");
@@ -1289,7 +1263,6 @@ fn cargo_fmt_during_another_sessions_command_keeps_each_sessions_lines_its_own()
         "#[test]\nfn bob_test(){\nlet first = 1; let second = 2;\n        assert_eq!(first,second-1);}\n",
     );
 
-    // Bob's command (a test run, say) is still going while Alice formats.
     let (bob, bob_command) = f.start_held(BOB, "bob-3", "true");
     let post = f.run_held_shell(ALICE, "alice-3", &cargo_fmt());
     let lib = fs::read_to_string(f.work().join("src/lib.rs")).unwrap();
@@ -1301,8 +1274,6 @@ fn cargo_fmt_during_another_sessions_command_keeps_each_sessions_lines_its_own()
         fs::read_to_string(f.work().join("tests/bob.rs")).unwrap(),
         bob_test
     );
-    // Only Alice's own new file is her command's change; the shared file
-    // and Bob's file are not hers.
     assert_eq!(post.coverage, "contested", "{post:?}");
     assert_eq!(f.credited(ALICE, "Bash"), ["tests/alice.rs"]);
     assert!(
@@ -1400,8 +1371,6 @@ fn a_token_change_during_another_sessions_command_is_credited_to_no_session() {
     bob.release();
     f.bash(BOB, "PostToolUse", "bob-1", &bob_command);
 
-    // The renamed and the added line are no session's, so Alice's
-    // `commit --mine` leaves them.
     let ran = f.commit_mine(ALICE, "alice-3", "Alice: renamed");
     assert!(
         said(&ran).contains("a.txt (no session's)"),

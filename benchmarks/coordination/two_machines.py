@@ -29,12 +29,7 @@ import shared_checkout
 
 ARM = "langspan_remote"
 MACHINES = ("mA", "mB")
-# How often each coordinator publishes and receives (`remote_pass_ms`), in
-# place of the default 5000, so a peer's change reaches the other machine
-# within about a second of its publication.
 REMOTE_PASS_MS = 1000
-# How long the driver waits, before any session starts, for each
-# coordinator to have read the other's publication.
 PEER_WAIT_SECONDS = 60
 
 

@@ -118,7 +118,6 @@ impl Fixture {
         }
         transaction.commit().unwrap();
         drop(connection);
-        // The daemon accepts only owner-only state files.
         for entry in fs::read_dir(self.state_dir()).unwrap() {
             fs::set_permissions(entry.unwrap().path(), fs::Permissions::from_mode(0o600)).unwrap();
         }
@@ -278,7 +277,6 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
     f.start();
     open_two(&f);
 
-    // The default answer: what is open now, history only as counts.
     let response = f.call("read", Command::Status);
     assert!(frame_bytes(&response) < MAX_FRAME_BYTES);
     let Outcome::Status { state, summary } = &response.outcome else {
@@ -303,7 +301,6 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
     assert_eq!(counted, (SESSIONS * PER_SESSION) as u64);
     assert_eq!(summary.closed_admissions.get("session-03"), Some(&200));
 
-    // The same bounded answer through the command line, as text and JSON.
     let (code, text) = f.cli(&["status"]);
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("Admission open-session-03"), "{text}");
@@ -313,12 +310,10 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
     assert_eq!(code, 0, "{json}");
     assert!(!json.contains("edit-00-0000"));
 
-    // The dashboard reads the same store and stays within a frame too.
     let dashboard = f.call("read", Command::Dashboard);
     assert!(matches!(dashboard.outcome, Outcome::Dashboard { .. }));
     assert!(frame_bytes(&dashboard) < MAX_FRAME_BYTES);
 
-    // Every record, page by page, through the socket.
     let mut whole = State::default();
     let mut after = None;
     let mut pages = 0;
@@ -358,7 +353,6 @@ fn status_answers_within_a_frame_after_ten_thousand_admissions_and_all_pages_thr
     assert_eq!(whole.sessions().len(), SESSIONS);
     assert!(whole.workspaces().contains_key("w"));
 
-    // And through `status --all --json`, following the cursor.
     let mut leases = 0;
     let mut after: Option<String> = None;
     loop {
@@ -573,8 +567,6 @@ fn a_state_entry_larger_than_a_frame_is_read_whole_in_parts() {
     f.fill_large();
     f.start();
 
-    // Every page of the records stays within a frame, however large one
-    // entry is.
     let mut after = None;
     let mut pages = 0;
     loop {
@@ -597,14 +589,12 @@ fn a_state_entry_larger_than_a_frame_is_read_whole_in_parts() {
         }
     }
 
-    // And the pages put back exactly what the coordinator holds.
     let whole = client::full_state(&f.state_dir()).unwrap();
     assert_eq!(whole.auto_checks()["w"].argv, largest_auto_check());
     let known = &whole.activity()["big"].known;
     assert_eq!(known.len(), 128);
     assert!(known.iter().all(|version| version.path.len() > 490));
 
-    // The bounded view fits a frame too, and says what it left out.
     let response = f.call("read", Command::Status);
     assert!(frame_bytes(&response) < MAX_FRAME_BYTES);
     let Outcome::Status { summary, .. } = &response.outcome else {
@@ -636,7 +626,6 @@ fn a_record_that_changes_while_its_parts_are_read_is_read_again_whole() {
     let mut pages = 0;
     let whole = client::read_all(|command| {
         pages += 1;
-        // After the first part of `activity["big"]`, a session prompt changes it.
         if pages == 2 {
             let change = Command::SessionPrompt {
                 session_id: "big".into(),
@@ -725,8 +714,6 @@ fn smaller_pages_asked_for_still_read_every_record() {
 fn a_retried_landing_is_recognised_when_status_leaves_landings_out() {
     let mut f = Fixture::new();
     f.fill();
-    // The landing this request already made, recorded as the coordinator
-    // records one.
     let path = f.state_dir().join("state.sqlite3");
     let landed = Event::Landed {
         landing: Landing {
@@ -762,8 +749,6 @@ fn a_retried_landing_is_recognised_when_status_leaves_landings_out() {
         "the fixture must make status leave landings out"
     );
 
-    // The workspace is not a Git repository: running the landing again
-    // would fail at its first fetch. A retry reports the landing it made.
     let (code, json) = f.cli(&[
         "land",
         "w",
@@ -811,8 +796,6 @@ fn doctor_reports_a_scanned_workspace_when_status_leaves_its_git_out() {
     f.fill();
     f.overflow();
     f.start();
-    // The coordinator's own scan finds the repository and branch, read
-    // whole since the bounded view leaves it out.
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let (state, _) = client::status_from(&f.state_dir(), &["workspace_git"]).unwrap();
@@ -847,8 +830,6 @@ fn doctor_reports_a_scanned_workspace_when_status_leaves_its_git_out() {
     assert!(!text.contains("no scan has completed yet"), "{text}");
 }
 
-// A real coordinator over its socket: the failure was the daemon's own frame
-// encoding refusing the reply (issue #687), which only the wire path has.
 #[test]
 fn sixteen_sessions_in_one_checkout_beside_many_old_worktrees_get_a_status() {
     let mut f = Fixture::new();
@@ -863,7 +844,6 @@ fn sixteen_sessions_in_one_checkout_beside_many_old_worktrees_get_a_status() {
             assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
         };
         register("w".into(), f.workspace());
-        // Every worktree an agent ever used stays registered.
         for index in 0..400 {
             let root = f.root.join(format!("worktrees/old-worktree-{index:03}"));
             fs::create_dir_all(&root).unwrap();
@@ -929,7 +909,6 @@ fn sixteen_sessions_in_one_checkout_beside_many_old_worktrees_get_a_status() {
         );
     }
     assert!(text.contains("langspan workspace list"), "{text}");
-    // A caller that needs every root reads them all back.
     let (whole, _) = client::status_from(&f.state_dir(), &["workspaces"]).unwrap();
     assert_eq!(whole.workspaces().len(), 401);
 }

@@ -176,8 +176,6 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
         );
     }
     for note in &recap.notes {
-        // An anchored or tagged note says what it is about as a
-        // briefing does, with the state of its definition.
         let about = if note.anchor.is_some() || !note.tags.is_empty() {
             crate::briefing::render::note_about(note)
         } else if note.paths.is_empty() {
@@ -192,7 +190,7 @@ pub(super) fn print_recap(recap: &Recap) -> Result<(), crate::Error> {
         );
     }
     let collisions = crate::person::collisions::recap_lines(&recap.collisions);
-    for line in (recap.since.iter().flat_map(crate::since::lines)).chain(collisions) {
+    for line in (recap.since.iter().flat_map(crate::briefing::since::lines)).chain(collisions) {
         println!("{line}");
     }
     Ok(())
@@ -206,8 +204,6 @@ pub(super) fn print_recall(recall: &Recall) -> Result<(), crate::Error> {
             serde_json::to_string(&recall.query)?
         );
     }
-    // Note text is remembered repository text: quoted, so it reads
-    // as data.
     for note in &recall.notes {
         println!(
             "Remembered ({}{}): {}{}",
@@ -245,8 +241,6 @@ pub(super) fn print_history(history: &History) -> Result<(), crate::Error> {
             history.workspace_id
         );
     }
-    // Signatures, task lines, notes and messages are repository and
-    // session text: quoted, so they read as data.
     let quoted = |text: &Option<String>| serde_json::to_string(text.as_deref().unwrap_or_default());
     for entry in &history.entries {
         let what = match entry.change.as_str() {
@@ -259,7 +253,6 @@ pub(super) fn print_history(history: &History) -> Result<(), crate::Error> {
                 )
             }
             "removed" => format!("{} removed or renamed", entry.kind),
-            // Roadmap D7: a definition moved with its whole file.
             "renamed" if entry.before_path.is_some() => format!(
                 "{} {} moved with its file from {}",
                 entry.kind,

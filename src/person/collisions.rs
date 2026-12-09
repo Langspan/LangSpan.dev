@@ -52,7 +52,6 @@ fn line(item: &Collision, now_ms: u64) -> String {
         .map(|session| clean(session, 64))
         .collect();
     if sessions.is_empty() {
-        // A landing from the owner's terminal names no session.
         sessions.push("terminal".into());
     }
     let closed = match item.state {
@@ -166,7 +165,6 @@ mod tests {
             ..CollisionList::default()
         };
         let lines = recap_lines(&list);
-        // The count covers the item shown and the two left out.
         assert!(lines[0].ends_with(": 3."), "{lines:?}");
         assert!(lines[1].starts_with("c-41  "), "{lines:?}");
         assert_eq!(lines.len(), 3, "the count, the item and the omitted note");

@@ -117,7 +117,6 @@ fn a_workspace_and_a_start_leave_out_other_turns() {
     assert_eq!(totals(&events, Some("app"), None).tokens, tokens(3, 3));
     let since = totals(&events, None, Some(WALL_ZERO + 2 * HOUR));
     assert_eq!((since.turns, since.tokens), (1, tokens(2, 2)));
-    // The start is inclusive.
     assert_eq!(totals(&events, None, Some(WALL_ZERO + HOUR)).turns, 3);
 }
 

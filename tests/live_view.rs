@@ -5,6 +5,7 @@
 //! runner for the page's scripts; what they test is pure, with no DOM,
 //! clock or network.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
@@ -13,20 +14,40 @@ use std::process::Command;
 #[test]
 fn the_live_view_names_every_adapters_edit_tools() {
     let source = include_str!("../src/dashboard/dashboard-live.js");
-    let start = source.find("const EDIT_TOOLS = new Set([").unwrap();
-    let list = &source[start..start + source[start..].find("]);").unwrap()];
-    let cursor = langspan::hook::cursor::ADMITTED_TOOLS
+    let start = source.find("const EDIT_TOOLS_BY_HOST = {").unwrap();
+    let table = &source[start..start + source[start..].find("};").unwrap()];
+    let row = |host: &str| {
+        let key = if host.contains('-') {
+            format!("\"{host}\": [")
+        } else {
+            format!("{host}: [")
+        };
+        let at = table
+            .find(&key)
+            .unwrap_or_else(|| panic!("EDIT_TOOLS_BY_HOST has no {host} row"));
+        &table[at + key.len()..at + table[at..].find(']').unwrap()]
+    };
+    let cursor: Vec<&str> = langspan::hook::cursor::ADMITTED_TOOLS
         .into_iter()
-        .filter(|t| *t != langspan::hook::cursor::SHELL_TOOL);
-    let tools = langspan::hook::claude_code::SUPPORTED_TOOLS
-        .into_iter()
-        .chain(langspan::hook::antigravity::EDIT_TOOLS)
-        .chain(cursor)
-        .chain(["apply_patch"]);
-    for tool in tools {
-        assert!(
-            list.contains(&format!("\"{tool}\"")),
-            "src/dashboard/dashboard-live.js EDIT_TOOLS lacks {tool}; add it so its edits draw as edits"
+        .filter(|t| *t != langspan::hook::cursor::SHELL_TOOL)
+        .collect();
+    let hosts: [(&str, &[&str]); 4] = [
+        ("claude-code", &langspan::hook::claude_code::SUPPORTED_TOOLS),
+        ("codex", &["apply_patch"]),
+        ("cursor", &cursor),
+        ("antigravity", &langspan::hook::antigravity::EDIT_TOOLS),
+    ];
+    assert_eq!(
+        table.matches(": [").count(),
+        hosts.len(),
+        "src/dashboard/dashboard-live.js EDIT_TOOLS_BY_HOST has a row for a host this test does not know; add the host's adapter list here"
+    );
+    for (host, tools) in hosts {
+        let listed: BTreeSet<&str> = row(host).split('"').skip(1).step_by(2).collect();
+        let adapter: BTreeSet<&str> = tools.iter().copied().collect();
+        assert_eq!(
+            listed, adapter,
+            "src/dashboard/dashboard-live.js EDIT_TOOLS_BY_HOST[{host}] must list exactly that adapter's edit tools, so its edits draw as edits"
         );
     }
 }
@@ -51,12 +72,9 @@ fn the_live_view_model_passes_its_node_tests() {
         .arg("--test")
         .arg(root.join("tests/live-view-model.test.mjs"))
         .arg(root.join("tests/live-view-render.test.mjs"))
-        // The Value view's model, src/dashboard/dashboard-value.js (issue #658).
         .arg(root.join("tests/value-view.test.mjs"))
-        // The side-by-side replay's model, src/dashboard/dashboard-replay.js (issue #495).
         .arg(root.join("tests/replay.test.mjs"))
         .arg(root.join("tests/replay-view.test.mjs"))
-        // The Moments and Scoreboard model, src/dashboard/dashboard-moments.js (issue #492).
         .arg(root.join("tests/moments.test.mjs"))
         .current_dir(root)
         .output()

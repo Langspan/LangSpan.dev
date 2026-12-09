@@ -72,10 +72,72 @@ const COMPOSITIONS: [(&str, Composition); 3] = [
 
 type Cell = (Relation, ChangeKind, ChangeKind);
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ByKind<T> {
+    body_edit: T,
+    signature_change: T,
+    rename: T,
+    add: T,
+    remove: T,
+    replace: T,
+}
+
+impl<T> ByKind<T> {
+    fn try_from_fn<E>(mut f: impl FnMut(ChangeKind) -> Result<T, E>) -> Result<Self, E> {
+        Ok(Self {
+            body_edit: f(ChangeKind::BodyEdit)?,
+            signature_change: f(ChangeKind::SignatureChange)?,
+            rename: f(ChangeKind::Rename)?,
+            add: f(ChangeKind::Add)?,
+            remove: f(ChangeKind::Remove)?,
+            replace: f(ChangeKind::Replace)?,
+        })
+    }
+
+    fn get(&self, kind: ChangeKind) -> &T {
+        match kind {
+            ChangeKind::BodyEdit => &self.body_edit,
+            ChangeKind::SignatureChange => &self.signature_change,
+            ChangeKind::Rename => &self.rename,
+            ChangeKind::Add => &self.add,
+            ChangeKind::Remove => &self.remove,
+            ChangeKind::Replace => &self.replace,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ByRelation<T> {
+    same: T,
+    encloses: T,
+    enclosed: T,
+    disjoint: T,
+}
+
+impl<T> ByRelation<T> {
+    fn try_from_fn<E>(mut f: impl FnMut(Relation) -> Result<T, E>) -> Result<Self, E> {
+        Ok(Self {
+            same: f(Relation::Same)?,
+            encloses: f(Relation::Encloses)?,
+            enclosed: f(Relation::Enclosed)?,
+            disjoint: f(Relation::Disjoint)?,
+        })
+    }
+
+    fn get(&self, relation: Relation) -> &T {
+        match relation {
+            Relation::Same => &self.same,
+            Relation::Encloses => &self.encloses,
+            Relation::Enclosed => &self.enclosed,
+            Relation::Disjoint => &self.disjoint,
+        }
+    }
+}
+
 /// Every cell, checked: one per relation, recorded kind and stale write kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConflictTable {
-    cells: BTreeMap<Cell, Composition>,
+    cells: ByRelation<ByKind<ByKind<Composition>>>,
 }
 
 fn invalid(line: Option<usize>, message: impl fmt::Display) -> CoreError {
@@ -167,22 +229,17 @@ impl ConflictTable {
                 }
             }
         }
-        for (_, relation) in RELATIONS {
-            for (_, recorded) in KINDS {
-                for (_, write) in KINDS {
+        let cells = ByRelation::try_from_fn(|relation| {
+            ByKind::try_from_fn(|recorded| {
+                ByKind::try_from_fn(|write| {
                     let cell = (relation, recorded, write);
-                    if !cells.contains_key(&cell) {
-                        return Err(invalid(
-                            None,
-                            format_args!("{} is missing; add it", describe(cell)),
-                        ));
-                    }
-                }
-            }
-        }
-        Ok(Self {
-            cells: cells.into_iter().map(|(cell, (c, _))| (cell, c)).collect(),
-        })
+                    cells.get(&cell).map(|(c, _)| *c).ok_or_else(|| {
+                        invalid(None, format_args!("{} is missing; add it", describe(cell)))
+                    })
+                })
+            })
+        })?;
+        Ok(Self { cells })
     }
 
     /// The header's stale write kinds, each once.
@@ -217,10 +274,6 @@ impl ConflictTable {
     /// The cell for a recorded change of `recorded` kind, standing to the
     /// written key as `relation`, under a stale write of `write` kind.
     pub fn cell(&self, relation: Relation, recorded: ChangeKind, write: ChangeKind) -> Composition {
-        // Every cell exists once `load` returns; a missing one conflicts.
-        self.cells
-            .get(&(relation, recorded, write))
-            .copied()
-            .unwrap_or(Composition::Conflict)
+        *self.cells.get(relation).get(recorded).get(write)
     }
 }

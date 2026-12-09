@@ -68,26 +68,34 @@ impl Settings {
     }
 }
 
-/// Binds the listener when the owner configured one, and serves it on a
-/// task of its own. A non-loopback address is refused here too.
-pub(super) async fn start(
+pub(super) struct BoundWebSocket {
+    listener: TcpListener,
+    settings: Settings,
+}
+
+impl BoundWebSocket {
+    pub(super) fn serve(self, context: &Context) {
+        tokio::spawn(accept_web(self.listener, self.settings, context.clone()));
+    }
+}
+
+/// Binds the listener when the owner configured one, refusing a non-loopback
+/// address before startup reports readiness.
+pub(super) async fn bind(
     settings: Option<Settings>,
-    context: &Context,
-) -> Result<(), crate::Error> {
+) -> Result<Option<BoundWebSocket>, crate::Error> {
     let Some(settings) = settings else {
-        return Ok(());
+        return Ok(None);
     };
     settings.check()?;
     let listener = TcpListener::bind(settings.address)
         .await
         .map_err(|e| format!("bind the WebSocket on {}: {e}", settings.address))?;
     let bound = listener.local_addr()?;
-    eprintln!(
-        "{}",
-        serde_json::json!({"level":"info","event":"websocket_ready","address":bound.to_string()})
+    crate::text::log_line::log_json(
+        &serde_json::json!({"level":"info","event":"websocket_ready","address":bound.to_string()}),
     );
-    tokio::spawn(accept_web(listener, settings, context.clone()));
-    Ok(())
+    Ok(Some(BoundWebSocket { listener, settings }))
 }
 
 /// Accepts WebSocket clients for ever. Each holds a held-connection slot
@@ -141,10 +149,7 @@ async fn handshake(
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: {SUBPROTOCOL}\r\n\r\n"
         ),
         Err((status, why)) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"websocket_refused","status":status,"reason":why})
-            );
+            refused(&mut std::io::stderr().lock(), *status, why);
             format!(
                 "HTTP/1.1 {status} Refused\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{why}\n",
                 why.len() + 1
@@ -308,7 +313,6 @@ pub(super) struct Sender(tcp::OwnedWriteHalf);
 impl Sender {
     pub(super) async fn send(&mut self, frame: &Outgoing) -> io::Result<()> {
         let bytes = match frame {
-            // A line's newline is the socket's framing, not part of the JSON.
             Outgoing::Text(line) => encode(0x1, line.strip_suffix(b"\n").unwrap_or(line)),
             Outgoing::Pong(payload) => encode(0xa, payload),
         };
@@ -338,9 +342,27 @@ fn encode(opcode: u8, payload: &[u8]) -> Vec<u8> {
     frame
 }
 
+fn refused(out: &mut impl io::Write, status: u16, why: &str) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &serde_json::json!({"level":"warn","event":"websocket_refused","status":status,"reason":why}),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_websocket_refused_record_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let why = "the Origin header names a page this coordinator does not allow; ".repeat(3);
+        refused(&mut out, 403, &why);
+        assert_eq!(
+            out.single_line(),
+            serde_json::json!({"level":"warn","event":"websocket_refused","status":403,"reason":why})
+        );
+    }
 
     fn request(extra: &[(&str, &str)], without: &[&str]) -> Parsed {
         let mut head = String::from("GET / HTTP/1.1\r\n");
@@ -478,5 +500,23 @@ mod tests {
             assert!(error.contains("not a loopback address"), "{error}");
         }
         assert!(settings("127.0.0.1:0", &["localhost"]).check().is_err());
+    }
+
+    #[tokio::test]
+    async fn bind_returns_bound_listener_for_loopback_and_rejects_non_loopback() {
+        assert!(bind(None).await.unwrap().is_none());
+        let refused = bind(Some(Settings {
+            address: "0.0.0.0:7341".parse().unwrap(),
+            origins: Vec::new(),
+        }))
+        .await;
+        assert!(refused.is_err());
+        let bound = bind(Some(Settings {
+            address: "127.0.0.1:0".parse().unwrap(),
+            origins: Vec::new(),
+        }))
+        .await
+        .unwrap();
+        assert!(bound.is_some());
     }
 }

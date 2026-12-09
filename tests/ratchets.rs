@@ -8,10 +8,10 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+mod support;
+
 fn python(args: &[&str]) -> (bool, String) {
     let output = Command::new("python3")
-        // -I: ignore the environment and the user's site packages; -B: write
-        // no bytecode beside the scripts.
         .args(["-I", "-B"])
         .args(args)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -47,25 +47,43 @@ fn test_sources(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+fn defines_fn(source: &str, name: &str) -> bool {
+    let needle = format!("fn {name}(");
+    source.lines().any(|line| {
+        let mut rest = line.trim_start();
+        for prefix in ["pub(crate) ", "pub(super) ", "pub ", "async ", "unsafe "] {
+            if let Some(after) = rest.strip_prefix(prefix) {
+                rest = after.trim_start();
+            }
+        }
+        rest.starts_with(&needle)
+    })
+}
+
+#[test]
+fn defines_fn_ignores_messages_and_doc_comments() {
+    assert!(!defines_fn(
+        "/// names `fn git(` and `fn hook(`\nlet msg = \"fn git(\";\n",
+        "git",
+    ));
+    assert!(defines_fn("    pub async fn hook(a: i32) {}", "hook"));
+    assert!(defines_fn("fn git(root: &Path) {}", "git"));
+}
+
 #[test]
 fn no_ratchet_grows_past_its_baseline() {
     let (passed, report) = python(&["scripts/ratchets.py", "--check", "."]);
-    // The report names what can be tightened even when the check passes.
     eprintln!("{report}");
     assert!(passed, "{report}");
 
-    // Test files with a Git or hook helper of their own, instead of
-    // tests/support's `git` and `hook_call`.
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut sources = Vec::new();
     test_sources(&root.join("tests"), &mut sources);
     let mut own: Vec<String> = sources
         .iter()
-        // This file names the two in its messages.
-        .filter(|path| !path.ends_with("tests/ratchets.rs"))
         .filter(|path| {
             let text = fs::read_to_string(path).expect("read a test file");
-            text.contains("fn git(") || text.contains("fn hook(")
+            defines_fn(&text, "git") || defines_fn(&text, "hook")
         })
         .map(|path| path.strip_prefix(root).unwrap().display().to_string())
         .collect();
@@ -78,7 +96,7 @@ fn no_ratchet_grows_past_its_baseline() {
     );
     let own_git: Vec<&String> = own
         .iter()
-        .filter(|path| fs::read_to_string(root.join(path)).is_ok_and(|t| t.contains("fn git(")))
+        .filter(|path| fs::read_to_string(root.join(path)).is_ok_and(|t| defines_fn(&t, "git")))
         .collect();
     assert!(
         own_git.len() <= OWN_GIT_FILES,
@@ -142,6 +160,14 @@ fn the_top_level_modules_are_the_listed_namespaces() {
         declared, listed,
         "mod lines of src/lib.rs against namespaces.tsv"
     );
+    assert!(
+        root.join("scripts/ratchets/src-top-level.tsv").is_file(),
+        "scripts/ratchets/src-top-level.tsv must exist to cap top-level modules in src/"
+    );
+    assert!(
+        root.join("scripts/ratchets/scripts-owners.tsv").is_file(),
+        "scripts/ratchets/scripts-owners.tsv must exist to hold scripts/ ownership and ceiling"
+    );
 }
 
 #[test]
@@ -162,6 +188,13 @@ fn the_ratchet_checker_passes_its_own_tests() {
 }
 
 #[test]
+fn tests_have_no_new_raw_sleeps_or_short_wait_deadlines() {
+    let (passed, report) = python(&["scripts/test-deadlines.py", "tests"]);
+    eprintln!("{report}");
+    assert!(passed, "{report}");
+}
+
+#[test]
 fn swarm_uses_the_process_adapter() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut sources = vec![root.join("src/swarm.rs")];
@@ -178,4 +211,59 @@ fn swarm_uses_the_process_adapter() {
             path.strip_prefix(root).unwrap().display()
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn write_executable_replaces_symlink_without_touching_target() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let base = Cleanup(support::scratch_dir("ls-wexec"));
+    let dir = &base.0;
+    fs::create_dir(dir.join("bin")).unwrap();
+    fs::create_dir(dir.join("tools")).unwrap();
+
+    let real_tool = dir.join("real-tool");
+    let original = b"#!/bin/sh\necho real-tool-original\n";
+    support::write_executable(&real_tool, original);
+
+    let middle = dir.join("tools/tmux");
+    let link = dir.join("bin/tmux");
+    symlink(&real_tool, &middle).unwrap();
+    symlink(&middle, &link).unwrap();
+
+    let stub = b"#!/bin/sh\necho fake-wrapper\n";
+    support::write_executable(&link, stub);
+
+    assert_eq!(fs::read(&real_tool).unwrap(), original);
+    let meta = fs::symlink_metadata(&link).unwrap();
+    assert!(!meta.file_type().is_symlink());
+    assert!(meta.file_type().is_file());
+    assert_eq!(meta.permissions().mode() & 0o777, 0o755);
+    assert_eq!(fs::read(&link).unwrap(), stub);
+
+    let replaced = b"#!/bin/sh\necho second-wrapper\n";
+    support::write_executable(&link, replaced);
+    assert_eq!(fs::read(&link).unwrap(), replaced);
+    assert_eq!(fs::read(&real_tool).unwrap(), original);
+
+    let missing_target = dir.join("does-not-exist");
+    let dangling = dir.join("bin/dangling");
+    symlink(&missing_target, &dangling).unwrap();
+    support::write_executable(&dangling, stub);
+    assert!(
+        !fs::symlink_metadata(&dangling)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert!(!missing_target.exists());
+    assert_eq!(fs::read(&dangling).unwrap(), stub);
 }

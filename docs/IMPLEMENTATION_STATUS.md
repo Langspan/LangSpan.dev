@@ -1,5 +1,12 @@
 # LangSpan implementation status
 
+## In development on trunk (unreleased)
+
+**Antigravity swarm (#1152), 6 December 2026.** The R8 candidate offers
+`agy` as a member or lead at swarm start. It launches with a fixed first
+prompt and checks the installed version against 1.5.25. Native swarm
+acceptance is pending. Its evidence belongs under `docs/evidence/swarm-antigravity/`.
+
 ## Current summary: version 0.54.0, 29 November 2026 <!-- x-release-please-version -->
 
 The crate in `Cargo.toml` is at 0.54.0, the latest release in <!-- x-release-please-version -->
@@ -45,7 +52,7 @@ recorded the four-live refusal. [Attempt 5 evidence](evidence/swarm-detach/READM
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
 Linux, and the whole suite on Linux and macOS, each in six shards, in the
 merge queue, on `main` and every night; the nightly run also builds and runs
-the release binary ([engineering practice](engineering.md#commands)).
+the release binary ([`scripts/check.sh`](../scripts/check.sh)).
 
 **Hosts.** Claude Code, Codex and Antigravity have each been verified on a
 real host (below). Cursor CLI is verified on cursor-agent 2026.12.01-2cce722
@@ -60,7 +67,8 @@ directory from the profile's `state.db` and gives no decision without it
 against a real host's `state.db`). Gemini CLI support was
 removed in PR #264 (issue #246,
 [ADR 0033](adr/0033-gemini-cli-adapter.md)); Antigravity is the Google host,
-and `uninstall --hosts gemini-cli` still removes an earlier install.
+and `hook gemini-cli` and `--hosts gemini-cli` are refused with one line
+that names the Gemini CLI files to clean by hand.
 
 **Token accounting (J10, issue #92).** With `--usage on`, off by default, the
 Claude Code hook reads each turn's new transcript lines at its stop and
@@ -621,7 +629,7 @@ are in [ADR 0005](adr/0005-source-versions-and-stale-writes.md).
 | Notice | Files read before a peer edited them are named in the next briefing | Reported edits only; an unreported write is found at the next compared edit. |
 
 New tests: eight pure-core cases and five real-daemon cases in which files
-really change on disk between hook calls. Native host: Claude Code 2.1.330
+change on disk between hook calls. Native host: Claude Code 2.1.330
 recorded reads and refused the stale write with its own check before
 LangSpan's hook ran; LangSpan's briefing named the session that had changed
 the file ([evidence](evidence/m6-stale-source/README.md)). LangSpan's own

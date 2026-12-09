@@ -157,7 +157,7 @@ impl Connection {
                     {
                         return Ok(());
                     }
-                    return Err("native turn did not complete successfully".into());
+                    return Err("native turn did not complete".into());
                 }
                 _ => {}
             }
@@ -302,7 +302,6 @@ pub(super) fn start(
                         let _ = kill.kill();
                     }
                 }
-                // Closing stdin lets the native server exit normally after the turn.
             })?;
         Ok(channel)
     })();
@@ -351,7 +350,7 @@ mod tests {
             model: "gpt-5.4".into(),
             effort: "medium",
         };
-        let log = crate::local::new_private_file(&state_dir.join("native-run.log")).unwrap();
+        let log = crate::fs::local::new_private_file(&state_dir.join("native-run.log")).unwrap();
         let (mut child, channel) = start(&setup, &pick, "Apply the requested fixture edit, then save it using the confined worker-commit command.", log, crate::time::clock::now_ms()).unwrap();
         assert!(child.wait().unwrap().success());
         let commits = channel.finish();

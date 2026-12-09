@@ -93,7 +93,7 @@ def table(text, heading):
         if cells and set(cells[0]) <= set("- "):
             continue
         rows.append(cells)
-    return rows[1:]  # drop the header row
+    return rows[1:]
 
 
 def slug(heading):
@@ -148,6 +148,20 @@ def checks_named(root, cell):
             and os.path.isfile(os.path.join(root, s))]
 
 
+def criterion_is_valid(root, cell):
+    if cell.startswith("Convention:"):
+        return bool(cell[len("Convention:"):].strip())
+    for token in cell.split("`")[1::2]:
+        if not token or " " in token or os.path.isabs(token):
+            continue
+        norm = os.path.normpath(token)
+        if norm == "." or norm.startswith("..") or norm == ".git" or norm.startswith(".git" + os.sep):
+            continue
+        if os.path.isfile(os.path.join(root, norm)):
+            return True
+    return False
+
+
 def run(root, write):
     errors = []
     catalog = read(root, CATALOG)
@@ -172,8 +186,14 @@ def run(root, write):
             errors.append(f"{CATALOG}: duplicate principle name {name!r}")
         seen_ids.add(pid)
         seen_names.add(name)
-        if defined.startswith("Superseded by "):
-            retired[pid] = defined[len("Superseded by "):].strip()
+        if defined.lower().startswith("superseded"):
+            m_sup = re.fullmatch(r"Superseded by ([A-Z]{2,3}-\d{3})", defined)
+            if not m_sup:
+                errors.append(
+                    f"{CATALOG}: {pid} is superseded and must name its replacement ID as 'Superseded by ID'; update the row in {CATALOG}"
+                )
+            else:
+                retired[pid] = m_sup.group(1)
             continue
         if pid not in examples:
             errors.append(f"{EXAMPLES}: {pid} needs a good and a bad example")
@@ -203,7 +223,9 @@ def run(root, write):
             visited.add(target)
             target = retired[target]
         if target not in by_id:
-            errors.append(f"{CATALOG}: {pid} replacement chain must end at an active principle, got {target}")
+            errors.append(
+                f"{CATALOG}: {pid} is superseded by {retired[pid]}, whose replacement chain does not end at an active principle (stopped at {target}); point it to an active ID in {CATALOG}"
+            )
 
     for pid in REQUIRED:
         if pid not in seen_ids:
@@ -335,7 +357,13 @@ def run(root, write):
     for pid, p in by_id.items():
         if p["page"] not in pages:
             pages[p["page"]] = principle_rows(read(root, p["page"]))
-        cell = pages[p["page"]].get(p["name"], "")
+        row_map = pages[p["page"]]
+        cell = row_map.get(p["name"], "")
+        if p["name"] in row_map and not criterion_is_valid(root, cell):
+            errors.append(
+                f'{p["page"]}: {p["name"]}: its criterion names no existing check and isn\'t marked Convention:; '
+                'name the file that enforces it or start with "Convention: <why a person must judge it>"'
+            )
         named = checks_named(root, cell)
         enforced = "test: " + ", ".join(f"`{c}`" for c in named) if named else "review"
         if named:

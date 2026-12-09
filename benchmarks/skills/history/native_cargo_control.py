@@ -36,15 +36,12 @@ def checkout():
             subprocess.run(["tar","-xf",str(archive),"-C",str(work)],check=True)
             vendor=tmp/"vendor"
             env=sandbox.shell_env(work,tmp)
-            # Controller-only offline dependency preparation. The model tool receives
-            # an in-volume vendor tree and no mounted coordinator or host checkout.
             subprocess.run([str(sandbox.RUST/"bin/cargo"),"vendor","--offline","--locked",str(vendor)],
                            cwd=work,env={**env,"CARGO_HOME":str(Path.home()/".cargo")},
                            check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             (tmp/"cargo/config.toml").write_text('[source.crates-io]\nreplace-with="vendored"\n'
                 '[source.vendored]\ndirectory='+json.dumps(str(vendor))+'\n')
             cfg=temp/"cfg";cfg.mkdir();env["CODEX_HOME"]=str(cfg)
-            # Only mounts present for this fixed tool invocation are in scope.
             mounts={p.resolve() for p in Path("/Volumes").iterdir() if not p.is_symlink()}
             deny=tuple(p for p in sandbox.DENY if p!="/Volumes")
             paths={":root":"read", **{p:"deny" for p in deny},

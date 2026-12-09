@@ -13,7 +13,6 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
@@ -106,8 +105,9 @@ impl World {
         serde_json::from_str(&out).unwrap()
     }
     fn hook(&self, event: Value) -> (Value, Value) {
-        // A timed-out hook fails open. Redeliver that exact event so the
-        // count fixture only records the intended admissions and refusals.
+        self.hook_retrying_timeout(event)
+    }
+    fn hook_retrying_timeout(&self, event: Value) -> (Value, Value) {
         let mut retries_left = 4;
         loop {
             let output = support::hook_call(
@@ -115,7 +115,7 @@ impl World {
                 "claude-code",
                 "app",
                 &self.work(),
-                &["--budget-ms", "4000"],
+                &[],
                 &event,
             );
             let stderr = String::from_utf8(output.stderr).unwrap();
@@ -295,14 +295,10 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
     w.start();
     w.started("alice");
     w.started("bob");
-    // Bob holds src/lib.rs; alice is refused three times, three tool calls,
-    // for the same file: one refusal.
     assert!(!w.write("bob", "hold", "src/lib.rs", "PreToolUse"));
     for call in ["try-1", "try-2", "try-3"] {
         assert!(w.write("alice", call, "src/lib.rs", "PreToolUse"), "{call}");
     }
-    // Bob finishes without changing it; alice's retry of the same file is
-    // let through.
     w.write("bob", "hold", "src/lib.rs", "PostToolUse");
     assert!(!w.write("alice", "try-4", "src/lib.rs", "PreToolUse"));
     let first_run = w.count(None, None);
@@ -310,13 +306,11 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
     assert_eq!(first_run["repeats"], 2, "{first_run:#}");
     assert_eq!(first_run["retried_through"], 1, "{first_run:#}");
 
-    // That run moves to 2027-04-01 at 02:30 UTC; a second run refuses now.
     w.stop();
     move_first_run(&w.state(), APRIL_1_EARLY);
     w.start();
     assert!(!w.write("bob", "hold-2", "src/other.rs", "PreToolUse"));
     assert!(w.write("alice", "try-5", "src/other.rs", "PreToolUse"));
-    // A held commit, as the commit guard reports it.
     let request = Request::new(
         "held-commit-1",
         Command::RecordRefusal {
@@ -335,7 +329,6 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
         "{outcome:?}"
     );
 
-    // Each month by its own local time.
     let april_utc = w.count(Some("2027-04"), Some("UTC"));
     assert_eq!(april_utc["month"], "2027-04");
     assert_eq!(april_utc["refusals"], 1, "{april_utc:#}");
@@ -347,7 +340,6 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
     assert_eq!(w.count(Some("2027-03"), new_york)["refusals"], 1);
     assert_eq!(w.count(Some("2027-04"), new_york)["refusals"], 0);
 
-    // This month: the second run's two, by kind adding up to the total.
     let now = w.count(None, None);
     assert_eq!(now["refusals"], 2, "{now:#}");
     assert_eq!(now["by_kind"]["conflict"], 1, "{now:#}");
@@ -362,7 +354,6 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
     assert_eq!(now["retried_through"], 0, "a held commit has no admission");
     assert_eq!(now["truncated"], false);
 
-    // The text says what LangSpan did, never what it saved.
     let (code, text, _) = w.cli(&["count", "--month", "2027-04"], Some("UTC"));
     assert_eq!(code, 0, "{text}");
     assert!(
@@ -380,7 +371,6 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
     let (code, text, _) = w.cli(&["count"], None);
     assert_eq!(code, 0);
     assert_no_outcome_claimed(&text);
-    // `today` shows the month in one line.
     let (code, today, _) = w.cli(&["today", "app"], None);
     assert_eq!(code, 0, "{today}");
     let line: Vec<&str> = today
@@ -394,7 +384,6 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
     );
     assert_no_outcome_claimed(line[0]);
 
-    // The local page carries the same total.
     let (port, token) = w.dashboard();
     let state = api_state(port, &token);
     let month = &state["refusals_this_month"];
@@ -403,12 +392,10 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
     assert_eq!(month["month"], now["month"]);
     assert_eq!(month["note"], "A refusal is not proof of avoided rework.");
 
-    // Bad months say what to write.
     let (code, _, err) = w.cli(&["count", "--month", "2027-13"], None);
     assert_eq!(code, 1);
     assert!(err.contains("2027-03"), "{err}");
 
-    // The coordinator down: exit 1 and no figure.
     w.stop();
     let (code, out, err) = w.cli(&["count"], None);
     assert_eq!(code, 1);
@@ -462,7 +449,6 @@ fn a_truncated_month_says_so_wherever_its_count_is_shown() {
     assert_eq!(w.count(None, None)["truncated"], true);
     let qualifier = "truncated: counted from the newest 20000 refusal records only";
 
-    // `today`'s one line.
     let (code, today, _) = w.cli(&["today", "app"], None);
     assert_eq!(code, 0, "{today}");
     let line = today
@@ -471,7 +457,6 @@ fn a_truncated_month_says_so_wherever_its_count_is_shown() {
         .unwrap_or_else(|| panic!("{today}"));
     assert!(line.contains(qualifier), "{line}");
 
-    // The local page: the line it shows, and the page showing that line.
     let (port, token) = w.dashboard();
     let month = &api_state(port, &token)["refusals_this_month"];
     assert_eq!(month["truncated"], true, "{month:#}");
@@ -490,7 +475,6 @@ fn a_truncated_month_says_so_wherever_its_count_is_shown() {
 fn a_month_whose_day_starts_cannot_all_be_read_is_not_counted() {
     let mut w = World::new();
     w.start();
-    // A zone file that is not one: no offset can be read.
     let bad = w.base.join("not-a-zone");
     fs::write(&bad, "not a zone file\n").unwrap();
     let bad = bad.to_str().unwrap().to_owned();
@@ -508,15 +492,13 @@ fn failing_date(w: &World) -> (String, PathBuf) {
     let bin = w.base.join("bin");
     fs::create_dir(&bin).unwrap();
     let calls = w.base.join("date-calls");
-    fs::write(
+    support::write_executable(
         bin.join("date"),
         format!(
             "#!/bin/sh\necho \"$@\" >> '{}'\necho 'date: illegal option' >&2\nexit 1\n",
             calls.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(bin.join("date"), fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let path = format!(
         "{}:{}",
         bin.display(),
@@ -618,7 +600,6 @@ fn a_workspace_left_out_of_the_count_is_not_shown_as_zero() {
     w.started("bob");
     assert!(!w.write("bob", "hold", "src/lib.rs", "PreToolUse"));
     assert!(w.write("alice", "try-1", "src/lib.rs", "PreToolUse"));
-    // 64 workspaces that rank before `app` on a tie: `app` is left out.
     let others: Vec<String> = (0..64).map(|i| format!("aa{i:02}")).collect();
     for other in &others {
         let root = w.base.join(other);
@@ -652,7 +633,6 @@ fn a_workspace_left_out_of_the_count_is_not_shown_as_zero() {
     );
     assert_no_outcome_claimed(line);
 
-    // A workspace with no refusal and none left out is still a plain zero.
     let (code, today, _) = w.cli(&["today", "aa00"], None);
     assert_eq!(code, 0, "{today}");
     assert!(today.contains(" 1 in aa00"), "{today}");
@@ -708,7 +688,6 @@ fn a_month_reaching_before_what_retention_kept_says_its_count_is_incomplete() {
         text.contains("Incomplete: retention removed the records from before "),
         "{text}"
     );
-    // This month, when it starts after the cutoff, lost nothing.
     let now = langspan::store::wall_now_ms();
     if langspan::person::count::Month::of(now, 0) != langspan::person::count::Month::of(cutoff, 0) {
         let later = w.count(None, Some("UTC"));

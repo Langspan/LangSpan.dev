@@ -5,6 +5,8 @@ fn stop(f: &Fixture, id: &str) -> std::process::Output {
     support::in_home(&mut cmd, &f.home())
         .current_dir(f.root())
         .env("PATH", f.path())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_TEST_SWARM_CALL_MS", "15000")
         .env("TMUX_TMPDIR", f.base.join("t"))
         .args(["--state-dir"])
         .arg(f.state())
@@ -219,7 +221,6 @@ fn stop_never_signals_a_pane_whose_tag_is_only_inherited() {
     );
     assert!(f.pane_exists(&forged.pane_id));
     assert_eq!(group(forged.pid), Some(forged.pid));
-    // Positive control: the properly tagged member in the same run stopped.
     assert!(!f.pane_exists(&run.members[2].pane_id));
     wait_for_group_gone(run.members[2].pid);
     f.tmux_text(&["kill-pane", "-t", &forged.pane_id]);
@@ -253,8 +254,11 @@ fn stop_during_inspection(change: &str) {
     } else {
         &run.members[0].pane_id
     };
-    let wrapper = f.base.join("bin/tmux");
-    fs::write(&wrapper, format!(r#"#!/bin/sh
+    let wrapper = f.tmux_stub_path();
+    support::write_executable(
+        &wrapper,
+        format!(
+            r#"#!/bin/sh
 set -eu
 tmux='{base}/tools/tmux'
 pane='{pane}'
@@ -275,8 +279,11 @@ case " $* " in
   fi ;;
 esac
 exec "$tmux" "$@"
-"#, base=f.base.display(), socket=f.socket())).unwrap();
-    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+"#,
+            base = f.base.display(),
+            socket = f.socket()
+        ),
+    );
     let stopped = std::thread::scope(|scope| {
         let stopping = scope.spawn(|| stop(&f, &run.swarm_id));
         if change == "dead" {

@@ -1,17 +1,22 @@
 #!/bin/sh
-# Print the Homebrew formula for a published release (issue #84). The release
-# workflow writes it to Formula/langspan.rb in Langspan/homebrew-tap after the
-# release is published and verified; it can be run by hand the same way.
-#
-# Usage: sh scripts/homebrew-formula.sh TAG SHA256SUMS
-#   TAG         the release tag, such as v0.16.2
-#   SHA256SUMS  that release's SHA256SUMS file, already checked against its
-#               provenance attestation
-#
-# The formula installs the prebuilt archive for the machine's platform. It
-# fails without printing anything when SHA256SUMS lacks one of the four
-# archives or holds a malformed checksum for one.
 set -eu
+
+usage() {
+  cat <<'EOF'
+Print the Homebrew formula for a published release (Formula/langspan.rb).
+
+Usage: sh scripts/homebrew-formula.sh TAG SHA256SUMS
+  TAG         the release tag, such as v0.16.2
+  SHA256SUMS  that release's verified SHA256SUMS file
+
+Fails without printing anything if SHA256SUMS lacks any of the four archives or
+holds a malformed checksum.
+EOF
+}
+
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
 
 [ $# -eq 2 ] || { echo "usage: $0 TAG SHA256SUMS" >&2; exit 2; }
 tag=$1
@@ -27,7 +32,6 @@ esac
 
 url=https://github.com/Langspan/LangSpan.dev/releases/download/$tag
 
-# The checksum of one target's archive, or a failure naming what is missing.
 sha() {
   archive="langspan-$tag-$1.tar.gz"
   value=$(awk -v a="$archive" '$2 == a { print $1 }' "$sums")

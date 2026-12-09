@@ -28,15 +28,15 @@ impl Index {
         if names.is_empty() {
             return Ok(Vec::new());
         }
-        // No indexed path is empty, so `""` excludes nothing.
         self.query_all(
             "SELECT DISTINCT path FROM refs
-             WHERE workspace_id = ?1 AND name IN (SELECT value FROM json_each(?2)) AND path != ?3
+             WHERE workspace_id = ?1 AND name IN (SELECT value FROM json_each(?2))
+               AND (?3 IS NULL OR path != ?3)
              ORDER BY path LIMIT ?4",
             params![
                 workspace_id,
                 serde_json::to_string(names)?,
-                except.unwrap_or(""),
+                except,
                 langspan_core::NOTICE_DEPENDENTS as i64
             ],
             |r| r.get(0),
@@ -45,7 +45,7 @@ impl Index {
 
     pub(crate) fn has_inflight_callers(
         &self,
-        of: &crate::registration::Registration,
+        of: &crate::ids::registration::Registration,
         names: &[String],
     ) -> Result<bool, Failure> {
         self.query_one(
@@ -59,7 +59,7 @@ impl Index {
 
     pub(crate) fn inflight_mentioning(
         &self,
-        of: &crate::registration::Registration,
+        of: &crate::ids::registration::Registration,
         name: &str,
         dirty: &BTreeSet<String>,
         deadline: Instant,
@@ -151,7 +151,7 @@ impl Index {
     /// Returns default values when the index has not started `of` yet.
     pub(crate) fn with_coverage<T: Default>(
         &self,
-        of: &crate::registration::Registration,
+        of: &crate::ids::registration::Registration,
         reads: impl FnOnce(&Self) -> Result<T, Failure>,
     ) -> Result<(T, GraphCoverage), Failure> {
         let snapshot = self.connection.unchecked_transaction()?;
@@ -214,7 +214,6 @@ impl Index {
             )?;
             Ok((listed, count))
         };
-        // Rows the last scan still read; unread files are listed by reason instead.
         const READ: &str = "workspace_id = ?1 AND path NOT IN
             (SELECT path FROM unread WHERE workspace_id = ?1)";
         let (never_clean, never_clean_count) = paths(&format!(
@@ -439,7 +438,6 @@ impl Index {
                 })
             },
         )?;
-        // A call within the definition itself (recursion) is not a caller.
         const OUTSIDE: &str = "FROM calls WHERE workspace_id = ?1 AND callee = ?5
              AND NOT (path = ?2 AND line BETWEEN ?3 AND ?4)";
         let count: u32 = self.query_one(
@@ -708,7 +706,6 @@ impl Index {
                         if seen.contains(&mention) {
                             continue;
                         }
-                        // `seen` includes the starting file, so `> limit` means `limit` reached.
                         if seen.len() > limit {
                             truncated = true;
                             break 'level;
@@ -802,7 +799,6 @@ impl Index {
                         break 'expand;
                     }
                     let room = max_edges - edges;
-                    // Query imported files on their own so the bound never drops them.
                     let by_path = match imports.get(&at.path) {
                         Some(imported) => self.definitions(
                             workspace_id,
@@ -1227,7 +1223,6 @@ pub fn last_checks(
     deadline: Instant,
 ) -> BTreeMap<String, langspan_core::LastCheck> {
     use langspan_core::CheckResult;
-    // Blob IDs in both SHA-1 and SHA-256 object formats, read once per file.
     let blobs: BTreeMap<&str, [Option<String>; 2]> = files
         .iter()
         .take_while(|_| Instant::now() < deadline)
@@ -1273,7 +1268,6 @@ pub fn last_checks(
         let Ok(listing) = crate::git::output(root, &args, deadline, 1 << 20) else {
             continue;
         };
-        // Each entry: `MODE SP TYPE SP OID TAB PATH NUL`.
         for entry in listing.split(|&b| b == 0) {
             let entry = String::from_utf8_lossy(entry);
             let Some((meta, path)) = entry.split_once('\t') else {
@@ -1334,5 +1328,35 @@ fn import_tail(target: &str) -> Option<&str> {
         }
         [.., last] => Some(last),
         [] => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Index;
+
+    #[test]
+    fn dependents_accepts_none_or_some_excluded_path() {
+        let dir = std::env::temp_dir().join(format!("ls-graph-dep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("graph.sqlite3");
+        let index = Index::open(&db).unwrap();
+        index
+            .connection
+            .execute(
+                "INSERT INTO refs(workspace_id, path, name, line) VALUES ('w', 'a.rs', 'foo', 1), ('w', 'b.rs', 'foo', 2)",
+                [],
+            )
+            .unwrap();
+        assert_eq!(
+            index.dependents("w", None, &["foo"]).unwrap(),
+            vec!["a.rs", "b.rs"]
+        );
+        assert_eq!(
+            index.dependents("w", Some("a.rs"), &["foo"]).unwrap(),
+            vec!["b.rs"]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

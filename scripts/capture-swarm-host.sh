@@ -42,7 +42,9 @@ config, recorder, out, vendor, mode = sys.argv[1:]
 path = Path(config)
 settings = json.loads(path.read_text())
 command = shlex.join([sys.executable, '-I', '-B', recorder, out])
-events = settings['hooks' if vendor == 'cursor' else 'langspan']
+group = 'hooks' if vendor == 'cursor' else next(
+    name for name in ('langspan-project', 'langspan') if name in settings)
+events = settings[group]
 if not events:
     sys.exit('No installed hook commands.')
 for entries in events.values():

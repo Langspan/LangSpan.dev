@@ -14,10 +14,10 @@
 //! other outcome prints nothing, which the host reads as no directive. It
 //! never answers `approve` or `modify` and never exits 2.
 
+use crate::fs::input::read_event;
 use crate::hook::{self, BRIEFING_LIMIT, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply, context, joined};
 use crate::ids::{file_key, host_id};
-use crate::input::read_event;
 use crate::regions::{Edit, Replacement, patch_edits, patch_paths};
 use langspan_core::ToolResult;
 use serde::Deserialize;
@@ -265,7 +265,6 @@ fn write(
             phase,
             mid_turn_context: false,
             parent: None,
-            // It reports its reads, so it gets no snapshot.
             snapshot_unknown: false,
             shell: None,
             contents: Vec::new(),
@@ -301,7 +300,6 @@ fn turn(event: &HostEvent, session: &str, config: &Config, deadline: Instant) ->
         used = context(&start).map_or(0, |text| text.len() + 2);
         replies.push(start);
     }
-    // A multimodal turn's parts are not read.
     let prompt = extra
         .and_then(|extra| extra.user_message.as_ref())
         .and_then(Value::as_str)
@@ -395,7 +393,6 @@ mod tests {
             fixture("next-turn.json").extra.unwrap().is_first_turn,
             Some(false)
         );
-        // Every fixture's event is one the install registers, and back.
         let names: std::collections::BTreeSet<String> = std::fs::read_dir(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/hermes-constructed"),
         )
@@ -449,8 +446,6 @@ mod tests {
             translate(context(), true).stdout,
             json!({"context": "peer work"}).to_string()
         );
-        // The host reads no context on a tool event: nothing is printed,
-        // so nothing is taken as delivered.
         let dropped = translate(context(), false);
         assert!(dropped.stdout.is_empty());
         assert!(dropped.detail.contains("dropped"));

@@ -3,7 +3,7 @@
 use super::unix::{Job, error, store_failed, unsupported_version};
 use crate::protocol::{self, PROTOCOL_VERSION, Response};
 use crate::store::{ReportReader, Store, wall_now_ms};
-use langspan_core::{Command, Outcome, validate_request_id};
+use langspan_core::{Command, ErrorCode, Outcome, validate_request_id};
 use std::{path::Path, sync::mpsc};
 use tokio::sync::oneshot;
 
@@ -44,12 +44,13 @@ pub(super) fn forward_report(store: &Store, reports: &mpsc::SyncSender<ReportJob
     else {
         return;
     };
-    let refuse = |code: &str, message: String| error(request_id.clone(), generation, code, message);
+    let refuse =
+        |code: ErrorCode, message: String| error(request_id.clone(), generation, code, message);
     let wall_ms = wall_now_ms();
     let refused = if !protocol::answers(job.request.version) {
-        Some(refuse("unsupported_version", unsupported_version()))
+        Some(refuse(ErrorCode::UnsupportedVersion, unsupported_version()))
     } else if let Err(e) = validate_request_id(&request_id) {
-        Some(refuse(&e.code, e.message))
+        Some(refuse(ErrorCode::InvalidRequestId, e.message))
     } else {
         store
             .report_refused(&workspace_id, from_ms, wall_ms)
@@ -70,12 +71,12 @@ pub(super) fn forward_report(store: &Store, reports: &mpsc::SyncSender<ReportJob
     if let Err(err) = reports.try_send(report) {
         let (code, message, report) = match err {
             mpsc::TrySendError::Full(r) => (
-                "report_busy",
+                ErrorCode::ReportBusy,
                 "other reports are being read; ask again when they finish",
                 r,
             ),
             mpsc::TrySendError::Disconnected(r) => (
-                "report_unavailable",
+                ErrorCode::ReportUnavailable,
                 "the report reader has stopped; restart the coordinator with `langspan daemon`",
                 r,
             ),
@@ -87,6 +88,7 @@ pub(super) fn forward_report(store: &Store, reports: &mpsc::SyncSender<ReportJob
 /// Opens the report reader on `state_dir` and spawns its worker thread.
 pub(super) fn start_report_reader(
     state_dir: &Path,
+    _store: &Store,
 ) -> Result<mpsc::SyncSender<ReportJob>, crate::Error> {
     let mut reader = ReportReader::open(&state_dir.join("state.sqlite3"))
         .map_err(|e| format!("open the report reader on the coordination store: {e}"))?;

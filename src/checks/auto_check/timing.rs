@@ -38,7 +38,7 @@ impl Timing {
     pub(super) fn now(&self) -> Instant {
         #[cfg(debug_assertions)]
         if let Some((path, start, _)) = &self.fixture
-            && let Ok(Some(bytes)) = crate::local::read_private(path, 20)
+            && let Ok(Some(bytes)) = crate::fs::local::read_private(path, 20)
             && let Ok(text) = std::str::from_utf8(&bytes)
             && let Ok(ms) = text.parse::<u64>()
             && let Some(tick) = start.checked_add(Duration::from_millis(ms))
@@ -60,7 +60,7 @@ impl Timing {
         if let Some((path, start, batches)) = &self.fixture {
             let tick = _now.duration_since(*start).as_millis();
             let checkpoint = format!("{tick} {} {_starts}", batches.get());
-            if let Err(error) = crate::local::replace_file(
+            if let Err(error) = crate::fs::local::replace_file(
                 &path.with_extension("seen"),
                 checkpoint.as_bytes(),
                 false,

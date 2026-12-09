@@ -825,8 +825,6 @@ fn denied_and_completed_requests_replay_without_taking_fresh_authority() {
     ));
 }
 
-// A real store: the refusal's receipt is what the usage guide's `New ID`
-// retry rests on.
 #[test]
 fn a_workspace_busy_refusal_replays_for_its_request_id_after_the_cause_clears() {
     let database = Database::new();
@@ -1000,6 +998,54 @@ fn newest_writer(database: &Database) -> String {
         .unwrap()
 }
 
+fn assert_newer_store_refusal(error: &str, expected_newer: &str, path: &Path) {
+    assert!(!error.contains('\n'), "expected single-line error: {error}");
+    assert!(!error.contains("unknown variant"), "{error}");
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("state.sqlite3");
+    let wal = format!("{name}-wal");
+    let shm = format!("{name}-shm");
+    for forbidden in ["state directory", "state dir", "store directory"] {
+        assert!(
+            !error.contains(forbidden),
+            "refusal must not tell users to move {forbidden}: {error}"
+        );
+    }
+    let primary = format!("start LangSpan {expected_newer} or later");
+    let primary_pos = error
+        .find(&primary)
+        .unwrap_or_else(|| panic!("{primary:?} missing from: {error}"));
+    let stop_pos = error
+        .find("stop the daemon")
+        .unwrap_or_else(|| panic!("\"stop the daemon\" missing from: {error}"));
+    let aside_pos = error
+        .find("aside")
+        .unwrap_or_else(|| panic!("\"aside\" missing from: {error}"));
+    assert!(
+        primary_pos < stop_pos && stop_pos < aside_pos,
+        "upgrade guidance must precede fallback move-aside instruction: {error}"
+    );
+    if let Some(parent) = path.parent() {
+        let dir = parent.display().to_string();
+        assert!(
+            error.contains(&dir),
+            "expected state directory path {dir:?} in refusal: {error}"
+        );
+    }
+    for part in [
+        format!("LangSpan {expected_newer}"),
+        format!("this build ({})", env!("CARGO_PKG_VERSION")),
+        path.display().to_string(),
+        wal,
+        shm,
+        "discards coordination history".to_string(),
+    ] {
+        assert!(error.contains(&part), "{part:?} missing from: {error}");
+    }
+}
+
 /// Rollback (ADR 0038): a later build records itself and an event kind this
 /// build has no variant for. This build, playing the earlier one, refuses
 /// with one line naming the build that can read the store.
@@ -1025,27 +1071,39 @@ fn an_earlier_build_refuses_a_newer_store_with_one_line_naming_the_build_needed(
         .expect("an earlier build refuses the store")
         .to_string();
     assert_eq!(event_count(&connection), before, "the refusal appended");
-    assert!(!error.contains('\n'), "{error}");
-    assert!(!error.contains("unknown variant"), "{error}");
-    for part in [
-        "LangSpan 99.1.0".to_string(),
-        format!("this build ({})", env!("CARGO_PKG_VERSION")),
-        "move the state directory aside".to_string(),
-    ] {
-        assert!(error.contains(&part), "{part:?} missing from: {error}");
-    }
+    assert_newer_store_refusal(&error, "99.1.0", &database.path());
     assert_eq!(newest_writer(&database), "99.1.0");
+
+    let state_dir = support::scratch_dir("langspan-newer-store-state");
+    let store_path = state_dir.join("state.sqlite3");
+    {
+        let mut store = Store::open(&store_path).unwrap();
+        register(&mut store);
+    }
+    Connection::open(&store_path)
+        .unwrap()
+        .execute_batch(
+            r#"UPDATE newest_writer SET version = '99.1.0';
+               INSERT INTO events (event_json, recorded_at_ms)
+               VALUES ('{"type":"a_kind_from_a_newer_build"}', 0);"#,
+        )
+        .unwrap();
+    let error = Store::open(&store_path)
+        .err()
+        .expect("an earlier build refuses state.sqlite3 from a newer build")
+        .to_string();
+    assert_newer_store_refusal(&error, "99.1.0", &store_path);
+    for literal in ["state.sqlite3", "state.sqlite3-wal", "state.sqlite3-shm"] {
+        assert!(error.contains(literal), "{literal:?} missing from: {error}");
+    }
+    let _ = fs::remove_dir_all(&state_dir);
 }
 
 /// An earlier build that can read every event opens the store, and the
 /// marker still names the newest build; an older marker is raised.
 #[test]
 fn the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one() {
-    for (marked, expected) in [
-        ("99.1.0", "99.1.0"),
-        ("0.0.1", env!("CARGO_PKG_VERSION")),
-        ("not a version", env!("CARGO_PKG_VERSION")),
-    ] {
+    for (marked, expected) in [("99.1.0", "99.1.0"), ("0.53.0", env!("CARGO_PKG_VERSION"))] {
         let database = Database::new();
         {
             let mut store = Store::open(&database.path()).unwrap();
@@ -1059,6 +1117,23 @@ fn the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one() {
         assert!(store.state().sessions().contains_key("session"), "{marked}");
         drop(store);
         assert_eq!(newest_writer(&database), expected, "{marked}");
+    }
+    for rejected in ["0.0.1", "not a version"] {
+        let database = Database::new();
+        {
+            let mut store = Store::open(&database.path()).unwrap();
+            register(&mut store);
+        }
+        database
+            .connection()
+            .execute("UPDATE newest_writer SET version = ?1", [rejected])
+            .unwrap();
+        let error = Store::open(&database.path())
+            .err()
+            .expect("below-floor or invalid newest_writer must be refused")
+            .to_string();
+        assert!(error.contains("LangSpan >= 0.53.0"), "{rejected}: {error}");
+        assert_eq!(newest_writer(&database), rejected, "{rejected}");
     }
 }
 
@@ -1096,7 +1171,6 @@ fn a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_not_repla
             }
             other => panic!("{corrupt}: {other:?}"),
         }
-        // Every other request is answered as before.
         let workspace = Command::WorkspaceRegister {
             workspace_id: "workspace".into(),
             root: "/test-workspace".into(),
@@ -1138,7 +1212,6 @@ fn unsupported_schema_is_rejected_and_wal_is_enabled() {
 
 #[test]
 fn a_recap_of_the_largest_valid_notes_still_fits_one_frame() {
-    // Review finding: 16 notes of eight 511-byte paths exceeded the frame.
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
     register(&mut store);
@@ -1196,8 +1269,6 @@ fn a_store_written_before_the_branch_namespace_choice_still_opens() {
         let outcome = execute(&mut store, "enable", enable, 1);
         assert!(matches!(outcome, Outcome::RemoteLink { ref link } if link.publish_as_branch));
     }
-    // What the previous version wrote: no field at all, in the event, the
-    // stored command or the stored outcome.
     database
         .connection()
         .execute_batch(
@@ -1221,7 +1292,6 @@ fn a_store_written_before_the_branch_namespace_choice_still_opens() {
         "an old link publishes where it did"
     );
     assert!(link.enabled);
-    // Its receipt still answers a retry of the old command.
     let old = Command::RemoteEnable {
         workspace_id: "workspace".into(),
         remote: "origin".into(),
@@ -1233,8 +1303,6 @@ fn a_store_written_before_the_branch_namespace_choice_still_opens() {
     };
     let outcome = execute(&mut store, "enable", old, 2);
     assert!(matches!(outcome, Outcome::RemoteLink { ref link } if !link.publish_as_branch));
-    // Defaults are not written, so a link without the choice stays in the
-    // old format.
     let fresh = Database::new();
     let mut store = Store::open(&fresh.path()).unwrap();
     register(&mut store);
@@ -1262,9 +1330,6 @@ fn a_store_written_before_the_branch_namespace_choice_still_opens() {
 
 #[test]
 fn a_store_written_before_publication_payloads_were_kept_still_opens() {
-    // Found by restarting a real coordinator on the new build: a receipt for
-    // `remote_published` written by the previous build has no `payload`, and
-    // the store refused to open at all.
     let database = Database::new();
     drop(Store::open(&database.path()).unwrap());
     let connection = rusqlite::Connection::open(database.path()).unwrap();
@@ -1293,11 +1358,21 @@ fn a_store_written_before_publication_payloads_were_kept_still_opens() {
 fn stores_written_by_earlier_releases_still_open() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut opened = 0;
+    let mut refused = 0;
     for release in fs::read_dir(&fixtures).unwrap() {
         let release = release.unwrap().path();
         if !release.is_dir() {
             continue;
         }
+        let dir_name = release.file_name().unwrap().to_str().unwrap();
+        let Some(version_str) = dir_name.strip_prefix("store-") else {
+            continue;
+        };
+        let parts: Vec<u64> = version_str
+            .split('.')
+            .map(|part| part.parse().unwrap())
+            .collect();
+        let release_tuple = (parts[0], parts[1], parts[2]);
         for file in fs::read_dir(&release).unwrap() {
             let file = file.unwrap().path();
             if file.extension().is_none_or(|e| e != "sqlite3") {
@@ -1305,23 +1380,50 @@ fn stores_written_by_earlier_releases_still_open() {
             }
             let database = Database::new();
             fs::copy(&file, database.path()).unwrap();
-            let before = event_count(&database.connection());
-            let store = Store::open(&database.path())
-                .unwrap_or_else(|e| panic!("{} no longer opens: {e}", file.display()));
-            let state = store.state();
-            assert!(
-                !state.workspaces().is_empty() && !state.sessions().is_empty(),
-                "{}: its history was not replayed",
-                file.display()
-            );
-            assert!(before > 0);
-            drop(store);
-            // A release before the marker left none; this build records itself.
-            assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
-            opened += 1;
+            if release_tuple >= (0, 53, 0) {
+                let before = event_count(&database.connection());
+                let store = Store::open(&database.path())
+                    .unwrap_or_else(|e| panic!("{} no longer opens: {e}", file.display()));
+                let state = store.state();
+                assert!(
+                    !state.workspaces().is_empty() && !state.sessions().is_empty(),
+                    "{}: its history was not replayed",
+                    file.display()
+                );
+                assert!(before > 0);
+                drop(store);
+                assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
+                assert_eq!(oldest_writer(&database), "unknown, before 0.55");
+                opened += 1;
+            } else {
+                let before_bytes = fs::read(database.path()).unwrap();
+                let error = Store::open(&database.path())
+                    .err()
+                    .unwrap_or_else(|| panic!("{} (< 0.53.0) should be refused", file.display()))
+                    .to_string();
+                assert!(
+                    error.contains("LangSpan >= 0.53.0"),
+                    "{}: unexpected refusal: {error}",
+                    file.display()
+                );
+                assert_eq!(
+                    fs::read(database.path()).unwrap(),
+                    before_bytes,
+                    "{}: refused store was modified",
+                    file.display()
+                );
+                refused += 1;
+            }
         }
     }
-    assert!(opened >= 2, "the golden stores are missing");
+    assert!(
+        opened >= 4,
+        "expected >= 0.53.0 golden stores, got {opened}"
+    );
+    assert!(
+        refused >= 10,
+        "expected < 0.53.0 golden stores, got {refused}"
+    );
 }
 
 #[test]
@@ -1345,7 +1447,6 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
         command_id: None,
     };
     {
-        // As an earlier build stored it: the store itself does not redact.
         let mut store = Store::open(&database.path()).unwrap();
         register(&mut store);
         execute(&mut store, "old-check", record.clone(), 1);
@@ -1375,7 +1476,6 @@ fn a_check_command_recorded_before_redaction_is_redacted_when_shown() {
         serde_json::to_string(&execute(&mut store, "read", status, 2)).unwrap(),
         serde_json::to_string(&execute(&mut store, "read", events, 2)).unwrap(),
         serde_json::to_string(&execute(&mut store, "read", Command::Dashboard, 2)).unwrap(),
-        // A retry of the old request answers from its stored receipt.
         serde_json::to_string(&replayed.outcome).unwrap(),
     ];
     for shown in &shown {
@@ -1419,7 +1519,6 @@ fn near_the_limit() -> String {
 fn a_check_command_near_the_limit_recorded_before_redaction_still_opens() {
     let database = Database::new();
     {
-        // As an earlier build stored it: the store itself does not redact.
         let mut store = Store::open(&database.path()).unwrap();
         register(&mut store);
         execute(&mut store, "old-check", old_check(near_the_limit()), 1);
@@ -1450,8 +1549,6 @@ fn a_check_recorded_before_redaction_is_answered_when_retried_after_upgrade() {
         let Outcome::CheckRecorded { check } = first else {
             panic!("{first:?}")
         };
-        // The daemon redacts every request on receipt, so the identical
-        // retry reaches the store in its redacted form.
         let mut retry = record.clone();
         langspan::text::redact::redact_command(&mut retry);
         let mut store = Store::open(&database.path()).unwrap();
@@ -1562,8 +1659,6 @@ fn store_records_and_replays_each_command_by_its_route() {
         "workspace_remove apply".into(),
         serde_json::from_str(apply).unwrap(),
     ));
-    // Read and stored commands are answered fresh and leave no receipt; so do
-    // the three that record nothing when nothing changed, as here.
     let unrecorded = [
         "status",
         "dashboard",
@@ -1639,8 +1734,6 @@ fn a_queued_report_ends_its_window_at_its_reads_snapshot() {
     let database = Database::new();
     let mut store = Store::open(&database.path()).unwrap();
     let mut reader = langspan::store::ReportReader::open(&database.path()).unwrap();
-    // The owner queued the report at `asked_ms`; the writes below commit
-    // while it waits.
     let asked_ms = langspan::store::wall_now_ms();
     std::thread::sleep(std::time::Duration::from_millis(5));
     let written_ms = langspan::store::wall_now_ms();
@@ -1654,4 +1747,689 @@ fn a_queued_report_ends_its_window_at_its_reads_snapshot() {
         report.window.to_ms
     );
     assert_eq!(report.sessions.len(), 1, "{report:?}");
+}
+
+fn oldest_writer(database: &Database) -> String {
+    database
+        .connection()
+        .query_row("SELECT version FROM oldest_writer", [], |row| row.get(0))
+        .unwrap()
+}
+
+fn seed_v4_store_sql(path: &Path, newest: Option<&str>, events: &[&str]) {
+    let conn = Connection::open(path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE events (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_json TEXT NOT NULL,
+            recorded_at_ms INTEGER,
+            digest TEXT
+         );
+         CREATE TABLE receipts (
+            request_id TEXT PRIMARY KEY NOT NULL,
+            command_json TEXT NOT NULL,
+            outcome_json TEXT NOT NULL,
+            recorded_at_ms INTEGER
+         );
+         CREATE TABLE git_snapshots (
+            workspace_id TEXT PRIMARY KEY NOT NULL,
+            snapshot_json TEXT NOT NULL,
+            summary_json TEXT NOT NULL
+         );
+         CREATE TABLE snapshots (
+            seq INTEGER PRIMARY KEY NOT NULL,
+            state_json TEXT NOT NULL,
+            cutoff_ms INTEGER NOT NULL,
+            created_at_ms INTEGER NOT NULL
+         );
+         CREATE TABLE chain_gaps (
+            seq INTEGER PRIMARY KEY NOT NULL,
+            from_digest TEXT NOT NULL,
+            digest TEXT NOT NULL
+         );
+         PRAGMA user_version = 4;",
+    )
+    .unwrap();
+    if let Some(version) = newest {
+        conn.execute_batch(
+            "CREATE TABLE newest_writer (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                version TEXT NOT NULL
+             );",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO newest_writer (id, version) VALUES (1, ?1)",
+            [version],
+        )
+        .unwrap();
+    }
+    let mut prev = langspan::store::chain::GENESIS.to_string();
+    for event in events {
+        let digest = langspan::store::chain::link(&prev, event);
+        conn.execute(
+            "INSERT INTO events (event_json, recorded_at_ms, digest) VALUES (?1, 1000, ?2)",
+            rusqlite::params![event, digest],
+        )
+        .unwrap();
+        prev = digest;
+    }
+}
+
+fn assert_upgrade_floor_refusal(error: &str, expected_writer: &str, path: &Path) {
+    assert!(!error.contains('\n'), "expected single-line error: {error}");
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("state.sqlite3");
+    let wal = format!("{name}-wal");
+    let shm = format!("{name}-shm");
+    for forbidden in ["store directory", "state directory", "state dir"] {
+        assert!(
+            !error.contains(forbidden),
+            "refusal must not tell users to move the whole {forbidden}: {error}"
+        );
+    }
+    if let Some(parent) = path.parent() {
+        let dir = parent.display().to_string();
+        assert!(
+            error.contains(&dir),
+            "expected state directory path {dir:?} in refusal: {error}"
+        );
+    }
+    for needle in [
+        expected_writer,
+        "LangSpan >= 0.53.0",
+        "stop the daemon",
+        &path.display().to_string(),
+        &wal,
+        &shm,
+        "aside",
+        "restart",
+    ] {
+        assert!(
+            error.contains(needle),
+            "expected {needle:?} in refusal: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_store_last_written_before_0_53_is_refused_untouched() {
+    for version in ["0.52.0", "0.52.9"] {
+        let database = Database::new();
+        let path = database.path();
+        seed_v4_store_sql(
+            &path,
+            Some(version),
+            &[r#"{"type":"booted","generation":1}"#],
+        );
+        let before = fs::read(&path).unwrap();
+        let error = Store::open(&path)
+            .err()
+            .expect("pre-0.53.0 store must be refused")
+            .to_string();
+        assert_upgrade_floor_refusal(&error, &format!("LangSpan {version}"), &path);
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            before,
+            "refused {version} store was modified"
+        );
+        assert!(!database.directory.join("state.sqlite-wal").exists());
+        assert!(!database.directory.join("state.sqlite-shm").exists());
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let base = support::scratch_dir("langspan-floor-daemon");
+        let state_dir = base.join("state");
+        support::private_dir(&state_dir);
+        let store_path = state_dir.join("state.sqlite3");
+        seed_v4_store_sql(
+            &store_path,
+            Some("0.52.0"),
+            &[r#"{"type":"booted","generation":1}"#],
+        );
+        fs::set_permissions(&store_path, fs::Permissions::from_mode(0o600)).unwrap();
+        let before = fs::read(&store_path).unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["daemon", "--state-dir"])
+            .arg(&state_dir)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("open coordination store:"),
+            "expected normal open-failure path: {stderr}"
+        );
+        assert_upgrade_floor_refusal(stderr.trim(), "LangSpan 0.52.0", &store_path);
+        assert_eq!(fs::read(&store_path).unwrap(), before);
+        let _ = fs::remove_dir_all(&base);
+    }
+}
+
+#[test]
+fn a_store_without_newest_writer_or_below_schema_4_is_refused_untouched() {
+    let no_table = Database::new();
+    seed_v4_store_sql(
+        &no_table.path(),
+        None,
+        &[r#"{"type":"booted","generation":1}"#],
+    );
+    let before = fs::read(no_table.path()).unwrap();
+    let error = Store::open(&no_table.path())
+        .err()
+        .expect("store without newest_writer table must be refused")
+        .to_string();
+    assert_upgrade_floor_refusal(&error, "LangSpan < 0.6.0", &no_table.path());
+    assert_eq!(fs::read(no_table.path()).unwrap(), before);
+
+    let empty_table = Database::new();
+    seed_v4_store_sql(
+        &empty_table.path(),
+        Some("0.53.0"),
+        &[r#"{"type":"booted","generation":1}"#],
+    );
+    empty_table
+        .connection()
+        .execute("DELETE FROM newest_writer", [])
+        .unwrap();
+    let before = fs::read(empty_table.path()).unwrap();
+    let error = Store::open(&empty_table.path())
+        .err()
+        .expect("store with empty newest_writer table must be refused")
+        .to_string();
+    assert_upgrade_floor_refusal(&error, "LangSpan < 0.6.0", &empty_table.path());
+    assert_eq!(fs::read(empty_table.path()).unwrap(), before);
+
+    let schema_v3 = Database::new();
+    {
+        let conn = Connection::open(schema_v3.path()).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_json TEXT NOT NULL);
+             CREATE TABLE receipts (request_id TEXT PRIMARY KEY NOT NULL, command_json TEXT NOT NULL, outcome_json TEXT NOT NULL);
+             CREATE TABLE git_snapshots (workspace_id TEXT PRIMARY KEY NOT NULL, snapshot_json TEXT NOT NULL, summary_json TEXT NOT NULL);
+             INSERT INTO events(event_json) VALUES ('{\"type\":\"booted\",\"generation\":1}');
+             PRAGMA user_version = 3;",
+        )
+        .unwrap();
+    }
+    let before = fs::read(schema_v3.path()).unwrap();
+    let error = Store::open(&schema_v3.path())
+        .err()
+        .expect("schema v3 store must be refused")
+        .to_string();
+    assert_upgrade_floor_refusal(&error, "LangSpan < 0.2.0", &schema_v3.path());
+    assert!(error.contains("schema version 3"), "{error}");
+    assert_eq!(fs::read(schema_v3.path()).unwrap(), before);
+}
+
+#[test]
+fn a_0_53_0_store_opens_and_records_unknown_oldest_writer() {
+    let database = Database::new();
+    seed_v4_store_sql(
+        &database.path(),
+        Some("0.53.0"),
+        &[r#"{"type":"booted","generation":1}"#],
+    );
+    let store = Store::open(&database.path()).expect("0.53.0 store opens");
+    assert_eq!(store.state().generation(), 2);
+    drop(store);
+    assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
+    assert_eq!(oldest_writer(&database), "unknown, before 0.55");
+
+    let reopened = Store::open(&database.path()).expect("reopen after recording oldest_writer");
+    assert_eq!(reopened.state().generation(), 3);
+    drop(reopened);
+    assert_eq!(oldest_writer(&database), "unknown, before 0.55");
+}
+
+#[test]
+fn a_fresh_store_records_current_version_as_oldest_writer() {
+    let database = Database::new();
+    let store = Store::open(&database.path()).unwrap();
+    assert_eq!(store.state().generation(), 1);
+    drop(store);
+    assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
+    assert_eq!(oldest_writer(&database), env!("CARGO_PKG_VERSION"));
+
+    #[cfg(unix)]
+    {
+        let base = support::scratch_dir("langspan-oldest-doctor");
+        let state_dir = base.join("state");
+        support::private_dir(&state_dir);
+        let store = Store::open(&state_dir.join("state.sqlite3")).unwrap();
+        drop(store);
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+        command.env("LANGSPAN_AUTOSTART", "off");
+        support::in_home(&mut command, &base.join("home"));
+        let output = command
+            .args(["doctor", "--json", "--state-dir"])
+            .arg(&state_dir)
+            .output()
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let found = json["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["detail"].as_str())
+            .find(|detail| detail.starts_with("Store writers:"));
+        let expected = format!(
+            "Store writers: oldest {}, newest {}.",
+            env!("CARGO_PKG_VERSION"),
+            env!("CARGO_PKG_VERSION")
+        );
+        assert_eq!(found, Some(expected.as_str()), "{json}");
+        let _ = fs::remove_dir_all(&base);
+    }
+}
+
+#[test]
+fn a_0_53_0_store_with_a_legacy_shaped_event_opens_and_replays() {
+    let database = Database::new();
+    let legacy_events = [
+        r#"{"type":"booted","generation":1}"#,
+        r#"{"type":"workspace_registered","workspace":{"workspace_id":"work","root":"/work"}}"#,
+        r#"{"type":"session_registered","session":{"session_id":"alice","workspace_id":"work","generation":1}}"#,
+        r#"{"type":"session_registered","session":{"session_id":"bob","workspace_id":"work","generation":1}}"#,
+        r#"{"type":"message_sent","message":{"message_id":"msg-legacy-1","workspace_id":"work","from":"alice","to":{"kind":"session","session_id":"bob"},"text":"legacy message without at_ms or generation","paths":["src/lib.rs"]}}"#,
+    ];
+    seed_v4_store_sql(&database.path(), Some("0.53.0"), &legacy_events);
+    let store = Store::open(&database.path()).expect("0.53.0 store with legacy event opens");
+    assert!(store.state().workspaces().contains_key("work"));
+    assert!(store.state().sessions().contains_key("alice"));
+    assert!(store.state().sessions().contains_key("bob"));
+    let messages = store
+        .state()
+        .messages()
+        .get("work")
+        .expect("workspace messages replayed");
+    assert!(
+        messages.iter().any(|msg| msg.message_id == "msg-legacy-1"
+            && msg.text == "legacy message without at_ms or generation"),
+        "{messages:?}"
+    );
+    drop(store);
+    assert_eq!(oldest_writer(&database), "unknown, before 0.55");
+}
+
+#[test]
+fn wal_mode_floor_check_preserves_refused_wal_and_reads_uncheckpointed_upgrade() {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/store-0.52.0/alice.sqlite3");
+
+    let work_refuse = support::scratch_dir("langspan-b1-work-refuse");
+    let refuse_base = support::scratch_dir("langspan-b1-refuse");
+    let refuse_dir = refuse_base.join("state");
+    #[cfg(unix)]
+    support::private_dir(&refuse_dir);
+    #[cfg(not(unix))]
+    fs::create_dir_all(&refuse_dir).unwrap();
+    let work_db = work_refuse.join("state.sqlite3");
+    fs::copy(&fixture, &work_db).unwrap();
+    {
+        let writer = Connection::open(&work_db).unwrap();
+        let mode: String = writer
+            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+            .unwrap();
+        assert!(mode.eq_ignore_ascii_case("wal"));
+        writer
+            .execute_batch("PRAGMA wal_autocheckpoint = 0;")
+            .unwrap();
+        writer
+            .execute(
+                "INSERT INTO events (event_json, recorded_at_ms, digest) VALUES (?1, 1000, NULL)",
+                [r#"{"type":"booted","generation":999}"#],
+            )
+            .unwrap();
+        let work_wal = work_refuse.join("state.sqlite3-wal");
+        assert!(
+            fs::metadata(&work_wal).unwrap().len() > 0,
+            "uncheckpointed WAL must be non-empty"
+        );
+        fs::copy(&work_db, refuse_dir.join("state.sqlite3")).unwrap();
+        fs::copy(&work_wal, refuse_dir.join("state.sqlite3-wal")).unwrap();
+        let work_shm = work_refuse.join("state.sqlite3-shm");
+        if work_shm.exists() {
+            fs::copy(&work_shm, refuse_dir.join("state.sqlite3-shm")).unwrap();
+        }
+    }
+    let _ = fs::remove_dir_all(&work_refuse);
+
+    let refuse_db = refuse_dir.join("state.sqlite3");
+    let refuse_wal = refuse_dir.join("state.sqlite3-wal");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&refuse_db, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::set_permissions(&refuse_wal, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let before_db = fs::read(&refuse_db).unwrap();
+    let before_wal = fs::read(&refuse_wal).unwrap();
+    assert!(!before_wal.is_empty());
+
+    let error = Store::open(&refuse_db)
+        .err()
+        .expect("0.52.0 WAL store must be refused")
+        .to_string();
+    assert_upgrade_floor_refusal(&error, "LangSpan 0.52.0", &refuse_db);
+    assert!(
+        fs::read(&refuse_db).unwrap() == before_db,
+        "refused WAL store main file was modified"
+    );
+    assert!(
+        refuse_wal.exists(),
+        "refused WAL store -wal file was deleted"
+    );
+    assert!(
+        fs::read(&refuse_wal).unwrap() == before_wal,
+        "refused WAL store -wal file was modified"
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let refuse_shm = refuse_dir.join("state.sqlite3-shm");
+        if refuse_shm.exists() {
+            fs::set_permissions(&refuse_shm, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["daemon", "--state-dir"])
+            .arg(&refuse_dir)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_upgrade_floor_refusal(stderr.trim(), "LangSpan 0.52.0", &refuse_db);
+        assert!(
+            fs::read(&refuse_db).unwrap() == before_db,
+            "daemon refusal modified main file"
+        );
+        assert!(refuse_wal.exists(), "daemon refusal deleted -wal file");
+        assert!(
+            fs::read(&refuse_wal).unwrap() == before_wal,
+            "daemon refusal modified -wal file"
+        );
+    }
+    let _ = fs::remove_dir_all(&refuse_base);
+
+    let work_accept = support::scratch_dir("langspan-b1-work-accept");
+    let accept_dir = support::scratch_dir("langspan-b1-accept");
+    fs::create_dir_all(&work_accept).unwrap();
+    fs::create_dir_all(&accept_dir).unwrap();
+    let work_db = work_accept.join("state.sqlite3");
+    fs::copy(&fixture, &work_db).unwrap();
+    {
+        let writer = Connection::open(&work_db).unwrap();
+        let mode: String = writer
+            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+            .unwrap();
+        assert!(mode.eq_ignore_ascii_case("wal"));
+        writer
+            .execute_batch("PRAGMA wal_autocheckpoint = 0;")
+            .unwrap();
+        writer
+            .execute("UPDATE newest_writer SET version = '0.53.0'", [])
+            .unwrap();
+        let work_wal = work_accept.join("state.sqlite3-wal");
+        assert!(fs::metadata(&work_wal).unwrap().len() > 0);
+        fs::copy(&work_db, accept_dir.join("state.sqlite3")).unwrap();
+        fs::copy(&work_wal, accept_dir.join("state.sqlite3-wal")).unwrap();
+    }
+    let _ = fs::remove_dir_all(&work_accept);
+
+    let main_only_dir = support::scratch_dir("langspan-b1-main-only");
+    fs::create_dir_all(&main_only_dir).unwrap();
+    let main_only_db = main_only_dir.join("state.sqlite3");
+    fs::copy(accept_dir.join("state.sqlite3"), &main_only_db).unwrap();
+    let main_only_version: String = Connection::open(&main_only_db)
+        .unwrap()
+        .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        main_only_version, "0.52.0",
+        "0.53.0 row must live ONLY in the uncheckpointed -wal"
+    );
+    let _ = fs::remove_dir_all(&main_only_dir);
+
+    let accept_db = accept_dir.join("state.sqlite3");
+    let store = Store::open(&accept_db)
+        .expect("store whose 0.53.0 newest_writer is only in -wal must open");
+    assert!(!store.state().workspaces().is_empty());
+    drop(store);
+    let conn = Connection::open(&accept_db).unwrap();
+    let newest: String = conn
+        .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
+        .unwrap();
+    let oldest: String = conn
+        .query_row("SELECT version FROM oldest_writer", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(newest, env!("CARGO_PKG_VERSION"));
+    assert_eq!(oldest, "unknown, before 0.55");
+    drop(conn);
+    let _ = fs::remove_dir_all(&accept_dir);
+}
+
+#[test]
+fn a_zero_byte_store_file_initializes_as_a_fresh_store() {
+    let database = Database::new();
+    let path = database.path();
+    fs::write(&path, b"").unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().len(), 0);
+    let store = Store::open(&path).expect("0-byte state.sqlite3 must initialize cleanly");
+    assert_eq!(store.state().generation(), 1);
+    drop(store);
+    assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
+    assert_eq!(oldest_writer(&database), env!("CARGO_PKG_VERSION"));
+}
+
+#[test]
+fn an_interrupted_0_53_upgrade_missing_digest_or_chain_gaps_is_refused_untouched() {
+    let no_digest = Database::new();
+    {
+        let conn = Connection::open(no_digest.path()).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE events (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_json TEXT NOT NULL,
+                recorded_at_ms INTEGER
+             );
+             CREATE TABLE receipts (
+                request_id TEXT PRIMARY KEY NOT NULL,
+                command_json TEXT NOT NULL,
+                outcome_json TEXT NOT NULL,
+                recorded_at_ms INTEGER
+             );
+             CREATE TABLE git_snapshots (
+                workspace_id TEXT PRIMARY KEY NOT NULL,
+                snapshot_json TEXT NOT NULL,
+                summary_json TEXT NOT NULL
+             );
+             CREATE TABLE snapshots (
+                seq INTEGER PRIMARY KEY NOT NULL,
+                state_json TEXT NOT NULL,
+                cutoff_ms INTEGER NOT NULL,
+                created_at_ms INTEGER NOT NULL
+             );
+             CREATE TABLE newest_writer (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                version TEXT NOT NULL
+             );
+             INSERT INTO newest_writer (id, version) VALUES (1, '0.53.0');
+             INSERT INTO events (event_json, recorded_at_ms) VALUES ('{\"type\":\"booted\",\"generation\":1}', 1000);
+             PRAGMA user_version = 4;",
+        )
+        .unwrap();
+    }
+    let before = fs::read(no_digest.path()).unwrap();
+    let error = Store::open(&no_digest.path())
+        .err()
+        .expect("store missing events.digest must be refused")
+        .to_string();
+    assert!(
+        error.contains("upgrade to 0.53 did not finish"),
+        "expected clear refusal naming interrupted upgrade: {error}"
+    );
+    assert!(error.contains("LangSpan 0.53.0"), "{error}");
+    assert!(error.contains("LangSpan >= 0.53.0"), "{error}");
+    assert_eq!(
+        fs::read(no_digest.path()).unwrap(),
+        before,
+        "interrupted upgrade store without digest was modified"
+    );
+
+    let no_gaps = Database::new();
+    seed_v4_store_sql(
+        &no_gaps.path(),
+        Some("0.54.0"),
+        &[r#"{"type":"booted","generation":1}"#],
+    );
+    no_gaps
+        .connection()
+        .execute_batch("DROP TABLE chain_gaps;")
+        .unwrap();
+    let before = fs::read(no_gaps.path()).unwrap();
+    let error = Store::open(&no_gaps.path())
+        .err()
+        .expect("store missing chain_gaps must be refused")
+        .to_string();
+    assert!(
+        error.contains("upgrade to 0.53 did not finish"),
+        "expected clear refusal naming interrupted upgrade: {error}"
+    );
+    assert!(error.contains("LangSpan 0.54.0"), "{error}");
+    assert!(error.contains("LangSpan >= 0.53.0"), "{error}");
+    assert_eq!(
+        fs::read(no_gaps.path()).unwrap(),
+        before,
+        "interrupted upgrade store without chain_gaps was modified"
+    );
+}
+
+#[test]
+fn a_non_text_newest_writer_value_is_refused_as_unrecognized() {
+    let blob_db = Database::new();
+    seed_v4_store_sql(
+        &blob_db.path(),
+        Some("0.53.0"),
+        &[r#"{"type":"booted","generation":1}"#],
+    );
+    blob_db
+        .connection()
+        .execute(
+            "UPDATE newest_writer SET version = X'0102' WHERE id = 1",
+            [],
+        )
+        .unwrap();
+    let before = fs::read(blob_db.path()).unwrap();
+    let error = Store::open(&blob_db.path())
+        .err()
+        .expect("blob newest_writer must be refused")
+        .to_string();
+    assert!(
+        error.contains("an unrecognized LangSpan version"),
+        "expected unrecognized version refusal, got: {error}"
+    );
+    assert!(error.contains("LangSpan >= 0.53.0"), "{error}");
+    assert_eq!(fs::read(blob_db.path()).unwrap(), before);
+
+    let int_db = Database::new();
+    seed_v4_store_sql(
+        &int_db.path(),
+        None,
+        &[r#"{"type":"booted","generation":1}"#],
+    );
+    int_db
+        .connection()
+        .execute_batch(
+            "CREATE TABLE newest_writer (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL);
+             INSERT INTO newest_writer (id, version) VALUES (1, 53);",
+        )
+        .unwrap();
+    let before = fs::read(int_db.path()).unwrap();
+    let error = Store::open(&int_db.path())
+        .err()
+        .expect("integer newest_writer must be refused")
+        .to_string();
+    assert!(
+        error.contains("an unrecognized LangSpan version"),
+        "expected unrecognized version refusal, got: {error}"
+    );
+    assert!(error.contains("LangSpan >= 0.53.0"), "{error}");
+    assert_eq!(fs::read(int_db.path()).unwrap(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_reports_below_floor_store_as_not_ok_without_modifying_it() {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/store-0.52.0/alice.sqlite3");
+    let base = support::scratch_dir("langspan-n3-doctor");
+    let work_dir = base.join("work");
+    let state_dir = base.join("state");
+    fs::create_dir_all(&work_dir).unwrap();
+    support::private_dir(&state_dir);
+    let work_db = work_dir.join("state.sqlite3");
+    fs::copy(&fixture, &work_db).unwrap();
+    {
+        let writer = Connection::open(&work_db).unwrap();
+        let _: String = writer
+            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+            .unwrap();
+        writer
+            .execute_batch("PRAGMA wal_autocheckpoint = 0;")
+            .unwrap();
+        writer
+            .execute(
+                "INSERT INTO events (event_json, recorded_at_ms, digest) VALUES (?1, 1000, NULL)",
+                [r#"{"type":"booted","generation":999}"#],
+            )
+            .unwrap();
+        fs::copy(&work_db, state_dir.join("state.sqlite3")).unwrap();
+        fs::copy(
+            work_dir.join("state.sqlite3-wal"),
+            state_dir.join("state.sqlite3-wal"),
+        )
+        .unwrap();
+    }
+    let store_path = state_dir.join("state.sqlite3");
+    let wal_path = state_dir.join("state.sqlite3-wal");
+    let before_db = fs::read(&store_path).unwrap();
+    let before_wal = fs::read(&wal_path).unwrap();
+    assert!(!before_wal.is_empty());
+
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    command.env("LANGSPAN_AUTOSTART", "off");
+    support::in_home(&mut command, &base.join("home"));
+    let output = command
+        .args(["doctor", "--json", "--state-dir"])
+        .arg(&state_dir)
+        .output()
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let finding = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| {
+            item["detail"]
+                .as_str()
+                .is_some_and(|detail| detail.starts_with("Store writers:"))
+        })
+        .unwrap_or_else(|| panic!("expected Store writers finding in {json}"));
+    assert_eq!(
+        finding["ok"].as_bool(),
+        Some(false),
+        "below-floor store must be not-ok in doctor: {finding}"
+    );
+    let detail = finding["detail"].as_str().unwrap();
+    assert_upgrade_floor_refusal(detail, "LangSpan 0.52.0", &store_path);
+    assert!(fs::read(&store_path).unwrap() == before_db);
+    assert!(fs::read(&wal_path).unwrap() == before_wal);
+    let _ = fs::remove_dir_all(&base);
 }

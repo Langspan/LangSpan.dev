@@ -142,7 +142,7 @@ fn transfer(
     match &transfer.command {
         Command::GraphExport { path, .. } => {
             let path = Path::new(path);
-            let file = crate::local::new_private_file(path).map_err(|error| {
+            let file = crate::fs::local::new_private_file(path).map_err(|error| {
                 let hint = if error.kind() == io::ErrorKind::AlreadyExists {
                     "; an export never replaces a file: remove it or choose another path"
                 } else {
@@ -189,7 +189,7 @@ fn transfer(
             };
             // Opened without waiting, so a FIFO with no writer (or a symlink
             // to one) cannot hold the indexer before the type check.
-            let file = crate::local::open_no_wait(Path::new(path))
+            let file = crate::fs::local::open_no_wait(Path::new(path))
                 .map_err(|error| refused(format!("cannot open {path}: {error}")))?;
             let metadata = file
                 .metadata()
@@ -232,7 +232,9 @@ fn wait_to_report(gate: Option<&Path>) -> bool {
     let deadline = Instant::now() + Duration::from_secs(60);
     while gate.exists() {
         if Instant::now() >= deadline {
-            eprintln!(r#"{{"level":"error","event":"index_report_gate_timed_out"}}"#);
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"error","event":"index_report_gate_timed_out"}),
+            );
             return false;
         }
         crate::process::bounded::wait_for_deadline(Instant::now() + Duration::from_millis(20));
@@ -240,17 +242,22 @@ fn wait_to_report(gate: Option<&Path>) -> bool {
     true
 }
 
+pub(super) struct IndexSchemaReady(());
+
 /// The indexer's index, opened with its schema complete. The daemon calls
 /// this before its owner thread answers a request, so no request's reader
 /// finds the file without its tables or locked while they are created.
-pub(super) fn open_index(path: &Path) -> Result<crate::graph::Index, OpenFailure> {
+pub(super) fn open_index(
+    path: &Path,
+) -> (Result<crate::graph::Index, OpenFailure>, IndexSchemaReady) {
     #[cfg(unix)]
     if let Some(gate) =
         crate::store::fixture_gate::configured(path, "LANGSPAN_TEST_INDEX_OPEN_GATE", "index-open")
+        && let Err(error) = crate::store::fixture_gate::wait(&gate, Duration::from_secs(10))
     {
-        crate::store::fixture_gate::wait(&gate, Duration::from_secs(10))?;
+        return (Err(error.into()), IndexSchemaReady(()));
     }
-    crate::graph::Index::open(path)
+    (crate::graph::Index::open(path), IndexSchemaReady(()))
 }
 
 /// Why the index could not be opened, as the index reports it.
@@ -270,10 +277,7 @@ pub(super) fn index_worker(
     let mut index = match index {
         Ok(index) => index,
         Err(error) => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"error","event":"index_unavailable","detail":error.to_string()})
-            );
+            unavailable(&mut std::io::stderr().lock(), &error.to_string());
             return;
         }
     };
@@ -282,8 +286,6 @@ pub(super) fn index_worker(
     let report_gate = report_gate.as_deref().map(Path::new);
     let mut last_failure: Option<String> = None;
     let mut next_retain = Instant::now();
-    // Each workspace's last complete scan: an import loads only files
-    // it lists, so the next pass cannot report a loaded file removed.
     let mut scans =
         std::collections::HashMap::<String, (Registration, crate::graph::ScanView)>::new();
     loop {
@@ -309,14 +311,11 @@ pub(super) fn index_worker(
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
-        // The first job after the daemon starts, then one a day: forget the
-        // workspaces that were removed and give their disk space back.
         if Instant::now() >= next_retain {
             next_retain = Instant::now() + Duration::from_secs(24 * 60 * 60);
             if let Err(error) = index.retain(&job.live) {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"index_compaction_failed","detail":error.to_string()})
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"index_compaction_failed","detail":error.to_string()}),
                 );
             }
         }
@@ -336,13 +335,6 @@ pub(super) fn index_worker(
                     return;
                 }
                 for notice in notices {
-                    // One request per transition of the file in one index
-                    // pass of one registration: redelivery is a replay,
-                    // and the same transition in a later pass (a file
-                    // moved back and forth) or a later registration is a
-                    // new request. A
-                    // pass of a checkout the workspace has since left, by
-                    // a move or a removal, is refused.
                     ask_as(
                         &sender,
                         Some(of.clone()),
@@ -367,10 +359,6 @@ pub(super) fn index_worker(
                         },
                     );
                 }
-                // Roadmap E1: anchored notes are compared with the index
-                // after every pass. A new ID each time, since a recheck
-                // that changed something keeps a receipt; one that
-                // changed nothing writes nothing.
                 ask_as(
                     &sender,
                     Some(of.clone()),
@@ -391,9 +379,8 @@ pub(super) fn index_worker(
             Err(error) => {
                 let detail = error.to_string();
                 if last_failure.as_ref() != Some(&detail) {
-                    eprintln!(
-                        "{}",
-                        serde_json::json!({"level":"warn","event":"index_update_failed","workspace_id":of.workspace_id,"detail":detail})
+                    crate::text::log_line::log_json(
+                        &serde_json::json!({"level":"warn","event":"index_update_failed","workspace_id":of.workspace_id,"detail":detail}),
                     );
                     last_failure = Some(detail);
                 }
@@ -403,11 +390,30 @@ pub(super) fn index_worker(
     }
 }
 
+fn unavailable(out: &mut impl std::io::Write, detail: &str) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &serde_json::json!({"level":"error","event":"index_unavailable","detail":detail}),
+    );
+}
+
 /// `forward_transfer`'s refusals, in process: a channel stands for the
 /// indexer, so no daemon, socket or index file is involved.
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_index_unavailable_record_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let detail =
+            "the source index at /state/index.sqlite could not be opened: locked; ".repeat(4);
+        unavailable(&mut out, &detail);
+        assert_eq!(
+            out.single_line(),
+            serde_json::json!({"level":"error","event":"index_unavailable","detail":detail})
+        );
+    }
 
     fn registered() -> State {
         let mut state = State::default();
@@ -462,7 +468,6 @@ mod tests {
 
     #[test]
     fn a_busy_indexer_refuses_the_transfer() {
-        // No receiver is waiting on a rendezvous channel: `Full`.
         let (transfers, _indexer) = mpsc::sync_channel(0);
         let (code, message) = refusal(answer(
             &transfers,

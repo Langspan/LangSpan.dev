@@ -58,7 +58,6 @@ fn expected_hooks() -> Value {
 fn the_plugin_registers_the_user_level_hooks_on_path() {
     let hooks = read_json(&format!("{PLUGIN}/hooks/hooks.json"));
     assert_eq!(hooks["hooks"], expected_hooks()["hooks"]);
-    // Every command runs the `langspan` on PATH, in the user-level form.
     let commands: Vec<&str> = hooks["hooks"]
         .as_object()
         .expect("hooks")
@@ -98,10 +97,8 @@ fn the_plugin_and_its_marketplace_name_this_version() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0]["name"], "langspan");
     assert_eq!(entries[0]["source"], format!("./{PLUGIN}"));
-    // One owner for the version: the plugin's manifest.
     assert!(entries[0].get("version").is_none());
 
-    // release-please bumps the manifest with each release.
     let config = read_json("release-please-config.json");
     let extra = config["packages"]["."]["extra-files"]
         .as_array()

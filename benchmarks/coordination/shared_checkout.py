@@ -23,7 +23,6 @@ import time
 import uuid
 
 GIT_SECONDS = 60
-# How many times the stand-in pushes before it gives up, as an agent would.
 MAX_PUSH_ATTEMPTS = 3
 # Sessions in one checkout contend for Git's index and ref locks. A command
 # that fails on one runs again once a peer has let it go, for up to
@@ -32,31 +31,18 @@ MAX_PUSH_ATTEMPTS = 3
 LOCK_SECONDS = GIT_SECONDS
 LOCK_WAIT_SECONDS = 0.1
 OUTPUT_BYTES = 4000
-# Words that can come before the program a simple command runs.
 PREFIXES = {"!", "{", "}", "if", "then", "else", "elif", "do", "while", "until", "time", "command", "exec",
             "nohup", "env"}
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-# Git's global options that take the next word as their value.
 GIT_OPTION_ARGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
 SHELLS = {"sh", "bash", "zsh"}
 SHELL_COMMAND = re.compile(r"-[a-z]*c[a-z]*")
-# Git's own words for a push the remote refused, and `langspan land`'s for
-# a landing whose push the remote refused under each attempt.
 REJECTED = re.compile(r"\[(?:remote )?rejected\]|failed to push|moved under each of|refused the push")
-# How LangSpan's hook starts its refusal of a push to the default branch
-# (src/hook/push_route.rs, PUSH_ROUTED); the reason names the landing command.
 ROUTED = "LangSpan: push routed to landing."
 LANDING = re.compile(r"Run `([^`]+)`")
-# What the stand-in fills into the routed landing command.
 CHECK_NAME = "tests"
 TEST_COMMAND = "python3 -m unittest discover -s tests"
-# A landing fetches, rebases, runs the tests and pushes, and may wait for
-# the push turn: longer than one Git command.
 LAND_SECONDS = 300
-# A lock a peer holds, a merge a peer's pull has not concluded yet, a peer's
-# index write that dropped a just-staged file before `git commit`, or a
-# peer's commit that moved HEAD under `langspan commit --mine`, which then
-# commits nothing and says to run it again.
 LOCKED = re.compile(
     r"index\.lock|cannot lock ref|failed to lock|Unable to create|Unable to write new index file"
     r"|could not write index|Another git process seems to be running|during a merge"
@@ -207,14 +193,11 @@ def runs_land(command):
             rest = rest[2:] if rest[0] == "--state-dir" else rest[1:]
         if rest[:1] != ["land"]:
             return False
-        # The check after -- has its own arguments.
         options = rest[1:rest.index("--")] if "--" in rest else rest[1:]
         if any(flag in options for flag in ("--help", "-h", "--dry-run")):
             return False
         if "--onto" in options:
             return "--apply" in options
-        # The commit form lands immediately, including when it infers commits
-        # from the session. It accepts no separate check command.
         return "--" not in rest
     return runs(command, land)
 

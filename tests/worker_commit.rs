@@ -94,8 +94,7 @@ impl LinkedWorld {
         let linked = fs::canonicalize(&linked).unwrap();
 
         let gh_path = base.join("bin/gh");
-        fs::write(&gh_path, GH_STUB).unwrap();
-        fs::set_permissions(&gh_path, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&gh_path, GH_STUB);
 
         let daemon = support::coordinator(&state);
         let world = Self {
@@ -156,8 +155,7 @@ impl LinkedWorld {
 
     fn write_codex(&self, body: &str) {
         let path = self.base.join("bin/codex");
-        fs::write(&path, body).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&path, body);
     }
 
     fn langspan(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
@@ -193,35 +191,10 @@ impl LinkedWorld {
             "tool_input": {"file_path": full.to_str().unwrap(), "content": new_content}
         });
         let run_hook = |payload: &Value| {
-            let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-                .current_dir(&self.linked)
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args([
-                    "hook",
-                    "claude-code",
-                    "--state-dir",
-                    self.state.to_str().unwrap(),
-                    "--workspace",
-                    "ws-linked",
-                    "--root",
-                    self.linked.to_str().unwrap(),
-                    // The largest budget the hook allows: the default 1.5 s
-                    // runs out on a loaded machine before the daemon.
-                    "--budget-ms",
-                    "4000",
-                ])
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            child
-                .stdin
-                .take()
-                .unwrap()
-                .write_all(payload.to_string().as_bytes())
-                .unwrap();
-            let out = child.wait_with_output().unwrap();
+            let mut command =
+                support::hook_command(&self.state, "claude-code", "ws-linked", &self.linked, &[]);
+            command.current_dir(&self.linked);
+            let out = support::hook_output(&mut command, payload);
             assert!(out.status.success(), "{out:?}");
         };
         run_hook(&pre);
@@ -280,7 +253,6 @@ fn assert_worker_commit(name: &str, message_args: &str, expected_message: &str) 
     let remote_before = world.remote_trunk();
     let langspan_bin = env!("CARGO_BIN_EXE_langspan");
 
-    // Owner enables worker-commit policy for exact linked worktree + local branch.
     let enable = world.langspan(
         &[
             "dispatch",
@@ -296,8 +268,6 @@ fn assert_worker_commit(name: &str, message_args: &str, expected_message: &str) 
     );
     assert!(enable.status.success(), "{enable:?}");
 
-    // Peer stages a hunk on line 2, leaves an unstaged hunk on line 7, and an
-    // unobserved edit changes line 12 plus creates unobserved.txt.
     let orig = fs::read_to_string(world.linked.join("shared.txt")).unwrap();
     let v1 = orig.replace("line 2\n", "line 2 PEER_STAGED_SECRET\n");
     world.claude_hook_edit("peer-1", "t1", "shared.txt", &v1);
@@ -310,8 +280,6 @@ fn assert_worker_commit(name: &str, message_args: &str, expected_message: &str) 
     fs::write(world.linked.join("shared.txt"), &v3).unwrap();
     fs::write(world.linked.join("unobserved.txt"), "owner generated\n").unwrap();
 
-    // The stand-in speaks the parent-owned app-server protocol. The tool
-    // script exercises the real CLI and the real trusted Git writer.
     let codex_script = format!(
         r#"#!/bin/sh
 set -eu
@@ -402,7 +370,6 @@ fi
     let common_git = world.primary.join(".git").canonicalize().unwrap();
     let wt_git = common_git.join("worktrees/linked").canonicalize().unwrap();
 
-    // Enrolled Codex profile has ZERO direct Git metadata write access.
     assert!(
         args.contains("extends=\":workspace\",filesystem={}"),
         "enrolled worker must not have filesystem Git writes: {args}"
@@ -455,8 +422,6 @@ fi
     assert_eq!(mismatch["status"], "conflict");
     assert!(mismatch["commit"].is_null());
 
-    // Parent session recovers the exact commit SHA from Pass.started AND from
-    // durable dispatch job records.
     let record = &pass["started"][0];
     assert_eq!(record["commits"], json!([sha]));
     let log = fs::read_to_string(record["log"].as_str().unwrap()).unwrap();
@@ -464,7 +429,6 @@ fi
     assert!(log.contains("Command exited with status 0."));
     assert!(log.contains("Review the verified local commit."));
 
-    // Verify Git tree & shared index preservation.
     let head = String::from_utf8(
         Command::new("git")
             .current_dir(&world.linked)
@@ -513,8 +477,6 @@ fn default_dispatch_unchanged_when_policy_off_and_live_revocation_blocks_running
     world.set_issues(&[982]);
     let queue = world.write_queue("982 -\n");
 
-    // 1. Policy OFF: default Codex dispatch keeps Git metadata writes and sets
-    // no worker-commit channel env vars.
     let default_codex = r#"#!/bin/sh
 set -eu
 case "$1" in
@@ -560,9 +522,6 @@ cat > "$rec/prompt"
     );
     assert_eq!(fs::read_to_string(default_rec.join("socket")).unwrap(), "");
 
-    // 2. Enable policy, launch an enrolled worker that signals readiness, then
-    // revoke policy live while the worker & channel are running -> request is
-    // immediately refused with zero commit.
     let enable = world.langspan(
         &[
             "dispatch",
@@ -655,7 +614,6 @@ exit 0
     support::wait_until("enrolled worker started", Duration::from_secs(15), || {
         ready_flag.exists()
     });
-    // Revoke live while the enrolled worker and its per-job socket are running!
     let disable = world.langspan(
         &[
             "dispatch",

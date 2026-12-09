@@ -13,10 +13,7 @@ and stop when the next agent costs more than it saves.
 
 From the [catalog](../../../docs/engineering/catalog.md): PAR-001 to PAR-016,
 ORG-014 Verification-weighted budget, ORG-015 Foundation before automation,
-SYS-001 Liveness, SYS-002 Deadlock freedom, VER-002, VER-007, VER-011 and
-REV-009. Load `invariants-and-concurrency` for contention and waits,
-`test-integrity` for the checker and `product-value-research` to measure the
-result.
+SYS-001 Liveness, SYS-002 Deadlock freedom, VER-002, VER-007 and VER-011.
 
 ## Protect first
 
@@ -53,8 +50,6 @@ result.
    to the person only for a decision or a sign-off. Remove its work tools
    rather than asking it to delegate; see [lead and workers](references/lead-and-workers.md).
 7. **Keep claims short and recoverable,** and give every wait a bound.
-   Accept a result only from the current claim: a worker whose claim lapsed
-   can't complete a task another has taken (PAR-005).
 8. **Partition a monolithic failure** against a trusted reference to find
    which part breaks.
 9. **Verify each task and the combined tree.** A worker's report is a short
@@ -77,8 +72,6 @@ result.
 - Good: 200 red tests after an upgrade. One agent fixes the shared breaking
   change, 150 go green, the remaining 50 fall into 4 causes, and 4 agents fix
   them.
-- Compare the [worked critical path and marginal cost example](references/worker-economics.md) before expanding a crew.
-- Compare the [prompt-cache rules](../performance-engineering/references/prompt-cache.md) before switching a running session's model, compacting a lead or connecting an MCP server mid-run (PAR-015).
 - Bad: 200 agents, one per failing test, all fixing the same first failure.
 - Bad: on 4 December 2026, the lead gave each worker a worktree and a build
   folder. The machine had 206 worktrees and 15 build folders. Three
@@ -86,27 +79,17 @@ result.
 - Good: a lead, workers with a clean context and an agent whose job is to
   disagree found 66 of 70 planted bugs in each of three runs, against 14 to
   27 for one agent. The arms differ in structure and in compute.
-- Bad: 700 agents reviewing each other's findings with no end condition and
-  no final report.
-- Bad: a lead told to use a subagent "when appropriate" that does every task
-  itself while new messages keep interrupting it.
 - Bad: a lead that reports all five bugs fixed when none of the maintainers'
   test groups passes.
 
 ## Evidence and acceptance
 
 - The dependency graph, assignments and budget history.
-- Each task's check result and the combined tree's gate result.
 - Accepted throughput and cost compared with fewer agents.
 - The final report: done, open, cost, time, agent count and why it stopped.
-- For each run, the stop reason (finished, time limit, budget, refusal) and
-  its last saved result, checked on its own. Some hosts show a refusal as a
-  timeout or an empty answer.
 
 ## Continue, stop or escalate
 
-- Stop when the budget is reached, progress stalls or the checker can't keep
-  up.
 - Escalate a budget increase or a subjective, tightly coupled decision to the
   owner.
 
@@ -115,9 +98,6 @@ result.
 - Sizing by backlog length.
 - Giving each agent its own build folder.
 - A flat swarm negotiating one lock.
-- An agent's own report taken as done.
 - A lead that does the work, or waits on a worker, while people wait on it.
 - A session that loops without progress and looks busy.
 - Claiming speed-up from the agent count.
-
-Before closing the run, apply [compounding](../compounding/SKILL.md) to the lessons in the crew's evidence.

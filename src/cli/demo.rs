@@ -48,7 +48,7 @@ impl Scratch {
         // The system's temporary directory, unless the coordinator's socket
         // would not fit under it (macOS's is long); then `/tmp`.
         let fits = |parent: &PathBuf| {
-            crate::local::check_socket_fits(&parent.join(&name).join("state")).is_ok()
+            crate::fs::local::check_socket_fits(&parent.join(&name).join("state")).is_ok()
         };
         let parent = [std::env::temp_dir(), PathBuf::from("/tmp")]
             .into_iter()
@@ -58,13 +58,13 @@ impl Scratch {
                  set TMPDIR to a shorter directory",
             )?;
         let dir = parent.join(name);
-        crate::local::new_private_directory(&dir)
+        crate::fs::local::new_private_directory(&dir)
             .map_err(|error| format!("cannot create {}: {error}", dir.display()))?;
         let scratch = Self {
             dir: fs::canonicalize(&dir)?,
             coordinator: None,
         };
-        crate::local::new_private_directory(&scratch.home())?;
+        crate::fs::local::new_private_directory(&scratch.home())?;
         fs::create_dir_all(scratch.root().join("src"))?;
         fs::write(
             scratch.root().join(HELD),
@@ -114,8 +114,6 @@ impl Scratch {
                 READY_WITHIN.as_secs()
             )
         };
-        // The log is removed with the directory, so its last line
-        // is the only trace of why.
         if let Some(last) = fs::read_to_string(self.log())
             .ok()
             .and_then(|log| log.lines().last().map(str::to_owned))
@@ -343,7 +341,7 @@ mod tests {
             .collect()
     }
 
-    #[cfg(unix)] // Unix only: the stand-in coordinator is an executable `sh` script.
+    #[cfg(unix)]
     #[test]
     fn a_coordinator_that_cannot_start_or_exits_leaves_nothing_behind() {
         let mut out = Vec::new();
@@ -354,22 +352,30 @@ mod tests {
                 .contains("cannot start /nonexistent/langspan"),
             "{error}"
         );
-        // `false` exits at once and logs nothing, as a coordinator that
-        // fails early would.
         let error = crate::cli::run_demo(Path::new("false"), &mut out).unwrap_err();
         assert_eq!(
             error.to_string(),
             "the demo's coordinator exited before it accepted connections"
         );
-        // A coordinator that logs why it stopped: the reason is kept.
         let script =
             std::env::temp_dir().join(format!("langspan-demo-test-{}", std::process::id()));
         fs::write(
             &script,
-            "#!/bin/sh\necho 'cannot open the store' >&2\nexit 1\n",
+            "#!/bin/sh\nif [ \"${1:-}\" = \"--prewarm\" ]; then exit 0; fi\necho 'cannot open the store' >&2\nexit 1\n",
         )
         .unwrap();
         fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        let warmed = std::process::Command::new(&script)
+            .arg("--prewarm")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .expect("pre-warm demo coordinator script");
+        assert!(
+            warmed.success(),
+            "pre-warm demo coordinator script failed: {warmed}"
+        );
         let error = crate::cli::run_demo(&script, &mut out).unwrap_err();
         let _ = fs::remove_file(&script);
         assert_eq!(

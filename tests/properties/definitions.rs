@@ -268,9 +268,6 @@ fn branches_strategy() -> impl Strategy<Value = Vec<Branch>> {
                 .collect()
         })
     });
-    // Mix general multi-language cases with dense cases that cross
-    // `MAX_SYMBOL_FINDINGS` (32) and long-text cases that cross
-    // `FINDINGS_BYTES` (32 KiB) before or alongside the count cap.
     prop_oneof![
         2 => general,
         2 => dense_overflow_strategy(false),
@@ -419,8 +416,6 @@ proptest! {
         prop_assert_eq!(&findings[..], &unbounded[..findings.len()]);
         prop_assert_eq!(findings.len() + more as usize, unbounded.len());
 
-        // Serialized byte cap holds and the returned prefix is maximal under
-        // both `MAX_SYMBOL_FINDINGS` and `FINDINGS_BYTES`.
         let used_bytes: usize = findings.iter().map(finding_bytes).sum();
         prop_assert!(
             used_bytes <= FINDINGS_BYTES,
@@ -438,8 +433,6 @@ proptest! {
             );
         }
 
-        // Past deadline: stops before producing findings and reports `cut = true`
-        // whenever there is any branch pair with a non-empty changed definition.
         let has_work = branches.len() >= 2
             && branches
                 .iter()

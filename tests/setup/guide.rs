@@ -1,7 +1,5 @@
 use super::{Base, Process, fs, support, text};
 
-// A canonical terminal lets the test send an actual end-of-input (Ctrl-D)
-// after a complete line. Keep stdout on the terminal too, as in a user session.
 pub(super) fn guide(base: &Base, answers: &str, explicit_home: bool) -> String {
     terminal_output(
         base,
@@ -52,7 +50,6 @@ fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
     let before = base.snapshot();
     let shown = terminal_output(&base, &["setup", "--interactive"], "q\n", true, true);
     let (intro, _) = shown.split_once("Connected agents").expect(&shown);
-    // Ember's deep red body (ADR 0063 item 20), resting, its state in a word.
     assert!(intro.contains("\x1b[38;2;136;16;40m"), "{shown}");
     assert!(!intro.contains("\x1b[38;2;216;120;89m"), "{shown}");
     assert!(intro.contains("Resting"), "{shown}");
@@ -324,7 +321,6 @@ fn run_at_size(
 ) -> String {
     let mut command = inline_terminal(home, cwd, steps, term, rows);
     if args.is_empty() {
-        // The interface reads the coordinator; a test leaves none running.
         command.env("LANGSPAN_AUTOSTART", "off");
     }
     let output = command
@@ -366,7 +362,7 @@ enum DashboardOffer {
 }
 
 fn dashboard_offer(offer: DashboardOffer) {
-    use std::{os::unix::fs::PermissionsExt, path::Path};
+    use std::path::Path;
 
     let base = Base::new();
     let home = base.home();
@@ -389,15 +385,13 @@ fn dashboard_offer(offer: DashboardOffer) {
     } else {
         "xdg-open"
     });
-    fs::write(
+    support::write_executable(
         &opener,
         r#"#!/bin/sh
 printf '%s\n' "$PPID" "$HOME" "${CLAUDE_CONFIG_DIR-unset}" "$1" > opened
 kill -INT "$PPID"
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(opener, fs::Permissions::from_mode(0o700)).unwrap();
+    );
 
     let decline = offer == DashboardOffer::Decline;
     let steps = [
@@ -530,7 +524,6 @@ fn inline_picker_can_toggle_agents_and_inspect_the_plan_before_cancelling() {
     let base = Base::new();
     fs::create_dir(base.home().join(".codex")).unwrap();
     let before = base.snapshot();
-    // Both detected hosts start checked. Uncheck Claude, then review only Codex.
     let shown = native_guide(
         &base,
         &[
@@ -594,7 +587,6 @@ fn bare_langspan_opens_the_interface_once_an_agent_is_set_up() {
         &base,
         &[("review", "\r"), ("continue", "\r"), ("continue", "q")],
     );
-    // The interface keeps its own log; nothing else may change.
     let setup = || {
         let mut files = base.snapshot_of_setup();
         files.retain(|(path, _)| !path.ends_with("live.log"));
@@ -606,7 +598,6 @@ fn bare_langspan_opens_the_interface_once_an_agent_is_set_up() {
     assert!(!guide.contains("Choose agents"), "{shown}");
     assert!(!guide.contains("Review changes"), "{shown}");
     assert_eq!(setup(), before);
-    // `langspan setup` still reaches the guide on a machine that is set up.
     let setup = native_guide(&base, &[("Choose agents", "q")]);
     assert!(!setup.contains(INTERFACE), "{setup}");
 }
@@ -647,7 +638,6 @@ fn bare_langspan_runs_the_guide_when_the_saved_settings_name_a_missing_langspan(
         &base,
         &[("review", "\r"), ("continue", "\r"), ("continue", "q")],
     );
-    // As after an upgrade that moved the binary the settings name.
     let exe = fs::canonicalize(env!("CARGO_BIN_EXE_langspan")).unwrap();
     let exe = exe.to_str().unwrap();
     let mut moved = 0;

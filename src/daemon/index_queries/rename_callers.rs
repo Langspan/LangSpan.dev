@@ -190,7 +190,7 @@ mod tests {
             let file = root.join(path);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(&file, text).unwrap();
-            let digest = crate::sha256::hex(&crate::sha256::digest(text.as_bytes()));
+            let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
             scan.files.insert((*path).to_owned(), digest);
         }
         for path in dirty {
@@ -371,9 +371,7 @@ mod tests {
         let found = |index: &crate::graph::Index, state: &State| {
             peer_callers(state, index, "main", &renamed).unwrap()
         };
-        // Not scanned yet: nothing is claimed of the other worktree.
         assert!(found(&index, &state).is_empty());
-        // Only the uncommitted file is a caller; the committed (clean) one and own worktree are not.
         scan(
             &mut index,
             "tree",
@@ -397,7 +395,6 @@ mod tests {
                 paths: vec!["src/caller.rs".into()],
             }]
         );
-        // A name nobody calls, and no names at all, find nothing.
         assert!(
             peer_callers(&state, &index, "main", &["unused".to_owned()])
                 .unwrap()
@@ -408,7 +405,6 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-        // An ended session is not named; its worktree's callers still are.
         let mut activity = state.activity().get("bob").cloned().unwrap_or_default();
         activity.ended = true;
         langspan_core::StatusRecord::Activity {
@@ -418,7 +414,6 @@ mod tests {
         .apply(&mut state)
         .unwrap();
         assert_eq!(found(&index, &state)[0].sessions, Vec::<String>::new());
-        // A worktree of another repository is not read.
         let mut git = state.workspace_git()["tree"].clone();
         git.repository_id = "other".into();
         langspan_core::StatusRecord::WorkspaceGit {
@@ -501,7 +496,6 @@ mod tests {
         assert_eq!(callers.len(), 1, "{callers:?}");
         assert_eq!(callers[0].sessions, ["tree-session"]);
         assert_eq!(callers[0].paths, ["src/caller.rs"]);
-        // With calls to check too, the callers come with the breaks.
         let call = langspan_core::CallSite {
             path: "src/own.rs".into(),
             line: 1,

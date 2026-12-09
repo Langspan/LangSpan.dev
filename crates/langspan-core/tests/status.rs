@@ -185,7 +185,6 @@ fn an_oversized_view_sheds_history_then_idle_sessions_but_keeps_open_admissions(
             "a session holding an open admission stays"
         );
     }
-    // The least recently active go first.
     assert!(!view.sessions().contains_key("session-359"));
     assert!(view.workspaces().contains_key("w"));
 }
@@ -278,7 +277,6 @@ fn sixteen_sessions_in_one_checkout_keep_what_each_holds_within_a_frame() {
         assert!(summary.omitted.iter().any(|name| name == part), "{part}");
     }
 
-    // A caller that needs every workspace reads them back.
     langspan_core::restore_status(&mut view, &mut summary, &state, &["workspaces"]);
     assert_eq!(view.workspaces().len(), 301);
     assert_eq!(view.writes().len(), 300);
@@ -288,8 +286,6 @@ fn sixteen_sessions_in_one_checkout_keep_what_each_holds_within_a_frame() {
 #[test]
 fn sessions_whose_admissions_were_left_out_go_too_newest_kept() {
     let mut state = shared_checkout();
-    // Each intent is about 9 KiB, never left out while its session is shown:
-    // sixteen cannot fit one frame.
     for index in 0..16u64 {
         let id = format!("session-{index:02}");
         langspan_core::StatusRecord::Intent {
@@ -315,7 +311,6 @@ fn sessions_whose_admissions_were_left_out_go_too_newest_kept() {
     assert!(summary.omitted_open > 0);
     assert!(!view.sessions().is_empty());
     assert_eq!(summary.omitted_sessions, 16 - view.sessions().len() as u64);
-    // The most recently active stay: session-00 was seen last.
     assert!(view.sessions().contains_key("session-00"));
     assert!(!view.sessions().contains_key("session-15"));
     for id in view.intents().keys() {
@@ -350,7 +345,6 @@ fn a_page_resumes_after_its_cursor_at_every_split_without_loss_or_repeat() {
             .unwrap();
         }
     }
-    // What the workspace learned about tests that flip is one record.
     let mut learning = langspan_core::TestLearning::default();
     learning.tests.insert(
         "tests".into(),
@@ -406,8 +400,6 @@ fn a_cursor_position_at_the_integer_limit_is_refused_not_overflowed() {
     }
     .apply(&mut state)
     .unwrap();
-    // The position after this one does not exist: before the fix, adding one
-    // to it panicked in a debug build and wrapped to the first in release.
     let cursor = format!("note:{}:w", usize::MAX);
     match status_records(&state, Some(&cursor)) {
         Err(error) => assert_eq!(error.code, "invalid_cursor"),
@@ -450,8 +442,6 @@ fn paged_records_carry_adoptions_so_the_whole_state_rebuilds_them() {
 fn a_session_that_adopted_many_ended_sessions_still_gets_a_bounded_status() {
     let mut state = base();
     session(&mut state, "adopter", Some(NOW));
-    // Independent ended sessions, each adopted by the same caller: no chain
-    // limit applies, so only the view's own trimming bounds this map.
     for index in 0..2000 {
         let from = format!("ended-session-with-a-long-identifier-{index:05}");
         StatusRecord::Adoption {
@@ -473,8 +463,6 @@ fn a_session_that_adopted_many_ended_sessions_still_gets_a_bounded_status() {
     assert!(summary.omitted.iter().any(|part| part == "adoptions"));
     assert!(view.sessions().contains_key("adopter"));
 
-    // Restored, it holds only the adoptions of sessions still in the view.
-    // The view without session `adopter`: its JSON form, less that session.
     let mut json = serde_json::to_value(&view).unwrap();
     json["sessions"].as_object_mut().unwrap().remove("adopter");
     let mut view: State = serde_json::from_value(json).unwrap();

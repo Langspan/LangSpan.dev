@@ -279,7 +279,6 @@ fn at_most_sixty_four_unacknowledged_messages_are_held_and_the_oldest_go_first()
     assert_eq!(held.len(), MAX_MESSAGES);
     assert_eq!(held[0].message_id, "m69", "newest first");
     assert_eq!(held[63].message_id, "m6", "m0 to m5 were dropped");
-    // A briefing carries at most four, newest first; the rest wait.
     assert_eq!(
         delivered(&mut state, &mut log, "bob", "b1"),
         ["message 69", "message 68", "message 67", "message 66"]
@@ -294,7 +293,6 @@ fn at_most_sixty_four_unacknowledged_messages_are_held_and_the_oldest_go_first()
 #[test]
 fn a_briefing_carries_only_as_many_messages_as_its_text_can_hold() {
     let (mut state, mut log) = ready();
-    // Quotes double when quoted: four of these cannot all fit the text.
     for index in 0..4 {
         run(
             &mut state,
@@ -435,7 +433,6 @@ fn a_handoff_goes_to_exactly_the_first_other_session_that_starts_or_prompts() {
     assert!(delivered(&mut state, &mut log, "bob", "b-b").is_empty());
     assert!(delivered(&mut state, &mut log, "carol", "b-c2").is_empty());
     assert!(state.messages().get("work").is_none_or(Vec::is_empty));
-    // Leases, intents and activity are untouched by a handoff.
     assert!(state.intents().is_empty() && state.leases().is_empty());
 }
 
@@ -475,7 +472,6 @@ fn replaying_the_persisted_events_reproduces_the_same_state() {
     let held: Vec<&Message> = state.messages()["work"].iter().collect();
     assert_eq!(held.len(), 1, "only the broadcast is still owed to carol");
     assert_eq!(held[0].message_id, "m2");
-    // A sent event cannot arrive already acknowledged or malformed.
     let mut forged = held[0].clone();
     forged.message_id = "forged".into();
     forged.text = "two\nlines".into();
@@ -610,7 +606,6 @@ mod headless_handoffs {
 
     #[test]
     fn a_headless_session_takes_a_handoff_written_by_a_headless_session() {
-        // The next step of the same script, with a person's session open too.
         let mut state = workspace();
         register(&mut state, "carol", None, false);
         register(&mut state, "step-1", None, true);
@@ -715,7 +710,6 @@ mod retraction {
         ));
         assert_eq!(unread, ["carol"], "carol was still owed it");
         assert_eq!(disregard, ["bob"]);
-        // A look from the terminal shows it without using it up.
         match run(&mut state, &mut log, "look", brief("bob", false, false)) {
             Outcome::Briefing { briefing } => assert_eq!(briefing.retracted.len(), 1),
             other => panic!("{other:?}"),
@@ -784,7 +778,6 @@ mod retraction {
         ));
         assert_eq!((id.as_str(), unread), ("m2", vec!["carol".to_owned()]));
         assert_eq!(delivered(&mut state, &mut log, "carol", "c1"), ["m3", "m1"]);
-        // The newest is already withdrawn: `last` does not reach past it.
         assert_eq!(
             error_code(run(
                 &mut state,
@@ -794,7 +787,6 @@ mod retraction {
             )),
             "already_retracted"
         );
-        // The owner's newest is the owner's own, not anyone's.
         assert_eq!(
             error_code(run(&mut state, &mut log, "r3", retract("work", None, None))),
             "unknown_message"
@@ -989,7 +981,6 @@ mod retraction {
             send(Some("alice"), Some("carol"), "newer", &[]),
         );
         delivered(&mut state, &mut log, "carol", "c0");
-        // Enough later traffic that "b" leaves the history; "a" is still held.
         for index in 0..MAX_MESSAGES {
             let id = format!("o{index}");
             run(
@@ -1041,7 +1032,6 @@ mod retraction {
                 send(Some("alice"), Some("bob"), &text, &[]),
             );
         }
-        // Bob reads them over several briefings, then alice withdraws all.
         let mut read = 0;
         for round in 0..6 {
             read += delivered(&mut state, &mut log, "bob", &format!("b{round}")).len();
@@ -1123,7 +1113,6 @@ mod retraction {
         assert_eq!(replayed, state);
         assert!(log.iter().any(|event| matches!(event, Event::MessageSent { message, .. } if message.message_id == "m1")),
             "the original stays in the event log");
-        // `status --all` reads the history and the withdrawals still owed.
         assert!(state.retracted_notices().contains_key("carol"));
         let mut rebuilt = State::default();
         for (_, record) in langspan_core::status_records(&state, None).unwrap().1 {
@@ -1131,7 +1120,6 @@ mod retraction {
         }
         assert_eq!(rebuilt.message_history(), state.message_history());
         assert_eq!(rebuilt.retracted_notices(), state.retracted_notices());
-        // A sent event cannot arrive already withdrawn.
         let mut forged = state.message_history()["work"][0].clone();
         forged.message_id = "forged".into();
         forged.acknowledged.clear();
@@ -1193,7 +1181,6 @@ fn a_messages_sender_source_is_kept_for_a_session_and_checked() {
         )),
         Some("shell_hook".into())
     );
-    // The owner has no source to name.
     assert_eq!(
         sent(run(&mut state, &mut log, "m-2", with(None, Some("given")))),
         None

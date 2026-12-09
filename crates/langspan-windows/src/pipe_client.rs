@@ -81,8 +81,6 @@ pub fn connect_pipe(name: &str, deadline: Instant) -> io::Result<PipeStream> {
         }
         let error = io::Error::last_os_error();
         match error.raw_os_error() {
-            // Waits until an instance is free or `wait` passes; the loop then
-            // tries again, and stops at the deadline.
             // SAFETY: `wide_name` is NUL-terminated UTF-16.
             Some(code) if code == ERROR_PIPE_BUSY as i32 => unsafe {
                 WaitNamedPipeW(wide_name.as_ptr(), wait);

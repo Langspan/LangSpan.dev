@@ -41,8 +41,6 @@ fn merged_replacement() -> (World, String, Value, Value) {
 #[test]
 fn merged_promotion_reopens_its_exact_head_and_runs_the_deferred_gate() {
     let (w, tip, _, _) = merged_replacement();
-    // A separate merge on main makes merge-back necessary. Its new trunk
-    // commit has no promotion of its own: the receipt covers the old tip.
     git(&w.work(), &["checkout", "-q", "-B", "main", &tip]);
     w.commit("main.txt", "docs: work merged on main");
     git(&w.work(), &["push", "origin", "main"]);

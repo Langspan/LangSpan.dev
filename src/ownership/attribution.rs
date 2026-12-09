@@ -4,7 +4,7 @@ use super::commit::diff;
 use super::commit_diff::{FileDiff, Hunk, Piece, body_lines, old_first};
 use super::commit_mine::{git_bounded, splits_only_whole};
 use crate::ids::is_own;
-use crate::journal::{self, Entry};
+use crate::ownership::journal::{self, Entry};
 use crate::regions::line_keys::diff_lines;
 use langspan_core::FileState;
 use std::{
@@ -40,7 +40,6 @@ fn hunk_claims<'a, 'b>(
 }
 
 pub(super) fn hunk_owner(me: &str, hunk: &Hunk, path: Option<&journal::FileLines<'_>>) -> Owner {
-    // A piece split off as other sessions' takes lines this session also wrote (`split_hunk`).
     let theirs_piece = hunk.piece.is_some_and(|piece| piece.side == Side::Theirs);
     let (mut total, mut own, mut shared) = (0, 0, 0);
     let mut others = BTreeSet::new();
@@ -146,27 +145,45 @@ pub(super) fn pieces(
     if (rn + 1).saturating_mul(an + 1) > MAX_RUN_PAIRS {
         return Err(ORDER);
     }
-    // `best[at(i, j, last)]`: from `r[i..]` and `a[j..]` after side `last`
-    // (0: none, 1: Mine, 2: Theirs), max paired pieces, count of optimal orders
-    // (capped at 2), and first transition.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum LastSide {
+        None,
+        Mine,
+        Theirs,
+    }
+    impl LastSide {
+        const ALL: [Self; 3] = [Self::None, Self::Mine, Self::Theirs];
+        fn from_side(side: Side) -> Self {
+            match side {
+                Side::Mine => Self::Mine,
+                Side::Theirs => Self::Theirs,
+            }
+        }
+        fn index(self) -> usize {
+            match self {
+                Self::None => 0,
+                Self::Mine => 1,
+                Self::Theirs => 2,
+            }
+        }
+    }
     #[derive(Clone, Copy, Default)]
     struct Best {
         pairs: usize,
         orders: u8,
         next: Option<(Side, bool, bool)>,
     }
-    let at = |i: usize, j: usize, last: usize| (i * (an + 1) + j) * 3 + last;
-    let code = |s| if s == Side::Mine { 1 } else { 2 };
+    let at = |i: usize, j: usize, last: LastSide| (i * (an + 1) + j) * 3 + last.index();
     let mut best = vec![Best::default(); (rn + 1) * (an + 1) * 3];
     for i in (0..=rn).rev() {
         for j in (0..=an).rev() {
-            for last in 0..3 {
+            for last in LastSide::ALL {
                 let mut here = Best::default();
                 if i == rn && j == an {
                     here.orders = 1;
                 } else {
                     for side in [Side::Mine, Side::Theirs] {
-                        if code(side) == last {
+                        if LastSide::from_side(side) == last {
                             continue;
                         }
                         let can_r = r.get(i).is_some_and(|run| run.0 == side);
@@ -175,8 +192,11 @@ pub(super) fn pieces(
                             if (take_r && !can_r) || (take_a && !can_a) {
                                 continue;
                             }
-                            let next_idx =
-                                at(i + usize::from(take_r), j + usize::from(take_a), code(side));
+                            let next_idx = at(
+                                i + usize::from(take_r),
+                                j + usize::from(take_a),
+                                LastSide::from_side(side),
+                            );
                             let then = best.get(next_idx).copied().unwrap_or_default();
                             if then.orders == 0 {
                                 continue;
@@ -205,7 +225,7 @@ pub(super) fn pieces(
         1 => {}
         _ => return Err(ORDER),
     }
-    let (mut i, mut j, mut last) = (0, 0, 0);
+    let (mut i, mut j, mut last) = (0, 0, LastSide::None);
     let mut out = Vec::new();
     while let Some((side, take_r, take_a)) = best.get(at(i, j, last)).and_then(|b| b.next) {
         out.push((
@@ -221,7 +241,11 @@ pub(super) fn pieces(
                 0
             },
         ));
-        (i, j, last) = (i + usize::from(take_r), j + usize::from(take_a), code(side));
+        (i, j, last) = (
+            i + usize::from(take_r),
+            j + usize::from(take_a),
+            LastSide::from_side(side),
+        );
     }
     Ok(out)
 }
@@ -382,14 +406,12 @@ fn split_hunk<'a>(
             .map(|key| side(me, claims.get(key.as_str())))
             .collect::<Option<Vec<Side>>>()
     };
-    // A line no session wrote keeps the hunk whole: it is not known.
     let (Some(mut removed), Some(mut added)) = (
         sides(&hunk.removed, &path.removed),
         sides(&hunk.added, &path.added),
     ) else {
         return Ok(None);
     };
-    // Lines both this session and another wrote go with surrounding lines while own copies remain.
     let mut given = false;
     if let Some(shared) = shared {
         let resolve = |keys: &'a [String], claims: &BTreeMap<&str, BTreeSet<&str>>, s: &[Side]| {
@@ -428,7 +450,6 @@ fn split_hunk<'a>(
     }
     let has = |target| removed.iter().chain(&added).any(|&s| s == target);
     if !has(Side::Mine) {
-        // Wholly peers' once shared lines go with them: emit one Theirs piece so they stay theirs.
         return Ok(given.then(|| {
             cut(
                 hunk,
@@ -614,7 +635,6 @@ impl<'a> Copies<'a> {
         {
             return Err(COMMITTED_COPY);
         }
-        // Take the larger count between the command's diff and HEAD..worktree.
         let count = |key: &str, side: fn(&Hunk) -> &Vec<String>| {
             [file, full]
                 .into_iter()
@@ -681,7 +701,6 @@ fn committed_since(
             Some((commit, seconds))
         })
         .collect::<Option<_>>()?;
-    // With no reflog, no move since the write can be ruled out.
     if moves.is_empty() {
         return None;
     }
@@ -721,8 +740,6 @@ pub(super) fn file_owners(
     reading: Reading,
 ) -> FileOwners {
     let path = claims.get(file.path.as_str());
-    // Oversize files or own unknown-line edits are attributed whole; peers' unknown-line
-    // edits still allow per-hunk attribution guarded by copy counts (#99).
     let oversize = fs::symlink_metadata(root.join(&file.path))
         .is_ok_and(|m| m.len() > journal::MAX_FILE_BYTES);
     let unknown_own = path.is_some_and(|p| p.unknown.iter().any(|s| is_own(me, s)));
@@ -814,7 +831,6 @@ pub(crate) fn is_live(live: &BTreeSet<String>, session: &str) -> bool {
             return true;
         }
         match name.rsplit_once('.') {
-            // `source.host` is the shortest session ID.
             Some((parent, _)) if parent.contains('.') => name = parent,
             _ => return false,
         }
@@ -843,3 +859,20 @@ pub(super) fn lines_of(hunk: &Hunk) -> String {
 #[cfg(test)]
 #[path = "../../tests/properties/attribution.rs"]
 mod properties;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pieces_pairs_alternating_mine_and_theirs_runs_uniquely() {
+        assert_eq!(
+            pieces(
+                &[Side::Mine, Side::Theirs],
+                &[Side::Mine, Side::Mine, Side::Theirs],
+            ),
+            Ok(vec![(Side::Mine, 1, 2), (Side::Theirs, 1, 1)])
+        );
+        assert!(pieces(&[Side::Mine], &[Side::Theirs]).is_err());
+    }
+}

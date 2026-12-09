@@ -181,7 +181,6 @@ impl Index {
             )?;
             tx.commit()?;
         }
-        // Files may have changed while down: a scan this run rewrites each summary.
         connection.execute("DELETE FROM scan_summary", [])?;
         // Tables added without a schema bump; older index files gain them in place.
         connection.execute_batch(
@@ -352,8 +351,6 @@ impl Index {
                         None,
                     ),
                 };
-                // Counts for the write-time break check (ADR 0029): never for
-                // a new name or a count change.
                 let arity = |sig| {
                     (label != "added" && number.is_none())
                         .then(|| counts(sig))
@@ -378,8 +375,6 @@ impl Index {
             })
             .take(langspan_core::NOTICE_CHANGES)
             .collect::<Vec<_>>();
-        // Dropping or renaming a name only this session's unmerged work defines
-        // is news to no one; signature or count changes stay visible.
         let own = self.unreleased(workspace_id, path)?;
         let changes: Vec<InterfaceChange> = changes
             .into_iter()
@@ -612,7 +607,7 @@ impl Index {
     /// `deadline`.
     pub(crate) fn export(
         &self,
-        of: &crate::registration::Registration,
+        of: &crate::ids::registration::Registration,
         out: &mut impl std::io::Write,
         now_ms: u64,
         deadline: Instant,
@@ -724,7 +719,7 @@ impl Index {
     /// does not already hold. All or nothing on error or `deadline`.
     pub(crate) fn import(
         &mut self,
-        of: &crate::registration::Registration,
+        of: &crate::ids::registration::Registration,
         scan: &ScanView,
         input: &mut impl std::io::BufRead,
         apply: bool,
@@ -818,8 +813,6 @@ pub(super) fn innermost<'a>(
     let mut definitions: Vec<&Symbol> = symbols.iter().collect();
     definitions.sort_by_key(|s| (s.line, std::cmp::Reverse(s.end_line)));
     let mut definitions = definitions.into_iter().peekable();
-    // A callee's name can sit on a later line than a call nested in its
-    // receiver, so calls are visited in line order.
     let mut order: Vec<(usize, u32)> = calls.iter().enumerate().map(|(i, c)| (i, c.line)).collect();
     order.sort_by_key(|&(_, line)| line);
     let mut open: Vec<&Symbol> = Vec::new();
@@ -954,7 +947,7 @@ pub(super) fn read_exact_version(
         .take(max as u64 + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    (bytes.len() <= max && crate::sha256::hex(&crate::sha256::digest(&bytes)) == digest)
+    (bytes.len() <= max && crate::ids::sha256::hex(&crate::ids::sha256::digest(&bytes)) == digest)
         .then_some(bytes)
 }
 

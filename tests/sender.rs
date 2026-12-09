@@ -204,7 +204,6 @@ fn a_message_from_an_agents_shell_names_that_agent_without_from() {
     let message = sent(&output);
     assert_eq!(message["from"], id(ALICE));
     assert_eq!(message["sender_source"], "shell_hook");
-    // `--from` naming the same session is accepted.
     let again = f.through(
         ALICE,
         "c2",
@@ -244,7 +243,6 @@ fn two_sessions_running_it_at_once_are_refused_and_asked_for_from() {
     let error = refused(&f.shell(&command));
     assert!(error.contains("--from"), "{error}");
     assert_eq!(f.sent_messages(), 0);
-    // `--from` picks one of them.
     let picked = f.shell(&f.command(&format!(
         "message work 'x' --from {} --request-id m-2 --json",
         id(BOB)
@@ -269,7 +267,6 @@ fn from_a_terminal_the_sender_is_the_owner_or_given_by_hand() {
     )));
     assert_eq!(by_hand["from"], id(ALICE));
     assert_eq!(by_hand["sender_source"], "given");
-    // The reader's line says so; the sender's own shell message does not.
     let line = f.briefing(BOB);
     assert!(
         line.contains(&format!(
@@ -310,12 +307,10 @@ fn remember_and_handoff_take_the_running_session_too() {
     );
     let reply: Value = serde_json::from_slice(&note.stdout).unwrap();
     assert_eq!(reply["outcome"]["note"]["author"], id(ALICE), "{reply}");
-    // From a terminal the note stays the owner's.
     let owned = f.terminal("remember work 'owner note' --request-id n-2 --json");
     let reply: Value = serde_json::from_slice(&owned.stdout).unwrap();
     assert!(reply["outcome"]["note"]["author"].is_null(), "{reply}");
 
-    // A handoff names its own session: another one's shell may not send it.
     let error = refused(&f.through(
         BOB,
         "c2",
@@ -525,8 +520,6 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
             work.display()
         )
     };
-    // Host process 1 (live Antigravity host) keeps its outer process alive
-    // while its open sender record sits in `STATE/shell/`.
     let mut agy = support::Owned::spawn(
         Process::new("/bin/sh")
             .args([
@@ -568,8 +561,6 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
         "expected the live Antigravity host's open sender record: {open_runs:#?}"
     );
 
-    // Host process 2 (independent Codex host) runs its own hook and sends its
-    // message while Antigravity's record is still open.
     let codex_out = Process::new("/bin/sh")
         .args([
             "-c",
@@ -591,8 +582,6 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
     let lookup: Value = serde_json::from_slice(&lookup.stdout).unwrap();
     assert_eq!(lookup["outcome"]["status"]["from"], codex, "{lookup}");
 
-    // An unhooked terminal call with an explicit `--from` also succeeds while
-    // Antigravity's open record belongs to another process tree.
     let terminal_out = f.terminal(&format!(
         "message work 'codex terminal' --from {codex} --request-id codex-msg-3 --json"
     ));
@@ -603,9 +592,6 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
     agy_in.write_all(b"done\n").unwrap();
     assert!(agy.child().wait().unwrap().success());
 
-    // Even when an open Antigravity sender record shares the same parent
-    // process (such as an integrated terminal inside the same IDE host), a
-    // distinct request ID from Codex is not attributed to Antigravity.
     let shared_pre = json!({
         "conversationId": agy_conv,
         "workspacePaths": [work],
@@ -657,8 +643,6 @@ fn two_independent_host_processes_sending_in_one_checkout_keep_their_own_senders
     assert_eq!(shared_msg["from"], codex);
     assert_eq!(shared_msg["sender_source"], "given");
 
-    // A caller explicitly naming another session inside its own shell hook is
-    // still refused with `sender_differs`, and no message is recorded.
     let spoof_cmd = f.command(&format!(
         "message work 'spoof' --from {codex} --request-id spoof-1 --json"
     ));
@@ -706,6 +690,7 @@ fn an_unverifiable_legacy_shell_record_explains_unclear_caller_without_sending()
         "session_id": "antigravity.legacy-session",
         "workspace": fs::canonicalize(&work).unwrap(),
         "started_ms": 1,
+        "started_clock_ms": 1,
         "admitted": false,
         "before": { "Err": "legacy" },
         "finished_ms": null,

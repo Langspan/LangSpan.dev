@@ -62,7 +62,6 @@ proptest! {
     }
 }
 
-// The fixed graph exposes the definitions added or removed and both counts.
 proptest! {
     #![proptest_config(config())]
 

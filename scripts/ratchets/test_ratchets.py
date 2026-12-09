@@ -14,7 +14,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-import ratchets  # noqa: E402
+import ratchets  # noqa: E402 imported after the sys.path insert above
 
 
 def fn(name, body_lines, vis="pub "):
@@ -74,8 +74,6 @@ class Lexing(unittest.TestCase):
         self.assertEqual(self.source.functions(), {"hidden": 1, "strings": 8, "borrowed": 3})
 
     def test_pub_counts_declared_items_only(self):
-        # Counted, LIMIT, strings, borrowed, Last; not `pub use`, `pub(crate)`
-        # or an item of a test module.
         self.assertEqual(self.source.pub_items(), 5)
 
 
@@ -272,7 +270,6 @@ class Indexing(unittest.TestCase):
             self.assertEqual(ratchets.Source(f.read()).indexing(), (6, 3))
 
     def test_indexing_a_string_literal_counts(self):
-        # Each kind of string literal Rust can index, then literals that aren't indexed.
         src = (
             "fn f(i: usize) -> u8 {\n"
             '    let a = b"abc"[i];\n'
@@ -295,7 +292,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(source.indexing(), (1, 0))
 
     def test_indexing_across_a_comment_counts(self):
-        # Each operand kind, then block, nested, doc and line comments before `[`.
         src = (
             "fn f(v: &[u8], i: usize) -> u8 {\n"
             "    let a = v /* element */ [i];\n"
@@ -311,7 +307,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (5, 2))
 
     def test_a_comment_before_an_array_or_slice_pattern_is_not_indexing(self):
-        # A keyword or punctuation before the comment starts a literal, type or pattern.
         src = (
             "fn f(v: &mut /* c */ [u8]) -> /* c */ [u8; 2] {\n"
             "    let /* c */ [a, b] = [1, 2];\n"
@@ -325,7 +320,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
 
     def test_every_keyword_that_starts_an_array_type_or_pattern_after_a_comment(self):
-        # Each keyword rustfmt can leave before a comment and then `[`: none is an operand.
         src = (
             "impl<T> Tr for /* c */ [T] where /* c */ [T; 1]: Sized {}\n"
             "fn f(p: *const /* c */ [u8], q: *mut /* c */ [u8]) {\n"
@@ -340,7 +334,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
 
     def test_a_raw_identifier_spelled_as_a_keyword_is_an_operand(self):
-        # `r#match` is a variable, not the keyword, with or without a comment.
         src = (
             "fn f(i: usize) -> u8 {\n"
             "    let r#match = [1, 2];\n"
@@ -355,7 +348,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (2, 2))
 
     def test_a_lifetime_or_label_before_a_comment_is_not_an_operand(self):
-        # A lifetime starts a slice type and a label a break value; neither is indexed.
         src = (
             "pub fn f(v: &'static /* bytes */ [u8]) {}\n"
             "fn g<'a>(v: &'a /* c */ [u8], w: &'a1 /* c */ [u8]) {}\n"
@@ -366,8 +358,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
 
     def test_an_attribute_before_a_comment_is_not_an_operand(self):
-        # An attribute's `]` ends the attribute, so the `[` after the comment starts
-        # a pattern or an array, however deeply the attribute nests its brackets.
         src = (
             "fn f(v: [u8; 2]) {\n"
             "    match v { #[allow(unused_variables)] /* row */ [a, b] => {} }\n"
@@ -380,7 +370,6 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
 
     def test_an_attribute_with_a_comment_inside_its_opening_is_not_an_operand(self):
-        # A comment may sit between `#`, `!` and `[`; the attribute still ends at its `]`.
         src = (
             "fn f(v: [u8; 2]) {\n"
             "    #![allow(unused)]\n"
@@ -393,16 +382,13 @@ class Indexing(unittest.TestCase):
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
 
     def test_a_long_comment_after_an_operand_is_read_in_linear_time(self):
-        # A timing bound: the backtracking form took minutes on this, the linear one milliseconds.
         src = "fn f(a: u8) -> u8 {\n    a /* " + "c " * 50000 + "*/\n}\n"
         started = time.monotonic()
         self.assertEqual(ratchets.Source(src).indexing(), (0, 0))
         self.assertLess(time.monotonic() - started, 5)
-        # A comment then `[` still counts, and spacing alone still does not.
         self.assertEqual(ratchets.Source("fn f() { a /* c */ [0]; b [0]; }\n").indexing(), (1, 0))
 
     def test_a_bracket_that_closes_an_expression_before_a_comment_is_an_operand(self):
-        # Only an attribute's `]` is excluded: an array or an index still gets indexed.
         src = (
             "fn f(x: [[u8; 2]; 2], i: usize) -> u8 {\n"
             "    let a = [1, 2] /* c */ [i];\n"
@@ -706,7 +692,6 @@ class Namespaces(unittest.TestCase):
         failures = self.failures()
         self.assertIn("module a now depends on b, a new cycle edge", failures[0])
         self.assertIn("src/b.rs: module b now depends on a", failures[1])
-        # Rows recorded before the move name the old module, c.
         self.ws.write("scripts/ratchets/baseline/src/a.rs.tsv", "edge\tc\n")
         self.ws.write("scripts/ratchets/baseline/src/b/c.rs.tsv", "edge\ta\n")
         self.assertEqual(self.ws.check(), ([], []))
@@ -750,7 +735,6 @@ class Namespaces(unittest.TestCase):
         self.assertEqual(len(self.failures()), 1)
         self.assertIn("src/b.rs: module b now depends on b::x, a new adapter (a pipeline may not name b::x) edge",
                       self.failures()[0])
-        # The adapter may use its namespace's root, and another namespace may name it.
         self.ws.write("src/b.rs", "mod x;\nmod y;\n")
         self.ws.write("src/b/x.rs", "fn parse() { super::Thing; }\n")
         self.ws.write("src/a.rs", "use crate::b::x::parse;\n")
@@ -765,6 +749,39 @@ class Namespaces(unittest.TestCase):
         self.ws.record("src/b/x.rs")
         self.assertEqual(self.ws.baseline("src/b/x.rs"), "edge\tb::y\n")
 
+    def test_three_component_roles_are_distinct_nodes_and_reject_deeper_roles(self):
+        self.namespaces(
+            "namespace\thook\tapplication",
+            "namespace\tother\tapplication",
+            "namespace\tmcp\tinterface",
+            "role\thook::watcher\tmodule",
+            "role\thook::watcher::turn\tmodule",
+            "allow\thook\thook::watcher::turn",
+            "allow\thook::watcher\thook::watcher::turn",
+            "only\thook\thook\thook::watcher",
+        )
+        self.ws.remove("src/a.rs")
+        self.ws.remove("src/b.rs")
+        self.ws.write("src/hook.rs", "mod watcher;\nfn f() { crate::hook::watcher::turn::mark(); }\n")
+        self.ws.write("src/hook/watcher.rs", "mod turn;\nfn g() { turn::mark(); }\n")
+        self.ws.write("src/hook/watcher/turn.rs", "pub(crate) fn mark() {}\n")
+        self.ws.write("src/other.rs", "")
+        self.ws.write("src/mcp.rs", "")
+        self.assertEqual(self.failures(), [])
+        self.ws.write("src/hook.rs", "mod watcher;\nfn f() { crate::hook::watcher::g(); }\n")
+        self.assertIn("module hook now depends on hook::watcher, a new same-layer", "\n".join(self.failures()))
+        self.ws.write("src/hook.rs", "mod watcher;\n")
+        self.ws.write("src/hook/watcher/turn.rs", "fn mark() { super::g(); crate::other::x(); }\n")
+        failures = "\n".join(self.failures())
+        self.assertIn("module hook::watcher::turn now depends on hook::watcher, a new cycle", failures)
+        self.assertIn("module hook::watcher::turn now depends on other, a new same-layer", failures)
+        self.ws.write("src/hook/watcher/turn.rs", "")
+        self.ws.write("src/mcp.rs", "fn f() { crate::hook::watcher::turn::mark(); }\n")
+        self.assertIn("module mcp now depends on hook::watcher::turn, a new only-list", "\n".join(self.failures()))
+        self.namespaces("namespace\ta\t-", "role\ta::b::c::d\tmodule")
+        with self.assertRaisesRegex(ratchets.RatchetError, "namespaces.tsv:3: expected"):
+            self.ws.check()
+
     def test_ownership_reads_the_journal_and_the_journal_cannot_call_commit(self):
         with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:
             self.ws.write(ratchets.NAMESPACES, policy.read())
@@ -773,20 +790,20 @@ class Namespaces(unittest.TestCase):
         self.ws.remove("src/b.rs")
         for module in (*namespaces.layer, *namespaces.roles):
             self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
-        self.ws.write("src/lib.rs", "mod ownership;\nmod journal;\n")
-        self.ws.write("src/ownership.rs", "use crate::{journal::entries_for, ownership::reformat::authors};\n")
+        self.ws.write("src/lib.rs", "mod ownership;\n")
+        self.ws.write("src/ownership.rs", "pub mod journal;\nuse crate::{ownership::journal::entries_for, ownership::reformat::authors};\n")
         self.assertEqual(ratchets.Workspace(self.ws.root).debt(), {})
-        baseline = "baseline/src/journal.rs.tsv"
+        baseline = "baseline/src/ownership/journal.rs.tsv"
         path = os.path.join(HERE, baseline)
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as source:
                 self.ws.write("scripts/ratchets/" + baseline, source.read())
         self.assertEqual(self.failures(), [])
         self.ws.write("src/lib.rs", "pub use ownership::commit;\n")
-        self.ws.write("src/journal.rs", "use crate::commit::live_sessions;\n")
+        self.ws.write("src/ownership/journal.rs", "use crate::commit::live_sessions;\n")
         debt = ratchets.Workspace(self.ws.root).debt()
-        self.assertEqual(debt["journal"], {"ownership": "cycle"})
-        self.assertIn("module journal now depends on ownership, a new cycle edge",
+        self.assertEqual(debt["ownership::journal"], {"ownership": "cycle"})
+        self.assertIn("module ownership::journal now depends on ownership, a new cycle edge",
                       "\n".join(self.failures()))
 
     def test_ownership_readers_reject_retired_imports_with_the_repository_baselines(self):
@@ -798,12 +815,12 @@ class Namespaces(unittest.TestCase):
         for module in (*namespaces.layer, *namespaces.roles):
             self.ws.write("src/" + module.replace("::", "/") + ".rs", "")
         cases = {
-            "ownership/adopt": ("ownership::formatter", "journal"),
-            "briefing": ("ownership::formatter", "journal"),
-            "briefing/recent": ("ownership::formatter", "journal"),
-            "briefing/trail": ("journal",),
-            "ownership/formatter": ("commit", "ownership::commit", "journal", "hook"),
-            "hook": ("ownership::adopt", "commit", "ownership::formatter", "journal", "ownership::lines", "recent", "since",
+            "ownership/adopt": ("ownership::formatter", "ownership::journal"),
+            "briefing": ("ownership::formatter", "ownership::journal"),
+            "briefing/recent": ("ownership::formatter", "ownership::journal"),
+            "briefing/trail": ("ownership::journal",),
+            "ownership/formatter": ("commit", "ownership::commit", "ownership::journal", "hook"),
+            "hook": ("ownership::adopt", "commit", "ownership::formatter", "ownership::journal", "ownership::lines", "recent", "since",
                      "trail", "ownership::commit", "briefing::recent", "briefing::since", "briefing::trail"),
         }
         for reader in cases:
@@ -868,9 +885,10 @@ class Namespaces(unittest.TestCase):
                 self.assert_repository_edge_rejected(f"install::{name}", "daemon")
 
     def test_moved_git_modules_reject_unrelated_dependencies(self):
-        for name in ("observer", "sha1"):
+        for name in ("observer", "remote", "sha1"):
             with self.subTest(name=name):
                 self.assert_repository_edge_rejected(f"git::{name}", "daemon")
+        self.assert_repository_edge_rejected("git", "git::remote")
 
     def test_moved_person_modules_reject_unrelated_dependencies(self):
         for name in ("briefing_stats", "collisions", "count", "diagnostics", "git_trouble",
@@ -886,11 +904,17 @@ class Namespaces(unittest.TestCase):
     def test_definition_checks_cannot_import_the_daemon(self):
         self.assert_repository_edge_rejected("checks::definitions", "daemon")
 
+    def test_moved_checks_modules_reject_unrelated_dependencies(self):
+        self.assert_repository_edge_rejected("checks::test_output", "daemon", "checks::definitions")
+        self.assert_repository_edge_rejected("checks::rewrite", "daemon", "checks::test_output")
+        self.assert_repository_edge_rejected("checks::integrate", "daemon", "checks::definitions")
+        self.assert_repository_edge_rejected("checks::landing", "daemon", "briefing")
+
     def test_only_the_ownership_worktree_calls_the_formatter_and_lines(self):
         self.assert_repository_edge_rejected("ownership", "ownership::formatter", "ownership::lines")
 
     def test_moved_ownership_modules_reject_unrelated_dependencies(self):
-        for name in ("adopt", "formatter", "lines", "reformat"):
+        for name in ("adopt", "formatter", "journal", "lines", "reformat"):
             with self.subTest(name=name):
                 self.assert_repository_edge_rejected(f"ownership::{name}", "daemon")
 
@@ -1043,12 +1067,26 @@ class Namespaces(unittest.TestCase):
     def test_mcp_cannot_call_the_cli_doctor(self):
         self.assert_repository_edge_rejected("mcp", "cli")
 
+    def test_cli_task_skills_keeps_its_dependency_boundaries(self):
+        self.assert_repository_edge_rejected("mcp", "cli::task_skills")
+        self.assert_repository_edge_rejected("cli::task_skills", "daemon")
+        self.assert_repository_edge_rejected("cli::task_skills", "cli")
+
     def test_store_cannot_read_request_ids_from_the_wait_hook(self):
         self.assert_repository_edge_rejected("store", "hook::wait")
 
     def test_hook_spool_and_wait_cannot_import_other_application_modules(self):
         for reader in ("hook::spool", "hook::wait"):
             self.assert_repository_edge_rejected(reader, "briefing")
+
+    def test_hook_between_steps_and_watch_turn_keep_their_boundaries(self):
+        self.assert_repository_edge_rejected("hook", "hook::between_steps")
+        self.assert_repository_edge_rejected("hook::between_steps", "hook")
+        self.assert_repository_edge_rejected("hook::between_steps::watch_turn", "hook::between_steps")
+        self.assert_repository_edge_rejected("hook::between_steps::watch_turn", "briefing")
+        self.assert_repository_edge_rejected("hook::between_steps::watch_turn", "mcp")
+        self.assert_repository_edge_rejected("mcp", "hook::between_steps")
+        self.assert_repository_edge_rejected("mcp", "hook::between_steps::watch_turn")
 
     def test_hook_can_read_only_its_permitted_module_children(self):
         with open(os.path.join(HERE, "namespaces.tsv"), encoding="utf-8") as policy:
@@ -1393,6 +1431,223 @@ class StrIds(unittest.TestCase):
             self.ws.check()
 
 
+class Suppressions(unittest.TestCase):
+    SOURCE = (
+        "#![allow(clippy::ptr_arg)]\n"
+        "#![expect(clippy::too_many_arguments)]\n"
+        "#[allow(dead_code)]\n"
+        "fn one() {}\n"
+        "#[expect(unused_variables)]\n"
+        "fn two(x: u8) {}\n"
+        "#[allow(clippy::too_many_arguments, clippy::ptr_arg)]\n"
+        "fn three() {\n"
+        '    let s = "#[allow(dead_code)]";\n'
+        '    let r = r#"#![expect(unused)]"#;\n'
+        "    // #[allow(dead_code)]\n"
+        "    /* #[expect(unused)] */\n"
+        "}\n"
+        "#[cfg(test)]\nmod tests {\n    #[allow(dead_code)]\n    fn helper() {}\n}\n"
+    )
+
+    def setUp(self):
+        self.ws = Workspace(self)
+        self.ws.write("src/a.rs", self.SOURCE)
+        self.ws.write("src/b.rs", "")
+        self.ws.write("tests/integration.rs", "#[allow(dead_code)]\nfn helper() {}\n")
+        self.ws.write(ratchets.SUPPRESSIONS, "langspan\t5\ncore\t0\ntests\t2\n")
+
+    def test_the_fixture_counts_production_and_test_code_against_their_own_rows(self):
+        self.assertEqual(ratchets.Source(self.SOURCE).suppressions(), 5)
+        self.assertEqual(ratchets.Source(self.SOURCE).test_suppression_lines(), [16])
+        self.assertEqual(ratchets.test_suppression_sites(ratchets.Workspace(self.ws.root)),
+                         {"src/a.rs": [16], "tests/integration.rs": [1]})
+        self.assertEqual(self.ws.check(), ([], []))
+
+    def test_a_planted_test_suppression_fails_against_the_test_code_row(self):
+        git(self.ws.root, "init", "-q")
+        git(self.ws.root, "add", "-A")
+        git(self.ws.root, "commit", "-q", "-m", "base")
+        self.ws.write("tests/integration.rs", "#[allow(dead_code)]\nfn helper() {}\n#[expect(unused)]\nfn more() {}\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("test code: 3 lint suppressions, cap 2, 1 more; new: tests/integration.rs:3", failures[0])
+        self.assertNotIn("crate langspan", failures[0])
+
+    def test_a_cfg_attr_test_suppression_counts_as_test_code_not_production(self):
+        git(self.ws.root, "init", "-q")
+        git(self.ws.root, "add", "-A")
+        git(self.ws.root, "commit", "-q", "-m", "base")
+        self.ws.write("src/b.rs", "#[cfg_attr(test, allow(dead_code))]\nfn only_tests_call_it() {}\n")
+        self.ws.write("tests/integration.rs", "#[allow(dead_code)]\nfn helper() {}\n#[cfg_attr(test, expect(unused))]\nfn more() {}\n")
+        self.assertEqual(ratchets.Source("#[cfg_attr(test, allow(dead_code))]\nfn f() {}\n").suppressions(), 0)
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("test code: 4 lint suppressions, cap 2, 2 more; new: src/b.rs:1, tests/integration.rs:3", failures[0])
+        self.assertNotIn("crate langspan", failures[0])
+
+    def test_test_modules_benches_and_crate_tests_count_and_fixtures_do_not(self):
+        self.ws.write("src/b.rs", "#[cfg(test)]\nmod b_tests;\n")
+        self.ws.write("src/b/b_tests.rs", "#[allow(dead_code)]\nfn h() {}\n")
+        self.ws.write("benches/speed.rs", "#![allow(unused)]\n")
+        self.ws.write("crates/core/tests/it.rs", "#[expect(dead_code)]\nfn h() {}\n")
+        self.ws.write("tests/fixtures/sample.rs", "#[allow(dead_code)]\nfn h() {}\n")
+        sites = ratchets.test_suppression_sites(ratchets.Workspace(self.ws.root))
+        self.assertEqual(sorted(sites), ["benches/speed.rs", "crates/core/tests/it.rs", "src/a.rs",
+                                         "src/b/b_tests.rs", "tests/integration.rs"])
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("test code: 5 lint suppressions, cap 2, 3 more", failures[0])
+
+    def test_without_a_tests_row_test_code_allows_none(self):
+        self.ws.write(ratchets.SUPPRESSIONS, "langspan\t5\ncore\t0\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("test code: 2 lint suppressions, cap 0, 2 more", failures[0])
+
+    def test_removing_a_test_suppression_tightens_the_tests_row_and_never_raises_it(self):
+        self.ws.write("tests/integration.rs", "fn helper() {}\n")
+        failures, improvements = self.ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1, improvements)
+        self.assertIn("test code: 1 lint suppressions, cap 2", improvements[0])
+        self.ws.tighten(ratchets.SUPPRESSIONS)
+        with open(os.path.join(self.ws.root, ratchets.SUPPRESSIONS), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "langspan\t5\ncore\t0\ntests\t1\n")
+        self.ws.write("tests/integration.rs", "#[allow(dead_code)]\nfn helper() {}\n")
+        self.ws.tighten(ratchets.SUPPRESSIONS)
+        with open(os.path.join(self.ws.root, ratchets.SUPPRESSIONS), encoding="utf-8") as f:
+            self.assertIn("tests\t1\n", f.read())
+
+    def test_comments_and_strings_do_not_count_and_inner_expect_counts(self):
+        ignored = (
+            "// #[allow(dead_code)]\n"
+            "/* #![expect(unused)] */\n"
+            'fn f() { let _ = ("#[allow(unused)]", r#"#![expect(dead_code)]"#); }\n'
+        )
+        self.assertEqual(ratchets.Source(ignored).suppressions(), 0)
+        self.assertEqual(ratchets.Source("#![expect(clippy::type_complexity)]\n").suppressions(), 1)
+
+    def test_planted_suppression_fails_and_removing_it_passes(self):
+        self.ws.write("src/b.rs", "#[allow(dead_code)]\nfn extra() {}\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("crate langspan: 6 lint suppressions, cap 5, 1 more", failures[0])
+        self.assertIn("src/b.rs:1", failures[0])
+        self.ws.write("src/b.rs", "")
+        self.assertEqual(self.ws.check(), ([], []))
+
+    def test_planted_suppression_in_git_repo_names_new_site(self):
+        git(self.ws.root, "init", "-q")
+        git(self.ws.root, "add", "-A")
+        git(self.ws.root, "commit", "-q", "-m", "base")
+        self.ws.write("src/b.rs", "fn keep() {}\n#[allow(dead_code)]\nfn extra() {}\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("new: src/b.rs:2", failures[0])
+        self.assertNotIn("src/a.rs", failures[0])
+
+    def test_a_crate_without_a_row_allows_none(self):
+        self.ws.write(ratchets.SUPPRESSIONS, "langspan\t5\ntests\t2\n")
+        self.ws.write("crates/core/src/lib.rs", "#![expect(dead_code)]\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("crate core: 1 lint suppressions, cap 0, 1 more", failures[0])
+        self.assertIn("crates/core/src/lib.rs:1", failures[0])
+
+    def test_removing_suppressions_can_be_tightened_and_never_raises(self):
+        self.ws.write("src/a.rs", "#![allow(clippy::ptr_arg)]\n#[expect(dead_code)]\nfn one() {}\n")
+        failures, improvements = self.ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 2, improvements)
+        self.assertIn("crate langspan: 2 lint suppressions, cap 5", improvements[0])
+        self.assertIn(f"--tighten {ratchets.SUPPRESSIONS}", improvements[0])
+        self.assertIn("test code: 1 lint suppressions, cap 2", improvements[1])
+        self.ws.tighten(ratchets.SUPPRESSIONS)
+        with open(os.path.join(self.ws.root, ratchets.SUPPRESSIONS), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "langspan\t2\ncore\t0\ntests\t1\n")
+        self.assertEqual(self.ws.check(), ([], []))
+        self.ws.write("src/b.rs", "#[allow(dead_code)]\nfn extra() {}\n")
+        self.ws.tighten(ratchets.SUPPRESSIONS)
+        with open(os.path.join(self.ws.root, ratchets.SUPPRESSIONS), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "langspan\t2\ncore\t0\ntests\t1\n")
+        self.assertEqual(len(self.ws.check()[0]), 1)
+
+    def test_cfg_attr_counts_production_predicates_and_exempts_exact_test(self):
+        self.ws.write("src/b.rs", "#[cfg_attr(not(test), allow(dead_code))]\nfn extra() {}\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("crate langspan: 6 lint suppressions, cap 5, 1 more", failures[0])
+        self.assertIn("src/b.rs:1", failures[0])
+
+        self.ws.write(
+            "src/b.rs",
+            "#[cfg_attr(test, allow(dead_code))]\n"
+            "fn test_only() {}\n"
+            "#![cfg_attr(test, expect(unused))]\n"
+            "#[cfg_attr(not(test), derive(Debug))]\n"
+            "struct S;\n",
+        )
+        failures, improvements = self.ws.check()
+        self.assertEqual(improvements, [])
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("test code: 4 lint suppressions, cap 2, 2 more", failures[0])
+        self.assertNotIn("crate langspan", failures[0])
+
+        cases = [
+            ("#[cfg_attr(not(test), allow(dead_code))]\nfn f() {}\n", 1),
+            ("#![cfg_attr(all(), expect(unused))]\n", 1),
+            ("#[cfg_attr(any(test, unix), allow(dead_code))]\nfn f() {}\n", 1),
+            ("#[cfg_attr(all(test, unix), allow(dead_code))]\nfn f() {}\n", 1),
+            ("#[cfg_attr(test, allow(dead_code))]\nfn f() {}\n", 0),
+            ("#![cfg_attr( test , expect(dead_code) )]\n", 0),
+            ("#[cfg_attr(not(test), cfg_attr(all(), allow(dead_code)))]\nfn f() {}\n", 1),
+            ("#[cfg_attr(not(test), cfg_attr(test, allow(dead_code)))]\nfn f() {}\n", 0),
+            ("#[cfg_attr(test, cfg_attr(not(test), allow(dead_code)))]\nfn f() {}\n", 0),
+            ('#[cfg_attr(feature = "x", allow(dead_code))]\nfn f() {}\n', 1),
+        ]
+        for text, want in cases:
+            with self.subTest(text=text):
+                self.assertEqual(ratchets.Source(text).suppressions(), want)
+
+    def test_multiline_cfg_attr_counts_once_per_suppression_attribute(self):
+        multi = (
+            "#[cfg_attr(\n"
+            "    not(test),\n"
+            "    derive(Debug),\n"
+            "    allow(dead_code, unused_variables),\n"
+            "    expect(clippy::too_many_arguments),\n"
+            ")]\n"
+            "fn f() {}\n"
+        )
+        source = ratchets.Source(multi)
+        self.assertEqual(source.suppressions(), 2)
+        self.assertEqual(source.suppression_lines(), [4, 5])
+
+        inner_multi = (
+            "#![cfg_attr(\n"
+            "    all(),\n"
+            "    allow(clippy::ptr_arg),\n"
+            "    allow(dead_code),\n"
+            ")]\n"
+        )
+        self.assertEqual(ratchets.Source(inner_multi).suppressions(), 2)
+
+        test_multi = (
+            "#[cfg_attr(\n"
+            "    test,\n"
+            "    allow(dead_code),\n"
+            "    expect(unused),\n"
+            ")]\n"
+            "fn f() {}\n"
+        )
+        self.assertEqual(ratchets.Source(test_multi).suppressions(), 0)
+
+    def test_a_malformed_row_names_the_line(self):
+        self.ws.write(ratchets.SUPPRESSIONS, "langspan 5\n")
+        with self.assertRaisesRegex(ratchets.RatchetError, "suppressions.tsv:1: expected"):
+            self.ws.check()
+
+
 def git(root, *args):
     subprocess.run(
         ["git", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
@@ -1411,8 +1666,9 @@ class Comments(unittest.TestCase):
         "web/app.ts": "// ts\nlet a = 1;\n",
         "tools/run.py": "#!/usr/bin/env python3\n# py\nx = 1\n",
         "tools/run.sh": "#!/bin/sh\n# sh\necho hi\n",
+        "web/page.html": "<p>// text</p>\n<script>\n// inline\nlet a = 1;\n</script>\n",
     }
-    CAPS = "rs\t1\nrs-doc\t2\njs\t1\nmjs\t2\nts\t1\npy\t1\nsh\t1\n"
+    CAPS = "rs\t1\nrs-doc\t2\njs\t1\nmjs\t2\nts\t1\npy\t1\nsh\t1\nhtml\t1\n"
 
     def setUp(self):
         self.ws = Workspace(self)
@@ -1428,8 +1684,19 @@ class Comments(unittest.TestCase):
 
     def test_the_base_counts_each_language_and_rust_docs_apart(self):
         self.assertEqual(ratchets.comment_counts(self.ws.root),
-                         {"rs": 1, "rs-doc": 2, "js": 1, "mjs": 2, "ts": 1, "py": 1, "sh": 1})
+                         {"rs": 1, "rs-doc": 2, "js": 1, "mjs": 2, "ts": 1, "py": 1, "sh": 1, "html": 1})
         self.assertEqual(self.ws.check(), ([], []))
+
+    def test_an_html_pages_inline_script_comments_count_and_its_markup_does_not(self):
+        page = ("<!-- markup -->\n<p>// text /* text */</p>\n<script src=\"a.js\"></script>\n"
+                "<script>\nconst u = '// not';\n/* one\n   two */\nf(); // trailing\n</script>\n"
+                "<style>/* css */</style>\n<script type=\"module\">\n// module\n</script>\n")
+        self.assertEqual(self.counted("a.html", page),
+                         [(6, "html"), (7, "html"), (8, "html"), (12, "html")])
+        self.ws.write("web/page.html", self.BASE["web/page.html"].replace("let a", "// more\nlet a"))
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1)
+        self.assertIn("html: 2 comment lines, cap 1; 1 new comment lines in web/page.html:4", failures[0])
 
     def test_a_new_plain_comment_fails_naming_its_line_and_the_fix(self):
         self.ws.write("src/a.rs", self.BASE["src/a.rs"] + "fn b() {\n    // explain b\n}\n")
@@ -1456,7 +1723,7 @@ class Comments(unittest.TestCase):
     def test_allowed_markers_are_not_counted(self):
         allowed = {
             "a.rs": "// SPDX-License-Identifier: MIT\n// layer: application\n// SAFETY: the index is checked\n"
-                    "// above, so this read is in bounds.\nunsafe { x() }\n",
+                    "// above, so this read is in bounds.\n// INVARIANT: asserts 50 ms timeout fires\nunsafe { x() }\n",
             "a.js": "// eslint-disable-next-line no-eval -- the input is a constant\neval('1');\n",
             "a.ts": "/* eslint-disable no-console -- a CLI prints */\nconsole.log(1);\n",
             "a.py": "#!/usr/bin/env python3\nimport x  # noqa: E402  the path is set above\n"
@@ -1469,6 +1736,7 @@ class Comments(unittest.TestCase):
 
     def test_a_tool_directive_without_a_reason_counts(self):
         bare = {
+            "a.rs": "// INVARIANT:\n",
             "a.js": "// eslint-disable-next-line no-eval\n",
             "a.py": "import x  # noqa: E402\n",
             "a.sh": "# shellcheck disable=SC2086\n",
@@ -1488,6 +1756,52 @@ class Comments(unittest.TestCase):
         for path, text in strings.items():
             with self.subTest(path=path):
                 self.assertEqual(self.counted(path, text), [])
+
+    def test_html_scripts_are_whole_script_elements_and_splice_markers_are_allowed(self):
+        cases = {
+            "another element named script-x": ("<script-x>\n// not a script\n</script-x>\n<script>\nf();\n</script>\n", []),
+            "a last script without its closing tag": ("<p>x</p>\n<script>\nf();\n// unclosed\n", [(4, "html")]),
+            "the page's splice markers": ("<script>\n/*langspan:live-model*/\n/*langspan:demo-scenes*/\n</script>\n", []),
+            "prose after a marker-like word": ("<script>\n/* langspan: prose after it */\n</script>\n", [(2, "html")]),
+        }
+        for name, (page, want) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.counted("a.html", page), want)
+
+    def test_a_splice_marker_is_allowed_only_in_html_and_only_for_a_spliced_name(self):
+        cases = {
+            "a.js": ("/*langspan:live-model*/\n", [(1, "js")]),
+            "a.rs": ("/*langspan:anything*/\nfn f() {}\n", [(1, "rs")]),
+            "a.py": ("# langspan:x*/\n", [(1, "py")]),
+            "a.html": ("<script>\n/*langspan:not-a-part*/\n/*langspan:live-model*/\n</script>\n", [(2, "html")]),
+            "b.html": ("<script>\n/*x /*langspan:live-model*/\n</script>\n", [(2, "html")]),
+        }
+        for path, (text, want) in cases.items():
+            with self.subTest(path):
+                self.assertEqual(self.counted(path, text), want)
+
+    def test_a_spliced_name_with_digits_is_a_marker(self):
+        page = "<script>\n/*langspan:view2*/\n/*langspan:view3*/\n</script>\n"
+        original = ratchets.SPLICE_MARKERS
+        ratchets.SPLICE_MARKERS = original | {"view2"}
+        try:
+            self.assertEqual(self.counted("a.html", page), [(3, "html")])
+        finally:
+            ratchets.SPLICE_MARKERS = original
+
+    @staticmethod
+    def spliced_names(source):
+        names = set(re.findall(r'part!\(\s*"([a-z0-9-]+)"', source))
+        return names | set(re.findall(r'"/\*langspan:([a-z0-9-]+)\*/"', source))
+
+    def test_the_splice_names_are_read_from_wrapped_calls_and_names_with_digits(self):
+        source = 'part!("live-model", "a.js"),\n    part!(\n        "view2",\n        "b.js",\n    ),\nconst M: &str = "/*langspan:demo-3*/";\n'
+        self.assertEqual(self.spliced_names(source), {"live-model", "view2", "demo-3"})
+
+    def test_the_splice_markers_are_the_ones_the_dashboard_splices(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(HERE)), "src", "dashboard.rs"), encoding="utf-8") as f:
+            source = f.read()
+        self.assertEqual(set(ratchets.SPLICE_MARKERS), self.spliced_names(source))
 
     def test_a_division_is_not_a_regex_literal(self):
         self.assertEqual(self.counted("a.js", "const h = w / 2; // half\nconst q = (a) / b / c;\n"),
@@ -1523,6 +1837,1204 @@ class Comments(unittest.TestCase):
         self.assertEqual(self.ws.check(), ([], []))
 
 
+class LibAliases(unittest.TestCase):
+    def setUp(self):
+        self.ws = Workspace(self)
+        self.ws.write("src/a.rs", "")
+        self.ws.write("src/b.rs", "pub(crate) mod inner;\n")
+        self.ws.write("src/b/inner.rs", "")
+
+    def test_new_pub_or_private_alias_in_lib_rs_fails(self):
+        self.ws.write(ratchets.LIB_ALIASES, "use b::inner;\tsrc/frozen.rs\n")
+        self.ws.write("src/lib.rs", "mod a;\nmod b;\nuse b::inner;\n")
+        self.ws.write("src/a.rs", "use crate::inner;\n")
+        self.assertEqual(self.ws.check(), ([], []))
+
+        self.ws.write("src/lib.rs", "mod a;\nmod b;\nuse b::inner;\npub use b::inner as extra;\n")
+        self.ws.write("src/a.rs", "use crate::{extra, inner};\n")
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/lib.rs:4:", failures[0])
+        self.assertIn("import the real path crate::<owner>::<module>; lib.rs re-exports no compatibility aliases", failures[0])
+
+    def test_widening_allowlisted_alias_to_pub_use_fails(self):
+        self.ws.write(ratchets.LIB_ALIASES, "use b::inner;\tsrc/frozen.rs\n")
+        self.ws.write("src/lib.rs", "mod a;\nmod b;\npub use b::inner;\n")
+        self.ws.write("src/a.rs", "use crate::inner;\n")
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 2, failures)
+        self.assertIn("compatibility alias `pub use b::inner;` is disallowed", failures[0])
+        self.assertIn("allowlisted alias `use b::inner;` is no longer in src/lib.rs", failures[1])
+
+    def test_allowlist_is_shrink_only_and_rejects_pub_rows(self):
+        self.ws.write(ratchets.LIB_ALIASES, "use b::inner;\tsrc/frozen.rs\n")
+        self.ws.write("src/lib.rs", "mod a;\nmod b;\n")
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("remove its row from the shrink-only allowlist", failures[0])
+
+        self.ws.write(ratchets.LIB_ALIASES, "pub use b::inner;\tsrc/frozen.rs\n")
+        with self.assertRaises(ratchets.RatchetError):
+            self.ws.check()
+
+
+class TestExecutableWrites(unittest.TestCase):
+    def setUp(self):
+        self.ws = Workspace(self)
+
+    def test_fs_write_followed_by_executable_permissions_fails(self):
+        self.ws.write(
+            "tests/fake.rs",
+            'fn f(p: &Path) {\n'
+            '    fs::write(&p, "#!/bin/sh\\n").unwrap();\n'
+            '    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();\n'
+            '}\n',
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 1, failures)
+        self.assertEqual(
+            failures[0],
+            "tests/fake.rs:2: writes a fixture executable with fs::write, "
+            "which follows a symlink to the real tool; use support::write_executable(path, body)",
+        )
+
+    def test_file_create_with_method_set_permissions_fails(self):
+        self.ws.write(
+            "tests/fake.rs",
+            'fn f(p: &Path) {\n'
+            '    let mut file = File::create(&p).unwrap();\n'
+            '    file.write_all(b"#!/bin/sh\\n").unwrap();\n'
+            '    file.set_permissions(fs::Permissions::from_mode(0o700)).unwrap();\n'
+            '}\n',
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("tests/fake.rs:2: writes a fixture executable with File::create", failures[0])
+
+    def test_fs_write_to_bin_or_tools_path_literal_fails(self):
+        self.ws.write(
+            "tests/fake.rs",
+            'fn f(base: &Path) {\n'
+            '    fs::write(base.join("bin/tmux"), "#!/bin/sh\\n").unwrap();\n'
+            '    fs::write(base.join("tools/git"), "#!/bin/sh\\n").unwrap();\n'
+            '}\n',
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 2, failures)
+        self.assertIn("tests/fake.rs:2:", failures[0])
+        self.assertIn("tests/fake.rs:3:", failures[1])
+
+    def test_helper_and_unrelated_writes_pass(self):
+        self.ws.write(
+            "tests/support/mod.rs",
+            'pub fn h(p: &Path) {\n'
+            '    fs::write(p.join("bin/tool"), "x").unwrap();\n'
+            '    fs::set_permissions(p.join("bin/tool"), fs::Permissions::from_mode(0o755)).unwrap();\n'
+            '}\n',
+        )
+        self.ws.write(
+            "tests/ok.rs",
+            'fn f(base: &Path, state: &Path) {\n'
+            '    support::write_executable(base.join("bin/tmux"), "#!/bin/sh\\n");\n'
+            '    fs::write(base.join("work/src/api.rs"), "#!/bin/sh\\n").unwrap();\n'
+            '    fs::create_dir(state).unwrap();\n'
+            '    fs::set_permissions(state, fs::Permissions::from_mode(0o700)).unwrap();\n'
+            '}\n',
+        )
+        self.assertEqual(self.ws.check()[0], [])
+
+    def test_bin_write_allowlist_is_shrink_only(self):
+        self.ws.write(ratchets.TEST_BIN_WRITES, "tests/data.rs\t1\n")
+        self.ws.write(
+            "tests/data.rs",
+            'fn f(base: &Path) {\n'
+            '    fs::write(base.join("bin/open.json"), "{}").unwrap();\n'
+            '}\n',
+        )
+        self.assertEqual(self.ws.check()[0], [])
+
+        self.ws.write(
+            "tests/data.rs",
+            'fn f(base: &Path) {\n'
+            '    fs::write(base.join("bin/open.json"), "{}").unwrap();\n'
+            '    fs::write(base.join("bin/tmux"), "#!/bin/sh\\n").unwrap();\n'
+            '}\n',
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 2, failures)
+        self.assertIn("tests/data.rs:3:", failures[1])
+
+        self.ws.write("tests/data.rs", "fn f() {}\n")
+        failures = self.ws.check()[0]
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("remove the row", failures[0])
+
+
+class WallClockRatchet(unittest.TestCase):
+    def test_system_time_now_banned_outside_owner_and_shrink_only(self):
+        ws = Workspace(self)
+        ws.write("src/store.rs", "fn wall() { let _ = std::time::SystemTime::now(); }\n")
+        ws.write("src/a.rs", "fn deadline() {\n    let _ = SystemTime::now();\n}\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:2", failures[0])
+        self.assertIn("crate::time::clock::now_ms", failures[0])
+        ws.write(ratchets.WALL_CLOCK, "src/a.rs\t1\n")
+        self.assertEqual(ws.check(), ([], []))
+        ws.write("src/a.rs", "#[cfg(test)]\nmod tests { fn t() { let _ = SystemTime::now(); } }\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("remove the row", failures[0])
+
+
+class StdoutRatchet(unittest.TestCase):
+    def test_stdout_banned_outside_cli_while_eprintln_allowed(self):
+        ws = Workspace(self)
+        ws.write("src/cli.rs", "mod render;\n")
+        ws.write("src/cli/render.rs", 'fn ok() { println!("json"); }\n')
+        ws.write("src/a.rs", 'fn log() {\n    eprintln!("stderr");\n    println!("oops");\n}\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:3", failures[0])
+        self.assertIn("log_json", failures[0])
+        ws.write(ratchets.STDOUT_ALLOWLIST, "src/a.rs\t1\n")
+        self.assertEqual(ws.check(), ([], []))
+        ws.write("src/a.rs", 'fn log() { eprintln!("stderr"); }\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("remove the row", failures[0])
+
+
+class StderrJsonRatchet(unittest.TestCase):
+    def test_eprintln_of_a_json_value_is_banned_in_every_crate(self):
+        ws = Workspace(self)
+        ws.write("src/a.rs", 'fn log() {\n    eprintln!("{}", json!({"level": "warn"}));\n}\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:2", failures[0])
+        self.assertIn("log_json", failures[0])
+        planted = {
+            "src/a.rs": 'fn log(v: &Value) {\n    eprintln!(\n        "{}",\n        serde_json::json!({"event": "x"})\n    );\n}\n',
+            "src/b.rs": 'fn log(v: &Value) {\n    eprint!("{}\\n", serde_json::to_string(v).unwrap());\n}\n',
+            "crates/core/src/lib.rs": 'fn log() {\n    writeln!(std::io::stderr(), "{}", json!({"a": 1})).ok();\n}\n',
+            "src/c.rs": 'fn log(e: E) {\n    eprintln!("{}: {}", e.kind(), json!({"a": 1}));\n}\n',
+        }
+        for path, text in planted.items():
+            with self.subTest(path=path):
+                ws = Workspace(self)
+                ws.write(path, text)
+                failures, _ = ws.check()
+                self.assertEqual(len(failures), 1, failures)
+                self.assertIn(f"{path}:2", failures[0])
+        ws = Workspace(self)
+        ws.write("src/a.rs", 'fn f(r: R) {\n    match r {\n        Err(e) => eprintln!("could not send: {e}"),\n'
+                 '        Ok(v) => send(json!({"v": v})),\n    }\n}\n'
+                 '#[cfg(test)]\nmod tests { fn t() { eprintln!("{}", json!({})); } }\n')
+        self.assertEqual(ws.check(), ([], []))
+
+    def test_json_reaching_stderr_another_way_is_banned_in_a_file_without_the_helper(self):
+        planted = {
+            "binding": ('fn log() {\n    let line = json!({"level": "info"});\n    eprintln!("{line}");\n}\n', 3),
+            "match binding": ('fn log(r: R) {\n    let line = match r {\n        Ok(_) => serde_json::json!({"a": 1}),\n'
+                              '        Err(_) => serde_json::json!({"b": 2}),\n    };\n    eprintln!("{}", line);\n}\n', 6),
+            "typed parameter": ('fn log(value: serde_json::Value) {\n    eprintln!("{value}");\n}\n', 2),
+            "raw literal": ('fn log() {\n    eprintln!(r#"{{"level":"error","event":"x"}}"#);\n}\n', 2),
+            "escaped literal": ('fn log() {\n    eprint!("{{\\"level\\":\\"warn\\"}}\\n");\n}\n', 2),
+            "stderr binding": ('fn log() {\n    let mut e = std::io::stderr();\n    writeln!(e, "{}", json!({"a": 1})).ok();\n}\n', 3),
+            "locked binding": ('fn log() {\n    let mut err = io::stderr().lock();\n'
+                               '    let _ = write!(err, "{}\\n", serde_json::json!({"a": 1}));\n}\n', 3),
+            "write_all": ('fn log(v: &V) -> R {\n    std::io::stderr().write_all(serde_json::to_string(v)?.as_bytes())?;\n'
+                          '    Ok(())\n}\n', 2),
+            "write_all on a binding": ('fn log(v: &V) -> R {\n    let mut out = stderr().lock();\n'
+                                       '    out.write_all(&serde_json::to_vec(v)?)?;\n    Ok(())\n}\n', 3),
+            "imported to_string": ('use serde_json::to_string;\nfn log(v: &V) -> R {\n    eprintln!("{}", to_string(v)?);\n'
+                                   '    Ok(())\n}\n', 3),
+            "nested parentheses": ('fn log(a: A) {\n    eprintln!("{} {}", f(g(h(1))), wrap(inner(json!({"a": 1}))));\n}\n', 2),
+        }
+        for name, (text, line) in planted.items():
+            with self.subTest(name):
+                ws = Workspace(self)
+                ws.write("src/a.rs", text)
+                failures, _ = ws.check()
+                self.assertEqual(len(failures), 1, failures)
+                self.assertIn(f"src/a.rs:{line}:", failures[0])
+                self.assertIn("log_json", failures[0])
+        ws = Workspace(self)
+        ws.write("src/a.rs", 'fn parse(s: &str) -> R {\n    match serde_json::from_str::<V>(s) {\n'
+                 '        Err(error) => eprintln!("could not parse: {error}"),\n        Ok(_) => {}\n    }\n'
+                 '    let error: serde_json::Error = make();\n    eprintln!("{error}");\n'
+                 '    eprintln!("{}", serde_json::from_str::<V>(s).unwrap_err());\n'
+                 '    std::io::stderr().write_all(format!("{s} ").as_bytes())?;\n'
+                 '    let record = json!({"a": 1});\n    send(record);\n    eprintln!("sent {}", s);\n    Ok(())\n}\n')
+        self.assertEqual(ws.check(), ([], []))
+
+    def assert_each_flagged(self, planted):
+        for name, (text, line) in planted.items():
+            with self.subTest(name):
+                ws = Workspace(self)
+                ws.write("src/a.rs", text)
+                failures, _ = ws.check()
+                self.assertEqual(len(failures), 1, failures)
+                self.assertIn(f"src/a.rs:{line}:", failures[0])
+                self.assertIn("log_json", failures[0])
+
+    def assert_none_flagged(self, planted):
+        for name, text in planted.items():
+            with self.subTest(name):
+                ws = Workspace(self)
+                ws.write("src/a.rs", text)
+                self.assertEqual(ws.check(), ([], []))
+
+    def test_a_fully_qualified_write_to_a_stderr_handle_is_banned(self):
+        self.assert_each_flagged({
+            "std::io::Write::write_all": (
+                'fn log(v: &V) -> R {\n'
+                '    std::io::Write::write_all(&mut std::io::stderr(), serde_json::to_string(v)?.as_bytes())?;\n'
+                '    Ok(())\n}\n', 2),
+            "Write::write_all on a handle": (
+                'fn log(v: &V) -> R {\n    let mut handle = std::io::stderr().lock();\n'
+                '    Write::write_all(&mut handle, &serde_json::to_vec(v)?)?;\n    Ok(())\n}\n', 3),
+            "io::Write::write_all on a lock": (
+                'fn log() {\n    let _ = io::Write::write_all(\n        &mut io::stderr().lock(),\n'
+                '        json!({"a": 1}).to_string().as_bytes(),\n    );\n}\n', 2),
+        })
+        self.assert_none_flagged({
+            "plain text, as in src/cli/hook.rs": (
+                'fn wake(watched: W) {\n    let _ = std::io::Write::write_all(\n'
+                '        &mut std::io::stderr().lock(),\n        watched.stderr.as_bytes(),\n    );\n}\n'),
+            "JSON to a file": (
+                'fn save(p: &P, v: &V) -> R {\n    let mut file = File::create(p)?;\n'
+                '    Write::write_all(&mut file, &serde_json::to_vec(v)?)?;\n    Ok(())\n}\n'),
+        })
+
+    def test_renamed_and_glob_imports_and_two_step_bindings_are_caught(self):
+        self.assert_each_flagged({
+            "renamed import": (
+                'use serde_json::to_string as ser;\nfn log(v: &V) -> R {\n    eprintln!("{}", ser(v)?);\n'
+                '    Ok(())\n}\n', 3),
+            "renamed in a group": (
+                'use serde_json::{to_vec as bytes, Value};\nfn log(v: &V) -> R {\n'
+                '    std::io::stderr().write_all(&bytes(v)?)?;\n    Ok(())\n}\n', 3),
+            "glob import": (
+                'use serde_json::*;\nfn log(v: &V) -> R {\n    eprintln!("{}", to_string(v)?);\n    Ok(())\n}\n', 3),
+            "glob-imported Value": ('use serde_json::*;\nfn log(v: Value) {\n    eprintln!("{v}");\n}\n', 3),
+            "two-step binding": (
+                'fn log() {\n    let v = json!({"a": 1});\n    let s = v.to_string();\n    eprintln!("{s}");\n}\n', 4),
+            "two-step binding through format!": (
+                'fn log() {\n    let v = json!({"a": 1});\n    let s = format!("{v}");\n'
+                '    eprintln!("{}", s);\n}\n', 4),
+        })
+        self.assert_none_flagged({
+            "renamed import from another crate": (
+                'use crate::text::to_string as ser;\nfn log(v: &V) {\n    eprintln!("{}", ser(v));\n}\n'),
+            "renamed serde_json parser": (
+                'use serde_json::from_str as parse;\nfn log(s: &str) {\n'
+                '    eprintln!("{:?}", parse::<V>(s).err());\n}\n'),
+            "a number read from a JSON value": (
+                'fn log() {\n    let v = json!({"a": 1});\n    let n = v.as_object().map(|o| o.len());\n'
+                '    eprintln!("{n:?}");\n}\n'),
+        })
+
+    def test_a_crate_or_module_alias_of_serde_json_is_followed(self):
+        self.assert_each_flagged({
+            "use serde_json as sj, sj::to_string": (
+                'use serde_json as sj;\nfn log(v: &V) -> R {\n    eprintln!("{}", sj::to_string(v)?);\n'
+                '    Ok(())\n}\n', 3),
+            "use serde_json as sj, &sj::Value": (
+                'use serde_json as sj;\nfn log(v: &sj::Value) {\n    eprintln!("{v}");\n}\n', 3),
+            "use serde_json::{self as sj}": (
+                'use serde_json::{self as sj};\nfn log(v: &V) -> R {\n'
+                '    std::io::stderr().write_all(&sj::to_vec(v)?)?;\n    Ok(())\n}\n', 3),
+            "use serde_json::value, value::Value": (
+                'use serde_json::value;\nfn log(v: value::Value) {\n    eprintln!("{v}");\n}\n', 3),
+            "use serde_json::value, value::to_value": (
+                'use serde_json::value;\nfn log(v: &V) -> R {\n    eprintln!("{}", value::to_value(v)?);\n'
+                '    Ok(())\n}\n', 3),
+        })
+        self.assert_none_flagged({
+            "use toml as sj": (
+                'use toml as sj;\nfn log(v: &V) -> R {\n    eprintln!("{}", sj::to_string(v)?);\n    Ok(())\n}\n'),
+        })
+
+    def test_json_names_are_scoped_to_their_function_and_value_to_serde_json(self):
+        self.assert_none_flagged({
+            "a name reused in another function": (
+                'fn a() {\n    let value = json!({"a": 1});\n    send(value);\n}\n'
+                'fn b(value: &str) {\n    eprintln!("{}", value);\n}\n'),
+            "Value from another crate beside a renamed serde_json Value": (
+                'use serde_json::{to_vec, Value as Json};\nuse toml::Value;\n'
+                'fn f(value: Value) {\n    eprintln!("{value}");\n}\n'),
+            "Value from another crate in another module": (
+                'mod a {\n    use serde_json::Value;\n    fn f(v: Value) -> V {\n        v\n    }\n}\n'
+                'mod b {\n    use toml::Value;\n    fn g(value: Value) {\n        eprintln!("{value}");\n    }\n}\n'),
+        })
+        self.assert_each_flagged({
+            "a renamed serde_json Value": (
+                'use serde_json::{to_vec, Value as Json};\nfn f(value: Json) {\n    eprintln!("{value}");\n}\n', 3),
+            "serde_json Value in this module": (
+                'mod a {\n    use toml::Value;\n    fn f(v: Value) -> V {\n        v\n    }\n}\n'
+                'mod b {\n    use serde_json::Value;\n    fn g(value: Value) {\n        eprintln!("{value}");\n    }\n}\n',
+                10),
+            "a binding in the same function": (
+                'fn a(value: &str) {\n    send(value);\n}\n'
+                'fn b() {\n    let value = json!({"a": 1});\n    eprintln!("{}", value);\n}\n', 6),
+            "a serde_json Value field": (
+                'struct S {\n    line: serde_json::Value,\n}\nimpl S {\n    fn log(&self) {\n'
+                '        eprintln!("{}", self.line);\n    }\n}\n', 6),
+        })
+
+    def test_raw_eprintln_is_banned_in_a_file_that_logs_json_through_the_helper(self):
+        ws = Workspace(self)
+        ws.write("src/b.rs", 'fn ask() {\n    eprintln!("Enter y to apply.");\n}\n')
+        ws.write("src/a.rs", 'fn log(line: Value) {\n    log_json(&json!({"event": "x"}));\n'
+                 '    eprintln!("{line}");\n}\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:3", failures[0])
+        self.assertIn("log_text", failures[0])
+        ws.write("src/a.rs", 'fn log(out: &mut W) {\n    write_json_line(out, &json!({"event": "x"}));\n'
+                 '    eprint!("plain");\n}\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:3", failures[0])
+        ws.write("src/a.rs", 'fn log(line: Value) {\n    log_json(&json!({"event": "x"}));\n'
+                 '    log_text("for a person");\n}\n')
+        self.assertEqual(ws.check(), ([], []))
+        ws.write("src/a.rs", 'fn log() {\n    crate::log_line(&json!({"event": "x"}));\n'
+                 '    eprintln!("for a person");\n}\n')
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:3", failures[0])
+
+
+class NetworkRatchet(unittest.TestCase):
+    def test_network_sockets_banned_outside_documented_loopback_servers(self):
+        ws = Workspace(self)
+        ws.write("src/dashboard.rs", "fn serve() { let _ = TcpListener::bind(addr); }\n")
+        ws.write("src/daemon.rs", "mod websocket;\n")
+        ws.write("src/daemon/websocket.rs", "fn serve() { let _ = TcpListener::bind(addr); }\n")
+        self.assertEqual(ws.check(), ([], []))
+        ws.write("src/a.rs", "fn bad() {\n    let _ = UdpSocket::bind(addr);\n}\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/a.rs:2", failures[0])
+        self.assertIn("no telemetry or undocumented network calls", failures[0])
+        ws.write("src/a.rs", "fn bad() {\n    let _ = TcpListener::bind(addr);\n}\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("documented loopback servers", failures[0])
+        ws.write("src/a.rs", "")
+        ws.write("src/dashboard.rs", "fn leak() {\n    let _ = TcpStream::connect(addr);\n}\n")
+        failures, _ = ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("src/dashboard.rs:2", failures[0])
+class SrcTopLevelRatchet(unittest.TestCase):
+    def setUp(self):
+        self.ws = Workspace(self)
+        self.ws.write("src/a.rs", "")
+        self.ws.write("src/b.rs", "")
+        self.ws.write(
+            ratchets.NAMESPACES,
+            "namespace\ta\tutility\nnamespace\tb\tutility\n",
+        )
+        self.ws.write(
+            ratchets.ARCHITECTURE,
+            "# Architecture\n\n### Module map\n\n"
+            "| Layer | Namespace | Holds |\n| --- | --- | --- |\n"
+            "| utility | `a` | `a` |\n| | `b` | `b` |\n| | `c` | `c` |\n",
+        )
+        self.ws.write(
+            ratchets.SRC_TOP_LEVEL,
+            "src_top_level_modules\t2\nnamespace_rows\t2\n",
+        )
+
+    def test_matching_ceiling_passes(self):
+        self.assertEqual(self.ws.check(), ([], []))
+
+    def test_adding_a_top_level_module_fails_even_with_namespace_and_map_entries(self):
+        self.ws.write("src/c.rs", "")
+        self.ws.write(
+            ratchets.NAMESPACES,
+            "namespace\ta\tutility\nnamespace\tb\tutility\nnamespace\tc\tutility\n",
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(
+            failures,
+            [
+                "src/ has 3 top-level modules, 2 allowed; put the new module under its owning "
+                "namespace (docs/architecture.md), don't add a top-level one",
+                "scripts/ratchets/namespaces.tsv: 3 namespace rows, 2 allowed; put the new module "
+                "under its owning namespace (docs/architecture.md), don't add a top-level one",
+            ],
+        )
+
+    def test_shrinking_below_ceiling_fails_and_asks_to_lower_it(self):
+        self.ws.remove("src/b.rs")
+        self.ws.write("src/lib.rs", "mod a;\n")
+        self.ws.write(ratchets.NAMESPACES, "namespace\ta\tutility\n")
+        failures = self.ws.check()[0]
+        self.assertEqual(
+            failures,
+            [
+                "scripts/ratchets/src-top-level.tsv: src/ has 1 top-level modules, fewer than "
+                "the 2 allowed; lower src_top_level_modules to 1",
+                "scripts/ratchets/src-top-level.tsv: scripts/ratchets/namespaces.tsv has 1 "
+                "namespace rows, fewer than the 2 allowed; lower namespace_rows to 1",
+            ],
+        )
+
+    def test_malformed_or_incomplete_ceiling_file_raises_ratchet_error(self):
+        for body in (
+            "src_top_level_modules\t2\n",
+            "src_top_level_modules\ttwo\nnamespace_rows\t2\n",
+            "unknown_key\t2\nsrc_top_level_modules\t2\nnamespace_rows\t2\n",
+            "src_top_level_modules\t2\nsrc_top_level_modules\t2\nnamespace_rows\t2\n",
+        ):
+            with self.subTest(body=body):
+                self.ws.write(ratchets.SRC_TOP_LEVEL, body)
+                with self.assertRaises(ratchets.RatchetError):
+                    self.ws.check()
+
+    def test_repository_ceiling_blocks_a_new_top_level_module_with_full_metadata(self):
+        from pathlib import Path
+
+        ws = Workspace(self)
+        repo = Path(HERE).parents[1]
+        rows = (repo / ratchets.NAMESPACES).read_text()
+        arch = (repo / ratchets.ARCHITECTURE).read_text()
+        caps = (repo / ratchets.SRC_TOP_LEVEL).read_text()
+        ws.write(ratchets.NAMESPACES, rows)
+        ws.write(ratchets.ARCHITECTURE, arch)
+        ws.write(ratchets.SRC_TOP_LEVEL, caps)
+        namespaces = ratchets.parse_namespaces(rows, ratchets.NAMESPACES)
+        for module in (*namespaces.layer, *namespaces.roles):
+            ws.write("src/" + module.replace("::", "/") + ".rs", "")
+        ws.write("src/lib.rs", "")
+        self.assertEqual(ws.check()[0], [])
+
+        cap = len(namespaces.layer)
+        ws.write("src/planted.rs", "")
+        ws.write(ratchets.NAMESPACES, rows + "namespace\tplanted\tapplication\n")
+        ws.write(
+            ratchets.ARCHITECTURE,
+            arch.replace("| | `swarm` | the swarm launcher |",
+                         "| | `swarm` | the swarm launcher |\n| | `planted` | planted |"),
+        )
+        failures = ws.check()[0]
+        self.assertEqual(
+            failures,
+            [
+                f"src/ has {cap + 1} top-level modules, {cap} allowed; put the new module under "
+                "its owning namespace (docs/architecture.md), don't add a top-level one",
+                f"scripts/ratchets/namespaces.tsv: {cap + 1} namespace rows, {cap} allowed; put "
+                "the new module under its owning namespace (docs/architecture.md), don't add a "
+                "top-level one",
+            ],
+        )
+
+
+class PlantedSliceViolations(unittest.TestCase):
+    """Planted-violation proofs for the 7 landed #1297 layout slices."""
+
+    def test_slice_time_planted_violations(self):
+        ws = Workspace(self)
+        ws.write(
+            ratchets.NAMESPACES,
+            "namespace\ttime\tutility\n"
+            "role\ttime::clock\tfeature\n"
+            "role\ttime::local_day\tfeature\n"
+            "role\ttime::zone\tfeature\n"
+            "namespace\ttext\tutility\n"
+            "namespace\tfs\tinfrastructure\n"
+            "namespace\tperson\tapplication\n"
+            "role\tperson::today\tmodule\n",
+        )
+        ws.write("src/lib.rs", "mod time;\nmod text;\nmod fs;\nmod person;\n")
+        ws.write(
+            "src/time.rs",
+            "pub(crate) mod clock;\nmod local_day;\nmod zone;\n"
+            "pub(crate) use local_day::local_midnight_ms;\npub(crate) use zone::Zone;\n",
+        )
+        ws.write("src/time/clock.rs", "pub(crate) fn now() {}\n")
+        ws.write("src/time/local_day.rs", "use super::zone::Zone;\n")
+        ws.write("src/time/zone.rs", "use crate::time::clock::now;\n")
+        ws.write("src/text.rs", "")
+        ws.write("src/fs.rs", "")
+        ws.write("src/person/mod.rs", "pub(crate) mod today;\n")
+        ws.write("src/person/today.rs", "use crate::time::clock::now;\n")
+        self.assertEqual(ws.check(), ([], []))
+
+        cases = [
+            (
+                "src/time/clock.rs",
+                "use super::local_day;\n",
+                "src/time/clock.rs: module time::clock now depends on time::local_day, a new cycle edge",
+            ),
+            (
+                "src/time/clock.rs",
+                "use super::zone;\n",
+                "src/time/clock.rs: module time::clock now depends on time::zone, a new cycle edge",
+            ),
+            (
+                "src/time/clock.rs",
+                "use crate::fs;\n",
+                "src/time/clock.rs: module time::clock now depends on fs, a new outward (utility -> infrastructure) edge",
+            ),
+            (
+                "src/time/clock.rs",
+                "use crate::text;\n",
+                "src/time/clock.rs: module time::clock now depends on text, a new same-layer (utility, no `allow time text` row) edge",
+            ),
+            (
+                "src/time/clock.rs",
+                "use crate::person::today;\n",
+                "src/time/clock.rs: module time::clock now depends on person::today, a new cycle edge",
+            ),
+        ]
+        for path, code, expected in cases:
+            with self.subTest(code=code.strip()):
+                ws.write(path, code)
+                failures = ws.check()[0]
+                self.assertTrue(any(expected in f for f in failures), failures)
+                ws.write(path, "pub(crate) fn now() {}\n")
+        self.assertEqual(ws.check(), ([], []))
+
+    def test_slice_install_user_install_planted_violations(self):
+        ws = Workspace(self)
+        ws.write(
+            ratchets.NAMESPACES,
+            "namespace\tinstall\tinfrastructure\n"
+            "role\tinstall::user_install\tmodule\n"
+            "role\tinstall::service\tmodule\n"
+            "namespace\tfs\tinfrastructure\n"
+            "role\tfs::settings_file\tfeature\n"
+            "namespace\tgit\tinfrastructure\n"
+            "namespace\tdaemon\tinterface\n"
+            "allow\tinstall\tfs::settings_file\n"
+            "allow\tinstall::user_install\tfs\n"
+            "allow\tinstall::user_install\tinstall\n"
+            "allow\tinstall::service\tinstall::user_install\n",
+        )
+        ws.write("src/lib.rs", "mod install;\nmod fs;\nmod git;\nmod daemon;\n")
+        ws.write("src/install.rs", "mod plan;\npub(crate) mod service;\npub(crate) mod user_install;\n")
+        ws.write("src/install/plan.rs", "use crate::fs::settings_file;\n")
+        ws.write("src/install/user_install.rs", "pub(crate) mod detect;\nuse crate::fs;\nuse crate::install::plan;\n")
+        ws.write("src/install/user_install/detect.rs", "use super::plan;\n")
+        ws.write("src/install/service.rs", "use super::user_install;\n")
+        ws.write("src/fs.rs", "pub(crate) mod settings_file;\n")
+        ws.write("src/fs/settings_file.rs", "")
+        ws.write("src/git.rs", "")
+        ws.write("src/daemon.rs", "")
+        self.assertEqual(ws.check(), ([], []))
+
+        cases = [
+            (
+                "src/install/user_install/detect.rs",
+                "use super::plan;\n",
+                "use super::super::service;\n",
+                "src/install/user_install.rs: module install::user_install now depends on install::service, a new cycle edge",
+            ),
+            (
+                "src/install/user_install/detect.rs",
+                "use super::plan;\n",
+                "use crate::fs::settings_file;\n",
+                "src/install/user_install.rs: module install::user_install now depends on fs::settings_file, "
+                "a new same-layer (infrastructure, no `allow install::user_install fs::settings_file` row) edge",
+            ),
+            (
+                "src/install/user_install/detect.rs",
+                "use super::plan;\n",
+                "use crate::git;\n",
+                "src/install/user_install.rs: module install::user_install now depends on git, "
+                "a new same-layer (infrastructure, no `allow install::user_install git` row) edge",
+            ),
+            (
+                "src/install/user_install/detect.rs",
+                "use super::plan;\n",
+                "use crate::daemon;\n",
+                "src/install/user_install.rs: module install::user_install now depends on daemon, "
+                "a new outward (infrastructure -> interface) edge",
+            ),
+            (
+                "src/install/plan.rs",
+                "use crate::fs::settings_file;\n",
+                "use super::user_install;\n",
+                "src/install.rs: module install now depends on install::user_install, a new cycle edge",
+            ),
+        ]
+        for path, clean, planted, expected in cases:
+            with self.subTest(path=path, planted=planted.strip()):
+                ws.write(path, planted)
+                failures = ws.check()[0]
+                self.assertTrue(any(expected in f for f in failures), failures)
+                ws.write(path, clean)
+        self.assertEqual(ws.check(), ([], []))
+
+    def test_slice_ipc_client_planted_violations(self):
+        ws = Workspace(self)
+        ws.write(
+            ratchets.NAMESPACES,
+            "namespace\tipc\tinfrastructure\n"
+            "role\tipc::client\tmodule\n"
+            "role\tipc::autostart\tmodule\n"
+            "namespace\tfs\tinfrastructure\n"
+            "role\tfs::settings_file\tfeature\n"
+            "namespace\tgit\tinfrastructure\n"
+            "namespace\tinstall\tinfrastructure\n"
+            "namespace\tlanding\tapplication\n"
+            "namespace\tdaemon\tinterface\n"
+            "allow\tipc::client\tfs\n"
+            "allow\tipc::autostart\tipc::client\n"
+            "allow\tinstall\tfs::settings_file\n",
+        )
+        ws.write(
+            "src/lib.rs",
+            "mod ipc;\nmod fs;\nmod git;\nmod install;\nmod landing;\nmod daemon;\nuse ipc::client;\n",
+        )
+        ws.write("src/ipc/mod.rs", "pub(crate) mod autostart;\npub(crate) mod client;\n")
+        ws.write("src/ipc/client.rs", "use crate::fs;\n")
+        ws.write("src/ipc/autostart.rs", "use super::client;\n")
+        ws.write("src/fs.rs", "pub(crate) mod settings_file;\n")
+        ws.write("src/fs/settings_file.rs", "")
+        ws.write("src/git.rs", "")
+        ws.write("src/install.rs", "use crate::fs::settings_file;\n")
+        ws.write("src/landing.rs", "use crate::client;\n")
+        ws.write("src/daemon.rs", "")
+        self.assertEqual(ws.check(), ([], []))
+
+        cases = [
+            (
+                "src/ipc/client.rs",
+                "use crate::fs;\n",
+                "use super::autostart;\n",
+                "src/ipc/client.rs: module ipc::client now depends on ipc::autostart, a new cycle edge",
+            ),
+            (
+                "src/ipc/client.rs",
+                "use crate::fs;\n",
+                "use crate::fs::settings_file;\n",
+                "src/ipc/client.rs: module ipc::client now depends on fs::settings_file, "
+                "a new same-layer (infrastructure, no `allow ipc::client fs::settings_file` row) edge",
+            ),
+            (
+                "src/git.rs",
+                "",
+                "use crate::client;\n",
+                "src/git.rs: module git now depends on ipc::client, "
+                "a new same-layer (infrastructure, no `allow git ipc::client` row) edge",
+            ),
+            (
+                "src/ipc/client.rs",
+                "use crate::fs;\n",
+                "use crate::daemon;\n",
+                "src/ipc/client.rs: module ipc::client now depends on daemon, "
+                "a new outward (infrastructure -> interface) edge",
+            ),
+        ]
+        for path, clean, planted, expected in cases:
+            with self.subTest(path=path, planted=planted.strip()):
+                ws.write(path, planted)
+                failures = ws.check()[0]
+                self.assertTrue(any(expected in f for f in failures), failures)
+                ws.write(path, clean)
+        self.assertEqual(ws.check(), ([], []))
+
+    def test_slice_person_value_planted_violations(self):
+        ws = Workspace(self)
+        ws.write(
+            ratchets.NAMESPACES,
+            "namespace\tperson\tapplication\n"
+            "role\tperson::today\tmodule\n"
+            "role\tperson::report\tmodule\n"
+            "role\tperson::value\tmodule\n"
+            "namespace\tdispatch\tapplication\n"
+            "namespace\tlanding\tapplication\n"
+            "namespace\tdaemon\tinterface\n"
+            "allow\tperson::value\tperson::today\n"
+            "allow\tlanding\tperson::value\n",
+        )
+        ws.write(
+            "src/lib.rs",
+            "mod person;\nmod dispatch;\nmod landing;\nmod daemon;\nuse person::value;\n",
+        )
+        ws.write("src/person/mod.rs", "pub(crate) mod today;\npub(crate) mod report;\npub(crate) mod value;\n")
+        ws.write("src/person/today.rs", "")
+        ws.write("src/person/report.rs", "")
+        ws.write("src/person/value/mod.rs", "mod history;\nuse super::today;\n")
+        ws.write("src/person/value/history.rs", "")
+        ws.write("src/dispatch.rs", "")
+        ws.write("src/landing.rs", "use crate::value;\n")
+        ws.write("src/daemon.rs", "")
+        self.assertEqual(ws.check(), ([], []))
+
+        cases = [
+            (
+                "src/person/value/history.rs",
+                "",
+                "use super::super::report;\n",
+                "src/person/value/mod.rs: module person::value now depends on person::report, "
+                "a new same-layer (application, no `allow person::value person::report` row) edge",
+            ),
+            (
+                "src/person/today.rs",
+                "",
+                "use super::value;\n",
+                "src/person/today.rs: module person::today now depends on person::value, a new cycle edge",
+            ),
+            (
+                "src/dispatch.rs",
+                "",
+                "use crate::value;\n",
+                "src/dispatch.rs: module dispatch now depends on person::value, "
+                "a new same-layer (application, no `allow dispatch person::value` row) edge",
+            ),
+            (
+                "src/person/value/history.rs",
+                "",
+                "use crate::daemon;\n",
+                "src/person/value/mod.rs: module person::value now depends on daemon, "
+                "a new outward (application -> interface) edge",
+            ),
+        ]
+        for path, clean, planted, expected in cases:
+            with self.subTest(path=path, planted=planted.strip()):
+                ws.write(path, planted)
+                failures = ws.check()[0]
+                self.assertTrue(any(expected in f for f in failures), failures)
+                ws.write(path, clean)
+        self.assertEqual(ws.check(), ([], []))
+
+    def test_slice_checks_planted_violations(self):
+        ws = Workspace(self)
+        ws.write(
+            ratchets.NAMESPACES,
+            "namespace\tchecks\tapplication\n"
+            "role\tchecks::auto_check\tmodule\n"
+            "role\tchecks::definitions\tmodule\n"
+            "namespace\tintegrate\tapplication\n"
+            "namespace\tbriefing\tapplication\n"
+            "namespace\tdaemon\tinterface\n"
+            "allow\tchecks\tchecks::definitions\n"
+            "allow\tchecks::auto_check\tintegrate\n",
+        )
+        ws.write("src/lib.rs", "mod checks;\nmod integrate;\nmod briefing;\nmod daemon;\n")
+        ws.write(
+            "src/checks/mod.rs",
+            "pub(crate) mod auto_check;\npub(crate) mod definitions;\npub use definitions::lines;\n",
+        )
+        ws.write("src/checks/auto_check.rs", "mod build_errors;\nmod timing;\nuse crate::integrate;\n")
+        ws.write("src/checks/auto_check/build_errors.rs", "")
+        ws.write("src/checks/auto_check/timing.rs", "")
+        ws.write("src/checks/definitions.rs", "")
+        ws.write("src/integrate.rs", "")
+        ws.write("src/briefing.rs", "")
+        ws.write("src/daemon.rs", "")
+        self.assertEqual(ws.check(), ([], []))
+
+        cases = [
+            (
+                "src/checks/auto_check/timing.rs",
+                "",
+                "use super::super::definitions;\n",
+                "src/checks/auto_check.rs: module checks::auto_check now depends on checks::definitions, "
+                "a new same-layer (application, no `allow checks::auto_check checks::definitions` row) edge",
+            ),
+            (
+                "src/checks/auto_check/build_errors.rs",
+                "",
+                "use crate::briefing;\n",
+                "src/checks/auto_check.rs: module checks::auto_check now depends on briefing, "
+                "a new same-layer (application, no `allow checks::auto_check briefing` row) edge",
+            ),
+            (
+                "src/checks/definitions.rs",
+                "",
+                "use crate::integrate;\n",
+                "src/checks/definitions.rs: module checks::definitions now depends on integrate, "
+                "a new same-layer (application, no `allow checks::definitions integrate` row) edge",
+            ),
+            (
+                "src/integrate.rs",
+                "",
+                "use crate::checks::auto_check;\n",
+                "src/integrate.rs: module integrate now depends on checks::auto_check, a new cycle edge",
+            ),
+            (
+                "src/checks/auto_check/timing.rs",
+                "",
+                "use crate::daemon;\n",
+                "src/checks/auto_check.rs: module checks::auto_check now depends on daemon, "
+                "a new outward (application -> interface) edge",
+            ),
+        ]
+        for path, clean, planted, expected in cases:
+            with self.subTest(path=path, planted=planted.strip()):
+                ws.write(path, planted)
+                failures = ws.check()[0]
+                self.assertTrue(any(expected in f for f in failures), failures)
+                ws.write(path, clean)
+        self.assertEqual(ws.check(), ([], []))
+
+    def test_slice_work_mix_planted_violations(self):
+        ws = Workspace(self)
+        ws.write(
+            ratchets.NAMESPACES,
+            "namespace\twork_mix\tapplication\n"
+            "role\twork_mix::issue_areas\tmodule\n"
+            "role\twork_mix::policy\tmodule\n"
+            "namespace\thook\tapplication\n"
+            "namespace\tdispatch\tapplication\n"
+            "namespace\tperson\tapplication\n"
+            "role\tperson::value\tmodule\n"
+            "namespace\tdaemon\tinterface\n"
+            "allow\twork_mix::policy\twork_mix::issue_areas\n"
+            "allow\thook\twork_mix::issue_areas\n"
+            "allow\tdispatch\twork_mix::issue_areas\n"
+            "allow\tdispatch\twork_mix::policy\n"
+            "allow\tperson::value\twork_mix::issue_areas\n"
+            "allow\tperson::value\twork_mix::policy\n",
+        )
+        ws.write("src/lib.rs", "mod work_mix;\nmod hook;\nmod dispatch;\nmod person;\nmod daemon;\n")
+        ws.write("src/work_mix/mod.rs", "pub(crate) mod issue_areas;\npub(crate) mod policy;\n")
+        ws.write("src/work_mix/issue_areas.rs", "")
+        ws.write("src/work_mix/policy.rs", "use super::issue_areas;\n")
+        ws.write("src/hook.rs", "use crate::work_mix::issue_areas;\n")
+        ws.write("src/dispatch.rs", "use crate::work_mix::{issue_areas, policy};\n")
+        ws.write("src/person/mod.rs", "pub(crate) mod value;\n")
+        ws.write("src/person/value/mod.rs", "use crate::work_mix::{issue_areas, policy};\n")
+        ws.write("src/daemon.rs", "")
+        self.assertEqual(ws.check(), ([], []))
+
+        cases = [
+            (
+                "src/work_mix/issue_areas.rs",
+                "",
+                "use super::policy;\n",
+                "src/work_mix/issue_areas.rs: module work_mix::issue_areas now depends on work_mix::policy, a new cycle edge",
+            ),
+            (
+                "src/work_mix/policy.rs",
+                "use super::issue_areas;\n",
+                "use crate::dispatch;\n",
+                "src/work_mix/policy.rs: module work_mix::policy now depends on dispatch, a new cycle edge",
+            ),
+            (
+                "src/hook.rs",
+                "use crate::work_mix::issue_areas;\n",
+                "use crate::work_mix::policy;\n",
+                "src/hook.rs: module hook now depends on work_mix::policy, "
+                "a new same-layer (application, no `allow hook work_mix::policy` row) edge",
+            ),
+            (
+                "src/dispatch.rs",
+                "use crate::work_mix::{issue_areas, policy};\n",
+                "use crate::person::value;\n",
+                "src/dispatch.rs: module dispatch now depends on person::value, "
+                "a new same-layer (application, no `allow dispatch person::value` row) edge",
+            ),
+            (
+                "src/work_mix/policy.rs",
+                "use super::issue_areas;\n",
+                "use crate::daemon;\n",
+                "src/work_mix/policy.rs: module work_mix::policy now depends on daemon, "
+                "a new outward (application -> interface) edge",
+            ),
+        ]
+        for path, clean, planted, expected in cases:
+            with self.subTest(path=path, planted=planted.strip()):
+                ws.write(path, planted)
+                failures = ws.check()[0]
+                self.assertTrue(any(expected in f for f in failures), failures)
+                ws.write(path, clean)
+        self.assertEqual(ws.check(), ([], []))
+
+    def test_slice_core_shared_operations_planted_violations(self):
+        ws = Workspace(self)
+        ws.write("src/lib.rs", "")
+        ws.write("crates/langspan-core/Cargo.toml", '[package]\nname = "langspan-core"\n')
+        ws.write(
+            "crates/langspan-core/src/lib.rs",
+            "mod messages;\nmod notices;\nmod sessions;\nmod shared;\n"
+            "pub use notices::delivery::in_flight_delivered;\n",
+        )
+        ws.write("crates/langspan-core/src/shared.rs", "pub(crate) fn is_zero(v: &u32) -> bool { *v == 0 }\n")
+        ws.write("crates/langspan-core/src/messages.rs", "pub(crate) mod reach;\n")
+        ws.write("crates/langspan-core/src/messages/reach.rs", "pub(crate) fn owed_to() -> bool { true }\n")
+        ws.write("crates/langspan-core/src/notices.rs", "pub(crate) mod delivery;\n")
+        ws.write("crates/langspan-core/src/notices/delivery.rs", "pub fn in_flight_delivered() {}\n")
+        ws.write("crates/langspan-core/src/sessions.rs", "pub(crate) mod activity;\n")
+        ws.write("crates/langspan-core/src/sessions/activity.rs", "pub(crate) fn look() {}\n")
+        ws.write("scripts/ratchets/baseline/crates/langspan-core/src/notices/delivery.rs.tsv", "pub\t1\n")
+        ws.write(ratchets.STRING_ERRORS, "langspan-core\t0\n")
+        ws.write(ratchets.STR_IDS, "langspan-core\t0\n")
+        self.assertEqual(ws.check(), ([], []))
+
+        cases = [
+            (
+                "crates/langspan-core/src/messages/reach.rs",
+                "pub(crate) fn owed_to() -> bool { true }\n",
+                'pub(crate) fn owed_to() { std::process::Command::new("git"); }\n',
+                "crates/langspan-core/src/messages/reach.rs:1: direct git outside its owner",
+            ),
+            (
+                "crates/langspan-core/src/notices/delivery.rs",
+                "pub fn in_flight_delivered() {}\n",
+                "pub fn in_flight_delivered() { rusqlite::Connection::open(p); }\n",
+                "crates/langspan-core/src/notices/delivery.rs:1: direct sql outside its owner",
+            ),
+            (
+                "crates/langspan-core/src/sessions/activity.rs",
+                "pub(crate) fn look() {}\n",
+                "pub(crate) fn look() { std::thread::sleep(d); }\n",
+                "crates/langspan-core/src/sessions/activity.rs:1: sleep count 1 exceeds baseline 0",
+            ),
+            (
+                "crates/langspan-core/src/messages/reach.rs",
+                "pub(crate) fn owed_to() -> bool { true }\n",
+                "pub fn leaked() {}\n",
+                "crate langspan-core: 2 pub items, baseline 1, 1 more",
+            ),
+            (
+                "crates/langspan-core/src/sessions/activity.rs",
+                "pub(crate) fn look() {}\n",
+                "pub(crate) fn look(session_id: &str) {}\n",
+                "crate langspan-core: 1 signatures with a `&str` ID parameter, baseline 0",
+            ),
+        ]
+        for path, clean, planted, expected in cases:
+            with self.subTest(path=path, expected=expected):
+                ws.write(path, planted)
+                failures = ws.check()[0]
+                self.assertTrue(any(expected in f for f in failures), failures)
+                ws.write(path, clean)
+        self.assertEqual(ws.check(), ([], []))
+
+
+class ScriptsOwnersRatchet(unittest.TestCase):
+    def setUp(self):
+        self.ws = Workspace(self)
+        self.ws.write("scripts/a.py", "print('a')\n")
+        self.ws.write("scripts/tools/helper.py", "print('helper')\n")
+        self.ws.write("scripts/manual_only.sh", "echo ok\n")
+        self.ws.write(".github/workflows/ci.yml", "run: python3 scripts/a.py\n")
+        self.ws.write("tests/tools.rs", 'let _ = ("scripts/tools", "scripts/ratchets");\n')
+        self.ws.write("docs/run.md", "Run `bash scripts/manual_only.sh`.\n")
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "# scripts/ ownership\n"
+            "ceiling\t4\n"
+            "scripts/a.py\tchecks\t.github/workflows/ci.yml\n"
+            "scripts/manual_only.sh\thook\tmanual\tdocs/run.md\n"
+            "scripts/ratchets\tchecks\ttests/tools.rs\n"
+            "scripts/tools\tcli\ttests/tools.rs\n",
+        )
+
+    def test_matching_table_and_ceiling_passes(self):
+        self.assertEqual(self.ws.check(), ([], []))
+
+    def test_missing_owner_row_fails_with_rule_and_fix(self):
+        self.ws.write("scripts/unlisted.py", "")
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "ceiling\t5\n"
+            "scripts/a.py\tchecks\t.github/workflows/ci.yml\n"
+            "scripts/manual_only.sh\thook\tmanual\tdocs/run.md\n"
+            "scripts/ratchets\tchecks\ttests/tools.rs\n"
+            "scripts/tools\tcli\ttests/tools.rs\n",
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(
+            failures,
+            [
+                "scripts/unlisted.py: no owner row; add it to scripts/ratchets/scripts-owners.tsv "
+                "with its owner and the file that runs it",
+            ],
+        )
+
+    def test_stale_owner_row_fails_with_rule_and_fix(self):
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "ceiling\t4\n"
+            "scripts/a.py\tchecks\t.github/workflows/ci.yml\n"
+            "scripts/gone.py\tchecks\t.github/workflows/ci.yml\n"
+            "scripts/manual_only.sh\thook\tmanual\tdocs/run.md\n"
+            "scripts/ratchets\tchecks\ttests/tools.rs\n"
+            "scripts/tools\tcli\ttests/tools.rs\n",
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(
+            failures,
+            [
+                "scripts/ratchets/scripts-owners.tsv: scripts/gone.py does not exist; "
+                "remove its row and lower the ceiling",
+            ],
+        )
+
+    def test_missing_consumer_or_unmentioned_script_fails(self):
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "ceiling\t4\n"
+            "scripts/a.py\tchecks\t.github/workflows/missing.yml\n"
+            "scripts/manual_only.sh\thook\tmanual\tdocs/run.md\n"
+            "scripts/ratchets\tchecks\ttests/tools.rs\n"
+            "scripts/tools\tcli\ttests/tools.rs\n",
+        )
+        self.assertEqual(
+            self.ws.check()[0],
+            [
+                "scripts/a.py: consumer .github/workflows/missing.yml does not exist; "
+                "point scripts/ratchets/scripts-owners.tsv to the file that runs it or delete the unused script",
+            ],
+        )
+        self.ws.write(".github/workflows/ci.yml", "run: echo nothing\n")
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "ceiling\t4\n"
+            "scripts/a.py\tchecks\t.github/workflows/ci.yml\n"
+            "scripts/manual_only.sh\thook\tmanual\tdocs/run.md\n"
+            "scripts/ratchets\tchecks\ttests/tools.rs\n"
+            "scripts/tools\tcli\ttests/tools.rs\n",
+        )
+        self.assertEqual(
+            self.ws.check()[0],
+            [
+                "scripts/a.py: consumer .github/workflows/ci.yml does not mention a.py; "
+                "point scripts/ratchets/scripts-owners.tsv to the file that runs it or delete the unused script",
+            ],
+        )
+
+    def test_manual_row_without_a_doc_is_refused(self):
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "ceiling\t4\n"
+            "scripts/manual_only.sh\thook\tmanual\n",
+        )
+        with self.assertRaisesRegex(
+            ratchets.RatchetError,
+            r"scripts/manual_only\.sh is run by hand; name the doc that tells a person to run it",
+        ):
+            ratchets.load_scripts_owners(self.ws.root)
+
+    def test_self_consumer_and_manual_doc_validation(self):
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "ceiling\t4\n"
+            "scripts/a.py\tchecks\tscripts/a.py\n"
+            "scripts/manual_only.sh\thook\tmanual\tdocs/missing.md\n"
+            "scripts/ratchets\tchecks\ttests/tools.rs\n"
+            "scripts/tools\tcli\tscripts/tools/helper.py\n",
+        )
+        failures = self.ws.check()[0]
+        self.assertEqual(
+            failures,
+            [
+                "scripts/a.py: consumer scripts/a.py cannot be inside scripts/a.py; "
+                "point scripts/ratchets/scripts-owners.tsv to an external caller",
+                "scripts/manual_only.sh: consumer docs/missing.md does not exist; "
+                "point scripts/ratchets/scripts-owners.tsv to the file that runs it or delete the unused script",
+                "scripts/tools: consumer scripts/tools/helper.py cannot be inside scripts/tools; "
+                "point scripts/ratchets/scripts-owners.tsv to an external caller",
+            ],
+        )
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "ceiling\t4\n"
+            "scripts/a.py\tchecks\t.github/workflows/ci.yml\n"
+            "scripts/manual_only.sh\thook\tmanual\tdocs/run.md\n"
+            "scripts/ratchets\tchecks\ttests/tools.rs\n"
+            "scripts/tools\tcli\ttests/tools.rs\n",
+        )
+        self.assertEqual(self.ws.check(), ([], []))
+
+    def test_ceiling_blocks_growth_even_with_valid_row_and_requires_shrinking(self):
+        self.ws.write("scripts/extra.py", "")
+        self.ws.write(".github/workflows/ci.yml", "run: python3 scripts/a.py && python3 scripts/extra.py\n")
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "ceiling\t4\n"
+            "scripts/a.py\tchecks\t.github/workflows/ci.yml\n"
+            "scripts/extra.py\tchecks\t.github/workflows/ci.yml\n"
+            "scripts/manual_only.sh\thook\tmanual\tdocs/run.md\n"
+            "scripts/ratchets\tchecks\ttests/tools.rs\n"
+            "scripts/tools\tcli\ttests/tools.rs\n",
+        )
+        self.assertEqual(
+            self.ws.check()[0],
+            [
+                "scripts/ has 5 entries, 4 allowed; fold new tooling into an existing script "
+                "or retire one before adding to scripts/",
+            ],
+        )
+        self.ws.remove("scripts/extra.py")
+        self.ws.remove("scripts/a.py")
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "ceiling\t4\n"
+            "scripts/manual_only.sh\thook\tmanual\tdocs/run.md\n"
+            "scripts/ratchets\tchecks\ttests/tools.rs\n"
+            "scripts/tools\tcli\ttests/tools.rs\n",
+        )
+        self.assertEqual(
+            self.ws.check()[0],
+            [
+                "scripts/ratchets/scripts-owners.tsv: scripts/ has 3 entries, fewer than the "
+                "4 allowed; lower ceiling to 3",
+            ],
+        )
+
+    def test_malformed_scripts_owners_raises_ratchet_error(self):
+        for body in (
+            "scripts/a.py\tchecks\t.github/workflows/ci.yml\n",
+            "ceiling\tfour\nscripts/a.py\tchecks\t.github/workflows/ci.yml\n",
+            "ceiling\t4\nceiling\t4\nscripts/a.py\tchecks\t.github/workflows/ci.yml\n",
+            "ceiling\t4\nscripts/a.py\tchecks\n",
+            "ceiling\t4\nscripts/a.py\tchecks\t.github/workflows/ci.yml\textra\n",
+            "ceiling\t4\nscripts/sub/a.py\tchecks\t.github/workflows/ci.yml\n",
+            "ceiling\t4\nscripts/a.py\tchecks\t../outside.yml\n",
+            "ceiling\t4\nscripts/a.py\tchecks\t/abs/path.yml\n",
+            "ceiling\t4\nscripts/a.py\tchecks\t.github/workflows/ci.yml\nscripts/a.py\tcli\ttests/tools.rs\n",
+        ):
+            with self.subTest(body=body):
+                self.ws.write(ratchets.SCRIPTS_OWNERS, body)
+                with self.assertRaises(ratchets.RatchetError):
+                    self.ws.check()
+
+    def test_repository_scripts_owners_passes_and_blocks_planted_violations(self):
+        from pathlib import Path
+
+        repo = Path(HERE).parents[1]
+        self.assertEqual(ratchets.scripts_owners_failures(str(repo)), [])
+        ceiling, rows = ratchets.load_scripts_owners(str(repo))
+        self.assertEqual(ceiling, len(rows))
+        ws = Workspace(self)
+        table = (repo / ratchets.SCRIPTS_OWNERS).read_text(encoding="utf-8")
+        ws.write(ratchets.SCRIPTS_OWNERS, table)
+        for path in rows:
+            if path != "scripts/ratchets":
+                ws.write(path, "")
+        for _, consumer in rows.values():
+            if consumer is not None:
+                ws.write(consumer, (repo / consumer).read_text(encoding="utf-8", errors="replace"))
+        self.assertEqual(ratchets.scripts_owners_failures(ws.root), [])
+
+        ws.write("scripts/planted.py", "")
+        ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            table + "scripts/planted.py\tchecks\t.github/workflows/check.yml\n",
+        )
+        ws.write(
+            ".github/workflows/check.yml",
+            (repo / ".github/workflows/check.yml").read_text(encoding="utf-8") + "\n# planted.py\n",
+        )
+        self.assertEqual(
+            ratchets.scripts_owners_failures(ws.root),
+            [
+                f"scripts/ has {ceiling + 1} entries, {ceiling} allowed; fold new tooling into "
+                "an existing script or retire one before adding to scripts/",
+            ],
+        )
+
+
 class Interface(unittest.TestCase):
     def setUp(self):
         self.ws = Workspace(self)
@@ -1553,6 +3065,37 @@ class Interface(unittest.TestCase):
         code, _, err = self.run_main("--record", "src/nope.rs", "--root", self.ws.root)
         self.assertEqual(code, 2)
         self.assertIn("src/nope.rs: not a measured source file", err)
+
+
+class ShellScriptUsageTests(unittest.TestCase):
+    REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+    SCRIPTS = (
+        ("sh", "packaging/homebrew/render-formula.sh", "VERSION SHA256SUMS"),
+        ("bash", "scripts/capture-codex.sh", "CODEX_HOME"),
+        ("bash", "scripts/capture-cursor.sh", "--trust"),
+        ("bash", "scripts/coverage.sh", "coverage.sh"),
+        ("bash", "scripts/golden-stores.sh", "RELEASE_REF"),
+        ("sh", "scripts/homebrew-formula.sh", "SHA256SUMS"),
+        ("sh", "scripts/install.sh", "LANGSPAN_NO_SETUP"),
+        ("bash", "scripts/measure-ci.sh", "--since"),
+        ("bash", "scripts/release-fixtures.sh", "--check"),
+        ("sh", "scripts/test-foreign-home.sh", "LANGSPAN_TEST_STAGE"),
+    )
+
+    def test_shell_scripts_print_usage_on_help(self):
+        for shell, rel, needle in self.SCRIPTS:
+            script = os.path.join(self.REPO, rel)
+            for flag in ("-h", "--help"):
+                with self.subTest(script=rel, flag=flag):
+                    done = subprocess.run([shell, script, flag], capture_output=True, text=True, timeout=10)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertIn(needle, done.stdout)
+
+    def test_render_formula_validates_argument_count(self):
+        script = os.path.join(self.REPO, "packaging/homebrew/render-formula.sh")
+        done = subprocess.run(["sh", script], capture_output=True, text=True, timeout=10)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("VERSION SHA256SUMS", done.stderr)
 
 
 if __name__ == "__main__":

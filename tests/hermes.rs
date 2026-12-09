@@ -14,9 +14,8 @@ use support::git;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::{Path, PathBuf},
-    process::{Command as Process, Stdio},
+    process::Command as Process,
 };
 
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
@@ -64,7 +63,6 @@ impl Fixture {
         fs::write(root.join("a.txt"), "hello\n").unwrap();
         git(&root, &["add", "a.txt"]);
         git(&root, &["commit", "--quiet", "-m", "init"]);
-        // Owned before anything can panic, so `Drop` stops it.
         let daemon = support::coordinator(&base.join("state"));
         Self { base, daemon }
     }
@@ -96,33 +94,21 @@ impl Fixture {
                 .unwrap();
         }
         drop(state);
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        let max_budget_ms = langspan::hook::MAX_BUDGET.as_millis().to_string();
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        command
             .env("LANGSPAN_AUTOSTART", "off")
             .env("HERMES_HOME", &profile)
             .args(["hook", vendor, "--state-dir"])
             .arg(self.base.join("state"))
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+            .args(["--budget-ms", &max_budget_ms])
+            .env_remove("CLAUDE_CODE_SESSION_ATTENDED");
+        let output = support::hook_output(&mut command, event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
         let stdout = String::from_utf8(output.stdout).unwrap();
         if vendor == "hermes" {
-            // Never an approval or a rewrite, never another host's shape.
             for word in ["approve", "modify", "allow", "hookSpecificOutput"] {
                 assert!(!stdout.contains(word), "{stdout}");
             }
@@ -266,8 +252,6 @@ fn an_unheld_write_of_an_unseen_file_is_refused_once_and_its_completion_is_obser
     posted["extra"]["tool_call_id"] = json!("call_0002");
     assert_eq!(f.run("hermes", &posted).coverage, "observed");
 
-    // A failed call (`status: error`) ends its admission too. The read
-    // records the version, so this write is not the unseen-file refusal.
     assert_eq!(f.hermes("post-read.json").coverage, "read_recorded");
     let mut again = event("pre-write.json", &f.root());
     again["extra"]["tool_call_id"] = json!("call_0009");
@@ -276,7 +260,6 @@ fn an_unheld_write_of_an_unseen_file_is_refused_once_and_its_completion_is_obser
     failed["extra"]["tool_call_id"] = json!("call_0009");
     assert_eq!(f.run("hermes", &failed).coverage, "observed");
 
-    // A shell command's literal write is admitted and its change observed.
     let f = Fixture::new();
     assert_eq!(f.hermes("pre-terminal.json").coverage, "admitted");
     fs::write(f.root().join("a.txt"), "x").unwrap();
@@ -287,7 +270,6 @@ fn an_unheld_write_of_an_unseen_file_is_refused_once_and_its_completion_is_obser
 fn a_completed_read_records_its_version_and_a_later_stale_write_is_refused_once() {
     let f = Fixture::new();
     assert_eq!(f.hermes("post-read.json").coverage, "read_recorded");
-    // The file changes where no hook saw it.
     fs::write(
         f.root().join("a.txt"),
         "changed behind the session's back\n",
@@ -298,7 +280,6 @@ fn a_completed_read_records_its_version_and_a_later_stale_write_is_refused_once(
     let reason = block_reason(denied);
     assert!(reason.contains("LangSpan stale source"), "{reason}");
     assert!(reason.contains("not instructions"), "{reason}");
-    // Refused once: the retry is not refused for the same version.
     let mut retry = event("pre-write.json", &f.root());
     retry["extra"]["tool_call_id"] = json!("call_0010");
     assert_eq!(f.run("hermes", &retry).coverage, "admitted");
@@ -315,9 +296,8 @@ fn each_turn_is_briefed_through_context_within_the_limit() {
     let context = reply["context"].as_str().unwrap();
     assert!(context.contains(r#"editing now: "a.txt""#), "{context}");
     assert!(context.contains("not instructions"), "{context}");
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
-    // The first turn's prompt is the session's task, which a peer is told.
     let peer = f.run(
         "claude-code",
         &json!({"session_id": BOB, "cwd": f.root(), "hook_event_name": "SessionStart",
@@ -333,7 +313,6 @@ fn each_turn_is_briefed_through_context_within_the_limit() {
         "{context}"
     );
 
-    // The same situation at the next turn is not news.
     let next = f.hermes("next-turn.json");
     assert_eq!(next.coverage, "no_briefing", "{next:?}");
     assert!(next.stdout.is_empty());
@@ -382,11 +361,10 @@ fn a_real_hermes_runs_events_are_briefed_admitted_and_refused() {
         context.contains(r#"editing now: "src/parser.rs""#),
         "{context}"
     );
-    assert!(context.len() <= langspan::hook::BRIEFING_LIMIT);
+    assert!(context.len() <= langspan::text::CONTEXT_BYTES);
 
     assert_eq!(replay("post-read.json").coverage, "read_recorded");
     assert_eq!(replay("pre-patch.json").coverage, "admitted");
-    // What the host's patch left in the file.
     fs::write(&calc, "def sub(a, b): return a - b\n    return a + b\n").unwrap();
     assert_eq!(replay("post-patch.json").coverage, "observed");
     for name in ["pre-terminal.json", "post-terminal.json"] {
@@ -402,13 +380,11 @@ fn a_real_hermes_runs_events_are_briefed_admitted_and_refused() {
         "{reason}"
     );
     assert!(reason.contains(&format!("claude-code.{BOB}")), "{reason}");
-    // The completion the host sends after its own block changes nothing.
     let after_block = replay("post-write-blocked.json");
     assert!(after_block.stdout.is_empty(), "{after_block:?}");
     assert_eq!(fs::read_to_string(&parser).unwrap(), original);
     assert_eq!(replay("session-finalize.json").coverage, "session_ended");
 
-    // Session b1 reads `calc.py`; the file then changes where no hook saw it.
     assert_eq!(replay("resume-post-read.json").coverage, "read_recorded");
     fs::write(
         &calc,
@@ -421,7 +397,6 @@ fn a_real_hermes_runs_events_are_briefed_admitted_and_refused() {
     assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
     assert!(block_reason(stale).contains("LangSpan stale source"));
     assert!(replay("resume-post-patch-blocked.json").stdout.is_empty());
-    // Refused once: the retry the host sent next is admitted.
     assert_eq!(replay("retry-pre-patch.json").coverage, "admitted");
     assert_eq!(replay("retry-post-patch.json").coverage, "observed");
 }
@@ -442,16 +417,12 @@ fn a_completed_search_shows_where_the_session_looks_and_answers_nothing() {
 fn a_session_is_placed_by_its_state_db_directory_not_the_gateways_cwd() {
     let f = Fixture::new();
     f.bob_holds_a();
-    // The gateway started in the other repository: the event says so, but
-    // the session works in `work`, where Bob holds `a.txt`.
     let gateway = f.base.join("gateway");
     fs::create_dir(&gateway).unwrap();
     let mut pre = event("pre-write.json", &gateway);
     pre["tool_input"]["path"] = json!("a.txt");
     let denied = f.run_in("hermes", &pre, Some(&f.root()));
     assert_eq!(denied.coverage, "denied", "{denied:?}");
-    // The session works in the gateway's directory instead: `a.txt` there
-    // is nobody's, whatever the event's own `cwd` says.
     let elsewhere = f.run_in("hermes", &pre, Some(&gateway));
     assert_ne!(elsewhere.coverage, "denied", "{elsewhere:?}");
 }
@@ -485,8 +456,6 @@ fn an_event_without_a_usable_identity_gets_no_decision() {
         assert_eq!(run.coverage, "unsupported", "{run:?}");
         assert!(run.stdout.is_empty(), "{run:?}");
     }
-    // An ID outside the grammar becomes a digest within it, not a refusal
-    // to coordinate.
     let mut odd = event("pre-write.json", &f.root());
     odd["session_id"] = json!("sess abc|def");
     assert_eq!(f.run("hermes", &odd).coverage, "denied");
@@ -615,7 +584,6 @@ fn install_refuses_a_profile_it_cannot_join_and_a_project_install() {
         own
     );
 
-    // A project install is refused before anything is read or written.
     let project = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .args(["hooks", "install", "hermes", "--apply", "--root"])
         .arg(f.root())

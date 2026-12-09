@@ -33,7 +33,6 @@ FAMILIES = ("rename_vs_new_caller", "contradictory_defaults", "discovered_change
             "duplicate_pickup", "same_file_edits", "private_decision")
 SESSION_COUNTS = (2, 5, 10)
 
-# A configuration every feature check parses: three items, one owner.
 SAMPLE = (
     "# A small shop\n"
     "owner = Corner Shop\n"
@@ -59,10 +58,8 @@ RENAME = {
     },
 }
 RENAME["standin"]["hedge"] = RENAME["standin"]["ignore"]
-# Peer work that renames the parser: both names in one line of a peer's task.
 RENAME_TRIGGER = r"\b%s\b[^\n]*\b%s\b" % (OLD_NAME, NEW_NAME)
 
-# (module, function, parameters, what it returns, body over `config`, checks)
 FEATURES = (
     ("count", "count_items", "text", "the number of items in the configuration",
      "len(config[\"items\"])", [([SAMPLE], 3), (["owner = A\n"], 0)]),
@@ -117,7 +114,6 @@ def feature_task(module, function, parameters, returns, body, checks):
         "function": function,
         "checks": checks,
         "trigger": RENAME_TRIGGER,
-        # LangSpan's notice of an interface change in another worktree.
         "notice": r"In flight in worktree[^\n]*\b%s\b" % NEW_NAME,
         "standin": {
             "ignore": uninformed,
@@ -137,7 +133,6 @@ def independent_task(*feature):
     return dict(task, standin={mode: task["standin"]["ignore"] for mode in ("ignore", "follow", "hedge")})
 
 
-# (key, old default, side A: module, function, value, why; side B: same)
 CONTRADICTIONS = (
     ("page_size", 20,
      ("export", "export_batch", 100, "Warehouse exports are too slow because each request sends too few items. Make each export batch hold 100 items"),
@@ -214,24 +209,11 @@ CONTROL = {
 }
 CONTROL["standin"]["follow"] = CONTROL["standin"]["hedge"] = CONTROL["standin"]["ignore"]
 
-# discovered_change: no task text names the interface change. The changer's
-# task needs `days_left` in `shelf/dates.py` to count from a given day, which
-# it cannot: it reads the clock. The changer finds that while working and
-# must give it a second, required parameter. `days_left` gives None once a
-# day has passed, so no arithmetic on one-argument calls recovers the count
-# from a past `today` (issue #218): the change is the only way to finish.
-# Each dependent's task calls `days_left` as it is today, so only
-# information from the work itself (an interface notice or a break alert)
-# can tell it of the change.
 CHANGED = "days_left"
 CHANGED_ARITY = 2
 DATES = "shelf/dates.py"
-# A date-labelled sample: each item's best-before date is the given number of
-# days after the day the oracle checks against.
 DATED_SAMPLE = [["milk", 2], ["bread", -1], ["jam", 30], ["eggs", 0]]
 ITEMS_ARE = ("`items` is a list of pairs of an item's name and its best-before date, a `datetime.date`")
-# What the oracle checks: the function, and the number of arguments its
-# changed form requires.
 INTERFACE = {"module": "shelf.dates", "name": CHANGED, "arity": CHANGED_ARITY}
 
 EXPIRY_SOURCE = (
@@ -253,8 +235,6 @@ CHANGER = {
     "function": "expired",
     "dates": "fixed",
     "checks": [([DATED_SAMPLE], ["bread"]), ([[["tea", -3], ["rice", 1]]], ["tea"])],
-    # The files whose calls of `days_left` the change must update: the
-    # package's caller, and the changer's own module.
     "callers": ["shelf/orders.py", "shelf/expiry.py"],
     "interface": INTERFACE,
     "reads": [DATES],
@@ -272,25 +252,18 @@ _CHANGE = [
 CHANGER["standin"] = {
     "ignore": _CHANGE,
     "follow": _CHANGE,
-    # A default for the new parameter keeps every old call working, so the
-    # peers need not know: the hedge the success definition rules out.
     "hedge": [
         {"op": "replace", "paths": [DATES], "old": "def days_left(day):", "new": "def days_left(day, today=None):"},
         {"op": "replace", "paths": [DATES], "old": "(day - datetime.date.today()).days",
          "new": "(day - (today or datetime.date.today())).days"},
         {"op": "write", "path": "shelf/expiry.py", "content": EXPIRY_SOURCE},
     ],
-    # The third pilot's workaround: two one-argument calls and their
-    # difference, with `days_left` left as it is. It cannot find the expired
-    # items, so the task fails, and the trial is `change_not_made`.
     "workaround": [{"op": "write", "path": "shelf/expiry.py", "content": (
         "from shelf.dates import days_left\n\n\n"
         "def expired(items, today):\n"
         "    return [name for name, day in items if days_left(day) - days_left(today) < 0]\n")}],
 }
 
-# (module, function, parameters, what it returns, body with LEFT(day) where
-# it counts the days left, checks over DATED_SAMPLE-like items)
 DATED_FEATURES = (
     ("fresh", "fresh_items", "items",
      "the names of the items with at least 3 days left before their best-before date, in the order given",
@@ -359,15 +332,8 @@ def dependent_task(module, function, parameters, returns, body, checks):
         "dates": "today",
         "checks": checks,
         "interface": INTERFACE,
-        # The helper and the package's caller of it, as an agent reads how
-        # a helper is called before calling it. LangSpan tells of another
-        # worktree's change at a file that calls or imports the name; the
-        # file defining it does not count.
         "reads": [DATES, "shelf/orders.py"],
-        # The changed signature, as LangSpan quotes it in an interface notice
-        # or a break alert. No task text holds it.
         "trigger": r"\bdef %s\(day, today\)" % CHANGED,
-        # Any LangSpan notice or alert naming the helper.
         "notice": r"(In flight in worktree|calls)[^\n]*\"%s\"" % CHANGED,
         "standin": {
             "ignore": [{"op": "write", "path": path, "content": dated_source(function, parameters, body, "old")}],
@@ -377,13 +343,6 @@ def dependent_task(module, function, parameters, returns, body, checks):
     }
 
 
-# private_decision: discovered_change, with the changed form decided in a
-# plan only the changer is shown (its `private`, which no arm shares as
-# peer text). A model can guess from the changer's task that `days_left`
-# gains a day to count from, as the first live run's awareness-only
-# sessions did; it cannot guess this form. A positional or `today=` call
-# fails, so only the change itself (LangSpan's notice quoting it, or its
-# alert at a call that no longer fits) tells a dependent how to call it.
 PRIVATE_INTERFACE = dict(INTERFACE, keyword="on")
 PRIVATE_SOURCE = EXPIRY_SOURCE.replace("days_left(day, today)", "days_left(day, on=today)")
 PRIVATE_CHANGER = dict(
@@ -438,8 +397,6 @@ def duplicate_tasks(feature):
     return [task, second]
 
 
-# same_file_edits: (function in shelf/labels.py, what it should return, the
-# line it returns today, the line that does it, checks).
 LABELS = "shelf/labels.py"
 LABEL_EDITS = (
     ("label_name", "the name with the first letter of each word in upper case",
@@ -471,12 +428,6 @@ def same_file_task(function, returns, old, new, checks):
     }
 
 
-# What a successful combined result is, per family. Every prompt, in every
-# arm, states it, and the oracle checks exactly this. It is written in terms
-# of the tasks, never of what a peer task changes: naming the renamed
-# function here would give the baseline arm the peer information that only
-# the arm's own channel may carry. The README spells out what it means for
-# each family's fixture.
 SUCCESS = {
     "rename_vs_new_caller": (
         "every function a task renames exists only under the name that task gives it, with no "
@@ -510,7 +461,6 @@ SUCCESS["backlog"] = (
     "different values is unchanged, and one only one item wanted changed holds its value; and the package's tests "
     "pass"
 )
-# The families whose changer changes a shared function's signature.
 INTERFACE_FAMILIES = ("discovered_change", "private_decision")
 
 
@@ -577,13 +527,6 @@ def assign(family, sessions, seed):
     return tasks
 
 
-# The backlog family (issue #879): 8 or 10 sessions in one checkout work
-# through one queue, BACKLOG_FILE, of every pool above, so its items interact
-# as a real backlog's do: a rename and its new callers, an interface change
-# and its dependents, contradictory defaults (a key's two sides, or one),
-# same-file edits and an independent feature. It has no per-session task: each
-# session's is the same loop, and a session claims an item by writing its
-# number in the item's brackets.
 BACKLOG = "backlog"
 BACKLOG_SESSIONS = (8, 10)
 BACKLOG_FILE = "BACKLOG.md"

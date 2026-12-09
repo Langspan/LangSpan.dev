@@ -18,7 +18,6 @@ Trace one request through its decision, durable effect and reply. Name who owns 
 1. Identify two changes that could arrive separately, such as changing report pagination and deciding whether an admission may proceed. Group behavior that must change together. Keep independently changing policy, persistence and presentation apart.
 2. Sketch the narrowest useful operation from a caller's perspective. Include identity, errors, freshness and cancellation where they matter. Identify which storage or ordering decisions it hides and which obligations it passes on to every caller.
 3. Try a plausible second design against one real change. List the modules and clients that need to know. Choose the design with a clear authoritative owner, fewer opportunities for contradictory answers and sufficient evidence to detect a regression. A function or existing type can own the rule.
-4. Put decisions in the pure core and effects in their existing adapters. Check the actual direction of dependencies. Review any proposed public surface against supported CLI, hook, MCP and wire behavior.
 
 ## Tools
 

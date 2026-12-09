@@ -1,5 +1,5 @@
 use super::{DIR, Error, Issue, RECORDS_LIMIT, Started};
-use crate::local;
+use crate::fs::local;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -135,10 +135,12 @@ pub(crate) struct History(Vec<Failure>);
 
 impl History {
     pub(crate) fn read(state: &Path) -> Result<Self, Error> {
-        let bytes = local::read_private(&state.join(DIR).join(FILE), RECORDS_LIMIT)?;
-        Ok(match bytes {
-            Some(bytes) => serde_json::from_slice(&bytes)?,
-            None => Self::default(),
+        let path = state.join(DIR).join(FILE);
+        let Some(bytes) = local::read_private(&path, RECORDS_LIMIT)? else {
+            return Ok(Self::default());
+        };
+        serde_json::from_slice(&bytes).map_err(|error| {
+            crate::text::newer_record(&path, &error).map_or_else(|| error.into(), Error::from)
         })
     }
 
@@ -307,5 +309,31 @@ impl History {
             history.save(&setup.state_dir)?;
         }
         Ok(blocked)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failure_history_from_a_newer_build_is_refused_naming_the_file() {
+        let state = std::env::temp_dir().join(format!("ls-failures-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        local::private_directory(&state).unwrap();
+        local::replace_private(
+            &state.join(DIR),
+            FILE,
+            br#"[{"parking":"from_the_future"}]"#,
+        )
+        .unwrap();
+        let path = state.join(DIR).join(FILE).display().to_string();
+        assert_eq!(
+            History::read(&state).err().unwrap().to_string(),
+            format!(
+                "{path} was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move {path} aside"
+            )
+        );
+        std::fs::remove_dir_all(state).unwrap();
     }
 }

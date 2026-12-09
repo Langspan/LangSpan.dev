@@ -76,7 +76,6 @@ impl Fixture {
         );
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
-        // A stop prints nothing, with usage on or off.
         if event["hook_event_name"] != "SessionStart" {
             assert_eq!(String::from_utf8(output.stdout).unwrap(), "");
         }
@@ -179,7 +178,6 @@ fn a_stop_records_the_new_lines_counts_and_the_next_reads_only_what_was_added() 
     says_recorded(&fixture.stop(true, &fixture.transcript()), 1);
     fixture.append(5..7, "");
     says_recorded(&fixture.stop(true, &fixture.transcript()), 1);
-    // A third stop with nothing new records nothing.
     let detail = fixture.stop(true, &fixture.transcript());
     assert!(detail.contains("no new assistant message"), "{detail}");
 
@@ -193,7 +191,6 @@ fn a_stop_records_the_new_lines_counts_and_the_next_reads_only_what_was_added() 
             (session.as_str(), model, SECOND),
         ]
     );
-    // The two stops together are the whole transcript's sum.
     let whole = langspan::usage::read_new(&fixture.transcript(), 0, 1 << 20).unwrap();
     assert_eq!(
         FIRST.plus(SECOND),
@@ -235,10 +232,8 @@ fn with_usage_off_the_transcript_is_never_opened() {
     );
     assert!(!detail.contains("usage"), "{detail}");
     assert!(!fixture.state_dir().join("usage").exists());
-    // On, the hook opens it (without waiting) and refuses it as no file.
     let detail = fixture.stop(true, &pipe);
     assert!(detail.contains("is not a regular file"), "{detail}");
-    // Free the writer: open the reading end ourselves.
     let _reader = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
@@ -255,8 +250,6 @@ fn no_stored_event_or_file_holds_the_transcripts_text() {
     fixture.append(0..7, "");
     says_recorded(&fixture.stop(true, &fixture.transcript()), 2);
     let events = serde_json::to_string(&fixture.usage()).unwrap();
-    // Every file the coordinator and the hook keep: the event log, its
-    // journal and the offsets.
     let mut stored = Vec::new();
     let mut pending = vec![fixture.state_dir()];
     while let Some(dir) = pending.pop() {
@@ -315,11 +308,8 @@ fn a_subagent_stop_reads_the_subagents_own_transcript() {
         &agent,
     )
     .unwrap();
-    // A subagent's session begins at its first tool call.
     let file = fixture.base.join("work/a.txt");
     fs::write(&file, "hello\n").unwrap();
-    // A present file is read first so this is the write itself, not the
-    // one-time refusal of a file the session has never seen.
     fixture.event(
         true,
         json!({"session_id": SESSION, "cwd": fixture.base.join("work"),
@@ -355,7 +345,6 @@ fn a_stop_while_another_holds_the_offset_records_nothing_until_it_is_free() {
     fixture.append(0..5, "");
     says_recorded(&fixture.stop(true, &fixture.transcript()), 1);
     fixture.append(5..7, "");
-    // Another hook of the session, reading now: its lock on the offset.
     let offset = fixture
         .state_dir()
         .join(format!("usage/claude-code.{SESSION}"));
@@ -376,7 +365,6 @@ fn a_transcript_replaced_by_another_file_is_read_from_its_start() {
     fixture.start();
     fixture.append(0..5, "");
     says_recorded(&fixture.stop(true, &fixture.transcript()), 1);
-    // A new file in its place, longer than the offset kept for the old one.
     let replacement = fixture.base.join("replacement.jsonl");
     let lines = include_str!("fixtures/usage/claude-code-transcript.jsonl");
     fs::write(&replacement, lines).unwrap();
@@ -424,8 +412,6 @@ fn usage_shows_tokens_and_a_cost_only_from_the_owners_price_file() {
     assert_eq!(answer["outcome"]["usage"]["tokens"]["output"], 914);
     assert!(!json.contains("cost"), "{json}");
 
-    // Per million tokens: 4 input, 914 output, 29,890 written and 84,768
-    // read cost 4 + 1,828 + 89,670 + 339,072 millionths.
     let prices = fixture.state_dir().join("prices.json");
     fs::write(
         &prices,

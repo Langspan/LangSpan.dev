@@ -181,7 +181,6 @@ mod tests {
             let mut reply = [0u8; 11];
             stream.read_exact(&mut reply).unwrap();
             done.send(()).unwrap();
-            // The server closing its end reads as the end of the stream.
             let mut rest = Vec::new();
             stream.read_to_end(&mut rest).unwrap();
             (reply, rest)
@@ -197,7 +196,6 @@ mod tests {
         assert_eq!(&reply, b"{\"pong\":1}\n");
         assert!(rest.is_empty());
 
-        // The pipe's security descriptor, read back through a client handle.
         let probe = OpenOptions::new()
             .read(true)
             .write(true)
@@ -228,7 +226,6 @@ mod tests {
     fn a_pipe_served_by_another_user_is_refused() {
         let error = connect_pipe(r"\\.\pipe\lsass", soon()).err().unwrap();
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied, "{error}");
-        // Our refusal, not the kernel's: an OS error carries its code.
         assert_eq!(error.raw_os_error(), None, "{error}");
     }
 
@@ -248,7 +245,6 @@ mod tests {
         let (error, waited) = client.await.unwrap();
         drop(server);
         assert_eq!(error.kind(), io::ErrorKind::TimedOut, "{error}");
-        // A deadline can't pass early, whatever the load.
         assert!(waited >= Duration::from_millis(450), "{waited:?}");
     }
 

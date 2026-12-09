@@ -46,6 +46,7 @@ pub(super) fn replay_after(
     to: Option<u64>,
     mut before: impl FnMut(u64, &mut State) -> StoreResult<()>,
 ) -> StoreResult<()> {
+    // INVARIANT: Pre-0.53.0 tolerances in replay and snapshot readers must stay until older stores are past retention or refused; oldest_writer is best-effort (pre-0.55 rollbacks do not lower it).
     let mut statement = connection
         .prepare("SELECT seq, event_json FROM events WHERE seq > ?1 AND seq <= ?2 ORDER BY seq")?;
     let to = to.map_or(Ok(i64::MAX), i64::try_from)?;
@@ -192,6 +193,14 @@ fn anchor_from(connection: &Connection, target: i64, cutoff: i64) -> StoreResult
     Ok(start.unwrap_or(i64::MAX))
 }
 
+pub(super) struct ChainedLog(());
+
+impl ChainedLog {
+    pub(super) fn new() -> Self {
+        Self(())
+    }
+}
+
 impl Store {
     /// Compact the log to the last `keep_days` days; with `apply` false,
     /// report what would go and delete nothing. Takes as long as replaying
@@ -206,15 +215,10 @@ impl Store {
                 ),
             });
         }
-        if apply {
-            // The gaps it records need the digests of the rows it deletes.
-            // The daily compaction waits for the chain instead (#700).
-            self.chain_all()?;
-        }
+        let chained = apply.then(|| self.chain_all()).transpose()?;
         let cutoff = (self.wall_ms)().saturating_sub(u64::from(keep_days) * DAY_MS);
         let cutoff_sql = i64::try_from(cutoff).unwrap_or(i64::MAX);
         let previous = self.snapshot_seq;
-        // The newest event after the snapshot that is older than the window.
         let candidate: Option<i64> = self.connection.query_row(
             "SELECT max(seq) FROM events WHERE seq > ?1 AND recorded_at_ms < ?2",
             params![i64::try_from(previous)?, cutoff_sql],
@@ -248,16 +252,13 @@ impl Store {
             match self.verified_snapshot(target)? {
                 Ok(json) => Some(json),
                 Err(fields) => {
-                    eprintln!(
-                        "{}",
-                        serde_json::json!({
-                            "level": "error",
-                            "event": "compaction_aborted",
-                            "snapshot_seq": target,
-                            "differs": fields,
-                            "detail": "the snapshot and the events after it do not give the state full replay gives; nothing was deleted",
-                        })
-                    );
+                    crate::text::log_line::log_json(&serde_json::json!({
+                        "level": "error",
+                        "event": "compaction_aborted",
+                        "snapshot_seq": target,
+                        "differs": fields,
+                        "detail": "the snapshot and the events after it do not give the state full replay gives; nothing was deleted",
+                    }));
                     return Ok(Outcome::Error {
                         code: ErrorCode::SnapshotMismatch.into(),
                         message: format!(
@@ -300,19 +301,45 @@ impl Store {
             bytes: u64::try_from(event_bytes)?.saturating_add(u64::try_from(receipt_bytes)?),
             held_by,
         };
-        if !apply || (snapshot.is_none() && events == 0 && receipts == 0) {
+        let Some(chained) = chained else {
+            return Ok(Outcome::Compaction { report });
+        };
+        if snapshot.is_none() && events == 0 && receipts == 0 {
             return Ok(Outcome::Compaction { report });
         }
+        self.apply_compaction(
+            chained,
+            target,
+            target_sql,
+            cutoff,
+            cutoff_sql,
+            anchor_sql,
+            events,
+            snapshot.as_deref(),
+        )?;
+        Ok(Outcome::Compaction { report })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_compaction(
+        &mut self,
+        _chained: ChainedLog,
+        target: u64,
+        target_sql: i64,
+        cutoff: u64,
+        cutoff_sql: i64,
+        anchor_sql: i64,
+        events: i64,
+        snapshot: Option<&str>,
+    ) -> StoreResult<()> {
         let since = since_ms(&self.connection)?.unwrap_or(0);
-        // From here on publications are listed from the cutoff, if any
-        // event goes; otherwise from where they were.
         let since = if events > 0 { since.max(cutoff) } else { since };
         let since_sql = i64::try_from(since).unwrap_or(i64::MAX);
         let created = i64::try_from((self.wall_ms)()).unwrap_or(i64::MAX);
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(json) = &snapshot {
+        if let Some(json) = snapshot {
             transaction.execute(
                 "INSERT INTO snapshots(seq, state_json, cutoff_ms, created_at_ms)
                  VALUES (?1, ?2, ?3, ?4)",
@@ -344,7 +371,7 @@ impl Store {
         }
         transaction.commit()?;
         self.snapshot_seq = target;
-        Ok(Outcome::Compaction { report })
+        Ok(())
     }
 
     /// The state at `target` as snapshot JSON, if that snapshot read back

@@ -205,9 +205,6 @@ proptest! {
         let removed_bytes = json_bytes(&removed)
             .map_err(|e| TestCaseError::fail(e.to_string()))?;
 
-        // Cursor adds `"version": 1` when absent on install and keeps it on
-        // removal (where `json_left_empty` marks a bare `{"version": 1}` for
-        // deletion). Every other setting round-trips verbatim.
         if vendor == Vendor::Cursor && existing.get("version").is_none() {
             let mut expected = existing.clone();
             expected

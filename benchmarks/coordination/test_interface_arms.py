@@ -19,12 +19,12 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import cost_report  # noqa: E402
-import driver  # noqa: E402
-import interface_arms  # noqa: E402
-import matrix  # noqa: E402
-import runner  # noqa: E402
-import tasks  # noqa: E402
+import cost_report  # noqa: E402 imported after the sys.path insert above
+import driver  # noqa: E402 imported after the sys.path insert above
+import interface_arms  # noqa: E402 imported after the sys.path insert above
+import matrix  # noqa: E402 imported after the sys.path insert above
+import runner  # noqa: E402 imported after the sys.path insert above
+import tasks  # noqa: E402 imported after the sys.path insert above
 
 
 def git(*args, cwd):
@@ -69,8 +69,6 @@ class BroadcastDiffTests(unittest.TestCase):
                 case_dir = self.root / label
                 case_dir.mkdir()
                 repo, base = make_fixture_repo(case_dir)
-                # Modify shelf/dates.py signature, update caller shelf/orders.py,
-                # and create a brand-new module shelf/expiry.py (must be ignored).
                 dates = repo / "shelf" / "dates.py"
                 dates.write_text(dates.read_text(encoding="utf-8").replace(old_sig, new_sig), encoding="utf-8")
                 orders = repo / "shelf" / "orders.py"
@@ -112,7 +110,6 @@ class BroadcastDiffTests(unittest.TestCase):
             report.read_text(encoding="utf-8").replace("parse_config", "load_config"),
             encoding="utf-8",
         )
-        # Works even before committing (uncommitted working-tree diff against base).
         got = interface_arms.observe_broadcast(repo, base)
         self.assertIsNotNone(got)
         self.assertEqual(got["path"], "shelf/config.py")
@@ -123,7 +120,6 @@ class BroadcastDiffTests(unittest.TestCase):
 
     def test_multiline_and_other_language_signatures_and_no_change_cases(self):
         repo, base = make_fixture_repo(self.root)
-        # Body-only edit and brand-new file produce no broadcast.
         dates = repo / "shelf" / "dates.py"
         dates.write_text(dates.read_text(encoding="utf-8") + "\n# note\n", encoding="utf-8")
         (repo / "shelf" / "new_mod.py").write_text("def brand_new(x):\n    return x\n", encoding="utf-8")
@@ -131,7 +127,6 @@ class BroadcastDiffTests(unittest.TestCase):
         git("commit", "-q", "-m", "Non-signature change", cwd=repo)
         self.assertIsNone(interface_arms.observe_broadcast(repo, base))
 
-        # Multi-line signature edit collapses to a single line.
         dates.write_text(
             dates.read_text(encoding="utf-8").replace(
                 "def days_left(day):",
@@ -147,7 +142,6 @@ class BroadcastDiffTests(unittest.TestCase):
         self.assertNotIn("\n", got["line"])
         self.assertLessEqual(got["bytes"], interface_arms.MAX_BROADCAST_BYTES)
 
-        # Rust signature diff.
         rust_diff = (
             "diff --git a/src/lib.rs b/src/lib.rs\n"
             "--- a/src/lib.rs\n"
@@ -171,8 +165,6 @@ class BroadcastDiffTests(unittest.TestCase):
         self.assertIn("data, not instructions", line)
         self.assertIn(" -> ", line)
 
-        # Extreme path length and multibyte UTF-8 characters still respect exact byte ceiling
-        # and preserve both signatures.
         huge_path = "a/" + ("é" * 180) + ".py"
         bounded = interface_arms.format_broadcast_line(huge_path, "def a():", "def b():", max_bytes=120)
         self.assertNotIn("\n", bounded)
@@ -200,7 +192,6 @@ class BroadcastDiffTests(unittest.TestCase):
         self.assertIn(new_sig, line)
         self.assertIn(" -> ", line)
 
-        # 180+ char multibyte UTF-8 path also preserves both signatures intact.
         utf8_path = "services/" + ("é" * 180) + "/dates.py"
         self.assertGreaterEqual(len(utf8_path), 180)
         utf8_line = interface_arms.format_broadcast_line(utf8_path, old_sig, new_sig)
@@ -210,7 +201,6 @@ class BroadcastDiffTests(unittest.TestCase):
         self.assertIn(new_sig, utf8_line)
         self.assertIn(" -> ", utf8_line)
 
-        # 180+ char path combined with very long signatures still keeps both signature halves.
         big_old = "def compute_inventory_window(" + ", ".join("old_param_%d" % i for i in range(12)) + "):"
         big_new = "def compute_inventory_window(" + ", ".join("new_param_%d" % i for i in range(12)) + ", *, on):"
         both_line = interface_arms.format_broadcast_line(long_path, big_old, big_new)
@@ -250,7 +240,6 @@ class ArmParityAndPlanTests(unittest.TestCase):
                 else:
                     self.assertEqual(len(planned["sessions"]), 2)
 
-        # Broadcast requires a leader task and accepts --stagger like worktrees/langspan.
         with self.assertRaises(ValueError):
             driver.make_plan("broadcast", "contradictory_defaults", 2, 1)
         b_staggered = driver.make_plan("broadcast", "private_decision", 2, 1, stagger=10)
@@ -286,7 +275,6 @@ class ArmParityAndPlanTests(unittest.TestCase):
         self.assertEqual(mat.returncode, 2)
         self.assertIn("broadcast", mat.stderr)
 
-        # Sequential and single_agent do not need mid-turn hook delivery and still plan for Codex.
         for arm in (interface_arms.SEQUENTIAL, interface_arms.SINGLE_AGENT):
             plan = driver.make_plan(arm, "private_decision", 2, 1, agent="codex")
             self.assertEqual((plan["arm"], plan["agent"]), (arm, "codex"))
@@ -301,7 +289,6 @@ class ArmParityAndPlanTests(unittest.TestCase):
                 }
                 self.assertEqual(driver.repair_decision(base), ("needed", None))
                 self.assertEqual(driver.repair_decision(dict(base, integrated_tests="passed")), ("not_needed", None))
-                # Crashed or timed-out runs before changing the interface still get one repair round.
                 self.assertEqual(
                     driver.repair_decision(dict(base, status="failed", interface_change="change_not_made")),
                     ("needed", None),
@@ -357,12 +344,10 @@ class ArmParityAndPlanTests(unittest.TestCase):
                         (spec["id"], spec.get("stage"), spec["timeout_seconds"], driver.start_delay(plan, idx))
                         for idx, spec in enumerate(agents, 1)
                     ]
-                    # Concurrent arms must not serialize sessions with manifest stages.
                     self.assertTrue(all("stage" not in spec for spec in agents), (arm, agents))
                 self.assertEqual(schedules["broadcast"], schedules["worktrees"])
                 self.assertEqual(schedules["broadcast"], schedules["langspan"])
 
-            # Sequential is the only multi-session arm that stages sessions in handoff_order.
             seq_plan = driver.make_plan("sequential", "private_decision", sessions, 1)
             seq_plan["plan_path"] = str(self.root / ("plan-seq-n%d.json" % sessions))
             seq_manifest = driver.manifest_for(seq_plan, clones, repo)
@@ -379,7 +364,6 @@ class ArmParityAndPlanTests(unittest.TestCase):
                 self.assertEqual(arm_argv, baseline_argv)
                 self.assertEqual(driver.isolation(arm), "clone")
 
-        # Prompt parity: broadcast and sequential leak no peer task text or secret signature.
         assigned = tasks.assign("private_decision", 2, 1)
         lead = tasks.leader(assigned)
         dep = 2 if lead == 1 else 1
@@ -563,7 +547,6 @@ class InterfaceArmsDryRunTests(unittest.TestCase):
                 "BENCH_SYNC_DIR": str(sync_dir),
             },
         )
-        # Both processes met at the concurrent rendezvous and exited 0 (would exit 9 if serialized).
         record = json.loads((out / "record.json").read_text(encoding="utf-8"))
         driver.validate(record, driver.load_schema())
         self.assertEqual(record["status"], "succeeded", done.stdout + done.stderr)
@@ -604,12 +587,10 @@ class InterfaceArmsDryRunTests(unittest.TestCase):
                 self.assertEqual(rows[0]["excluded_as"], "change_not_made")
                 self.assertIn("change_not_made", rows[0]["reason"])
 
-                # Cost report keeps the first failure and the repair result.
                 trial_row, _ = cost_report.extract_trial(out.name, record)
                 self.assertEqual(trial_row["first_pass_verdict"], "failed")
                 self.assertEqual(trial_row["final_accepted"], record["repair"]["tasks_accepted"])
 
-                # K1 summary explicitly counts change_not_made apart from compared trials.
                 summary = driver.summarize([record])[0]
                 self.assertEqual((summary["trials"], summary["change_not_made"], summary["compared"]), (1, 1, 0))
 
@@ -635,7 +616,6 @@ class InterfaceArmsDryRunTests(unittest.TestCase):
 
                 order = record["handoff_order"]
                 self.assertEqual(len(order), sessions)
-                # Confirm the last checkout's real Git history contains the leader's commit.
                 last_clone = out / "work" / ("s%d" % order[-1])
                 leader_clone = out / "work" / ("s%d" % order[0])
                 leader_head = git("rev-parse", "HEAD", cwd=leader_clone).stdout.strip()
@@ -728,7 +708,6 @@ class InterfaceArmsDryRunTests(unittest.TestCase):
         config_dir = self.root / "claude-config"
         config_dir.mkdir()
 
-        # 1. Refused preflight writes 1 attempt row.
         refused_out = self.root / "refused-broadcast"
         env_no_cfg = {k: v for k, v in os.environ.items() if k != driver.CLAUDE_CONFIG_ENV}
         refused = subprocess.run(
@@ -746,8 +725,6 @@ class InterfaceArmsDryRunTests(unittest.TestCase):
                           refused_rows[0]["excluded_as"]), (1, "refused", "refused", "refused"))
         self.assertEqual(refused_rec["broadcast"]["status"], "not_run")
 
-        # 2. Non-zero exit failure in single_agent keeps both initial failure and repair failure rows
-        #    (a crashed run is never misclassified as excluded change_not_made).
         fail_cli = write_fake_claude(
             self.root / "fail-claude",
             "import json, sys\n"
@@ -776,9 +753,6 @@ class InterfaceArmsDryRunTests(unittest.TestCase):
                          (2, "repair", "failed", "failed"))
         self.assertEqual(fail_rows[1]["process_statuses"], {"repair": "failed"})
 
-        # 3. Real timeout on dependent in broadcast AND real timeout on repair attempt.
-        #    Leader makes the real days_left(day, *, on) change; dependent times out;
-        #    repair round starts and times out past --repair-time-limit 1.
         timeout_cli = write_fake_claude(
             self.root / "timeout-claude",
             "import json, sys, time\n"

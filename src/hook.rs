@@ -1,8 +1,8 @@
 //! Shared native-hook lifecycle. Vendor adapters only parse host envelopes.
 use crate::{
-    client,
+    ids::sha256,
+    ipc::client,
     protocol::{Request, Response},
-    sha256,
 };
 use langspan_core::{Command, Conflict, ErrorCode, Outcome, ToolResult};
 use serde_json::{Value, json};
@@ -13,13 +13,13 @@ use std::{
 };
 mod admit;
 pub mod antigravity;
+pub mod between_steps;
 pub mod claude_code;
 pub mod codex;
 pub mod cursor;
 mod decision_hold;
 mod deny;
 mod example_offer;
-pub mod gemini_removed;
 mod git_trouble;
 mod held_once;
 pub mod hermes;
@@ -46,15 +46,15 @@ use crate::briefing::context;
 use crate::briefing::context::fits_whole;
 #[cfg(test)]
 use crate::briefing::context::shows_all_inflight;
-use crate::file_state::{file_content, file_state};
+use crate::fs::file_state::{file_content, file_state};
+pub use crate::fs::input::read_stdin_until;
 pub(crate) use crate::hosts::port::REASON_LIMIT;
 pub use crate::hosts::port::{Config, Identities, LifecycleKind, Phase, Reply, ShellCall};
 use crate::hosts::vendor::Vendor;
 use crate::ids::{file_key, prompt_event_id, valid_host_id};
 pub use crate::ids::{user_workspace_id, wire_id, workspace_request_id};
-pub use crate::input::read_stdin_until;
 use crate::ownership::worktree::located_files;
-pub use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
+use crate::text::CONTEXT_BYTES as BRIEFING_LIMIT;
 pub use crate::text::age;
 pub(crate) use crate::text::{SUMMARY_LIMIT, clean, quoted, truncate};
 use admit::{BREAK_FILES, add_alert};
@@ -325,9 +325,6 @@ impl<'a> Session<'a> {
                     status: langspan_core::LivenessStatus::Alive,
                 },
             ),
-            // A run that told the daemon nothing else (a shell command that
-            // writes no file by its parse, say) is still a sign of work. A
-            // session the daemon does not know is not registered for it.
             None if !self.reached.get() => self.call(
                 wire_id("seen", &[self.source, &ids.operation_id]),
                 Command::SessionSeen {
@@ -337,8 +334,6 @@ impl<'a> Session<'a> {
             None => return,
         };
         if let Err(failure) = reported {
-            // A passive hook can arrive before registration or after the
-            // session ends, including when its native host is identifiable.
             if !self.reached.get()
                 && let Failure::Rejected(message) = &failure
                 && (message.starts_with(ErrorCode::SessionNotFound.as_str())
@@ -347,9 +342,8 @@ impl<'a> Session<'a> {
                 return;
             }
             let diagnostic = failure_reply(failure);
-            eprintln!(
-                "{}",
-                json!({"event":"liveness_unavailable", "coverage":diagnostic.coverage, "detail":diagnostic.detail})
+            crate::text::log_line::log_json(
+                &json!({"event":"liveness_unavailable", "coverage":diagnostic.coverage, "detail":diagnostic.detail}),
             );
         }
     }
@@ -369,7 +363,6 @@ mod coverage_tests {
 
     #[test]
     fn only_a_timed_out_call_is_reported_as_a_timeout() {
-        // A path that names a deadline no longer reads as one.
         let path = "coordination unavailable at /tmp/deadline/daemon.sock: refused".to_owned();
         assert_eq!(coverage(&ClientError::TimedOut("late".into())), "timeout");
         assert_eq!(coverage(&ClientError::Unavailable(path)), "unavailable");

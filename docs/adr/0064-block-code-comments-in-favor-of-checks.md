@@ -82,6 +82,12 @@ or a check whose failure says what to do. The
 [development process](../development-process.md) describes the caps and how
 to lower them. It excludes the `// layer:` markers of item 5.
 
+The owner decided on 8 December 2026 that lint suppressions in test code get
+a cap too: `scripts/ratchets/suppressions.tsv` keeps a `tests` row for the
+`#[allow]` and `#[expect]` attributes in `tests/`, `benches/` and
+`#[cfg(test)]` code, and for `#[cfg_attr(test, allow(...))]` or
+`expect(...)` anywhere, apart from the per-crate production caps.
+
 ### Cleanup
 
 The ratchet stops growth at once. Removal proceeds one module at a time:

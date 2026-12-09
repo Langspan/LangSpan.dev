@@ -399,7 +399,6 @@ fn verify_prefix_page(
     };
 
     if result.is_error == Some(true) {
-        // Fallback error only when not even a 1-event cut page fits.
         if !orig_events.is_empty() {
             let one = render_prefix(&orig_events[..1]);
             prop_assert!(
@@ -427,7 +426,6 @@ fn verify_prefix_page(
     let expected_seqs: Vec<u64> = orig_events[..k].iter().map(|e| e.seq).collect();
     prop_assert_eq!(kept_seqs, expected_seqs);
 
-    // Maximality: adding one more event would exceed one frame.
     let one_more = render_prefix(&orig_events[..k + 1]);
     prop_assert!(
         !fits_one_frame(&one_more),
@@ -468,15 +466,12 @@ proptest! {
         let result = bounded_result(response.clone())
             .map_err(|e| TestCaseError::fail(format!("bounded_result failed: {e:?}")))?;
 
-        // Universal property: every MCP tool result fits one frame with
-        // ENVELOPE_ROOM_BYTES left for the JSON-RPC envelope.
         prop_assert!(
             fits_one_frame(&result),
             "result exceeded REPLY_BYTES ({} > {REPLY_BYTES})",
             encoded_len(&result)
         );
 
-        // Structured content and its first text block always agree.
         let val = result
             .structured_content
             .as_ref()
@@ -492,7 +487,6 @@ proptest! {
             return Ok(());
         }
 
-        // Uncut response did not fit.
         if result.is_error == Some(true) {
             let whole_val = whole
                 .structured_content

@@ -356,12 +356,10 @@ fn closing_the_starting_terminal_after_enqueue_resumes_the_same_obligation() {
     let directory = w.base.join("bin");
     w.github("interrupt", json!("after enqueue"));
     let hook = directory.join("pre-push");
-    fs::write(
+    support::write_executable(
         &hook,
         "#!/bin/sh\ntouch \"$(dirname \"$0\")/unexpected-push\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     git(
         &w.work(),
         &["config", "core.hooksPath", directory.to_str().unwrap()],

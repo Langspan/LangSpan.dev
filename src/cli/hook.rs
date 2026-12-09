@@ -3,27 +3,21 @@
 use crate::flags::{ParsedOptions, number, parse_options, state_dir};
 use langspan::cli::options::{no_unused_options, outline_reads, presence, switch, usage};
 use langspan::cli::setup::start_coordinator;
-use langspan::hook::{antigravity, claude_code, codex, cursor, gemini_removed, hermes};
+use langspan::hook::{antigravity, claude_code, codex, cursor, hermes};
 use langspan::install::Vendor;
 use std::{path::PathBuf, process::ExitCode};
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
-    // An earlier release's Gemini CLI hook: allowed, nothing coordinated or
-    // recorded, whatever its options say (issue #246).
-    let host = input.get(1).and_then(|name| Vendor::from_name(name));
-    if host.is_some_and(Vendor::removed) {
+    if input
+        .get(1)
+        .is_some_and(|name| langspan::install::is_gemini(name))
+    {
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
-        let event = langspan::hook::read_stdin_until(deadline).unwrap_or_default();
-        let root = input
-            .windows(2)
-            .find(|pair| pair[0] == "--root")
-            .map(|pair| pair[1].as_str());
-        print!("{}", gemini_removed::ANSWER);
-        if let Some(notice) = gemini_removed::notice_for(&event, root) {
-            eprintln!("{notice}");
-        }
-        return ExitCode::SUCCESS;
+        let _ = langspan::hook::read_stdin_until(deadline);
+        crate::log_line(&langspan::install::GEMINI_REMOVED);
+        return ExitCode::FAILURE;
     }
+    let host = input.get(1).and_then(|name| Vendor::from_name(name));
     // Antigravity documents a JSON answer for every event, and 1.5.14 reads
     // `{}` on `PreToolUse` as a refusal, so it gets its event's fallback:
     // the explicit allow there, else `{}`.
@@ -42,7 +36,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     let background_watcher = host == Some(Vendor::ClaudeCode)
         && input
             .windows(2)
-            .any(|pair| pair[0] == "--mode" && pair[1] == langspan::between_steps::MODE);
+            .any(|pair| pair[0] == "--mode" && pair[1] == langspan::hook::between_steps::MODE);
     if let Some(fallback) = fallback {
         let default = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
@@ -65,8 +59,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         .ok_or(
             "usage: langspan hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--workspace ID --root DIR]",
         )?;
-        // Only a host whose events do not name themselves takes `--event`,
-        // and it must be one the install registers.
         let event = match (vendor.names_event(), options.remove("--event")) {
             (true, Some(event)) if vendor.hook_events().contains(&event.as_str()) => Some(event),
             (true, Some(event)) => {
@@ -84,8 +76,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             }
             (false, None) => None,
         };
-        // Without a workspace and root, the hook is the user-level form and
-        // takes both from each event's working directory.
         let (workspace_id, root, user_level) =
             match (options.remove("--workspace"), options.remove("--root")) {
                 (Some(workspace), Some(root)) => (workspace, root.into(), false),
@@ -98,17 +88,18 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
                 }
             };
         let presence = presence(&mut options)?;
-        // The between-step watcher (issue #214): Claude Code only.
         let watcher = match options.remove("--mode") {
             None => false,
-            Some(mode) if mode == langspan::between_steps::MODE && vendor == Vendor::ClaudeCode => {
+            Some(mode)
+                if mode == langspan::hook::between_steps::MODE && vendor == Vendor::ClaudeCode =>
+            {
                 true
             }
             Some(mode) => {
                 return Err(format!(
                     "--mode {mode:?} is not a hook mode for {}; only claude-code takes --mode {}",
                     vendor.name(),
-                    langspan::between_steps::MODE
+                    langspan::hook::between_steps::MODE
                 )
                 .into());
             }
@@ -136,32 +127,32 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         // the log line is written only when it does not wake the session.
         if watcher {
             let watched = match &input {
-                // A panic is a bug, but must not become the host's error.
                 Ok(bytes) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    langspan::between_steps::watch(bytes, &config)
+                    langspan::hook::between_steps::watch(bytes, &config)
                 }))
-                .unwrap_or_else(|_| langspan::between_steps::Watched {
+                .unwrap_or_else(|_| langspan::hook::between_steps::Watched {
                     exit: 0,
                     stderr: String::new(),
                     detail: "the watcher stopped on an internal error (a panic); report it".into(),
                 }),
-                Err(error) => langspan::between_steps::Watched {
+                Err(error) => langspan::hook::between_steps::Watched {
                     exit: 0,
                     stderr: String::new(),
                     detail: error.to_string(),
                 },
             };
-            if watched.exit == langspan::between_steps::WAKE {
-                eprint!("{}", watched.stderr);
-                return Ok(langspan::between_steps::WAKE);
+            if watched.exit == langspan::hook::between_steps::WAKE {
+                let _ = std::io::Write::write_all(
+                    &mut std::io::stderr().lock(),
+                    watched.stderr.as_bytes(),
+                );
+                return Ok(langspan::hook::between_steps::WAKE);
             }
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"info","event":"langspan_between_steps","detail":watched.detail})
+            crate::log_line(
+                &serde_json::json!({"level":"info","event":"langspan_between_steps","detail":watched.detail}),
             );
             return Ok(0);
         }
-        // At most half of what is left, so the event itself keeps the rest.
         let now = std::time::Instant::now();
         start_coordinator(
             &config.state_dir,
@@ -174,11 +165,6 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             Ok(bytes) => match vendor {
                 Vendor::Codex => codex::run_until(bytes.as_slice(), &config, deadline),
                 Vendor::Cursor => cursor::run_until(bytes.as_slice(), &config, deadline),
-                // Answered before any of this, above.
-                Vendor::Gemini => langspan::hook::Reply {
-                    stdout: gemini_removed::ANSWER.into(),
-                    ..langspan::hook::Reply::none("unsupported", "Gemini CLI support was removed")
-                },
                 Vendor::Antigravity => antigravity::run_until(
                     bytes.as_slice(),
                     &config,
@@ -207,9 +193,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
         // Exit 1 is a non-blocking error for Claude Code. Only the background
         // between-step watcher exits 2, to wake the model (above).
         Err(error) if background_watcher => {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"error","event":"langspan_between_steps","detail":error.to_string()})
+            crate::log_line(
+                &serde_json::json!({"level":"error","event":"langspan_between_steps","detail":error.to_string()}),
             );
             ExitCode::SUCCESS
         }
@@ -217,9 +202,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             if let Some(fallback) = fallback {
                 print!("{fallback}");
             }
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"error","event":"langspan_hook","coverage":"unknown","message":error.to_string()})
+            crate::log_line(
+                &serde_json::json!({"level":"error","event":"langspan_hook","coverage":"unknown","message":error.to_string()}),
             );
             ExitCode::FAILURE
         }
@@ -232,9 +216,8 @@ fn write_reply(
     deadline: std::time::Instant,
 ) -> u8 {
     if let Err(error) = write_output(reply.stdout.as_bytes()) {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"error","event":"langspan_hook","coverage":"output_failed","detail":format!("could not write the complete hook reply: {error}")})
+        crate::log_line(
+            &serde_json::json!({"level":"error","event":"langspan_hook","coverage":"output_failed","detail":format!("could not write the complete hook reply: {error}")}),
         );
         return 1;
     }
@@ -274,17 +257,20 @@ fn write_reply(
                     answer.outcome,
                     langspan_core::Outcome::MessageOutputConfirmed { .. }
                 ) => {}
-            _ => eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"message_output_unconfirmed","brief_id":brief_id})
+            _ => crate::log_line(
+                &serde_json::json!({"level":"warn","event":"message_output_unconfirmed","brief_id":brief_id}),
             ),
         }
     }
-    eprintln!(
-        "{}",
-        serde_json::json!({"level":"info","event":"langspan_hook","coverage":reply.coverage,"detail":reply.detail})
-    );
+    log_reply(&mut std::io::stderr().lock(), reply.coverage, &reply.detail);
     0
+}
+
+fn log_reply(out: &mut impl std::io::Write, coverage: &str, detail: &str) {
+    let _ = langspan::text::write_log_line(
+        out,
+        &serde_json::json!({"level":"info","event":"langspan_hook","coverage":coverage,"detail":detail}),
+    );
 }
 
 /// Stdout treats an invalid descriptor as a successful write. A hook that
@@ -321,7 +307,6 @@ fn capture(bytes: &[u8], event: &str) {
         );
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        // On Windows the file takes the ACL of the directory the user named.
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let _ = options
@@ -363,6 +348,16 @@ fn effective_budget_from(
 }
 
 #[cfg(debug_assertions)]
+fn hook_budget_from(budget: std::time::Duration, override_ms: Option<&str>) -> std::time::Duration {
+    override_ms
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|ms| (1..=30_000).contains(ms))
+        .map_or(budget, |ms| {
+            budget.max(std::time::Duration::from_millis(ms))
+        })
+}
+
+#[cfg(debug_assertions)]
 fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
     effective_budget_from(
         budget,
@@ -370,6 +365,12 @@ fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
             .ok()
             .as_deref(),
     )
+    .max(hook_budget_from(
+        budget,
+        std::env::var("LANGSPAN_TEST_HOOK_BUDGET_MS")
+            .ok()
+            .as_deref(),
+    ))
 }
 
 #[cfg(not(debug_assertions))]
@@ -381,6 +382,39 @@ fn effective_budget(budget: std::time::Duration) -> std::time::Duration {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[derive(Default)]
+    struct WriteRecorder(Vec<Vec<u8>>);
+
+    impl std::io::Write for WriteRecorder {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.push(buf.to_vec());
+            Ok(buf.len())
+        }
+
+        fn write_all(&mut self, buf: &[u8]) -> std::io::Result<()> {
+            self.0.push(buf.to_vec());
+            Ok(())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_hook_record_reaches_stderr_in_one_write() {
+        let mut out = WriteRecorder::default();
+        let detail =
+            "admitted src/a.rs for this session; a peer is editing src/b.rs nearby. ".repeat(3);
+        log_reply(&mut out, "admitted", &detail);
+        assert_eq!(out.0.len(), 1, "one record took {} writes", out.0.len());
+        assert!(out.0[0].ends_with(b"\n"));
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&out.0[0]).unwrap(),
+            serde_json::json!({"level":"info","event":"langspan_hook","coverage":"admitted","detail":detail})
+        );
+    }
 
     fn test_config(budget_ms: u64) -> langspan::hook::Config {
         langspan::hook::Config {
@@ -430,9 +464,60 @@ mod tests {
                 effective_budget_from(max, Some("30000")),
                 Duration::from_secs(62)
             );
-            if std::env::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none() {
+            if std::env::var_os("LANGSPAN_TEST_CONFLICT_WAIT_MS").is_none()
+                && std::env::var_os("LANGSPAN_TEST_HOOK_BUDGET_MS").is_none()
+            {
                 assert_eq!(effective_budget(default), default);
             }
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            assert_eq!(effective_budget(default), default);
+            assert_eq!(effective_budget(max), max);
+        }
+    }
+
+    #[test]
+    fn hook_budget_keeps_the_production_budget_and_bounds_the_debug_override() {
+        assert_eq!(langspan::hook::MAX_BUDGET, Duration::from_secs(4));
+        let default = Duration::from_millis(1_500);
+        let max = Duration::from_secs(4);
+        #[cfg(debug_assertions)]
+        {
+            assert_eq!(hook_budget_from(default, None), default);
+            assert_eq!(hook_budget_from(max, None), max);
+            for invalid in ["", "0", "30001", "abc", "-1"] {
+                assert_eq!(hook_budget_from(default, Some(invalid)), default);
+            }
+            assert_eq!(hook_budget_from(default, Some("1")), default);
+            assert_eq!(
+                hook_budget_from(default, Some("1501")),
+                Duration::from_millis(1_501)
+            );
+            assert_eq!(hook_budget_from(max, Some("1")), max);
+            assert_eq!(
+                hook_budget_from(default, Some("20000")),
+                Duration::from_secs(20)
+            );
+            assert_eq!(
+                hook_budget_from(max, Some("30000")),
+                Duration::from_secs(30)
+            );
+            let mut over = test_config(4_001);
+            let err =
+                hook_deadline_with(&mut over, |budget| hook_budget_from(budget, Some("20000")))
+                    .unwrap_err()
+                    .to_string();
+            assert!(err.contains("--budget-ms 1..4000"), "{err}");
+
+            let mut at_max = test_config(4_000);
+            assert!(
+                hook_deadline_with(&mut at_max, |budget| {
+                    hook_budget_from(budget, Some("20000"))
+                })
+                .is_ok()
+            );
+            assert_eq!(at_max.budget, Duration::from_secs(20));
         }
         #[cfg(not(debug_assertions))]
         {

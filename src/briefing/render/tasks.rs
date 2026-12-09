@@ -130,7 +130,6 @@ mod tests {
         assert!(text.contains("(3 more task(s) not shown.)\n"), "{text}");
         assert!(!text.contains("- t9 "), "{text}");
 
-        // Under a tight byte limit, only tasks that fit are placed and counted.
         let mut tight_placed = briefing.clone();
         let mut tight_text = String::new();
         let unshown = place(&briefing, &mut tight_placed, &mut tight_text, 0, 180);
@@ -139,7 +138,6 @@ mod tests {
         assert!(tight_placed.tasks.len() < MAX_SHOWN);
         assert!(!tight_placed.tasks.is_empty());
 
-        // When not even one task fits, no orphan heading is emitted and all are counted.
         let mut none_placed = briefing.clone();
         let mut none_text = String::new();
         let unshown = place(&briefing, &mut none_placed, &mut none_text, 0, 40);

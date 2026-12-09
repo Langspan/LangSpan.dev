@@ -27,7 +27,6 @@ class ReworkFile(unittest.TestCase):
         self.assertEqual(missing, [])
         driver.validate(published, rework.load_schema(), where="benchmark file")
         self.assertEqual(rework.build(records, published["hardware"], published["evidence"]), published)
-        # Every figure is the summary's own, for the host's arm beside worktrees.
         groups = {group["arm"]: group for group in driver.summarize(records)}
         for host in published["hosts"]:
             found = groups[host["arm"]]["rework"]

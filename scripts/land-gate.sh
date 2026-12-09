@@ -38,6 +38,13 @@ shards=${LANGSPAN_GATE_SHARDS:-6}
 # Cap each shard so six of them do not oversubscribe a laptop. CI's macOS
 # shard jobs use 3 test threads each.
 shard_threads=${LANGSPAN_GATE_TEST_THREADS:-3}
+followers_before=$(mktemp "${TMPDIR:-/tmp}/langspan-followers.XXXXXX") || exit 1
+LANGSPAN_TEST_SCRATCH_ROOT=$(mktemp -d /tmp/lXXX) || exit 1
+export LANGSPAN_TEST_SCRATCH_ROOT
+trap 'rm -f "$followers_before"; rm -rf "$LANGSPAN_TEST_SCRATCH_ROOT"' EXIT
+stray_followers() {
+  python3 -I -B "$policy_scripts/stray-followers.py" "$1" "$followers_before" "$LANGSPAN_TEST_SCRATCH_ROOT"
+}
 
 exec 3>&1
 start_step() {
@@ -71,8 +78,10 @@ step() {
 # The base, asked which of a landing's failed tests it fails too.
 if [ -n "${LANGSPAN_GATE_ONLY:-}" ]; then
   filter=$(sh "$policy_scripts/gate-tests.sh" filter "$LANGSPAN_GATE_ONLY")
-  step "the named tests" env NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \
+  step "followers before the tests" stray_followers --record
+  step "the named tests" env NEXTEST_PROFILE=default NEXTEST_RETRIES=0 \
     sh "$policy_scripts/test-foreign-home.sh" --no-tests=pass -E "$filter"
+  step "stray followers" stray_followers --baseline
   if [ -n "$named" ]; then exit 1; fi
   echo "land-gate: passed"
   exit 0
@@ -105,7 +114,7 @@ ci_full_lane() {
   start_step "build"
   env LANGSPAN_CHECK_LANE=build LANGSPAN_CHECK_LINT=true \
     LANGSPAN_CHECK_PORTABLE=true LANGSPAN_CHECK_RELEASE=false \
-    NEXTEST_PROFILE=default NEXTEST_RETRIES=2 \
+    NEXTEST_PROFILE=default NEXTEST_RETRIES=0 \
     LANGSPAN_BENCH_DRY_RUNS=skip LANGSPAN_TEST_ARCHIVE="$archive" \
     sh "$policy_scripts/check.sh" || return $?
 
@@ -130,7 +139,7 @@ ci_full_lane() {
       export LANGSPAN_CHECK_SKIP_LEFTOVERS=true
       export LANGSPAN_TEST_THREADS="$shard_threads"
       export NEXTEST_PROFILE=default
-      export NEXTEST_RETRIES=2
+      export NEXTEST_RETRIES=0
       # The TypeScript lane's `npm ci` runs in this tree, so the client's
       # package test runs in the shards too, where the home is read-only.
       # Absolute: npm resolves a relative cache from the client's directory.
@@ -204,7 +213,7 @@ ci_full_lane() {
 }
 
 # Content check before any npm install (TypeScript's node_modules).
-step "content check" python3 -I -B "$policy_scripts/content-check.py" .
+step "content check" python3 -I -B "$policy_scripts/content-check.py" --committed .
 
 # The lander fetches the target to its private ref while it holds the push turn.
 # A developer running the gate directly can use the remote-tracking branch.
@@ -251,7 +260,9 @@ cheap_pid=$!
 # CI's full lane as the merge queue runs it (ADR 0061): every setting is
 # given, so one the landing inherits cannot narrow it. TypeScript overlaps
 # the shards. The release build is left out, as CI does except at night.
+step "followers before the tests" stray_followers --record
 step "CI's check, full lane" ci_full_lane
+step "stray followers" stray_followers --baseline
 if ! wait "$cheap_pid"; then
   echo "land-gate: --- cheap PR checks ---"
   cat "$target/land-gate-shards/cheap.log"

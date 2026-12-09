@@ -16,7 +16,6 @@ use langspan_core::{Command, Event, LeaseStatus, Outcome};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
@@ -99,28 +98,18 @@ impl Fixture {
     }
 
     fn hook_at(&self, adapter: &str, event: &Value, root: &Path, ttl: u64) -> (Value, String) {
-        let mut child = Process::new(support::langspan_executable())
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", adapter, "--workspace", "demo", "--root"])
-            .arg(root)
-            .arg("--state-dir")
-            .arg(self.state_dir())
-            .args(["--ttl-ms", &ttl.to_string()])
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", &HOOK_BUDGET_MS.to_string()])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let ttl_str = ttl.to_string();
+        let output = support::hook_output(
+            support::hook_command(
+                &self.state_dir(),
+                adapter,
+                "demo",
+                root,
+                &["--ttl-ms", &ttl_str],
+            )
+            .env_remove("LANGSPAN_TEST_HOST_PID"),
+            event,
+        );
         let stdout = String::from_utf8(output.stdout).unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
@@ -222,7 +211,6 @@ fn a_native_patch_admits_the_entire_scope_and_duplicate_post_records_once() {
             .count(),
         1
     );
-    // A completed admission is only counted by `status`; `--all` lists it.
     assert_eq!(
         client::full_state(&f.state_dir()).unwrap().leases()[&leases[0].lease_id].status,
         LeaseStatus::Completed
@@ -428,8 +416,6 @@ fn check_inherited_worktree(nested: bool) {
     );
     let mut event = f.codex("PreToolUse", "worktree-edit", &patch("a.txt"));
     event["cwd"] = json!(worktree);
-    // The command inherited from the main checkout still names its install
-    // anchor. The event cwd identifies the physically distinct worktree.
     assert_eq!(
         f.hook_at("codex", &event, &root, 30_000).0["coverage"],
         "admitted"
@@ -653,7 +639,6 @@ fn advisory_liveness_rejection_does_not_suppress_admission_or_observation() {
     let executable = f.base.join("codex");
     fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
-    // The owned subprocess is a process-identity fixture, not a model host.
     let output = support::output_once_not_busy(|| {
         let mut command = Process::new(&executable);
         command

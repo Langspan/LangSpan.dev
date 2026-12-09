@@ -7,7 +7,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** One field as the wire sees it: optional, and its type in TypeScript. */
 export interface WireField {
   optional: boolean;
   type: string;
@@ -29,7 +28,6 @@ const PRIMITIVES: Record<string, string> = {
   usize: "number",
 };
 
-/** A Rust field type in TypeScript: `Vec<T>` is `T[]`; `Option` and `Box` unwrap. */
 export function tsType(rust: string): string {
   const map = /^BTreeMap<String, (.+)>$/.exec(rust.trim());
   if (map) return `Record<string, ${tsType(map[1]!)}>`;
@@ -42,10 +40,6 @@ export function tsType(rust: string): string {
   return PRIMITIVES[name] ?? name;
 }
 
-/**
- * The rule this client types by: a field is optional when serde defaults
- * it or skips it, and takes `null` when it is an `Option` written as null.
- */
 export function wireField(rustType: string, attributes: string, structDefault = false): WireField {
   const skipped = attributes.includes("skip_serializing_if");
   const optional = structDefault || skipped || /\bdefault\b/.test(attributes);
@@ -65,14 +59,12 @@ function rustFiles(dir: string): string[] {
   );
 }
 
-/** The Rust source of `crates/langspan-core/src`, file by file. */
 export function coreSources(repo: URL): string[] {
   return rustFiles(fileURLToPath(new URL("crates/langspan-core/src", repo))).map((file) =>
     readFileSync(file, "utf8").replaceAll("\r\n", "\n"),
   );
 }
 
-/** The body of the item whose header line matches `header`, or undefined. */
 function body(sources: string[], header: RegExp): { attributes: string; lines: string[] } | undefined {
   for (const source of sources) {
     const lines = source.split("\n");
@@ -88,11 +80,6 @@ function body(sources: string[], header: RegExp): { attributes: string; lines: s
   return undefined;
 }
 
-/**
- * The fields of the fields-and-attributes lines at `indent`, each under its
- * wire name: serde's `rename` when the field has one. An attribute can span
- * several lines.
- */
 function fields(lines: string[], indent: string, structDefault: boolean, prefix = ""): Shape {
   const shape: Shape = new Map();
   let attributes = "";
@@ -104,7 +91,6 @@ function fields(lines: string[], indent: string, structDefault: boolean, prefix 
       continue;
     }
     const renamed = /\brename = "(\w+)"/.exec(attributes)?.[1];
-    // A field under `#[serde(skip)]` is never on the wire.
     if (!attributes.includes("#[serde(skip)]")) {
       shape.set(renamed ?? field[1]!, wireField(field[2]!, attributes, structDefault));
     }
@@ -113,7 +99,6 @@ function fields(lines: string[], indent: string, structDefault: boolean, prefix 
   return shape;
 }
 
-/** A Rust `pub struct` by name: its fields on the wire. */
 export function rustStruct(sources: string[], name: string): Shape | undefined {
   const item = body(sources, new RegExp(`^pub(?:\\(crate\\))? struct ${name} \\{$`));
   if (!item) return undefined;
@@ -121,10 +106,6 @@ export function rustStruct(sources: string[], name: string): Shape | undefined {
   return fields(item.lines, "    ", structDefault, "pub(?:\\(crate\\))? ");
 }
 
-/**
- * A Rust enum by its header: each variant's wire name and fields, or for an
- * enum of unit variants only, its names. `tag` is serde's tag field.
- */
 export function rustEnum(
   sources: string[],
   header: RegExp,
@@ -135,7 +116,6 @@ export function rustEnum(
   const tag = /tag = "(\w+)"/.exec(item.attributes)?.[1];
   const variants = new Map<string, Shape>();
   let current: string[] | undefined;
-  // A variant under `#[serde(skip)]` is never on the wire.
   let skipped = false;
   const skippedNames = new Set<string>();
   for (const line of item.lines) {
@@ -163,7 +143,6 @@ export function rustEnum(
   return { tag, variants };
 }
 
-/** This client's `export interface` declarations in `file`, by name. */
 export function tsInterfaces(file: URL): Map<string, Shape> {
   const source = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
   const found = new Map<string, Shape>();
@@ -178,7 +157,6 @@ function tsFields(parts: string[]): Shape {
   const shape: Shape = new Map();
   for (const part of parts) {
     const field = /^(\w+)(\??): (.+?);?$/.exec(part.trim());
-    // `U64` is a `u64` read without rounding: still the Rust `u64`.
     if (field) shape.set(field[1]!, { optional: field[2] === "?", type: field[3]!.replace(/\bU64\b/g, "number") });
   }
   return shape;
@@ -186,11 +164,6 @@ function tsFields(parts: string[]): Shape {
 
 type Union = { names?: string[]; variants?: Map<string, Shape> };
 
-/**
- * This client's `export type X = ...` unions in `file`: a union of string
- * literals as names, or of object literals whose first field is a tag, as
- * their fields by the tag's value. Other aliases are left out.
- */
 export function tsUnions(file: URL): Map<string, Union> {
   const source = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
   const found = new Map<string, Union>();

@@ -28,7 +28,6 @@ const WORKING_MS: u64 = 15_000;
 const IDLE_MS: u64 = 30_000;
 
 fn mark(card: &Card, t: &Tones) -> (char, Style, u8) {
-    // The last number ranks marks that share a column: the most telling wins.
     match card.step {
         Step::Held => ('▲', t.bad.bold(), 6),
         Step::Saved { .. } => ('✓', t.good.bold(), 5),
@@ -177,7 +176,6 @@ pub(super) fn draw(
             / u128::from(window.max(1));
         usize::try_from(at).ok()
     };
-    // The lanes take what the steps beneath leave them, at least a third.
     let listed = usize::from(inside.height.saturating_sub(4)) * 2 / 3;
     let rows = lanes.len().min(listed.max(1));
     let offset = selected.saturating_sub(rows.saturating_sub(1));
@@ -210,7 +208,6 @@ pub(super) fn draw(
         }
         grid.push(row);
     }
-    // A held write's line runs through the lanes between it and its holder.
     for (l, lane) in lanes.iter().enumerate() {
         for card in lane.cards.iter().filter(|c| c.step == Step::Held) {
             let (Some(peer), Some(at)) = (card.peer, column(card.first_ms)) else {
@@ -242,8 +239,6 @@ pub(super) fn draw(
         };
         let mut spans = vec![Span::styled(pointer, t.accent)];
         let label = fit(&lane.name, usize::from(name));
-        // A lane with a step in the last 15 seconds is working: a soft
-        // coral sweep crosses its name, where colours blend and motion is on.
         let working = lane
             .cards
             .last()

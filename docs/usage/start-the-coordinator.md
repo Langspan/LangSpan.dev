@@ -51,17 +51,15 @@ A coordinator started this way keeps only the environment it needs, not a
 host's API keys:
 
 - `HOME`, `PATH`, the locale and `XDG_*`;
-- the host configuration directories `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
-  `GEMINI_CLI_HOME` (the last is kept for removing an earlier Gemini CLI
-  install);
+- the host configuration directories `CLAUDE_CONFIG_DIR` and `CODEX_HOME`;
 - the SSH agent socket and the desktop session variables.
 
 A relative host configuration directory is made absolute against the caller's
 working directory, since the coordinator runs in `/`.
 
 The login service sets `PATH` to the one setup ran with, so automatic checks
-find the same tools. It keeps any of `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
-`GEMINI_CLI_HOME` that were set then, so its host checks read the directories
+find the same tools. It keeps `CLAUDE_CONFIG_DIR` and `CODEX_HOME` if they
+were set then, so its host checks read the directories
 setup installed into. [ADR 0040](../adr/0040-one-command-setup.md) records the
 details.
 

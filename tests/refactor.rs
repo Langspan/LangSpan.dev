@@ -202,7 +202,6 @@ fn a_dry_run_lists_every_site_and_the_mentions_it_leaves_and_changes_no_file() {
 fn an_apply_while_a_peer_holds_one_file_changes_nothing() {
     let w = World::new();
     w.reads("bob", "b0", "src/cli.rs");
-    // Bob's write of src/cli.rs is admitted and has not finished.
     let held = w.write_event("b1", "src/cli.rs", CLI, "PreToolUse");
     assert_eq!(w.claude("bob", held).0, "admitted");
     let (code, out) = w.rename(&["--apply", "--session", "claude-code.alice"]);
@@ -213,7 +212,7 @@ fn an_apply_while_a_peer_holds_one_file_changes_nothing() {
         assert_eq!(w.file(path), *text, "{path}");
     }
     assert!(
-        langspan::journal::entries(&w.state(), &w.work())
+        langspan::ownership::journal::entries(&w.state(), &w.work())
             .iter()
             .all(|entry| entry.session_id != "claude-code.alice")
     );
@@ -222,7 +221,6 @@ fn an_apply_while_a_peer_holds_one_file_changes_nothing() {
 #[test]
 fn an_apply_writes_every_site_as_the_session_s_change_and_a_peer_is_told_the_rename() {
     let w = World::new();
-    // Bob works on the file that calls upload first; Alice reads it after.
     let bob = CLI.replace("fn main() {\n", "fn main() {\n    let _ = 1;\n");
     w.reads("bob", "b0", "src/cli.rs");
     for phase in ["PreToolUse", "PostToolUse"] {
@@ -249,7 +247,7 @@ fn an_apply_writes_every_site_as_the_session_s_change_and_a_peer_is_told_the_ren
         "the comment and the string keep the old name"
     );
     assert_eq!(w.file("docs/usage.md"), USAGE);
-    let journaled: Vec<String> = langspan::journal::entries(&w.state(), &w.work())
+    let journaled: Vec<String> = langspan::ownership::journal::entries(&w.state(), &w.work())
         .into_iter()
         .filter(|entry| entry.session_id == "claude-code.alice")
         .map(|entry| entry.path)
@@ -274,7 +272,6 @@ fn an_apply_writes_every_site_as_the_session_s_change_and_a_peer_is_told_the_ren
     assert!(context.contains(expected), "{context}");
     assert!(context.contains("claude-code.alice"), "{context}");
 
-    // Nothing is left to rename: a second run plans no change.
     let (code, out) = w.rename(&["--apply", "--session", "claude-code.alice"]);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("no definition of upload"), "{out}");
@@ -315,7 +312,6 @@ fn add_parameter_passes_the_default_in_every_call_and_a_peer_is_told_the_new_sig
         assert!(out.contains(line), "{line:?} missing from {out}");
     }
     assert_eq!(git(&w.work(), &["status", "--porcelain"]), "");
-    // Bob reads the caller, as a peer working on it.
     w.reads("bob", "b0", "src/cli.rs");
     w.reads("alice", "a0", "src/cli.rs");
     w.reads("alice", "a1", "src/net.rs");
@@ -326,7 +322,7 @@ fn add_parameter_passes_the_default_in_every_call_and_a_peer_is_told_the_new_sig
     assert_eq!(w.file("src/net.rs"), new_net);
     assert_eq!(w.file("src/cli.rs"), new_cli);
     assert_eq!(w.file("docs/usage.md"), USAGE);
-    let journaled: Vec<String> = langspan::journal::entries(&w.state(), &w.work())
+    let journaled: Vec<String> = langspan::ownership::journal::entries(&w.state(), &w.work())
         .into_iter()
         .filter(|entry| entry.session_id == "claude-code.alice")
         .map(|entry| entry.path)
@@ -387,7 +383,6 @@ fn a_move_rewrites_the_caller_s_path_and_a_peer_holding_the_destination_refuses_
     }
     assert_eq!(git(&w.work(), &["status", "--porcelain"]), "");
 
-    // Bob's write of the destination is admitted and has not finished.
     w.reads("bob", "b0", "src/transfer.rs");
     let held = w.write_event("b1", "src/transfer.rs", transfer, "PreToolUse");
     assert_eq!(w.claude("bob", held).0, "admitted");
@@ -411,7 +406,7 @@ fn a_move_rewrites_the_caller_s_path_and_a_peer_holding_the_destination_refuses_
         w.file("src/cli.rs"),
         cli.replace("net::upload", "transfer::upload")
     );
-    let journaled: Vec<String> = langspan::journal::entries(&w.state(), &w.work())
+    let journaled: Vec<String> = langspan::ownership::journal::entries(&w.state(), &w.work())
         .into_iter()
         .filter(|entry| entry.session_id == "claude-code.alice")
         .map(|entry| entry.path)
@@ -484,7 +479,7 @@ fn a_recipe_renames_then_adds_a_parameter_under_the_new_name_in_two_admitted_ste
         w.file("src/cli.rs"),
         CLI.replace("net::upload(\"upload\")", "net::put_file(\"upload\", 3)")
     );
-    let journaled = langspan::journal::entries(&w.state(), &w.work())
+    let journaled = langspan::ownership::journal::entries(&w.state(), &w.work())
         .into_iter()
         .filter(|entry| entry.session_id == "claude-code.alice" && entry.path == "src/net.rs")
         .count();
@@ -611,7 +606,7 @@ async fn the_mcp_tool_plans_a_rename_and_applies_it_as_the_session_s_change() {
     );
     assert_eq!(w.file("docs/usage.md"), USAGE);
     assert!(
-        langspan::journal::entries(&w.state(), &w.work())
+        langspan::ownership::journal::entries(&w.state(), &w.work())
             .iter()
             .any(|entry| entry.session_id == "claude-code.alice" && entry.path == "src/net.rs")
     );

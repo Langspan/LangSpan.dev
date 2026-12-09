@@ -230,14 +230,14 @@ pub(super) fn load_or_create_token(path: &Path) -> Result<String, crate::Error> 
             return Err(format!("cannot inspect --token-file {}: {error}", path.display()).into());
         }
     }
-    match crate::local::read_private(path, MAX_TOKEN_FILE_BYTES)? {
+    match crate::fs::local::read_private(path, MAX_TOKEN_FILE_BYTES)? {
         Some(bytes) => parse_token_bytes(&bytes, path),
         None => {
             if let Some(parent) = path.parent()
                 && !parent.as_os_str().is_empty()
                 && !parent.exists()
             {
-                crate::local::private_directories(parent).map_err(|error| {
+                crate::fs::local::private_directories(parent).map_err(|error| {
                     format!(
                         "cannot create parent directory {} for --token-file: {error}",
                         parent.display()
@@ -245,7 +245,7 @@ pub(super) fn load_or_create_token(path: &Path) -> Result<String, crate::Error> 
                 })?;
             }
             let token = super::random_token()?;
-            crate::local::replace_file(path, format!("{token}\n").as_bytes(), true).map_err(
+            crate::fs::local::replace_file(path, format!("{token}\n").as_bytes(), true).map_err(
                 |error| format!("cannot write --token-file {}: {error}", path.display()),
             )?;
             Ok(token)
@@ -385,7 +385,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
-        // Creates a new 0600 file and reuses the exact same token on reload.
         let token_path = dir.join("nested/dashboard.token");
         let created = load_or_create_token(&token_path).unwrap();
         assert_eq!(created.len(), 64);
@@ -405,29 +404,24 @@ mod tests {
         let reused = load_or_create_token(&token_path).unwrap();
         assert_eq!(reused, created);
 
-        // Rejects group/world-readable file (0644).
         let wide = dir.join("wide.token");
         fs::write(&wide, format!("{created}\n")).unwrap();
         fs::set_permissions(&wide, fs::Permissions::from_mode(0o644)).unwrap();
         assert!(load_or_create_token(&wide).is_err());
 
-        // Rejects symlink to a valid token file.
         let link = dir.join("link.token");
         symlink(&token_path, &link).unwrap();
         let err = load_or_create_token(&link).unwrap_err().to_string();
         assert!(err.contains("symbolic link"), "{err}");
 
-        // Rejects dangling symlink without creating its target.
         let dangling_target = dir.join("never-created.token");
         let dangling = dir.join("dangling.token");
         symlink(&dangling_target, &dangling).unwrap();
         assert!(load_or_create_token(&dangling).is_err());
         assert!(!dangling_target.exists());
 
-        // Rejects directory.
         assert!(load_or_create_token(&dir).is_err());
 
-        // Rejects empty, whitespace and malformed contents even at 0600.
         for bad in [
             "",
             "\n",

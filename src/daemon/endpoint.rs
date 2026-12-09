@@ -60,7 +60,7 @@ impl Listener {
     /// pipe's first instance, which fails if another process holds the name.
     #[cfg(windows)]
     pub(super) fn bind(directory: &Path) -> Result<Self, crate::Error> {
-        let name = crate::local::pipe_name(directory)?;
+        let name = crate::fs::local::pipe_name(directory)?;
         let pipe = langspan_windows::PipeListener::bind(&name)
             .map_err(|e| format!("bind the coordinator's named pipe: {e}"))?;
         Ok(Self { pipe })
@@ -71,7 +71,7 @@ impl Listener {
     #[cfg(unix)]
     pub(super) async fn accept(&mut self) -> io::Result<Option<Halves>> {
         let (stream, _) = self.socket.accept().await?;
-        Ok(crate::local::peer_is_owner(&stream).then(|| stream.into_split()))
+        Ok(crate::fs::local::peer_is_owner(&stream).then(|| stream.into_split()))
     }
 
     /// The next connection, or `None` for one refused because its process is
@@ -90,16 +90,14 @@ impl Listener {
         match self.pipe.accept().await {
             Ok(pipe) => Ok(Some(tokio::io::split(pipe))),
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"peer_refused","error":error.to_string()})
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"peer_refused","error":error.to_string()}),
                 );
                 Ok(None)
             }
             Err(error) => {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"accept_failed","error":error.to_string()})
+                crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"accept_failed","error":error.to_string()}),
                 );
                 wait_for_deadline_async(Instant::now() + AFTER_FAILURE).await;
                 Ok(None)

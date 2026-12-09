@@ -1,0 +1,110 @@
+name: Load
+# The whole test suite on trunk once a night, under load: every test runs
+# once (no retry), with one test thread per vCPU of the runner, so a test
+# that passes alone but fails when the machine is busy shows. A local
+# baseline on an Apple M-series laptop (8 December 2026) ran 3,144 tests
+# four times this way with no failure. Not a required check; a failure
+# opens or updates one issue and changes nothing else.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+# No token permission unless a job asks for it; only flake-report writes,
+# and only issues.
+permissions: {}
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+concurrency:
+  group: load
+  cancel-in-progress: false
+jobs:
+  load:
+    name: Load
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    # A cold build, then the suite; the benchmark dry runs are the slowest.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.head.outputs.sha }}
+      failed: ${{ steps.failed.outputs.names }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: trunk
+      - name: Name the commit
+        id: head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+      - name: Install the test runner
+        run: |
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools"
+          echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
+      - name: Build the tests
+        run: cargo nextest run --workspace --locked --no-run
+      # One thread per vCPU, as the local baseline ran one per core (18 on
+      # an 18-core laptop): the runner is loaded fully without running more
+      # tests at once than it has CPUs.
+      - name: Run every test once
+        run: |
+          echo "vCPUs: $(nproc)"
+          cargo nextest run --workspace --locked --profile ci --no-fail-fast --retries 0 --test-threads "$(nproc)"
+      # The failed tests' names, from the JUnit report, at most 30, for the
+      # issue. Names only: no test output leaves the runner this way.
+      - name: Name the failed tests
+        id: failed
+        if: failure()
+        run: |
+          names=$(python3 -I -B -c '
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          seen = []
+          for case in root.iter("testcase"):
+              if case.find("failure") is not None or case.find("error") is not None:
+                  name = (case.get("classname", "") + " " + case.get("name", "")).strip()
+                  if name not in seen:
+                      seen.append(name)
+          print(",".join(seen[:30]))
+          ' target/nextest/ci/junit.xml 2>/dev/null || true)
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+  # A failed load run opens one issue labelled flake, or comments on it while
+  # it is open, so a test that keeps failing under load stays one issue. Only
+  # this job can write, and only issues; it checks out nothing and runs no
+  # repository code. The body is the commit, the run's link and the failed
+  # tests' names, quoted as data.
+  flake-report:
+    name: Load flake report
+    needs: [load]
+    if: failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write # create the flake label and open or comment on its issue
+    steps:
+      - name: Open or update the load flake issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "Flaky under load: nightly load run on trunk failed"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ needs.load.outputs.sha }}
+          FAILED: ${{ needs.load.outputs.failed }}
+        run: |
+          list=$(printf '%s\n' "$FAILED" | tr ',' '\n' | while IFS= read -r name; do
+            if [ -n "$name" ]; then printf -- "- \`%s\`\n" "$name"; fi
+          done)
+          body=$(printf 'The nightly load run failed on trunk at %s: the whole suite, once, with no retry and one test thread per vCPU.\n\n%s\n\nRun: %s\n\nA test that passes alone and fails under load is a flaky test: give it a deterministic fix (docs/development-process.md).' "${SHA:-an unknown commit}" "${list:-No failed test was named; the build or the runner failed. See the run.}" "$RUN_URL")
+          # The label, made once; an existing one is left as it is.
+          gh label create flake --color FBCA04 --description 'A test that fails only sometimes' 2>/dev/null || true
+          number=$(gh issue list --state open --label flake --search "\"$TITLE\" in:title" --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$TITLE" --label flake --body "$body"
+          fi

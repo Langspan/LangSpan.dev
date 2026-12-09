@@ -242,7 +242,6 @@ fn a_test_that_panics_leaves_no_coordinator_running() {
 fn a_zombie_process_counts_as_stopped() {
     let mut child = Process::new("sh").args(["-c", "exit 0"]).spawn().unwrap();
     let pid = i32::try_from(child.id()).unwrap();
-    // Not reaped: until `wait`, it stays a zombie of this process.
     let deadline = Instant::now() + Duration::from_secs(10);
     while support::running(pid) {
         assert!(Instant::now() < deadline, "{pid} never exited");
@@ -314,7 +313,6 @@ fn a_test_coordinator_that_keeps_being_called_does_not_stop_for_idleness() {
         || answers(&root.0.join("state")),
     );
     assert!(daemon.child().try_wait().unwrap().is_none());
-    // Then left alone, it stops.
     let log = exits_within(&mut daemon, &root.0, Duration::from_secs(10));
     assert_eq!(stopping_line(&log)["reason"], "idle", "{log}");
 }
@@ -351,8 +349,6 @@ fn a_coordinator_with_a_subscriber_attached_does_not_stop_for_idleness() {
     let mut frame = String::new();
     BufReader::new(&stream).read_line(&mut frame).unwrap();
     assert!(frame.contains(r#""type":"subscribed""#), "{frame}");
-    // Without the held connection it stops within the 1 s limit and the
-    // next 1 s watch.
     support::holds_for(
         "the coordinator keeps running with a subscriber attached",
         Duration::from_secs(4),
@@ -402,7 +398,6 @@ fn a_coordinator_thread_that_panics_stops_the_coordinator() {
     assert_eq!(line["thread"], "langspan-owner", "{log}");
     let detail = line["detail"].as_str().unwrap_or_default();
     assert!(detail.contains("LANGSPAN_TEST_PANIC_ON_REQUEST"), "{log}");
-    // One line: the default hook's unstructured message is not written too.
     assert!(!log.contains("panicked at"), "{log}");
 }
 
@@ -528,7 +523,6 @@ fn doctor_reports_a_coordinator_whose_listen_backlog_is_full() {
 fn doctor_names_a_coordinator_that_accepts_but_does_not_answer() {
     let root = Root::new();
     let (state_dir, home, listener) = stuck_socket(&root);
-    // Accepts every connection and holds it open without a reply.
     std::thread::spawn(move || {
         let mut held = Vec::new();
         for stream in listener.incoming() {

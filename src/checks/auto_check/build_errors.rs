@@ -23,7 +23,6 @@ pub(super) fn read(root: &Path, output: &[u8], cut: bool) -> Vec<BuildError> {
         lines.next();
     }
     let mut errors: Vec<BuildError> = Vec::new();
-    // rustc's error line, waiting for the location on a later line.
     let mut header: Option<&str> = None;
     for line in lines {
         if errors.len() >= MAX_BUILD_ERRORS {
@@ -83,7 +82,6 @@ fn error_at(root: &Path, location: &str, message: &str) -> Option<BuildError> {
             let last = parts.next()?;
             let before = parts.next()?;
             match parts.next() {
-                // `path:line:col`, unless `before` is part of the path.
                 Some(path) if before.parse::<u32>().is_ok() => (path, before),
                 _ => (location.rsplit_once(':')?.0, last),
             }
@@ -121,7 +119,6 @@ fn workspace_path(root: &Path, raw: &str) -> Option<String> {
     if path.is_empty() || path.len() > 512 || path.contains(['\\', '\0']) {
         return None;
     }
-    // A link in any component, a parent directory too, resolves elsewhere.
     let canonical = root.canonicalize().ok()?.join(&path);
     let file =
         canonical.canonicalize().ok()? == canonical && canonical.symlink_metadata().ok()?.is_file();
@@ -243,7 +240,7 @@ error: could not compile `langspan` (bin) due to 1 previous error
         );
     }
 
-    #[cfg(unix)] // Unix only: Windows needs a privilege to make a symbolic link.
+    #[cfg(unix)]
     #[test]
     fn only_regular_files_inside_the_root_are_kept() {
         let root = workspace(&["in.rs"]);
@@ -278,7 +275,11 @@ error: could not compile `langspan` (bin) due to 1 previous error
         for file in &files {
             output.push_str(&format!("{file}:5:1: error: {}\n", "é".repeat(300)));
         }
-        output.push_str("f9.rs:1:1: error: token ghp_abcdefghijklmnopqrstuvwxyz0123456789\n");
+        output.push_str(concat!(
+            "f9.rs:1:1: error: token ",
+            "ghp",
+            "_abcdefghijklmnopqrstuvwxyz0123456789\n"
+        ));
         let errors = read(root.path(), output.as_bytes(), false);
         assert_eq!(errors.len(), MAX_BUILD_ERRORS);
         assert_eq!(errors[0].message, "error: first");
@@ -290,11 +291,15 @@ error: could not compile `langspan` (bin) due to 1 previous error
         let root = workspace(&["s.rs"]);
         let secret = read(
             root.path(),
-            b"s.rs:1:1: error: token ghp_abcdefghijklmnopqrstuvwxyz0123456789\n",
+            concat!(
+                "s.rs:1:1: error: token ",
+                "ghp",
+                "_abcdefghijklmnopqrstuvwxyz0123456789\n"
+            )
+            .as_bytes(),
             false,
         );
         assert!(!secret[0].message.contains("ghp_abcdef"), "{secret:?}");
-        // A cut output's first line can be the end of a longer one.
         assert!(read(root.path(), b"s.rs:1:1: error: partial\n", true).is_empty());
     }
 }

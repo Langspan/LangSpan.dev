@@ -23,9 +23,6 @@ HERE=Path(__file__).resolve().parent
 
 def build(task,work,tmp,original):
     env=sandbox.shell_env(work,tmp)
-    # Preserve the dependency registry spelling used by the pristine prewarm. Only
-    # public crate sources, the two Cargo cache-lock files and original archive
-    # are readable. No controller home, credentials or peer tree is granted.
     cargo=Path.home()/".cargo"
     env["CARGO_HOME"]=str(cargo)
     reads="(allow file-read-data (subpath "+json.dumps(str(original))+") " + " ".join(

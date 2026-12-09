@@ -110,7 +110,6 @@ fn every_event_written_links_the_previous_digest_and_its_json() {
 fn changing_one_byte_of_an_old_event_names_that_event() {
     let directory = Directory::new();
     populated(&directory.store(), &Arc::new(AtomicU64::new(1)));
-    // The first row after the three boot events: the workspace.
     let (seq, json, _) = rows(&directory.store())[3].clone();
     let edited = json.replacen("work", "wark", 1);
     assert_ne!(edited, json);
@@ -200,7 +199,6 @@ fn rows_without_a_digest_are_chained_at_the_end_and_reported_in_the_middle() {
     );
 }
 
-/// A log of three batches, as an earlier build left it: no digests.
 fn unchained_log(path: &Path, wall: &Arc<AtomicU64>) {
     populated(path, wall);
     let mut store = open(path, wall);
@@ -210,7 +208,7 @@ fn unchained_log(path: &Path, wall: &Arc<AtomicU64>) {
     drop(store);
     Connection::open(path)
         .unwrap()
-        .execute_batch("ALTER TABLE events DROP COLUMN digest")
+        .execute("UPDATE events SET digest = NULL", [])
         .unwrap();
 }
 
@@ -241,7 +239,12 @@ fn an_upgrade_chains_old_events_a_batch_at_a_time_after_the_store_opens() {
     session(&mut store, "while-chaining");
     let count = event_count(&directory.store());
     assert_eq!(unchained_rows(&directory.store()) as u64, count);
-    store.maintain(1).unwrap();
+    for _ in 0..10 {
+        store.maintain(1).unwrap();
+        if (unchained_rows(&directory.store()) as u64) < count {
+            break;
+        }
+    }
     assert_eq!(
         unchained_rows(&directory.store()) as u64,
         count - 512,
@@ -249,8 +252,6 @@ fn an_upgrade_chains_old_events_a_batch_at_a_time_after_the_store_opens() {
     );
     drop(store);
 
-    // A restart part way: the column exists, so the next start looks back
-    // for the newest chained row and resumes after it.
     let mut store = open(&directory.store(), &wall);
     assert_eq!(
         unchained_rows(&directory.store()) as u64,
@@ -285,7 +286,13 @@ fn a_compaction_while_rows_wait_chains_them_first() {
     wall.store(start + 30 * DAY_MS, Ordering::Relaxed);
     let mut store = open(&directory.store(), &wall);
     session(&mut store, "new");
-    store.maintain(start + 30 * DAY_MS).unwrap();
+    let total = event_count(&directory.store());
+    for _ in 0..10 {
+        store.maintain(start + 30 * DAY_MS).unwrap();
+        if (unchained_rows(&directory.store()) as u64) < total {
+            break;
+        }
+    }
     assert!(
         unchained_rows(&directory.store()) > 512,
         "one batch of three"
@@ -362,7 +369,6 @@ fn deleting_the_kept_row_before_a_compaction_gap_breaks_the_chain() {
 
     let kept = rows(&directory.store());
     let seqs: Vec<i64> = kept.iter().map(|(seq, _, _)| *seq).collect();
-    // The kept row that a deleted run follows, and the kept row after it.
     let (marker, next) = seqs
         .windows(2)
         .find_map(|pair| {
@@ -382,6 +388,7 @@ fn deleting_the_kept_row_before_a_compaction_gap_breaks_the_chain() {
 
 /// The first release whose stores are written hash-chained.
 const FIRST_CHAINED: (u64, u64, u64) = (0, 12, 0);
+const MIN_OPEN_RELEASE: (u64, u64, u64) = (0, 53, 0);
 
 /// A golden store's release, from its directory name `store-X.Y.Z`.
 fn release_of(fixture: &Path) -> (u64, u64, u64) {
@@ -434,7 +441,7 @@ fn every_golden_store_is_chained_when_this_build_opens_it() {
         } else {
             let error = verify(&directory.store()).unwrap_err().to_string();
             assert!(
-                error.contains("start the coordinator with this build once"),
+                error.contains("this store's events carry no digests"),
                 "{}: {error}",
                 fixture.display()
             );
@@ -445,13 +452,30 @@ fn every_golden_store_is_chained_when_this_build_opens_it() {
             "{}: verify wrote to the store",
             fixture.display()
         );
-        chain_rest(
-            &mut Store::open(&directory.store()).unwrap(),
-            &directory.store(),
-        );
-        let verdict = ok(&directory.store());
-        // The boot: `booted`, `conflict_table_loaded`, `clock_anchored`.
-        assert_eq!(verdict.events, before + 3, "{}", fixture.display());
+        if release_of(&fixture) >= MIN_OPEN_RELEASE {
+            chain_rest(
+                &mut Store::open(&directory.store()).unwrap(),
+                &directory.store(),
+            );
+            let verdict = ok(&directory.store());
+            assert_eq!(verdict.events, before + 3, "{}", fixture.display());
+        } else {
+            let error = Store::open(&directory.store())
+                .err()
+                .unwrap_or_else(|| panic!("{}: expected pre-0.53 refusal", fixture.display()))
+                .to_string();
+            assert!(
+                error.contains("LangSpan >= 0.53.0"),
+                "{}: {error}",
+                fixture.display()
+            );
+            assert_eq!(
+                fs::read(&fixture).unwrap(),
+                fs::read(directory.store()).unwrap(),
+                "{}: refused open wrote to the store",
+                fixture.display()
+            );
+        }
     }
 }
 

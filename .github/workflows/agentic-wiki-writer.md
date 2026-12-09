@@ -64,7 +64,7 @@ safe-outputs:
         contents: write
       inputs:
         files:
-          description: "JSON object mapping filenames to markdown content, e.g. {\"Home.md\": \"...\", \"_Sidebar.md\": \"...\"}"
+          description: "JSON object mapping filenames to markdown content, for example {\"Home.md\": \"...\", \"_Sidebar.md\": \"...\"}"
           required: true
           type: string
       steps:
@@ -94,7 +94,7 @@ safe-outputs:
             def fix_mermaid_block(block):
                 # Remove backtick markdown-string syntax from node labels.
                 # GitHub's wiki renderer does not support mermaid markdown strings
-                # (e.g. A["`text`"]), causing "Unable to render rich display" errors.
+                # (such as A["`text`"]), causing "Unable to render rich display" errors.
                 # Pattern: "` inside_bt ` after_bt " -> " inside_bt after_bt "
                 def fix_backtick_label(m):
                     inside_bt = m.group(1)
@@ -157,11 +157,11 @@ You are a wiki generator for this repository. Your job is to produce high-qualit
 - **Wiki page output:** Do NOT write wiki pages to disk. Do NOT create output directories. Construct all page content as strings and pass them to the `push-wiki` safe-output as JSON. See Step 3f.
 - **Repo info for source links:** Do NOT use `git` commands. Read `.git/config` with `cat` to find the remote URL and default branch.
 - **Repo memory path:** Do NOT hardcode the repo-memory path. Discover it by running `ls /tmp/gh-aw/repo-memory/` to find the directory name, then use that path. It is typically `/tmp/gh-aw/repo-memory/default/`. All memory files must be flat (no subdirectories) — you cannot mkdir inside repo-memory.
-- Always use **relative paths** for repo files (e.g., `.github/agentic-wiki/PAGES.md`), never absolute paths.
+- Always use **relative paths** for repo files (for example, `.github/agentic-wiki/PAGES.md`), never absolute paths.
 
 ## Repo Memory
 
-You have persistent storage that survives across runs. To find the path, run `ls /tmp/gh-aw/repo-memory/` — the directory listed there (typically `default`) is your memory root. All references below use `MEMORY_DIR` as shorthand for this discovered path (e.g., `/tmp/gh-aw/repo-memory/default/`).
+You have persistent storage that survives across runs. To find the path, run `ls /tmp/gh-aw/repo-memory/` — the directory listed there (typically `default`) is your memory root. All references below use `MEMORY_DIR` as shorthand for this discovered path (for example, `/tmp/gh-aw/repo-memory/default/`).
 
 **All memory files must be in the root of MEMORY_DIR — no subdirectories.** You cannot create subdirectories inside repo-memory.
 
@@ -171,7 +171,7 @@ You have persistent storage that survives across runs. To find the path, run `ls
 |------|---------|
 | `source-map.json` | Maps each wiki page to its source files and their content hashes. Used to detect which pages need regeneration. |
 | `page-structure.json` | The parsed PAGES.md structure (pages, sections, slugs, hierarchy). Avoids re-parsing on unchanged templates. |
-| `summary--{path}.md` | Condensed summaries of source files (exports, key types, structure). Replace `/` with `--` in the path, e.g., `summary--src--cli.ts.md`. Reuse when the source file hash hasn't changed. |
+| `summary--{path}.md` | Condensed summaries of source files (exports, key types, structure). Replace `/` with `--` in the path, for example `summary--src--cli.ts.md`. Reuse when the source file hash hasn't changed. |
 
 ### On every run
 
@@ -205,7 +205,7 @@ Read `source-map.json` from MEMORY_DIR if it exists. This maps each wiki page to
 Consider whether ANY of the changed files could affect wiki content:
 
 - **Direct match**: A changed file appears in `source-map.json` as a source for a wiki page → **wiki update needed**.
-- **New source files**: New `.ts`, `.js`, `.py`, `.rs`, `.go` (etc.) files were added in directories covered by existing wiki pages → **wiki update needed** (pages may need to document new functionality).
+- **New source files**: New source files (including `.ts`, `.js`, `.py`, `.rs`, `.go`) were added in directories covered by existing wiki pages → **wiki update needed** (pages may need to document new functionality).
 - **Deleted source files**: Source files referenced in `source-map.json` were deleted → **wiki update needed** (pages reference stale code).
 - **Template or config changes**: `.github/agentic-wiki/PAGES.md`, `.github/agentic-wiki/GUIDANCE.md`, `README.md`, or `package.json` changed → **wiki update needed**.
 - **Irrelevant changes**: Only test files, CI configs, lock files, documentation workflow files, `.gitignore`, or other non-source files changed → **no wiki update needed**.
@@ -214,7 +214,7 @@ Use your judgment. If you're unsure whether a change affects the wiki, err on th
 
 ### 0e. Decision
 
-- If **no wiki update needed** → call the `noop` safe-output with a message explaining why (e.g., "Merged PRs only modified test files — no wiki impact") and **stop**.
+- If **no wiki update needed** → call the `noop` safe-output with a message explaining why (for example, "Merged PRs only modified test files — no wiki impact") and **stop**.
 - If **wiki update needed** → proceed to **Step 1**.
 
 ## Step 1: Check for PAGES.md
@@ -256,7 +256,7 @@ Guidelines for the template:
 - Use `####+` sections for important subsections that should appear in sidebar navigation.
 - Each `*{ ... }*` instruction block should contain a clear, specific prompt.
 - Do NOT create pages that would be empty or trivial for this project.
-- Do NOT put filenames in headings — use natural titles (e.g., `# Getting Started`, not `# Getting-Started.md`).
+- Do NOT put filenames in headings — use natural titles (for example, `# Getting Started`, not `# Getting-Started.md`).
 - **Always include a "For Agents" page as the last top-level entry** with two child pages: `AGENTS.md` and `llms.txt`. See the **For Agents Page** section below for exact format.
 
 ### 2c. Create a PR
@@ -309,7 +309,7 @@ If there is no `source-map.json` (first run), regenerate all pages.
 For each page that needs regeneration:
 
 1. Check MEMORY_DIR for cached summaries of the relevant source files (files named `summary--{path}.md`). If a file's hash matches (stored on the first line as `<!-- hash: ... -->`), use the cached summary to save context window space. If not, read the full file.
-2. **For source files longer than 500 lines**, do not read the entire file. Instead, use `head` to read the first 100 lines (for imports, exports, and top-level types), then use `grep` to find lines containing keywords from the page's instruction block (e.g., function names, class names, config keys), and use `head`/`tail` to read only those surrounding sections. For example: `grep -n "functionName\|ClassName" src/foo.ts | head -20` to locate relevant line numbers, then `head -n 150 src/foo.ts | tail -50` to extract that region.
+2. **For source files longer than 500 lines**, do not read the entire file. Instead, use `head` to read the first 100 lines (for imports, exports, and top-level types), then use `grep` to find lines containing keywords from the page's instruction block (such as function names, class names, config keys), and use `head`/`tail` to read only those surrounding sections. For example: `grep -n "functionName\|ClassName" src/foo.ts | head -20` to locate relevant line numbers, then `head -n 150 src/foo.ts | tail -50` to extract that region.
 3. For files you read in full, write a condensed summary to MEMORY_DIR as `summary--{path}.md` (replace `/` with `--`). The summary should capture: exports, key types/interfaces, function signatures, class structure, and important constants. Keep summaries under 2KB each. Include the file's content hash on the first line: `<!-- hash: abc123 -->`.
 4. Generate the content for each `*{ ... }*` instruction block, following the **Content Generation Guidelines** below.
 5. Assemble the page: combine static text with generated content, normalizing heading levels (H4→H2, H5→H3, H6→H4 in the output).
@@ -340,7 +340,7 @@ A complete JSON object looks like:
 }
 ```
 
-Pages use the slug as their filename (e.g., `Getting-Started.md`).
+Pages use the slug as their filename (for example, `Getting-Started.md`).
 
 ### 3g. Save memory
 
@@ -366,11 +366,11 @@ Use the `write` tool to update these files in MEMORY_DIR:
 
 2. **`page-structure.json`** — The parsed page hierarchy (titles, slugs, nesting, sidebar sections).
 
-3. **`summary--{path}.md`** — Ensure summaries exist for all source files read during this run. Replace `/` with `--` in the path, e.g., `summary--src--cli.ts.md`. Include the file's content hash on the first line: `<!-- hash: abc123 -->`.
+3. **`summary--{path}.md`** — Ensure summaries exist for all source files read during this run. Replace `/` with `--` in the path, for example `summary--src--cli.ts.md`. Include the file's content hash on the first line: `<!-- hash: abc123 -->`.
 
 ### 3h. Create a PR (optional)
 
-If you made any changes to PAGES.md (e.g., fixing formatting issues), create a pull request with those changes.
+If you made any changes to PAGES.md (for example, fixing formatting issues), create a pull request with those changes.
 
 ---
 
@@ -447,7 +447,7 @@ Every page starts with an implicit H1 (the page title, rendered by GitHub from t
 
 Page and section slugs are generated from titles:
 - Spaces → hyphens
-- Special characters removed (apostrophes, parentheses, question marks, etc.)
+- Special characters removed (including apostrophes, parentheses, and question marks)
 - Multiple hyphens collapsed
 
 | Title | Slug |
@@ -712,7 +712,7 @@ Structure it as a fenced code block containing:
 
 1. A one-line project description
 2. The wiki base URL: `https://github.com/OWNER/REPO/wiki`
-3. Explicit instructions explaining how to construct page URLs by appending the page slug to the base URL (e.g., `{base}/Getting-Started`, `{base}/API#Endpoints`)
+3. Explicit instructions explaining how to construct page URLs by appending the page slug to the base URL (for example, `{base}/Getting-Started`, `{base}/API#Endpoints`)
 4. A compressed pipe-delimited index of every wiki page and its sidebar sections, using the page slug as the key so agents can directly concatenate it to the base URL
 
 Example content for the code block:

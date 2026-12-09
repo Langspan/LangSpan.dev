@@ -34,8 +34,6 @@ pub(crate) const COMMANDS: &[&str] = &[
     "demo",
     "daemon",
     "mcp",
-    // `--json` stops `dashboard` after its options are checked, so that
-    // nothing is served.
     "dashboard --json",
     "workspace add w ROOT --request-id r1",
     "workspace list",
@@ -336,13 +334,8 @@ const NOT_VALID: &str = "option {option} is not valid for this command";
 /// as a real home path to `scripts/content-check.py`.
 pub(crate) fn prepare(form: &str, dir: &Path) {
     std::fs::create_dir_all(dir.join("root")).unwrap();
-    // A home with a host configuration, so that `install` and `setup`
-    // check their options before they find nothing to install.
     std::fs::create_dir_all(dir.join("owner/.claude")).unwrap();
     std::fs::create_dir_all(dir.join("home2/.claude")).unwrap();
-    // An empty owner-only directory: no coordinator answers there. For
-    // `daemon` and `setup`, which would start one or a login service, a
-    // regular file instead, where they stop.
     if form == "daemon" || form == "setup" {
         std::fs::write(dir.join("state"), "").unwrap();
     } else {
@@ -420,9 +413,6 @@ pub(crate) fn broken(form: &str, option: Option<&str>, line: &Line) -> Option<St
         if let Some(message) = said("message")
             && message.contains("is not valid for this command")
         {
-            // The parser reads `-m` as `--message`, and names it so. Of two
-            // options that exclude each other (`status --all --mine`), it
-            // may name the one the form already has.
             let named = option.map(|name| if name == "-m" { "--message" } else { name });
             let mut names = named.into_iter().chain(form.split_whitespace());
             if !names.any(|name| NOT_VALID.replace("{option}", name) == message) {

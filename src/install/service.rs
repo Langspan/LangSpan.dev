@@ -393,8 +393,15 @@ pub(crate) fn launchd_domain() -> String {
     format!("gui/{uid}")
 }
 
-/// The steps that start an installed service file, as `(program, args)`.
-pub(crate) fn start_commands(manager: Manager, path: &Path) -> Vec<(String, Vec<String>)> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StartStep {
+    pub(crate) program: String,
+    pub(crate) args: Vec<String>,
+    pub(crate) ignore_failure: bool,
+}
+
+/// The steps that start an installed service file.
+pub(crate) fn start_commands(manager: Manager, path: &Path) -> Vec<StartStep> {
     match manager {
         Manager::Launchd => {
             let domain = launchd_domain();
@@ -402,30 +409,34 @@ pub(crate) fn start_commands(manager: Manager, path: &Path) -> Vec<(String, Vec<
                 // Loaded already (an earlier version of the file): unload it
                 // first, or bootstrap fails. Its failure when nothing is
                 // loaded is expected.
-                (
-                    "launchctl".into(),
-                    vec!["bootout".into(), format!("{domain}/{LABEL}")],
-                ),
-                (
-                    "launchctl".into(),
-                    vec!["bootstrap".into(), domain, path.display().to_string()],
-                ),
+                StartStep {
+                    program: "launchctl".into(),
+                    args: vec!["bootout".into(), format!("{domain}/{LABEL}")],
+                    ignore_failure: true,
+                },
+                StartStep {
+                    program: "launchctl".into(),
+                    args: vec!["bootstrap".into(), domain, path.display().to_string()],
+                    ignore_failure: false,
+                },
             ]
         }
         Manager::Systemd => vec![
-            (
-                "systemctl".into(),
-                vec!["--user".into(), "daemon-reload".into()],
-            ),
-            (
-                "systemctl".into(),
-                vec!["--user".into(), "enable".into(), UNIT.into()],
-            ),
-            // Starts it, or restarts one running from an earlier file.
-            (
-                "systemctl".into(),
-                vec!["--user".into(), "restart".into(), UNIT.into()],
-            ),
+            StartStep {
+                program: "systemctl".into(),
+                args: vec!["--user".into(), "daemon-reload".into()],
+                ignore_failure: false,
+            },
+            StartStep {
+                program: "systemctl".into(),
+                args: vec!["--user".into(), "enable".into(), UNIT.into()],
+                ignore_failure: false,
+            },
+            StartStep {
+                program: "systemctl".into(),
+                args: vec!["--user".into(), "restart".into(), UNIT.into()],
+                ignore_failure: false,
+            },
         ],
     }
 }
@@ -509,24 +520,21 @@ mod tests {
         None
     }
 
-    #[cfg(unix)] // Unix only: checks the Unix mode of the service file.
+    #[cfg(unix)]
     #[test]
     fn write_refuses_a_service_file_that_changed_after_the_plan() {
         let base = std::env::temp_dir().join(format!("ls-service-write-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        // The plan saw "planned"; the file is edited before setup applies it.
         let path = base.join("langspan.service");
         std::fs::write(&path, "edited\n").unwrap();
         let error = write(&path, Some("planned\n"), "new\n").unwrap_err();
         assert!(error.to_string().contains("changed"), "{error}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "edited\n");
-        // The plan saw no file; one appears before setup applies it.
         let appeared = base.join("appeared.service");
         std::fs::write(&appeared, "not ours\n").unwrap();
         assert!(write(&appeared, None, "new\n").is_err());
         assert_eq!(std::fs::read_to_string(&appeared).unwrap(), "not ours\n");
-        // Unchanged since the plan: replaced; a new file is owner-only.
         write(&path, Some("edited\n"), "new\n").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
         let absent = base.join("absent.service");
@@ -537,7 +545,7 @@ mod tests {
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    #[cfg(unix)] // Unix only: the launchd plist contains Unix paths.
+    #[cfg(unix)]
     #[test]
     fn launch_agent_runs_the_daemon_at_login_and_after_a_failure() {
         let text = Manager::Launchd
@@ -584,7 +592,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)] // Unix only: the launchd plist contains Unix paths.
+    #[cfg(unix)]
     #[test]
     fn launch_agent_escapes_markup_in_paths() {
         let text = Manager::Launchd
@@ -598,7 +606,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)] // Unix only: the systemd unit contains Unix paths.
+    #[cfg(unix)]
     #[test]
     fn systemd_unit_names_the_binary_state_directory_and_log() {
         let text = Manager::Systemd
@@ -621,7 +629,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)] // Unix only: systemd interprets these Unix paths.
+    #[cfg(unix)]
     #[test]
     fn systemd_unit_refuses_paths_systemd_would_change() {
         for dir in ["/a b", "/a%h", "/a$HOME", "/a\"b", "/a\\b", "/a\nb"] {
@@ -641,7 +649,7 @@ mod tests {
         );
     }
 
-    #[cfg(unix)] // Unix only: the service managers use a Unix search path.
+    #[cfg(unix)]
     #[test]
     fn both_services_keep_the_tool_search_path_setup_ran_with() {
         let search = "/home/u/.cargo/bin:relative/bin:/opt/a b/bin:/x/%h:/y/$HOME:/usr/bin";
@@ -666,7 +674,6 @@ mod tests {
             Manager::Systemd.state_dir_of(&systemd),
             Some(PathBuf::from("/s"))
         );
-        // No usable directory: no entry, and the manager's own default.
         for manager in [Manager::Launchd, Manager::Systemd] {
             for search in [None, Some(""), Some("relative:/a\"b")] {
                 let text = manager
@@ -681,14 +688,13 @@ mod tests {
         }
     }
 
-    #[cfg(unix)] // Unix only: the service managers validate Unix paths.
+    #[cfg(unix)]
     #[test]
     fn both_services_keep_the_host_directories_setup_installed_into() {
         let env = |name: &str| match name {
             "PATH" => Some("/usr/bin".to_owned()),
             "CLAUDE_CONFIG_DIR" => Some("/cfg/claude & co".to_owned()),
             "CODEX_HOME" => Some("/cfg/codex".to_owned()),
-            "GEMINI_CLI_HOME" => Some(String::new()),
             "ANTHROPIC_API_KEY" => Some("secret".to_owned()),
             _ => None,
         };
@@ -716,11 +722,8 @@ mod tests {
             "{systemd}"
         );
         for text in [&launchd, &systemd] {
-            assert!(!text.contains("GEMINI_CLI_HOME"), "{text}");
             assert!(!text.contains("secret"), "{text}");
         }
-        // A directory systemd would expand is refused, not dropped: the
-        // service would otherwise read another directory than setup used.
         let error = Manager::Systemd
             .render(
                 Path::new("/opt/langspan"),
@@ -730,8 +733,6 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("CODEX_HOME"), "{error}");
-        // A relative directory is resolved where setup runs, as install
-        // resolved it.
         let relative = Manager::Launchd
             .render(
                 Path::new("/opt/langspan"),
@@ -751,5 +752,19 @@ mod tests {
         let text = "[Service]\nExecStart=\"/x\" daemon --state-dir \"/s\"\n";
         assert_eq!(Manager::Systemd.state_dir_of(text), None);
         assert_eq!(Manager::Launchd.state_dir_of("<plist/>"), None);
+    }
+
+    #[test]
+    fn start_commands_mark_only_launchd_bootout_as_ignore_failure() {
+        let launchd = start_commands(Manager::Launchd, Path::new("/tmp/test.plist"));
+        assert_eq!(launchd.len(), 2);
+        assert!(launchd[0].ignore_failure);
+        assert_eq!(launchd[0].args[0], "bootout");
+        assert!(!launchd[1].ignore_failure);
+        assert_eq!(launchd[1].args[0], "bootstrap");
+
+        let systemd = start_commands(Manager::Systemd, Path::new("/tmp/test.service"));
+        assert_eq!(systemd.len(), 3);
+        assert!(systemd.iter().all(|step| !step.ignore_failure));
     }
 }

@@ -13,7 +13,7 @@ use std::{
 
 /// The home a user-level install targets. An explicit `--home` ignores the
 /// environment entirely (HOME, CLAUDE_CONFIG_DIR, CODEX_HOME,
-/// GEMINI_CLI_HOME, LANGSPAN_STATE_DIR, XDG_STATE_HOME), so a run against a
+/// LANGSPAN_STATE_DIR, XDG_STATE_HOME), so a run against a
 /// test or a spare home can never reach the real one.
 #[derive(Debug, Clone)]
 pub struct UserHome {
@@ -54,7 +54,6 @@ impl UserHome {
             Vendor::ClaudeCode => Some("CLAUDE_CONFIG_DIR"),
             Vendor::Codex => Some("CODEX_HOME"),
             Vendor::Cursor | Vendor::Antigravity => None,
-            Vendor::Gemini => Some("GEMINI_CLI_HOME"),
             Vendor::Hermes => Some("HERMES_HOME"),
         };
         user_install::host_files(
@@ -111,7 +110,7 @@ impl HostReport {
     }
 }
 
-/// Gemini CLI support was removed. Hermes uses a separately selected profile.
+/// Hermes uses a separately selected profile.
 fn proposed(vendor: Vendor) -> bool {
     Vendor::ALL.contains(&vendor)
 }
@@ -122,7 +121,7 @@ fn proposed(vendor: Vendor) -> bool {
 pub(crate) fn native_present(vendor: Vendor, home: &UserHome) -> Result<bool, crate::Error> {
     let mut error = None;
     let mut matches = |path: &Path, executable: bool| match std::fs::metadata(path) {
-        Ok(metadata) if executable => crate::local::is_executable(&metadata),
+        Ok(metadata) if executable => crate::fs::local::is_executable(&metadata),
         Ok(metadata) => metadata.is_dir(),
         Err(e) => {
             if e.kind() != io::ErrorKind::NotFound && error.is_none() {
@@ -193,7 +192,7 @@ fn user_install_of(
         }
     };
     let server = match vendor {
-        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Gemini | Vendor::Antigravity => {
+        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity => {
             install::read_mcp(vendor, &files.mcp)?.and_then(|config| {
                 config
                     .get("mcpServers")?
@@ -206,7 +205,6 @@ fn user_install_of(
             .map(user_install::parse_codex)
             .transpose()?
             .flatten(),
-        // No MCP entry is written to its profile (ADR 0053).
         Vendor::Hermes => None,
     };
     let same = install::same_directory;
@@ -258,8 +256,6 @@ pub(crate) fn inspect(vendor: Vendor, home: &UserHome, state_dir: &Path) -> Host
     let (present, user_install, error) = match native {
         Ok(false) if vendor != Vendor::Antigravity => (Some(false), UserInstall::None, None),
         _ => match user_install_of(vendor, &files, state_dir) {
-            // An existing LangSpan install in Antigravity's shared configuration
-            // identifies the host even before it creates its own data directory.
             Ok(state) if state != UserInstall::None => (Some(true), state, None),
             Ok(state) => match native {
                 Ok(found) => (Some(found), state, None),

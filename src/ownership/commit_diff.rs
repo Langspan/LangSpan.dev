@@ -71,7 +71,6 @@ fn diff_path(rest: &str) -> Option<String> {
 pub fn parse_diff(bytes: &[u8]) -> Result<Vec<FileDiff>, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| "a diff that is not UTF-8")?;
     let mut files: Vec<FileDiff> = Vec::new();
-    // The sign and content of the last body line, for "\ No newline".
     let mut last: Option<(char, String)> = None;
     for line in text.split_inclusive('\n') {
         if let Some(rest) = line.strip_prefix("diff --git ") {
@@ -141,7 +140,6 @@ pub fn parse_diff(bytes: &[u8]) -> Result<Vec<FileDiff>, String> {
                 last = Some((sign, content.to_owned()));
             }
             Some('\\') => {
-                // The line before has no terminator: its key is without it.
                 let (sign, content) = last.take().ok_or("a misplaced no-newline marker")?;
                 let key = line_key(content.trim_end_matches('\n').as_bytes());
                 let side = if sign == '+' {
@@ -239,9 +237,6 @@ pub(super) fn patch(file: &FileDiff, chosen: &[usize]) -> Vec<u8> {
     let partial = chosen.len() != file.hunks.len();
     let mut out = Vec::new();
     for line in &file.header {
-        // The postimage's blob ID is not the result of a partial patch.
-        // Nor is a change of mode, which belongs to the whole file.
-        // A change of mode is nobody's: it is left out of every patch.
         if line.starts_with("old mode ")
             || line.starts_with("new mode ")
             || (partial || file.mode_change) && line.starts_with("index ")

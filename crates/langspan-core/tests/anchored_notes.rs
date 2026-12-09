@@ -183,8 +183,6 @@ fn changing_the_body_marks_the_note_changed_and_another_function_leaves_it_curre
         &[],
         Some(api_index("a", "b")),
     );
-    // Another function of the same file changes: still current, nothing
-    // recorded.
     assert!(observe(&mut state, "scan-1", api_index("a", "d")).is_empty());
     assert_eq!(
         note(&state, "note-7").anchor_state,
@@ -203,13 +201,11 @@ fn changing_the_body_marks_the_note_changed_and_another_function_leaves_it_curre
     );
     let held = note(&state, "note-7");
     assert_eq!(held.anchor_state, Some(AnchorState::Changed));
-    // The anchor keeps the digest it was written about.
     assert_eq!(
         held.anchor.unwrap().body_digest,
         Some("a".repeat(64)),
         "the recorded digest stays"
     );
-    // Put back as it was: current again.
     observe(&mut state, "scan-3", api_index("a", "d"));
     assert_eq!(
         note(&state, "note-7").anchor_state,
@@ -265,7 +261,6 @@ fn a_definition_whose_file_the_index_cannot_read_now_is_never_current() {
         &[],
         Some(api_index("a", "b")),
     );
-    // The file is waiting or has a syntax error: its rows may be stale.
     let mut stale = api_index("a", "b");
     stale.fresh.remove("src/api.rs");
     stale.complete = false;
@@ -300,8 +295,6 @@ fn without_a_complete_scan_the_anchor_is_unknown_until_the_next_one() {
     let held = note(&state, "note-7");
     assert_eq!(held.anchor_state, Some(AnchorState::Current));
     assert_eq!(held.anchor.unwrap().line, Some(10));
-    // A plain `Remember` with a symbol, decided without the daemon's
-    // index, is recorded the same way.
     let (outcome, _) = run(
         &mut state,
         "note-8",
@@ -377,12 +370,10 @@ fn a_session_whose_files_mention_the_name_is_told_the_note_with_its_state() {
         &[],
         Some(api_index("a", "b")),
     );
-    // Carol's files neither are the anchor's file nor mention the name.
     assert!(briefed(&mut state, "b-1", &[], 20).is_empty());
     let told = briefed(&mut state, "b-2", &["parse_upload"], 21);
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].anchor_state, Some(AnchorState::Current));
-    // The state changes: the same note is news again, with its new state.
     observe(&mut state, "scan-1", api_index("e", "b"));
     let told = briefed(&mut state, "b-3", &["parse_upload"], 22);
     assert_eq!(told.len(), 1);
@@ -454,7 +445,6 @@ fn current_notes_are_chosen_before_changed_and_gone_ones() {
         &[],
         Some(api_index("a", "z")),
     );
-    // Five notes reach Carol; the briefing holds four, the current first.
     let told = briefed(&mut state, "b-1", &["parse_upload", "send_upload"], 20);
     assert_eq!(told.len(), 4);
     assert_eq!(told[0].note_id, "fresh");
@@ -550,7 +540,6 @@ fn a_bad_tag_is_refused_before_anything_is_recorded() {
             assert!(matches!(outcome, Outcome::Remembered { .. }), "{outcome:?}");
         }
     }
-    // A plain note's tags are checked the same way.
     let mut state = ready();
     let (outcome, events) = run(
         &mut state,
@@ -574,7 +563,6 @@ fn a_bad_tag_is_refused_before_anything_is_recorded() {
 
 #[test]
 fn a_note_recorded_before_anchors_reads_as_unanchored() {
-    // A `remembered` event as earlier builds wrote it.
     let event: Event = serde_json::from_str(
         r#"{"type":"remembered","note":{"note_id":"n1","workspace_id":"demo","author":null,"text":"old note","paths":["src/api.rs"]}}"#,
     )
@@ -584,7 +572,6 @@ fn a_note_recorded_before_anchors_reads_as_unanchored() {
     let held = note(&state, "n1");
     assert_eq!((held.anchor, held.anchor_state), (None, None));
     assert!(held.tags.is_empty());
-    // An index pass leaves it alone.
     assert!(observe(&mut state, "scan-1", api_index("a", "b")).is_empty());
     assert_eq!(note(&state, "n1").anchor_state, None);
 }
@@ -600,8 +587,6 @@ fn a_definition_found_only_in_another_file_reads_gone() {
         &[],
         Some(api_index("a", "b")),
     );
-    // Anchors use the index's name lookup in their own file: a definition
-    // of the name elsewhere is not the one the note was written about.
     let moved = index(vec![def("src/upload/api.rs", "parse_upload", 10, "a")]);
     observe(&mut state, "scan-1", moved);
     assert_eq!(note(&state, "note-7").anchor_state, Some(AnchorState::Gone));
@@ -631,8 +616,6 @@ fn a_deleted_or_moved_anchor_file_reads_gone_after_a_complete_scan() {
         let mut without = index(definitions);
         without.fresh.remove("src/api.rs");
         without.absent.insert("src/api.rs".into());
-        // Before a complete scan, a missing row may be a file not yet
-        // read: unknown.
         let mut partial = without.clone();
         partial.complete = false;
         observe(&mut state, "scan-1", partial);
@@ -703,9 +686,6 @@ fn anchored_lists_each_notes_own_files_and_a_workspace_lookup_only_without_them(
     assert!(!lookups["check_size"].workspace);
     assert!(paths("send_upload").is_empty());
     assert!(lookups["send_upload"].workspace);
-    // `remember` looks in each named file in full and, for the hint of
-    // where else a name is defined, across the workspace. A command names
-    // at most 64 paths, so one more is enough to refuse it.
     let many: Vec<String> = (0..100).map(|n| format!("f/{n}.rs")).collect();
     let refs: Vec<&str> = many.iter().map(String::as_str).collect();
     let lookup = langspan_core::remember_lookups("parse_upload", &refs);
@@ -752,8 +732,6 @@ fn remember_lookups_caps_distinct_paths_not_repeated_entries() {
         .map(String::as_str)
         .collect();
     assert_eq!(paths, ["a.rs", "z.rs"]);
-    // Repeats spread through more than 65 distinct paths still stop at
-    // 65 distinct ones, enough for the command to be refused.
     let many: Vec<String> = (0..100).map(|n| format!("f/{n:03}.rs")).collect();
     let repeated: Vec<&str> = many
         .iter()

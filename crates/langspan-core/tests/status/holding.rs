@@ -16,8 +16,6 @@ fn check_holders(holders: usize, signatures: usize, old_worktrees: usize, budget
         .unwrap();
     }
     let (essential, counts) = status_view(&state, NOW);
-    // Allow room to name both omitted fields. Each holder, admission and active
-    // workspace must still fit without any discretionary history.
     let budget = budget.unwrap_or_else(|| size(&essential, &counts) + 64);
     assert!(size(&essential, &counts) + 64 <= budget);
     for (key, mut activity) in state.activity().clone() {

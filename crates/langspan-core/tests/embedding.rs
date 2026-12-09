@@ -82,8 +82,6 @@ fn a_host_drives_decide_and_apply_and_replays_to_the_same_state() {
         host.handle("r-5", admit("host.bob"), 20),
         Outcome::Conflict { .. }
     ));
-    // Alice's lease ends at 1,010. The host logs its expiry before the next
-    // decision, so Bob is admitted at that time.
     assert!(matches!(
         host.handle("r-6", admit("host.bob"), 1_010),
         Outcome::Admitted { .. }

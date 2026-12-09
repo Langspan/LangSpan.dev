@@ -3,16 +3,15 @@
 //!
 //! Hooks reuse the planning in `install`. The MCP entry is recognized by its
 //! exact generated shape in JSON (Claude Code's `~/.claude.json`, whose
-//! tolerance of unknown keys is not documented, Cursor's and Antigravity's
-//! MCP files, and the `~/.gemini/settings.json` of an earlier Gemini CLI
-//! install, which `uninstall` cleans) and by marker comments
+//! tolerance of unknown keys is not documented, and Cursor's and
+//! Antigravity's MCP files) and by marker comments
 //! around a LangSpan-owned table in TOML (Codex's `config.toml`). Any other
 //! entry named `langspan` belongs to the user: install refuses rather than
 //! replace it, and uninstall leaves it alone.
 
 pub mod detect;
 
-use crate::vendor::Vendor;
+use crate::hosts::vendor::Vendor;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -31,10 +30,8 @@ pub struct HostFiles {
 }
 
 /// Locate a host's user files under `home`. `override_dir` is the host's own
-/// relocation variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`)
-/// when the caller honors it; each host documents that it moves every user
-/// file. `GEMINI_CLI_HOME` names a home: the files are in its `.gemini`. It
-/// is read only to remove an earlier Gemini CLI install.
+/// relocation variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) when the caller
+/// honors it; each host documents that it moves every user file.
 pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) -> HostFiles {
     match vendor {
         Vendor::ClaudeCode => {
@@ -67,18 +64,9 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
                 config_dir,
             }
         }
-        Vendor::Gemini => {
-            let config_dir = override_dir.as_deref().unwrap_or(home).join(".gemini");
-            HostFiles {
-                hooks: config_dir.join("settings.json"),
-                mcp: config_dir.join("settings.json"),
-                config_dir,
-            }
-        }
         // <https://antigravity.google/docs/hooks/> and
         // <https://antigravity.google/docs/mcp/> ("Global"). Antigravity
-        // documents no variable that relocates them; `GEMINI_CLI_HOME` is
-        // Gemini CLI's.
+        // documents no variable that relocates them.
         Vendor::Antigravity => {
             let config_dir = home.join(".gemini").join("config");
             HostFiles {
@@ -87,8 +75,6 @@ pub fn host_files(vendor: Vendor, home: &Path, override_dir: Option<PathBuf>) ->
                 config_dir,
             }
         }
-        // The default profile's `config.yaml` holds both its shell hooks and
-        // its MCP servers; `HERMES_HOME` relocates it (ADR 0053).
         Vendor::Hermes => {
             let config_dir = override_dir.unwrap_or_else(|| home.join(".hermes"));
             HostFiles {
@@ -151,7 +137,7 @@ impl McpServer {
                     && tools == "--tools"
                     && hooked == "hooked"
                     && host_option == "--host"
-                    && crate::tool_names::HOOKED_HOSTS.contains(&host.as_str()) =>
+                    && crate::hosts::tool_names::HOOKED_HOSTS.contains(&host.as_str()) =>
             {
                 (state_dir, Some(host.clone()))
             }
@@ -241,17 +227,6 @@ pub fn plan_claude(existing: Value, server: Option<&McpServer>) -> Result<Value,
     plan_json(Vendor::ClaudeCode, existing, server)
 }
 
-/// Gemini CLI's user settings with the MCP entry an earlier release wrote
-/// removed. Gemini CLI support is removed (issue #246), so nothing writes
-/// one; `server` must be `None`. The entry is recognized as LangSpan's by
-/// the same exact shape as Claude Code's.
-pub fn plan_gemini(existing: Value, server: Option<&McpServer>) -> Result<Value, String> {
-    if server.is_some() {
-        return Err(crate::vendor::GEMINI_REMOVED.into());
-    }
-    plan_json(Vendor::Gemini, existing, None)
-}
-
 /// The same for Antigravity's `mcp_config.json`, which holds only MCP
 /// servers: a stdio entry is `command` and `args`
 /// (<https://antigravity.google/docs/mcp/>). A file LangSpan creates holds
@@ -303,7 +278,6 @@ fn plan_json(vendor: Vendor, existing: Value, server: Option<&McpServer>) -> Res
                 .or_insert_with(|| Value::Object(Map::new()))
                 .as_object_mut()
                 .ok_or("`mcpServers` must be a JSON object")?;
-            // Replacing an existing key keeps its position.
             servers.insert(SERVER_NAME.into(), entry);
             Ok(Value::Object(config))
         }
@@ -400,7 +374,6 @@ fn scan_toml(lines: &[&str]) -> Result<Option<Block>, String> {
                 );
             };
             block = Some(Block { begin, end: index });
-            // A bare key after our block would extend our table.
             table = format!("mcp_servers.{SERVER_NAME}");
             continue;
         }
@@ -493,7 +466,6 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
         (Some(block), None) => {
             let mut before = lines[..block.begin].concat();
             let after = lines[block.end + 1..].concat();
-            // Undo the blank separator install adds before a block at the end.
             if after.is_empty() && before.ends_with("\n\n") {
                 before.pop();
             }
@@ -567,7 +539,7 @@ impl Leftover {
         executable: &Path,
         apply: bool,
     ) -> Result<(usize, Vec<String>), crate::Error> {
-        use crate::vendor::quote;
+        use crate::hosts::vendor::quote;
         let mut left = self.state_dir.as_deref();
         let removing = usize::from(self.purge && left.is_some());
         let mut lines = Vec::new();
@@ -617,8 +589,8 @@ pub enum StatusLineChoice {
 pub fn status_line_command(executable: &Path, state_dir: &Path) -> String {
     format!(
         "{} --state-dir {} statusline{STATUS_LINE_MARKER}",
-        crate::vendor::quote(&executable.to_string_lossy()),
-        crate::vendor::quote(&state_dir.to_string_lossy())
+        crate::hosts::vendor::quote(&executable.to_string_lossy()),
+        crate::hosts::vendor::quote(&state_dir.to_string_lossy())
     )
 }
 
@@ -718,7 +690,6 @@ mod tests {
             ])
         );
         assert_eq!(parse_claude_entry(entry), Some(hooked("/s", "claude-code")));
-        // `--accept-push on` (ADR 0048) round-trips after either shape.
         for pushed in [hooked("/s", "claude-code"), server("/s")] {
             let pushed = McpServer {
                 accept_push: true,
@@ -851,7 +822,6 @@ mod tests {
             installed
         );
         assert_eq!(parse_codex(&installed).unwrap(), Some(server("/s")));
-        // A block the user moved stays where they put it when replaced.
         let moved_block = format!(
             "{}\n[later]\nx = 1\n",
             installed.replace(original, "").trim_start()
@@ -896,10 +866,8 @@ mod tests {
                 "{broken}"
             );
         }
-        // A bare key after the block would belong to LangSpan's table.
         let extended = plan_codex(None, Some(&server("/s"))).unwrap() + "extra = 1\n";
         assert!(plan_codex(Some(&extended), Some(&server("/s"))).is_err());
-        // Another server whose name merely starts the same way is not ours.
         let other = "[mcp_servers.langspan-dev]\ncommand = \"x\"\n";
         assert!(plan_codex(Some(other), Some(&server("/s"))).is_ok());
     }

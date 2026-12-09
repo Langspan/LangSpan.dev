@@ -286,7 +286,6 @@ impl<'a> Paths<'a> {
     fn lifetime(&self, path: &'a str, seq: u64) -> Vec<Span<'a>> {
         let moves = &self.moves;
         let mut spans = Vec::new();
-        // Back: the event at `seq` and those before it.
         let (mut at, mut until) = (path, seq.saturating_add(1));
         for _ in 0..=moves.len() {
             let newest = moves
@@ -299,14 +298,12 @@ impl<'a> Paths<'a> {
                     spans.push(self.trail(step.from, step.seq));
                     (at, until) = (step.from, step.seq);
                 }
-                // Another file left this path before: what came earlier is its.
                 other => {
                     spans.push(Span::new(at, other.map_or(0, |s| s.seq + 1), until));
                     break;
                 }
             }
         }
-        // On: the events after `seq`.
         let (mut at, mut from, mut after) = (path, seq.saturating_add(1), seq);
         for _ in 0..=moves.len() {
             let oldest = moves
@@ -318,7 +315,6 @@ impl<'a> Paths<'a> {
                     spans.push(self.trail(at, step.seq));
                     (at, from, after) = (step.to, step.seq, step.seq);
                 }
-                // Another file moved here: this one was gone by then.
                 other => {
                     spans.push(Span::new(at, from, other.map_or(u64::MAX, |s| s.seq)));
                     break;
@@ -458,7 +454,6 @@ pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreE
             } if workspace_id == query.workspace_id => {
                 forgotten.insert(note_id.as_str());
             }
-            // A withdrawn message no longer holds: leave its text out.
             Event::MessageRetracted {
                 workspace_id,
                 message_id,
@@ -469,8 +464,6 @@ pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreE
             _ => {}
         }
     }
-    // A file moved whole keeps its history under its old paths on every page
-    // (roadmap D7).
     let paths = Paths {
         moves: moves(query.events.iter().chain(query.moves), query.workspace_id),
         notices: workspace_notices
@@ -480,7 +473,6 @@ pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreE
     };
     let asked = query.path.map(|path| paths.asked(path));
 
-    // Every change of the name, oldest first. A rename belongs to both names.
     let found: Vec<(u64, &InterfaceNotice, &InterfaceChange)> = workspace_notices
         .into_iter()
         .filter(|(seq, notice)| {
@@ -507,12 +499,10 @@ pub fn history(state: &State, query: &HistoryQuery<'_>) -> Result<History, CoreE
     let limit = query.limit as usize;
     let mut entries: Vec<HistoryEntry> = Vec::new();
     let mut truncated = false;
-    // Newest first.
     for (index, (seq, notice, change)) in found.iter().enumerate().rev() {
         if query.before_seq.is_some_and(|before| *seq >= before) {
             continue;
         }
-        // The rest of a started event stays with it, past the limit.
         if entries.len() >= limit && entries.last().is_none_or(|last| last.seq != *seq) {
             truncated = true;
             break;

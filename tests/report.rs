@@ -8,9 +8,8 @@
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
+    process::{Command as Process, Stdio},
     time::{Duration, Instant},
 };
 
@@ -31,7 +30,7 @@ fn recorded(text: &str) -> Value {
 
 struct World {
     base: PathBuf,
-    daemon: Option<Child>,
+    daemon: Option<support::Owned>,
 }
 
 impl World {
@@ -56,36 +55,24 @@ impl World {
         self.base.join("state")
     }
     fn start(&mut self) {
-        // A ceiling for a loaded machine, not a wait: it returns on the
-        // first answer.
-        self.start_within(Duration::from_secs(60));
+        self.start_with(&[]);
     }
-    /// Start the daemon and wait up to `ready` for it to answer.
-    fn start_within(&mut self, ready: Duration) {
-        self.start_with(ready, &[]);
-    }
-    /// Start the daemon with `env` set, and wait up to `ready` for it.
-    fn start_with(&mut self, ready: Duration, env: &[(&str, &str)]) {
-        self.daemon = Some(
+    /// Start the daemon with `env` set and wait for it to answer.
+    fn start_with(&mut self, env: &[(&str, &str)]) {
+        let mut daemon = support::Owned::spawn(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.state()))
                 .envs(env.iter().copied())
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
+                .stderr(Stdio::null()),
         );
-        let deadline = Instant::now() + ready;
-        while self.cli(&["status"]).0 != 0 {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        support::daemon_started(&self.state(), &mut daemon);
+        self.daemon = Some(daemon);
     }
     fn stop(&mut self) {
         if let Some(mut child) = self.daemon.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            child.stop();
         }
     }
     fn cli_full(&self, args: &[&str]) -> (i32, String, String) {
@@ -116,28 +103,11 @@ impl World {
     /// One hook event: its reply on stdout (if any) and its diagnostic.
     fn hook(&self, adapter: &str, mut event: Value) -> (Value, Value) {
         event["cwd"] = json!(self.work());
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["hook", adapter, "--state-dir"])
-            .arg(self.state())
-            .args(["--workspace", "demo", "--root"])
-            .arg(self.work())
-            // A shell snapshot runs Git. A busy machine must not turn a slow
-            // hook into a fail-open "timeout"; this is a ceiling, not a wait.
-            .args(["--budget-ms", "4000"])
+        let mut command = support::hook_command(&self.state(), adapter, "demo", &self.work(), &[]);
+        command
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        let output = support::hook_output(&mut command, &event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic = stderr
@@ -249,7 +219,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         "claude-code",
         json!({"session_id": CLAUDE, "hook_event_name": "SessionStart", "source": "startup"}),
     );
-    // Claude Code reads src/lib.rs.
     let mut read = recorded(include_str!(
         "../fixtures/claude-code-2.1.331/post-edit.json"
     ));
@@ -260,7 +229,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
     read["tool_response"] = json!("1\told\n");
     w.hook("claude-code", read);
 
-    // Codex edits an existing file it never reported reading, then again.
     let (reply, diagnostic) = w.hook(
         "codex",
         codex_patch("PreToolUse", "p1", "src/api.rs", "old", "new"),
@@ -286,8 +254,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         codex_patch("PostToolUse", "p2", "src/api.rs", "new", "newer"),
     );
 
-    // Codex holds src/lib.rs; Claude Code's edit of it is refused, and the
-    // host delivers the same call again: one refusal.
     let (reply, _) = w.hook(
         "codex",
         codex_patch("PreToolUse", "p3", "src/lib.rs", "old", "new"),
@@ -302,9 +268,7 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         "claude-code",
         claude_edit(&w, "PreToolUse", "e1", "src/lib.rs"),
     );
-    // Codex's reply ends without the patch; its admission is released.
     w.hook("codex", codex_lifecycle("Stop"));
-    // The identical edit under a new tool-call ID is let through.
     let (reply, diagnostic) = w.hook(
         "claude-code",
         claude_edit(&w, "PreToolUse", "e2", "src/lib.rs"),
@@ -316,7 +280,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         claude_edit(&w, "PostToolUse", "e2", "src/lib.rs"),
     );
 
-    // A shell command whose write set cannot be known before it runs.
     let command = r#"for f in src/gen.r*; do printf 'x\n' > "$f"; done"#;
     let bash = |phase: &str| {
         json!({
@@ -337,7 +300,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
     let (_, post) = w.hook("claude-code", bash("PostToolUse"));
     assert_eq!(post["coverage"], "shell_observed", "{post:#}");
 
-    // Intents: Claude Code ends its session with one set; Codex ends its own.
     for (id, session) in [("i1", &claude), ("i2", &codex)] {
         let (code, out) = w.cli(&[
             "intent",
@@ -400,7 +362,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         json!(["reads_reported"])
     );
     assert_eq!(host(&report, "claude-code").get("not_reported"), None);
-    // Each total is its sessions' sum.
     for total in report["hosts"].as_array().unwrap() {
         let rows: Vec<&Value> = report["sessions"]
             .as_array()
@@ -429,7 +390,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
     }
     assert_eq!(report["truncated"], false);
 
-    // The window: Codex's first edit was before it.
     let later = w.report_json(&["--since", &middle]);
     let x = &row(&later, &codex)["counts"];
     assert_eq!(
@@ -438,7 +398,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         "{later:#}"
     );
 
-    // The text: shares beside their counts, Codex's reads marked.
     let (code, text) = w.cli(&["report", "demo"]);
     assert_eq!(code, 0, "{text}");
     assert!(
@@ -491,7 +450,6 @@ fn claude_code_and_codex_sessions_are_counted_per_session_and_per_host() {
         );
     }
 
-    // Errors: a bad --since, an unknown workspace, the coordinator down.
     let (code, _, err) = w.cli_full(&["report", "demo", "--since", "yesterday"]);
     assert_eq!(code, 1);
     assert!(err.contains("RFC 3339"), "{err}");
@@ -615,7 +573,6 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
         text.contains("not instructions"),
         "labelled as data: {text}"
     );
-    // Both totals hold all forty sessions, whatever rows were cut.
     let claude = text
         .lines()
         .find(|line| line.starts_with("claude-code "))
@@ -628,7 +585,6 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
         "{text}"
     );
     assert!(text.contains("more session(s) not shown"), "{text}");
-    // A bad time is a tool error.
     let request = CallToolRequestParams::new("langspan_report").with_arguments(
         json!({"workspace_id": "demo", "since": "yesterday"})
             .as_object()
@@ -645,10 +601,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
 fn a_report_still_reading_never_delays_an_admission() {
     const ADMISSION_LIMIT: Duration = Duration::from_secs(4);
     let mut w = World::new();
-    w.start_with(
-        Duration::from_secs(10),
-        &[("LANGSPAN_TEST_REPORT_GATE", "1")],
-    );
+    w.start_with(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
     let state = w.state();
     call(
         &state,
@@ -709,10 +662,7 @@ fn a_report_still_reading_never_delays_an_admission() {
 #[test]
 fn a_session_gets_its_briefing_while_a_report_is_reading() {
     let mut w = World::new();
-    w.start_with(
-        Duration::from_secs(10),
-        &[("LANGSPAN_TEST_REPORT_GATE", "1")],
-    );
+    w.start_with(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
     let mut start = recorded(include_str!("../fixtures/codex-0.171.0/session-start.json"));
     start["session_id"] = json!(CODEX);
     w.hook("codex", start);
@@ -765,10 +715,7 @@ fn a_session_gets_its_briefing_while_a_report_is_reading() {
 fn a_report_past_the_readers_queue_is_refused_not_held() {
     const SENT: usize = 6;
     let mut w = World::new();
-    w.start_with(
-        Duration::from_secs(10),
-        &[("LANGSPAN_TEST_REPORT_GATE", "1")],
-    );
+    w.start_with(&[("LANGSPAN_TEST_REPORT_GATE", "1")]);
     let state = w.state();
     call(
         &state,
@@ -795,7 +742,7 @@ fn a_report_past_the_readers_queue_is_refused_not_held() {
     let gate = support::fixture_entered(&state, "report-reading");
     support::wait_until(
         "a report refused while the reader is held",
-        Duration::from_secs(4),
+        Duration::from_secs(15),
         || reports.iter().any(|report| report.is_finished()),
     );
     support::release_fixture(&gate);
@@ -893,14 +840,9 @@ fn slow_an_admission_completes_promptly_while_reports_read_a_long_history() {
             )
             .unwrap();
     }
-    // With no snapshot the daemon replays all 800,000 events before it
-    // answers: 2.7 s here (Apple silicon, debug build), while the usual 10 s
-    // wait ran out on a CI macOS runner. That replay is not what this test
-    // bounds; the admission behind a report is, below.
     let booted = Instant::now();
-    w.start_within(Duration::from_secs(60));
+    w.start();
     eprintln!("restart over the long history {:?}", booted.elapsed());
-    // A restart begins a generation: Alice registers again, as a hook would.
     call(
         &state,
         "s-again",

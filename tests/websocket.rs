@@ -89,7 +89,6 @@ fn a_handshake_is_refused_on_any_failed_check_and_a_revoked_token_stops_at_once(
     assert_eq!(handshake(address, &browser).0, 101);
     let port = address.port();
     for (headers, status) in [
-        // DNS rebinding: a page on another name that resolves to loopback.
         (with("Host", &format!("evil.example:{port}")), 421),
         (with("Origin", "http://evil.example"), 403),
         (with("Sec-WebSocket-Protocol", "langspan.v1"), 401),

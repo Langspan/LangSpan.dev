@@ -101,7 +101,6 @@ async fn run(
             return Err(off(state_dir).into());
         }
     }
-    // One loop per state directory: a second would start every agent twice.
     let _lock = if dry_run {
         None
     } else {
@@ -120,10 +119,10 @@ async fn run(
             }
         });
         if !dry_run && !granted(state_dir)? {
-            eprintln!("{}", off(state_dir));
+            crate::log_line(&off(state_dir));
         } else {
             match dispatch::pass(&setup, dry_run, |deadline| {
-                Ok(langspan::integrate::working_tree(&setup.root, deadline)?.1)
+                Ok(langspan::checks::integrate::working_tree(&setup.root, deadline)?.1)
             }) {
                 Ok((mut pass, mut started)) => {
                     if once {
@@ -141,11 +140,8 @@ async fn run(
                     }
                     print(&pass, dry_run, json)?;
                 }
-                // A pass that cannot read what it needs starts nothing; the
-                // next one tries again.
-                Err(error) if !once => eprintln!(
-                    "{}",
-                    serde_json::json!({"level": "warn", "event": "dispatch_pass_failed", "detail": error.to_string()})
+                Err(error) if !once => crate::log_line(
+                    &serde_json::json!({"level": "warn", "event": "dispatch_pass_failed", "detail": error.to_string()}),
                 ),
                 Err(error) => return Err(error),
             }

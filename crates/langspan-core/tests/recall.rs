@@ -84,13 +84,10 @@ fn every_word_must_appear_without_case_in_text_or_paths() {
     assert_eq!(note.text, "Upload_ID is minted by the upload handler.");
     assert_eq!(note.paths, ["src/upload.rs"]);
 
-    // Case of the query does not matter either, and extra spaces split
-    // nothing.
     assert_eq!(
         ids(&recall(&state, "  UPLOAD\tId ", None, 10)),
         ["n-both", "n-path"]
     );
-    // A note with only one of two words is not a hit.
     assert_eq!(ids(&recall(&state, "uploads twice", None, 10)), ["n-one"]);
     assert!(recall(&state, "retried handler", None, 10).notes.is_empty());
 }

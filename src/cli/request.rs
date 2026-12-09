@@ -70,7 +70,6 @@ pub(crate) fn request(
             },
             ["workspace", "move", id, root] => Command::WorkspaceMove {
                 workspace_id: (*id).into(),
-                // The daemon runs elsewhere: a relative root is this shell's.
                 root: std::path::absolute(root)?.to_string_lossy().into_owned(),
                 switch: options.remove("--switch").is_some(),
             },
@@ -125,17 +124,14 @@ pub(crate) fn request(
                 session_id: (*session).into(),
                 max_peers: u32::try_from(number(&mut options, "--max-peers", 8)?)
                     .map_err(|_| "--max-peers is too large")?,
-                // A look from the terminal is not a delivery to the session.
                 deliver: false,
                 mid_turn: false,
                 left: Vec::new(),
                 recent: options.remove("--recent").is_some(),
                 recent_window_ms: None,
                 mcp: false,
-                // Asked for: the full view (issue #222).
                 changes_only: false,
                 confirm: false,
-                // Shown as they would be told; a look delivers none.
                 confirm_messages: false,
                 confirm_inflight: false,
                 remote_messages: true,
@@ -152,7 +148,7 @@ pub(crate) fn request(
                 remote: options
                     .remove("--remote")
                     .unwrap_or_else(|| "origin".into()),
-                participant: langspan::remote::participant_id(&state_dir)?,
+                participant: langspan::git::remote::participant_id(&state_dir)?,
                 name: options
                     .remove("--name")
                     .ok_or("--name NAME is required: it is what teammates will see")?,
@@ -210,8 +206,6 @@ pub(crate) fn request(
                         path: (*subject).into(),
                         limit,
                         blind_in_scope: true,
-                        // The daemon checks the range, so every client is
-                        // told the same.
                         depth: u32::try_from(number(&mut options, "--depth", 1)?)
                             .map_err(|_| "--depth must be between 1 and 3")?,
                     },
@@ -220,7 +214,6 @@ pub(crate) fn request(
             ["graph", "inflight", workspace] => Command::GraphInflight {
                 workspace_id: (*workspace).into(),
             },
-            // The daemon checks both ranges, so every client is told the same.
             ["graph", "path", workspace, from, to] => Command::GraphPath {
                 workspace_id: (*workspace).into(),
                 from: (*from).into(),
@@ -280,7 +273,7 @@ pub(crate) fn request(
             ["recap", workspace] => Command::Recap {
                 workspace_id: (*workspace).into(),
                 tag: tags.first().cloned(),
-                since: langspan::since::asked(
+                since: langspan::briefing::since::asked(
                     options
                         .remove("--since-seq")
                         .map(|seq| {
@@ -307,7 +300,6 @@ pub(crate) fn request(
                         .map_err(|_| "--limit is too large")?,
                 ),
             },
-            // The words may come quoted as one argument or as several.
             ["recall", workspace, query @ ..] if !query.is_empty() => {
                 let path = options.remove("--path");
                 if path.as_deref().is_some_and(|p| p.contains('\n')) {
@@ -384,7 +376,6 @@ pub(crate) fn request(
                 message_command(&state_dir, workspace, text, paths, &mut options)?
             }
             ["handoff", session, text, paths @ ..] => Command::Handoff {
-                // Run from another session's shell tool, it is refused.
                 session_id: sender(&state_dir, Some((*session).into()))?
                     .unwrap_or_else(|| (*session).into()),
                 text: (*text).into(),
@@ -481,8 +472,6 @@ pub(crate) fn request(
         no_unused_options(&options)?;
         Request::new(request_id, command)
     };
-    // `remote enable --root DIR` registers the workspace first, so a machine
-    // where no hook has run yet can join in one step.
     if let (Command::RemoteEnable { workspace_id, .. }, Some(root)) =
         (&request.command, enable_root.as_ref())
     {
@@ -503,7 +492,6 @@ pub(crate) fn request(
         request.command,
         Command::GraphExport { .. } | Command::GraphImport { .. }
     ) {
-        // The daemon allows an index transfer up to two minutes.
         client::call_until(
             &state_dir,
             &request,
@@ -512,8 +500,6 @@ pub(crate) fn request(
     } else {
         client::call(&state_dir, &request)?
     };
-    // As at a session's start: work ended sessions left is named only while
-    // the line journal shows it still uncommitted (roadmap C3).
     if let (
         Command::Brief { session_id, .. },
         Outcome::Briefing {
@@ -525,12 +511,10 @@ pub(crate) fn request(
         },
     ) = (&request.command, &mut response.outcome)
     {
-        // A terminal `brief --recent` is not bound by a hook's 1.5 s budget,
-        // so give Git status and diff checks enough headroom on a busy disk.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         if let Some(found) = recent.as_mut()
             && let Err(reason) =
-                langspan::recent::confirm_left(&state_dir, session_id, found, deadline)
+                langspan::briefing::recent::confirm_left(&state_dir, session_id, found, deadline)
         {
             eprintln!("langspan: what changed recently is left out: {reason}");
             *recent = None;
@@ -539,7 +523,6 @@ pub(crate) fn request(
     if json {
         println!("{}", serde_json::to_string(&response)?);
     } else if let Outcome::Today { today } = &response.outcome {
-        // The month's refusal count, one line, for the person only (H5).
         let month = count::today_line(
             &state_dir,
             today.workspace_id.as_deref(),
@@ -592,8 +575,6 @@ fn message_command(
     paths: &[&str],
     options: &mut BTreeMap<String, String>,
 ) -> Result<Command, langspan::Error> {
-    // The sender is the session whose shell tool runs this command;
-    // `--from` may only repeat it (issue #64).
     let (from, sender_source) = langspan::shell::sender::resolve(
         state_dir,
         &std::env::current_dir()?,
@@ -606,7 +587,6 @@ fn message_command(
         to: options.remove("--to"),
         text: text.into(),
         paths: paths.iter().map(|path| (*path).into()).collect(),
-        // `--to-path`: the files that follow also choose who is told.
         to_paths: if options.remove("--to-path").is_some() {
             if paths.is_empty() {
                 return Err("--to-path needs at least one PATH after the text".into());
@@ -615,17 +595,14 @@ fn message_command(
         } else {
             Vec::new()
         },
-        // The daemon fills in the files its index finds the name in.
         to_symbol: options
             .remove("--to-symbol")
             .map(langspan_core::ToSymbol::named),
-        // A value, as `--remote` takes one wherever else it appears.
         remote: match options.remove("--remote").as_deref() {
             None | Some("off") => false,
             Some("on") => true,
             Some(_) => return Err("--remote must be on or off".into()),
         },
-        // Pushed into the recipient's running session (ADR 0048).
         now: options.remove("--now").is_some(),
     })
 }

@@ -124,8 +124,6 @@ fn local_commands_work_with_networking_blocked() {
     for args in calls {
         let output = langspan(&home, &state, &args);
         let stderr = String::from_utf8_lossy(&output.stderr);
-        // `doctor` exits 1 for findings and `check-write` or `admit` may
-        // refuse by design; only a network failure or a crash is wrong here.
         assert!(
             !stderr.contains("Operation not permitted")
                 && !stderr.to_lowercase().contains("network")

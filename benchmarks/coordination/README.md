@@ -251,7 +251,7 @@ until 30 seconds before its time limit.
 
 The record's `remote_exchange` gives, per participant, the publications its
 coordinator pushed and the other's it read; each coordinator's events are in
-`events-mA.jsonl` and `events-mB.jsonl`, and its log in `coordinator-mA.log`
+`events-mA.jsonl` and `events-mB.jsonl`, and its log at `coordinator-mA.log`
 and `coordinator-mB.log`. Every file tool is denied both clones and the
 remote, as it is every peer's checkout. `push_contention` is refused.
 

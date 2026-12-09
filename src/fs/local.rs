@@ -576,13 +576,52 @@ pub(crate) fn check_endpoint(state_dir: &Path) -> Result<(), crate::Error> {
 #[cfg(windows)]
 pub(crate) fn pipe_name(state_dir: &Path) -> Result<String, crate::Error> {
     let canonical = fs::canonicalize(state_dir)?;
-    let hex = crate::sha256::hex(&crate::sha256::digest(
+    let hex = crate::ids::sha256::hex(&crate::ids::sha256::digest(
         canonical.as_os_str().as_encoded_bytes(),
     ));
     Ok(langspan_windows::pipe_name(
         hex.get(..16).unwrap_or_default(),
     )?)
 }
+
+/// Minimum interval between `ENOTCONN` `peer_refused` warnings.
+#[cfg(unix)]
+const PEER_NOT_CONNECTED_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[cfg(unix)]
+struct PeerClosedLog {
+    last_logged: Option<Instant>,
+    suppressed: u64,
+}
+
+#[cfg(unix)]
+impl PeerClosedLog {
+    const fn new() -> Self {
+        Self {
+            last_logged: None,
+            suppressed: 0,
+        }
+    }
+
+    fn record(&mut self, now: Instant, interval: std::time::Duration) -> Option<u64> {
+        match self.last_logged {
+            Some(last) if now.saturating_duration_since(last) < interval => {
+                self.suppressed = self.suppressed.saturating_add(1);
+                None
+            }
+            _ => {
+                let count = self.suppressed.saturating_add(1);
+                self.suppressed = 0;
+                self.last_logged = Some(now);
+                Some(count)
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+static PEER_CLOSED_LOG: std::sync::Mutex<PeerClosedLog> =
+    std::sync::Mutex::new(PeerClosedLog::new());
 
 /// Whether the peer of an accepted connection is this process's user, as the
 /// kernel reports it; a peer that is not, or whose user cannot be read, is
@@ -595,10 +634,27 @@ pub(crate) fn peer_is_owner(stream: &tokio::net::UnixStream) -> bool {
         .map_err(crate::Error::from)
         .and_then(|peer| check_peer(peer.uid()));
     if let Err(error) = &peer {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"warn","event":"peer_refused","error":error.to_string()})
-        );
+        let not_connected = error
+            .downcast_ref::<io::Error>()
+            .is_some_and(|io_err| io_err.kind() == io::ErrorKind::NotConnected);
+        if not_connected {
+            let count = PEER_CLOSED_LOG
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .record(Instant::now(), PEER_NOT_CONNECTED_INTERVAL);
+            if let Some(count) = count {
+                crate::text::log_line::log_json(&serde_json::json!({
+                    "level": "warn",
+                    "event": "peer_refused",
+                    "error": error.to_string(),
+                    "count": count,
+                }));
+            }
+        } else {
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"peer_refused","error":error.to_string()}),
+            );
+        }
     }
     peer.is_ok()
 }
@@ -626,22 +682,27 @@ mod owner_only {
 
     struct Scratch(PathBuf);
 
+    fn socket_safe_temp_dir(name: &str) -> PathBuf {
+        let leaf = format!(
+            "ls-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        );
+        let candidate = std::env::temp_dir().join(&leaf);
+        if check_socket_fits(&candidate.join("daemon.sock")).is_ok() {
+            return candidate;
+        }
+        let fallback = PathBuf::from("/tmp").join(&leaf);
+        assert!(check_socket_fits(&fallback.join("daemon.sock")).is_ok());
+        fallback
+    }
+
     impl Scratch {
         fn new(name: &str) -> Self {
-            // Short: the state directory's socket must fit under it, and
-            // macOS's per-user temporary directory is too long for that.
-            #[cfg(unix)]
-            let base = PathBuf::from("/tmp");
-            #[cfg(not(unix))]
-            let base = std::env::temp_dir();
-            let path = base.join(format!(
-                "ls-{name}-{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .subsec_nanos()
-            ));
+            let path = socket_safe_temp_dir(name);
             fs::create_dir(&path).unwrap();
             Self(path)
         }
@@ -884,7 +945,6 @@ mod owner_only {
         let state = scratch.0.join("state");
         private_directory(&state).unwrap();
 
-        // Symlink target: refused without following or modifying the target.
         let outside = scratch.0.join("outside.txt");
         fs::write(&outside, b"untouched").unwrap();
         let link_target = state.join("link.json");
@@ -900,7 +960,6 @@ mod owner_only {
         );
         assert!(tmp_entries(&state).is_empty());
 
-        // Symlink parent: refused without writing into the linked directory.
         let real_dir = scratch.0.join("real_dir");
         private_directory(&real_dir).unwrap();
         let link_dir = scratch.0.join("link_dir");
@@ -909,17 +968,14 @@ mod owner_only {
         assert!(replace_private(&link_dir, "entry.json", b"data").is_err());
         assert_eq!(fs::read_dir(&real_dir).unwrap().count(), 0);
 
-        // Existing directory at target path: refused, with no temp file left.
         let subdir = state.join("subdir");
         private_directory(&subdir).unwrap();
         assert!(replace_file(&subdir, b"data", true).is_err());
         assert!(subdir.is_dir());
         assert!(tmp_entries(&state).is_empty());
 
-        // Missing parent directory: returns error and leaves nothing behind.
         assert!(replace_file(&scratch.0.join("missing/file.json"), b"data", true).is_err());
 
-        // Successful replace keeps owner-only 0600 mode and leaves no temp files.
         let target = state.join("config.json");
         replace_file(&target, b"{\"v\":1}", true).unwrap();
         replace_file(&target, b"{\"v\":2}", true).unwrap();
@@ -937,8 +993,6 @@ mod owner_only {
         private_directory(&state).unwrap();
         let target = state.join("entry.json");
 
-        // Pre-populate the next sequence slot to prove create_temp_file skips
-        // an existing file without deleting it.
         let next_seq = TEMP_SEQ.load(Ordering::Relaxed);
         let pre_existing = state.join(format!(".entry.json.tmp-{}-{next_seq}", std::process::id()));
         assert!(
@@ -1011,7 +1065,6 @@ mod owner_only {
     fn sync_parent_dir_classifies_errors_and_refuses_invalid_parents() {
         use std::os::unix::fs::symlink;
 
-        // Tolerated unsupported-directory-fsync errors (EINVAL / EROFS).
         for error in [
             io::Error::from(io::ErrorKind::InvalidInput),
             io::Error::from(io::ErrorKind::ReadOnlyFilesystem),
@@ -1029,7 +1082,6 @@ mod owner_only {
         }
         assert!(classify_dir_sync_result(Ok(())).is_ok());
 
-        // Real I/O errors must propagate without being swallowed.
         for kind in [
             io::ErrorKind::PermissionDenied,
             io::ErrorKind::NotFound,
@@ -1054,7 +1106,6 @@ mod owner_only {
             Some(rustix::io::Errno::IO.raw_os_error())
         );
 
-        // Real filesystem checks: directory succeeds; symlink, file, and missing fail.
         let scratch = Scratch::new("sync-dir");
         let real_dir = scratch.0.join("real");
         private_directory(&real_dir).unwrap();
@@ -1089,7 +1140,6 @@ mod owner_only {
         let state = scratch.0.join("state");
         private_directory(&state).unwrap();
 
-        // Exhaustive over all 64 group/other masks for the state directory (0o700..=0o777).
         for bits in 0_u32..=0o077 {
             let mode = 0o700 | bits;
             fs::set_permissions(&state, fs::Permissions::from_mode(mode)).unwrap();
@@ -1111,7 +1161,6 @@ mod owner_only {
         }
         fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
 
-        // Exhaustive over all 128 group/other/exec masks for a state file (0o600..=0o777).
         let file = state.join("state.sqlite3");
         private_file(&file, true).unwrap();
         for bits in 0_u32..=0o177 {
@@ -1141,7 +1190,6 @@ mod owner_only {
         }
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
 
-        // Exhaustive over all 128 group/other/exec masks for daemon.sock (0o600..=0o777).
         let sock_path = state.join("daemon.sock");
         let _listener = UnixListener::bind(&sock_path).unwrap();
         for bits in 0_u32..=0o177 {
@@ -1160,14 +1208,12 @@ mod owner_only {
         drop(_listener);
         fs::remove_file(&sock_path).unwrap();
 
-        // Symlink state directory pointing to a valid 0700 directory is refused.
         let link_dir = scratch.0.join("state-link");
         symlink(&state, &link_dir).unwrap();
         assert!(check_private_directory(&link_dir).is_err());
         assert!(private_directory(&link_dir).is_err());
         assert!(prepare_directory(&link_dir).is_err());
 
-        // Symlink state file pointing to a valid 0600 file is refused.
         let link_file = state.join("link.sqlite3");
         symlink(&file, &link_file).unwrap();
         assert!(private_file(&link_file, false).is_err());
@@ -1175,11 +1221,36 @@ mod owner_only {
         assert!(check_existing_file(&link_file).is_err());
         assert!(read_private(&link_file, 64).is_err());
 
-        // Symlink daemon.sock pointing to a valid 0600 socket is refused.
         let real_sock = scratch.0.join("real.sock");
         let _real_listener = UnixListener::bind(&real_sock).unwrap();
         fs::set_permissions(&real_sock, fs::Permissions::from_mode(0o600)).unwrap();
         symlink(&real_sock, &sock_path).unwrap();
         assert!(check_endpoint(&state).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn peer_closed_log_summarizes_enotconn_once_per_interval() {
+        let mut log = PeerClosedLog::new();
+        let interval = std::time::Duration::from_secs(60);
+        let start = Instant::now();
+        assert_eq!(log.record(start, interval), Some(1));
+        assert_eq!(
+            log.record(start + std::time::Duration::from_secs(1), interval),
+            None
+        );
+        assert_eq!(
+            log.record(start + std::time::Duration::from_secs(30), interval),
+            None
+        );
+        assert_eq!(log.record(start + interval, interval), Some(3));
+        assert_eq!(
+            log.record(
+                start + interval + std::time::Duration::from_secs(10),
+                interval
+            ),
+            None
+        );
+        assert_eq!(log.record(start + interval * 2, interval), Some(2));
     }
 }

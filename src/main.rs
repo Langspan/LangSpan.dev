@@ -30,13 +30,12 @@ fn main() -> ExitCode {
     #[cfg(unix)]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("__swarm-pane")) {
         let error = langspan::tmux::wait_for_start(std::env::args_os().skip(2));
-        eprintln!(
+        log_line(&format!(
             "LangSpan cancelled this pane's startup: {error}. Run langspan swarm stop before restarting."
-        );
+        ));
         return ExitCode::FAILURE;
     }
     let input: Vec<String> = std::env::args().skip(1).collect();
-    // The hook runs on the host's hot path: no async runtime, one event, exit 0.
     if input.first().map(String::as_str) == Some("hook") {
         return hook::hook(input);
     }
@@ -47,7 +46,7 @@ fn main() -> ExitCode {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("{}", error_line(&error.to_string(), &input));
+            error_line(&error.to_string(), &input).log();
             return ExitCode::FAILURE;
         }
     };
@@ -55,13 +54,13 @@ fn main() -> ExitCode {
         Ok(code) => return ExitCode::from(code),
         Err(error) => error.to_string(),
     };
-    eprintln!("{}", error_line(&error, &input));
+    error_line(&error, &input).log();
     ExitCode::FAILURE
 }
 
 /// A command's error for stderr: plain text for a person at a terminal,
 /// one JSON line for a program or with --json (issue #291).
-fn error_line(message: &str, input: &[String]) -> String {
+fn error_line(message: &str, input: &[String]) -> ErrorLine {
     use std::io::IsTerminal;
     error_text(
         message,
@@ -69,11 +68,30 @@ fn error_line(message: &str, input: &[String]) -> String {
     )
 }
 
-fn error_text(message: &str, plain: bool) -> String {
+fn log_line(line: &dyn std::fmt::Display) {
+    let _ = langspan::text::write_log_line(&mut std::io::stderr().lock(), line);
+}
+
+#[derive(Debug, PartialEq)]
+enum ErrorLine {
+    Plain(String),
+    Json(serde_json::Value),
+}
+
+impl ErrorLine {
+    fn log(&self) {
+        match self {
+            ErrorLine::Plain(text) => log_line(text),
+            ErrorLine::Json(record) => log_line(record),
+        }
+    }
+}
+
+fn error_text(message: &str, plain: bool) -> ErrorLine {
     if plain {
-        format!("langspan: {message}")
+        ErrorLine::Plain(format!("langspan: {message}"))
     } else {
-        serde_json::json!({"level":"error","message":message}).to_string()
+        ErrorLine::Json(serde_json::json!({"level":"error","message":message}))
     }
 }
 
@@ -83,10 +101,13 @@ mod time_tests {
     fn an_error_is_plain_text_for_a_person_and_json_for_a_program() {
         assert_eq!(
             super::error_text("no \"x\" here; do y", true),
-            "langspan: no \"x\" here; do y"
+            super::ErrorLine::Plain("langspan: no \"x\" here; do y".into())
         );
+        let super::ErrorLine::Json(record) = super::error_text("no \"x\" here; do y", false) else {
+            panic!("a program's error is not JSON");
+        };
         assert_eq!(
-            super::error_text("no \"x\" here; do y", false),
+            serde_json::to_string(&record).unwrap(),
             r#"{"level":"error","message":"no \"x\" here; do y"}"#
         );
     }

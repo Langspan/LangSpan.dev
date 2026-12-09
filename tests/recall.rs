@@ -146,7 +146,6 @@ fn recall_finds_notes_by_every_word_and_changes_nothing() {
     w.remember("n-cli", "CLI errors are strings.", &["src/cli.rs"]);
     w.remember("n-whole", "Errors never panic.", &[]);
 
-    // Bob's briefing and the event log before any recall.
     let brief_before =
         w.json(&["brief", "claude-code.bob", "--request-id", "b1"])["briefing"]["notes"].clone();
     assert!(
@@ -155,8 +154,6 @@ fn recall_finds_notes_by_every_word_and_changes_nothing() {
     );
     let (_, events_before) = w.events_after(0);
 
-    // Both words, without case, in a note about a file bob is not working
-    // on; the note with only "upload" is not found.
     let found = w.recall(&["upload id"]);
     assert_eq!(
         found,
@@ -172,21 +169,17 @@ fn recall_finds_notes_by_every_word_and_changes_nothing() {
             "truncated": false,
         })
     );
-    // Words given as separate arguments are the same query.
     assert_eq!(ids(&w.recall(&["UPLOAD", "id"])), ["n-upload"]);
 
-    // A path keeps notes about it or about the whole workspace.
     assert_eq!(
         ids(&w.recall(&["errors", "--path", "src/api.rs"])),
         ["n-whole", "n-api"]
     );
-    // Three hits, a limit of two.
     let limited = w.recall(&["errors", "--limit", "2"]);
     assert_eq!(ids(&limited), ["n-whole", "n-cli"]);
     assert_eq!(limited["truncated"], true);
     assert_eq!(w.recall(&["errors"])["truncated"], false);
 
-    // The text form quotes the note as data and names its author.
     let (code, text) = w.cli(&["recall", "app", "upload id"]);
     assert_eq!(code, 0, "{text}");
     assert!(
@@ -200,7 +193,6 @@ fn recall_finds_notes_by_every_word_and_changes_nothing() {
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("No held note"), "{text}");
 
-    // Bounds are refused with the bound named.
     let long = "a".repeat(201);
     let (code, out) = w.cli(&["recall", "app", &long]);
     assert_eq!(code, 1, "{out}");
@@ -238,7 +230,6 @@ fn recall_finds_notes_by_every_word_and_changes_nothing() {
         brief_before
     );
 
-    // A forgotten note is never returned.
     let (code, out) = w.cli(&["forget", "app", "n-upload", "--request-id", "f1"]);
     assert_eq!(code, 0, "{out}");
     assert!(
@@ -248,8 +239,6 @@ fn recall_finds_notes_by_every_word_and_changes_nothing() {
             .is_empty()
     );
 
-    // Notes outlive a restart and are found again; a stopped daemon is an
-    // explicit failure.
     w.stop();
     let (code, _, err) = w.cli_full(&["recall", "app", "errors"]);
     assert_eq!(code, 1);
@@ -322,8 +311,6 @@ async fn the_mcp_tool_labels_notes_as_data_and_fits_one_frame() {
                     root,
                 },
             );
-            // As many notes as a workspace holds, each as large as a note
-            // can be: 50 of them would not fit one frame.
             for index in 0..64 {
                 let outcome = call(
                     &state,
@@ -367,7 +354,6 @@ async fn the_mcp_tool_labels_notes_as_data_and_fits_one_frame() {
     let bytes = serde_json::to_vec(&result).unwrap().len();
     assert!(bytes <= 64 * 1024, "{bytes} bytes");
 
-    // The default limit is 10.
     {
         let state = state.clone();
         tokio::task::spawn_blocking(move || {
@@ -394,7 +380,6 @@ async fn the_mcp_tool_labels_notes_as_data_and_fits_one_frame() {
     assert_eq!(recall["notes"].as_array().unwrap().len(), 10);
     assert_eq!(recall["truncated"], true);
 
-    // A refused query is a tool error naming the bound.
     let result = recall_tool(
         &client,
         json!({"workspace_id": "app", "query": "a b c d e f g h i"}),
@@ -405,7 +390,6 @@ async fn the_mcp_tool_labels_notes_as_data_and_fits_one_frame() {
     assert_eq!(error["code"], "invalid_query");
     assert!(error["message"].as_str().unwrap().contains("8 words"));
 
-    // A stopped daemon is an explicit tool error.
     w.stop();
     let result = recall_tool(&client, json!({"workspace_id": "app", "query": "upload"})).await;
     assert_eq!(result.is_error, Some(true), "{result:?}");
@@ -466,7 +450,6 @@ async fn the_mcp_tool_fits_one_frame_when_notes_are_full_of_quotes_and_backslash
     )
     .await;
     assert_eq!(result.is_error, Some(false), "{result:?}");
-    // The whole tool result, with room left for the JSON-RPC envelope.
     let bytes = serde_json::to_vec(&result).unwrap().len();
     assert!(
         bytes + langspan::mcp::ENVELOPE_ROOM_BYTES <= MAX_FRAME_BYTES,
@@ -479,7 +462,6 @@ async fn the_mcp_tool_fits_one_frame_when_notes_are_full_of_quotes_and_backslash
     assert!(!notes.is_empty() && notes.len() < 50, "{}", notes.len());
     assert_eq!(notes[0]["note_id"], "q63", "newest first");
     assert_eq!(recall["truncated"], true);
-    // The text copy is the same answer as the structured one.
     let copy: Value = serde_json::from_str(&texts[1]).unwrap();
     assert_eq!(&copy, result.structured_content.as_ref().unwrap());
     client.cancel().await.unwrap();

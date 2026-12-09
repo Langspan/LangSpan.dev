@@ -239,7 +239,7 @@ Get related work to each agent before its next affected decision, and stop confl
 
 - **Status:** released
 - **Where you meet it:** `langspan remote enable|disable|outbox|sent WORKSPACE`, teammates in briefings and on the dashboard
-- **Code:** `src/remote.rs`, `crates/langspan-core/src/remote.rs`
+- **Code:** `src/git/remote.rs`, `crates/langspan-core/src/remote.rs`
 - **Docs:** [docs/usage/share-context-through-a-git-remote.md](usage/share-context-through-a-git-remote.md)
 - **Tests:** `tests/remote.rs`, `tests/remote_backoff.rs`
 - **Verify:** langspan remote outbox WORKSPACE shows exactly what would be published
@@ -492,7 +492,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`, MCP `langspan_integrate_check`
-- **Code:** `src/integrate.rs`, `src/integrate/pick.rs`
+- **Code:** `src/checks/integrate.rs`, `src/checks/integrate/pick.rs`
 - **Docs:** [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/landing.rs`
 - **Verify:** langspan integrate check WORKSPACE --onto main --name n BRANCH -- true reports the combined tree and its result
@@ -503,7 +503,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan land`, `langspan land WORKSPACE --onto BRANCH`, `langspan land-queue`, `langspan land-cancel`, Live terminal: Queue (`2`)
-- **Code:** `src/landing.rs`, `src/landing`, `src/cli/land.rs`
+- **Code:** `src/checks/landing.rs`, `src/checks/landing`, `src/cli/land.rs`
 - **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/landing.rs`, `tests/land_gate.rs`, `tests/stop_the_line.rs`
 - **Verify:** langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push
@@ -514,7 +514,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan ship BRANCH COMMIT...`, `langspan ship BRANCH --sync`, `langspan catch-up`
-- **Code:** `src/integrate/ship.rs`, `src/integrate/catch_up.rs`
+- **Code:** `src/checks/integrate/ship.rs`, `src/checks/integrate/catch_up.rs`
 - **Docs:** [docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch](usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch), [docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch](usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch)
 - **Tests:** `tests/ship.rs`, `tests/catch_up.rs`
 - **Verify:** langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict
@@ -525,7 +525,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 
 - **Status:** released
 - **Where you meet it:** `langspan promote [--merge | --dry-run | --follow]`
-- **Code:** `src/landing/promote.rs`, `src/landing/promote`, `src/landing/follow.rs`
+- **Code:** `src/checks/landing/promote.rs`, `src/checks/landing/follow.rs`
 - **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/value-first-delivery.md](usage/value-first-delivery.md)
 - **Tests:** `tests/promote.rs`, `tests/promote_merge_back.rs`, `tests/promote_repair.rs`
 - **Verify:** langspan promote --dry-run says what the pull request would carry

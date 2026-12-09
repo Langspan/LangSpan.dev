@@ -1,20 +1,24 @@
 #!/bin/sh
-# Installs the langspan binary from a LangSpan release into ~/.local/bin.
-#
-#   curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
-#   curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- v0.4.0
-#
-# With no argument it installs the latest release; with a version such as
-# v0.4.0 it installs that one. It downloads SHA256SUMS and your platform's
-# archive over HTTPS, checks the archive's SHA-256 before extracting it, and
-# copies langspan to ~/.local/bin. It needs no root, changes no shell startup
-# file. In a foreground terminal the installed binary opens its setup guide.
-# Set LANGSPAN_NO_SETUP=1 in the installer's environment for an install only.
-#
-# On macOS, a file a browser downloads is marked for Gatekeeper, which rejects
-# the release binary because it isn't signed with an Apple Developer ID. curl
-# doesn't set that mark, so the binary this script installs runs as is.
 set -eu
+
+usage() {
+	cat <<'EOF'
+Installs the langspan binary from a LangSpan release into ~/.local/bin.
+
+Usage: sh install.sh [VERSION]
+
+With no argument it installs the latest release; with a version such as v0.4.0
+it installs that release after verifying SHA256SUMS over HTTPS. Needs no root
+and edits no shell startup file. Set LANGSPAN_NO_SETUP=1 for an install only.
+EOF
+}
+
+case "${1:-}" in
+-h | --help)
+	usage
+	exit 0
+	;;
+esac
 
 repo_url=https://github.com/Langspan/LangSpan.dev
 bin_dir=${HOME:?HOME is not set; set it to your home folder and run the installer again}/.local/bin
@@ -43,7 +47,6 @@ need() {
 		fail "$1 is not installed." "Install $1 and run the installer again."
 }
 
-# The release target for this machine, from uname.
 detect_target() {
 	os=$(uname -s)
 	arch=$(uname -m)
@@ -67,7 +70,6 @@ detect_target() {
 	esac
 }
 
-# Downloads URL $1 to file $2, HTTPS only, at most $3 bytes.
 download() {
 	curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 20 --max-time 600 \
 		--max-filesize "$3" -o "$2" "$1" ||
@@ -116,8 +118,6 @@ tmp=$(mktemp -d)
 
 download "$base/SHA256SUMS" "$tmp/SHA256SUMS" 65536
 
-# The one archive for this target, and its digest. Names are checked so a
-# listed name can't reach outside the temporary folder.
 listing=$(awk -v suffix="-$target.tar.gz" '
 	length($2) > length(suffix) && substr($2, length($2) - length(suffix) + 1) == suffix { print $1, $2 }
 ' "$tmp/SHA256SUMS")
@@ -150,7 +150,6 @@ if [ "$actual" != "$expected" ]; then
 fi
 
 
-# Runs a command, its output in $tmp/gh.out, and stops it after $1 seconds.
 bounded() {
 	limit=$1
 	shift
@@ -167,9 +166,6 @@ bounded() {
 	return "$status"
 }
 
-# With the GitHub CLI signed in, also check that this repository's release
-# workflow built the archive. gh uses its own sign-in, which the script
-# never reads; without gh, or signed out, the check is reported as skipped.
 signer=Langspan/LangSpan.dev/.github/workflows/release.yml
 if ! command -v gh >/dev/null 2>&1; then
 	provenance="not checked: the GitHub CLI (gh) is not installed"
@@ -211,9 +207,6 @@ printf 'Downloaded %s/%s\n' "$base" "$archive"
 printf 'SHA-256 matches SHA256SUMS: %s\n' "$actual"
 printf 'Provenance %s\n' "$provenance"
 printf 'Installed %s to %s/langspan\n\n' "$stem" "$bin_dir"
-# The langspan this shell would run is the first one on PATH. Folders are
-# compared after resolving symlinks, so a trailing slash or a linked folder
-# still counts as this folder.
 first=$(command -v langspan 2>/dev/null || true)
 here=$(CDPATH='' cd -- "$bin_dir" && pwd -P)
 there=
@@ -223,8 +216,7 @@ esac
 step=1
 next=langspan
 if [ "$there" != "$here" ]; then
-	# The literal command stays usable even before PATH changes.
-	# shellcheck disable=SC2016
+	# shellcheck disable=SC2016 # literal command stays usable before PATH changes
 	next='"$HOME/.local/bin/langspan"'
 	if [ -n "$there" ]; then
 		printf '  %s. %s runs first, not this install. Put %s first on PATH\n' "$step" "$first" "$bin_dir"
@@ -234,7 +226,7 @@ if [ "$there" != "$here" ]; then
 	fi
 	# shellcheck disable=SC2016 # the line is printed for the user to run
 	printf '       export PATH="$HOME/.local/bin:$PATH"\n'
-	# shellcheck disable=SC2016
+	# shellcheck disable=SC2016 # the line is printed for the user to run
 	printf '       echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.%src\n' "$(basename "${SHELL:-sh}")"
 	step=$((step + 1))
 fi

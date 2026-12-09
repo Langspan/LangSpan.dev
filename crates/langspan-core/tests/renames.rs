@@ -109,7 +109,6 @@ fn a_rename_names_the_new_name_and_both_signatures() {
             after_count: Some(2),
             ..renamed()
         },
-        // Only a rename has a new name.
         InterfaceChange {
             change: "removed".into(),
             before: None,
@@ -141,17 +140,14 @@ fn a_renames_evidence_old_name_and_old_path_are_checked() {
     assert_eq!(refused(moved("save", "app/old.py")), None);
     let invalid = Some("invalid_notice".to_owned());
     for bad in [
-        // Unknown evidence.
         InterfaceChange {
             evidence: Some("similar".into()),
             ..renamed()
         },
-        // The old name is the name.
         InterfaceChange {
             before_name: Some("load_user".into()),
             ..renamed()
         },
-        // Only a rename has evidence or an old name.
         InterfaceChange {
             change: "signature_changed".into(),
             after_name: None,
@@ -164,8 +160,6 @@ fn a_renames_evidence_old_name_and_old_path_are_checked() {
             evidence: None,
             ..renamed()
         },
-        // An old path only for a moved file, and a moved file always has
-        // one, keeps its name and was not at the notice's path.
         InterfaceChange {
             before_path: Some("app/old.py".into()),
             ..renamed()
@@ -334,7 +328,6 @@ fn a_rename_is_followed_to_its_newest_name_and_forgotten_when_the_name_returns()
     );
     assert_eq!(hops[0].path, "app/users.py");
     assert_eq!(hops[0].evidence.as_deref(), Some("same_body"));
-    // A move keeps the name: not a rename to follow.
     for event in observed(
         &state,
         "app/people.py",
@@ -346,7 +339,6 @@ fn a_rename_is_followed_to_its_newest_name_and_forgotten_when_the_name_returns()
         apply(&mut state, &event).unwrap();
     }
     assert_eq!(renamed_to(&state, "work", "read_user"), None);
-    // `fetch_user` defined again: it is no longer a name that went.
     let added = InterfaceChange {
         change: "added".into(),
         before: None,
@@ -360,7 +352,6 @@ fn a_rename_is_followed_to_its_newest_name_and_forgotten_when_the_name_returns()
     }
     assert_eq!(renamed_to(&state, "work", "fetch_user"), None);
     assert!(renamed_to(&state, "work", "load_user").is_some());
-    // A removed workspace forgets its renames with its notes.
     apply(
         &mut state,
         &Event::WorkspaceRemoved {
@@ -516,7 +507,6 @@ fn the_history_of_a_moved_file_includes_what_was_recorded_under_its_old_path() {
     );
     assert_eq!(history.entries[0].evidence.as_deref(), Some("file_moved"));
     assert_eq!(history.entries[0].before_path.as_deref(), Some("src/a.py"));
-    // The note on the old path is shown with the change at the new one.
     assert_eq!(
         history.entries[0]
             .notes
@@ -607,7 +597,6 @@ fn a_reused_path_keeps_each_files_history_to_its_own_lifetime() {
         [("n4".into(), vec![]), ("n3".into(), vec![])],
         "{second:#?}"
     );
-    // Asked by the path the second file left, it is that file's history.
     let left = history_of("src/a.py");
     assert_eq!(
         notices(&left),
@@ -657,7 +646,6 @@ fn an_interface_change_observed_during_an_active_lease_names_its_holder() {
         panic!("expected InterfaceObserved, got {:?}", observed.outcome);
     };
     assert_eq!(notice.by_session.as_deref(), Some("alice"));
-    // Once the lease has expired and no edit was reported, attribution falls back to None.
     let after_expiry = decide(
         &state,
         &Command::ObserveInterface {

@@ -90,7 +90,6 @@ def regrade(study, data, workers, source, output):
         else:
             records[key] = dict(independent_score=None, oracle_checks=0, receipts={})
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        # The scorer receives only task, solution.py and test.py.
         for (key, _), receipts in zip(jobs, pool.map(score, (job for _, job in jobs))):
             records[key] = dict(independent_score=all(part["passed"] for part in receipts.values()),
                                 oracle_checks=sum(part["counts"][0] for part in receipts.values()), receipts=receipts)

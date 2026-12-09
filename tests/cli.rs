@@ -44,7 +44,7 @@ fn every_command_the_skill_names_is_in_the_help() {
         .unwrap();
     let help = String::from_utf8(output.stdout).unwrap();
     let mut commands = langspan::cli::skill::commands();
-    commands.extend(langspan::task_skills::commands());
+    commands.extend(langspan::cli::task_skills::commands());
     assert!(commands.len() >= 4, "{commands:?}");
     for command in commands {
         assert!(
@@ -154,7 +154,6 @@ fn apply_symbol_and_tag_are_valid_only_for_the_command_forms_that_read_them() {
         (&["guidance", "--apply", "--", "install"], apply),
         (&["compact", "x", "--apply"], apply),
         (&["workspace", "remove", "w", "x", "--apply"], apply),
-        // Past the `--apply` check, each stops where its form says.
         (
             &["workspace", "remove", "--apply", "--", "-w"],
             "mutation requires --request-id ID",
@@ -228,9 +227,6 @@ fn hook_install_is_a_dry_run_unless_applied_and_remove_restores_settings() {
     let base = support::scratch_dir("ls-install");
     let settings = base.join("root/.claude/settings.local.json");
     std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
-    // An event list LangSpan never registers is the owner's and survives
-    // the round trip. (An empty list for an event LangSpan does register,
-    // such as Stop, is removed with LangSpan's entry: see docs/usage.md.)
     let original = "{\"model\":\"x\",\"hooks\":{\"Notification\":[]}}\n";
     std::fs::write(&settings, original).unwrap();
     let run = |args: &[&str]| {

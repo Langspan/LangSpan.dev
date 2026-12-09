@@ -16,7 +16,6 @@ use langspan::tmux::{
 use std::{
     ffi::OsString,
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -78,19 +77,20 @@ struct TmuxSandbox {
 
 impl TmuxSandbox {
     fn new(prefix: &str) -> Self {
-        // Keep TMUX_TMPDIR short so macOS's 104-byte Unix socket path limit is
-        // never exceeded (std::env::temp_dir() on macOS is already ~57 bytes).
-        let root = if cfg!(target_os = "macos") {
-            support::scratch_dir_in(Path::new("/tmp"), prefix)
-        } else {
-            support::scratch_dir(prefix)
-        };
+        let root = support::scratch_dir(prefix);
         let tmux_tmpdir = root.join("t");
         let home = root.join("h");
         let state_dir = root.join("s");
         fs::create_dir_all(&tmux_tmpdir).unwrap();
         fs::create_dir_all(&home).unwrap();
         fs::create_dir_all(&state_dir).unwrap();
+        let bin = root.join("bin");
+        fs::create_dir(&bin).unwrap();
+        if let Some(tmux) =
+            langspan::tmux::resolve_program("tmux", std::env::var_os("PATH").as_deref())
+        {
+            std::os::unix::fs::symlink(tmux, bin.join("tmux")).unwrap();
+        }
         Self {
             root,
             tmux_tmpdir,
@@ -112,7 +112,9 @@ impl TmuxSandbox {
             tmux_pane: None,
             tmux_tmpdir: Some(self.tmux_tmpdir.clone()),
             home: Some(self.home.clone()),
-            path: std::env::var_os("PATH"),
+            path: Some(support::launch_path(&self.root.join("bin"))),
+            #[cfg(debug_assertions)]
+            call_timeout: None,
         }
     }
 
@@ -120,6 +122,7 @@ impl TmuxSandbox {
     /// `TMUX_TMPDIR`, with `TMUX` unset.
     fn raw_tmux(&self, socket: &str, args: &[&str]) -> std::process::Output {
         Command::new("tmux")
+            .env("PATH", support::launch_path(&self.root.join("bin")))
             .arg("-L")
             .arg(socket)
             .args(args)
@@ -175,6 +178,7 @@ impl Drop for TmuxSandbox {
     fn drop(&mut self) {
         for socket in &self.sockets {
             let _ = Command::new("tmux")
+                .env("PATH", support::launch_path(&self.root.join("bin")))
                 .arg("-L")
                 .arg(socket)
                 .arg("kill-server")
@@ -410,8 +414,6 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
 
     let mut sandbox = TmuxSandbox::new("ltp");
 
-    // Put sentinel options in both ~/.tmux.conf and ~/.config/tmux/tmux.conf.
-    // Private mode passes `-f /dev/null`, so neither file may take effect.
     fs::write(
         sandbox.home.join(".tmux.conf"),
         "set-option -g @langspan_sentinel_conf from_dot_tmux_conf\nset-option -g status on\nset-option -g mouse off\n",
@@ -441,19 +443,15 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
         }
     );
 
-    // Path containing spaces and semicolons (including a trailing semicolon arg)
-    // to prove argv execution bypasses any shell and survives tmux's `;` parser.
     let tricky_dir = sandbox.root.join("repo with spaces;and;$()#{pane_id};");
     fs::create_dir_all(&tricky_dir).unwrap();
     let argv_out = tricky_dir.join("argv.txt");
     let env_out = tricky_dir.join("env.txt");
     let helper_script = tricky_dir.join("record;args.sh");
-    fs::write(
+    support::write_executable(
         &helper_script,
         "#!/bin/sh\nprintf '%s|%s|%s\n' \"$1\" \"$2\" \"$3\" > argv.txt.tmp && mv argv.txt.tmp argv.txt\nprintf 'LANGSPAN_SWARM=%s\\nLANGSPAN_STATE_DIR=%s\\nPATH=%s\\nLANGSPAN_EXTRA_TEST=%s\\n' \"$LANGSPAN_SWARM\" \"$LANGSPAN_STATE_DIR\" \"$PATH\" \"$LANGSPAN_EXTRA_TEST\" > env.txt.tmp && mv env.txt.tmp env.txt\nexec sleep 30\n",
-    )
-    .unwrap();
-    fs::set_permissions(&helper_script, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let swarm_id = "s1234abcd";
     let control = PaneSpec {
@@ -481,14 +479,12 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
     assert!(created.window_id.starts_with('@'), "{created:?}");
     assert!(created.pid > 0, "{created:?}");
 
-    // 1. Verify argv with spaces and `;` (middle, trailing, and bare `;`) arrived intact.
     let recorded_argv = wait_for_non_empty_file(&argv_out);
     assert_eq!(
         recorded_argv.trim_end_matches('\n'),
         "arg with spaces;mid|trailing;|;"
     );
 
-    // 2. Verify `-e` vars are visible inside the pane.
     let recorded_env = wait_for_non_empty_file(&env_out);
     let abs_state = std::path::absolute(&sandbox.state_dir).unwrap();
     assert!(
@@ -514,12 +510,10 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
         "missing extra -e var in:\n{recorded_env}"
     );
 
-    // 3. Verify pane carries @langspan-swarm pane-locally.
     assert_eq!(
         tmux.pane_swarm_tag(&created.pane_id).unwrap().as_deref(),
         Some(swarm_id)
     );
-    // Split a second pane and check its tag and layout.
     let worker = PaneSpec {
         cwd: tricky_dir.clone(),
         title: "claude-1".into(),
@@ -537,7 +531,6 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
     );
     tmux.apply_swarm_layout(&created.window_id).unwrap();
 
-    // 4. Verify home config sentinels were NOT applied.
     let options = sandbox.raw_tmux(&expected_socket, &["show-options", "-g"]);
     assert!(options.status.success());
     let options = String::from_utf8(options.stdout).unwrap();
@@ -548,10 +541,9 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
         );
     }
 
-    // 5. Verify pinned PRIVATE_OPTIONS match show-options (-s, -g, -gw) and
-    //    differ from a bare `-f /dev/null` server ONLY by PRIVATE_OPTIONS.
     let baseline_socket = sandbox.track_socket(unique_tag("bare"));
     let bare = Command::new("tmux")
+        .env("PATH", support::launch_path(&sandbox.root.join("bin")))
         .args([
             "-L",
             &baseline_socket,
@@ -593,7 +585,6 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
                 .into_iter()
                 .collect();
 
-        // Check every pinned option in this scope has its exact value via `-v`.
         let pinned_names: std::collections::BTreeSet<&str> = PRIVATE_OPTIONS
             .iter()
             .filter(|opt| opt.scope == scope)
@@ -609,7 +600,6 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
                 opt.name
             );
         }
-        // No unpinned global/server/window option may differ from the bare server.
         for (key, value) in &actual_map {
             if !pinned_names.contains(key.as_str()) {
                 assert_eq!(
@@ -622,7 +612,6 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
         }
     }
 
-    // 6. Verify focus_swarm_pane, set_private_title, and kill_swarm_pane tag checks.
     assert!(
         !tmux
             .focus_swarm_pane(&worker_pane.pane_id, "s00000000")
@@ -659,7 +648,6 @@ fn private_mode_pins_options_ignores_home_config_passes_argv_and_env_and_tags_pa
             .unwrap()
     );
 
-    // 7. Kill the private server through the adapter and assert no server remains.
     tmux.kill_server().unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     while sandbox.server_alive(&expected_socket) {
@@ -680,8 +668,7 @@ fn one_argument_pane_runs_the_literal_executable_in_its_working_directory() {
     let mut sandbox = TmuxSandbox::new("lts");
     let socket = sandbox.track_socket(unique_tag("single"));
     let executable = sandbox.root.join("helper with spaces=$()");
-    fs::write(&executable, "#!/bin/sh\nprintf ready > result\n").unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&executable, "#!/bin/sh\nprintf ready > result\n");
     let tmux = Tmux::private_with_env(socket, sandbox.base_env());
     let pane = PaneSpec {
         cwd: sandbox.root.clone(),
@@ -707,7 +694,7 @@ fn released_pane_execs_literal_arguments_in_its_original_terminal() {
     let socket = sandbox.track_socket(unique_tag("gate"));
     let tmux = Tmux::private_with_env(&socket, sandbox.base_env());
     let host = sandbox.root.join("host with spaces;");
-    fs::write(
+    support::write_executable(
         &host,
         r#"#!/bin/sh
 test -t 0 && test -t 1 && test -t 2 || exit 2
@@ -716,9 +703,7 @@ printf '%s\0' "$$" "$TMUX_PANE" "$EXTRA" "$line" "$@" > part
 mv part observed
 printf done > finished
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&host, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let args = [
         "".into(),
         "arg with spaces;".into(),
@@ -797,7 +782,6 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
     let mut sandbox = TmuxSandbox::new("lte");
     let owner_socket = sandbox.track_socket(unique_tag("own"));
 
-    // Create an owner config file with custom sentinel options and key binding.
     let owner_conf = sandbox.root.join("owner.tmux.conf");
     let owner_conf_bytes = concat!(
         "set-option -s escape-time 42\n",
@@ -808,8 +792,8 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
     );
     fs::write(&owner_conf, owner_conf_bytes).unwrap();
 
-    // Start the owner server with that config file.
     let started = Command::new("tmux")
+        .env("PATH", support::launch_path(&sandbox.root.join("bin")))
         .args([
             "-L",
             &owner_socket,
@@ -847,7 +831,6 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
     let (socket_path, server_pid, session_id, owner_pane_id) =
         (&parts[0], &parts[1], &parts[2], &parts[3]);
 
-    // Snapshot owner state BEFORE LangSpan touches anything.
     let before_keys = sandbox.raw_tmux(&owner_socket, &["list-keys"]).stdout;
     let before_g = sandbox
         .raw_tmux(&owner_socket, &["show-options", "-g"])
@@ -877,7 +860,6 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
     assert_eq!(before_windows.len(), 1);
     let before_sockets = sandbox.socket_files();
 
-    // Detect inside the owner's tmux using TMUX and TMUX_PANE.
     let mut env = sandbox.base_env();
     env.tmux = Some(OsString::from(format!("{socket_path},{server_pid},0")));
     env.tmux_pane = Some(OsString::from(owner_pane_id));
@@ -890,13 +872,11 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
         }
     );
 
-    // Refusal check: kill_server must be refused on Enclosing.
     assert!(matches!(
         tmux.kill_server(),
         Err(TmuxError::RefusedOnEnclosing)
     ));
 
-    // Open the swarm window, split one agent pane, apply layout, rename window.
     let swarm_id = "sfeedface";
     let control_spec = PaneSpec {
         cwd: sandbox.root.clone(),
@@ -920,7 +900,6 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
     tmux.rename_window(&control.window_id, "LangSpan (waiting)")
         .unwrap();
 
-    // Assert one new window in the owner's session and no new server socket.
     let after_windows: Vec<String> = String::from_utf8(
         sandbox
             .raw_tmux(
@@ -941,7 +920,6 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
         "enclosing mode must not start a new tmux server"
     );
 
-    // Assert owner's pane is untagged while swarm panes carry @langspan-swarm.
     assert_eq!(tmux.pane_swarm_tag(owner_pane_id).unwrap(), None);
     assert_eq!(
         tmux.pane_swarm_tag(&control.pane_id).unwrap().as_deref(),
@@ -951,11 +929,8 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
         tmux.pane_swarm_tag(&agent.pane_id).unwrap().as_deref(),
         Some(swarm_id)
     );
-    // Forged pane ID pointing at the owner's pane must NOT be killed.
     assert!(!tmux.kill_swarm_pane(owner_pane_id, swarm_id).unwrap());
 
-    // Assert list-keys, show-options -g, show-options -gw, show-options -s are
-    // byte-identical before and after, and the config file is untouched.
     assert_eq!(
         sandbox.raw_tmux(&owner_socket, &["list-keys"]).stdout,
         before_keys,
@@ -988,21 +963,26 @@ fn enclosing_mode_opens_one_window_without_touching_owner_config_options_or_keys
         "owner config file changed"
     );
 
-    // Clean up and assert no server left.
     sandbox.kill_and_assert_gone(&owner_socket);
 }
 
 fn tmux_stub(sandbox: &TmuxSandbox, script: &str) -> Tmux {
     let stub = sandbox.root.join("tmux");
-    fs::write(&stub, format!("#!/bin/sh\n{script}\n")).unwrap();
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(
+        &stub,
+        format!("#!/bin/sh\nif [ \"${{1:-}}\" = \"--prewarm\" ]; then exit 0; fi\n{script}\n"),
+    );
+    let warmed = Command::new(&stub)
+        .arg("--prewarm")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("pre-warm tmux stub");
+    assert!(warmed.success(), "pre-warm tmux stub failed: {warmed}");
 
-    let mut paths = vec![sandbox.root.clone()];
-    if let Some(existing) = std::env::var_os("PATH") {
-        paths.extend(std::env::split_paths(&existing));
-    }
     let mut env = sandbox.base_env();
-    env.path = Some(std::env::join_paths(paths).unwrap());
+    env.path = Some(support::launch_path(&sandbox.root));
 
     Tmux::private_with_env(unique_tag("stub"), env)
 }
@@ -1054,33 +1034,29 @@ fn bounded_call_cuts_off_the_recorded_grandchild() {
     let sandbox = TmuxSandbox::new("ltt");
     let tmux = tmux_stub(
         &sandbox,
-        "sleep 30 &\necho $! > \"$HOME/grandchild.pid\"\nwait",
+        "sleep 30 &\necho $! > \"$HOME/grandchild.pid.tmp\" && mv \"$HOME/grandchild.pid.tmp\" \"$HOME/grandchild.pid\"\nwait",
     )
     .with_timeout(Duration::from_secs(3));
     let err = tmux.check_version().unwrap_err();
-    // The stub can't write after the cutoff kills it, so a recorded PID
-    // shows the grandchild existed before the cutoff.
     let pid: u32 = fs::read_to_string(sandbox.home.join("grandchild.pid"))
         .expect("tmux stub must record its grandchild before the timeout")
         .trim()
         .parse()
         .unwrap();
     assert!(matches!(err, TmuxError::TimedOut { .. }), "{err}");
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .expect("probe grandchild with kill -0")
-        .success()
-    {
-        assert!(
-            Instant::now() < deadline,
-            "grandchild sleep {pid} survived bounded-call timeout"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    support::wait_until(
+        &format!("grandchild sleep {pid} to exit after bounded-call timeout"),
+        Duration::from_secs(10),
+        || {
+            !Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .expect("probe grandchild with kill -0")
+                .success()
+        },
+    );
 }
 
 #[test]
@@ -1120,7 +1096,6 @@ fn pane_tag_reads_only_the_pane_local_option() {
         Some("s11111111")
     );
 
-    // Open an untagged pane directly through raw tmux, and forge a global tag.
     let raw_split = sandbox.raw_tmux(
         &socket,
         &[

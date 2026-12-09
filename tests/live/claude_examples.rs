@@ -156,7 +156,6 @@ fn a_repeated_task_is_offered_the_worked_example_the_first_one_left() {
             found.then_some(()).ok_or(text)
         })
     };
-    // The first session starts the workspace's index.
     let hook = |event: Value| {
         let output = support::hook_call(&state, "claude-code", "live", &root, &[], &event);
         assert!(output.status.success(), "{output:?}");
@@ -167,7 +166,6 @@ fn a_repeated_task_is_offered_the_worked_example_the_first_one_left() {
     );
     indexed("list_invoices");
 
-    // Without an example.
     let (first, first_tools, first_answer) = claude(&root, &state);
     println!(
         "without: session {first}, {} tool call(s)",
@@ -178,8 +176,6 @@ fn a_repeated_task_is_offered_the_worked_example_the_first_one_left() {
     }
     println!("  answer: {first_answer}");
 
-    // Alice's task: asked for the invoices endpoint, she writes it, the check
-    // passes after her last write, and she ends.
     hook(
         json!({"session_id": "alice-0048", "cwd": root, "hook_event_name": "UserPromptSubmit",
                 "prompt": "Add list_invoices to the invoices endpoint", "prompt_id": "p1",
@@ -204,7 +200,6 @@ fn a_repeated_task_is_offered_the_worked_example_the_first_one_left() {
     println!("example list --json: {listed}");
     assert_eq!(listed["examples"][0]["fresh"], true, "{listed}");
 
-    // With the example.
     let (second, second_tools, second_answer) = claude(&root, &state);
     println!(
         "with: session {second}, {} tool call(s)",

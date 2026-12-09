@@ -62,15 +62,10 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import interface_arms  # noqa: E402
-import shared_checkout  # noqa: E402
-import tasks  # noqa: E402
+import interface_arms  # noqa: E402 imported after the sys.path insert above
+import shared_checkout  # noqa: E402 imported after the sys.path insert above
+import tasks  # noqa: E402 imported after the sys.path insert above
 
-# How long the stand-in waits for one hook. A host gives a hook its
-# configured timeout (5 s for LangSpan's) and goes on without it; the
-# stand-in waits for its decision up to this bound instead, so a loaded
-# machine that starts a hook late does not change what the dry run does.
-# A hook still running at the bound is ended with every process it started.
 HOOK_SECONDS = 30
 # How long a hook's process group has to end after SIGTERM, before SIGKILL.
 # The driver's `hook-log` wrapper runs its hook in another group, which no
@@ -79,12 +74,6 @@ HOOK_SECONDS = 30
 # as the group is empty.
 TERM_SECONDS = 2
 BRIEF_SECONDS = 10
-# How long a following session waits to hear from its peers, per phase, when
-# its plan gives no session time limit. With one, every wait may run until
-# WAIT_MARGIN_SECONDS before the driver would stop the session: on a loaded
-# machine, a peer's edit and LangSpan's index of it can take longer than any
-# fixed wait, and a wait that ran out would make the session act uninformed
-# instead of failing for the reason it did.
 WAIT_SECONDS = 75
 WAIT_MARGIN_SECONDS = 30
 POLL_SECONDS = 1
@@ -104,8 +93,6 @@ def hook_commands(settings, event, tool):
                     yield hook["command"], hook.get("timeout", HOOK_SECONDS)
 
 
-# The hook running now, if any. Its process group is outside the runner's,
-# so the stand-in ends it before it exits on a signal (see stop_on_signal).
 RUNNING = []
 # Set while a hook starts. A signal can arrive once `Popen` has started the
 # hook but before it is in RUNNING; it waits in PENDING until then, as in
@@ -199,9 +186,7 @@ class Session:
         self.admission_deadline = None
         self.refusals = []
         self.context = []
-        # Hooks that took longer than their host timeout.
         self.late_hooks = 0
-        # Whether the last `langspan brief` showed an undelivered notice.
         self.owed = False
 
     def fire(self, event, tool=None, tool_input=None, tool_use_id=None, **extra):
@@ -443,7 +428,6 @@ def wait_for(session, phase, peers_expected, ready, deadline, also=lambda: True,
 
     while True:
         for name, peer in briefed_peers(session).items():
-            # A peer's task line goes once it ends; keep the one heard before.
             heard[name] = dict(peer, task=peer["task"] or heard.get(name, {}).get("task"))
         ready_met = len([name for name, peer in heard.items() if ready(peer)]) >= peers_expected
         if ready_met and also():
@@ -660,7 +644,6 @@ def main(argv):
     log_path = Path(os.environ.get("LANGSPAN_BENCH_RUN_DIR", ".")) / ("standin-s%d.jsonl" % index)
     informed, revised, heard = False, False, {}
     session_id = str(uuid.uuid4())
-    # Claude Code's first event lists the session's tools; the tool guard checks it.
     print(json.dumps({"type": "system", "subtype": "init", "session_id": session_id, "model": "standin",
                       "tools": plan.get("allowed_tools", []), "mcp_servers": []}), flush=True)
     with open(log_path, "a", encoding="utf-8") as log:
@@ -696,10 +679,6 @@ def main(argv):
                             "refusals": session.refusals, "edited": edited},
             }))
             return 0
-        # The whole prompt but the session's own task counts, as it would
-        # for a real agent, so peer information leaking into the shared
-        # text shows in a dry run. Its own task comes first; a peer given the
-        # same task (duplicate_pickup) keeps its copy in the peer list.
         shared = prompt.replace(task["task"], "", 1).replace(task["details"], "", 1)
 
         def told():
@@ -708,7 +687,6 @@ def main(argv):
             return "trigger" in task and (re.search(task["trigger"], information) is not None
                                           or in_checkout_files(plan, task))
 
-        # Only a task that depends on its peers' work waits to hear of it.
         if mode == "follow" and sharing and "trigger" in task:
             heard = wait_for(session, "tasks", plan["sessions"] - 1, lambda peer: bool(peer["task"]), deadline)
         # Issue #955: outside `follow`, the session that changes an interface
@@ -771,18 +749,11 @@ def main(argv):
             # coordinator's scan of the peers' edits, and a run with no
             # briefing at all failed on a loaded machine.
             wait_for(session, "edited", plan["sessions"] - 1, lambda peer: peer["edited"], deadline)
-            # One read once they do, so its hooks brief it of their edits.
             session.read(Path("shelf") / "settings.py")
         if mode == "follow" and sharing:
             if task.get("leads"):
-                # Peers learn of this session's change while it is in
-                # flight, so it stays until every peer has ended.
                 wait_for(session, "ended", plan["sessions"] - 1, lambda peer: peer["ended"], deadline)
             else:
-                # A peer that shows edits has finished waiting for this one.
-                # A notice the task expects arrives with a later briefing.
-                # In one checkout no notice comes: the change is in the
-                # checkout's own file, which the session reads (issue #845).
                 notice = task.get("notice")
                 if plan.get("isolation") == "shared":
                     notice = None
@@ -790,8 +761,6 @@ def main(argv):
                          lambda: not notice or any(re.search(notice, text) for text in session.context),
                          read_owed=True)
             if not informed and told():
-                # Told only after its edit, as by an alert at the write:
-                # an agent that follows it fixes its call.
                 informed = revised = True
                 edited += apply_edits(session, task["standin"]["follow"])
         if shared_checkout.lands_by_pushing(plan.get("isolation"), plan.get("family")) and edited:

@@ -71,10 +71,7 @@ pub(super) const ANCHORS: &str = concat!(
     " ORDER BY seq"
 );
 
-/// Replaces earlier narrower `events_intent` / `events_intent_state` indexes.
 pub(super) const INTENT_EVENT_INDEX: &str = concat!(
-    "DROP INDEX IF EXISTS events_intent; ",
-    "DROP INDEX IF EXISTS events_intent_state; ",
     "CREATE INDEX IF NOT EXISTS events_report_state ON events(seq) WHERE ",
     pred!(intent)
 );

@@ -29,8 +29,6 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        // A short name: under macOS's long temporary folder the state
-        // directory's `daemon.sock` must still fit in a socket address.
         let base = support::scratch_dir("ls-gt");
         fs::create_dir_all(base.join("work")).unwrap();
         fs::set_permissions(&base, fs::Permissions::from_mode(0o700)).unwrap();
@@ -111,12 +109,9 @@ fn now_s() -> i64 {
 fn a_known_history_gives_its_weekly_counts_and_the_live_counts_a_hook_recorded() {
     let fixture = Fixture::new();
     let this_week = week_start(now_s());
-    // Three weeks back: a commit and its revert.
     let three = this_week - 3 * WEEK + DAY;
     fixture.commit(three, "f.txt", "base\n", "Add f");
     fixture.commit(three + 60, "g.txt", "g\n", "Revert \"Add g\"");
-    // Two weeks back: a merge that stopped on a conflict, resolved and
-    // committed with a subject that says so, and a plain merge.
     let two = this_week - 2 * WEEK + DAY;
     assert!(
         fixture
@@ -158,10 +153,8 @@ fn a_known_history_gives_its_weekly_counts_and_the_live_counts_a_hook_recorded()
         &["merge", "--no-ff", "-m", "Merge branch 'side'", "side"],
     );
     assert!(plain.status.success(), "{plain:?}");
-    // Last week: nothing. This week: one commit.
     fixture.commit(this_week + 60, "i.txt", "i\n", "This week's i");
 
-    // A hook saw a conflict in an agent's shell.
     let mut event: Value = serde_json::from_str(
         &fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -218,7 +211,6 @@ fn a_known_history_gives_its_weekly_counts_and_the_live_counts_a_hook_recorded()
         text.contains(": 1 conflict, 0 rejected pushes, 0 reverts"),
         "{text}"
     );
-    // No subject reaches the output.
     assert!(!text.contains("resolve conflicts"), "{text}");
 
     for (weeks, error) in [("0", "--weeks is 1 to 104"), ("105", "--weeks is 1 to 104")] {
@@ -267,7 +259,6 @@ fn a_deadline_that_has_passed_gives_no_weeks_and_says_so() {
     let (weeks, coverage) = history(&fixture.work(), 4, now_s(), Instant::now()).unwrap();
     assert!(weeks.is_empty(), "{weeks:?}");
     assert!(coverage.timed_out);
-    // With time to spare, the same history is read.
     let deadline = Instant::now() + Duration::from_secs(10);
     let (weeks, coverage) = history(&fixture.work(), 4, now_s(), deadline).unwrap();
     assert_eq!(weeks.len(), 4);

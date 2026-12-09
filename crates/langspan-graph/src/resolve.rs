@@ -23,7 +23,6 @@ pub fn resolve_import(
         Language::TypeScript | Language::Tsx => script(importer, target),
         Language::Python => python(importer, target),
         Language::Rust => return rust(importer, target, &mut exists),
-        // `<stdio.h>`, `-I` includes and non-relative PHP uses stay unresolved.
         Language::C | Language::CHeader | Language::Cpp | Language::CppHeader
             if !target.starts_with('<') =>
         {
@@ -32,7 +31,6 @@ pub fn resolve_import(
         Language::Php if target.starts_with('.') => {
             return joined(directory(importer), target).filter(|c| exists(c));
         }
-        // Only `require_relative` (`./...`) names a workspace file.
         Language::Ruby if target.starts_with('.') => {
             return joined(directory(importer), target)
                 .map(|p| {
@@ -104,7 +102,6 @@ fn script(importer: &str, target: &str) -> Vec<String> {
         return Vec::new();
     }
     let Some(base) = joined(directory(importer), target) else {
-        // `..` from `src/a.ts` names the workspace root: only its `index`.
         return match joined(directory(importer), &format!("{target}/index")).as_deref() {
             Some("index") => SCRIPT.iter().map(|ext| format!("index.{ext}")).collect(),
             _ => Vec::new(),
@@ -193,7 +190,6 @@ fn rust(importer: &str, target: &str, exists: &mut impl FnMut(&str) -> bool) -> 
     let mut crate_root = None;
     let base = if let Some(after) = rest.strip_prefix(&["crate"]) {
         rest = after;
-        // `main.rs` is the binary crate's own root, beside any `lib.rs`.
         let first = if importer.rsplit('/').next() == Some("main.rs") {
             ["main.rs", "lib.rs"]
         } else {

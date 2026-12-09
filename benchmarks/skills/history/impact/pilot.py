@@ -81,7 +81,6 @@ def run(study, calibrations, first_block=None, compatible_controls=None):
             row = task_cell(study,arm,block,order,foreground_only=True,consumer_check=public,
                            consumer_cue=evidence if arm=="consumer-evidence" else "", scratch_unix=block==2)
             cell = study/row["run_id"]
-            # Persist the actual host outcome before starting any independent rebuild.
             (cell/"attempt.json").write_text(json.dumps(row))
             patch = (cell/"candidate.patch").read_bytes()
             row["lifecycle"] = score(ORIGINAL,patch,row["patch_sha256"],"final")

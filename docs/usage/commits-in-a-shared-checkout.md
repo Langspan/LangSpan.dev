@@ -1,6 +1,6 @@
 # Commits in a shared checkout
 
-**For:** developers whose agents share one checkout, and so one Git index, and
+**For:** developers whose agents share one checkout and one Git index, and
 who want each session to commit only its own work.
 **Covers:** the commit guard, `commit --mine` and `status --mine`, `ship`,
 `catch-up`, `adopt`, how formatters keep authorship, and the Git
@@ -156,6 +156,11 @@ Re-read the files: if the removal is meant, run the same command again and it
 commits. If the coordinator cannot be reached, the commit goes ahead, and the
 output says the check did not run (`reverts_unchecked`).
 
+A journal entry a newer LangSpan wrote is skipped, so its lines count as no
+session's. The output names each such file of the commit, or of any file when
+none is named, with the session that wrote it (`unread` in `--json`: `path`
+and `session_id`).
+
 ### MCP, the result and Git hooks
 
 The MCP tool `langspan_commit_mine` does the same (with `paths`, relative to
@@ -172,6 +177,7 @@ the workspace root). Its result holds the same fields as `--json`, plus
 | `left` | What was left uncommitted. |
 | `refused` | The hunks or files refused. |
 | `reverts` | When the commit was held for removing a peer's lines. |
+| `unread` | Skipped journal entries a newer LangSpan wrote, for the files concerned. |
 | `moved` | Whether the branch moved. |
 | `index` | When the shared index could not be updated. |
 

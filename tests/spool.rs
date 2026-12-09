@@ -261,9 +261,6 @@ fn an_edit_finished_while_the_coordinator_was_down_is_recorded_once_at_the_next_
     assert_eq!(mode & 0o777, 0o700);
     assert!(f.observations(ALICE, "b.txt").is_empty());
 
-    // The daemon restarted, so Alice's session and admission are from an
-    // earlier generation. Bob's next hook run, about another file, sends
-    // Alice's observation first.
     let next = f.write(BOB, "PreToolUse", "bob-1", "c.txt");
     assert_eq!(next.coverage, "admitted", "{next:?}");
     assert!(
@@ -273,20 +270,13 @@ fn an_edit_finished_while_the_coordinator_was_down_is_recorded_once_at_the_next_
     assert!(f.spool().is_empty(), "nothing is owed any more");
     let recorded = f.observations(ALICE, "b.txt");
     assert_eq!(recorded.len(), 1, "{recorded:?}");
-    // Recorded as history: the restart had already ended the admission.
     assert_eq!(recorded[0]["lease_relation"], "invalidated");
 
-    // Further hook runs send nothing again, and nothing is recorded twice.
     let again = f.write(BOB, "PreToolUse", "bob-2", "d.txt");
     assert!(!again.detail.contains("sent again"), "{again:?}");
     assert_eq!(f.observations(ALICE, "b.txt").len(), 1);
-    // History, not presence: a briefing names only what sessions did since
-    // the restart, so Bob is not told about b.txt.
     let context = f.prompt(BOB).context.unwrap_or_default();
     assert!(!context.contains(r#""b.txt""#), "{context}");
-    // Her written version was not recorded (her session was from before the
-    // restart). After she reads the present file, her next write is admitted
-    // against that version rather than refused as stale.
     let read = f.run(
         json!({
             "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
@@ -335,8 +325,6 @@ fn an_observation_older_than_an_hour_is_dropped_unsent() {
 fn an_entry_is_tried_three_times_at_most_and_each_try_is_counted_before_sending() {
     let mut f = Fixture::new();
     f.write_while_stopped("alice-1", "b.txt");
-    // The daemon accepts connections but stops answering: each hook run
-    // spends one try on the entry and stops there.
     f.signal("STOP");
     for tries in 1..=3 {
         let run = f.run(
@@ -357,8 +345,6 @@ fn an_entry_is_tried_three_times_at_most_and_each_try_is_counted_before_sending(
         }
     }
     f.signal("CONT");
-    // Whatever the resumed daemon makes of the requests that waited for it,
-    // the observation is never recorded twice.
     let (code, _) = f.cli(&["status", "--json"]);
     assert_eq!(code, 0);
     assert!(f.observations(ALICE, "b.txt").len() <= 1);
@@ -378,14 +364,10 @@ fn a_spooled_report_superseded_by_a_live_one_is_dropped_and_not_sent_again() {
         f.write(ALICE, "PostToolUse", "alice-1", "b.txt").coverage,
         "unavailable"
     );
-    // A second write of b.txt and its report, both while the daemon is down:
-    // the newer observation of the same file replaces the older one.
     f.write(ALICE, "PreToolUse", "alice-2", "b.txt");
     fs::write(f.work().join("b.txt"), "two\n").unwrap();
     f.write(ALICE, "PostToolUse", "alice-2", "b.txt");
     assert_eq!(f.spool().len(), 1, "{:?}", f.spool());
-    // A third write; its report is the first hook run that reaches the
-    // daemon, and it reports b.txt live.
     f.write(ALICE, "PreToolUse", "alice-3", "b.txt");
     fs::write(f.work().join("b.txt"), "three\n").unwrap();
     f.start();

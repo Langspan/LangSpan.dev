@@ -14,8 +14,5 @@ budget.
 - Remove a worktree or build folder you created once its work is clean and landed.
 - Tell the lead to pause new workers if load exceeds the core count or the
   coordinator slows.
-- Finish with a short report: the conclusion, the check and its result,
-  where the evidence is and any blocker. The lead can't open files, so
-  include what it needs to act.
 - If you are blocked or the task is larger than its scope, report that
   instead of widening the task.

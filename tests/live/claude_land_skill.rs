@@ -54,7 +54,6 @@ fn the_agent_loads_the_land_skill_and_lands_two_branches_in_its_order() {
     fs::create_dir(&state).unwrap();
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
 
-    // A remote, a checkout and two branches that touch different files.
     run_git(
         &base,
         &[
@@ -110,7 +109,6 @@ fn the_agent_loads_the_land_skill_and_lands_two_branches_in_its_order() {
         .arg(&work)
         .args(["--request-id", "ws"]));
 
-    // The task skills, as the installer writes them, copied into the project.
     let mut install = Command::new(langspan);
     isolated(&mut install);
     run(install
@@ -171,7 +169,6 @@ fn the_agent_loads_the_land_skill_and_lands_two_branches_in_its_order() {
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect();
-    // Every tool call the agent made, in order.
     let calls: Vec<(String, Value)> = events
         .iter()
         .filter(|e| e["type"] == "assistant")

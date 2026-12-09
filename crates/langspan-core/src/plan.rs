@@ -168,8 +168,6 @@ pub fn plan_work(
             }
         }
     }
-    // Merging always keeps the lower index, so `sets` stays ordered by each
-    // group's first unit.
     let groups = sets
         .into_iter()
         .map(|set| {

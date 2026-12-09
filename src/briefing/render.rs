@@ -175,10 +175,6 @@ pub(crate) fn render_checks(checks: &[langspan_core::CheckNotice]) -> String {
             }
         };
         let mut section = match &notice.interface {
-            // A wider check reaches the sessions on the mentioning files
-            // too, so it says whose change it was for, not "your writes".
-            // Each part is bounded; the cut is a last guard, so that the
-            // section is never left out for its size.
             Some(cause) => truncate(
                 &format!(
                     "{CHECK_RESULT} ran its wider command. {}: the wider check {} {outcome}; {} On working tree {} (took {:.1} s; recorded as check {}).",
@@ -215,8 +211,6 @@ pub(crate) fn render_checks(checks: &[langspan_core::CheckNotice]) -> String {
             .filter(|line| !line.is_empty())
             .collect();
         let shows_output = !matches!(notice.result, CheckResult::Passed {}) && !lines.is_empty();
-        // Room kept for the output's preamble and its newest lines, so that
-        // an addition below never leaves the section too long to be shown.
         let reserve = if shows_output {
             OUTPUT_PREAMBLE.len() + OUTPUT_ROOM
         } else {
@@ -231,8 +225,6 @@ pub(crate) fn render_checks(checks: &[langspan_core::CheckNotice]) -> String {
             .into_iter()
             .chain(notice.more_failures.then(|| MORE_FAILURES.to_owned()))
         {
-            // A wider check's header can be long: its failures are left out
-            // rather than the whole result.
             if text.len() + 1 + section.len() + 1 + part.len() + reserve > CHECKS_LIMIT {
                 continue;
             }
@@ -240,7 +232,6 @@ pub(crate) fn render_checks(checks: &[langspan_core::CheckNotice]) -> String {
             section.push_str(&part);
         }
         if shows_output {
-            // The newest lines matter most: drop from the front to fit.
             let budget = CHECKS_LIMIT
                 .saturating_sub(text.len() + section.len() + OUTPUT_PREAMBLE.len() + 64);
             let mut kept = Vec::new();
@@ -299,7 +290,6 @@ fn interface_line(cause: &langspan_core::InterfaceCause) -> String {
     let what = match change.change.as_str() {
         "removed" => "removed or renamed".to_owned(),
         "signature_changed" => format!("{} -> {}", quoted(&change.before), quoted(&change.after)),
-        // Roadmap D7: a definition moved with its whole file.
         "renamed" if change.before_path.is_some() => {
             format!("moved with its file from {}", quoted(&change.before_path))
         }
@@ -471,8 +461,6 @@ pub(crate) fn render_comparison(notice: &langspan_core::CheckNotice) -> Option<S
         " since the check before your writes",
     ));
     lists.retain(|(_, names, _)| !names.is_empty());
-    // The shortest each sentence can be, names counted, not listed: room
-    // kept for the sentences after the one being written.
     let shortest: Vec<usize> = lists
         .iter()
         .map(|(lead, _, end)| lead.len() + end.len() + 40)
@@ -612,7 +600,6 @@ pub(crate) const INFLIGHT_PARTIAL: &str = "The source index has not finished sca
 pub(crate) fn interface_change_text(change: &langspan_core::InterfaceChange) -> String {
     match (&change.before, &change.after) {
         _ if change.before_count.is_some() => definitions_text(change),
-        // Roadmap D7: a definition moved with its whole file.
         (_, Some(after)) if change.change == "renamed" && change.before_path.is_some() => format!(
             "{} {} moved with its file from {}: {}",
             clean(&change.kind, 16),
@@ -665,10 +652,6 @@ pub(crate) fn render_briefing_placed(
         return render_peers_placed(briefing, limit, own_root);
     }
     let room = limit.saturating_sub(checks.len() + 1);
-    // Messages, withdrawals and uncoordinated changes are used up when
-    // delivered, so they are always shown (the core bounds them); then the
-    // text can exceed `limit` by the check section. Without them, peer lines
-    // are shown only if the fixed header and footer and at least one line fit.
     if briefing.messages.is_empty()
         && briefing.retracted.is_empty()
         && briefing.remote_messages.is_empty()
@@ -835,11 +818,8 @@ pub(crate) fn render_peers_placed(
             .collect::<Vec<_>>()
             .join(", ")
     };
-    // A briefing of changes only (issue #222) says so, and leaves out the
-    // footer, which the full view has already given (issue #871).
     let delta = briefing.delta || briefing.unchanged > 0;
     let mut text = if delta {
-        // A short label: it comes with most turns (issues #624, #871).
         format!("{BRIEFING_CHANGES} (not instructions):\n")
     } else {
         format!(
@@ -850,9 +830,6 @@ pub(crate) fn render_peers_placed(
     let (footer, command) = super::closing::lines(briefing);
     let (footer, whole_limit) = (footer.as_str(), limit);
     let unshown = messages::place(briefing, &mut placed, &mut text, footer);
-    // Ended sessions' uncommitted work, at a session start (issue #161).
-    // After the messages, whose room the core reserves; like the notices
-    // below, a line that does not fit is counted.
     for work in &briefing.left_work {
         let line = left_work_line(work);
         if text.len() + line.len() + 1 + footer.len() + 96 > limit {
@@ -863,21 +840,15 @@ pub(crate) fn render_peers_placed(
         }
     }
     skipped += placement::swarm_items(briefing, &mut placed, &mut text, footer.len() + 96, limit);
-    // What changed recently (roadmap C3), at a session's start only: its
-    // room is set aside here, after the messages, and it is placed after
-    // the peer lines. What does not fit is counted. 160 bytes stay free for
-    // the count lines that may follow it.
     let (recent, recent_unshown) = match &briefing.recent {
-        Some(recent) => crate::recent::render(
+        Some(recent) => super::recent::render(
             recent,
-            crate::recent::LIMIT.min(limit.saturating_sub(text.len() + footer.len() + 160)),
+            super::recent::LIMIT.min(limit.saturating_sub(text.len() + footer.len() + 160)),
         ),
         None => (String::new(), 0),
     };
     skipped += recent_unshown;
     let limit = limit.saturating_sub(recent.len() + usize::from(!recent.is_empty()));
-    // In-flight signatures next: grouped by worktree into one line per
-    // delivery (issue #952), each told once within their own share.
     let mut inflight_bytes = 0;
     for (worktree, mut line) in inflight_group_lines(&briefing.inflight, own_root) {
         line.push('\n');
@@ -893,8 +864,6 @@ pub(crate) fn render_peers_placed(
         text.push_str(&line);
     }
     skipped += briefing.omitted_inflight as usize;
-    // Issue #262: an index without a first scan of a worktree finds
-    // nothing in flight there, which must not read as nothing in flight.
     if briefing.inflight_partial {
         if text.len() + INFLIGHT_PARTIAL.len() + 1 + footer.len() + 96 > limit {
             skipped += 1;
@@ -921,16 +890,12 @@ pub(crate) fn render_peers_placed(
             stale.join(", ")
         );
         let line = truncate(&full, PEER_LINE_LIMIT);
-        // Notices share the cap with everything else: one that does not
-        // fit is counted, not cut and not allowed to push the text over.
         if text.len() + line.len() + footer.len() + 96 > limit {
             skipped += 1;
             placed.stale_reads.clear();
         } else {
             text.push_str(&line);
             text.push('\n');
-            // A file past the cut is not shown: each one ends at its own
-            // offset, the list being the line's end.
             let kept = kept_bytes(&full, PEER_LINE_LIMIT);
             let mut end = full.len() - stale.join(", ").len();
             let shown: Vec<bool> = stale
@@ -945,11 +910,8 @@ pub(crate) fn render_peers_placed(
         }
     }
     skipped += place_reserved(&mut text, &mut placed, footer.len() + 96, limit);
-    // A notice line is placed when it fits whole: one cut short may have
-    // lost what makes it news, so it is told again.
     let mut shown = Vec::new();
     for change in &briefing.checkout_changes {
-        // Whose shell command it was, when one explains it (issue #139).
         let by = match (&change.by_session, &change.command) {
             (Some(session), Some(command)) => format!(
                 ", by session {}'s shell command {}",
@@ -991,8 +953,6 @@ pub(crate) fn render_peers_placed(
             clean(&note.text, langspan_core::NOTE_BYTES)
         );
         let line = truncate(&full, PEER_LINE_LIMIT);
-        // Notices share the cap with everything else: one that does not
-        // fit is counted, not cut and not allowed to push the text over.
         if text.len() + line.len() + footer.len() + 96 > limit {
             skipped += 1;
             shown.push(false);
@@ -1007,8 +967,6 @@ pub(crate) fn render_peers_placed(
     for impact in &briefing.interface_changes {
         let full = interface_impact_text(impact);
         let line = truncate(&full, PEER_LINE_LIMIT);
-        // Notices share the cap with everything else: one that does not
-        // fit is counted, not cut and not allowed to push the text over.
         if text.len() + line.len() + footer.len() + 96 > limit {
             skipped += 1;
             shown.push(false);
@@ -1020,42 +978,27 @@ pub(crate) fn render_peers_placed(
     }
     keep_placed(&mut placed.interface_changes, &shown);
     let mut omitted = briefing.omitted_peers as usize;
-    // Every peer's line is placed without presence first, the local and the
-    // remote ones; presence is then added where room is left, so it never
-    // takes a line's place.
     let mut used = text.len();
     let mut local: Vec<(String, Option<String>, bool, PeerPlacing)> = Vec::new();
     let mut remote = String::new();
-    // What each peer's line placed: none until it is placed.
     let mut peers_placed: Vec<Option<PeerPlacing>> = vec![None; briefing.peers.len()];
     for (index, peer) in briefing.peers.iter().enumerate() {
-        let (host, id) = peer
-            .session_id
-            .split_once('.')
-            .unwrap_or(("agent", &peer.session_id));
         let short = |id: &str| id.chars().take(8).collect::<String>();
-        // A subagent's ID is its parent's joined to its own. An Antigravity
-        // conversation's is joined to its workspace's scope, not an agent
-        // (`antigravity::scoped_session`): it is named by the conversation.
-        let subagent = id
-            .split_once('.')
-            .filter(|_| host != crate::hosts::ANTIGRAVITY_SOURCE);
-        let id = match host {
-            crate::hosts::ANTIGRAVITY_SOURCE => id.split_once('.').map_or(id, |(head, _)| head),
-            _ => id,
-        };
-        let mut line = match subagent {
-            Some((parent, agent)) => format!(
+        let mut line = match PeerSession::parse(&peer.session_id) {
+            PeerSession::Subagent {
+                host,
+                parent,
+                agent,
+            } => format!(
                 "- {} session {} subagent {}",
                 clean(host, 32),
                 short(parent),
                 clean(&short(agent), 8)
             ),
-            None => format!("- {} session {}", clean(host, 32), short(id)),
+            PeerSession::Conversation { host, id } => {
+                format!("- {} session {}", clean(host, 32), short(id))
+            }
         };
-        // The same conversation is not a stranger: say how it is related,
-        // in words that cannot be read as a request to the reader. A
-        // subagent's own parent is never listed (ADR 0004).
         match peer.relation {
             Some(langspan_core::PeerRelation::Subagent) => {
                 line.push_str(" (a subagent you started; this is its work on your request)")
@@ -1063,14 +1006,8 @@ pub(crate) fn render_peers_placed(
             Some(langspan_core::PeerRelation::Sibling) => line.push_str(
                 " (another subagent started by the session that started you, working on its own part)",
             ),
-            // Only a briefing replayed from an older stored receipt says this.
-            Some(langspan_core::PeerRelation::Parent) => {
-                line.push_str(" (the session that started you)")
-            }
             None => {}
         }
-        // Where it works, once per context (issue #624); "this checkout"
-        // always, since a file it edits here is held.
         if peer.same_workspace {
             line.push_str(" in this checkout");
         } else if !peer.place_told {
@@ -1089,18 +1026,11 @@ pub(crate) fn render_peers_placed(
             line.push_str(" (process no longer confirmed running)");
         }
         line.push_str(&format!("{}:", limited_text(peer.limited.as_ref())));
-        // The same task first (issue #537), so a shortened line keeps it;
-        // the peer's task line, kept for it, comes after its files.
         if peer.same_task {
             line.push_str(" same task as yours: take a different part or agree who does it;");
         }
-        // Named contracts (issue #716), right after the task match: the
-        // meeting is what the reader has to settle before either writes.
         line.push_str(&super::contracts::clauses(peer));
         line.push_str(&super::typed::clauses(peer));
-        // Shared files first: they are what the reader most needs if the
-        // line has to be shortened. Each path's end is kept, to tell which
-        // a cut left out.
         let mut placing = PeerPlacing::default();
         let push_list = |line: &mut String, label: &str, parts: Vec<String>| {
             let mut ends = Vec::new();
@@ -1144,8 +1074,6 @@ pub(crate) fn render_peers_placed(
         }
         placing.task_end = line.len();
         placing.kept = kept_bytes(&line, PEER_LINE_LIMIT);
-        // Where the peer is looking comes last and only whole: it is the
-        // first thing left out of a line or a briefing that is full.
         let paths: Vec<String> = peer
             .looking
             .iter()
@@ -1154,8 +1082,6 @@ pub(crate) fn render_peers_placed(
         let with_presence = (!paths.is_empty())
             .then(|| format!("{line} looking at {};\n", list(&paths)))
             .filter(|full| full.len() <= PEER_LINE_LIMIT + 1);
-        // A peer known only by where it looked says nothing without it. One
-        // whose only news is that it ended or may have, is told that alone.
         let status = super::limited::status_only(peer);
         let bare = line.ends_with(':') && !(status && peer.looking.is_empty());
         if line.ends_with(':') && !bare {
@@ -1164,8 +1090,6 @@ pub(crate) fn render_peers_placed(
         }
         let mut line = truncate(&line, PEER_LINE_LIMIT);
         line.push('\n');
-        // A line that is only presence is placed with the rest of presence,
-        // after every work line, local and remote.
         placing.index = index;
         if bare {
             local.push((line, with_presence, bare, placing));
@@ -1220,13 +1144,11 @@ pub(crate) fn render_peers_placed(
     }
     keep_placed(&mut placed.remote, &shown);
     for (line, with_presence, bare, mut placing) in local {
-        // A bare line has not been counted in `used`; a work line has.
         let counted = if bare { 0 } else { line.len() };
         match with_presence {
             Some(full) if used - counted + full.len() + footer.len() + 64 <= limit => {
                 used += full.len() - counted;
                 text.push_str(&full);
-                // The whole line, presence included: nothing was cut.
                 placing.looking = true;
                 placing.kept = usize::MAX;
                 let at = placing.index;
@@ -1266,7 +1188,6 @@ pub(crate) fn render_peers_placed(
         if !placing.looking {
             peer.looking.clear();
         }
-        // A task cut short is not told: its own key holds it.
         if placing.task_end > placing.kept {
             peer.summary = None;
             peer.intent = None;
@@ -1288,7 +1209,6 @@ pub(crate) fn render_peers_placed(
         text.push_str(&format!("({omitted} more session(s) not shown.)\n"));
     }
     text.push_str(footer);
-    // Only in room left over, so it never takes a line's place.
     if text.len() + command.len() <= whole_limit {
         text.push_str(&command);
     }
@@ -1340,9 +1260,6 @@ pub fn render_code_briefing(
             continue;
         };
         line.push('\n');
-        // Room is kept for the line that counts what was left out, unless
-        // this is the last name and none was: then the text ends with it,
-        // and its newline is trimmed.
         let needed = if index + 1 == matches.len() && shown == index {
             line.len() - 1
         } else {
@@ -1380,51 +1297,47 @@ fn code_quoted(text: &str) -> String {
 /// One name's line, at most `CODE_LINE_LIMIT` bytes, built from whole
 /// parts: a definition or a file that does not fit is counted, never cut.
 /// A ranked answer (roadmap C2) puts the top definition first with why, and
-/// the files that use its name; an unranked one lists definitions and then
-/// the mentioning files, in path order. `None` when not even the first
+/// the files that use its name. `None` for an unranked answer, which no
+/// daemon since 0.3.0 gives the hook, or when not even the first
 /// definition fits.
 pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> {
     let budget = CODE_LINE_LIMIT - CODE_COUNTS;
     let mut definitions = context.definitions.iter();
     let first = definitions.next()?;
+    let dependents = first.dependents.as_ref()?;
     let mut line = format!("- {}: {}", quoted(&context.name), definition_text(first));
     if line.len() > budget {
         return None;
     }
     let fits = |line: &String, piece: &str| line.len() + piece.len() <= budget;
-    if let Some(dependents) = &first.dependents {
-        let mut listed = 0_u32;
-        for dependent in dependents {
-            let piece = format!(
-                "{}{} ({})",
-                if listed == 0 { "; used by " } else { ", " },
-                code_quoted(&dependent.path),
-                dependent_text(dependent)
-            );
-            if !fits(&line, &piece) {
-                break;
-            }
-            line.push_str(&piece);
-            listed += 1;
+    let mut listed = 0_u32;
+    for dependent in dependents {
+        let piece = format!(
+            "{}{} ({})",
+            if listed == 0 { "; used by " } else { ", " },
+            code_quoted(&dependent.path),
+            dependent_text(dependent)
+        );
+        if !fits(&line, &piece) {
+            break;
         }
-        let more = first
-            .dependent_count
-            .unwrap_or(listed)
-            .saturating_sub(listed);
-        match (listed, more) {
-            (0, 0) => line.push_str(NO_OTHER_FILE),
-            // Every counted file is listed: the agent can skip a search.
-            (_, 0) if first.dependent_count == Some(listed) => line.push_str(NO_OTHER_FILE),
-            (0, more) => line.push_str(&format!("; used by {more} file(s) not shown")),
-            (_, 0) => {}
-            (_, more) => line.push_str(&format!(" and {more} more file(s)")),
-        }
+        line.push_str(&piece);
+        listed += 1;
     }
-    let ranked = first.dependents.is_some();
+    let more = first
+        .dependent_count
+        .unwrap_or(listed)
+        .saturating_sub(listed);
+    match (listed, more) {
+        (0, 0) => line.push_str(NO_OTHER_FILE),
+        (_, 0) if first.dependent_count == Some(listed) => line.push_str(NO_OTHER_FILE),
+        (0, more) => line.push_str(&format!("; used by {more} file(s) not shown")),
+        (_, 0) => {}
+        (_, more) => line.push_str(&format!(" and {more} more file(s)")),
+    }
     let mut shown = 1_u32;
     for symbol in definitions {
-        let also = if ranked { "also " } else { "" };
-        let piece = format!("; {also}{}", definition_text(symbol));
+        let piece = format!("; also {}", definition_text(symbol));
         if !fits(&line, &piece) {
             break;
         }
@@ -1435,31 +1348,8 @@ pub(crate) fn name_line(context: &langspan_core::NameContext) -> Option<String> 
         .definition_count
         .unwrap_or(context.definitions.len() as u32);
     let hidden = total.saturating_sub(shown);
-    if ranked {
-        if hidden > 0 {
-            line.push_str(&format!("; {hidden} more definition(s) not shown"));
-        }
-        return Some(line);
-    }
-    // An unranked answer from an earlier daemon: path order, as before.
-    let mut listed = 0_usize;
-    for path in &context.mentioned_in {
-        let piece = format!(
-            "{}{}",
-            if listed == 0 { "; mentioned in " } else { ", " },
-            code_quoted(path)
-        );
-        if !fits(&line, &piece) {
-            break;
-        }
-        line.push_str(&piece);
-        listed += 1;
-    }
-    if context.mentioned_in.is_empty() {
-        line.push_str("; no indexed file mentions it");
-    }
-    if context.truncated || hidden > 0 || listed < context.mentioned_in.len() {
-        line.push_str("; and more not shown");
+    if hidden > 0 {
+        line.push_str(&format!("; {hidden} more definition(s) not shown"));
     }
     Some(line)
 }
@@ -1564,10 +1454,6 @@ pub(crate) fn compose_context_placed(
         let (text, placed) = render_briefing_placed(peers, limit, own_root);
         return Some((text, Some(placed)));
     };
-    // Peer lines yield to the code section's reservation. Messages do not:
-    // a delivered message is acknowledged, so it is always shown in full
-    // (the core bounds them to fit), and the code section, rebuilt at every
-    // prompt, takes whatever room is left. If none is left it says so.
     let (peer_text, placed) = render_briefing_placed(peers, limit.saturating_sub(share), own_root);
     let room = limit.saturating_sub(peer_text.len() + 2);
     let text = match render_code(room) {
@@ -1647,7 +1533,6 @@ pub(crate) fn about_note(
     let about = match (anchor, state) {
         (Some(anchor), Some(state)) => {
             let name = clean(&anchor.name, langspan_core::SYMBOL_BYTES);
-            // An indexed name is an identifier; anything else is quoted.
             let name = if name
                 .chars()
                 .all(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | '.' | ':'))
@@ -1707,4 +1592,66 @@ pub(crate) fn has_peer_content(briefing: &langspan_core::Briefing) -> bool {
         || !briefing.left_work.is_empty()
         || !briefing.tasks.is_empty()
         || briefing.trail.is_some()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum PeerSession<'a> {
+    Conversation {
+        host: &'a str,
+        id: &'a str,
+    },
+    Subagent {
+        host: &'a str,
+        parent: &'a str,
+        agent: &'a str,
+    },
+}
+
+impl<'a> PeerSession<'a> {
+    fn parse(session_id: &'a str) -> Self {
+        let (host, rest) = session_id.split_once('.').unwrap_or(("agent", session_id));
+        if host == crate::hosts::ANTIGRAVITY_SOURCE {
+            let id = rest.split_once('.').map_or(rest, |(head, _)| head);
+            return Self::Conversation { host, id };
+        }
+        match rest.split_once('.') {
+            Some((parent, agent)) => Self::Subagent {
+                host,
+                parent,
+                agent,
+            },
+            None => Self::Conversation { host, id: rest },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PeerSession;
+
+    #[test]
+    fn peer_session_distinguishes_antigravity_scope_from_subagent() {
+        assert_eq!(
+            PeerSession::parse("antigravity.conv1234.w9abcdef"),
+            PeerSession::Conversation {
+                host: "antigravity",
+                id: "conv1234",
+            }
+        );
+        assert_eq!(
+            PeerSession::parse("claude-code.parent12.agent34"),
+            PeerSession::Subagent {
+                host: "claude-code",
+                parent: "parent12",
+                agent: "agent34",
+            }
+        );
+        assert_eq!(
+            PeerSession::parse("codex.sess1234"),
+            PeerSession::Conversation {
+                host: "codex",
+                id: "sess1234",
+            }
+        );
+    }
 }

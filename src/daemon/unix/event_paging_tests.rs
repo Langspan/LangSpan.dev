@@ -38,8 +38,6 @@ fn a_client_pages_past_events_it_cannot_read() {
             .unwrap();
         assert!(!matches!(execution.outcome, Outcome::Error { .. }));
     }
-    // A frozen version 6 client, and a current one without
-    // `briefing_memory` that is told how many were left out.
     let named: Vec<String> = protocol::Capabilities::ALL
         .names()
         .into_iter()

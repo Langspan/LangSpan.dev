@@ -206,7 +206,9 @@ fn the_failed_check_reports_before_its_worker_exits_and_the_next_issue_gets_the_
         world.base.join("bin/langspan"),
     )
     .unwrap();
-    fs::write(world.base.join("bin/claude"), r#"#!/bin/sh
+    support::write_executable(
+        world.base.join("bin/claude"),
+        r#"#!/bin/sh
 cat >/dev/null
 [ "$LANGSPAN_DISPATCH_ISSUE" = 13 ] && exit 0
 tree=$(git rev-parse 'HEAD^{tree}') || exit 1
@@ -217,7 +219,8 @@ if [ "$code" = 23 ]; then
   langspan dispatch record-failure "$LANGSPAN_DISPATCH_ISSUE" "$LANGSPAN_DISPATCH_ATTEMPT" deterministic --check verify --tree "$tree" --definition "$definition" --cause "missing manifest"
   echo "$?" > "$DISPATCH_TEST_RECORD/report-exit"
 fi
-"#).unwrap();
+"#,
+    );
     assert_eq!(started(&world.pass(&queue, &[])), vec![12]);
     let exit = world.base.join("record/report-exit");
     support::wait_until("check reports its cause", Duration::from_secs(15), || {

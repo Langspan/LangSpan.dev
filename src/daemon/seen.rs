@@ -22,9 +22,8 @@ pub(super) fn record(store: &mut Store, session_id: String, outcome: &Outcome, n
         Err(error) => Some(error.to_string()),
     };
     if let Some(detail) = failure {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"warn","event":"session_seen_failed","detail":detail})
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level":"warn","event":"session_seen_failed","detail":detail}),
         );
     }
 }

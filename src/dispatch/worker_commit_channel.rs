@@ -11,7 +11,7 @@ use super::{
     host,
     worker_commit_publisher::{self, PublishInput, PublishResponse, WorkerCommitJob},
 };
-use crate::{Error, local, sha256};
+use crate::{Error, fs::local, ids::sha256};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -110,7 +110,9 @@ pub(super) fn load_job_commits(state_dir: &Path, job_id: &str) -> Result<Vec<Str
     let Some(bytes) = local::read_private(&path, JOB_FILE_LIMIT)? else {
         return Ok(Vec::new());
     };
-    let mut record: JobRecord = serde_json::from_slice(&bytes)?;
+    let mut record: JobRecord = serde_json::from_slice(&bytes).map_err(|error| {
+        crate::text::newer_record(&path, &error).map_or_else(|| Error::from(error), Error::from)
+    })?;
     if record.job.job_id != job_id {
         return Err(format!("worker-commit record has a different job ID than {job_id}").into());
     }
@@ -757,7 +759,7 @@ pub(crate) fn send_request(
 mod tests {
     use super::*;
     use crate::dispatch::{Host, worker_commit_policy};
-    use crate::journal;
+    use crate::ownership::journal;
     use std::{
         collections::BTreeSet,
         io::{BufRead as _, BufReader, Write as _},
@@ -886,7 +888,6 @@ mod tests {
         let sock = channel.socket_path().to_path_buf();
         let token = channel.token().to_owned();
 
-        // Owner-only 0700 directory and 0600 socket.
         let dir_mode = fs::symlink_metadata(sock.parent().unwrap())
             .unwrap()
             .permissions()
@@ -896,7 +897,6 @@ mod tests {
         assert_eq!(dir_mode, 0o700);
         assert_eq!(sock_mode, 0o600);
 
-        // Unknown fields (e.g. session_id, branch, adopt) and wrong op refused.
         let unknown = raw_send(
             &sock,
             &serde_json::json!({
@@ -922,11 +922,9 @@ mod tests {
         );
         assert_eq!(wrong_op.status, "refused", "{wrong_op:?}");
 
-        // Wrong-worker bearer token refused.
         let wrong_token = send_request(&sock, &"0".repeat(64), "r-tok", "m", &[]).unwrap();
         assert_eq!(wrong_token.status, "refused", "{wrong_token:?}");
 
-        // Valid commit succeeds and returns full SHA.
         fx.journal_worker_edit(
             "codex.dispatch-ch1",
             "op1",
@@ -945,7 +943,6 @@ mod tests {
         assert!(!ok.replayed);
         let sha = ok.commit.clone().expect("commit sha");
 
-        // Same request_id + same payload replays recorded SHA without duplicate commit.
         let replay1 = send_request(
             &sock,
             &token,
@@ -958,7 +955,6 @@ mod tests {
         assert!(replay1.replayed);
         assert_eq!(replay1.commit.as_deref(), Some(sha.as_str()));
 
-        // Same request_id + different payload fails with conflict.
         let mismatch = send_request(
             &sock,
             &token,
@@ -970,7 +966,6 @@ mod tests {
         assert_eq!(mismatch.status, "conflict", "{mismatch:?}");
         assert!(mismatch.commit.is_none());
 
-        // Shutdown & remove socket cleanly.
         let recorded = channel.finish();
         assert_eq!(recorded, vec![sha.clone()]);
         assert!(!sock.exists(), "socket must be removed on finish");
@@ -979,7 +974,6 @@ mod tests {
             vec![sha.clone()]
         );
 
-        // Restart server for the same job_id -> replay STILL recovers the exact SHA across restart!
         let restarted =
             WorkerCommitChannel::start_with_live(&fx.state, job.clone(), live.clone()).unwrap();
         let replay2 = send_request(
@@ -994,7 +988,6 @@ mod tests {
         assert!(replay2.replayed);
         assert_eq!(replay2.commit.as_deref(), Some(sha.as_str()));
 
-        // Live revocation while channel is running immediately blocks further commits.
         fx.journal_worker_edit(
             "codex.dispatch-ch1",
             "op2",
@@ -1013,7 +1006,6 @@ mod tests {
         assert_eq!(revoked.status, "refused", "{revoked:?}");
         assert!(revoked.commit.is_none());
 
-        // Re-enable policy, then mark job ended -> refused even while socket open.
         worker_commit_policy::enable(&fx.state, &fx.linked, "work/ch").unwrap();
         restarted.mark_ended();
         let ended_resp = send_request(
@@ -1028,7 +1020,6 @@ mod tests {
         assert!(ended_resp.error.as_deref().unwrap_or("").contains("ended"));
         restarted.finish();
 
-        // Expired job -> refused immediately.
         let mut expired_job = job;
         expired_job.job_id = "wcj-ch-expired".into();
         expired_job.expires_at_ms = 1;
@@ -1044,5 +1035,21 @@ mod tests {
         assert_eq!(exp_resp.status, "refused", "{exp_resp:?}");
         assert!(exp_resp.error.as_deref().unwrap_or("").contains("expired"));
         exp_ch.finish();
+    }
+
+    #[test]
+    fn a_job_record_from_a_newer_build_is_refused_naming_the_file() {
+        let state = std::env::temp_dir().join(format!("ls-wcc-newer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&state);
+        let dir = state.join(JOBS_DIR);
+        local::replace_private(&dir, "j.json", br#"{"from_the_future":1,"job":{}}"#).unwrap();
+        let path = dir.join("j.json").display().to_string();
+        assert_eq!(
+            load_job_commits(&state, "j").unwrap_err().to_string(),
+            format!(
+                "{path} was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move {path} aside"
+            )
+        );
+        fs::remove_dir_all(state).unwrap();
     }
 }

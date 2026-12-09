@@ -31,12 +31,11 @@ fn dispatch(input: Vec<String>) -> u8 {
         .build()
         .unwrap();
     let result = runtime.block_on(super::run(input.clone()));
-    // As at the binary's exit, nothing left running is waited for.
     runtime.shutdown_background();
     match result {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("{}", crate::error_line(&error.to_string(), &input));
+            crate::error_line(&error.to_string(), &input).log();
             1
         }
     }
@@ -54,7 +53,6 @@ fn one_command_in_process() {
     let form = COMMANDS[command.to_str().unwrap().parse::<usize>().unwrap()];
     let dir = std::env::current_dir().unwrap();
     for option in std::iter::once(None).chain(OPTIONS.iter().copied().map(Some)) {
-        // Each line starts from a fresh directory, as if alone.
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
@@ -97,11 +95,9 @@ fn row(command: usize, dir: &Path) -> Vec<table::Line> {
     let name = name.split_once("::").unwrap().1;
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args([name, "--exact", "--ignored", "--nocapture"])
-        // As `tests/support::in_home` sets them for the binary.
         .env("HOME", &home)
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
         .env("CODEX_HOME", home.join(".codex"))
-        .env("GEMINI_CLI_HOME", &home)
         .env_remove("XDG_STATE_HOME")
         .env_remove("CLAUDE_PROJECT_DIR")
         .env("LANGSPAN_AUTOSTART", "off")
@@ -197,7 +193,6 @@ fn every_option_against_every_command_matches_the_table() {
                 broken.push(format!("langspan {form} {}: {why}", option.unwrap_or("")));
             }
         }
-        // An option the command does not take is refused, not ignored.
         if !row.iter().any(table::refused_as_not_valid) {
             broken.push(format!("langspan {form} refuses no option as not valid"));
         }
@@ -212,8 +207,6 @@ fn the_option_table_covers_every_option_and_command_in_the_help() {
     let help = crate::help::HELP;
     for word in help.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')) {
         let option = word.trim_end_matches('-');
-        // `--on-interface-change` comes after `--`, in the words `check
-        // auto` reads itself, not from the option parser.
         if option.starts_with("--")
             && option.len() > 2
             && !["--version", "--on-interface-change"].contains(&option)

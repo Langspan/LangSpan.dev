@@ -13,8 +13,7 @@ macro_rules! trouble_kinds {
     };
 }
 
-/// A partial index of those events: an index, not a format change, so a
-/// store of any version gains it when opened.
+/// Partial index of `git_trouble_observed` events and generation markers.
 pub(super) const GIT_TROUBLE_INDEX: &str = concat!(
     "CREATE INDEX IF NOT EXISTS events_git_trouble ON events(seq) WHERE ",
     trouble_kinds!()
@@ -35,8 +34,6 @@ impl Store {
             });
         }
         let mut statement = self.connection.prepare_cached(TROUBLE_NEWEST)?;
-        // The markers come with the trouble, so a few more rows than the
-        // trouble events it counts.
         let mut rows = statement.query([i64::try_from(GIT_TROUBLE_EVENTS.saturating_mul(2))?])?;
         let mut events = Vec::new();
         while let Some(row) = rows.next()? {

@@ -66,9 +66,8 @@ fn the_npm_packages_carry_the_crate_version_and_publish_publicly_with_provenance
     }
 }
 
-// Unix only: the npm package currently ships macOS and Linux release archives
-// only (`"os": ["darwin", "linux"]`; Windows `.zip` archives and launcher
-// support are ADR 0055 slice (e)), and `packaging/npm/test/package.test.js`
+// Unix only: the npm package ships macOS and Linux release archives only
+// (`"os": ["darwin", "linux"]`), and `packaging/npm/test/package.test.js`
 // runs `#!/bin/sh` stub binaries and verifies POSIX `SIGTERM` propagation.
 #[cfg(unix)]
 #[test]
@@ -104,7 +103,6 @@ fn the_npm_package_passes_its_node_tests() {
         "node --test in packaging/npm failed:\n{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    // A skipped node test would leave a contract unchecked while this passes.
     assert!(
         stdout.contains("skipped 0"),
         "a test in packaging/npm was skipped:\n{stdout}"

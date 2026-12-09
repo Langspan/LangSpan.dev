@@ -21,7 +21,6 @@ Independent verification and REV-008 Human accountability.
 - List the supported contracts and every behavior change you intend.
   Each intended change needs an independent expected result and approval.
 - Keep the golden files, protocol vectors and acceptance checks unchanged.
-  Never edit the oracle to fit the candidate.
 
 ## Method
 
@@ -70,11 +69,9 @@ Changing a shared response or an admission lifecycle? Map what each consumer can
   with no changed bytes, and `tests/cli_transcript.rs` still passes.
 - Bad: porting the code and its tests together, then reporting that the new
   tests pass.
-- A source reports about 98% of ported tests passing while only about a
-  quarter of real requests matched the reference. Keep the test and request
-  denominators separate. Agreement can mask a shared faulty decoder. Feed a
-  fixed wire example with an independently specified outcome to both paths,
-  and preserve a detected mismatch and any refused input in the ledger.
+- Keep test and request denominators separate. Feed a fixed wire example with
+  an independently specified outcome to both paths, and preserve a detected
+  mismatch and any refused input in the ledger.
 
 ## Evidence and acceptance
 

@@ -89,10 +89,9 @@ fn api(gh: &Path, endpoint: &str, until: Instant) -> Result<Vec<u8>, Error> {
     let deadline = until.min(started + CALL_LIMIT);
     let ran = run(gh, &["api", "--method", "GET", endpoint], deadline, true);
     let code = ran.as_ref().ok().and_then(|(code, _)| *code);
-    eprintln!(
-        "{}",
-        serde_json::json!({"level": "info", "event": "dashboard_gh_api", "endpoint": endpoint,
-            "exit": code, "ms": started.elapsed().as_millis() as u64})
+    crate::text::log_line::log_json(
+        &serde_json::json!({"level": "info", "event": "dashboard_gh_api", "endpoint": endpoint,
+            "exit": code, "ms": started.elapsed().as_millis() as u64}),
     );
     match ran? {
         (Some(0), out) => Ok(out),

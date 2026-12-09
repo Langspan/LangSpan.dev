@@ -58,8 +58,6 @@ pub(crate) fn visit(
     let sig = if kind == "assignment" {
         name_text.to_owned()
     } else {
-        // Use the last declaration part rather than the body's start: a body
-        // may open with a comment and endless `def f(x) = x` has no keyword.
         let end = ["name", "parameters", "superclass"]
             .into_iter()
             .filter_map(|f| node.child_by_field_name(f))
@@ -77,7 +75,6 @@ pub(crate) fn visit(
         exported(node, symbol_kind, name_text, source),
         node.child_by_field_name("body"),
     ));
-    // For `Shop::Orders`, only the last part is the definition; `Shop` stays a reference.
     Some((name.id() == node.child_by_field_name("name")?.id()).then_some(name.id()))
 }
 

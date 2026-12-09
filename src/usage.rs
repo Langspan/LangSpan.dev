@@ -123,7 +123,7 @@ pub fn read_new(path: &Path, offset: u64, limit: usize) -> Result<Delta, Error> 
 /// `path` opened for reading, when it is a regular file. The open does not
 /// wait, so a pipe put in a transcript's place cannot stall the hook.
 pub(crate) fn open(path: &Path) -> Result<File, Error> {
-    let file = crate::local::open_no_wait(path)
+    let file = crate::fs::local::open_no_wait(path)
         .map_err(|error| format!("cannot open transcript {}: {error}", path.display()))?;
     if !file.metadata()?.is_file() {
         return Err(format!("transcript {} is not a regular file", path.display()).into());
@@ -134,7 +134,6 @@ pub(crate) fn open(path: &Path) -> Result<File, Error> {
 /// `read_new` of a file already open.
 pub(crate) fn read_from(file: &mut File, offset: u64, limit: usize) -> Result<Delta, Error> {
     let length = file.metadata()?.len();
-    // A shorter file was replaced: start again rather than skip its new text.
     let start = if offset > length { 0 } else { offset };
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();
@@ -145,8 +144,6 @@ pub(crate) fn read_from(file: &mut File, offset: u64, limit: usize) -> Result<De
     };
     let complete = match bytes.iter().rposition(|byte| *byte == b'\n') {
         Some(last) => last + 1,
-        // No newline in a full read: one line over the bound. Pass it, so
-        // the transcript is not read from the same place forever.
         None if bytes.len() == limit => {
             delta.unread_lines += 1;
             bytes.len()

@@ -21,7 +21,6 @@ const CHOICE_LIMIT: u64 = 4096;
 
 /// The lead and the other members the start screen last used.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Choice {
     pub lead: String,
     pub with: Vec<String>,
@@ -134,7 +133,7 @@ pub fn prepare_added_session(
 ) -> Result<String, crate::Error> {
     check_add_control(state, workspace, swarm_id)?;
     let key = crate::ids::wire_id("swarm-add-session", &[host, swarm_id, request_id]);
-    let digest = crate::sha256::digest(key.as_bytes());
+    let digest = crate::ids::sha256::digest(key.as_bytes());
     Ok(format!("{host}.{}", session_uuid(&digest, 0x80)))
 }
 
@@ -177,6 +176,8 @@ pub fn stop_selected(
     }
 }
 
+#[cfg(unix)]
+pub(crate) mod inferred;
 #[cfg(unix)]
 mod stop;
 
@@ -277,6 +278,44 @@ mod unix {
         control_pane: String,
     }
 
+    /// The launch record at `path`, when one was kept.
+    fn read_launch(path: &Path) -> Result<Option<LaunchRecord>, crate::Error> {
+        crate::fs::local::read_private(path, LAUNCH_LIMIT)?
+            .map(|bytes| {
+                serde_json::from_slice(&bytes).map_err(|error| {
+                    crate::text::newer_record(path, &error)
+                        .map_or_else(|| crate::Error::from(error), crate::Error::from)
+                })
+            })
+            .transpose()
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_launch_record_from_a_newer_build_is_refused_naming_the_file() {
+        let state = std::env::temp_dir().join(format!("ls-launch-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        crate::fs::local::replace_private(
+            &state,
+            LAUNCH_FILE,
+            br#"{"tmux":null,"window_id":"@1","control_pane":"%1","from_the_future":1}"#,
+        )
+        .unwrap();
+        let (shown, unknown) = (
+            state.join(LAUNCH_FILE).display().to_string(),
+            "from_the_future",
+        );
+        assert_eq!(
+            read_launch(&state.join(LAUNCH_FILE))
+                .unwrap_err()
+                .to_string(),
+            format!(
+                "{shown} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {shown} aside"
+            )
+        );
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
     /// Open a swarm: one control pane and one interactive pane per member.
     pub fn start(request: &StartRequest) -> Result<Launched, crate::Error> {
         start_with(request, &Env::current())
@@ -284,7 +323,6 @@ mod unix {
 
     /// `start` with an explicit environment.
     pub fn start_with(request: &StartRequest, env: &Env) -> Result<Launched, crate::Error> {
-        // Preflight: nothing is reserved or opened until every check passes.
         if env.swarm.is_some() {
             return Err("This terminal is a swarm's pane: only the owner starts a swarm, from a terminal outside it.".into());
         }
@@ -308,7 +346,13 @@ mod unix {
                 continue;
             }
             let program = host
-                .program(request.state_dir, request.root, request.workspace_id, env)?
+                .program(
+                    request.state_dir,
+                    request.root,
+                    request.workspace_id,
+                    env,
+                    &mut notices,
+                )?
                 .ok_or_else(|| {
                     format!(
                         "{} is not on PATH: install {} to start a swarm.",
@@ -366,7 +410,6 @@ mod unix {
             notices,
         );
         launched.inspect_err(|_| {
-            // Undo what was opened, so the workspace is not left busy.
             for pane in &opened {
                 let _ = tmux.kill_swarm_pane(pane, &swarm_id);
             }
@@ -492,7 +535,13 @@ mod unix {
             let pane_id = held.pane.pane_id.clone();
             (|| -> Result<tmux::CreatedPane, crate::Error> {
                 self.tmux.apply_swarm_layout(self.window)?;
-                record_started(self.state_dir, self.swarm_id, member, &held.pane)?;
+                record_started(
+                    self.state_dir,
+                    self.swarm_id,
+                    member,
+                    &held.pane,
+                    self.tmux.call_timeout(),
+                )?;
                 Ok(self.tmux.release(held)?)
             })()
             .inspect_err(|_| {
@@ -506,8 +555,9 @@ mod unix {
         swarm_id: &str,
         member: &SwarmReservation,
         pane: &tmux::CreatedPane,
+        timeout: std::time::Duration,
     ) -> Result<(), crate::Error> {
-        if !super::stop::leads_group(pane.pid) {
+        if !super::stop::leads_group(pane.pid, timeout) {
             return Err("The agent pane does not lead its own process group.".into());
         }
         super::stop::record(state_dir, swarm_id, pane, &member.name)?;
@@ -640,6 +690,7 @@ mod unix {
         state: &Path,
         workspace_id: &str,
         swarm_id: &str,
+        watchers: &mut std::collections::BTreeMap<String, super::inferred::Watcher>,
     ) -> Result<(), crate::Error> {
         let swarm = get_swarm(state, workspace_id, Some(swarm_id))?;
         let Some(terminal) = &swarm.terminal else {
@@ -653,6 +704,7 @@ mod unix {
             return Ok(());
         }
         let tmux = Tmux::recorded(terminal, &env.tmux);
+        super::inferred::refresh(state, &swarm, terminal, &tmux, watchers)?;
         if swarm.ended.is_none()
             && swarm
                 .members
@@ -719,7 +771,7 @@ mod unix {
                     return Err("Choose Claude Code for the new pane.".into());
                 }
                 let program = host
-                    .program(state, &root, &swarm.workspace_id, env)?
+                    .program(state, &root, &swarm.workspace_id, env, &mut Vec::new())?
                     .ok_or("Claude Code is missing from PATH.")?;
                 launcher.open(&terminal.control_pane, &program, reservation)?;
                 Ok(())
@@ -802,7 +854,7 @@ mod unix {
         }
         let caller = crate::process::ancestors(64, crate::process::STOP_LISTING_TIMEOUT)
             .ok_or("Cannot verify the caller's process identity for swarm stop.")?;
-        let bindings = crate::client::full_state(state_dir)?;
+        let bindings = crate::ipc::client::full_state(state_dir)?;
         if let Some(binding) = bindings
             .session_liveness()
             .values()
@@ -834,12 +886,7 @@ mod unix {
         let record: Option<LaunchRecord> = if swarm.terminal.is_some() {
             None
         } else {
-            crate::fs::local::read_private(
-                &swarm_dir(state_dir).join(&swarm_id).join(LAUNCH_FILE),
-                LAUNCH_LIMIT,
-            )?
-            .map(|bytes| serde_json::from_slice(&bytes))
-            .transpose()?
+            read_launch(&swarm_dir(state_dir).join(&swarm_id).join(LAUNCH_FILE))?
         };
         let mut stopped = Stopped {
             swarm_id: swarm_id.clone(),
@@ -850,6 +897,21 @@ mod unix {
         match server(state_dir, env, record.as_ref(), &swarm) {
             Ok(tmux) => {
                 super::stop::members(state_dir, &tmux, &swarm, &mut stopped)?;
+                for closed in super::stop::closed_live_members(&swarm, &stopped) {
+                    let recorded = call(
+                        state_dir,
+                        Command::ObserveSwarm {
+                            swarm_id: swarm_id.clone(),
+                            step: SwarmStep::PaneClosed {
+                                member: closed.into(),
+                            },
+                        },
+                        &[&swarm_id, closed, "stop-closed"],
+                    );
+                    if let Err(error) = recorded {
+                        eprintln!("Could not record that {closed}'s pane closed: {error}");
+                    }
+                }
                 if let Some(control) = swarm
                     .terminal
                     .as_ref()
@@ -912,12 +974,8 @@ mod unix {
                 window_id: terminal.window_id.clone(),
             });
         }
-        let record: LaunchRecord = crate::fs::local::read_private(
-            &swarm_dir(state_dir).join(swarm_id).join(LAUNCH_FILE),
-            LAUNCH_LIMIT,
-        )?
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .ok_or("The swarm's launch record is missing.")?;
+        let record = read_launch(&swarm_dir(state_dir).join(swarm_id).join(LAUNCH_FILE))?
+            .ok_or("The swarm's launch record is missing.")?;
         Ok(Control {
             tmux: server(state_dir, &Env::current(), Some(&record), &swarm)?,
             swarm_id: swarm_id.to_owned(),
@@ -1023,7 +1081,8 @@ mod unix {
         let root = std::fs::canonicalize(root)?;
         let mut local_root = root.clone();
         if root.ancestors().any(|dir| dir.join(".git").exists()) {
-            let git = crate::git::identity(&root, std::time::Instant::now() + tmux::CALL_TIMEOUT)?;
+            let git =
+                crate::git::identity(&root, std::time::Instant::now() + env.tmux.call_timeout())?;
             local_root = if git.common_dir.ends_with(".git") {
                 git.common_dir.parent().unwrap_or(&git.root).to_owned()
             } else {
@@ -1054,8 +1113,6 @@ mod unix {
                     .metadata()
                     .is_ok_and(|m| crate::fs::local::is_executable(&m))
         };
-        // The user hook defers to a project install. The inherited hook
-        // defers to the worktree's own install, even if it is incomplete.
         let project = |dir: &Path, settings: &serde_json::Value| {
             if install::managed_hooks(settings, |h| install::is_managed_for(vendor, h)).is_empty() {
                 return None;
@@ -1142,7 +1199,11 @@ mod unix {
     }
 
     /// One coordinator call; a refusal is an error carrying its message.
-    fn call(state_dir: &Path, command: Command, key: &[&str]) -> Result<Outcome, crate::Error> {
+    pub(super) fn call(
+        state_dir: &Path,
+        command: Command,
+        key: &[&str],
+    ) -> Result<Outcome, crate::Error> {
         let kind = match &command {
             Command::WorkspaceRegister { .. } => "swarm-workspace",
             Command::SwarmStart { .. } => "swarm-start",
@@ -1151,7 +1212,7 @@ mod unix {
             _ => "swarm-read",
         };
         let request = Request::new(crate::ids::wire_id(kind, key), command);
-        match crate::client::call(state_dir, &request)?.outcome {
+        match crate::ipc::client::call(state_dir, &request)?.outcome {
             Outcome::Error { message, .. } => Err(message.into()),
             outcome => Ok(outcome),
         }
@@ -1192,6 +1253,20 @@ mod tests {
         };
         save_choice(&dir, &choice).unwrap();
         assert_eq!(load_choice(&dir), Some(choice));
+        crate::fs::local::replace_private(
+            &dir.join("swarm"),
+            CHOICE_FILE,
+            br#"{"lead":"codex","with":["codex"],"from_the_future":1}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            load_choice(&dir),
+            Some(Choice {
+                lead: "codex".into(),
+                with: vec!["codex".into()],
+            }),
+            "a newer build's key is ignored"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

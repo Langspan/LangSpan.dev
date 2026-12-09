@@ -70,7 +70,6 @@ def trial(directory):
     record = json.loads((directory / "record.json").read_text(encoding="utf-8"))
     log = directory / "events.jsonl"
     if not log.exists():
-        # Its setup failed before a coordinator ran: listed, with no sessions.
         return {"trial": directory.name, "status": record["status"], "sessions": []}
     events = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     first, held = told_first(events)

@@ -163,7 +163,7 @@ Cargo starts the binary in `main.rs` and the adapter library in `lib.rs`. Some b
 | `git` | `landing_policy.rs`, `observer.rs`, `ref_lock.rs`, `sha1.rs` | Git | Settled |
 | `graph` | `compact.rs`, `head.rs`, `index_file.rs`, `query.rs`, `write.rs` | Source index | Settled |
 | `hook` | `admit.rs`, `antigravity.rs`, `briefing_text.rs`, `claude_code.rs`, `code_briefing_text.rs`, `codex.rs`, `cursor.rs`, `decision_hold.rs`, `deny.rs`, `example_offer.rs` | Host hooks | Settled |
-| `hook` | `gemini_removed.rs`, `git_trouble.rs`, `held_once.rs`, `hermes.rs`, `lifecycle.rs`, `main_moved.rs`, `message_output.rs`, `observe.rs`, `placed_briefing.rs`, `prompt.rs` | Host hooks | Settled |
+| `hook` | `git_trouble.rs`, `held_once.rs`, `hermes.rs`, `lifecycle.rs`, `main_moved.rs`, `message_output.rs`, `observe.rs`, `placed_briefing.rs`, `prompt.rs` | Host hooks | Settled |
 | `hook` | `push_route.rs`, `reads.rs`, `rename_hold.rs`, `search_context.rs`, `shell_hooks.rs`, `shell_overwrite.rs`, `spool.rs`, `swarm.rs`, `tool_call.rs`, `usage.rs` | Host hooks | Settled |
 | `hook` | `wait.rs`, `wip_limit.rs`, `workspace.rs` | Host hooks | Settled |
 | `hook_workspace` | `deadline.rs` | Hook workspace resolution | Decision · Workspace resolution |

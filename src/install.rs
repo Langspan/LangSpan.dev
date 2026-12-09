@@ -5,6 +5,7 @@
 //! an executable named `langspan`; other unmarked commands remain user-owned.
 //! Settings-file symlinks are refused rather than silently replaced.
 
+pub(crate) mod agy;
 pub(crate) mod binary_version;
 pub mod guidance;
 pub(crate) mod hermes_profile;
@@ -23,7 +24,7 @@ use std::{
 #[cfg(test)]
 use crate::fs::settings_file::{MAX_SETTINGS_BYTES, read_bytes};
 pub use crate::hosts::port::{PRESENCE_MINUTES, Presence};
-pub use crate::vendor::{Vendor, quote};
+pub use crate::hosts::vendor::{GEMINI_REMOVED, Vendor, is_gemini, quote};
 pub use plan::{plan, plan_for, plan_user_for};
 pub use settings::{
     Applied, LeftEmpty, Planner, install_at, json_bytes, json_left_empty, parse_json,
@@ -47,10 +48,6 @@ pub const OUTLINE_MATCHER: &str = "Edit|Write|MultiEdit|NotebookEdit|Bash|Read";
 pub const CURSOR_OUTLINE_MATCHER: &str = "^(Write|Delete|Shell|Read)$";
 pub const CODEX_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
 pub const CODEX_MATCHER: &str = "^(apply_patch|Bash)$";
-/// The tool events an earlier release registered for Gemini CLI, whose
-/// support is removed (issue #246, ADR 0033). Kept only so `uninstall` and
-/// `hooks remove` can find and take out what that release wrote.
-const GEMINI_EVENTS: [&str; 2] = ["BeforeTool", "AfterTool"];
 /// Antigravity's tool hooks (<https://antigravity.google/docs/hooks/>), matched
 /// by regular expression on the tool name ([ADR 0035](../docs/adr/0035-antigravity-adapter.md)).
 pub const ANTIGRAVITY_EVENTS: [&str; 2] = ["PreToolUse", "PostToolUse"];
@@ -64,9 +61,9 @@ const HERMES_LIFECYCLE_EVENTS: [&str; 2] = ["pre_llm_call", "on_session_finalize
 /// adapter's `EDIT_TOOLS`, `SHELL_TOOL` and `READ_TOOLS`, which a test checks.
 pub const ANTIGRAVITY_MATCHER: &str = "^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|run_command)$";
 pub const ANTIGRAVITY_POST_MATCHER: &str = "^(edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|run_command|read_file|view_file)$";
-/// Antigravity's `hooks.json` maps hook names to definitions. LangSpan's
-/// entries are kept in the definition of this name.
+/// Antigravity's user-level group and the project group used by earlier installs.
 pub const ANTIGRAVITY_HOOK_NAME: &str = "langspan";
+pub(crate) const ANTIGRAVITY_PROJECT_GROUP: &str = "langspan-project";
 /// Cursor's tool hooks, matched by tool type
 /// (<https://cursor.com/docs/agent/hooks>, "Matcher"). `afterFileEdit`,
 /// `beforeShellExecution` and `afterShellExecution` are not used: per the
@@ -87,11 +84,9 @@ pub const CODEX_SESSION_END_TIMEOUT_SECONDS: u64 = 3;
 /// What `hooks install|remove hermes` says (ADR 0053).
 pub const HERMES_PROFILE_ONLY: &str = "the Hermes agent reads hooks from its profile, not from a project: `langspan install --hosts hermes --apply` writes them and `langspan uninstall --hosts hermes --apply` removes them. Nothing was changed";
 
-use crate::vendor::GEMINI_REMOVED;
-
 impl Vendor {
     /// Cursor lists hook entries directly under each event. Claude Code and
-    /// Codex nest them in groups that carry the matcher, as Gemini CLI did.
+    /// Codex nest them in groups that carry the matcher.
     /// Antigravity nests them for its tool events and lists them directly
     /// under its other events.
     fn flat(self, event: &str) -> bool {
@@ -112,6 +107,23 @@ impl Vendor {
         }
     }
 
+    pub(crate) fn installed_table(self, settings: &Value) -> &'static str {
+        if self == Self::Antigravity
+            && settings
+                .get(ANTIGRAVITY_PROJECT_GROUP)
+                .and_then(Value::as_object)
+                .into_iter()
+                .flat_map(|group| group.values())
+                .flat_map(|groups| groups.as_array().into_iter().flatten())
+                .flat_map(entries_of)
+                .any(|entry| is_managed_for(self, entry))
+        {
+            ANTIGRAVITY_PROJECT_GROUP
+        } else {
+            self.table()
+        }
+    }
+
     /// Antigravity's events do not name themselves, so each of its commands
     /// carries `--event NAME`.
     pub fn names_event(self) -> bool {
@@ -123,7 +135,6 @@ impl Vendor {
             Self::ClaudeCode => &EVENTS,
             Self::Codex => &CODEX_EVENTS,
             Self::Cursor => &CURSOR_EVENTS,
-            Self::Gemini => &GEMINI_EVENTS,
             Self::Antigravity => &ANTIGRAVITY_EVENTS,
             Self::Hermes => &HERMES_EVENTS,
         }
@@ -156,8 +167,6 @@ impl Vendor {
                 "PermissionRequest",
             ],
             Self::Cursor => &["sessionStart", "beforeSubmitPrompt", "sessionEnd"],
-            // What an earlier release registered; never installed now.
-            Self::Gemini => &["SessionStart", "BeforeAgent", "SessionEnd"],
             Self::Antigravity => &["SessionStart", "PreInvocation"],
             Self::Hermes => &HERMES_LIFECYCLE_EVENTS,
         }
@@ -183,27 +192,24 @@ impl Vendor {
     /// The matcher of one event's group. With `--outline-reads on`
     /// (roadmap A11), the pre-tool matcher of Claude Code and Cursor names
     /// their read tool too.
-    fn matcher_for(self, event: &str, outline_reads: bool) -> &'static str {
+    fn matcher_for(self, event: &str, outline_reads: bool) -> Option<&'static str> {
         match (self, event, outline_reads) {
-            (Self::ClaudeCode, "PreToolUse", true) => OUTLINE_MATCHER,
-            (Self::Cursor, "preToolUse", true) => CURSOR_OUTLINE_MATCHER,
+            (Self::ClaudeCode, "PreToolUse", true) => Some(OUTLINE_MATCHER),
+            (Self::Cursor, "preToolUse", true) => Some(CURSOR_OUTLINE_MATCHER),
             _ => self.matcher(event),
         }
     }
 
-    fn matcher(self, event: &str) -> &'static str {
+    fn matcher(self, event: &str) -> Option<&'static str> {
         match self {
-            Self::ClaudeCode if event == "PostToolUse" => POST_MATCHER,
-            Self::ClaudeCode => MATCHER,
-            Self::Codex => CODEX_MATCHER,
-            Self::Cursor if event == "postToolUse" => CURSOR_POST_MATCHER,
-            Self::Cursor => CURSOR_MATCHER,
-            // Never installed, so no matcher is written or compared.
-            Self::Gemini => "",
-            Self::Antigravity if event == "PostToolUse" => ANTIGRAVITY_POST_MATCHER,
-            Self::Antigravity => ANTIGRAVITY_MATCHER,
-            // Its profile's YAML is not written through this table (ADR 0053).
-            Self::Hermes => "",
+            Self::ClaudeCode if event == "PostToolUse" => Some(POST_MATCHER),
+            Self::ClaudeCode => Some(MATCHER),
+            Self::Codex => Some(CODEX_MATCHER),
+            Self::Cursor if event == "postToolUse" => Some(CURSOR_POST_MATCHER),
+            Self::Cursor => Some(CURSOR_MATCHER),
+            Self::Antigravity if event == "PostToolUse" => Some(ANTIGRAVITY_POST_MATCHER),
+            Self::Antigravity => Some(ANTIGRAVITY_MATCHER),
+            Self::Hermes => None,
         }
     }
 
@@ -215,7 +221,6 @@ impl Vendor {
             Self::ClaudeCode => " # langspan-managed:claude-code:v1",
             Self::Codex => " # langspan-managed:codex:v1",
             Self::Cursor => " # langspan-managed:cursor:v1",
-            Self::Gemini => " # langspan-managed:gemini-cli:v1",
             Self::Antigravity => " # langspan-managed:antigravity:v1",
             Self::Hermes => " # langspan-managed:hermes:v1",
         }
@@ -228,8 +233,7 @@ impl Vendor {
             Self::ClaudeCode => " # langspan-managed:claude-code:user:v1",
             Self::Codex => " # langspan-managed:codex:user:v1",
             Self::Cursor => " # langspan-managed:cursor:user:v1",
-            Self::Gemini => " # langspan-managed:gemini-cli:user:v1",
-            Self::Antigravity => " # langspan-managed:antigravity:user:v1",
+            Self::Antigravity => " # langspan-managed:antigravity:user:v2",
             Self::Hermes => " # langspan-managed:hermes:user:v1",
         }
     }
@@ -254,6 +258,9 @@ impl Vendor {
             (Self::Cursor, false) => command.strip_prefix(CURSOR_PROJECT_MARK),
             (Self::Cursor, true) => command.strip_prefix(CURSOR_USER_MARK),
             (_, false) => command.strip_suffix(self.marker()),
+            (Self::Antigravity, true) => command
+                .strip_suffix(self.user_marker())
+                .or_else(|| command.strip_suffix(agy::LEGACY_MARK)),
             (_, true) => command.strip_suffix(self.user_marker()),
         }
     }
@@ -264,9 +271,7 @@ impl Vendor {
             Self::ClaudeCode => &[".claude/settings.local.json", ".claude/settings.json"],
             Self::Codex => &[".codex/hooks.json"],
             Self::Cursor => &[".cursor/hooks.json"],
-            Self::Gemini => &[".gemini/settings.json"],
             Self::Antigravity => &[".agents/hooks.json"],
-            // Its hooks are its profile's, never a project's.
             Self::Hermes => &[],
         }
     }
@@ -294,10 +299,7 @@ impl Vendor {
             // Codex 0.171.0 on macOS (issue #2): only the main checkout's
             // project hooks run; the worktree's own never do.
             Self::Codex => WorktreeHooks::MainOnly,
-            // No run in a linked worktree has been retained.
-            Self::Cursor | Self::Gemini | Self::Antigravity | Self::Hermes => {
-                WorktreeHooks::Unconfirmed
-            }
+            Self::Cursor | Self::Antigravity | Self::Hermes => WorktreeHooks::Unconfirmed,
         }
     }
 
@@ -306,7 +308,7 @@ impl Vendor {
         match self {
             Self::ClaudeCode => Some("Claude Code 2.1.330"),
             Self::Codex => Some("Codex 0.171.0"),
-            Self::Cursor | Self::Gemini | Self::Antigravity | Self::Hermes => None,
+            Self::Cursor | Self::Antigravity | Self::Hermes => None,
         }
     }
 
@@ -581,8 +583,6 @@ pub fn parse_user_hook(vendor: Vendor, hook: &Value) -> Option<UserRegistration>
     if words.len() < 5 {
         return None;
     }
-    // Only the options this module writes, each at most once, in its order;
-    // the rebuilt command below must match.
     let (mut share_prompt, mut presence) = (true, Presence::default());
     let (mut outline_reads, mut usage) = (false, false);
     let mut options = &words[5..];
@@ -616,13 +616,14 @@ pub fn parse_user_hook(vendor: Vendor, hook: &Value) -> Option<UserRegistration>
 
 pub fn is_user_managed_for(vendor: Vendor, hook: &Value) -> bool {
     parse_user_hook(vendor, hook).is_some()
+        || vendor == Vendor::Antigravity && agy::implicit_legacy_user_hook(hook)
 }
 
 /// Every hook entry in a settings value that `ours` recognizes: inside a
 /// group's `hooks` (Claude Code, Codex) or listed directly (Cursor), in the
-/// `hooks` table or in Antigravity's `langspan` hook definition.
+/// `hooks` table or in one of Antigravity's LangSpan hook definitions.
 pub fn managed_hooks(settings: &Value, ours: impl Fn(&Value) -> bool) -> Vec<Value> {
-    ["hooks", ANTIGRAVITY_HOOK_NAME]
+    ["hooks", ANTIGRAVITY_HOOK_NAME, ANTIGRAVITY_PROJECT_GROUP]
         .into_iter()
         .filter_map(|table| settings[table].as_object())
         .flatten()
@@ -645,7 +646,8 @@ fn entries_of(group: &Value) -> Vec<&Value> {
 /// Whether the settings switch LangSpan's hooks off as a whole: an
 /// Antigravity hook definition runs none of its hooks with `"enabled": false`.
 pub fn switched_off(vendor: Vendor, settings: &Value) -> bool {
-    vendor == Vendor::Antigravity && settings[vendor.table()]["enabled"] == json!(false)
+    vendor == Vendor::Antigravity
+        && settings[vendor.installed_table(settings)]["enabled"] == json!(false)
 }
 
 /// The tool events whose group holding one of `ours` matches other tools
@@ -657,24 +659,25 @@ pub fn stale_matchers(
     settings: &Value,
     ours: impl Fn(&Value) -> bool,
 ) -> Vec<&'static str> {
+    let table = vendor.installed_table(settings);
     vendor
         .events()
         .iter()
         .copied()
         .filter(|event| {
-            settings[vendor.table()][*event]
+            settings[table][*event]
                 .as_array()
                 .into_iter()
                 .flatten()
-                // A Cursor entry is listed directly and holds its own
-                // matcher; it is its own group here (`entries_of`).
                 .filter(|group| entries_of(group).into_iter().any(&ours))
                 .any(|group| {
                     let outline = entries_of(group)
                         .into_iter()
                         .filter(|hook| ours(hook))
                         .any(outline_reads_on);
-                    group["matcher"] != json!(vendor.matcher_for(event, outline))
+                    vendor
+                        .matcher_for(event, outline)
+                        .is_some_and(|expected| group["matcher"] != json!(expected))
                 })
         })
         .collect()
@@ -701,11 +704,12 @@ pub fn missing_events(
     settings: &Value,
     ours: impl Fn(&Value) -> bool,
 ) -> Vec<&'static str> {
+    let table = vendor.installed_table(settings);
     vendor
         .hook_events()
         .into_iter()
         .filter(|event| {
-            !settings[vendor.table()][*event]
+            !settings[table][*event]
                 .as_array()
                 .into_iter()
                 .flatten()
@@ -783,8 +787,6 @@ pub fn parse_project_hook(vendor: Vendor, hook: &Value) -> Option<Registration> 
     if words.len() < 9 {
         return None;
     }
-    // Only the opt-outs this module writes, each at most once. Rebuilding
-    // the command below also requires the order it writes them in.
     let (mut share_prompt, mut code_briefing) = (true, true);
     let mut presence = Presence::default();
     let (mut outline_reads, mut usage) = (false, false);
@@ -862,7 +864,6 @@ mod tests {
         fs::create_dir(base.join("other")).unwrap();
         let checks = [
             (link.join("state"), real.join("state"), true),
-            // No coordinator has started: the directory is not there yet.
             (link.join("new/state"), real.join("new/state"), true),
             (link.join("state"), base.join("other"), false),
             (link.join("new/state"), real.join("new/other"), false),
@@ -922,7 +923,6 @@ mod tests {
         let from = read_bytes(&path).unwrap();
         let mut changes = 0;
         let written = write_planned_with(&path, from.as_deref(), &add_ours, &mut || {
-            // The host rewrites its file once, after LangSpan planned.
             if changes == 0 {
                 fs::write(&path, b"{\"projects\":{\"/new\":{}}}\n").unwrap();
             }
@@ -995,7 +995,6 @@ mod tests {
             &remove_ours,
             &left_empty,
             &mut || {
-                // The host writes a setting of its own after LangSpan planned.
                 if changes == 0 {
                     fs::write(&path, b"{\"ours\":true,\"theirs\":1}\n").unwrap();
                 }
@@ -1021,7 +1020,6 @@ mod tests {
             &remove_ours,
             &left_empty,
             &mut || {
-                // Still nothing but LangSpan's entry, yet different bytes.
                 n += 1;
                 fs::write(&path, format!("{{\"ours\":true}}{}\n", " ".repeat(n))).unwrap();
             },
@@ -1041,7 +1039,6 @@ mod tests {
             Vendor::Cursor,
             b"{\"version\":1,\"hooks\":{}}"
         ));
-        assert!(!json_left_empty(Vendor::Gemini, b"{\"hooks\":{}}"));
         assert!(!json_left_empty(Vendor::Codex, b"[]"));
         assert!(!json_left_empty(Vendor::Codex, b""));
     }
@@ -1059,7 +1056,6 @@ mod tests {
             once["hooks"]["PreToolUse"][0],
             existing["hooks"]["PreToolUse"][0]
         );
-        // The owner's (empty) Stop list now holds LangSpan's entry alone.
         assert_eq!(once["hooks"]["Stop"].as_array().unwrap().len(), 1);
         assert!(is_managed(&once["hooks"]["Stop"][0]["hooks"][0]));
         for event in EVENTS {
@@ -1071,7 +1067,6 @@ mod tests {
                 MATCHER
             };
             assert_eq!(ours["matcher"], expected);
-            // Shell commands are matched in every phase (ADR 0011).
             assert!(
                 expected.split('|').any(|tool| tool == "Bash"),
                 "{event}: {expected}"
@@ -1163,7 +1158,6 @@ mod tests {
                 once["hooks"]["PreToolUse"][0],
                 original["hooks"]["PreToolUse"][0]
             );
-            // The owner's own Stop hook stays first and unchanged.
             assert_eq!(once["hooks"]["Stop"][0], original["hooks"]["Stop"][0]);
             let ours = managed_hooks(&once, |hook| is_user_managed_for(vendor, hook));
             assert_eq!(ours.len(), vendor.hook_events().len());
@@ -1172,7 +1166,6 @@ mod tests {
                 !command.contains("--workspace") && !command.contains("--root"),
                 "{command}"
             );
-            // A user-level entry is never taken for a project-level one.
             assert!(managed_hooks(&once, |hook| is_managed_for(vendor, hook)).is_empty());
             let twice = plan_user_for(vendor, Some(once.clone()), Some(&user("/opt/bin/langspan")))
                 .unwrap();
@@ -1262,7 +1255,6 @@ mod tests {
             body.to_owned(),
             format!("{body} # langspan-managed:claude-code:v1"),
             format!("{body} --ttl-ms 1 # langspan-managed:claude-code:user:v1"),
-            // Presence options only in the order and form install writes.
             format!("{body} --presence-minutes 3 --presence off # langspan-managed:claude-code:user:v1"),
             format!("{body} --presence-minutes 10 # langspan-managed:claude-code:user:v1"),
             format!("{body} --presence-minutes 31 # langspan-managed:claude-code:user:v1"),
@@ -1319,11 +1311,8 @@ mod tests {
                 "{event}"
             );
         }
-        // Codex allows SessionEnd at most 3 seconds.
         assert_eq!(codex["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 3);
         assert_eq!(codex["hooks"]["Stop"][0]["hooks"][0]["timeout"], 5);
-        // Events Codex does not send, or whose subagent identity it does not
-        // give, are not registered for it.
         for event in ["StopFailure", "SubagentStop", "PostToolBatch"] {
             assert!(codex["hooks"].get(event).is_none(), "{event}");
         }
@@ -1348,8 +1337,6 @@ mod tests {
             }
             group
         };
-        // What `hooks install claude-code` wrote before this change, next to
-        // the owner's own Stop hook.
         let old = json!({"hooks": {
             "PreToolUse": [ours(Some(MATCHER))],
             "PostToolUse": [ours(Some(POST_MATCHER))],
@@ -1401,58 +1388,20 @@ mod tests {
         ] {
             assert!(cursor["hooks"].get(event).is_none(), "cursor {event}");
         }
-        // The per-event timeout goes through the host's own entry shape.
         assert_eq!(cursor["hooks"]["sessionEnd"][0]["timeout"], 5);
     }
 
     #[test]
-    fn gemini_cli_is_never_installed_but_an_earlier_install_is_removed() {
-        let vendor = Vendor::Gemini;
-        assert!(!Vendor::ALL.contains(&vendor));
-        assert_eq!(Vendor::from_name("gemini-cli"), Some(vendor));
-        assert_eq!(Vendor::from_name("gemini"), Some(vendor));
-        assert_eq!(
-            plan_for(vendor, Some(json!({})), Some(&registration("/r"))),
-            Err(GEMINI_REMOVED.into())
-        );
-        let user = UserRegistration {
-            executable: "/bin/langspan".into(),
-            state_dir: "/state".into(),
-            share_prompt: true,
-            presence: Presence::default(),
-            outline_reads: false,
-            usage: false,
-        };
-        assert_eq!(
-            plan_user_for(vendor, Some(json!({})), Some(&user)),
-            Err(GEMINI_REMOVED.into())
-        );
-        // What the last release with the adapter wrote, beside the owner's hook.
-        let owner = json!({"matcher": "write_file", "hooks": [{"type": "command", "command": "/x/guard.sh"}]});
-        let mut settings = json!({"hooks": {"BeforeTool": [owner.clone()]}});
-        for (event, command) in vendor.hook_events().into_iter().map(|event| {
-            (
-                event,
-                format!(
-                    "'/bin/langspan' hook gemini-cli --state-dir '/state'{}",
-                    vendor.user_marker()
-                ),
-            )
-        }) {
-            let entry = json!({"hooks": [{"name": "langspan", "type": "command", "command": command, "timeout": 5000}]});
-            match settings["hooks"][event].as_array_mut() {
-                Some(groups) => groups.push(entry),
-                None => settings["hooks"][event] = json!([entry]),
-            }
+    fn gemini_cli_is_not_a_host() {
+        for name in ["gemini-cli", "gemini"] {
+            assert_eq!(Vendor::from_name(name), None);
+            assert_eq!(Vendor::named(name), Err(GEMINI_REMOVED));
+            assert!(is_gemini(name));
         }
-        assert_eq!(
-            managed_hooks(&settings, |hook| is_user_managed_for(vendor, hook)).len(),
-            5
-        );
-        assert_eq!(
-            plan_user_for(vendor, Some(settings), None).unwrap(),
-            json!({"hooks": {"BeforeTool": [owner]}})
-        );
+        assert!(!is_gemini("antigravity"));
+        assert_eq!(Vendor::named("antigravity"), Ok(Some(Vendor::Antigravity)));
+        assert_eq!(GEMINI_REMOVED.lines().count(), 1);
+        assert!(GEMINI_REMOVED.contains("~/.gemini/settings.json"));
     }
 
     #[test]
@@ -1491,7 +1440,6 @@ mod tests {
             executable_of(Vendor::Cursor, command),
             Some(PathBuf::from("/opt/bin/langspan"))
         );
-        // Each level is removed on its own, and the user's entry stays.
         assert_eq!(
             plan_user_for(Vendor::Cursor, Some(both.clone()), None).unwrap(),
             project
@@ -1502,8 +1450,6 @@ mod tests {
             plan_for(Vendor::Cursor, Some(project), None).unwrap(),
             original
         );
-        // `version` is required by Cursor: added when missing, and kept on
-        // removal, so a file that held only it round-trips exactly.
         let bare = json!({"version": 1});
         let installed = plan_for(
             Vendor::Cursor,
@@ -1517,7 +1463,6 @@ mod tests {
         );
         let fresh = plan_for(Vendor::Cursor, None, Some(&registration("/r"))).unwrap();
         assert_eq!(plan_for(Vendor::Cursor, Some(fresh), None).unwrap(), bare);
-        // An unmarked or altered command is the user's.
         for other in [
             "'/opt/bin/langspan' hook cursor --state-dir '/s' --workspace 'demo' --root '/r'",
             "LANGSPAN_MANAGED=cursor:v1 '/opt/bin/langspan' hook cursor --state-dir '/s' --workspace 'demo' --root '/r' ; rm -rf /",
@@ -1546,7 +1491,6 @@ mod tests {
                 parse_mcp_json(Vendor::Antigravity, path, Some(bytes)).unwrap(),
                 Some(json!({}))
             );
-            // Only Antigravity leaves it empty; another host's is still JSON.
             let error = parse_mcp_json(Vendor::Cursor, path, Some(bytes)).unwrap_err();
             assert!(error.to_string().contains("not valid JSON"), "{error}");
         }
@@ -1582,7 +1526,8 @@ mod tests {
                 "{vendor:?}"
             );
             let event = vendor.events()[0];
-            let group = &mut settings[vendor.table()][event][0];
+            let table = vendor.installed_table(&settings);
+            let group = &mut settings[table][event][0];
             group["matcher"] = json!("^(nothing)$");
             assert_eq!(
                 stale_matchers(vendor, &settings, ours),
@@ -1622,7 +1567,6 @@ mod tests {
                     assert_eq!(group["matcher"], matcher, "{vendor:?}");
                 }
             }
-            // The same install with it off has the matcher without the read.
             let off = plan_for(vendor, Some(settings), Some(&registration_off())).unwrap();
             assert!(stale_matchers(vendor, &off, ours).is_empty(), "{vendor:?}");
             assert!(!managed_hooks(&off, ours).iter().any(outline_reads_on));
@@ -1672,8 +1616,6 @@ mod tests {
 
     #[test]
     fn antigravity_entries_live_in_their_own_named_definition_and_name_their_event() {
-        // Antigravity's hooks.json maps hook names to definitions; the owner's
-        // definition is a sibling of LangSpan's and is never touched.
         let original = json!({
             "format-on-save": {
                 "PostToolUse": [{"matcher": "write_to_file", "hooks": [{"command": "./fmt.sh"}]}],
@@ -1683,10 +1625,10 @@ mod tests {
         let vendor = Vendor::Antigravity;
         let project = plan_for(vendor, Some(original.clone()), Some(&registration("/r"))).unwrap();
         let keys: Vec<_> = project.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["format-on-save", ANTIGRAVITY_HOOK_NAME]);
+        assert_eq!(keys, ["format-on-save", ANTIGRAVITY_PROJECT_GROUP]);
         assert_eq!(project["format-on-save"], original["format-on-save"]);
         assert!(project.get("hooks").is_none(), "no `hooks` table");
-        let ours = &project[ANTIGRAVITY_HOOK_NAME];
+        let ours = &project[ANTIGRAVITY_PROJECT_GROUP];
         let registered: Vec<_> = ours.as_object().unwrap().keys().collect();
         assert_eq!(registered, vendor.hook_events());
         for (event, matcher) in [
@@ -1695,8 +1637,6 @@ mod tests {
             ("SessionStart", None),
             ("PreInvocation", None),
         ] {
-            // Tool events nest their handlers in a matcher group; the others
-            // list the handler directly.
             let entry = match matcher {
                 Some(matcher) => {
                     assert_eq!(ours[event][0]["matcher"], matcher, "{event}");
@@ -1719,7 +1659,6 @@ mod tests {
                 "{command}"
             );
             assert!(is_managed_for(vendor, entry), "{event}");
-            assert!(!is_managed_for(Vendor::Gemini, entry), "{event}");
         }
         for event in ["Stop", "PostInvocation", "SessionEnd"] {
             assert!(ours.get(event).is_none(), "{event} is not registered");
@@ -1735,8 +1674,6 @@ mod tests {
             "reinstalling replaces rather than duplicates"
         );
 
-        // Both levels in one file, each removed on its own; nothing of ours
-        // is left, not even an empty definition.
         let both = plan_user_for(
             vendor,
             Some(project.clone()),
@@ -1774,13 +1711,11 @@ mod tests {
             executable_of(vendor, &project),
             Some(PathBuf::from("/opt/bin/langspan"))
         );
-        // Other hosts never carry the event.
         assert_eq!(
             registration("/r").command_for_event(Vendor::Cursor, Some("preToolUse")),
             registration("/r").command_for(Vendor::Cursor)
         );
         for command in [
-            // No event, an event LangSpan does not register, or one elsewhere.
             registration("/r").command_for(vendor),
             project.replace("--event PreToolUse", "--event Stop"),
             project.replace("--event PreToolUse ", "") + " --event PreToolUse",
@@ -1800,7 +1735,7 @@ mod tests {
         assert!(plan(Some(json!({"hooks": []})), None).is_err());
     }
 
-    #[cfg(unix)] // Unix only: Homebrew's links are symbolic links.
+    #[cfg(unix)]
     #[test]
     fn a_homebrew_keg_is_named_by_a_link_that_resolves_to_it_or_kept() {
         use std::os::unix::fs::symlink;
@@ -1817,15 +1752,12 @@ mod tests {
         fs::create_dir_all(base.join("opt")).unwrap();
         fs::create_dir_all(base.join("bin")).unwrap();
 
-        // No link resolves to the running keg: today's path is kept.
         assert_eq!(installed_executable(&old).unwrap(), old);
-        // `bin` alone resolves to it.
         symlink(&old, base.join("bin/langspan")).unwrap();
         assert_eq!(
             installed_executable(&old).unwrap(),
             base.join("bin/langspan")
         );
-        // `opt` is preferred once it resolves to it too.
         symlink(
             base.join("Cellar/langspan/0.1.0"),
             base.join("opt/langspan"),
@@ -1833,15 +1765,12 @@ mod tests {
         .unwrap();
         let opt = base.join("opt/langspan/bin/langspan");
         assert_eq!(installed_executable(&old).unwrap(), opt);
-        // Called through a link, the answer is the same.
         assert_eq!(
             installed_executable(&base.join("bin/langspan")).unwrap(),
             opt
         );
-        // Links that point at another version are not this binary.
         assert_eq!(installed_executable(&new).unwrap(), new);
 
-        // Not a keg: the canonical path, unchanged.
         let plain = base.join("plain/bin/langspan");
         fs::create_dir_all(plain.parent().unwrap()).unwrap();
         fs::write(&plain, "x").unwrap();
@@ -1877,8 +1806,6 @@ mod tests {
             let found = watchers(settings);
             assert_eq!(found.len(), 1, "{settings:#}");
             let watcher = &found[0];
-            // Claude Code's documented background hook that wakes the model
-            // on exit 2; it never decides anything.
             assert_eq!(watcher["asyncRewake"], json!(true));
             assert_eq!(
                 watcher["timeout"],
@@ -1888,12 +1815,10 @@ mod tests {
             assert_eq!(group.as_array().unwrap().len(), 2, "{group:#}");
             assert!(ours(&group[0]), "the prompt hook comes first");
             assert_eq!(group[1], *watcher);
-            // The watcher is the prompt hook's own command with the mode.
             let prompt = group[0]["command"].as_str().unwrap();
             let command = watcher["command"].as_str().unwrap();
             let (body, marker) = prompt.split_at(prompt.find(" # langspan-managed").unwrap());
             assert_eq!(command, format!("{body} --mode between-steps{marker}"));
-            // No other event has one.
             let all: usize = settings["hooks"]
                 .as_object()
                 .unwrap()
@@ -1904,7 +1829,6 @@ mod tests {
                 .count();
             assert_eq!(all, 1);
         }
-        // Reinstalling replaces it; removing takes it away with the rest.
         let twice = plan(Some(project.clone()), Some(&registration("/r"))).unwrap();
         assert_eq!(
             twice, project,
@@ -1913,7 +1837,6 @@ mod tests {
         assert!(watchers(&plan(Some(project), None).unwrap()).is_empty());
         let removed = plan_user_for(Vendor::ClaudeCode, Some(user), None).unwrap();
         assert!(watchers(&removed).is_empty(), "{removed:#}");
-        // The other hosts document no between-step delivery.
         for vendor in [Vendor::Codex, Vendor::Cursor, Vendor::Antigravity] {
             let settings = plan_for(vendor, None, Some(&registration("/r"))).unwrap();
             assert!(watchers(&settings).is_empty(), "{}", vendor.name());
@@ -1924,7 +1847,6 @@ mod tests {
     fn a_hand_written_watcher_like_entry_is_not_taken_for_langspan_s() {
         let registered = plan(None, Some(&registration("/r"))).unwrap();
         let watcher = watchers(&registered)[0].clone();
-        // Without asyncRewake, or with another mode, it is the owner's.
         let mut sync = watcher.clone();
         sync.as_object_mut().unwrap().remove("asyncRewake");
         let mut other = watcher.clone();
@@ -1936,5 +1858,16 @@ mod tests {
         );
         let owners = json!({"hooks": {"UserPromptSubmit": [{"hooks": [sync, other]}]}});
         assert_eq!(plan(Some(owners.clone()), None).unwrap(), owners);
+    }
+
+    #[test]
+    fn yaml_vendors_have_no_json_table_matcher() {
+        assert_eq!(Vendor::Hermes.matcher("PreToolUse"), None);
+        assert_eq!(Vendor::Hermes.matcher_for("PreToolUse", true), None);
+        assert_eq!(Vendor::ClaudeCode.matcher("PreToolUse"), Some(MATCHER));
+        assert_eq!(
+            Vendor::ClaudeCode.matcher_for("PreToolUse", true),
+            Some(OUTLINE_MATCHER)
+        );
     }
 }

@@ -83,13 +83,10 @@ impl Run {
             .execute(id, &command, &command, 1_000)
             .unwrap()
             .outcome;
-        // Nothing of the outcome: an error can quote what was refused.
         assert!(
             !matches!(outcome, Outcome::Error { .. }),
             "{id} was refused"
         );
-        // Each event the coordinator committed, folded onto the state it held
-        // before: the state at every sequence, not only after each command.
         let (&last, before) = self.0.last_key_value().unwrap();
         let mut state = before.clone();
         let events = store.take_tapped();
@@ -255,7 +252,6 @@ fn replay_writes_nothing_to_the_store_closed_or_open() {
     assert!(!before.contains_key("state.sqlite3-wal"), "{before:?}");
     state_at(&directory.store(), Some(middle)).unwrap();
     state_at(&directory.store(), None).unwrap();
-    // A read-only reader may leave an empty log behind, never a frame.
     let after = content(&directory.0);
     assert_eq!(
         after["state.sqlite3"], before["state.sqlite3"],
@@ -268,7 +264,6 @@ fn replay_writes_nothing_to_the_store_closed_or_open() {
         "{after:?}"
     );
     owner_only(&directory.0);
-    // While the coordinator holds the store open, with its WAL file present.
     let store = open(&directory.store(), &wall);
     let before = content(&directory.0);
     state_at(&directory.store(), Some(middle)).unwrap();
@@ -279,7 +274,6 @@ fn replay_writes_nothing_to_the_store_closed_or_open() {
     );
     drop(store);
     owner_only(&directory.0);
-    // And the log still checks to its head.
     assert!(
         langspan::store::chain::verify(&directory.store())
             .unwrap()
@@ -301,9 +295,6 @@ fn replay_names_the_range_it_can_rebuild() {
         error,
         format!("the event log ends at event {last}; ask for --at {last} or less")
     );
-    // After a compaction the log starts at its snapshot: the state from
-    // there on is still the one the coordinator held, and before it is
-    // refused, not guessed.
     wall.store(START_MS + 30 * DAY_MS, Ordering::Relaxed);
     let mut store = open(&path, &wall);
     let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
@@ -359,8 +350,6 @@ fn replay_of_a_log_compacted_to_its_snapshot_rebuilds_the_snapshot() {
     run.execute(&path, &mut store, "w", workspace());
     run.execute(&path, &mut store, "a", session("claude-code.alice"));
     run.execute(&path, &mut store, "i", intent("claude-code.alice"));
-    // Compacted without a restart, so no later event is written: only the
-    // snapshot and the generation's start, before it, are left.
     wall.store(START_MS + 30 * DAY_MS, Ordering::Relaxed);
     let Outcome::Compaction { report } = store.compact(7, true).unwrap() else {
         panic!("expected a compaction report");
@@ -394,8 +383,6 @@ fn a_named_session_is_not_told_of_work_from_before_a_restart() {
     run.execute(&path, &mut store, "a", session("claude-code.alice"));
     run.execute(&path, &mut store, "i", intent("claude-code.alice"));
     drop(store);
-    // After the restart only bob registers again: alice's session and
-    // intent are still in the state, from the generation before.
     let mut store = open(&path, &wall);
     run.opened(&path, &store);
     run.execute(&path, &mut store, "b", session("codex.bob"));
@@ -415,7 +402,6 @@ fn a_named_session_is_not_told_of_work_from_before_a_restart() {
              messages pending: none"
         )
     );
-    // With no session named, everything the state holds is listed.
     let all = Told::of(&state, at, None).unwrap().text();
     assert!(all.contains("claude-code session alice: \""), "{all}");
 }
@@ -424,8 +410,6 @@ fn a_named_session_is_not_told_of_work_from_before_a_restart() {
 fn what_a_session_was_told_is_its_peers_admissions_intents_notes_and_messages() {
     let directory = Directory::new();
     let run = two_sessions(&directory.store(), &Arc::new(AtomicU64::new(START_MS)));
-    // Just after the message, before the restart: alice holds src/api.rs
-    // with an intent, and bob has not yet read her message.
     let (&at, _) = run
         .0
         .iter()
@@ -452,7 +436,6 @@ fn what_a_session_was_told_is_its_peers_admissions_intents_notes_and_messages() 
              messages pending: from claude-code session alice: \"refresh now returns a new token\" (src/api.rs)"
         )
     );
-    // Alice is not owed her own message, and sees bob as her peer.
     let told = Told::of(&state, at, Some("claude-code.alice")).unwrap();
     assert!(
         told.text().ends_with("messages pending: none"),
@@ -491,7 +474,6 @@ fn shared_run() -> &'static (Directory, Run) {
 }
 
 proptest! {
-    // A failure prints its input; no regressions file is written.
     #![proptest_config(ProptestConfig { cases: 24, failure_persistence: None, ..ProptestConfig::default() })]
 
     /// At a random sequence, replaying the whole log there, and replaying

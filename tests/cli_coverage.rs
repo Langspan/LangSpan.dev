@@ -106,7 +106,6 @@ fn doctor_names_a_user_level_mcp_server_without_its_hooks() {
     fs::write(home.join(".claude.json"), "{}").unwrap();
     let home_text = home.to_str().unwrap();
     base.stdout(&["install", "--apply", "--home", home_text]);
-    // The hooks are gone; the MCP server entry is still there.
     fs::write(home.join(".claude/settings.json"), "{}").unwrap();
     let output = base.langspan(&["doctor", "--home", home_text]);
     let text = String::from_utf8(output.stdout).unwrap();
@@ -178,17 +177,9 @@ fn a_hook_copies_its_input_into_the_capture_directory() {
     let root = base.0.join("work");
     fs::create_dir(&root).unwrap();
     let input = br#"{"hook_event_name":"Stop","session_id":"s"}"#;
-    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    let mut command = support::hook_command(&base.state(), "claude-code", "work", &root, &[]);
     support::in_home(&mut command, &base.home())
-        .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_CAPTURE_DIR", &capture)
-        .args(["hook", "claude-code", "--state-dir"])
-        .arg(base.state())
-        .args(["--workspace", "work", "--root"])
-        .arg(&root)
-        // The largest budget the hook allows: the default 1.5 s runs
-        // out on a loaded machine before the hook reaches the daemon.
-        .args(["--budget-ms", "4000"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -226,17 +217,9 @@ fn a_hook_copies_its_input_into_the_capture_directory() {
 fn assert_capture_skipped_for_a_file(base: &Base, root: &Path, input: &[u8]) {
     let not_dir = base.0.join("not-a-directory");
     fs::write(&not_dir, "").unwrap();
-    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    let mut command = support::hook_command(&base.state(), "claude-code", "work", root, &[]);
     support::in_home(&mut command, &base.home())
-        .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_CAPTURE_DIR", &not_dir)
-        .args(["hook", "claude-code", "--state-dir"])
-        .arg(base.state())
-        .args(["--workspace", "work", "--root"])
-        .arg(root)
-        // The largest budget the hook allows: the default 1.5 s runs
-        // out on a loaded machine before the hook reaches the daemon.
-        .args(["--budget-ms", "4000"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

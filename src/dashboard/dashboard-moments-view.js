@@ -4,7 +4,6 @@
 // view already read from `/api/value`. It makes no request of its own. It
 // runs inside the page's script and uses its helpers (el, add, byId, feed,
 // valueView). Every value from the log is placed as text, never as markup.
-// Left and Right move between scenes while the tour has focus.
 const momentsView = { index: 0 };
 function momentsScenes() {
   return LangSpanMoments.tour(LangSpanMoments.classify(feed.events, LangSpanLive.isEditTool));

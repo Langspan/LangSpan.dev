@@ -1,6 +1,3 @@
-// The Moments and Scoreboard model, src/dashboard/dashboard-moments.js (issue #492):
-// pure, so these run on rows shaped like `/api/events` version 2 with no
-// daemon, DOM or clock.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";

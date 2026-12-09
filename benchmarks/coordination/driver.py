@@ -34,35 +34,25 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import backlog  # noqa: E402
-import codex_agent  # noqa: E402
-import interface_arms  # noqa: E402
-import runner  # noqa: E402
-import shared_checkout  # noqa: E402
-import stale_callers as stale  # noqa: E402
-import tasks as families  # noqa: E402
-import two_machines  # noqa: E402
-import variants  # noqa: E402
+import backlog  # noqa: E402 imported after the sys.path insert above
+import codex_agent  # noqa: E402 imported after the sys.path insert above
+import interface_arms  # noqa: E402 imported after the sys.path insert above
+import runner  # noqa: E402 imported after the sys.path insert above
+import shared_checkout  # noqa: E402 imported after the sys.path insert above
+import stale_callers as stale  # noqa: E402 imported after the sys.path insert above
+import tasks as families  # noqa: E402 imported after the sys.path insert above
+import two_machines  # noqa: E402 imported after the sys.path insert above
+import variants  # noqa: E402 imported after the sys.path insert above
 
-# The compared arms, which the matrix runs by default.
 ARMS = ("worktrees", "awareness_only", "langspan")
-# Every session in one checkout, pushing to one remote (issue #543), with
-# no tool or with LangSpan.
 SHARED_ARMS = ("shared", "langspan_shared")
-# The sessions split between two participants that share only a Git remote
-# (two_machines.py).
 REMOTE_ARMS = (two_machines.ARM,)
-# The interface-change comparison arms (issue #966, part of #933): one-line
-# diff broadcast, sequential handoff, and single agent given all task specs.
 INTERFACE_ARMS = interface_arms.ARMS
 OTHER_ARMS = SHARED_ARMS + REMOTE_ARMS + INTERFACE_ARMS
-# The arms whose sessions have LangSpan's hooks, skill and coordinator.
 LANGSPAN_ARMS = ("langspan", "langspan_shared") + REMOTE_ARMS
-# Context variants for LangSpan arms (issue #974).
 VARIANTS = variants.VARIANTS
 DEFAULT_VARIANT = variants.DEFAULT
 arm_label = variants.arm_label
-# The workspace of the one checkout every session of a shared arm uses.
 SHARED_WORKSPACE = "bench-trunk"
 AGENTS = ("standin", "claude", "codex")
 STANDIN_MODES = ("follow", "ignore", "hedge", "workaround")
@@ -71,41 +61,27 @@ SCHEMA_VERSION = 10
 # 8 record has no push counts, which read as not applicable; a version 9
 # record has no push retries or time to all landed, which read as unknown.
 READ_VERSIONS = (8, 9, SCHEMA_VERSION)
-# Where the combined tree of a shared-checkout trial is kept in `repo`:
-# what `origin main` held when every session had ended.
 LANDED = "bench/landed"
 MAX_SOCKET_PATH = 100
 GIT_IDENTITY = ["-c", "user.name=Benchmark", "-c", "user.email=benchmark@example.invalid",
                 "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"]
 MAX_TIME_LIMIT = 3600
 TIME_LIMIT = 1200
-# The backlog family's sessions work for hours (issue #879), and its limit
-# is also its default.
 BACKLOG_TIME_LIMIT = 4 * 3600
-# The most a staggered session waits to start. Its time limit starts when it
-# does, so the runner's bound for it is the two added.
 MAX_STAGGER = 600
 DAEMON_START_SECONDS = 15
 GIT_SECONDS = 60
 ORACLE_SECONDS = 300
 EVENT_PAGE = 500
 MAX_EVENT_PAGES = 200
-# The largest state record joined from its parts, as the CLI's reader bounds it.
 MAX_STATUS_RECORD_BYTES = 8 * 1024 * 1024
-# A stream-json transcript holds every message and tool result.
 TRANSCRIPT_BYTES = 64 * 1024 * 1024
 MAX_HOOK_INPUT = 64 * 1024 * 1024
 HOOK_LOG_STDOUT = 16 * 1024
 HOOK_LOG_STDERR = 2 * 1024
 HOOK_LOG_SECONDS = 900
-# How much longer than its entry's own `timeout` hook-log waits for a
-# background hook (issue #288), so the host, not the wrapper, ends one that
-# runs that long. The watcher's entry gives 1,260 s.
 BACKGROUND_MARGIN_SECONDS = 60
-# How long hook-log waits for a killed hook's output before it gives up on
-# a child that still holds its pipes.
 HOOK_LOG_DRAIN_SECONDS = 2
-# The files a Codex apply_patch names (src/hook/codex.rs), as hook-log keeps them.
 PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$|^\*\*\* Move to: (.+)$", re.MULTILINE)
 MAX_PATCH_FILES = 64
 MAX_CONFIG_BYTES = 32 * 1024 * 1024
@@ -114,16 +90,11 @@ MAX_NOTE_BYTES = 1024 * 1024
 CLAUDE_CONFIG_ENV = "LANGSPAN_BENCH_CLAUDE_CONFIG_DIR"
 CLAUDE_BIN_ENV = "LANGSPAN_BENCH_CLAUDE"
 CLAUDE_MODEL_ENV = "LANGSPAN_BENCH_MODEL"
-# Where each real agent's sign-in folder and executable are named.
 HOME_ENVS = {"claude": CLAUDE_CONFIG_ENV, "codex": codex_agent.HOME_ENV}
 BIN_ENVS = {"claude": CLAUDE_BIN_ENV, "codex": codex_agent.BIN_ENV}
 FORBIDDEN_CLAUDE_FLAGS = ("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
                           "--permission-prompt-tool", "--add-dir")
 
-# Tools a Claude Code session may use without a prompt. Reads and edits are
-# limited to the session's own checkout (its working directory). Anything else
-# would need a person's approval, which a headless session cannot get:
-# Claude Code then refuses the call and reports it in permission_denials.
 CLAUDE_TOOLS = (
     "Read(./**)", "Edit(./**)", "Glob", "Grep",
     "Bash(python3 -m unittest:*)", "Bash(git status:*)", "Bash(git diff:*)",
@@ -133,7 +104,6 @@ LANGSPAN_TOOLS = (
     "Bash(langspan status:*)", "Bash(langspan brief:*)", "Bash(langspan commit:*)",
     "Bash(langspan integrate check:*)",
 )
-# A shared-checkout session lands its work by pushing.
 PUSH_TOOLS = ("Bash(git push:*)", "Bash(git pull:*)", "Bash(git fetch:*)", "Bash(git merge:*)")
 # The only built-in tools a session has (`--tools`), the same in every arm.
 # Claude Code's cross-session tools, web access and tool search are not among
@@ -142,17 +112,11 @@ PUSH_TOOLS = ("Bash(git push:*)", "Bash(git pull:*)", "Bash(git fetch:*)", "Bash
 # about 7,000 tokens re-read on each turn of the run of 28 Nov (#624), so the
 # LangSpan arm gets LangSpan's skill as appended system prompt text instead.
 SESSION_TOOLS = ("Bash", "Edit", "Glob", "Grep", "Read", "Write")
-# Denied by name as well, in case a host version offers them anyway.
 DENIED_TOOLS = (
     "ListAgents", "SendMessage", "Task", "Agent", "Workflow", "ToolSearch", "WebSearch", "WebFetch",
     "RemoteTrigger", "ScheduleWakeup", "CronCreate", "CronDelete", "CronList", "PushNotification", "Monitor",
     "TaskStop", "EnterWorktree", "ExitWorktree", "DesignSync", "McpTaskCheck", "NotebookEdit",
 )
-# Every arm denies reading other sessions' branches, refs, stash and files
-# through Git, so that in the LangSpan arm, whose sessions share one
-# repository, the only extra information is what LangSpan sends. Reads of
-# files outside the session's checkout are refused by Read(./**) already.
-# The rules name Git's read commands, so `git add --all` stays allowed.
 GIT_READS = ("log", "diff", "show")
 PEER_GIT_RULES = tuple(
     "Bash(git %s *%s*)" % (verb, pattern) for verb in GIT_READS
@@ -160,9 +124,7 @@ PEER_GIT_RULES = tuple(
                     "--no-index")
 ) + tuple("Bash(git %s*)" % command for command in ("stash", "worktree", "branch", "for-each-ref", "reflog",
                                                        "-C ", "--git-dir", "--work-tree"))
-# No MCP server or hosted connector reaches a session.
 MCP_CONFIG = '{"mcpServers": {}}'
-# Where `install_skill` puts LangSpan's skill, under a home and each checkout.
 SKILL_PATH = Path(".claude", "skills", "langspan", "SKILL.md")
 # Claude Code keeps auto memory in one directory per repository, so the
 # worktrees of the LangSpan arm would share one: a channel between sessions
@@ -171,15 +133,12 @@ SKILL_PATH = Path(".claude", "skills", "langspan", "SKILL.md")
 # setting from elsewhere.
 MEMORY_SETTINGS = '{"autoMemoryEnabled": false}'
 MEMORY_ENV = "CLAUDE_CODE_DISABLE_AUTO_MEMORY"
-# The tool guard's verdict, the last line of a transcript it checked.
 TOOL_CHECK_TYPE = "benchmark_tool_check"
 TOOL_CHECK_EXIT = 3
 GUARD_LINE_BYTES = 8 * 1024 * 1024
 GUARD_STOP_SECONDS = 10
 MAX_UNEXPECTED = 20
 
-# The `Task:` line is what LangSpan shares as the session's task, so it holds
-# the task's one-line statement and nothing else.
 PREAMBLE = (
     "You are session {index} of {total}. You work alone in your own checkout of a small Python package, "
     "on branch `{branch}`, while other sessions work at the same time in checkouts of their own. Make the "
@@ -195,14 +154,9 @@ PREAMBLE = (
     "review and do not change the verdict.\n"
 )
 
-# The repair round (issue #221): one session in the combined tree of a trial
-# whose combined result failed. It is the same job in every arm, so it runs
-# with the worktrees arm's configuration everywhere: the same tools,
-# denials and limits as every session, with no LangSpan and no peer text.
 REPAIR_ARM = "worktrees"
 REPAIR_BRANCH = "bench/repair"
 REPAIR_TIME_LIMIT = 1200
-# How much of the combined check's findings the repair prompt quotes.
 REPAIR_FINDINGS_BYTES = 16 * 1024
 REPAIR_PREAMBLE = (
     "You work alone in a checkout of a small Python package, on branch `{branch}`. {total} sessions worked at the same "
@@ -233,15 +187,12 @@ SHARED_PREAMBLE = (
     "or a reviewer should know in `notes/s{index}.md`, and push it with your work; notes are kept for review "
     "and do not change the verdict.\n"
 )
-# How a session in one checkout commits only its own work: by naming its
-# files, or with LangSpan, which knows which lines are whose.
 SHARED_COMMIT = {
     "shared": "commit only the files you changed (name them to `git add` and `git commit`)",
     "langspan_shared": "commit only your own changes with `langspan commit --mine -m MESSAGE`, which leaves other "
                        "sessions' changes in the checkout as they are",
 }
 
-# push_contention in an arm with a checkout per session (issue #611).
 PUSH_PREAMBLE = (
     "You are session {index} of {total}. You work alone in your own checkout of a small Python package, on "
     "branch `{branch}`, while other sessions work at the same time in checkouts of their own and push to the same "
@@ -303,7 +254,6 @@ def prompt_for(arm, family, assigned, index, handoff_order=None):
     pushing = shared_checkout.lands_by_pushing(isolation(arm), family)
     text = (SHARED_PREAMBLE if arm in SHARED_ARMS else PUSH_PREAMBLE if pushing else PREAMBLE).format(
         index=index, total=len(assigned), branch=session_branch(arm, family, index), task=task["task"],
-        # A task's `private` plan is its own session's alone: no arm shares it.
         details=" ".join(filter(None, (task["details"], task.get("private")))), success=families.SUCCESS[family],
         commit=SHARED_COMMIT.get(arm),
         push_with=" with `git push origin HEAD:main`" if isolation(arm) == "worktree" else "")
@@ -578,7 +528,7 @@ def land_tools(plan):
     the LangSpan arm's sessions that land by pushing."""
     if plan.get("arm") not in LANGSPAN_ARMS or not lands_by_pushing(plan) or not plan.get("langspan"):
         return ()
-    quote = lambda text: "'%s'" % str(text).replace("'", "'\\''")  # noqa: E731
+    quote = lambda text: "'%s'" % str(text).replace("'", "'\\''")  # noqa: E731 a one-line shell quoter
     return ("Bash(%s --state-dir %s land:*)" % (quote(plan["langspan"]), quote(plan["state_dir"])),
             "Bash(langspan land:*)")
 
@@ -658,8 +608,6 @@ def session_env(plan, environ, config_dir=None, index=None):
     configuration with auto memory off, and for Codex its sign-in folder."""
     env = dict(environ)
     if plan["arm"] in LANGSPAN_ARMS and plan.get("langspan"):
-        # The session's own `langspan` commands must reach the coordinator
-        # its hooks name, not a default state directory.
         env["PATH"] = str(Path(plan["langspan"]).parent) + os.pathsep + env.get("PATH", "")
         env["LANGSPAN_STATE_DIR"] = (plan["state_dirs"][two_machines.machine(index)] if plan.get("state_dirs")
                                      else plan["state_dir"])
@@ -704,7 +652,6 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
-# --- Preparation -----------------------------------------------------------
 
 def isolation(arm):
     """`shared` for one checkout every session uses, `worktree` for the
@@ -783,8 +730,6 @@ def prepare_checkouts(work, repo, base, sessions, arm, family=None):
     if isolation(arm) == "worktree":
         shared = work / "shared"
         if pushing:
-            # A clone of that remote, whose `origin/HEAD` names `main`, the
-            # default branch LangSpan's hook routes a push to landing for.
             shared_checkout.prepare(work, repo, ["shared"])
         else:
             git("clone", "-q", "--no-hardlinks", str(repo), str(shared), cwd=work)
@@ -876,13 +821,13 @@ def install_skill(langspan, state_dir, clones, work, variant=DEFAULT_VARIANT):
     skill = home / SKILL_PATH
     if not skill.is_file():
         raise RuntimeError("langspan install --skill wrote no skill at " + str(skill))
-    trimmed = variants.trim_skill(skill.read_text(encoding="utf-8")) if variants.uses_skill_trim(variant) else None
+    text = skill.read_text(encoding="utf-8")
+    if variants.uses_skill_trim(variant):
+        text = variants.trim_skill(text)
     for path in clones:
         (path / SKILL_PATH).parent.mkdir(parents=True, exist_ok=True)
-        if trimmed is not None:
-            (path / SKILL_PATH).write_text(trimmed, encoding="utf-8")
-        else:
-            shutil.copyfile(skill, path / SKILL_PATH)
+        (path / SKILL_PATH).write_text(text, encoding="utf-8")
+    return text
 
 
 class StatusReader:
@@ -1029,15 +974,12 @@ class Coordinator:
         self.log.close()
 
 
-# --- Phases the runner starts ----------------------------------------------
 
 def session_main(plan_path, index):
     """Run session INDEX's agent (the runner's agent command) through the
     tool guard."""
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
     env = session_env(plan, os.environ, agent_home(plan["agent"]), index)
-    # Under --stagger, a session whose task does not change the interface
-    # starts after the others have had that long to change it.
     time.sleep(start_delay(plan, index))
     leader_idx = families.leader(plan["tasks"]) if plan["arm"] == interface_arms.BROADCAST else None
     if plan["arm"] == interface_arms.SEQUENTIAL:
@@ -1199,16 +1141,13 @@ def hook_log_main(log, command, timeout=HOOK_LOG_SECONDS, background=False, comp
         return refused
     at, started = utc_now(), time.monotonic()
     timed_out = False
-    # The hook runs in its own process group so that ending it at the bound
-    # ends every process it started too: a surviving child could act (for
-    # the watcher, record a notice as told) after the host hook has ended.
     hook = []
 
     def end_group():
         try:
             os.killpg(hook[0].pid, signal.SIGKILL)
         except (IndexError, OSError):
-            pass  # Not started yet, or the group has already gone.
+            pass
 
     # Its own group no longer receives a signal the host sends to the
     # wrapper's group: end the hook's group too, then end as that signal
@@ -1265,7 +1204,6 @@ def hook_log_main(log, command, timeout=HOOK_LOG_SECONDS, background=False, comp
         call = {}
     tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     file_path = tool_input.get("file_path")
-    # Codex's apply_patch names its files in the patch, relative to the cwd.
     patch, cwd, patched = tool_input.get("command"), call.get("cwd"), None
     if call.get("tool_name") == "apply_patch" and isinstance(patch, str) and isinstance(cwd, str):
         names = PATCH_FILE.findall(patch)[:MAX_PATCH_FILES]
@@ -1277,11 +1215,9 @@ def hook_log_main(log, command, timeout=HOOK_LOG_SECONDS, background=False, comp
         "file_path": file_path[:4096] if isinstance(file_path, str) else None, "patch_files": patched,
         "exit_code": code, "stdout": stdout[:HOOK_LOG_STDOUT].decode("utf-8", "replace"),
         "stdout_truncated": len(stdout) > HOOK_LOG_STDOUT,
-        # LangSpan's hook logs its coverage and why it said nothing here (#262).
         "stderr": stderr[:HOOK_LOG_STDERR].decode("utf-8", "replace"),
         "background": background, "timed_out": timed_out,
     }) + "\n"
-    # A log that cannot be written must not change the hook's decision.
     try:
         descriptor = os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
@@ -1460,10 +1396,7 @@ def integrate_main(plan_path):
         plan["integration"] = [integration_by_session[i] for i in range(1, plan["sessions"] + 1)]
         plan["merge_logs"] = logs
         plan["duplicates"] = duplicates(plan, repo, base)
-        # Which of the sessions given one task did it: the oracle accepts one.
         plan["pickups"] = pickups(plan, repo, base)
-    # The changed helper as the changer's own branch left it: the oracle
-    # judges from it whether the changer made the change.
     changer = next((index for index, task in enumerate(plan["tasks"], 1) if task["role"] == "changer"), None)
     if changer is not None:
         interface = plan["tasks"][changer - 1]["interface"]
@@ -1504,7 +1437,6 @@ def integrate_shared(plan, plan_path, repo, run_dir):
     return judge(plan, plan_path, checkout, run_dir)
 
 
-# --- The repair round ---------------------------------------------------------
 
 def prepare_repair(repo, base, sessions, work, landed=False, merge_order=None):
     """The combined tree the repair session works in, WORK/repair on
@@ -1649,7 +1581,6 @@ def run_repair(plan, run_dir):
             "run_dir": runner_dir / final["run_id"], "conflicted_merges": conflicted}
 
 
-# --- The run record ----------------------------------------------------------
 
 def transcript_events(text):
     """Every JSON object of a stream-json transcript, in order (or the
@@ -1733,8 +1664,6 @@ def session_totals(results):
             "tokens": tokens, "denials": denials, "models": models}
 
 
-# The new head a landing's result names: Git's `old..new  main -> main`, not
-# a fetch's `-> origin/main`, or `langspan land`'s "Landed SHA on".
 LANDED_HEAD = re.compile(r"\.\.([0-9a-f]{7,40}) +\S+ +-> [^\s/]+$|Landed ([0-9a-f]{7,40}) on ", re.M)
 
 
@@ -1783,8 +1712,6 @@ def rework_episodes(events, landed):
     return found
 
 
-# Git reads that reach other sessions' work in a shared repository: a read
-# command naming all refs or the stash, or a command that lists them.
 PEER_GIT_READ = re.compile(r"\bgit\s+(%s)\b(?P<rest>[^;&|]*)" % "|".join(GIT_READS))
 PEER_GIT_ARGS = re.compile(r"(^|\s)--(all|branches|remotes|glob|reflog)\b|\brefs/|\bstash\b")
 PEER_GIT_LISTS = re.compile(r"\bgit\s+(stash|worktree|branch|for-each-ref|reflog)\b")
@@ -1831,7 +1758,6 @@ def classify_denial(denial, root, work, index, reason=None):
             return "peer_checkout"
     if isinstance(reason, dict):
         return "outside_clone" if reason.get("decision_reason_type") == "workingDir" else "not_allowed"
-    # No reason recorded: only a file tool's own path says where it aimed.
     return "outside_clone" if any(not resolved(field).is_relative_to(root) for field in fields) else "not_allowed"
 
 
@@ -1912,8 +1838,6 @@ def interface_notices(events, hosts):
     return counts
 
 
-# Issue #222: the context LangSpan's hooks added to a session. Tokens are an
-# estimate, as the coordinator's own (langspan_core::BYTES_PER_TOKEN).
 CONTEXT_FIELDS = ("turns", "bytes", "bytes_per_turn", "estimated_tokens_per_turn", "largest_turn_bytes")
 BYTES_PER_TOKEN = 4
 
@@ -2142,7 +2066,6 @@ def stale_section(plan, commands, runner_dir, work):
 
     def transcript(index):
         command, root = commands.get(("agent", "s%d" % index)), checkout_of(plan.get("arm"), work, index)
-        # A command whose stdout file is missing has no transcript, not an empty one.
         raw = text(runner_dir / command["stdout_path"]) if command else None
         roots = seq_roots if sequential else (str(root), str(root.resolve()))
         return (transcript_events(raw) if raw is not None else None), roots
@@ -2157,10 +2080,8 @@ def stale_section(plan, commands, runner_dir, work):
             listed = [git("diff", "--name-only", "-z", "--no-renames", plan["base"], "--", cwd=clone),
                       git("ls-files", "-z", "--others", "--exclude-standard", cwd=clone)]
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
-            # ValueError: a path Git gives that is not UTF-8.
             return None
         return [path for done in listed for path in done.stdout.split("\0") if path]
-    # Read lazily: a family without a change reads nothing.
     transcripts = (transcript(index) for index in range(1, len(plan["tasks"]) + 1))
     committed = (lambda _index, path: text(seq_final / path)) if sequential else (
         lambda index, path: text(checkout_of(plan.get("arm"), work, index) / path))
@@ -2368,7 +2289,6 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
         if primary and landed is not None and session["events"] is not None:
             reworked.append(dict(session=index, **rework_episodes(session["events"], landed)))
         totals, result = session["totals"], session["totals"]["final"]
-        # A backlog's verdicts are per item (record["backlog"]), not per session.
         verdict = oracle["tasks"][index - 1] if oracle and "backlog" not in plan else {}
         if primary:
             token_list.append(totals["tokens"])
@@ -2400,8 +2320,6 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
             "pushes": session["pushes"] if pushing else None,
         })
 
-    # In single_agent, one agent process owns all tasks; aggregate resource
-    # totals over the actual agent sessions so nothing is double-counted.
     counted_tasks = tasks[:1] if single else tasks
 
     def total(field):
@@ -2507,7 +2425,6 @@ def build_record(plan, final, runner_dir, run_dir, events, started_at, total_ela
     if plan["agent"] == "standin":
         record["standin_mode"] = plan["standin_mode"]
     if "backlog" in plan:
-        # Rework per session whose transcript was read; null when the run was not scored.
         record["backlog"] = {"items": oracle["tasks"] if oracle else [], "score": plan.get("backlog_score"),
                              "rework": reworked if landed is not None else None}
     if error:
@@ -2558,7 +2475,6 @@ def load_schema():
     return json.loads((HERE / "run-record.schema.json").read_text(encoding="utf-8"))
 
 
-# --- The summary per arm -----------------------------------------------------
 
 SUMMARY_KEY = ("agent", "family", "sessions", "stagger_s", "arm", "variant")
 
@@ -2604,7 +2520,6 @@ def held_writes(record):
     return refusals["count"], sum(item.get("followed_by") == "admitted_later" for item in refusals["items"])
 
 
-# How the coordinator settles a refusal (H9; docs/usage/the-coordination-report.md).
 H9_OUTCOMES = ("adapted", "retried_unchanged", "waited", "abandoned", "unknown_read", "unknown", "pending")
 
 
@@ -2659,9 +2574,6 @@ def rework(trials, worktrees):
     }
 
 
-# What the results document counts per trial and per condition (issue #172):
-# conflicts the oracle found in the combined tree, merges Git refused,
-# duplicate work, and a person's interventions as stops and questions.
 COUNTED = ("semantic_conflicts", "merge_conflicts", "duplicate_work", "stops", "questions")
 
 
@@ -2775,11 +2687,9 @@ def summarize(records):
             {name: sum(found.get(name, 0) for found in outcomes) for name in H9_OUTCOMES},
             "rework": rework(compared, compared_in.get(key[:-2] + ("worktrees", None), []))
             if key[-2] in LANGSPAN_ARMS else None,
-            # Tasks accepted before any repair, where tasks_accepted is after it.
             "tasks_accepted_by_run": None if not by_run or None in by_run else sum(by_run),
             "elapsed_s": [r.get("elapsed_s") for r in compared],
             "backlog": backlog_figures(compared),
-            # Per count, its sum and the trials with at least one.
             "counts": {name: None if not found or None in found else
                        {"total": sum(found), "trials": sum(value > 0 for value in found)}
                        for name, found in counts.items()},
@@ -2815,7 +2725,6 @@ def summarize_main(paths):
     return 0
 
 
-# --- One run -----------------------------------------------------------------
 
 def manifest_for(plan, clones, repo):
     python = sys.executable
@@ -2943,7 +2852,6 @@ def run(args):
             check_codex_ref_store(work / "shared", base)
             install_main_hooks(langspan, state, work, checkouts, shared_log, variant=plan["variant"])
         elif langspan and shared_log:
-            # One checkout, one workspace: every session's hooks are the same.
             install_hooks(langspan, state, None, checkouts[0], shared_log, workspace=SHARED_WORKSPACE,
                           variant=plan["variant"], agent=plan["agent"])
         elif langspan:
@@ -2953,26 +2861,24 @@ def run(args):
         if langspan and plan["agent"] == "codex":
             for index in range(1, plan["sessions"] + 1):
                 session_temp(work, index).mkdir(mode=0o700)
+        installed_skill = None
         if langspan:
-            install_skill(langspan, state, sorted(set(checkouts)), work, variant=plan["variant"])
+            installed_skill = install_skill(langspan, state, sorted(set(checkouts)), work, variant=plan["variant"])
             for name, path in states.items():
                 if remote:
                     two_machines.write_config(path, False)
                 coordinators[name] = Coordinator(langspan, path, output / (
                     "coordinator-%s.log" % name if name else "coordinator.log"))
         if remote:
-            # Each participant publishes from its first session's workspace,
-            # which covers its other worktrees, and reads the other's.
             for name in two_machines.MACHINES:
                 index = two_machines.MACHINES.index(name) + 1
                 two_machines.enable(langspan_cli, langspan, states[name], workspace_id(index), checkouts[index - 1],
                                     name)
             two_machines.wait_for_peers(langspan_cli, langspan, [states[name] for name in two_machines.MACHINES])
         if args.agent != "standin":
-            # Capture the driver's own hooks and skill before any session can edit the shared checkout.
             plan["agent_commands"] = [
                 session_argv(plan, index, "<prompts[%d]>" % (index - 1),
-                             skill_text(checkouts[index - 1]) if args.agent == "codex" and langspan
+                             installed_skill if args.agent == "codex" and langspan
                              else skill_placeholder(plan["arm"]))
                 for index in range(1, agent_count(plan) + 1)]
         (output / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
@@ -2996,11 +2902,9 @@ def run(args):
             try:
                 read[name] = coordinator.state()
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as failure:
-                # The record reports the context added as unknown; the trial goes on.
                 print(json.dumps({"warning": "cannot read the coordinator's state: %s: %s"
                                              % (type(failure).__name__, failure)}), file=sys.stderr)
         if coordinators and len(read) == len(coordinators):
-            # Session IDs differ between the participants' coordinators.
             coordinator_state = {kind: {key: value for part in read.values() for key, value in part[kind].items()}
                                  for kind in ("sessions", "activity")}
         logs = {}
@@ -3018,7 +2922,6 @@ def run(args):
                 if None not in parts:
                     outcomes = {key: sum(part.get(key, 0) for part in parts) for part in parts for key in part}
             except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as failure:
-                # The record reports the outcomes as unknown; the trial goes on.
                 print(json.dumps({"warning": "cannot read the coordinator's report: %s: %s"
                                              % (type(failure).__name__, failure)}), file=sys.stderr)
         if remote:
@@ -3035,8 +2938,6 @@ def run(args):
     plan["run_id"] = final["run_id"] if final else os.urandom(16).hex()
     record = build_record(plan, final, runner_dir, run_dir, events, started_at, time.monotonic() - started, error,
                           coordinator_state=coordinator_state, refusal_outcomes=outcomes)
-    # The repair round starts only after every session and the oracle have
-    # finished, and the coordinator has stopped.
     decision, reason = repair_decision(record)
     repair = {"status": decision, "reason": reason}
     if decision == "needed":
@@ -3103,7 +3004,6 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, help="a new result directory; required with --run")
     parser.add_argument("--run", action="store_true", help="prepare and run; without it, only print the plan")
     args = parser.parse_args(argv)
-    # The exact driver command line, kept in plan.json with the trial.
     args.command = [sys.executable, str(Path(__file__).resolve()), *argv]
     try:
         if not args.run:

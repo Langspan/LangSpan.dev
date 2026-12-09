@@ -128,8 +128,6 @@ fn colours_and_fonts_go_through_tokens_with_a_dark_value() {
             );
         }
     }
-    // Each colour token the light theme declares has a dark value, except
-    // the site's palette, which the themed tokens name.
     let palette = [
         "--paper",
         "--ink",
@@ -167,8 +165,6 @@ fn the_page_meets_the_floor_for_labels_heads_and_states() {
     ] {
         assert!(style.contains(rule), "missing: {rule}");
     }
-    // Labels and chips use the body face; paths in a table cell or code keep
-    // the monospace.
     let rules = past_tokens(&style);
     for selector in [".chip{", ".live .wire-label-message{"] {
         let at = rules
@@ -177,7 +173,6 @@ fn the_page_meets_the_floor_for_labels_heads_and_states() {
         let body = &rules[at..at + rules[at..].find('}').unwrap()];
         assert!(!body.contains("var(--mono)"), "a mono label: {body}");
     }
-    // A popover is set apart by its border, without a shadow under it.
     let at = rules.find(".live .pop{").unwrap();
     assert!(!rules[at..at + rules[at..].find('}').unwrap()].contains("box-shadow"));
 }
@@ -189,7 +184,6 @@ fn the_page_meets_the_floor_for_labels_heads_and_states() {
 fn the_value_view_is_ordered_outcomes_first_and_places_values_as_text() {
     let start = SHELL.find("<section id=\"value-view\"").unwrap();
     let markup = &SHELL[start..SHELL.find("<!-- The Files panels").unwrap()];
-    // The owner's order (issue #743): value delivered leads.
     let order = [
         "<h2 id=\"value-heading\">Value delivery</h2>",
         "<h2 id=\"value-val\">Value delivered</h2>",
@@ -222,10 +216,7 @@ fn the_value_view_is_ordered_outcomes_first_and_places_values_as_text() {
         );
     }
     assert!(!markup.contains("data-region=\"strip\"") && !markup.contains("id=\"value-cost\""));
-    // The policy allows no style attribute, and the claims table is gone.
     assert!(!markup.contains(" style=") && !markup.contains("vv-claims"));
-    // No controlled-test panel, and no icon in a section title or source tag
-    // (stat cards are drawn without one, and the browser check reads them).
     assert!(!markup.contains("value-test") && !markup.contains("Controlled test"));
     assert!(!markup.contains("data-value-icon") && !VALUE_VIEW.contains("valueIcon"));
     for markup_sink in [
@@ -238,7 +229,6 @@ fn the_value_view_is_ordered_outcomes_first_and_places_values_as_text() {
     }
     assert_eq!(VALUE_VIEW.matches("fetch(").count(), 1);
     assert!(VALUE_VIEW.contains("fetch('/api/value', { headers: { 'X-LangSpan-Token': token }"));
-    // The design floor: the stamp leads the styles, and nothing animates.
     assert!(VALUE_CSS.starts_with("/* Hallmark · v2.0.0 · shape: app screen"));
     assert!(!VALUE_CSS.contains("transition") && !VALUE_CSS.contains("animation"));
 }
@@ -250,8 +240,6 @@ fn the_views_are_live_and_value_with_problems_under_the_canvas() {
     assert!(markup.contains("id=\"view-live\""));
     assert!(markup.contains("id=\"view-value\""));
     assert!(!markup.contains("The Value view arrives with /api/value"));
-    // The owner's design pass (issue #730): no subtitle, no workspace and
-    // branch list, no footer and no Coordinator health.
     for gone in [
         "id=\"context\"",
         "id=\"live-repo\"",
@@ -264,21 +252,15 @@ fn the_views_are_live_and_value_with_problems_under_the_canvas() {
         assert!(!markup.contains(gone), "{gone}");
     }
     assert!(markup.contains("<span id=\"live-agents\">0 agents active</span>"));
-    // The owner restored Pause on 4 December 2026 (WCAG 2.2.2): the view
-    // moves on its own, so a visible control stops it.
     assert!(markup.contains(
         "<button type=\"button\" class=\"live-pause\" aria-label=\"Pause the view\" data-hero-play>Pause</button>"
     ));
     assert!(markup.contains(
         "<p class=\"live-status\"><span data-status-held>0 writes</span> held in the last 10 min</p>"
     ));
-    // + and − are drawn, not typed, so they sit centered.
     for zoom in ["data-cam=\"in\"><svg", "data-cam=\"out\"><svg"] {
         assert!(markup.contains(zoom), "{zoom}");
     }
-    // What is not coordinated is a section of its own, hidden until there
-    // is a problem, after the canvas and outside the Files panels the demo
-    // shows.
     let problems = markup
         .find("<section class=\"panel uncoordinated\" id=\"uncoordinated\"")
         .expect("a section for what is not coordinated");
@@ -293,7 +275,6 @@ fn the_views_are_live_and_value_with_problems_under_the_canvas() {
         "the section is inside the Files panels"
     );
     let script = &SHELL[SHELL.find("<script>").unwrap()..];
-    // An old link to the Files view lands on Live.
     assert!(script.contains("files: 'live'"));
 }
 

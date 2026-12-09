@@ -16,10 +16,7 @@ objectives, EXE-002 Hill climbing, EXE-003 Empirical verification, EXE-006
 Architectural leverage, EXE-007 Constraint preservation, EXE-004 Research
 persistence, EXE-011 First-principles investigation, VER-002 Independent
 test oracle, VER-009 Continuous regression detection, REV-005
-Evidence-bound verification and UX-004 Perceived latency. For token cost,
-add PAR-015 Cache-stable context. For a concurrent
-path add SYS-001 to SYS-003; for the terminal interface add DES-014. If the
-change also restructures code, load `behavioral-equivalence`.
+Evidence-bound verification and UX-004 Perceived latency.
 
 ## Protect first
 
@@ -49,8 +46,7 @@ change also restructures code, load `behavioral-equivalence`.
 5. **Write competing hypotheses**, each with the measurement that would
    refute it.
 6. **Hill-climb.** Make one isolated change, rerun the same workload, run the
-   behavior checks, then keep it or revert it. Record every trial with
-   `python3 -I -B scripts/experiment-ledger.py add --file target/ledger.jsonl`
+   behavior checks, then keep it or revert it. Record every trial
    with its hypothesis, revision, command, metrics and verdict, kept and
    rejected alike.
 7. **Escape a plateau** with a larger design change: batching, an index,
@@ -80,9 +76,6 @@ Answer each question with evidence, or the number isn't ready:
 
 ## Tools
 
-For a storage change, trace the transaction owner and the cost of the read with the [SQLite store example](references/sqlite-store.md).
-
-- For token cost, the [prompt-cache rules](references/prompt-cache.md): `/usage`, `codex exec --json` and separate cache-read and cache-write counts. Tool descriptions, returned results and instructions are separate costs; a clock or ID early in the prompt makes everything after it a full-price read.
 - `benchmarks/hot-path/bench.py` and the other benchmarks in `benchmarks/`.
 - A platform profiler (`perf`, Instruments, `cargo flamegraph`) if it is
   installed; check before relying on one.
@@ -102,7 +95,6 @@ For a storage change, trace the transaction owner and the cost of the read with 
 
 - The baseline and candidate revisions, workload, sample count, hardware,
   distributions and the ledger of trials.
-- The behavior checks run on both revisions, with counts.
 - A reviewer can rerun the benchmark command and reproduce the numbers
   within the reported variance.
 

@@ -159,11 +159,9 @@ fn a_session_that_edited_three_files_today_and_one_yesterday_shows_three() {
     assert!(!summary.truncated);
     assert_eq!(summary.undated, 0);
 
-    // A window that starts before the oldest event holds everything.
     let everything = log.today_from(0, false, at(MIDNIGHT + HOUR));
     let alice = &everything.sessions[0];
     assert_eq!((alice.files_edited, alice.prompts), (4, 5));
-    // The registration, an hour before midnight, is its first event.
     assert_eq!(alice.first_ms, MIDNIGHT - HOUR);
     assert_eq!(everything.sessions.len(), 2, "bob registered too");
 }
@@ -176,7 +174,6 @@ fn each_refusal_in_the_window_is_counted_once_under_its_kind() {
         paths: vec!["src/lib.rs".into()],
         ttl_ms: 60_000,
     };
-    // A hook's tool call: a refused one is a refused write.
     let edit = |id: &str| Command::AdmitTool {
         session_id: "claude-code.alice".into(),
         operation: ToolIdentity {
@@ -194,11 +191,9 @@ fn each_refusal_in_the_window_is_counted_once_under_its_kind() {
         ttl_ms: 30_000,
         called: Vec::new(),
     };
-    // Yesterday: bob holds the file and alice is refused.
     log.run("hold-1", hold.clone(), at(MIDNIGHT - 2 * 60_000));
     let refused = log.run("try-1", edit("try-1"), at(MIDNIGHT - 2 * 60_000 + 1_000));
     assert!(matches!(refused, Outcome::Conflict { .. }), "{refused:?}");
-    // Today: twice more, and a commit the hook held.
     log.run("hold-2", hold, at(MIDNIGHT + 60_000));
     for id in ["try-2", "try-3"] {
         let refused = log.run(id, edit(id), at(MIDNIGHT + 61_000));
@@ -277,7 +272,6 @@ fn a_held_admission_an_intent_and_an_unacknowledged_message_are_open() {
     assert_eq!(open.messages.len(), 1);
     assert_eq!(open.messages[0].waiting_for, ["codex.bob"]);
     assert!(open.handoffs.is_empty());
-    // With no room at all, every list is emptied and what went is counted.
     let mut squeezed = summary.clone();
     squeezed.shrink_until(|_| false);
     assert!(squeezed.sessions.is_empty());
@@ -287,7 +281,6 @@ fn a_held_admission_an_intent_and_an_unacknowledged_message_are_open() {
         squeezed.open.omitted, 3,
         "admission, intent, message: {squeezed:?}"
     );
-    // The admission expires; it is no longer open.
     let later = log.today_from(MIDNIGHT, false, now + 60_001);
     assert!(later.open.admissions.is_empty());
 }
@@ -296,7 +289,6 @@ fn a_held_admission_an_intent_and_an_unacknowledged_message_are_open() {
 fn a_restart_without_an_anchor_leaves_its_events_undated_and_a_reboot_is_placed() {
     let mut log = Log::ready();
     log.edited("claude-code.alice", "src/a.rs", at(MIDNIGHT + 60_000));
-    // An older build restarted the daemon: no anchor for generation 2.
     log.boot(2, 0, None);
     log.run(
         "s2",
@@ -309,7 +301,6 @@ fn a_restart_without_an_anchor_leaves_its_events_undated_and_a_reboot_is_placed(
         10,
     );
     log.edited("codex.carol", "src/b.rs", 20);
-    // Then the machine rebooted: the daemon's clock starts again near zero.
     log.boot(3, 100, Some(MIDNIGHT + 2 * HOUR));
     log.run(
         "s3",
@@ -329,7 +320,6 @@ fn a_restart_without_an_anchor_leaves_its_events_undated_and_a_reboot_is_placed(
         .map(|session| session.session_id.as_str())
         .collect();
     assert_eq!(ids, ["claude-code.alice", "codex.dave"], "{summary:?}");
-    // A registration carries no time: it is placed at the generation's start.
     assert_eq!(summary.sessions[1].first_ms, MIDNIGHT + 2 * HOUR);
     assert_eq!(summary.sessions[1].last_ms, MIDNIGHT + 2 * HOUR + 100);
     assert_eq!(summary.undated, 2, "carol's registration and edit");
@@ -339,7 +329,6 @@ fn a_restart_without_an_anchor_leaves_its_events_undated_and_a_reboot_is_placed(
 fn a_window_that_reaches_before_the_events_read_says_truncated() {
     let mut log = Log::ready();
     log.edited("claude-code.alice", "src/a.rs", at(MIDNIGHT + 60_000));
-    // Only the events from the edit on were read, with the generation's anchor.
     let first_today = log
         .events
         .iter()
@@ -419,9 +408,7 @@ fn another_workspaces_work_is_left_out_unless_every_workspace_is_asked_for() {
 #[test]
 fn a_landing_today_on_yesterdays_check_evidence_is_counted_today() {
     let mut log = Log::ready();
-    // Yesterday: the last edit; the passing check it lands on is reused.
     log.edited("claude-code.alice", "src/a.rs", at(MIDNIGHT - 20 * 60_000));
-    // Today: a landing with nothing recorded before it but its own turn.
     let now = at(MIDNIGHT + 60_000);
     let taken = log.run(
         "land-1",
@@ -477,7 +464,6 @@ fn a_landing_today_on_yesterdays_check_evidence_is_counted_today() {
 #[test]
 fn a_queued_landing_today_after_yesterdays_prompt_edit_and_check_is_dated_today() {
     let mut log = Log::ready();
-    // Yesterday: the last prompt, edit and passing check.
     log.prompted("claude-code.alice", at(MIDNIGHT - 30 * 60_000));
     log.edited("claude-code.alice", "src/a.rs", at(MIDNIGHT - 20 * 60_000));
     let recorded = log.run(
@@ -504,9 +490,6 @@ fn a_queued_landing_today_after_yesterdays_prompt_edit_and_check_is_dated_today(
         matches!(recorded, Outcome::CheckRecorded { .. }),
         "{recorded:?}"
     );
-    // Today: `langspan land` waits in line, holds the turn, renews it, finds
-    // the passing check for the combined tree and pushes. Nothing else is
-    // recorded: the landing reuses yesterday's evidence.
     let now = at(MIDNIGHT + 60_000);
     let take = |queue, turn_id| Command::TakeTurn {
         workspace_id: "work".into(),
@@ -568,7 +551,6 @@ fn a_queued_landing_today_after_yesterdays_prompt_edit_and_check_is_dated_today(
 fn a_read_that_starts_on_an_event_without_a_time_says_truncated() {
     let mut log = Log::ready();
     log.edited("claude-code.alice", "src/old.rs", at(MIDNIGHT + 60_000));
-    // Today: an admission (lease_granted carries no time), then an edit.
     log.run(
         "hold",
         Command::Admit {
@@ -579,13 +561,11 @@ fn a_read_that_starts_on_an_event_without_a_time_says_truncated() {
         at(MIDNIGHT + 2 * 60_000),
     );
     log.edited("codex.bob", "src/lib.rs", at(MIDNIGHT + 3 * 60_000));
-    // The cut fell on the grant: today's first edit was left out.
     let first = log
         .events
         .iter()
         .position(|recorded| matches!(recorded.event, Event::LeaseGranted { .. }))
         .unwrap();
-    // The generation started yesterday, an hour before midnight.
     let anchor = ClockAnchor {
         generation: 1,
         clock_ms: START,
@@ -609,8 +589,6 @@ fn a_read_that_starts_on_an_event_without_a_time_says_truncated() {
         )
     };
     assert!(read(MIDNIGHT).truncated, "{:?}", read(MIDNIGHT));
-    // The first event with a time of its own bounds what was left out: a
-    // window that starts after it misses nothing.
     assert!(!read(MIDNIGHT + 30 * 60_000).truncated);
 }
 

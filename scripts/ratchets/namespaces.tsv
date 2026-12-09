@@ -29,7 +29,7 @@ namespace	git	infrastructure
 role	git::github	module
 role	git::sha1	module
 role	git::observer	module
-namespace	remote	infrastructure
+role	git::remote	module
 namespace	process	infrastructure
 namespace	ipc	infrastructure
 role	ipc::autostart	module
@@ -51,8 +51,8 @@ allow	git::github	process
 allow	git::github	fs
 allow	git::observer	git
 allow	git::observer	git::sha1
-allow	remote	git
-allow	remote	fs
+allow	git::remote	git
+allow	git::remote	fs
 allow	ipc::client	fs
 allow	ipc::autostart	ipc::client
 allow	ipc::autostart	fs
@@ -77,7 +77,7 @@ allow	install::service	install
 allow	install::service	process
 
 # application
-namespace	journal	application
+role	ownership::journal	module
 role	ownership::lines	module
 role	ownership::reformat	module
 role	ownership::formatter	module
@@ -85,11 +85,11 @@ role	ownership::adopt	module
 namespace	ownership	application
 role	ownership::rewrite_hold	feature
 role	ownership::worktree	feature
-namespace	integrate	application
-namespace	landing	application
-namespace	rewrite	application
+role	checks::integrate	module
+role	checks::landing	module
+role	checks::rewrite	module
 role	checks::auto_check	module
-namespace	test_output	application
+role	checks::test_output	module
 namespace	checks	application
 role	checks::definitions	module
 allow	checks	checks::definitions
@@ -121,48 +121,47 @@ role	hook::claude_code	adapter
 role	hook::codex	adapter
 role	hook::cursor	adapter
 role	hook::antigravity	adapter
-role	hook::gemini_removed	adapter
 role	hook::hermes	adapter
-namespace	between_steps	application
-role	between_steps::watch_turn	module
+role	hook::between_steps	module
+role	hook::between_steps::watch_turn	module
 role	hook::spool	module
 role	hook::wait	module
 namespace	refactor	application
 namespace	dispatch	application
 namespace	swarm	application
-allow	ownership	journal
+allow	ownership	ownership::journal
 allow	ownership	ownership::lines
 allow	ownership	ownership::formatter
 allow	ownership::adopt	ownership
 allow	briefing	ownership
 allow	ownership::formatter	ownership
 allow	ownership	ownership::reformat
-allow	checks::auto_check	integrate
-allow	checks::auto_check	landing
-allow	checks::auto_check	test_output
-allow	integrate	test_output
-allow	integrate	journal
-allow	landing	checks::definitions
-allow	landing	integrate
-allow	landing	ownership
-allow	landing	rewrite
-allow	landing	person::value
+allow	checks::auto_check	checks::integrate
+allow	checks::auto_check	checks::landing
+allow	checks::auto_check	checks::test_output
+allow	checks::integrate	checks::test_output
+allow	checks::integrate	ownership::journal
+allow	checks::landing	checks::definitions
+allow	checks::landing	checks::integrate
+allow	checks::landing	ownership
+allow	checks::landing	checks::rewrite
+allow	checks::landing	person::value
 allow	person::count	person::today
 allow	person::git_trouble	person::today
 allow	person::tokens	person::today
 allow	person::tokens	usage
 allow	usage	person::usage_report
 allow	dashboard	person::count
-allow	dashboard	landing
+allow	dashboard	checks::landing
 allow	dashboard	person::value
 allow	person::value	person::today
 allow	person::value	person::tokens
 allow	person::report	person::today
 allow	swarm	hook_workspace
-allow	between_steps	hook_workspace
-allow	between_steps	between_steps::watch_turn
-allow	hook	between_steps::watch_turn
-allow	between_steps	briefing
+allow	hook::between_steps	hook_workspace
+allow	hook::between_steps	hook::between_steps::watch_turn
+allow	hook	hook::between_steps::watch_turn
+allow	hook::between_steps	briefing
 allow	hook	hook_workspace
 allow	hook	ownership
 allow	hook	briefing
@@ -172,11 +171,11 @@ allow	hook	usage
 allow	hook	work_mix::issue_areas
 allow	person::value	work_mix::issue_areas
 allow	refactor	hook
-allow	refactor	landing
-allow	refactor	rewrite
+allow	refactor	checks::landing
+allow	refactor	checks::rewrite
 allow	dispatch	work_mix::issue_areas
-allow	dispatch	journal
-allow	dispatch	landing
+allow	dispatch	ownership::journal
+allow	dispatch	checks::landing
 allow	dispatch	ownership
 allow	dispatch	work_mix::policy
 
@@ -186,15 +185,15 @@ namespace	mcp	interface
 namespace	cli	interface
 role	cli::demo	module
 role	cli::skill	module
-namespace	task_skills	interface
+role	cli::task_skills	module
 allow	cli	cli::demo
 allow	cli	cli::skill
-allow	cli	task_skills
+allow	cli	cli::task_skills
 
 # Not yet, for the same reason: `only store daemon` (dashboard, main, mcp and status_line
 # name store). Only the host adapters and the modules that use the hook contract itself
 # (Config, Operation, the deny texts, execute) may name hook, so a new importer fails (#363).
-only	hook	cli	refactor	cli::skill	hook
+only	hook	cli	refactor	cli::skill	hook	hook::between_steps
 only	graph	daemon
 only	daemon	cli	main
 only	mcp	main

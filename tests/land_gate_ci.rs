@@ -136,6 +136,84 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
     }
 }
 
+fn gate_budget(paths: &[&str]) -> (u64, u64, Value) {
+    let output = Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            r#"
+import json, runpy, sys
+gate = runpy.run_path("scripts/land-tier1.py")
+lanes = gate["plan"](sys.argv[1:])
+print(json.dumps([gate["DISCOVERY"], gate["budget"](lanes), lanes]))
+"#,
+        ])
+        .args(paths)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    (
+        reply[0].as_u64().unwrap(),
+        reply[1].as_u64().unwrap(),
+        reply[2].clone(),
+    )
+}
+
+fn lane_seconds(lane: &Value) -> u64 {
+    lane.as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step[0].as_u64().unwrap())
+        .sum()
+}
+
+#[test]
+fn only_a_change_that_selects_the_wire_contracts_gets_the_longer_tier1_budget() {
+    let config: Value =
+        serde_json::from_str(&fs::read_to_string(".langspan/land.json").unwrap()).unwrap();
+    let outer = config["timeout_s"].as_u64().unwrap();
+
+    let (discovery, budget, lanes) = gate_budget(&["src/lib.rs", "tests/store.rs"]);
+    assert_eq!(
+        budget, 59,
+        "a change without wire inputs keeps the 59 s tier1 budget"
+    );
+    for lane in lanes.as_array().unwrap() {
+        assert!(discovery + lane_seconds(lane) <= budget, "{lane}");
+    }
+
+    let (discovery, budget, lanes) = gate_budget(&["src/protocol.rs"]);
+    assert_eq!(
+        budget, 124,
+        "the wire contracts get room to rebuild langspan for tests"
+    );
+    assert!(
+        budget < outer,
+        "land.json must outlast the longest tier1 budget"
+    );
+    let mut wire = 0;
+    for lane in lanes.as_array().unwrap() {
+        let steps = lane.as_array().unwrap();
+        let is_wire = steps
+            .iter()
+            .any(|step| step[1].to_string().contains("tolerant_responses"));
+        if is_wire {
+            wire += 1;
+            assert_eq!(steps.len(), 1);
+            assert_eq!(steps[0][0], 120);
+        } else {
+            assert!(
+                discovery + lane_seconds(lane) <= 59,
+                "only the wire lane may use the longer budget: {lane}"
+            );
+        }
+        assert!(discovery + lane_seconds(lane) <= budget, "{lane}");
+    }
+    assert_eq!(wire, 1);
+}
+
 #[test]
 fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     let config: Value =
@@ -144,7 +222,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
         config["gate"],
         json!(["sh", "scripts/land-gate.sh", "tier1"])
     );
-    assert_eq!(config["timeout_s"], 60);
+    assert_eq!(config["timeout_s"], 130);
     assert_eq!(config["quarantine"], ".langspan/quarantine.json");
     let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
     assert!(gate.contains("tier1) exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"));
@@ -197,7 +275,14 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     }
     assert_eq!(
         lanes[1][0][1],
-        json!(["cargo", "check", "--locked", "-p", "langspan"])
+        json!([
+            "cargo",
+            "check",
+            "--locked",
+            "--all-targets",
+            "-p",
+            "langspan"
+        ])
     );
 }
 
@@ -209,7 +294,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         &["docs/roadmap.md"],
         &["scripts/check.sh"],
         &["scripts/model-refs.py"],
-        &["src/task_skills/land.md"],
+        &["src/cli/task_skills/land.md"],
     ] {
         let plan = gate_plan(paths);
         assert!(plan[2][1].as_array().unwrap().is_empty());
@@ -243,6 +328,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
             "cargo",
             "check",
             "--locked",
+            "--all-targets",
             "-p",
             "langspan",
             "-p",
@@ -251,7 +337,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
     );
     assert_eq!(
         gate_plan(&["Cargo.lock"])[2][1][0][1],
-        json!(["cargo", "check", "--locked", "--workspace"])
+        json!(["cargo", "check", "--locked", "--all-targets", "--workspace"])
     );
 }
 
@@ -284,7 +370,7 @@ fn every_trunk_push_runs_the_linux_full_lane_and_reports_a_failure() {
         .unwrap();
     for required in [
         "needs: [linux-result, trunk-decisions, trunk-typescript, workflows]",
-        "github.event_name == 'push' && github.ref == 'refs/heads/trunk' && contains(needs.*.result, 'failure')",
+        "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/trunk' && contains(needs.*.result, 'failure')",
         "needs.linux-result.outputs.failed",
         "issues: write",
         "group: trunk-red\n      queue: max",
@@ -294,8 +380,199 @@ fn every_trunk_push_runs_the_linux_full_lane_and_reports_a_failure() {
     ] {
         assert!(red.contains(required), "{required}");
     }
+    assert!(!red.contains("always()"), "{red}");
     assert!(!red.contains("actions/checkout"));
     assert!(!red.contains("contents: write"));
+}
+
+struct Run<'a> {
+    cancelled: bool,
+    event_name: &'a str,
+    git_ref: &'a str,
+    linux_result: &'a str,
+    linux_outcome: &'a str,
+    trunk_decisions: &'a str,
+    trunk_typescript: &'a str,
+    workflows: &'a str,
+}
+
+impl Run<'_> {
+    fn value(&self, key: &str) -> &str {
+        match key {
+            "github.event_name" => self.event_name,
+            "github.ref" => self.git_ref,
+            "needs.linux-result.result" => self.linux_result,
+            "needs.linux-result.outputs.outcome" => self.linux_outcome,
+            "needs.trunk-decisions.result" => self.trunk_decisions,
+            "needs.trunk-typescript.result" => self.trunk_typescript,
+            "needs.workflows.result" => self.workflows,
+            other => panic!("trunk-red's condition reads {other}, which this test doesn't model"),
+        }
+    }
+
+    fn results(&self) -> [&str; 4] {
+        [
+            self.linux_result,
+            self.trunk_decisions,
+            self.trunk_typescript,
+            self.workflows,
+        ]
+    }
+}
+
+fn either<'a>(input: &'a str, run: &Run<'_>) -> (bool, &'a str) {
+    let (mut value, mut rest) = both(input, run);
+    while let Some(after) = rest.trim_start().strip_prefix("||") {
+        let (next, after) = both(after, run);
+        value |= next;
+        rest = after;
+    }
+    (value, rest.trim_start())
+}
+
+fn both<'a>(input: &'a str, run: &Run<'_>) -> (bool, &'a str) {
+    let (mut value, mut rest) = negated(input, run);
+    while let Some(after) = rest.trim_start().strip_prefix("&&") {
+        let (next, after) = negated(after, run);
+        value &= next;
+        rest = after;
+    }
+    (value, rest.trim_start())
+}
+
+fn negated<'a>(input: &'a str, run: &Run<'_>) -> (bool, &'a str) {
+    let input = input.trim_start();
+    match input.strip_prefix('!') {
+        Some(after) if !after.starts_with('=') => {
+            let (value, rest) = negated(after, run);
+            (!value, rest)
+        }
+        _ => term(input, run),
+    }
+}
+
+fn term<'a>(input: &'a str, run: &Run<'_>) -> (bool, &'a str) {
+    if let Some(after) = input.strip_prefix('(') {
+        let (value, rest) = either(after, run);
+        return (
+            value,
+            rest.strip_prefix(')').expect("a closing parenthesis"),
+        );
+    }
+    if let Some(after) = input.strip_prefix("always()") {
+        return (true, after);
+    }
+    if let Some(after) = input.strip_prefix("cancelled()") {
+        return (run.cancelled, after);
+    }
+    if let Some(after) = input.strip_prefix("contains(needs.*.result, '") {
+        let (wanted, rest) = after.split_once("')").expect("a closed contains()");
+        return (run.results().contains(&wanted), rest);
+    }
+    let end = input
+        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
+        .unwrap_or(input.len());
+    let (key, rest) = input.split_at(end);
+    let rest = rest.trim_start();
+    let (equal, rest) = match rest.strip_prefix("==") {
+        Some(rest) => (true, rest),
+        None => (false, rest.strip_prefix("!=").expect("== or !=")),
+    };
+    let (literal, rest) = rest
+        .trim_start()
+        .strip_prefix('\'')
+        .and_then(|rest| rest.split_once('\''))
+        .expect("a quoted string");
+    ((run.value(key) == literal) == equal, rest)
+}
+
+fn files_trunk_red(ci: &str, run: &Run<'_>) -> bool {
+    let red = ci.split("\n  trunk-red:\n").nth(1).unwrap();
+    let condition = red
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("if:"))
+        .unwrap()
+        .trim();
+    let condition = condition
+        .strip_prefix("${{")
+        .and_then(|inner| inner.strip_suffix("}}"))
+        .unwrap_or(condition);
+    let (value, rest) = either(condition, run);
+    assert!(rest.trim().is_empty(), "unparsed {rest:?} in {condition:?}");
+    value
+}
+
+#[test]
+fn trunk_red_files_every_failure_but_one_in_a_cancelled_run() {
+    let ci = fs::read_to_string(".github/workflows/check.yml").unwrap();
+    let push = || Run {
+        cancelled: false,
+        event_name: "push",
+        git_ref: "refs/heads/trunk",
+        linux_result: "success",
+        linux_outcome: "success",
+        trunk_decisions: "success",
+        trunk_typescript: "success",
+        workflows: "success",
+    };
+    let linux = |outcome| Run {
+        linux_result: "failure",
+        linux_outcome: outcome,
+        ..push()
+    };
+    for (case, run, files) in [
+        (
+            "a shard cancelled by its job timeout in a run that wasn't cancelled",
+            linux("cancelled"),
+            true,
+        ),
+        (
+            "a run cancelled by concurrency or by hand",
+            Run {
+                cancelled: true,
+                ..linux("cancelled")
+            },
+            false,
+        ),
+        (
+            "linux-result failed before it wrote an outcome",
+            linux(""),
+            true,
+        ),
+        ("a shard failed", linux("failure"), true),
+        (
+            "no shard ran in a run that wasn't cancelled",
+            linux("skipped"),
+            true,
+        ),
+        (
+            "the frozen decisions failed",
+            Run {
+                trunk_decisions: "failure",
+                ..push()
+            },
+            true,
+        ),
+        (
+            "the workflows check failed",
+            Run {
+                workflows: "failure",
+                ..push()
+            },
+            true,
+        ),
+        ("everything passed", push(), false),
+        (
+            "a failure on another branch",
+            Run {
+                git_ref: "refs/heads/main",
+                ..linux("failure")
+            },
+            false,
+        ),
+    ] {
+        assert_eq!(files_trunk_red(&ci, &run), files, "{case}");
+    }
 }
 
 #[test]
@@ -339,5 +616,78 @@ fn proposed_queue_requires_the_hold_workflow_on_the_checked_group() {
         "scripts/watch-merge-queue.py",
     ] {
         assert!(watcher.contains(required), "{required}");
+    }
+}
+
+#[test]
+fn the_land_gate_and_release_proof_never_retry_a_test() {
+    let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
+    let retries: Vec<&str> = gate
+        .lines()
+        .filter(|line| line.contains("NEXTEST_RETRIES="))
+        .collect();
+    assert!(!retries.is_empty(), "land-gate.sh sets no NEXTEST_RETRIES");
+    for line in retries {
+        assert!(line.contains("NEXTEST_RETRIES=0"), "{line}");
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn the_gate_runs_its_tests_in_a_short_root_of_its_own_and_checks_only_that_root_for_strays() {
+    for (stray_exit, gate_exit, last) in [
+        (1, 1, "land-gate: stray followers failed (exit 1)"),
+        (0, 0, "land-gate: passed"),
+    ] {
+        let root = support::scratch_dir("ls-gate-strays");
+        let caller_tmp = root.join("tmp");
+        fs::create_dir_all(&caller_tmp).unwrap();
+        fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
+        fs::write(root.join("gate-tests.sh"), "echo 'test(=named)'\n").unwrap();
+        fs::write(
+            root.join("test-foreign-home.sh"),
+            "echo \"$LANGSPAN_TEST_SCRATCH_ROOT\" > \"$(dirname \"$0\")/tests-root\"\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("stray-followers.py"),
+            format!(
+                "import os, sys\nmode, recorded, *dirs = sys.argv[1:]\nassert all(os.path.isdir(d) for d in dirs)\nassert mode == '--record' or os.path.isfile(recorded)\nopen(os.path.join(os.path.dirname(__file__), 'calls'), 'a').write(' '.join(sys.argv[1:]) + '\\n')\nsys.exit(0 if mode == '--record' else {stray_exit})\n"
+            ),
+        )
+        .unwrap();
+        let gate = Command::new("sh")
+            .arg("land-gate.sh")
+            .current_dir(&root)
+            .env("LANGSPAN_GATE_ONLY", root.join("named"))
+            .env("TMPDIR", &caller_tmp)
+            .env_remove("LANGSPAN_GATE_FAILURES")
+            .env_remove("LANGSPAN_TEST_SCRATCH_ROOT")
+            .output()
+            .unwrap();
+        let calls = fs::read_to_string(root.join("calls")).unwrap_or_default();
+        let tests_root = fs::read_to_string(root.join("tests-root")).unwrap_or_default();
+        let words: Vec<&str> = calls.split_whitespace().collect();
+        let (recorded, scratch) = (
+            words.get(1).copied().unwrap_or(""),
+            words.get(2).copied().unwrap_or(""),
+        );
+        let left = [recorded, scratch]
+            .iter()
+            .filter(|path| !path.is_empty() && std::path::Path::new(path).exists())
+            .count();
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(gate.status.code(), Some(gate_exit), "{gate:?}");
+        let log = String::from_utf8(gate.stdout).unwrap();
+        assert_eq!(log.lines().last(), Some(last), "{log}");
+        assert_eq!(
+            calls,
+            format!("--record {recorded} {scratch}\n--baseline {recorded} {scratch}\n"),
+            "{log}"
+        );
+        let name = scratch.strip_prefix("/tmp/").unwrap_or_default();
+        assert!(name.len() == 4 && name.starts_with('l'), "{scratch}");
+        assert_eq!(tests_root, format!("{scratch}\n"), "{log}");
+        assert_eq!(left, 0, "{recorded} or {scratch} outlived the gate");
     }
 }

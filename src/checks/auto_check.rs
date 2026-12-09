@@ -26,7 +26,8 @@ mod build_errors;
 mod timing;
 pub use timing::Timing;
 
-use crate::{integrate, registration::Registration, test_output};
+use super::{integrate, test_output};
+use crate::ids::registration::Registration;
 use langspan_core::{
     AutoCheck, CheckReport, CheckResult, Command, InterfaceCause, InterfaceChange,
     MAX_CAUSE_DEPENDENTS, MAX_REPORT_DEPENDENT_PATHS, NOTICE_DEPENDENTS, Outcome, TestResults,
@@ -92,6 +93,18 @@ impl Runs {
             cancel,
             group,
         }
+    }
+
+    fn spawn(
+        &self,
+        run: u64,
+        cancel: Arc<AtomicBool>,
+        f: impl FnOnce(Entered) + Send + 'static,
+    ) -> std::io::Result<std::thread::JoinHandle<()>> {
+        let entered = self.enter(run, cancel);
+        std::thread::Builder::new()
+            .name("langspan-auto-check".into())
+            .spawn(move || f(entered))
     }
     /// Counts another program the coordinator started, its process group
     /// already known, as running until the guard is dropped: a wake's host
@@ -265,7 +278,6 @@ impl Pending {
     }
 }
 
-// Every waiting change's mentioning files fit one report.
 const _: () = assert!(MAX_PENDING * NOTICE_DEPENDENTS <= MAX_REPORT_DEPENDENT_PATHS);
 
 /// Which of the check's two commands a run is.
@@ -389,6 +401,14 @@ struct Workspace {
     index_scanned: bool,
 }
 
+impl Workspace {
+    fn cancelling(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|running| running.cancel.load(Ordering::SeqCst))
+    }
+}
+
 /// The worker loop. `record` sends a command to the state owner and returns
 /// its outcome, or `None` when the owner could not be reached. With a
 /// registration, the owner refuses the command unless the workspace still
@@ -407,6 +427,7 @@ pub fn worker(
     loop {
         let wait = workspaces
             .values()
+            .filter(|workspace| !workspace.cancelling())
             .filter_map(|workspace| workspace.due)
             .min()
             .map_or(Duration::from_secs(1), |due| {
@@ -428,8 +449,6 @@ pub fn worker(
                 workspace_id,
                 change,
             }) => {
-                // Only for a check this worker runs: one it has not heard of
-                // yet is told by the session's own boundary.
                 let workspace = workspaces.entry(workspace_id).or_default();
                 if workspace
                     .pending
@@ -441,9 +460,6 @@ pub fn worker(
                     }
                     workspace.pending.push(change);
                 }
-                // A change found after its regular check ended starts the
-                // wider check on that tree; one found while a check runs, or
-                // before its writes' boundary, waits for that check.
                 if workspace.running.is_none() {
                     workspace.debounce(timing.now(), timing.debounce);
                 }
@@ -465,23 +481,16 @@ pub fn worker(
                 let Some(running) = workspace.running.take_if(|running| running.run == run) else {
                     continue;
                 };
-                // Turned off or changed after the command ended: whatever
-                // it found is not reported.
                 let ended = if running.cancel.load(Ordering::SeqCst) {
                     Ended::Cancelled
                 } else {
                     ended
                 };
                 if !matches!(ended, Ended::Done(_) | Ended::Cancelled) {
-                    // The tree moved on, or could not be taken: the wider
-                    // check waits for a regular result on the tree as it is.
                     workspace.last_regular = None;
                 }
                 match ended {
                     Ended::Done(finished) => {
-                        // Writes that came after the run last compared the
-                        // tree are not in its result: they get a run of
-                        // their own.
                         let (running, late) = running.split();
                         let newer = !late.is_empty();
                         if newer {
@@ -490,8 +499,6 @@ pub fn worker(
                         }
                         let index_incomplete = match &running.kind {
                             Kind::Regular => {
-                                // A regular result on a tree the wider check
-                                // can follow on.
                                 workspace.last_regular =
                                     (!matches!(finished.result, CheckResult::Inconclusive {}))
                                         .then(|| {
@@ -514,8 +521,6 @@ pub fn worker(
                         if !running.sessions.is_empty() {
                             report(&record, &workspace_id, running, *finished, index_incomplete);
                         }
-                        // The wider check follows on the same tree, unless
-                        // newer writes are checked first.
                         if !newer
                             && !workspace.pending.is_empty()
                             && workspace.last_regular.is_some()
@@ -523,10 +528,6 @@ pub fn worker(
                             workspace.due.get_or_insert_with(|| timing.now());
                         }
                     }
-                    // A session's new writes are checked on the new tree;
-                    // the run's sessions are told that result instead. A
-                    // wider run whose tree had already moved on is the same:
-                    // the regular check of the new tree comes first.
                     Ended::Changed(_)
                         if running.wrote_meanwhile() || !workspace.waiting.is_empty() =>
                     {
@@ -537,12 +538,7 @@ pub fn worker(
                         workspace.waiting.extend(running.sessions.into_keys());
                         workspace.due.get_or_insert_with(|| timing.now());
                     }
-                    // No session wrote: the command itself, or something
-                    // outside any session, changed the tree. Its result is
-                    // about no tree, and the sessions are told so.
                     Ended::Changed(Some(finished)) => {
-                        // A wider run that changed the tree itself is not run
-                        // again for the same changes: it reports inconclusive.
                         if let Kind::Wider { causes, .. } = &running.kind {
                             workspace
                                 .pending
@@ -568,33 +564,20 @@ pub fn worker(
                 workspace.first = None;
                 continue;
             };
-            if workspace
-                .running
-                .as_ref()
-                .is_some_and(|running| running.cancel.load(Ordering::SeqCst))
-            {
-                // A stopped run has yet to report; start after it has.
-                workspace.due = Some(now + Duration::from_millis(100));
+            if workspace.cancelling() {
                 continue;
             }
             if let Some(running) = &mut workspace.running {
-                // The run decides on its own thread whether the tree moved.
-                // These sessions share its result only if it compares the
-                // tree after this request and finds it unchanged.
                 let request = running.recheck.requested.fetch_add(1, Ordering::SeqCst) + 1;
                 for session in std::mem::take(&mut workspace.waiting) {
                     running.wrote_again(session, request);
                 }
             } else if !still_enabled(&record, &check, &of) {
-                // A turn-off or move that did not reach this worker: nothing
-                // runs.
                 workspace.check = None;
                 workspace.waiting.clear();
             } else if let (kind, sessions) = workspace.next_run(&check)
                 && !sessions.is_empty()
             {
-                // What runs: the regular command, or the wider one, whole
-                // and with its own name and limit, never a rerun.
                 let (command, rerun_max) = match (&kind, &check.on_interface_change) {
                     (Kind::Wider { .. }, Some(wider)) => (
                         AutoCheck {
@@ -629,28 +612,22 @@ pub fn worker(
                     writes.clone(),
                 );
                 let (workspace_id, run) = (workspace_id.clone(), next_run);
-                // Counted before the thread starts, so the daemon never sees
-                // a moment with the run going and uncounted.
-                let entered = runs.enter(run, cancel);
-                let started = std::thread::Builder::new()
-                    .name("langspan-auto-check".into())
-                    .spawn(move || {
-                        let entered = entered;
-                        let ended = run_once(
-                            &of.root,
-                            &command,
-                            expect.as_deref(),
-                            &entered,
-                            &recheck,
-                            rerun_max,
-                            &writes,
-                        );
-                        let _ = sender.send(Message::Finished {
-                            workspace_id,
-                            run,
-                            ended,
-                        });
+                let started = runs.spawn(run, cancel, move |entered| {
+                    let ended = run_once(
+                        &of.root,
+                        &command,
+                        expect.as_deref(),
+                        &entered,
+                        &recheck,
+                        rerun_max,
+                        &writes,
+                    );
+                    let _ = sender.send(Message::Finished {
+                        workspace_id,
+                        run,
+                        ended,
                     });
+                });
                 match started {
                     Ok(_) => workspace.running = Some(running),
                     Err(error) => log(
@@ -770,9 +747,8 @@ impl Workspace {
 }
 
 fn log(event: &str, workspace_id: &str, detail: &str) {
-    eprintln!(
-        "{}",
-        serde_json::json!({"level":"warn","event":event,"workspace_id":workspace_id,"detail":detail})
+    crate::text::log_line::log_json(
+        &serde_json::json!({"level":"warn","event":event,"workspace_id":workspace_id,"detail":detail}),
     );
 }
 
@@ -784,15 +760,9 @@ fn report(
     finished: Finished,
     index_incomplete: bool,
 ) {
-    // Moved, switched, removed or turned off after the run ended, before the
-    // worker heard: the result is about a checkout the workspace no longer
-    // is. The record carries the registration too, so a move or removal
-    // after this read is refused by the state owner.
     if !still_enabled(record, &running.check, &running.of) {
         return;
     }
-    // A wider run is recorded under the wider command's own name, with the
-    // interface change it ran for.
     let (check, interface, dependent_paths) =
         match (&running.kind, &running.check.on_interface_change) {
             (Kind::Wider { causes, .. }, Some(wider)) => {
@@ -830,7 +800,7 @@ fn report(
     let command = Command::RecordCheck {
         workspace_id: workspace_id.into(),
         name: check.name.clone(),
-        command: crate::landing::command_line(&check.argv),
+        command: crate::checks::landing::command_line(&check.argv),
         tree_oid: finished.tree,
         head_oid: finished.head,
         inputs: Vec::new(),
@@ -847,11 +817,10 @@ fn report(
             errors: finished.errors,
         })),
         writes_before: finished.tests.as_ref().map(|_| finished.writes_before),
-        // An automatic check's command holds no secret (`refuse_secrets`).
         command_id: finished
             .tests
             .as_ref()
-            .map(|_| crate::landing::command_id(&check.argv)),
+            .map(|_| crate::checks::landing::command_id(&check.argv)),
         tests: finished.tests,
         rerun: finished.rerun,
     };
@@ -886,6 +855,21 @@ fn report(
     );
 }
 
+fn snapshot_with_write_generation<E>(
+    writes: &WriteCounts,
+    workspace_id: &str,
+    take_snapshot: impl FnOnce() -> Result<(Option<String>, String), E>,
+) -> Result<(u64, Option<String>, String), E> {
+    let writes_before = writes
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(workspace_id)
+        .copied()
+        .unwrap_or(0);
+    let (head, before) = take_snapshot()?;
+    Ok((writes_before, head, before))
+}
+
 /// One run: the tree before, the command, the tree after; then, for a quick
 /// failure that named its failing tests, the command again on that tree.
 /// With `expect`, a tree other than that one runs nothing ([`Ended::Moved`]).
@@ -899,19 +883,14 @@ fn run_once(
     writes: &WriteCounts,
 ) -> Ended {
     let (cancel, group) = (&*entered.cancel, &entered.group);
-    // Taken before the tree: a write recorded after this, even one the tree
-    // no longer shows when the rerun ends, keeps the two runs uncompared.
-    let writes_before = writes
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&check.workspace_id)
-        .copied()
-        .unwrap_or(0);
     let snapshot = || integrate::working_tree(root, Instant::now() + SNAPSHOT);
-    let (head, before) = match snapshot() {
-        Ok(tree) => tree,
-        Err(error) => return Ended::Failed(format!("could not take the working tree: {error}")),
-    };
+    let (writes_before, head, before) =
+        match snapshot_with_write_generation(writes, &check.workspace_id, snapshot) {
+            Ok(snapped) => snapped,
+            Err(error) => {
+                return Ended::Failed(format!("could not take the working tree: {error}"));
+            }
+        };
     if cancel.load(Ordering::SeqCst) {
         return Ended::Cancelled;
     }
@@ -920,9 +899,6 @@ fn run_once(
     }
     let limit = Duration::from_secs(u64::from(check.timeout_s));
     let tree_changed = |deadline: Instant| {
-        // Asked only when a session wrote again, and never past the
-        // command's own time limit. A tree that cannot be taken now is
-        // treated as changed: the next run says why.
         let request = recheck.requested.load(Ordering::SeqCst);
         if request <= recheck.confirmed.load(Ordering::SeqCst) {
             return false;
@@ -942,11 +918,8 @@ fn run_once(
     let ran = match ran {
         Some(ran) => ran,
         None if cancel.load(Ordering::SeqCst) => return Ended::Cancelled,
-        // Stopped because a session's writes changed the tree.
         None => return Ended::Changed(None),
     };
-    // Every request made before this snapshot is answered by it, and the
-    // answer is whether the tree still is the one the command ran on.
     let held_still = || {
         let request = recheck.requested.load(Ordering::SeqCst);
         let held = snapshot().map(|(_, after)| after == before)?;
@@ -962,8 +935,6 @@ fn run_once(
     if cancel.load(Ordering::SeqCst) {
         return Ended::Cancelled;
     }
-    // As `check run` decides: a result is about a tree only if the tree held
-    // still while it ran.
     let (result, timed_out_s) = match ran {
         _ if !held => (CheckResult::Inconclusive {}, None),
         Exit::Code(0) => (CheckResult::Passed {}, None),
@@ -976,10 +947,6 @@ fn run_once(
         CheckResult::Failed { .. } => output.tests(false, &[]),
         CheckResult::Inconclusive {} => None,
     };
-    // A quick failure that named a failing test runs once more on the same
-    // tree, stopped by a tree change like any run and at the rerun bound:
-    // the known failure waits at most that long. Only the tests it names
-    // are kept: its result is no record.
     let mut rerun = None;
     if let Some(first) = &tests
         && !first.failed.is_empty()
@@ -989,8 +956,6 @@ fn run_once(
         match run_command(root, &check.argv, limit.min(rerun_max), group, stop) {
             Ok((Some(Exit::Code(code)), _, again)) => match held_still() {
                 Ok(true) => rerun = again.tests(code == 0, &first.failed),
-                // Changed while it ran again: the first result stands, and
-                // the writes get a run of their own.
                 Ok(false) => {}
                 Err(error) => log(
                     "auto_check_rerun_failed",
@@ -1053,8 +1018,6 @@ impl Output {
             test_output::MAX_OUTPUT_BYTES
         };
         if self.bytes.len() > bound {
-            // Past the whole-output bound only the end is kept, so a long
-            // output costs one move of the bound and then small ones.
             let excess = self.bytes.len() - KEPT_BYTES;
             self.bytes.drain(..excess);
             self.cut = true;
@@ -1089,7 +1052,41 @@ fn run_command(
         .map_err(|e| format!("cannot create a pipe for the check's output: {e}"))?;
     let started = Instant::now();
     let deadline = started + limit;
-    let (mut child, group) =
+    struct ProcessGroupSlotGuard<'a> {
+        child: std::process::Child,
+        group: crate::process::group::ProcessGroup,
+        slot: &'a Group,
+        exited: bool,
+    }
+
+    impl<'a> ProcessGroupSlotGuard<'a> {
+        fn new(
+            child: std::process::Child,
+            group: crate::process::group::ProcessGroup,
+            slot: &'a Group,
+        ) -> Self {
+            *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(group.clone());
+            Self {
+                child,
+                group,
+                slot,
+                exited: false,
+            }
+        }
+    }
+
+    impl Drop for ProcessGroupSlotGuard<'_> {
+        fn drop(&mut self) {
+            if !self.exited {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+            }
+            let _ = self.group.kill();
+            *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+
+    let (child, group) =
         crate::process::group::GroupCommand::configured(Path::new(program), |command| {
             command
                 .args(args)
@@ -1100,18 +1097,7 @@ fn run_command(
         })
         .spawn()
         .map_err(|e| format!("cannot start {program:?}: {e}"))?;
-    let set_slot = |held| *slot.lock().unwrap_or_else(|e| e.into_inner()) = held;
-    // Held until the group's last kill, so `Runs::cancel_all` can kill it
-    // while this thread is held elsewhere.
-    set_slot(Some(group.clone()));
-    // The pipe's writing ends now belong to the command alone, so the
-    // reader sees its end when the command's process group is gone.
-    let stop_all = |child: &mut std::process::Child| {
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = group.kill();
-        set_slot(None);
-    };
+    let mut process = ProcessGroupSlotGuard::new(child, group, slot);
     let kept = Arc::new(Mutex::new(Output::default()));
     let (finished_reading, read_done) = mpsc::channel::<()>();
     let reading = {
@@ -1132,33 +1118,28 @@ fn run_command(
             })
     };
     if let Err(error) = reading {
-        stop_all(&mut child);
         return Err(format!("cannot read the check's output: {error}"));
     }
     let mut last_poll = Instant::now();
     let exit = loop {
-        let status = match child.try_wait() {
+        let status = match process.child.try_wait() {
             Ok(status) => status,
             Err(error) => {
-                stop_all(&mut child);
                 return Err(format!("cannot wait for the check: {error}"));
             }
         };
         match status {
-            Some(status) => break Some(status.code().map_or(Exit::Signal, Exit::Code)),
+            Some(status) => {
+                process.exited = true;
+                break Some(status.code().map_or(Exit::Signal, Exit::Code));
+            }
             None if started.elapsed() >= limit => {
-                let _ = child.kill();
-                let _ = child.wait();
                 break Some(Exit::TimedOut);
             }
             None => {
-                // `stop` may take a snapshot: asked at most ten times a
-                // second, and never past the time limit.
                 if last_poll.elapsed() >= Duration::from_millis(100) {
                     last_poll = Instant::now();
                     if stop(deadline) {
-                        let _ = child.kill();
-                        let _ = child.wait();
                         break None;
                     }
                 }
@@ -1168,8 +1149,7 @@ fn run_command(
             }
         }
     };
-    let _ = group.kill();
-    set_slot(None);
+    drop(process);
     // A process that left the group can hold the pipe open: its output is
     // not waited for beyond a second.
     let _ = read_done.recv_timeout(Duration::from_secs(1));
@@ -1255,8 +1235,6 @@ mod tests {
         .unwrap();
         let record = |_: Option<&Registration>, id: String, command: Command| {
             if let Command::StatusRecords { after: None, .. } = command {
-                // Every record on one page: the store's paging is tested
-                // with it.
                 let (_, records) = langspan_core::status_records(&state, None).ok()?;
                 let records = records.map(|(_, record)| record).collect();
                 return Some(Outcome::StatusRecords {
@@ -1270,7 +1248,6 @@ mod tests {
                 summary: Some(summary),
             } = &mut outcome
             {
-                // As if no part fitted one frame.
                 langspan_core::shrink_status(state, summary, |_, _| false);
                 assert!(summary.omitted.iter().any(|part| part == "workspaces"));
             }
@@ -1290,11 +1267,9 @@ mod tests {
         let second = runs.enter(2, two.clone());
         drop(first);
         assert!(runs.any(), "run 2 still goes");
-        // A run that does not end in time is reported, not waited on.
         assert!(!runs.cancel_all(Duration::from_millis(50)));
         assert!(!one.load(Ordering::SeqCst), "run 1 had ended");
         assert!(two.load(Ordering::SeqCst));
-        // Ended on another thread while `cancel_all` waits.
         let ender = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(100));
             drop(second);
@@ -1305,7 +1280,7 @@ mod tests {
     }
 
     /// A process test: killing a real process group is the behavior.
-    #[cfg(unix)] // Unix only: it reads the signal that ended the run.
+    #[cfg(unix)]
     #[test]
     fn cancel_all_kills_the_group_of_a_run_that_does_not_end_in_time() {
         use std::os::unix::process::ExitStatusExt;
@@ -1316,7 +1291,6 @@ mod tests {
             .spawn()
             .unwrap();
         let runs = Runs::default();
-        // A cancel flag nobody reads, as when the worker is held in a snapshot.
         let entered = runs.enter(1, Arc::default());
         *entered.group.lock().unwrap() = Some(group);
         assert!(!runs.cancel_all(Duration::from_millis(50)));
@@ -1383,7 +1357,6 @@ mod tests {
         let long = "é".repeat(2000);
         let tail_of_long = super::tail(long.as_bytes(), false);
         assert!(tail_of_long.len() < TAIL_BYTES, "{}", tail_of_long.len());
-        // Cut in the middle of a secret: its end is not kept.
         let cut = b"9WgXq2LmZ8vR4tYp\nFAILED: 1 test\n";
         assert_eq!(super::tail(cut, true), "FAILED: 1 test");
         assert_eq!(super::tail(b"no newline at all", true), "");
@@ -1413,7 +1386,6 @@ mod tests {
             kind: Kind::Regular,
         };
         running.recheck.requested.store(2, Ordering::SeqCst);
-        // The run found the tree unchanged after the first request only.
         running.recheck.confirmed.store(1, Ordering::SeqCst);
         let (covered, late) = running.split();
         assert_eq!(
@@ -1443,7 +1415,6 @@ mod tests {
         running.wrote_again("first".into(), 1);
         running.wrote_again("first".into(), 2);
         running.recheck.requested.store(2, Ordering::SeqCst);
-        // The run compared the tree after the first request, not the second.
         running.recheck.confirmed.store(1, Ordering::SeqCst);
         let (covered, late) = running.split();
         assert!(covered.sessions.is_empty());
@@ -1469,8 +1440,6 @@ mod tests {
             of: registration(),
             kind: Kind::Regular,
         };
-        // The run's final snapshot found the tree unchanged, then "first"
-        // wrote again and the run finished before that write's debounce.
         running.recheck.confirmed.store(1, Ordering::SeqCst);
         running.not_covered_yet("first");
         let (covered, late) = running.split();
@@ -1503,7 +1472,6 @@ mod tests {
             by_session: "alice".into(),
             blind_files: 0,
         };
-        // Nine distinct files across two notices, one shared.
         let causes = [pending("n1", 0..5), pending("n2", 4..9)];
         let cause = Pending::cause(&causes).unwrap();
         assert_eq!(cause.dependents.len(), MAX_CAUSE_DEPENDENTS);
@@ -1519,5 +1487,33 @@ mod tests {
         assert!(refuse_secrets(&argv("cargo test --workspace")).is_ok());
         assert!(refuse_secrets(&argv("deploy --token abc123")).is_err());
         assert!(refuse_secrets(&argv("env API_TOKEN=abc123 make test")).is_err());
+    }
+
+    #[test]
+    fn runs_spawn_counts_run_before_worker_body_executes() {
+        let runs = Runs::default();
+        let seen_counted = Arc::new(AtomicBool::new(false));
+        let seen = seen_counted.clone();
+        let runs_copy = runs.clone();
+        let handle = runs
+            .spawn(1, Arc::default(), move |_entered| {
+                seen.store(runs_copy.any(), Ordering::SeqCst);
+            })
+            .unwrap();
+        handle.join().unwrap();
+        assert!(seen_counted.load(Ordering::SeqCst));
+        assert!(!runs.any());
+    }
+
+    #[test]
+    fn snapshot_with_write_generation_reads_writes_before_snapshotting() {
+        let writes: WriteCounts = Arc::default();
+        writes.lock().unwrap().insert("w".into(), 3);
+        let (count, head, tree) = snapshot_with_write_generation::<&str>(&writes, "w", || {
+            writes.lock().unwrap().insert("w".into(), 9);
+            Ok((Some("h".into()), "t".into()))
+        })
+        .unwrap();
+        assert_eq!((count, head.as_deref(), tree.as_str()), (3, Some("h"), "t"));
     }
 }

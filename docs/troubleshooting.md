@@ -83,6 +83,85 @@ FIX claude-code: the LangSpan skill in ~/.claude/skills/langspan/SKILL.md differ
 
 **Fix:** run the command the line names.
 
+## Store version errors
+
+### The store was written before 0.53.0
+
+```text
+open coordination store: this store was last written by LangSpan 0.52.0; LangSpan >= 0.53.0 can no longer upgrade stores written before 0.53.0; stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store
+```
+
+**Cause:** the store was last written by a release before `0.53.0` (or has no
+`newest_writer` record from before `0.6.0`, a schema version below 4 from
+before `0.2.0`, or an unfinished `0.53` upgrade missing `events.digest` or
+`chain_gaps`). The coordinator checks the store read-only and leaves
+`state.sqlite3` and `state.sqlite3-wal` untouched.
+
+**Fix:** stop the coordinator, move only `state.sqlite3` (and
+`state.sqlite3-wal`, `state.sqlite3-shm` if present) out of the state directory
+so `config.json`, `graph.sqlite3`, and landing state stay intact, and restart
+the coordinator to start with an empty store. See
+[Upgrading from before 0.53.0](usage/retries-and-recovery.md#upgrading-from-before-0530).
+
+### The store was written by a newer build
+
+```text
+open coordination store: this store was last written by LangSpan 0.55.0 and holds records this build (0.54.0) cannot read; start LangSpan 0.55.0 or later, or stop the daemon, move ~/.local/state/langspan/state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside, and restart to start with an empty store (this discards coordination history)
+```
+
+**Cause:** you started an earlier build after a newer one, and the newer build
+recorded an event or snapshot this build can't read. Nothing was appended or
+reset.
+
+**Fix:** start the newer build named in the line, or a later one. To stay on
+this build instead, stop the coordinator, move only these files out of the
+state directory: `state.sqlite3`, and `state.sqlite3-wal` and
+`state.sqlite3-shm` if present, and restart. That discards coordination
+history; `config.json`, `graph.sqlite3`, and landing state stay. See
+[ADR 0038](adr/0038-store-rollback.md).
+
+### A state file was written by a newer build
+
+```text
+~/.local/state/langspan/dispatch/started.jsonl was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move ~/.local/state/langspan/dispatch/started.jsonl aside
+```
+
+**Cause:** a newer build wrote a field, variant or version this build doesn't
+know into a state file: landing, dispatch, review, swarm, WebSocket client or
+hook state.
+
+**Fix:** start the newer build again, or move only the named file aside. The
+other state files stay. [ADR 0038](adr/0038-store-rollback.md) lists which
+files are refused this way and which are read without the new data.
+
+A hook never stops for this: it skips a journal entry or shell record a newer
+build wrote and logs `skipped FILE: written by a newer LangSpan (…)`. Lines
+from a skipped journal entry count as no session's, and `commit --mine` lists
+those files, with the session that wrote them, under "Skipped journal entries
+a newer LangSpan wrote".
+
+### A configuration file has a key this build doesn't know
+
+```text
+~/.local/state/langspan/config.json has `from_the_future`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from ~/.local/state/langspan/config.json
+```
+
+A file you edit by hand, such as `prices.json`, keeps its usual error and ends
+with `; if a newer LangSpan wrote it, upgrade, or move FILE aside`. A
+repository file LangSpan reads from Git, such as `.langspan/land.json`,
+`.langspan/wsjf.json`, `.langspan/work-mix.json`, `.langspan/promotion.json` or
+`.langspan/quarantine.json`, ends with `; if a newer LangSpan wrote it,
+upgrade, or change it at REVISION` instead, naming the commit or branch it was
+read at.
+
+**Cause:** the key is misspelled, or a newer build documents it and this one
+doesn't.
+
+**Fix:** correct the key or value, remove it, or start the newer build. For a
+repository file, commit the fix on the integration branch. A source index
+export from a newer build is refused with `the export was written by a newer
+LangSpan`; export it again with this build.
+
 ## Setup and install errors
 
 | Message | Cause | Fix |

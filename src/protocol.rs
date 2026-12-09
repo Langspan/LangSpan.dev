@@ -94,6 +94,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("swarm_end", None),
     ("swarm_observations", None),
     ("swarm_pane_watcher", None),
+    ("swarm_wait_source", None),
     ("swarms", None),
     ("symbol_findings", Some(PROTOCOL_VERSION_6)),
     ("task_ledger", None),
@@ -485,10 +486,22 @@ pub fn encode_record_with(
     Ok(serde_json::to_string(&value)?)
 }
 
+pub(crate) fn inferred_wait(wait: langspan_core::SwarmWait) -> bool {
+    serde_json::to_value(wait)
+        .is_ok_and(|v| v.get("wait_source").and_then(Value::as_str) == Some("inferred"))
+}
+
 /// `value` without the fields of each capability `granted` lacks, apart
 /// from those reshaped before it is a value (`without_outline_reads`,
 /// `without_briefing_memory`, a briefing's `inflight_partial`).
 fn earlier_shape(granted: Capabilities, value: &mut Value) {
+    if !granted.has("swarm_wait_source") {
+        strip(
+            value,
+            |f| f.get("type").and_then(Value::as_str) == Some("session_waiting_observed"),
+            &["wait_source"],
+        );
+    }
     if !granted.has("swarm_observations") {
         strip(value, |f| has_all(f, &["kind", "since"]), &["wait_source"]);
         strip(
@@ -742,7 +755,6 @@ fn event_needs(event: &Event) -> Needs {
         | E::CheckoutRunObserved { .. }
         | E::UncoordinatedChanged { .. }
         | E::UncoordinatedDelivered { .. } => Needs::Version(4),
-        // Release 0.1.0's.
         E::Booted { .. }
         | E::ClockAnchored { .. }
         | E::WriteRefused { .. }
@@ -1020,6 +1032,11 @@ pub fn fits(version: u16, command: &Command) -> bool {
 /// (issue #213). A hook's briefing is asked of a daemon without
 /// `confirmed_briefings` as before: told when decided (issue #531).
 pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
+    if !granted.has("swarm_wait_source")
+        && let Command::ObserveSessionWaiting { wait_source, .. } = command
+    {
+        *wait_source = None;
+    }
     if !granted.has("swarm_observations")
         && let Command::SwarmAttach { join_event, .. } = command
     {
@@ -1348,8 +1365,6 @@ mod tests {
                 "capabilities": Capabilities::OWN.names(),
             })
         );
-        // Every capability but the chain's links, which a page sent to this
-        // build's own clients does without.
         assert_eq!(
             Capabilities(Capabilities::ALL.0 ^ Capabilities::OWN.0).names(),
             ["chained_events"]

@@ -24,18 +24,11 @@ pub enum Authority {
 /// The class of `command`.
 pub fn authority(command: &Command) -> Authority {
     match command {
-        // Runs the owner's program after a session's writes.
         Command::AutoCheckEnable { .. } => Authority::OwnerGrant,
-        // Pushes this machine's work to a remote.
         Command::RemoteEnable { .. } => Authority::OwnerGrant,
-        // Write and read a file at any absolute path.
         Command::GraphExport { .. } | Command::GraphImport { .. } => Authority::OwnerGrant,
-        // Changes the policy every session's admission meets.
         Command::SetPolicy { .. } => Authority::OwnerGrant,
-        // End a workspace's records, and delete events and receipts.
         Command::WorkspaceRemove { .. } | Command::Compact { .. } => Authority::OwnerGrant,
-        // Starts an agent for an owner message, and records what the
-        // coordinator's own wake worker saw (ADR 0049).
         Command::WakeEnable { .. } | Command::ObserveWake { .. } => Authority::OwnerGrant,
         Command::SwarmStop { .. } => Authority::Coordination,
         Command::WakeDisable { .. }

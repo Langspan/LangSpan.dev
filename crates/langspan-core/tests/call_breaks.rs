@@ -24,7 +24,6 @@ fn an_argument_count_fits_a_parameter_count_with_or_without_the_receiver() {
         max: Some(1),
         receiver: true,
     };
-    // `store.put(a)`, and `Store::put(&store, a)` naming the receiver.
     assert!(method.fits(1, true) && method.fits(2, false) && method.fits(1, false));
     assert!(!method.fits(2, true) && !method.fits(0, true));
     let open = Arity {

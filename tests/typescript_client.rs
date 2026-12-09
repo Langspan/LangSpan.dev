@@ -30,10 +30,9 @@ fn the_typescript_client_passes_its_suite_against_this_coordinator() {
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("clients/typescript");
     // The package test needs the client's dev tools (`npm ci`), which only
     // the client's CI job installs and requires; here it skips without them.
-    // On non-Unix systems, `clients/typescript/src/node.ts` only speaks the
-    // owner-only Unix socket (`daemon.sock`) and refuses Windows until a
-    // Windows named-pipe adapter with peer-user verification exists; run the
-    // transport-agnostic protocol and Rust-source checks there instead.
+    // `clients/typescript/src/node.ts` speaks only the owner-only Unix socket
+    // (`daemon.sock`) and refuses Windows, so elsewhere only the
+    // transport-agnostic protocol and Rust-source checks run.
     #[cfg(unix)]
     let suites: &[&str] = &["test/*.test.ts", "test/package/*.test.ts"];
     #[cfg(not(unix))]
@@ -54,7 +53,6 @@ fn the_typescript_client_passes_its_suite_against_this_coordinator() {
         out.status.success(),
         "node --test in clients/typescript failed:\n{stdout}\n{stderr}"
     );
-    // A node test that skipped says why: pass its line on.
     for line in stdout.lines().chain(stderr.lines()) {
         if line.contains("skipped:") {
             eprintln!("{}", line.trim());

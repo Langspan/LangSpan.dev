@@ -311,7 +311,6 @@ fn check_cut_invariants(
         sum_new += piece.new_len;
     }
 
-    // No line lost, duplicated, or reordered in keys, lengths, or diff body.
     prop_assert_eq!(&all_removed, &orig.removed);
     prop_assert_eq!(&all_added, &orig.added);
     prop_assert_eq!(sum_old, orig.old_len);
@@ -322,7 +321,6 @@ fn check_cut_invariants(
     prop_assert_eq!(all_minus, orig_minus);
     prop_assert_eq!(all_plus, orig_plus);
 
-    // Applying every piece reproduces the full diff byte-for-byte.
     let mut split_file = case.file.clone();
     split_file.hunks = split.clone();
     let all_indices: Vec<usize> = (0..split_file.hunks.len()).collect();
@@ -353,8 +351,6 @@ fn check_cut_invariants(
             Ok(expected_side_bytes(case, layout, Side::Theirs))
         );
 
-        // End-to-end `split_between_sessions` produces the exact same pieces
-        // and attributes each piece cleanly to its session.
         let claims = journal::by_file(&case.entries);
         let mut end_to_end = case.file.clone();
         let why = split_between_sessions("me", &mut end_to_end, claims.get("f.txt"));
@@ -433,8 +429,6 @@ proptest! {
                 })?;
                 prop_assert_eq!(&layout, only);
 
-                // Every piece is non-empty, sides alternate, and expanding
-                // counts reconstructs `removed` and `added` verbatim.
                 prop_assert!(layout.iter().all(|&(_, rc, ac)| rc > 0 || ac > 0));
                 prop_assert!(layout.windows(2).all(|pair| pair[0].0 != pair[1].0));
                 let rebuilt_r: Vec<Side> = layout

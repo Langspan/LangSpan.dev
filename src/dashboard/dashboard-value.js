@@ -86,7 +86,6 @@ var LangSpanValue = (function () {
     return { ok: s.state === "ok", why: text(s.error), waiting, longest: num(s.longest_waiting_ms), day: day(s.last_24h), before: day(s.previous_24h), ran };
   }
 
-  // A figure and its unit, as the strip shows them.
   const FORMAT = {
     count: (v) => [Math.round(v).toLocaleString("en-US"), ""],
     one: (v) => [Number(v.toFixed(1)).toLocaleString("en-US"), ""],
@@ -119,7 +118,6 @@ var LangSpanValue = (function () {
     { key: "cfr", label: "Change failure rate", format: "percent", from: "github" },
     { key: "recover_min", label: "Time to restore", format: "minutes", from: "github" },
   ];
-  // One DORA key: its week's value and band, or the state it is in, as `tile` gives it.
   function dora(m, spec) {
     const base = { key: spec.key, label: spec.label };
     if (spec.from === "github" && m.connect) return Object.assign(base, { state: "connect" });
@@ -168,8 +166,6 @@ var LangSpanValue = (function () {
       ticks: feature === null || bug === null ? [] : [feature, feature + bug] };
   }
 
-  // A sparkline of `rows[key]`, at most W wide: a line and its last point.
-  // Null with fewer than two values.
   function spark(rows, key, W = 200, H = 34) {
     const points = rows.map((row, i) => [i, num(row[key])]).filter(([, v]) => v !== null);
     if (points.length < 2) return null;
@@ -303,7 +299,6 @@ var LangSpanValue = (function () {
     return { W, H, shapes };
   }
 
-  // Every charted value as text: one row per window, one column per figure.
   function table(rows, columns, clock, hours) {
     return { head: ["Window", ...columns.map((c) => c[0])],
       body: rows.map((row) => [clock.window(row.at, hours, row.partial), ...columns.map((c) => (num(row[c[1]]) === null ? "" : shown(row[c[1]])))]) };

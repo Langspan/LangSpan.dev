@@ -1,4 +1,3 @@
-// A barrier releases 16 independent writers into the historical policy module.
 mod local;
 mod policy;
 type Error = Box<dyn std::error::Error + Send + Sync>;

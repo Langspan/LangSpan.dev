@@ -303,7 +303,6 @@ pub fn message_status(
         }
         _ => None,
     };
-    // Every reader the log and the state know, first delivery first.
     let mut delivered: Vec<RecipientStatus> = Vec::new();
     for ack in acks {
         if !delivered
@@ -343,14 +342,11 @@ pub fn message_status(
     } else if held.is_some() {
         MessageState::Pending
     } else if record.is_some() {
-        // The history outlasts every drop: a message the cap pushed out of
-        // the held list was already out of the history.
         MessageState::Done
     } else if dropped.iter().any(|id| id == message_id) {
         MessageState::Dropped
     } else {
         match message.to {
-            // These leave the held list only when taken, withdrawn or dropped.
             Recipient::Session { .. } | Recipient::NextSession { .. } => {
                 if delivered.is_empty() {
                     MessageState::Dropped
@@ -359,8 +355,6 @@ pub fn message_status(
                 }
             }
             Recipient::Everyone {} | Recipient::Paths { .. } => {
-                // The drop list keeps the latest `MAX_MESSAGES` drops; once
-                // full, an older drop cannot be told from a completion.
                 if dropped.len() >= MAX_MESSAGES {
                     partial = true;
                 }
@@ -391,8 +385,6 @@ pub fn message_status(
     };
     match &message.to {
         Recipient::Session { session_id } => not_given(session_id),
-        // Each current session it is still owed to. Once done, a session
-        // that joined later was never owed it.
         Recipient::Everyone {} if message_state != MessageState::Done => {
             for session in state.sessions.values() {
                 if session.workspace_id == workspace_id
@@ -826,7 +818,6 @@ fn recap(state: &State, workspace_id: &str, tag: Option<&str>, now_ms: u64) -> R
             )
         })
         .collect();
-    // Sessions that are here now first, then by most recent activity.
     sessions.sort_by(|a, b| {
         (!a.1.current, a.1.ended, u64::MAX - a.0, &a.1.session_id).cmp(&(
             !b.1.current,
@@ -1011,16 +1002,8 @@ pub(crate) fn decide_send_message(
             .recipient(state, now_ms)?,
         Some(to) => {
             validate_id(to, "session ID")?;
-            if state
-                .sessions
-                .get(to)
-                .is_none_or(|session| session.workspace_id != *workspace_id)
-            {
-                return Err(error(
-                    "recipient_not_found",
-                    "The recipient is not a session of this workspace; `langspan recap WORKSPACE` lists them",
-                ));
-            }
+            let to =
+                &crate::swarm::message_recipient(state, &workspace_id.as_str().into(), from, to)?;
             if from.as_ref() == Some(to) {
                 return Err(error(
                     "invalid_message",
@@ -1054,7 +1037,6 @@ pub(crate) fn decide_send_message(
         text,
         paths,
         remote,
-        // Only a session has a source to name; the owner's has none.
         from.as_ref().and(sender_source.clone()),
     )
 }
@@ -1231,8 +1213,6 @@ pub(crate) fn decide_forget(
         .notes
         .get(workspace_id)
         .is_some_and(|notes| notes.iter().any(|note| &note.note_id == note_id));
-    // The ID names a note or a standing decision; request IDs are unique
-    // across both, so at most one is held.
     let decided = state.decisions.get(workspace_id).is_some_and(|held| {
         held.iter()
             .any(|kept| &kept.decision.decision_id == note_id)
@@ -1270,7 +1250,6 @@ pub(crate) fn decide_recap(
     if let Some(tag) = tag {
         anchors::validate_tag(tag)?;
     }
-    // What happened since is read from the event log by the store.
     since::validate(since.as_ref())?;
     Ok(Decision {
         events: Vec::new(),
@@ -1323,7 +1302,6 @@ pub(crate) fn apply_note_anchor_changed(
     anchor: &NoteAnchor,
     anchor_state: &AnchorState,
 ) -> Result<(), CoreError> {
-    // A note forgotten or dropped since is left alone.
     if let Some(note) = state
         .notes
         .get_mut(workspace_id)
@@ -1378,8 +1356,6 @@ pub(crate) fn apply_message_sent(
         .or_default();
     history.retain(|held| held.message_id != message.message_id);
     history.insert(0, message.clone());
-    // Past the cap, a message still published to other machines stays,
-    // so that its sender can still withdraw it (ADR 0041).
     let published = remote::published_ids(&state.remote_sent, &message.workspace_id, at_ms);
     let mut kept = 0;
     history.retain(|held| {
@@ -1392,7 +1368,6 @@ pub(crate) fn apply_message_sent(
         .or_default();
     held.retain(|held| held.message_id != message.message_id);
     held.insert(0, message.clone());
-    // The oldest held past the cap are dropped unread.
     let pushed_out: Vec<String> = held
         .split_off(held.len().min(MAX_MESSAGES))
         .into_iter()
@@ -1426,7 +1401,6 @@ pub(crate) fn apply_message_retracted(
         validate_id(by, "session ID")?;
     }
     let readers = readers(state, workspace_id, message_id);
-    // It leaves the next publication; its send still counts.
     remote::apply_remote_retracted(state, workspace_id, message_id);
     let held = state.messages.get_mut(workspace_id).and_then(|messages| {
         let index = messages
@@ -1437,9 +1411,6 @@ pub(crate) fn apply_message_retracted(
     if state.messages.get(workspace_id).is_some_and(Vec::is_empty) {
         state.messages.remove(workspace_id);
     }
-    // The history stays the latest messages sent, in send order: a
-    // held message older than it is withdrawn without joining it,
-    // so the recap does not list that one.
     let record = state
         .message_history
         .get_mut(workspace_id)
@@ -1455,7 +1426,6 @@ pub(crate) fn apply_message_retracted(
         }
         None => held,
     };
-    // A message no longer known has nothing left to withdraw.
     if let Some(withdrawn) = withdrawn {
         let (text, cut) = retracted_text(&withdrawn.text);
         let notice = RetractedMessage {

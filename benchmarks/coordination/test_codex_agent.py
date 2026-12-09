@@ -31,9 +31,6 @@ from test_driver import langspan_binary
 
 RECORDED = Path(__file__).resolve().parent / "testdata" / "codex" / "session.jsonl"
 COMMIT = ("git", "-c", "user.name=B", "-c", "user.email=b@example.invalid", "commit", "-q", "--allow-empty", "-m", "Commit")
-# A model provider no request leaves the machine for: Codex starts the
-# session, runs its start hooks and then retries this closed port. Its
-# plugin catalogue, which it would fetch from the network, is off.
 OFFLINE = ["-c", 'model_providers.offline={name="offline", base_url="http://127.0.0.1:9/v1", wire_api="responses"}',
            "-c", 'model_provider="offline"', "--disable", "plugins", "--disable", "remote_plugin"]
 needs_codex = unittest.skipUnless(shutil.which("codex"), "skipped: no `codex` on PATH")
@@ -90,7 +87,6 @@ class CodexAgent(unittest.TestCase):
         code, text = self.guard(lines[:2] + [call] + lines[2:])
         self.assertEqual(code, driver.TOOL_CHECK_EXIT)
         self.assertEqual(driver.tool_check(text), {"status": "failed", "unexpected": ["item: mcp_tool_call"]})
-        # Stopped at the call: nothing after it was passed on.
         self.assertNotIn("turn.completed", text)
 
     def test_a_session_that_never_starts_a_thread_fails_the_check(self):
@@ -117,7 +113,6 @@ class CodexAgent(unittest.TestCase):
         self.assertFalse(totals["final"]["is_error"])
         for unmeasured in ("cost_usd", "duration_ms", "turns", "denials"):
             self.assertIsNone(totals[unmeasured], unmeasured)
-        # Each command is a Bash call, so the push it ran is counted.
         commands = [event["item"] for event in events
                     if event["type"] == "item.completed" and event["item"]["type"] == "command_execution"]
         pushed = [item for item in commands if "git push" in item["command"]]
@@ -182,7 +177,6 @@ class CodexAgent(unittest.TestCase):
         threads = [[{"type": "thread.started", "thread_id": "t-%d" % index}] for index in (1, 2)]
         hosts = driver.host_sessions(codex_agent.stream_json(events) for events in threads)
         self.assertEqual(hosts, {"t-1": 1, "t-2": 2})
-        # LangSpan names a Codex session `codex.` and its thread ID.
         self.assertEqual(driver.session_index("codex.t-2", driver.SHARED_WORKSPACE, hosts), 2)
 
     def test_a_notice_before_a_codex_patch_of_an_owned_file_is_before_the_write(self):
@@ -199,7 +193,6 @@ class CodexAgent(unittest.TestCase):
             for event, tool_input, command in order:
                 payload = {"hook_event_name": event, "session_id": "t", "cwd": "/work/s2",
                            **({"tool_name": "apply_patch", "tool_input": tool_input} if tool_input else {})}
-                # The real wrapper, as a hook process: it keeps the patch's files.
                 subprocess.run([sys.executable, "-I", "-B", driver.__file__, "hook-log", str(log), command],
                                input=json.dumps(payload), capture_output=True, text=True, timeout=30, check=True)
             self.assertIs(driver.notice_before_write(task, log), expected)
@@ -234,8 +227,6 @@ class CodexAgent(unittest.TestCase):
                 "work": str(work), "state_dir": str(state)}
         return plan, clones, coordinator
 
-    # Real Codex, real Git and a real loopback listener: what the sandbox
-    # enforces is the point, and only the operating system can show it.
     @needs_codex
     def test_the_sandbox_denies_peers_the_network_and_writes_outside_the_checkout(self):
         checkout, peer, remote = (self.root / name for name in ("s1", "s2", "origin.git"))
@@ -261,7 +252,6 @@ class CodexAgent(unittest.TestCase):
         plan, clones, _ = self.langspan_arm()
         argv = driver.session_argv(plan, 1, "unused", "skill")
         git_dir = Path(plan["work"]) / "shared" / ".git"
-        # As if session 2 had stashed something: the stash is shared.
         subprocess.run(["git", "update-ref", "refs/stash", "HEAD"], cwd=clones[1], check=True)
         listener = socket.socket()
         self.addCleanup(listener.close)
@@ -274,7 +264,6 @@ class CodexAgent(unittest.TestCase):
         for name in ("packed-refs", "packed-refs.lock", "packed-refs.new", "config"):
             self.assertFalse(self.runs(argv, "touch", str(git_dir / name)), name)
         self.assertFalse(self.runs(argv, "git", "pack-refs", "--all"))
-        # Its own temporary folder, where `langspan land` checks out.
         self.assertTrue(self.runs(argv, "touch", str(driver.session_temp(plan["work"], 1) / "probe")))
         (driver.session_temp(plan["work"], 2) / "note").write_text("peer's\n")
         for peer in (["git", "log", "-1", driver.branch(2)], ["git", "rev-parse", "--verify", "refs/stash"],
@@ -306,7 +295,6 @@ class CodexAgent(unittest.TestCase):
             events = {json.loads(line)["event"] for line in lines}
         self.assertLessEqual({"SessionStart", "UserPromptSubmit"}, events)
         self.assertFalse(ran.exists(), "the sign-in folder's hooks ran")
-        # The main checkout's hook placed the session in its worktree's workspace.
         workspaces = {session["workspace_id"] for key, session in coordinator.state()["sessions"].items()
                       if key.startswith("codex.")}
         self.assertEqual(workspaces, {driver.workspace_id(1)})

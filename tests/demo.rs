@@ -18,7 +18,7 @@ struct Base(PathBuf);
 impl Base {
     fn new() -> Self {
         // Not `temp_dir()`: on macOS it is a long path under `/var/folders`.
-        let base = Base(support::scratch_dir_in(Path::new("/tmp"), "ls-demo"));
+        let base = Base(support::scratch_dir("ls-demo"));
         fs::create_dir_all(base.home().join(".claude")).unwrap();
         fs::write(base.home().join(".claude/settings.json"), "{}\n").unwrap();
         fs::create_dir(base.tmp()).unwrap();
@@ -87,11 +87,8 @@ fn demo_shows_the_real_refusal_and_leaves_nothing_behind() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stdout}{stderr}");
-    // Says plainly that the sessions are examples, not agents.
     assert!(stdout.contains("two example sessions"), "{stdout}");
     assert!(stdout.contains("No agent runs"), "{stdout}");
-    // The first session's edit is admitted and the second's refused, with
-    // the text the Claude Code hook gives the agent, quoted whole.
     assert!(
         stdout.contains("alice's edit of src/session.rs: admitted"),
         "{stdout}"
@@ -108,8 +105,6 @@ fn demo_shows_the_real_refusal_and_leaves_nothing_behind() {
         stdout.contains("Choose other work or retry this edit later."),
         "{stdout}"
     );
-    // The hold lasts for one edit: after alice's is written and bob has
-    // read the result, bob's edit of the same file goes ahead.
     assert!(
         stdout.contains(
             "bob reads src/session.rs with alice's change, then edits it again: admitted."
@@ -121,8 +116,6 @@ fn demo_shows_the_real_refusal_and_leaves_nothing_behind() {
         "{stdout}"
     );
     assert!(stderr.is_empty(), "{stderr}");
-    // Nothing is left: no files in the temporary directory, no process,
-    // and the home (host settings and state directory) is untouched.
     assert_eq!(Base::snapshot(&base.tmp()), Vec::new(), "{stdout}");
     assert_eq!(daemons_under(&base.0), Vec::<String>::new());
     assert_eq!(Base::snapshot(&base.home()), home_before, "{stdout}");
@@ -158,7 +151,6 @@ fn the_quickstart_quotes_the_demo_output_as_it_is() {
         .map(str::to_owned)
         .collect();
     assert_eq!(quoted, run, "update the quickstart's demo output");
-    // An optional example, after the agents are connected.
     assert!(
         start
             > quickstart
@@ -170,8 +162,6 @@ fn the_quickstart_quotes_the_demo_output_as_it_is() {
 #[test]
 fn demo_never_talks_to_a_coordinator_for_the_users_state_directory() {
     let base = Base::new();
-    // A state directory the user's own commands would use: the demo must
-    // neither create it nor start a coordinator for it.
     let state = base.0.join("state");
     let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut command, &base.home())
@@ -190,16 +180,14 @@ fn demo_never_talks_to_a_coordinator_for_the_users_state_directory() {
 }
 
 fn daemon_wrapper(base: &Base) -> PathBuf {
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
 
     let script = base.0.join("wrapper");
     symlink(env!("CARGO_BIN_EXE_langspan"), base.0.join("langspan")).unwrap();
-    fs::write(
+    support::write_executable(
         &script,
         "#!/bin/sh\nsleep 60 &\necho \"$$ $!\" > \"${0%/*}/pids\"\nexec \"${0%/*}/langspan\" \"$@\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     script
 }
 
@@ -249,7 +237,6 @@ fn demo_panic() {
 #[test]
 fn demo_parent_kill() {
     use rustix::process::Signal;
-    use std::os::unix::fs::PermissionsExt;
     if let Some(script) = std::env::var_os("LANGSPAN_TEST_STALLED_DAEMON") {
         langspan::cli::run_demo(Path::new(&script), &mut std::io::sink()).unwrap();
         return;
@@ -257,12 +244,10 @@ fn demo_parent_kill() {
     for signal in [Signal::KILL, Signal::TERM, Signal::INT] {
         let base = Base::new();
         let script = base.0.join("daemon");
-        fs::write(
+        support::write_executable(
             &script,
             "#!/bin/sh\ntrap '' HUP\nsleep 30 &\necho \"$$ $!\" > \"${0%/*}/pids\"\nwait\n",
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        );
         parent_death::kill_caller(
             Process::new(std::env::current_exe().unwrap())
                 .args(["--exact", "demo_parent_kill"])

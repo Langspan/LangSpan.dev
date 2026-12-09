@@ -1,6 +1,3 @@
-// Every command a coordinator answers with one answer, as `Command` in
-// `crates/langspan-core/src/command.rs` decodes it. test/rust-source.test.ts
-// checks each one, field by field, against that enum.
 
 import type {
   TaskAddCommand,
@@ -451,7 +448,6 @@ export type Command =
   | BriefCommand
   | AdoptCommand;
 
-// `OPS` and `Command` name the same set; tsc fails here when they drift.
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const opsMatchCommands: Same<Op, Command["op"]> = true;
 void opsMatchCommands;

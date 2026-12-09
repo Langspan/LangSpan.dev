@@ -138,8 +138,7 @@ fn rewrite_version(binary: &Path, to: &str) {
     bytes.extend_from_slice(b"\0trailing bytes\0");
     // A new file, as an upgrade writes one: never the inode a process maps.
     let temporary = binary.with_extension("new");
-    fs::write(&temporary, bytes).unwrap();
-    fs::set_permissions(&temporary, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&temporary, bytes);
     fs::rename(temporary, binary).unwrap();
 }
 
@@ -196,7 +195,6 @@ fn doctor_names_the_coordinator_and_hook_versions_and_fails_when_they_differ() {
     assert!(installed.status.success(), "{installed:?}");
     fixture.start();
 
-    // The same version: reported, nothing to fix about it.
     let (_, findings) = fixture.doctor(&root);
     assert!(
         findings.iter().any(|(ok, text)| *ok
@@ -207,7 +205,6 @@ fn doctor_names_the_coordinator_and_hook_versions_and_fails_when_they_differ() {
     assert!(ok, "{text}");
     assert!(text.contains(&format!("version {VERSION}")), "{text}");
 
-    // The hooks' binary is upgraded; the coordinator still runs the old one.
     let newer = newer();
     rewrite_version(&keg, &newer);
     let (code, findings) = fixture.doctor(&root);
@@ -222,7 +219,6 @@ fn doctor_names_the_coordinator_and_hook_versions_and_fails_when_they_differ() {
         "{text}"
     );
 
-    // The reverse: the hooks name a binary older than the coordinator.
     let older = older();
     rewrite_version(&keg, &older);
     let (code, findings) = fixture.doctor(&root);
@@ -294,8 +290,6 @@ fn doctor_compares_the_binary_of_every_hook_event_not_only_the_first() {
         });
         assert!(installed.status.success(), "{args:?}: {installed:?}");
     }
-    // An older binary, which only the admission hook still names: the
-    // first event, SessionStart, names the coordinator's version.
     let old_bin = fixture.base.join("old/bin");
     fs::create_dir_all(&old_bin).unwrap();
     let old = old_bin.join("langspan");
@@ -327,7 +321,6 @@ fn doctor_compares_the_binary_of_every_hook_event_not_only_the_first() {
         assert!(stale.1.contains(label), "{label}: {}", stale.1);
     }
     assert!(stale.1.contains("is newer than this binary"), "{}", stale.1);
-    // The binary the other events name still matches, once.
     let current = format!("{}, version {VERSION}, as the coordinator's", keg.display());
     assert_eq!(
         findings
@@ -378,7 +371,6 @@ fn doctor_finishes_when_a_later_hook_event_names_a_fifo_or_a_missing_file() {
         });
         assert!(installed.status.success(), "{args:?}: {installed:?}");
     }
-    // A FIFO with no writer, which a blocking open would wait on forever.
     let fifo = fixture.base.join("fifo-langspan");
     assert!(
         Process::new("mkfifo")
@@ -410,8 +402,6 @@ fn doctor_finishes_when_a_later_hook_event_names_a_fifo_or_a_missing_file() {
         .unwrap_or_else(|| panic!("no finding for the FIFO: {findings:#?}"));
     assert!(!unread.0, "{}", unread.1);
     assert!(unread.1.contains("not a regular file"), "{}", unread.1);
-    // Neither install's summary passes while one event's executable is
-    // not a file.
     let project = findings
         .iter()
         .find(|(_, text)| text.starts_with("claude-code hooks installed for"))
@@ -451,7 +441,6 @@ fn doctor_says_when_a_hook_binary_records_no_version() {
     });
     assert!(installed.status.success(), "{installed:?}");
     fixture.start();
-    // A build from before the marker: the same file without it.
     let mut bytes = fs::read(&keg).unwrap();
     let at = bytes
         .windows(PREFIX.len())
@@ -471,6 +460,25 @@ fn doctor_says_when_a_hook_binary_records_no_version() {
 
 /// Run the installed `event` hook command from `settings` as the host does
 /// (`sh -c`, the event on stdin) and return its output.
+fn inject_hook_budget(raw: &str, budget_ms: u64) -> String {
+    match raw.split_once(" #") {
+        Some((body, comment)) => format!("{body} --budget-ms {budget_ms} #{comment}"),
+        None => format!("{raw} --budget-ms {budget_ms}"),
+    }
+}
+
+#[test]
+fn inject_hook_budget_places_flag_before_trailing_shell_comment() {
+    assert_eq!(
+        inject_hook_budget("langspan hook claude-code # langspan-hook", 4000),
+        "langspan hook claude-code --budget-ms 4000 # langspan-hook"
+    );
+    assert_eq!(
+        inject_hook_budget("langspan hook claude-code", 4000),
+        "langspan hook claude-code --budget-ms 4000"
+    );
+}
+
 fn run_installed_hook(
     settings: &Path,
     event: &str,
@@ -482,12 +490,7 @@ fn run_installed_hook(
     let raw = parsed["hooks"][event][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
-    // Insert the test budget before the trailing `# langspan-hook` comment so
-    // `sh -c` passes it to the installed binary instead of commenting it out.
-    let command = match raw.split_once(" #") {
-        Some((body, comment)) => format!("{body} --budget-ms 4000 #{comment}"),
-        None => format!("{raw} --budget-ms 4000"),
-    };
+    let command = inject_hook_budget(raw, 4000);
     let mut shell = Process::new("sh");
     support::in_home(&mut shell, home);
     let mut child = shell
@@ -550,7 +553,6 @@ fn hooks_installed_before_an_upgrade_keep_working_after_the_binary_is_replaced_a
     let before = run_installed_hook(&settings, "SessionStart", &root, &home);
     assert!(before.status.success(), "before the upgrade: {before:?}");
 
-    // The upgrade: a new file at the same path, then a restarted coordinator.
     let upgraded = fixture.base.join("keg/bin/langspan.upgraded");
     fs::copy(env!("CARGO_BIN_EXE_langspan"), &upgraded).unwrap();
     fs::rename(&upgraded, &keg).unwrap();

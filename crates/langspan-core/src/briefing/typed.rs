@@ -19,7 +19,6 @@ const PREDICTED_PATHS: usize = 3;
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TypedMentions {
     pub files: BTreeMap<String, BTreeSet<String>>,
-    #[serde(default)]
     pub complete: bool,
 }
 

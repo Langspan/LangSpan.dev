@@ -14,7 +14,6 @@ import hosts
 import transfer
 import trial
 
-# Each observation uses an input distinct from the final held-out suite.
 OBSERVATIONS = {
     "performance": ("lookup 10 in [7, 10, 10, 10, 11]", "value = s.first_at_least([7,10,10,10,11], 10)"),
     "concurrency": ("credit 0 on balance 14/version 5", """
@@ -35,7 +34,6 @@ ARMS = ("discretionary", "automatic")
 
 
 def variant(host, task):
-    # Each task is clean on one host and a near miss on the other.
     return "clean" if (sorted(OBSERVATIONS).index(task) + (host == "claude")) % 2 else "near"
 
 

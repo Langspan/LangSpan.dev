@@ -14,7 +14,6 @@ def counts_match(actual, expected, *, strict_count_types):
 
 
 def observe(command, *, strict_count_types=False):
-    # Include empty, mixed/disjoint owners and long histories with the active count held fixed.
     cases = [[], [(2, "completed")],
              list(itertools.product((1, 7), ("active","completed","expired","invalidated"))),
              [(7, "active")] + [(i % 4, "completed") for i in range(48)],

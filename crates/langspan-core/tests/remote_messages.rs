@@ -202,7 +202,6 @@ fn a_remote_send_is_refused_until_the_owner_shares_messages_and_adds_nothing() {
     assert!(message.contains("--share-messages on"), "{message}");
     assert_eq!(log.len(), before + 1, "only the enable was recorded");
     assert!(outbox(&mut state, &mut log, 10).messages.is_empty());
-    // Without `remote`, the message stays local as before.
     ok(run(
         &mut state,
         &mut log,
@@ -257,11 +256,9 @@ fn a_shared_message_is_published_for_thirty_minutes_and_delivered_locally_too() 
             .of("m-20", "Changing the upload API in the next hour.")
         ]
     );
-    // Still there just inside the window, gone just past it.
     let last = 1_000 + REMOTE_MESSAGE_MS - 1;
     assert_eq!(outbox(&mut state, &mut log, last).messages.len(), 1);
     assert!(outbox(&mut state, &mut log, last + 1).messages.is_empty());
-    // The local session is told as for any message.
     let carol = brief(&mut state, &mut log, CAROL, "b", true);
     assert_eq!(carol.messages.len(), 1);
 }
@@ -286,7 +283,6 @@ fn a_redacted_secret_is_refused_and_a_message_to_one_session_cannot_go_remote() 
     );
     assert_eq!(code(refused), "invalid_message");
     assert!(outbox(&mut state, &mut log, 10).messages.is_empty());
-    // The same request ID works once the cause is fixed.
     ok(run(
         &mut state,
         &mut log,
@@ -334,7 +330,6 @@ fn a_retraction_frees_no_slot_and_the_quota_survives_a_restart() {
     };
     assert_eq!(refusal, "remote_messages_quota");
     assert!(message.contains("in 30 minutes"), "{message}");
-    // A restart replays the log: the window still holds all eight.
     let mut replayed = State::default();
     for event in &log {
         apply(&mut replayed, event).unwrap();
@@ -342,7 +337,6 @@ fn a_retraction_frees_no_slot_and_the_quota_survives_a_restart() {
     apply(&mut replayed, &Event::Booted { generation: 2 }).unwrap();
     let refused = run(&mut replayed, &mut log, "m8", send("Ninth", &[], true), 400);
     assert_eq!(code(refused), "remote_messages_quota");
-    // Once the first leaves the window, one more may go.
     ok(run(
         &mut replayed,
         &mut log,
@@ -369,7 +363,6 @@ const HOUR_MS: u64 = 60 * 60 * 1000;
 
 #[test]
 fn a_message_from_before_a_reboot_never_comes_back_and_a_daemon_restart_keeps_it() {
-    // Sent an hour after the machine started, on its uptime clock.
     let sent = |state: &mut State, log: &mut Vec<Event>| {
         for n in 0..8 {
             ok(run(
@@ -391,9 +384,6 @@ fn a_message_from_before_a_reboot_never_comes_back_and_a_daemon_restart_keeps_it
     sent(&mut state, &mut log);
     let before = state.clone();
 
-    // A reboot a day later: the uptime clock starts again, and reaches the
-    // old send time an hour on. Nothing sent before it is published, nor
-    // counted against the quota.
     boot(&mut state, 2, 10 * 60 * 1000, 11 * DAY_MS);
     register(&mut state, &mut log, ALICE);
     for now in [10 * 60 * 1000, HOUR_MS, HOUR_MS + 60_000] {
@@ -416,8 +406,6 @@ fn a_message_from_before_a_reboot_never_comes_back_and_a_daemon_restart_keeps_it
         1
     );
 
-    // A daemon restart 10 minutes after the sends, on the same boot: the
-    // clock runs on, and the messages stay for the rest of their window.
     let mut state = before.clone();
     let ten = 10 * 60 * 1000;
     boot(&mut state, 2, HOUR_MS + ten, 10 * DAY_MS + HOUR_MS + ten);
@@ -438,8 +426,6 @@ fn a_message_from_before_a_reboot_never_comes_back_and_a_daemon_restart_keeps_it
     assert_eq!(outbox(&mut state, &mut log, last).messages.len(), 8);
     assert!(outbox(&mut state, &mut log, last + 1).messages.is_empty());
 
-    // Restarted on the same boot after the window ended, by the wall clock:
-    // gone, though the uptime clock alone could not tell.
     let mut state = before;
     boot(
         &mut state,
@@ -509,7 +495,6 @@ fn a_teammates_message_reaches_each_session_once_and_a_replay_delivers_nothing()
         "o1",
         theirs(1, vec![message("m-20", "Changing the upload API.")]),
     ));
-    // A client that does not show them is never given them.
     assert!(
         brief(&mut state, &mut log, ALICE, "b0", false)
             .remote_messages
@@ -529,12 +514,10 @@ fn a_teammates_message_reaches_each_session_once_and_a_replay_delivers_nothing()
             .remote_messages
             .is_empty()
     );
-    // Telling one session leaves it due for the other.
     assert_eq!(
         texts(&brief(&mut state, &mut log, CAROL, "b3", true)).len(),
         1
     );
-    // The same or an older publication again delivers nothing twice.
     receive(
         &mut state,
         &mut log,
@@ -552,7 +535,6 @@ fn a_teammates_message_reaches_each_session_once_and_a_replay_delivers_nothing()
             .remote_messages
             .is_empty()
     );
-    // A restart rebuilds the delivered set from the log.
     let mut replayed = State::default();
     for event in &log {
         apply(&mut replayed, event).unwrap();
@@ -571,7 +553,6 @@ fn a_teammates_message_reaches_each_session_once_and_a_replay_delivers_nothing()
             .remote_messages
             .is_empty()
     );
-    // A session that registers while it is still held receives it.
     let dave = brief(
         &mut replayed,
         &mut log,
@@ -718,7 +699,6 @@ fn a_worktree_session_sends_through_its_repositorys_publication() {
     }
     let refused = run(&mut state, &mut log, "t-2", from_tree, 40);
     assert_eq!(code(refused), "remote_messages_quota");
-    // Its sender withdraws it from the repository's publication.
     ok(run(
         &mut state,
         &mut log,
@@ -763,7 +743,6 @@ fn a_published_message_stays_retractable_past_the_local_history() {
         30,
     ));
     assert!(outbox(&mut state, &mut log, 40).messages.is_empty());
-    // A later one, past its window and 64 newer messages, is gone.
     ok(run(
         &mut state,
         &mut log,
@@ -864,7 +843,5 @@ fn a_remote_message_defers_in_flight_notices_to_the_next_briefing() {
     let next = briefed(run(&mut state, &mut log, "b2", prepared(), 2_000));
     assert!(next.remote_messages.is_empty());
     assert_eq!(next.inflight.len(), 1, "{next:?}");
-    // The remembered signature left the deferred notice out, so the
-    // briefing that shows it is news (review of #651).
     assert!(next.changed, "{next:?}");
 }

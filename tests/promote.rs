@@ -72,8 +72,6 @@ impl World {
         git(&work, &["checkout", "-q", "-b", "trunk"]);
         let old = world.commit("old.txt", "feat: old work\n\nFixes #5");
         git(&work, &["push", "-q", "origin", "trunk"]);
-        // The promotion of `old`, squash-merged: main gets its tree as a
-        // new commit, and trunk takes main back with a merge.
         git(&work, &["checkout", "-q", "main"]);
         git(&work, &["merge", "-q", "--squash", "trunk"]);
         git(
@@ -87,8 +85,7 @@ impl World {
         let c = world.commit("c.txt", "fix: c\n\nPart of #9");
         git(&work, &["push", "-q", "origin", "trunk"]);
         let gh = world.base.join("bin/gh");
-        fs::write(&gh, GH).unwrap();
-        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&gh, GH);
         (world, old, c)
     }
     fn work(&self) -> PathBuf {
@@ -172,7 +169,6 @@ fn after<'a>(call: &'a [String], flag: &str) -> &'a str {
 #[test]
 fn the_pull_request_lists_only_what_landed_since_the_last_promotion_merged() {
     let (world, old, c) = World::new();
-    // Counted from main alone, the squash-merged commit is new again.
     let (code, first) = world.promote(&["--dry-run"]);
     assert_eq!(code, 0, "{first}");
     assert_eq!(
@@ -180,8 +176,6 @@ fn the_pull_request_lists_only_what_landed_since_the_last_promotion_merged() {
         (Some(3), None),
         "{first}"
     );
-    // The promotion came from a snapshot branch of trunk; a newer pull
-    // request merged from a branch trunk never had is not a promotion.
     let elsewhere = "f".repeat(40);
     world.github(
         "merged",
@@ -226,8 +220,6 @@ fn the_pull_request_lists_only_what_landed_since_the_last_promotion_merged() {
     );
     assert_eq!(body.matches("\nFixes #12\n").count(), 1, "{create:?}");
     assert!(calls.iter().all(|call| call[1] != "merge"), "{calls:?}");
-    // Merged pull requests are read from every branch; the open one only
-    // from the integration branch.
     let lists: Vec<&Vec<String>> = calls.iter().filter(|call| call[1] == "list").collect();
     let state = |call: &[String]| after(call, "--state").to_owned();
     let merged = lists.iter().find(|call| state(call) == "merged").unwrap();
@@ -282,14 +274,10 @@ fn a_rewritten_promotion_head_is_placed_by_its_tree() {
 #[test]
 fn an_unplaceable_promotion_head_still_merges_the_green_pull_request() {
     let (world, old, c) = World::new();
-    // A commit this repository knows (it was made here) that trunk's
-    // history does not contain and whose tree no trunk commit carries.
     let work = world.work();
     git(&work, &["checkout", "-q", "-b", "elsewhere"]);
     let stray = world.commit("stray.txt", "feat: stray\n\nFixes #77");
     git(&work, &["checkout", "-q", "trunk"]);
-    // Fetching an unrelated PR head (including one from a fork with an
-    // integration-like branch name) cannot make an ordinary promotion stop.
     world.github("merged", json!([
         {"headRefOid": stray, "headRefName": "release-please", "isCrossRepository": false, "mergedAt": "2026-11-29"},
         {"headRefOid": stray, "headRefName": "trunk", "isCrossRepository": true, "mergedAt": "2026-11-28"},
@@ -352,7 +340,6 @@ fn merge_waits_for_every_check_on_the_head_and_never_pushes() {
             .filter(|call| call[1] == "merge")
             .collect::<Vec<_>>()
     };
-    // Without --merge it is only kept current: the same text is not edited.
     open(&c, json!([passed]));
     let (code, kept) = world.promote(&[]);
     assert_eq!(
@@ -380,7 +367,6 @@ fn merge_waits_for_every_check_on_the_head_and_never_pushes() {
         );
         assert!(merges(world.calls()).is_empty());
     }
-    // GitHub's head is not trunk's yet: what passed is not what is listed.
     open(&old, json!([passed]));
     let (code, said) = world.promote(&["--merge"]);
     assert_eq!(
@@ -540,14 +526,11 @@ fn each_promotion_records_its_batch_and_warns_over_max_batch() {
         !small["body"].as_str().unwrap().contains("max_batch"),
         "{small}"
     );
-    // A landing in the middle of the history is the oldest by its landing
-    // time, and it lowers the repository's limit below the four landings
-    // then waiting.
     let work = world.work();
     let config = json!({"version": 1, "onto": "trunk", "gate": ["true"], "max_batch": 2});
     fs::write(work.join(".langspan/land.json"), config.to_string()).unwrap();
     git(&work, &["add", "."]);
-    let landed_s: u64 = 1_793_491_200; // 2026-11-01T00:00:00Z
+    let landed_s: u64 = 1_793_491_200;
     let status = Command::new("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
         .args(["commit", "-q", "-m", "chore: smaller batches"])
@@ -585,7 +568,6 @@ fn each_promotion_records_its_batch_and_warns_over_max_batch() {
     let body = large["body"].as_str().unwrap();
     assert!(body.contains(oldest.trim()) && body.contains(at), "{body}");
     assert!(body.contains("max_batch of 2"), "{body}");
-    // The person reading the plain output is warned too.
     let said = String::from_utf8_lossy(&world.run(&["--dry-run"]).stdout).into_owned();
     let warned: Vec<&str> = said
         .lines()
@@ -639,8 +621,6 @@ fn a_snapshot_branch_is_pushed_once_and_replaced_only_when_its_checks_fail() {
     let branch = format!("promote/{}", &c[..12]);
     let remote_branch = |name: &str| git(&work, &["ls-remote", "origin", name]);
 
-    // Nothing open: the snapshot branch is pushed at trunk's head, and the
-    // pull request is opened from it.
     let (code, opened) = world.promote(&[]);
     assert_eq!((code, &opened["result"]), (0, &json!("opened")), "{opened}");
     assert!(remote_branch(&branch).starts_with(&c), "{branch} is at {c}");
@@ -670,8 +650,6 @@ fn a_snapshot_branch_is_pushed_once_and_replaced_only_when_its_checks_fail() {
         "{merge}"
     );
 
-    // Trunk moves on while the snapshot's checks run: nothing is pushed or
-    // opened, and --merge waits.
     let d = world.commit("d.txt", "feat: d");
     git(&work, &["push", "-q", "origin", "HEAD:trunk"]);
     let running = json!({"name": "Linux", "status": "IN_PROGRESS", "conclusion": null});
@@ -704,8 +682,6 @@ fn a_snapshot_branch_is_pushed_once_and_replaced_only_when_its_checks_fail() {
         "no second snapshot while one runs"
     );
 
-    // Its checks failed: it is closed with its branch, and a snapshot of
-    // the newest head replaces it.
     let failed = json!({"name": "Linux", "status": "COMPLETED", "conclusion": "FAILURE"});
     snapshot(json!([failed]));
     let (code, said) = world.promote(&[]);

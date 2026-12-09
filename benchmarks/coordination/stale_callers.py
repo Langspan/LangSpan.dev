@@ -17,9 +17,6 @@ from oracle import calls, old_form, required_arguments
 from tasks import INTERFACE_FAMILIES
 
 CLOCK_TYPE = "langspan_bench_clock"
-# The file tools whose input says what they wrote. A write any other way
-# (Bash, for one) leaves a committed file the replay does not match, and
-# the session's changed files name it.
 TOOLS = ("Write", "Edit")
 MAX_ITEMS = 200
 
@@ -102,7 +99,6 @@ def stale(text, interface):
     try:
         found = calls(text, interface["name"]) if text is not None else None
     except (ValueError, RecursionError, MemoryError):
-        # A NUL byte, or nesting deeper than the parser takes.
         return False
     return any(old_form(call, interface) for call in found or [])
 
@@ -154,7 +150,6 @@ def stale_callers(plan, transcripts, base, committed, changed):
         return {"status": "not_applicable", "reason": "the family has no interface change"}
     interface = plan["tasks"][changer - 1]["interface"]
     helper = module_path(interface["module"])
-    # Sessions known by the same paths share one checkout (the shared arm).
     checkouts = {}
     for index, ((events, roots), task) in enumerate(zip(transcripts, plan["tasks"]), 1):
         found = writes(events, roots) if events is not None else None
@@ -163,7 +158,6 @@ def stale_callers(plan, transcripts, base, committed, changed):
         touched = changed(index)
         if touched is None:
             return unknown("session %d's changed files could not be listed" % index)
-        # A Python file is the only kind that can hold a caller.
         expected = {path for path in touched if path.endswith(".py")} | {module_path(task["module"])} \
             | ({helper} if index == changer else set())
         checkout = checkouts.setdefault(tuple(roots), {"sessions": [], "writes": [], "expected": set()})
@@ -172,7 +166,6 @@ def stale_callers(plan, transcripts, base, committed, changed):
         checkout["expected"] |= expected
     timeline = []
     for key, checkout in checkouts.items():
-        # Each session's writes in clock order, its peers' in the same checkout among them.
         files, sessions = {}, checkout["sessions"]
         for ns, index, path, tool, args in sorted(checkout["writes"], key=lambda write: write[:2]):
             files[path] = replay(files[path] if path in files else base(path), tool, args)
@@ -192,15 +185,12 @@ def stale_callers(plan, transcripts, base, committed, changed):
     def dependent(index):
         return plan["tasks"][index - 1]["role"] == "dependent"
 
-    # A file is one (checkout, path): in a shared checkout a peer's write
-    # leaves it stale or fixes it as much as its writer's does.
     items, now, ever, admitted, last_fix = [], set(), set(), 0, None
 
     def item(index, file, ns, kind):
         if len(items) < MAX_ITEMS:
             items.append({"session": index, "path": file[1], "after_s": (ns - change) / 1e9, "kind": kind})
 
-    # Each file a dependent wrote before the change, as the last write before it left it.
     at_change = {}
     for ns, index, file, text in timeline:
         if ns < change and (dependent(index) or file in at_change):
@@ -209,16 +199,14 @@ def stale_callers(plan, transcripts, base, committed, changed):
         if stale(text, interface):
             now.add(file)
             item(index, file, change, "stale_at_change")
-    ever |= now  # before a write that follows the change can fix one
-    owned = set(at_change)  # the files a dependent has written so far
+    ever |= now
+    owned = set(at_change)
     for ns, index, file, text in timeline:
         if ns < change:
             continue
         if dependent(index):
             owned.add(file)
         if stale(text, interface):
-            # A peer's write can leave a dependent's file stale again; only
-            # a dependent's own write counts in `writes_admitted`.
             if file in owned:
                 if dependent(index):
                     admitted += 1

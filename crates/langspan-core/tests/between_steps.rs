@@ -186,7 +186,6 @@ fn a_notice_on_a_written_file_is_told_once_between_steps_and_recorded() {
     let told = told(&events);
     assert_eq!(told.len(), 1, "{events:?}");
     assert_eq!(told[0].1, NoticeVia::BetweenSteps);
-    // A second watcher, or a retry under a new request ID, tells nothing.
     let (_, _, count, events) = between(&mut state, "p3", Some(stops), 5_000);
     assert_eq!(count, 0);
     assert!(events.is_empty());
@@ -232,7 +231,6 @@ fn a_notice_told_in_a_briefing_is_not_told_between_steps() {
     let (_, _, count, events) = between(&mut state, "p1", None, 4_000);
     assert_eq!(count, 0);
     assert!(events.is_empty());
-    // Reported again, by a retry or a second hook, it is not recorded twice.
     assert!(shown(&mut state, "s2", &["n1"], 4_500).is_empty());
 }
 
@@ -251,7 +249,6 @@ fn a_notice_a_hook_briefing_carried_but_did_not_show_is_told_between_steps() {
         briefing.interface_notice_ids.len(),
         briefing.interface_changes.len()
     );
-    // The hook's text showed only the first.
     let first = briefing.interface_notice_ids[0].clone();
     shown(&mut state, "s1", &[&first], 3_500);
     let (open, _, count, events) = between(&mut state, "p1", None, 4_000);
@@ -299,7 +296,6 @@ fn a_shown_report_names_one_to_four_valid_notices_of_a_current_session() {
             decision.outcome
         );
     }
-    // Four is the most one briefing tells, and is accepted.
     let four: Vec<String> = (0..4).map(|n| format!("n{n}")).collect();
     let (_, events) = run(&mut state, "ok", ask("alice", four), 1_000);
     assert_eq!(told(&events).len(), 1);
@@ -338,7 +334,6 @@ fn a_stop_closes_the_turn_and_nothing_is_told_after_it() {
     assert!(!open, "the turn the watcher started in is over");
     assert_eq!(count, 0, "an idle session is not woken");
     assert!(events.is_empty());
-    // The next prompt's briefing still carries it.
     assert_eq!(brief(&mut state, "b1", 6_000).interface_changes.len(), 1);
 }
 
@@ -394,10 +389,8 @@ fn a_stop_of_the_watchers_own_prompt_before_its_first_answer_closes_its_turn() {
     assert!(!open, "its own prompt's reply finished");
     assert_eq!(count, 0, "an idle session is not woken");
     assert!(events.is_empty());
-    // A later ask, with the count of that first answer, stays closed.
     let (open, _, _, _) = between_for(&mut state, "p2", Some(1), Some("prompt-1"), 5_000);
     assert!(!open);
-    // The next prompt's briefing still carries the notice.
     assert_eq!(brief(&mut state, "b1", 6_000).interface_changes.len(), 1);
 }
 
@@ -416,7 +409,6 @@ fn an_earlier_prompts_stop_leaves_a_watcher_open_and_its_own_closes_it() {
     let (open, _, count, _) = between_for(&mut state, "p2", Some(stops), Some("prompt-1"), 6_000);
     assert!(!open);
     assert_eq!(count, 0);
-    // A watcher with no prompt ID still ends on the count alone.
     let (open, _, _, _) = between_for(&mut state, "p3", Some(stops), None, 6_100);
     assert!(!open);
 }
@@ -488,7 +480,6 @@ fn an_older_stop_record_without_a_prompt_id_still_reads() {
     apply(&mut state, &older).unwrap();
     assert_eq!(state.activity()["alice"].stops, 1);
     assert!(state.activity()["alice"].stopped_prompts.is_empty());
-    // And a new one round-trips with its prompt.
     let event = Event::SessionStopped {
         session_id: "alice".into(),
         released: Vec::new(),

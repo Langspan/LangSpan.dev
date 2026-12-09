@@ -61,7 +61,6 @@ impl Session<'_> {
         if written.is_empty() {
             return None;
         }
-        // Before admission: answered while half the budget remains.
         let start_by = self
             .deadline
             .checked_sub(self.config.budget / 2)
@@ -106,7 +105,6 @@ impl Session<'_> {
         if held.is_empty() {
             return Some(Err("decision check: no standing decision reversed".into()));
         }
-        // Without a mark the repeated write would be held again.
         let marks: Vec<String> = held
             .iter()
             .map(|(_, reversal)| mark_key(&ids.session_id, reversal))
@@ -141,7 +139,6 @@ fn hold(held: &[(&RecordedDecision, Reversal)], now_ms: u64) -> Reply {
                 .author
                 .as_deref()
                 .map_or_else(|| "recorded by the owner".to_owned(), session_label);
-            // A clock started again since (a reboot) has no age to show.
             let when = now_ms
                 .checked_sub(recorded.recorded_ms)
                 .map(|ms| format!(", {}", age(ms)))
@@ -156,9 +153,6 @@ fn hold(held: &[(&RecordedDecision, Reversal)], now_ms: u64) -> Reply {
             ReversalKind::Avoid => ("adds", "avoided"),
             ReversalKind::Keep => ("removes", "kept"),
         };
-        // The line's own whitespace is part of it, so it is not cleaned;
-        // escaping shows a deceptive character as its escape. The core
-        // bounds it to `DECISION_LINE_BYTES`.
         data.push_str(&format!(
             "{:?}: line {} {does} the {which} line {:?}; ",
             clean(&reversal.path, crate::text::SUMMARY_LIMIT),
@@ -260,7 +254,6 @@ mod tests {
             ),
             "{reason}"
         );
-        // The decision is named once for both of its lines.
         assert_eq!(reason.matches("upload_id, not").count(), 1, "{reason}");
     }
 
@@ -278,8 +271,6 @@ mod tests {
             )
         }));
         let reason = reason(&hold(&lines, 0));
-        // A line keeps its leading whitespace; a deceptive character in it
-        // is shown as its escape.
         assert!(
             reason.contains(r#"the avoided line "  a\u{202e}b\u{2028}c""#),
             "{reason}"
@@ -306,7 +297,7 @@ mod tests {
         assert!(!held_once::unheld(&dir, &key, "op-2"), "a retry");
         assert!(held_once::unheld(&dir, &mark_key("s1", &keep), "op-2"));
         assert!(held_once::unheld(&dir, &mark_key("s2", &avoid), "op-2"));
-        crate::local::private_file(&held_once::mark_path(&dir, &key), false)
+        crate::fs::local::private_file(&held_once::mark_path(&dir, &key), false)
             .expect("the mark is owner-only");
         std::fs::remove_dir_all(&dir).unwrap();
     }

@@ -36,8 +36,6 @@ impl McpAdapter {
                 high = middle;
             }
         }
-        // Now `high` is `low + 1` and the head is at most `high`: it is
-        // `high` when an event follows `low`, else `low` (which is then 0).
         Ok(if self.has_events_after(low).await? {
             high
         } else {
@@ -66,7 +64,6 @@ impl McpAdapter {
             if !self.subscribed.lock().is_ok_and(|s| s.contains(&uri)) {
                 return;
             }
-            // A daemon that does not answer is tried again next time.
             let Ok(head) = self.head_seq().await else {
                 continue;
             };

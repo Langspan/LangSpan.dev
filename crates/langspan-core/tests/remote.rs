@@ -349,9 +349,7 @@ fn sequences_only_rise_and_unchanged_content_is_not_a_change() {
     let (second, same, changed) = outbox(&mut state, 30);
     assert_eq!((second.sequence, changed), (2, false));
     assert_eq!(same, signature);
-    // A heartbeat republishes unchanged content under the next sequence.
     ok(published(&mut state, "pub-2", 2, &same));
-    // Re-enabling as the same participant continues the sequence.
     ok(enable(&mut state, "enable-again", true));
     assert_eq!(outbox(&mut state, 40).0.sequence, 3);
 }
@@ -366,7 +364,6 @@ fn a_received_publication_is_ordered_by_its_senders_sequence_alone() {
         theirs(5, "src/a.rs"),
         100
     )));
-    // A replay and an older publication arriving late change nothing.
     for (id, sequence) in [("r2", 5), ("r3", 4)] {
         let outcome = receive(&mut state, id, theirs(sequence, "src/old.rs"), 200);
         assert!(matches!(
@@ -386,8 +383,6 @@ fn a_received_publication_is_ordered_by_its_senders_sequence_alone() {
         theirs(6, "src/b.rs"),
         300
     )));
-    // After a restart nothing held is current; the same sequence is accepted
-    // again because it is this generation's first sight of it.
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     assert!(accepted(receive(
         &mut state,
@@ -429,7 +424,6 @@ fn hostile_or_malformed_publications_are_rejected_whole() {
         );
         assert!(decision.events.is_empty());
     }
-    // A workspace that does not publish does not receive either.
     let decision = decide(
         &state,
         &Command::ObserveRemote {
@@ -467,10 +461,8 @@ fn a_briefing_names_a_teammates_work_until_they_go_quiet_or_publication_is_disab
         "only its age moved"
     );
 
-    // Not heard from within the horizon: treated as disconnected.
     let quiet = briefed(&mut state, "b3", 1_000 + REMOTE_HORIZON_MS + 1);
     assert!(quiet.remote.is_empty() && quiet.changed);
-    // A new publication brings them back; an empty one withdraws their work.
     ok(receive(
         &mut state,
         "r2",
@@ -504,7 +496,6 @@ fn a_briefing_names_a_teammates_work_until_they_go_quiet_or_publication_is_disab
         "the ref is still to be removed"
     );
     assert!(briefed(&mut state, "b6", 2_000_006).remote.is_empty());
-    // Authority is untouched throughout: no lease was ever created.
     assert!(state.leases().is_empty());
 }
 
@@ -559,7 +550,6 @@ fn disabling_keeps_the_sequence_so_enabling_again_never_reuses_one() {
         },
         30,
     ));
-    // While disabled nothing is offered for publication or accepted.
     for command in [
         Command::RemoteOutbox {
             workspace_id: "work".into(),
@@ -574,7 +564,6 @@ fn disabling_keeps_the_sequence_so_enabling_again_never_reuses_one() {
             matches!(decision.outcome, Outcome::Error { ref code, .. } if code == "remote_not_enabled")
         );
     }
-    // The daemon confirms the ref is gone, once.
     let withdrawn = Command::RemoteWithdrawn {
         workspace_id: "work".into(),
     };
@@ -684,7 +673,6 @@ fn moving_to_the_branch_namespace_is_recorded_and_publishes_at_once() {
         "the ref in the new namespace is written on the next pass"
     );
     assert_eq!(next.sequence, 2, "and the sequence continues");
-    // Restating the same choice changes nothing.
     assert!(decide(&state, &as_branch, "again", 32).events.is_empty());
 }
 
@@ -706,7 +694,6 @@ fn a_withdrawn_publication_removes_the_teammate_and_its_briefing() {
         withdrawn: true,
         ..theirs(4, "src/a.rs")
     };
-    // A withdrawal that still lists work is not believed.
     let lying = Command::ObserveRemote {
         workspace_id: "work".into(),
         publication: Publication {
@@ -718,7 +705,6 @@ fn a_withdrawn_publication_removes_the_teammate_and_its_briefing() {
         decide(&state, &lying, "lie", 11).outcome,
         Outcome::Error { .. }
     ));
-    // An older withdrawal, a replay, changes nothing.
     let stale = Command::ObserveRemote {
         workspace_id: "work".into(),
         publication: Publication {
@@ -740,7 +726,6 @@ fn a_withdrawn_publication_removes_the_teammate_and_its_briefing() {
         state.remote_peers().is_empty(),
         "the teammate is shown as gone"
     );
-    // Seen again on every later pass: nothing more happens.
     let again = Command::ObserveRemote {
         workspace_id: "work".into(),
         publication: gone,
@@ -786,9 +771,7 @@ fn a_push_to_the_old_namespace_recorded_after_a_move_does_not_cancel_the_move() 
     );
     let (first, signature, _) = outbox(&mut state, 20);
     ok(published(&mut state, "pub-1", first.sequence, &signature));
-    // The pass reads the outbox, still for the default namespace...
     let (stale, stale_signature, _) = outbox(&mut state, 21);
-    // ...the owner moves...
     ok(run(
         &mut state,
         "as-branch",
@@ -803,7 +786,6 @@ fn a_push_to_the_old_namespace_recorded_after_a_move_does_not_cancel_the_move() 
         },
         30,
     ));
-    // ...and the pass records what it pushed to the default namespace.
     ok(run(
         &mut state,
         "pub-2",

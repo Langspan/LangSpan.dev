@@ -49,7 +49,6 @@ fn typescript_tries_extensions_then_an_index_file_and_maps_js_to_ts() {
         resolved(from, "../util", &files).as_deref(),
         Some("src/util.js")
     );
-    // ESM TypeScript writes the emitted name: `./model.js` is `model.ts`.
     assert_eq!(
         resolved(from, "../model.js", &files).as_deref(),
         Some("src/model.ts")
@@ -65,7 +64,6 @@ fn a_bare_or_escaping_typescript_import_is_not_resolved() {
     let files = ["react.ts", "src/react.ts", "store.ts"];
     assert_eq!(resolved("src/a.ts", "react", &files), None);
     assert_eq!(resolved("src/a.ts", "@/store", &files), None);
-    // Above the workspace root: no file there is one of the workspace's.
     assert_eq!(resolved("src/a.ts", "../../store", &files), None);
     assert_eq!(resolved("src/a.ts", "./missing", &files), None);
 }
@@ -92,7 +90,6 @@ fn python_relative_and_absolute_imports_resolve_to_modules_and_packages() {
         resolved(from, "..core", &files).as_deref(),
         Some("src/app/core/__init__.py")
     );
-    // An absolute module is looked for under each directory above the file.
     assert_eq!(
         resolved(from, "app.models", &files).as_deref(),
         Some("src/app/models.py")
@@ -137,7 +134,6 @@ fn rust_crate_super_and_self_paths_resolve_to_module_files() {
         Some("src/service/inner.rs")
     );
     assert_eq!(resolved(from, "std::fs", &files), None);
-    // No `lib.rs` or `main.rs` above the file: no crate root to start from.
     assert_eq!(resolved("tools/x.rs", "crate::store", &files), None);
 }
 
@@ -150,7 +146,6 @@ fn a_typescript_directory_import_of_the_workspace_root_resolves_to_its_index() {
     );
     assert_eq!(resolved("a.ts", ".", &files).as_deref(), Some("index.ts"));
     assert_eq!(resolved("a.ts", "./", &files).as_deref(), Some("index.ts"));
-    // Above the root is still nothing.
     assert_eq!(resolved("src/a.ts", "../..", &files), None);
 }
 
@@ -158,7 +153,6 @@ fn a_typescript_directory_import_of_the_workspace_root_resolves_to_its_index() {
 fn a_rust_crate_path_naming_no_module_file_resolves_to_the_crate_root() {
     let files = ["src/lib.rs", "src/store.rs", "src/service.rs"];
     let from = "src/service.rs";
-    // `Language` is defined in `lib.rs` itself.
     assert_eq!(
         resolved(from, "crate::Language", &files).as_deref(),
         Some("src/lib.rs")
@@ -167,7 +161,6 @@ fn a_rust_crate_path_naming_no_module_file_resolves_to_the_crate_root() {
         resolved(from, "crate::{Language, extract}", &files).as_deref(),
         Some("src/lib.rs")
     );
-    // A module file still wins.
     assert_eq!(
         resolved(from, "crate::store::save", &files).as_deref(),
         Some("src/store.rs")
@@ -176,8 +169,6 @@ fn a_rust_crate_path_naming_no_module_file_resolves_to_the_crate_root() {
 
 #[test]
 fn a_crate_path_in_main_rs_starts_from_the_binary_root() {
-    // A package with both roots: `crate::` in `main.rs` is the binary crate,
-    // whose root is `main.rs` itself, not the library's `lib.rs`.
     let files = ["src/lib.rs", "src/main.rs", "src/cli.rs"];
     assert_eq!(
         resolved("src/main.rs", "crate::Args", &files).as_deref(),
@@ -187,7 +178,6 @@ fn a_crate_path_in_main_rs_starts_from_the_binary_root() {
         resolved("src/main.rs", "crate::cli::run", &files).as_deref(),
         Some("src/cli.rs")
     );
-    // Any other file still starts from the library root.
     assert_eq!(
         resolved("src/cli.rs", "crate::Args", &files).as_deref(),
         Some("src/lib.rs")
@@ -249,8 +239,6 @@ fn a_quoted_c_include_resolves_from_the_including_files_directory() {
 
 #[test]
 fn every_candidate_is_a_normalized_workspace_path() {
-    // Whatever is written, `exists` is only ever asked about a relative path
-    // without `.` or `..` parts, so it can be a plain lookup.
     for (importer, target) in [
         ("src/a.ts", "./../../../etc/passwd"),
         ("src/a.ts", "./x/../../y"),
@@ -338,7 +326,6 @@ fn a_kotlin_import_is_the_file_its_path_names_under_the_package_root() {
         resolved(importer, "shop.cart.Cart", &files).as_deref(),
         Some("app/src/main/kotlin/shop/cart/Cart.kt")
     );
-    // A package, and a library the workspace does not hold.
     assert_eq!(resolved(importer, "shop.util.*", &files), None);
     assert_eq!(resolved(importer, "kotlin.math.max", &files), None);
     assert_eq!(resolved(importer, "shop..cart", &files), None);

@@ -195,7 +195,7 @@ pub fn find(path: Option<&OsStr>) -> Option<(Program, PathBuf)> {
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(program.name()))
         .find(|candidate| {
-            std::fs::metadata(candidate).is_ok_and(|meta| crate::local::is_executable(&meta))
+            std::fs::metadata(candidate).is_ok_and(|meta| crate::fs::local::is_executable(&meta))
         })
         .map(|found| (program, found))
 }
@@ -289,7 +289,7 @@ fn retry_busy<T>(
 }
 
 fn log(value: serde_json::Value) {
-    eprintln!("{value}");
+    crate::text::log_line::log_json(&value);
 }
 
 /// The notifier thread. `settings` is read for each notice, so `langspan
@@ -593,7 +593,7 @@ const CONFIG_LIMIT: u64 = 8192;
 fn read_config(
     state_dir: &Path,
 ) -> Result<serde_json::Map<String, serde_json::Value>, crate::Error> {
-    let Some(bytes) = crate::local::read_private(&state_dir.join("config.json"), CONFIG_LIMIT)?
+    let Some(bytes) = crate::fs::local::read_private(&state_dir.join("config.json"), CONFIG_LIMIT)?
     else {
         return Ok(serde_json::Map::new());
     };
@@ -622,7 +622,7 @@ pub fn configure(
     on: bool,
     sound: Option<bool>,
 ) -> Result<(bool, bool), crate::Error> {
-    crate::local::private_directory(state_dir)?;
+    crate::fs::local::private_directory(state_dir)?;
     let mut config = read_config(state_dir)?;
     config.insert("notify".into(), on.into());
     if let Some(sound) = sound {
@@ -633,7 +633,7 @@ pub fn configure(
     if bytes.len() as u64 > CONFIG_LIMIT {
         return Err("config.json would exceed 8 KiB".into());
     }
-    crate::local::replace_private(state_dir, "config.json", &bytes)?;
+    crate::fs::local::replace_private(state_dir, "config.json", &bytes)?;
     configured(state_dir)
 }
 
@@ -739,10 +739,8 @@ mod tests {
             limiter.admit(Kind::Refusal, at(299), &settings),
             Err("kind_limit")
         );
-        // Another kind is not held by the first.
         assert_eq!(limiter.admit(Kind::CheckFailed, at(1), &settings), Ok(()));
         assert_eq!(limiter.admit(Kind::Refusal, at(300), &settings), Ok(()));
-        // A dropped notice does not restart the interval.
         assert_eq!(
             limiter.admit(Kind::Refusal, at(500), &settings),
             Err("kind_limit")
@@ -761,7 +759,6 @@ mod tests {
             limiter.admit(Kind::HandoffWaiting, at(100), &quick),
             Err("hourly_limit")
         );
-        // The first falls out of the hour.
         assert_eq!(limiter.admit(Kind::Refusal, at(3600), &quick), Ok(()));
         assert_eq!(
             limiter.admit(Kind::Refusal, at(3600), &quick),

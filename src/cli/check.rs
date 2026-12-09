@@ -28,9 +28,9 @@ pub(crate) fn unique(kind: &str, fields: &[&str]) -> String {
 }
 
 fn recorded_command(name: &str, command: &[String]) -> String {
-    let display = langspan::landing::command_line(command);
+    let display = langspan::checks::landing::command_line(command);
     if name == "full-gate" && !langspan::text::redact::contains_secret(&command.join(" ")) {
-        let digest = langspan::landing::command_id(command);
+        let digest = langspan::checks::landing::command_id(command);
         let platform = std::env::consts::OS;
         format!(
             "{platform} {digest} {}",
@@ -51,10 +51,10 @@ pub(crate) fn evidence(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::integrate;
+    use langspan::checks::integrate;
     use langspan_core::{Applicability, CheckResult};
     use std::time::{Duration, Instant};
-    let root = langspan::landing::workspace_root(state_dir, workspace)?;
+    let root = langspan::checks::landing::workspace_root(state_dir, workspace)?;
     let snapshot = |root: &std::path::Path| {
         integrate::working_tree(root, Instant::now() + Duration::from_secs(120))
     };
@@ -111,33 +111,36 @@ pub(crate) fn evidence(
     if command.is_empty() {
         return Err("give the check command after --, for example: -- cargo test".into());
     }
-    // The workspace's write generation, taken before the tree: a write
-    // recorded while the command runs, even one undone before it ends,
-    // keeps its test results from being compared. Unreadable, nothing is
-    // learned from them.
-    let writes_before = langspan::ipc::client::status_from(state_dir, &[])
-        .ok()
-        .map(|(state, _)| state.writes().get(workspace).copied().unwrap_or(0));
-    let (head, before) = snapshot(&root)?;
+    let PreCheckSnapshot {
+        writes_before,
+        head,
+        tree: before,
+    } = snapshot_with_write_generation(
+        || {
+            langspan::ipc::client::status_from(state_dir, &[])
+                .ok()
+                .map(|(state, _)| state.writes().get(workspace).copied().unwrap_or(0))
+        },
+        || snapshot(&root),
+    )?;
     let (ran, duration_ms, output) = integrate::run_command_reading(&root, command, limit)?;
     let (_, after) = snapshot(&root)?;
-    // A result is about a tree only if the tree held still while it ran.
     let result = match ran {
         _ if before != after => CheckResult::Inconclusive {},
         integrate::Ran::Exited(0) => CheckResult::Passed {},
         integrate::Ran::Exited(exit_code) => CheckResult::Failed { exit_code },
         integrate::Ran::Unfinished => CheckResult::Inconclusive {},
     };
-    // The tests its output named, to learn which flip on unchanged code;
-    // none for a command that looks like it holds a secret, whose identity
-    // (a digest of it) is not sent.
     let tests = match (&result, &output) {
         (CheckResult::Inconclusive {}, _) | (_, None) => None,
         _ if writes_before.is_none() => None,
         _ if langspan::text::redact::contains_secret(&command.join(" ")) => None,
-        (result, Some(bytes)) => {
-            langspan::test_output::read(bytes, false, matches!(result, CheckResult::Passed {}), &[])
-        }
+        (result, Some(bytes)) => langspan::checks::test_output::read(
+            bytes,
+            false,
+            matches!(result, CheckResult::Passed {}),
+            &[],
+        ),
     };
     let outcome = ask(
         state_dir,
@@ -155,7 +158,7 @@ pub(crate) fn evidence(
             writes_before: tests.as_ref().and(writes_before),
             command_id: tests
                 .as_ref()
-                .map(|_| langspan::landing::command_id(command)),
+                .map(|_| langspan::checks::landing::command_id(command)),
             tests,
             rerun: None,
             symbol_findings: None,
@@ -230,7 +233,6 @@ pub(crate) fn flaky_tests(
                 seconds => format!("{}d", seconds / 86_400),
             };
             for test in &tests {
-                // Test names come from the check command's output.
                 println!(
                     "{}  {:?}  runs {}  flips {}  last flip {} ago",
                     test.check_name,
@@ -423,4 +425,58 @@ pub(crate) fn examples(
         state_dir,
     )?;
     Ok(u8::from(failed))
+}
+
+struct PreCheckSnapshot {
+    writes_before: Option<u64>,
+    head: Option<String>,
+    tree: String,
+}
+
+fn snapshot_with_write_generation<E>(
+    read_writes: impl FnOnce() -> Option<u64>,
+    take_snapshot: impl FnOnce() -> Result<(Option<String>, String), E>,
+) -> Result<PreCheckSnapshot, E> {
+    let writes_before = read_writes();
+    let (head, tree) = take_snapshot()?;
+    Ok(PreCheckSnapshot {
+        writes_before,
+        head,
+        tree,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    #[test]
+    fn snapshot_with_write_generation_reads_writes_before_snapshotting() {
+        let order = RefCell::new(Vec::new());
+        let snapped = snapshot_with_write_generation::<&str>(
+            || {
+                order.borrow_mut().push("writes");
+                Some(7)
+            },
+            || {
+                order.borrow_mut().push("snapshot");
+                Ok((Some("head-oid".to_owned()), "tree-oid".to_owned()))
+            },
+        )
+        .unwrap();
+        assert_eq!(*order.borrow(), vec!["writes", "snapshot"]);
+        assert_eq!(snapped.writes_before, Some(7));
+        assert_eq!(snapped.head.as_deref(), Some("head-oid"));
+        assert_eq!(snapped.tree, "tree-oid");
+    }
+
+    #[test]
+    fn snapshot_with_write_generation_keeps_unreadable_generation_none() {
+        let snapped =
+            snapshot_with_write_generation::<&str>(|| None, || Ok((None, "tree-oid".to_owned())))
+                .unwrap();
+        assert_eq!(snapped.writes_before, None);
+        assert_eq!(snapped.head, None);
+    }
 }

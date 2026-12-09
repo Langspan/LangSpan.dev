@@ -68,7 +68,6 @@ fn an_unread_edit_over_another_sessions_lines_is_refused_once() {
         panic!("{first:?}");
     };
     assert_eq!(lines, &[written("alice", 3, 2_000)]);
-    // The retry against the same version is admitted.
     let retry = admit(&mut state, "bob", "b2", vec![written("alice", 3, 2_000)]);
     assert!(admitted(&retry), "{retry:?}");
 }

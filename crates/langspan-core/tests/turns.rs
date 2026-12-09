@@ -67,10 +67,8 @@ fn one_landing_holds_the_turn_until_it_releases() {
     );
     assert_eq!(turn.session_id.as_deref(), Some("claude-1"));
 
-    // A second landing onto the same target is told who has it.
     let busy = take(&mut state, "t2", "main", None, 20);
     assert_eq!(holder(&busy), "t1");
-    // Another target of the same workspace is independent.
     assert!(matches!(
         take(&mut state, "t3", "release", None, 20),
         Outcome::Turn { .. }
@@ -111,7 +109,6 @@ fn one_landing_holds_the_turn_until_it_releases() {
 fn releasing_a_turn_not_held_changes_nothing_and_says_so() {
     let mut state = ready();
     take(&mut state, "t1", "main", None, 10);
-    // Somebody else's turn is not released by naming the wrong one.
     assert!(matches!(
         release(&mut state, "r1", "t-other", vec![]),
         Outcome::TurnReleased {
@@ -136,8 +133,6 @@ fn a_turn_whose_holder_vanished_expires_at_its_deadline() {
             turn_id: "t1".into(),
         }]
     );
-    // Even before the writer has applied the expiry, a turn past its
-    // deadline does not block: it is expired first, then taken.
     let decision = decide(
         &state,
         &Command::TakeTurn {
@@ -196,12 +191,10 @@ fn the_holder_extends_its_own_turn_and_a_lost_turn_is_refused() {
         expiry_events(&state, 1010).is_empty(),
         "the old deadline no longer ends it"
     );
-    // Somebody else cannot extend a turn they do not hold.
     assert!(matches!(
         renew(&mut state, "n2", "t-other", 1000),
         Outcome::Error { ref code, .. } if code == "turn_lost"
     ));
-    // Once it has ended, the holder is told it lost the turn.
     for event in expiry_events(&state, 5900) {
         apply(&mut state, &event).unwrap();
     }
@@ -302,7 +295,6 @@ fn invalid_turn_requests_are_rejected_without_events() {
             "{decision:?}"
         );
     }
-    // An event that would give one target two holders is refused on replay.
     let mut state = ready();
     take(&mut state, "t1", "main", None, 10);
     let mut turn = state.turns().values().next().unwrap().clone();
@@ -373,7 +365,6 @@ fn landings_that_find_the_turn_held_wait_in_line_and_take_it_first_come_first_se
     ));
     assert_eq!(position(&wait(&mut state, "b", false, 60_000, 20)), 1);
     assert_eq!(position(&wait(&mut state, "c", false, 60_000, 30)), 2);
-    // Asking again keeps the place; it does not join twice.
     assert_eq!(position(&wait(&mut state, "c", true, 60_000, 40)), 2);
     assert_eq!(
         position(&wait(&mut state, "b", false, 60_000, 40)),
@@ -409,8 +400,6 @@ fn landings_that_find_the_turn_held_wait_in_line_and_take_it_first_come_first_se
     assert_eq!(waiting[0].session_id.as_deref(), Some("s-b"));
 
     release(&mut state, "r-a", "a", vec![]);
-    // The turn is free, but only the first in line may take it: not the
-    // second, and not a landing that did not wait at all.
     assert_eq!(position(&wait(&mut state, "c", true, 60_000, 60)), 2);
     assert!(matches!(
         take(&mut state, "d", "main", None, 60),
@@ -453,7 +442,6 @@ fn a_waiting_landing_leaves_when_its_wait_runs_out_or_it_stops_asking() {
     wait(&mut state, "holder", false, 60_000, 0);
     wait(&mut state, "short", false, 10_000, 10);
     wait(&mut state, "silent", false, 60_000, 10);
-    // Asked again before half its silence allowance is used: no event.
     let decision = decide(
         &state,
         &Command::TakeTurn {
@@ -472,7 +460,6 @@ fn a_waiting_landing_leaves_when_its_wait_runs_out_or_it_stops_asking() {
         1_000,
     );
     assert!(decision.events.is_empty(), "{:?}", decision.events);
-    // Later, it is: the landing stays in line while it keeps asking.
     let decision = decide(
         &state,
         &Command::TakeTurn {
@@ -514,7 +501,6 @@ fn a_waiting_landing_leaves_when_its_wait_runs_out_or_it_stops_asking() {
         }],
         "a landing that stopped asking does not hold up the line"
     );
-    // A landing that is no longer in line is told so; it does not rejoin.
     assert!(matches!(
         wait(&mut state, "silent", true, 60_000, 20_000),
         Outcome::Error { ref code, .. } if code == "not_queued"
@@ -561,7 +547,6 @@ fn a_waiting_landing_can_be_cancelled_and_a_restart_empties_the_line() {
         },
         "canceling again changes nothing"
     );
-    // The holder is not stopped by canceling it.
     assert!(matches!(
         leave(&mut state, "holder", LeftQueue::Cancelled),
         Outcome::TurnQueueLeft { left: false, .. }

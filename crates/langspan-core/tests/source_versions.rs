@@ -109,8 +109,6 @@ fn bob_edits(state: &mut State, id: &str, now: u64) {
 
 #[test]
 fn a_whole_file_replacement_based_on_an_old_read_is_refused_after_the_holder_finished() {
-    // The case the M3 review found admitted: A completes, then B replaces the
-    // whole file from a read taken before A's change.
     let mut state = ready();
     saw(
         &mut state,
@@ -140,7 +138,6 @@ fn a_whole_file_replacement_based_on_an_old_read_is_refused_after_the_holder_fin
         "nothing was admitted"
     );
 
-    // Re-reading makes the session's view current; the next attempt is admitted.
     saw(
         &mut state,
         "alice",
@@ -187,7 +184,6 @@ fn a_change_made_outside_any_hook_is_still_caught_by_the_version_comparison() {
         panic!("{outcome:?}");
     };
     assert_eq!(stale[0].changed_by, None, "no reported edit explains it");
-    // A deletion is a version change too.
     let outcome = admit(
         &mut state,
         "alice",
@@ -226,7 +222,6 @@ fn an_unread_file_is_admitted_as_an_unknown_base_and_a_new_file_as_verified() {
         lease.base_unknown.is_empty(),
         "creating a file has no earlier version"
     );
-    // An adapter that supplies no version at all gets no verification either.
     let mut other = ready();
     saw(
         &mut other,
@@ -375,8 +370,6 @@ fn a_read_version_survives_a_daemon_restart() {
 
 #[test]
 fn a_change_is_refused_once_so_no_session_is_locked_out_of_a_file() {
-    // A host with no reported read (Codex), or a file that was deleted and
-    // cannot be read, has no way to refresh its record except this.
     let mut state = ready();
     saw(
         &mut state,
@@ -421,7 +414,6 @@ fn a_change_is_refused_once_so_no_session_is_locked_out_of_a_file() {
             31,
         );
     }
-    // A further change after the refusal is a new change, refused in its turn.
     let outcome = admit(
         &mut state,
         "alice",
@@ -434,7 +426,6 @@ fn a_change_is_refused_once_so_no_session_is_locked_out_of_a_file() {
 
 #[test]
 fn a_reported_edit_without_its_new_version_leaves_the_base_unknown_not_stale() {
-    // The write succeeded but recording what it produced did not happen.
     let mut state = ready();
     saw(
         &mut state,
@@ -549,7 +540,6 @@ fn a_briefing_reports_files_read_before_a_peer_edited_them() {
     assert_eq!(briefing.stale_reads[0].session_id, "bob");
     assert_eq!(briefing.stale_reads[0].age_ms, 1_000);
     assert!(briefing.changed);
-    // Once alice re-reads, the notice is gone, and that is a change too.
     saw(
         &mut state,
         "alice",
@@ -638,7 +628,6 @@ fn a_file_changed_after_a_peers_edit_is_refused_once_without_naming_the_peer() {
         SourceOrigin::Write,
         21,
     );
-    // The checkout now holds v3, which nobody reported writing.
     let outcome = admit(
         &mut state,
         "alice",
@@ -686,7 +675,6 @@ fn admit_expected(
 fn an_expected_version_is_refused_once_when_the_file_differs_and_a_written_one_passes() {
     let mut state = ready();
     let (old, new) = (version("old"), version("new"));
-    // Nothing recorded for the session: the version it names stands in.
     let outcome = admit_expected(&mut state, "a1", old.clone(), old.clone(), 10_000);
     assert!(matches!(outcome, Outcome::Admitted { ref lease } if lease.base_unknown.is_empty()));
     let Outcome::StaleBase { stale, .. } =
@@ -695,10 +683,8 @@ fn an_expected_version_is_refused_once_when_the_file_differs_and_a_written_one_p
         panic!("a changed file is stale_base");
     };
     assert_eq!((&stale[0].read, &stale[0].current), (&old, &new));
-    // The refusal told it the current version, so the same call is admitted.
     let retry = admit_expected(&mut state, "a3", old.clone(), new.clone(), 30_000);
     assert!(matches!(retry, Outcome::Admitted { .. }), "{retry:?}");
-    // A version it wrote is recorded, so naming it passes.
     saw(
         &mut state,
         "alice",
@@ -709,7 +695,6 @@ fn an_expected_version_is_refused_once_when_the_file_differs_and_a_written_one_p
     );
     let mine = admit_expected(&mut state, "a4", version("mine"), version("mine"), 50_000);
     assert!(matches!(mine, Outcome::Admitted { .. }), "{mine:?}");
-    // A file expected to exist but missing is reported missing.
     let Outcome::StaleBase { stale, .. } = admit_expected(
         &mut state,
         "a5",
@@ -720,7 +705,6 @@ fn an_expected_version_is_refused_once_when_the_file_differs_and_a_written_one_p
         panic!("a missing file is stale_base");
     };
     assert_eq!(stale[0].current, FileState::Missing);
-    // A name outside the admitted paths is an error, not a silent skip.
     let decision = decide(
         &state,
         &Command::AdmitExpected {

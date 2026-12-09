@@ -23,7 +23,7 @@ fn resolve_session(
 ) -> Result<String, langspan::Error> {
     match session {
         Some(session) => Ok(session),
-        None => langspan::commit::running_session(state_dir, root),
+        None => langspan::ownership::commit::running_session(state_dir, root),
     }
 }
 
@@ -69,7 +69,6 @@ fn commit_mine(
         "shell_hook"
     };
     let session = resolve_session(state_dir, &root, session)?;
-    // Issue #729: an ended session's lines are made this session's first.
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut adopted = Vec::new();
     if let Some(from) = &adopt {
@@ -87,7 +86,7 @@ fn commit_mine(
             state_dir, &root, &session, deadline,
         )?);
     }
-    let report = langspan::commit::commit_mine(
+    let report = langspan::ownership::commit::commit_mine(
         state_dir,
         &root,
         (&session, sender_source),
@@ -135,7 +134,7 @@ fn git_hook(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::commit::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
+    use langspan::ownership::commit::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
     let root = root_dir(options)?;
     no_unused_options(options)?;
     let (change, installed) = match words {
@@ -146,7 +145,6 @@ fn git_hook(
         }
         ["git-hook", "remove"] => (remove(&root, apply)?, false),
         ["git-hook", "run", "pre-commit"] => {
-            // Never an error: a check that cannot run lets the commit through.
             return Ok(match pre_commit(state_dir, &root) {
                 Verdict::Pass(note) => {
                     if let Some(note) = note {
@@ -247,7 +245,7 @@ pub(crate) fn git_trouble(
         .ok_or_else(|| format!("--weeks is 1 to {}; got {weeks}", trouble::MAX_WEEKS))?;
     no_unused_options(options)?;
     let live = trouble::ask_live(state_dir, workspace)?;
-    let root = langspan::landing::workspace_root(state_dir, workspace)?;
+    let root = langspan::checks::landing::workspace_root(state_dir, workspace)?;
     let now_s = i64::try_from(langspan::store::wall_now_ms() / 1000)?;
     let (weeks, coverage) =
         trouble::history(&root, weeks, now_s, Instant::now() + trouble::LOG_TIMEOUT)?;
@@ -496,7 +494,7 @@ pub(crate) fn status_mine(
     let session = options.remove("--session");
     no_unused_options(options)?;
     let session = resolve_session(state_dir, &root, session)?;
-    let status = langspan::commit::status_mine(state_dir, &root, &session)?;
+    let status = langspan::ownership::commit::status_mine(state_dir, &root, &session)?;
     print_output(&status, json, |s| s.text())?;
     Ok(0)
 }

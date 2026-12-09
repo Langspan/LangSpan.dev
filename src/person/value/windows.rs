@@ -122,7 +122,6 @@ mod tests {
         assert_eq!(median(vec![9, 1, 5, 7]), Some(5));
         assert_eq!(hours(HOUR_MS * 3 + HOUR_MS / 4), 3.3);
         assert_eq!(hours(0), 0.0);
-        // 1_795_000_000 s is 20_775 days and 40_000 s: 11:06:40.
         assert_eq!(minute(1_795_000_000_000), "2026-11-18T11:06Z");
     }
 }

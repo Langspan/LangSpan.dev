@@ -19,7 +19,6 @@ def run(ref, build):
     for name, path in (("local", "src/fs/local.rs"), ("policy", "src/dispatch/worker_commit_policy.rs")):
         (src / (name + ".rs")).write_bytes(blob(path))
     (src / "main.rs").write_bytes((HERE / "concurrency_driver.rs").read_bytes())
-    # Copy the historical dependency constraints, including target-specific rustix features.
     manifest = tomllib.loads(blob("Cargo.toml").decode())
     rustix = manifest["dependencies"].get("rustix") or next(
         g["dependencies"]["rustix"] for g in manifest["target"].values() if "rustix" in g.get("dependencies", {}))

@@ -36,16 +36,20 @@ fn inspected(view: &View) -> String {
 
 #[cfg(unix)]
 #[test]
-fn start_picker_assigns_codex_to_a_member_and_the_lead() {
+fn start_picker_offers_codex_and_agy_for_member_and_lead() {
     let mut view = View::default();
     press(&mut view, KeyCode::Char('n'));
     press(&mut view, KeyCode::Right);
     press(&mut view, KeyCode::Down);
     press(&mut view, KeyCode::Char(' '));
     assert!(screen(&mut view, 80, 24).contains("Member 1: Codex"));
+    press(&mut view, KeyCode::Char(' '));
+    assert!(screen(&mut view, 80, 24).contains("Member 1: Antigravity"));
     press(&mut view, KeyCode::Up);
     press(&mut view, KeyCode::Char(' '));
     assert!(screen(&mut view, 80, 24).contains("Lead: Codex"));
+    press(&mut view, KeyCode::Char(' '));
+    assert!(screen(&mut view, 80, 24).contains("Lead: Antigravity"));
     assert!(press(&mut view, KeyCode::Enter));
     let Some(Destination::Start(choice)) = view.destination else {
         panic!("Missing swarm choice")
@@ -60,9 +64,9 @@ fn start_picker_assigns_codex_to_a_member_and_the_lead() {
             "swarm",
             "start",
             "--lead",
-            "codex",
+            "antigravity",
             "--with",
-            "codex,claude-code"
+            "antigravity,claude-code"
         ]
     );
 }
@@ -296,7 +300,6 @@ fn a_new_refusal_is_announced_and_marked_unread_and_pause_holds_updates() {
     assert!(screen(&mut view, 120, 30).contains("▲ a.rs"));
     press(&mut view, KeyCode::Char('1'));
     assert!(!view.unread.contains(&1));
-    // The same refusal again says nothing new.
     view.update(Ok(data.clone()));
     assert_eq!(view.notices.len(), 1);
 
@@ -405,7 +408,6 @@ fn clicks_switch_sections_select_rows_and_open_them() {
     screen(&mut view, 120, 30);
     view.mouse_event(at(&view, Hit::Key(KeyCode::Char('?'))));
     assert!(matches!(view.mode, Mode::Help));
-    // A click on a row under the open key list closes the list and keeps the selection.
     view.mouse_event(at(&view, Hit::Row(0)));
     assert!(matches!(view.mode, Mode::Browse));
     assert_eq!(view.selection, 1);
@@ -486,11 +488,9 @@ fn true_colour_draws_the_rail_and_inspector_as_surfaces_and_marks_the_focused_pa
     let mut terminal = Terminal::new(TestBackend::new(140, 30)).unwrap();
     terminal.draw(|f| view.draw(f)).unwrap();
     let buf = terminal.backend().buffer();
-    // The rail, at the left of the body, is filled; the list's corner is warm.
     assert_eq!(buf[(2, 20)].bg, surface.unwrap());
     let corner = (0..140).find(|x| buf[(*x, 1)].symbol() == "╭").unwrap();
     assert_eq!(Some(buf[(corner, 1)].fg), focus);
-    // The inspector has no box of its own: one rounded corner on its row.
     let corners = (0..140).filter(|x| buf[(*x, 1)].symbol() == "╭").count();
     assert_eq!(corners, 1);
     let plain = screen(&mut View::default(), 140, 30);
@@ -524,12 +524,10 @@ mod ember_poses {
             assert_eq!((mood.light(), mood.word()), (light, word), "{mood:?}");
         }
         let still = |mood| ember::pose(mood, 0, false);
-        // Only waiting raises the sign, drawn in the tips' light above the body.
         assert!(tips(still(Mood::Waiting)) > tips(still(Mood::Resting)));
         for mood in [Mood::Resting, Mood::Forming, Mood::Working, Mood::Shipped] {
             assert_eq!(tips(still(mood)), tips(still(Mood::Resting)), "{mood:?}");
         }
-        // A blink closes the eye, and changes nothing else.
         let open = still(Mood::Working);
         let shut = ember::cells(
             Pose {
@@ -550,7 +548,6 @@ mod ember_poses {
             .collect();
         assert!(!changed.is_empty());
         assert!(changed.iter().all(|(x, _)| *x == 13), "{changed:?}");
-        // A hop lifts Ember a cell: its legs leave the bottom row.
         let hop = Pose {
             hop: true,
             ..still(Mood::Shipped)
@@ -584,9 +581,7 @@ mod ember_poses {
         for mood in [Mood::Resting, Mood::Forming, Mood::Working] {
             assert!(!moved(mood, |p| p.hop), "{mood:?} hopped");
         }
-        // Waiting on the owner stops Ember, so the stop reads.
         assert!(!moved(Mood::Waiting, |p| p.blink || p.hop));
-        // The home screen draws the still pose under LANGSPAN_NO_ANIMATION.
         let mut view = View::new(theme::Tones::new(theme::Depth::True, false), false);
         view.update(Ok(snapshot(&[])));
         let first = screen(&mut view, 100, 30);
@@ -621,7 +616,6 @@ mod ember_poses {
 
     #[test]
     fn embers_red_is_its_own_and_its_lights_follow_the_terminal() {
-        // Coral is the rest of the palette's accent; #D97757 is Claude's orange.
         let distance = |a: [u8; 3], b: [u8; 3]| {
             a.iter()
                 .zip(b)
@@ -712,7 +706,6 @@ mod ember_poses {
                 );
             }
         }
-        // Empty lanes never draw Ember either.
         let mut empty = View::default();
         empty.update(Ok(snapshot(&[])));
         empty.switch(LANES);
@@ -854,7 +847,6 @@ mod control_pane {
             text.contains("⚑ claude-3 is waiting on you: permission prompt"),
             "{text}"
         );
-        // Lead first, then as reserved; each lane's state in words.
         let at = |name| text.find(name).unwrap();
         assert!(at("claude-1  lead") < at("claude-2  agent"), "{text}");
         assert!(text.contains("◇ idle at its input"), "{text}");
@@ -872,16 +864,24 @@ mod control_pane {
                 name: "claude-3".into()
             }]
         );
-        // Enter focuses the selected member's pane: the lead.
         press(&mut view, KeyCode::Enter);
         assert!(matches!(&jobs(&mut view)[..], [Job::Focus { pane_id, .. }] if pane_id == "%1"));
-        // The permission answered, the idle worker is next.
         core.send(json!({"op":"observe_session_waiting","session_id":"claude-code.agent3","waiting":null}), 40);
         view.update(Ok(core.live(41)));
         assert_eq!(
             view.waiting_title(),
             Some(("claude-2", "idle at its input"))
         );
+    }
+
+    #[test]
+    fn unjoined_agy_names_the_loaded_hook_list() {
+        let mut live = Core::swarm(2, 1).live(20_003);
+        let member = &mut live.swarms[0].members[1];
+        member.session_id = "antigravity.reserved".into();
+        member.name = "agy-2".into();
+        let text = screen(&mut control(live), 150, 16);
+        assert!(text.contains("agy-2 hasn't joined. Its project hooks may not be loaded. Check /hooks for the langspan-project group."), "{text}");
     }
 
     #[test]
@@ -923,7 +923,6 @@ mod control_pane {
                 text: "use the new handler, q included".into(),
             }]
         );
-        // Tab: every joined member; the one still starting is left out.
         press(&mut view, KeyCode::Char('M'));
         press(&mut view, KeyCode::Tab);
         typed(&mut view, "rebase now");
@@ -932,7 +931,6 @@ mod control_pane {
             panic!("expected one message job");
         };
         assert_eq!(to.len(), 2);
-        // Esc cancels at once and sends nothing.
         press(&mut view, KeyCode::Char('M'));
         typed(&mut view, "never mind");
         press(&mut view, KeyCode::Esc);
@@ -985,6 +983,54 @@ mod control_pane {
         assert_eq!(screen(&mut view, 120, 16), waiting);
     }
 
+    #[test]
+    fn inferred_permission_names_the_uncertainty_and_jumps_to_the_pane() {
+        let mut core = Core::swarm(2, 1);
+        let mut snapshot =
+            serde_json::to_value(langspan_core::SnapshotRecord::of(&core.0)).unwrap();
+        let agy = &mut snapshot["state"]["swarms"]["s1"]["members"][1];
+        agy["name"] = "agy-2".into();
+        agy["host"] = "antigravity".into();
+        agy["session_id"] = "antigravity.reserved".into();
+        core.0 = serde_json::from_value::<langspan_core::SnapshotRecord>(snapshot)
+            .unwrap()
+            .into_state();
+        let mut view = control(core.live(22_000));
+        assert_eq!(view.waiting_title(), Some(("agy-2", "not joined")));
+        let session = "antigravity.agent";
+        core.send(
+            json!({"op":"session_register","workspace_id":"w","session_id":session}),
+            22_001,
+        );
+        core.send(
+            json!({"op":"swarm_attach","swarm_id":"s1","member":"agy-2","pane_id":"%2",
+            "session_id":session, "join_event":"SessionStart"}),
+            22_002,
+        );
+        core.send(json!({"op":"session_seen","session_id":session}), 23_000);
+        core.send(
+            json!({"op":"observe_session_waiting","session_id":session,"waiting":"idle"}),
+            24_000,
+        );
+        view.update(Ok(core.live(28_000)));
+        let activity = screen(&mut view, 100, 16);
+        assert!(activity.contains("last activity 5s ago"), "{activity}");
+        assert!(view.waiting_title().is_none(), "{activity}");
+        core.send(
+            json!({"op":"observe_session_waiting","session_id":session,
+            "waiting":"permission","wait_source":"inferred"}),
+            29_000,
+        );
+        view.update(Ok(core.live(30_000)));
+        let text = screen(&mut view, 100, 16);
+        assert!(
+            text.contains("may be asking you") && text.contains("inferred"),
+            "{text}"
+        );
+        press(&mut view, KeyCode::Char('w'));
+        assert!(matches!(&jobs(&mut view)[..], [Job::Focus { pane_id, .. }] if pane_id == "%2"));
+    }
+
     fn lane(n: usize, name: String, wait: Option<WaitKind>) -> SwarmLane {
         SwarmLane {
             name,
@@ -993,6 +1039,8 @@ mod control_pane {
             state: SwarmMemberState::Joined,
             pane_id: Some(format!("%{n}")),
             wait,
+            inferred: false,
+            activity: None,
             work: Some("Editing src/auth/session.ts".into()),
         }
     }
@@ -1097,10 +1145,7 @@ mod control_pane {
                         _ => assert!(text.contains("claude-1"), "{said}"),
                     }
                     if case == "four, one long" {
-                        // The flag and the state carry words, colour or not.
                         assert!(text.contains("⚑ cccc"), "{said}");
-                        // Ten rows hold the flag and three lanes; the flag names
-                        // the fourth, and the selection keeps its place.
                         if height > 10 {
                             let word = if width >= 80 {
                                 "⚑ waiting: permission prompt"
@@ -1111,7 +1156,6 @@ mod control_pane {
                             assert_eq!(text.matches("● working").count(), 3, "{said}");
                         }
                     }
-                    // Ember's pixels start right of every lane's words.
                     for row in rows
                         .iter()
                         .filter(|r| r.contains("claude-") || r.contains("cccc"))
@@ -1123,7 +1167,6 @@ mod control_pane {
                 }
             }
         }
-        // A coordinator that stops answering: the last lanes stay, marked stale.
         let mut view = View::default();
         view.update(Ok(Live {
             swarms: vec![SwarmLive {

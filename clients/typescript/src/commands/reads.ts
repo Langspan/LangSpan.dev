@@ -1,6 +1,3 @@
-// Commands: recaps, trails, recall and reports; reads of the state and the
-// event log, the version and retention (`Command` in
-// `crates/langspan-core/src/command.rs`, in its order).
 
 import type { SinceFrom } from "../values.ts";
 

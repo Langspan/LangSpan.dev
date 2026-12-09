@@ -89,6 +89,13 @@ pub(super) fn answer(
     let Some(context) = matches.first().filter(|m| !m.definitions.is_empty()) else {
         return (None, "the index has no definition of the name");
     };
+    if context
+        .definitions
+        .first()
+        .is_some_and(|d| d.dependents.is_none())
+    {
+        return (None, "the answer does not rank the name's dependents");
+    }
     let state = context.definitions.iter().fold(name.to_owned(), |key, d| {
         format!("{key}|{}:{}:{}", d.path, d.line, d.digest)
     });
@@ -155,7 +162,7 @@ fn first_time(state_dir: &Path, session_id: &str, name: &str, state: &str) -> bo
 }
 
 fn write_owner_only(dir: &Path, file: &Path, text: &str) -> io::Result<()> {
-    crate::local::private_directories(dir)?;
+    crate::fs::local::private_directories(dir)?;
     open_to_replace(file)?.write_all(text.as_bytes())
 }
 

@@ -105,7 +105,6 @@ fn the_agent_renames_through_langspan_refactor_and_a_peer_is_told() {
             .then_some(())
             .ok_or_else(|| format!("not yet: {coverage}"))
     });
-    // Bob works on the caller: he read it before the rename.
     let read = json!({
         "hook_event_name": "PostToolUse", "tool_name": "Read", "tool_use_id": "b0",
         "tool_input": {"file_path": root.join("src/cli.rs")},
@@ -187,7 +186,7 @@ fn the_agent_renames_through_langspan_refactor_and_a_peer_is_told() {
         CLI.replace("net::upload", "net::put_file"),
         "the comment and the string keep the old name"
     );
-    let journaled: Vec<String> = langspan::journal::entries(&state, &root)
+    let journaled: Vec<String> = langspan::ownership::journal::entries(&state, &root)
         .into_iter()
         .filter(|entry| entry.session_id == session)
         .map(|entry| entry.path)

@@ -35,11 +35,9 @@ def git(*args, cwd=ROOT, **kwargs):
 
 
 def source_patch(work, index):
-    # Keep the Git database outside the worker. Preserve Git modes, binary bytes and deletions.
     env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
            "GIT_INDEX_FILE": str(index), "GIT_WORK_TREE": str(work),
            "GIT_DIR": git("rev-parse", "--absolute-git-dir").decode().strip()}
-    # Use a private object store for the candidate; only baseline Git objects are read.
     objects = index.parent / "objects"
     objects.mkdir(exist_ok=True)
     env["GIT_OBJECT_DIRECTORY"] = str(objects)
@@ -57,8 +55,6 @@ def digest(data):
 
 
 def receipt_command(command):
-    # Keep selectors relative to Cargo's assigned workspace. Global configuration,
-    # alternate manifests and external test runners cannot attest this candidate.
     word = r"[A-Za-z0-9_][A-Za-z0-9_-]*"
     switches = r"--(?:offline|locked|frozen|workspace|lib|tests|all-targets|all-features|no-default-features|release)"
     selector = rf"(?:-p|--package|--test|--bin|--example)[ \t]+{word}"
@@ -96,7 +92,6 @@ class Observer:
         if not self.initialized or session != self.session:
             return self.reject("unexpected_session")
         parent = e.get("parent_tool_use_id")
-        # The native host sends heartbeats for a long-running Bash call.
         if parent and not (kind == "tool_progress" and e.get("tool_name") == "Bash"
                            and parent in self.pending):
             return self.reject("delegation")
@@ -117,8 +112,6 @@ class Observer:
                     return self.reject("unexpected_tool")
                 if key in self.commands:
                     return self.reject("duplicate_tool_call")
-                # Compound commands, background calls and overlapping tools cannot
-                # attest the source seen by a single Cargo test invocation.
                 command = block.get("input", {}).get("command", "").strip()
                 standalone = receipt_command(command)
                 before = None
@@ -181,7 +174,6 @@ def _task_cell(private, arm, block, order, foreground_only, consumer_check, cons
     prepared = subprocess.run([wrapper,RUST_TEST],cwd=work,env=env,capture_output=True,timeout=180)
     checks["positive_rust_test"] = prepared.returncode == 0 and b"1 passed; 0 failed" in prepared.stdout
     if scratch_unix:
-        # Maximum pid_t and fixture ordinal widths exceed the actual two exact invocations.
         address = scratch/"ls-hook-2147483647-18446744073709551615/state/daemon.sock"
         checks["hook_socket_path_fits"] = len(os.fsencode(address)) <= 103
         for test in HOOK_TESTS:

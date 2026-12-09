@@ -164,7 +164,6 @@ fn counts_current_sessions_of_the_repository_including_its_worktrees() {
     for session in ["alice", "bob", "carol", "dave", "ended", "alice.helper"] {
         prompt(&mut state, session, now - 1_000);
     }
-    // Active more than 30 minutes ago.
     prompt(&mut state, "idle", now - BRIEF_HORIZON_MS - 1);
     ok(
         &mut state,
@@ -177,13 +176,8 @@ fn counts_current_sessions_of_the_repository_including_its_worktrees() {
     );
     let here = line(&state, "/repos/app", 0, now);
     assert_eq!(here.workspace_id.as_deref(), Some("main"));
-    // alice, bob and carol (a linked worktree of the same repository); not
-    // dave (another repository), the ended or idle session, one never
-    // active, or alice's subagent.
     assert_eq!(here.sessions_here, 3, "{here:?}");
     assert_eq!(here.text(), "langspan · 3 sessions here · 0 refusals today");
-    // A subdirectory of the checkout is the same workspace; a sibling whose
-    // name only starts the same is the other worktree.
     assert_eq!(
         line(&state, "/repos/app/src/deep", 0, now).workspace_id,
         Some("main".into())
@@ -195,7 +189,6 @@ fn counts_current_sessions_of_the_repository_including_its_worktrees() {
     let outside = line(&state, "/elsewhere", 0, now);
     assert_eq!(outside.workspace_id, None);
     assert_eq!(outside.sessions_here, 0);
-    // A session of an earlier daemon run is not current.
     boot(&mut state, 2);
     assert_eq!(line(&state, "/repos/app", 0, now).sessions_here, 0);
 }
@@ -254,7 +247,6 @@ fn a_refused_admission_appends_one_write_refused_event_and_the_retry_none() {
     assert_eq!(refusals(&state), 1);
     let today = line(&state, "/repos/app", WALL_AT_ZERO, now + 2);
     assert_eq!(today.refusals_today, 1);
-    // Bob finishes; Alice's next call is admitted and records nothing more.
     ok(
         &mut state,
         "c-bob",
@@ -315,7 +307,6 @@ fn a_stale_refusal_is_recorded_once_and_its_retry_is_admitted_without_one() {
         },
         10,
     );
-    // Bob's edit, then Alice edits from her older read.
     ok(
         &mut state,
         "bob-edit",
@@ -367,7 +358,6 @@ fn a_stale_refusal_is_recorded_once_and_its_retry_is_admitted_without_one() {
         })
         .collect();
     assert_eq!(kinds, vec![(RefusalKind::StaleBase, Some("bob".into()))]);
-    // The identical retry (a new call with the same base) is let through.
     assert!(matches!(
         admit_with(&mut state, "retry", "alice", "src/api.rs", newer, 40),
         Outcome::Admitted { .. }
@@ -402,7 +392,6 @@ fn a_held_commit_is_recorded_from_the_hook_once_per_request() {
         }
         other => panic!("{other:?}"),
     }
-    // The other kinds are decided by the coordinator itself, not reported.
     let (outcome, events) = run(
         &mut state,
         "held-2",
@@ -539,11 +528,8 @@ fn refusals_today_start_at_the_given_midnight_and_reset_after_it() {
         today.text(),
         "langspan · 0 sessions here · 2 refusals today"
     );
-    // The next day starts at the next midnight: nothing yet.
     let tomorrow = line(&state, "/repos/app", midnight + 24 * hour, 35 * hour);
     assert_eq!(tomorrow.refusals_today, 0);
-    // One refusal reads in the singular; a daemon restart keeps the count,
-    // placed by the new generation's anchor.
     boot(&mut state, 2);
     let one = line(&state, "/repos/other", midnight, 13 * hour);
     assert_eq!(one.refusals_today, 1);
@@ -552,7 +538,6 @@ fn refusals_today_start_at_the_given_midnight_and_reset_after_it() {
 
 #[test]
 fn refusals_without_a_clock_anchor_are_not_placed_on_a_day() {
-    // History from a build before the anchor: the event is valid, uncounted.
     let mut state = State::default();
     apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
     ok(
@@ -581,7 +566,6 @@ fn refusals_without_a_clock_anchor_are_not_placed_on_a_day() {
     )
     .unwrap();
     assert_eq!(line(&state, "/repos/app", 0, 10).refusals_today, 0);
-    // A clock anchor names the generation that is starting.
     let wrong = apply(
         &mut state,
         &Event::ClockAnchored {
@@ -614,7 +598,6 @@ fn the_kept_refusals_are_bounded() {
         );
     }
     assert_eq!(refusals(&state), langspan_core::MAX_REFUSALS);
-    // Two days later, older ones are dropped as a new one arrives.
     ok(
         &mut state,
         "late",

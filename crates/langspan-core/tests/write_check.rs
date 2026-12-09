@@ -169,7 +169,6 @@ fn a_signature_a_peer_changed_two_minutes_ago_is_reported_with_its_session_and_a
     assert_eq!(upload.intents, ["alice"], "a whole word, not `uploads`");
     assert_eq!(upload.confidence, "name_match");
 
-    // Not news to the session that made it.
     let own = request(&state, "alice", &["src/main.rs"], &["upload"]);
     assert!(
         write_check(
@@ -183,7 +182,6 @@ fn a_signature_a_peer_changed_two_minutes_ago_is_reported_with_its_session_and_a
         .symbols
         .is_empty()
     );
-    // Not claimed once the index no longer holds the new signature.
     let reverted = [definition("src/net.rs", "upload", OLD, Some(vec![]))];
     assert!(
         write_check(
@@ -197,7 +195,6 @@ fn a_signature_a_peer_changed_two_minutes_ago_is_reported_with_its_session_and_a
         .symbols
         .is_empty()
     );
-    // Past the briefing horizon it is no longer just changed.
     assert!(
         write_check(
             &state,
@@ -210,7 +207,6 @@ fn a_signature_a_peer_changed_two_minutes_ago_is_reported_with_its_session_and_a
         .symbols
         .is_empty()
     );
-    // Without a complete scan, path results only.
     let blind = write_check(&state, "bob", &asked, &no_paths(&asked), None, now);
     assert!(!blind.index_ready && blind.symbols.is_empty());
     assert_eq!(blind.paths.len(), 1);
@@ -275,7 +271,6 @@ fn a_tracked_rename_is_answered_and_a_moved_file_is_not_a_removal() {
         [("parse_config", "removed", Some("load_config"))],
         "{found:?}"
     );
-    // Asked by name, the moved definitions are still not reported.
     let by_name = request(&state, "bob", &["app/new.py"], &["helper", "_inner"]);
     assert!(
         write_check(
@@ -502,8 +497,6 @@ fn a_change_past_the_definition_bound_is_checked_at_its_place() {
         langspan_core::write_check_noticed(&state, "alice", &asked, 20).is_empty(),
         "her own changes"
     );
-    // The bounded list holds f00 only; the index still defines f69 and the
-    // new f70, and no longer f71.
     let index = IndexFacts {
         definitions: vec![definition(
             "src/many.rs",
@@ -679,7 +672,6 @@ fn a_path_reports_its_holder_its_peers_lines_and_whether_it_is_stale() {
         check.paths[2].unread_lines.is_empty(),
         "it read exactly this content"
     );
-    // The holder itself is not told it holds the file; an expired hold is no hold.
     let own = request(&state, "carol", &["src/held.rs"], &[]);
     assert_eq!(
         write_check(&state, "carol", &own, &no_paths(&own), None, 20).paths[0].held_by,
@@ -694,7 +686,6 @@ fn a_path_reports_its_holder_its_peers_lines_and_whether_it_is_stale() {
 #[test]
 fn one_check_is_bounded_and_says_what_it_left_out() {
     let mut state = ready();
-    // A notice holds at most 16 changes; two files hold 19.
     for (id, path, range) in [("n1", "src/a.rs", 0..16), ("n2", "src/b.rs", 16..19)] {
         let changes: Vec<InterfaceChange> = range
             .map(|i| changed(&format!("f{i:02}"), "removed", "pub fn f()", None))
@@ -714,8 +705,6 @@ fn one_check_is_bounded_and_says_what_it_left_out() {
     assert_eq!(check.symbols.len(), WRITE_CHECK_SYMBOLS);
     assert_eq!(check.omitted_symbols, 3);
 
-    // Writers per path are capped newest first, and an answer too large for
-    // its frame drops symbols, then writers, and counts each.
     let writers: Vec<WrittenLines> = (0..WRITE_CHECK_WRITERS + 2)
         .map(|i| WrittenLines {
             path: "src/a.rs".into(),

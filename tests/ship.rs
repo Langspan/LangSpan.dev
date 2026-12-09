@@ -8,7 +8,6 @@
 
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -134,7 +133,6 @@ fn ships_only_the_named_commits_onto_a_new_branch_from_the_default_branch() {
     let mine_a = world.commit("a.txt", "mine\n", "me");
     world.commit("b.txt", "theirs\n", "other");
     let mine_c = world.commit("c.txt", "mine\n", "me");
-    // Another session's uncommitted edit, staged and not.
     fs::write(world.work().join("b.txt"), "theirs, uncommitted\n").unwrap();
     git_out(&world.work(), &["add", "b.txt"]);
     fs::write(world.work().join("b.txt"), "theirs, unstaged\n").unwrap();
@@ -158,7 +156,6 @@ fn ships_only_the_named_commits_onto_a_new_branch_from_the_default_branch() {
         git_out(&hub, &["rev-parse", "feat~2"]),
         git_out(&hub, &["rev-parse", "main"])
     );
-    // The default branch and the shared checkout are as they were.
     assert_eq!(git_out(&hub, &["rev-list", "--count", "main"]), "1");
     assert_eq!(world.checkout_state(), before);
 }
@@ -193,7 +190,6 @@ fn a_conflict_pushes_nothing_and_names_the_paths() {
     let first = world.commit("a.txt", "one\n", "me");
     assert_eq!(world.ship(&["feat", &first]).0, 0);
     let tip = git_out(&world.hub(), &["rev-parse", "feat"]);
-    // A commit made on another base that changes a.txt's same line.
     let work = world.work();
     git_out(&work, &["checkout", "--quiet", "-b", "elsewhere", "main"]);
     let clash = world.commit("a.txt", "clash\n", "me");
@@ -214,8 +210,7 @@ fn a_conflict_pushes_nothing_and_names_the_paths() {
 fn a_push_the_remote_refuses_is_reported_and_not_forced() {
     let world = World::new();
     let hook = world.hub().join("hooks/pre-receive");
-    fs::write(&hook, "#!/bin/sh\necho 'protected by policy' >&2\nexit 1\n").unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&hook, "#!/bin/sh\necho 'protected by policy' >&2\nexit 1\n");
     let first = world.commit("a.txt", "one\n", "me");
 
     let (code, out, err) = world.ship(&["feat", &first]);
@@ -259,7 +254,6 @@ fn sync_merges_the_default_branch_into_the_pull_request_branch() {
     assert_eq!(code, 0);
     assert!(out.contains("already contains origin/main"), "{out}");
 
-    // main moves on, in a file the branch did not change.
     let work = world.work();
     git_out(&work, &["checkout", "--quiet", "main"]);
     world.commit("c.txt", "main moved\n", "other");

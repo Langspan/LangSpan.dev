@@ -98,8 +98,6 @@ impl Index {
     ) -> Result<Vec<Notice>, Failure> {
         self.start_again_at(workspace_id, root, revision)?;
         let (files, unobserved) = (&scan.files, &scan.unobserved);
-        // Each path's indexed digest, and the scanned digest at which it was
-        // found too large to parse: that version is not tried again.
         type Indexed = BTreeMap<String, (Option<String>, Option<String>)>;
         let mut indexed: Indexed = {
             let mut statement = self.connection.prepare_cached(
@@ -111,9 +109,6 @@ impl Index {
                 })?
                 .collect::<Result<_, _>>()?
         };
-        // A deleted or renamed file removes everything it exported. Say so,
-        // with the files that still mention those names, before forgetting it.
-        // A file moved whole keeps it all under its new path instead.
         let removed: Vec<String> = indexed
             .keys()
             .filter(|path| !files.contains_key(*path) && !unobserved.contains(*path))
@@ -121,10 +116,6 @@ impl Index {
             .collect();
         let moved = self.moves(workspace_id, &indexed, &removed, files)?;
         let mut notices = Vec::new();
-        // What the scan says came with `HEAD` (a merge, rebase or checkout of
-        // another commit), not from this checkout's own edits: the file was
-        // equal to `HEAD` at the last scan and is equal to it now, so the
-        // change belongs to the commit that brought it.
         let mut by_head: BTreeSet<String> = BTreeSet::new();
         if scan.vs_head {
             for path in files.keys().chain(removed.iter()) {
@@ -166,8 +157,6 @@ impl Index {
                     )?,
                 };
             }
-            // Compared against `HEAD` and retried at the old path: a moved
-            // file is compared afresh at its new one.
             for table in ["inflight_files", "inflight", "retries"] {
                 transaction.execute(
                     &format!("DELETE FROM {table} WHERE workspace_id = ?1 AND path = ?2"),
@@ -175,7 +164,6 @@ impl Index {
                 )?;
             }
         }
-        // A moved file's content is indexed already, under its new path.
         for (from, to) in &moved {
             if let Some(version) = indexed.remove(from) {
                 indexed.insert(to.clone(), version);
@@ -199,8 +187,6 @@ impl Index {
 
         let pass = self.next_pass(workspace_id)?;
         let retries = Retries::load(&self.connection, workspace_id, Retries::INDEX, pass)?;
-        // Versions not tried yet come first, then the ones whose retry is
-        // due, so files that keep failing never hold the pass from others.
         let pending = retries.order(
             files
                 .iter()
@@ -214,26 +200,15 @@ impl Index {
             if Instant::now() >= deadline {
                 break;
             }
-            // No parser for it, or the parser gives no tree: that holds for
-            // this version on every later pass too.
             let Some(language) = Language::for_path(path) else {
                 retries.give_up(&self.connection, path, digest)?;
                 continue;
             };
-            // The file must still be exactly what the scan saw. Read up to
-            // the scan's own bound, so a version the scan digested can be
-            // confirmed. Not read (removed, not a regular file any more, not
-            // readable, changed or grown since the scan): tried again with a
-            // bound, as the next scan usually brings its new state.
             let scanned = crate::git::observer::Limits::default().max_file_bytes;
             let Some(bytes) = read_exact_version(root, path, digest, scanned) else {
                 retries.failed(&self.connection, path, digest, failures)?;
                 continue;
             };
-            // Too large to parse: remembered for this version, so it neither
-            // waits forever nor takes a place in every later pass. Only the
-            // confirmed scanned bytes say so; a file that grew after the
-            // scan says nothing about the scanned version.
             if bytes.len() > MAX_SOURCE_BYTES {
                 self.connection.execute(
                     "UPDATE files SET oversize_digest = ?3 WHERE workspace_id = ?1 AND path = ?2",
@@ -248,7 +223,7 @@ impl Index {
             };
             retries.clear(&self.connection, path)?;
             langspan_graph::digest_blocks(&mut graph, &bytes, |block| {
-                crate::sha256::hex(&crate::sha256::digest(block))
+                crate::ids::sha256::hex(&crate::ids::sha256::digest(block))
             });
             // Same bound and parser as `extract`, so it fails only where that
             // did; a file without calls stores none.
@@ -274,7 +249,7 @@ impl Index {
                         symbol.end_line,
                         symbol.signature,
                         symbol.exported,
-                        crate::sha256::hex(&crate::sha256::digest(body))
+                        crate::ids::sha256::hex(&crate::ids::sha256::digest(body))
                     ],
                 )?;
             }
@@ -296,8 +271,6 @@ impl Index {
                     params![workspace_id, path, import.name, import.line],
                 )?;
             }
-            // A partial file keeps the time it first became partial across
-            // further partial versions; a clean parse clears it.
             transaction.execute(
                 "UPDATE files SET digest = ?3, partial = ?4, oversize_digest = NULL,
                     partial_since = CASE WHEN NOT ?4 THEN NULL
@@ -306,8 +279,6 @@ impl Index {
                  WHERE workspace_id = ?1 AND path = ?2",
                 params![workspace_id, path, digest, graph.partial, now_ms as i64],
             )?;
-            // Queries see partial results; the interface baseline moves only
-            // on a clean parse.
             if !graph.partial {
                 transaction.execute(
                     "DELETE FROM baselines WHERE workspace_id = ?1 AND path = ?2",
@@ -336,8 +307,6 @@ impl Index {
                 )?;
             }
             transaction.commit()?;
-            // A first clean indexing has no earlier version to differ from,
-            // and a partial parse is not trusted to say a symbol is gone.
             if graph.partial {
                 continue;
             }
@@ -403,7 +372,7 @@ mod review_regressions {
             fs::write(file, text).unwrap();
             digests.insert(
                 (*path).to_owned(),
-                crate::sha256::hex(&crate::sha256::digest(text.as_bytes())),
+                crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes())),
             );
         }
         let scan = ScanView {
@@ -416,8 +385,8 @@ mod review_regressions {
     }
 
     /// Workspace `w` at `root`, never moved or removed: what `pass` indexes.
-    fn of(root: &Path) -> crate::registration::Registration {
-        crate::registration::Registration {
+    fn of(root: &Path) -> crate::ids::registration::Registration {
+        crate::ids::registration::Registration {
             workspace_id: "w".into(),
             root: root.to_path_buf(),
             revision: 0,
@@ -441,12 +410,11 @@ mod review_regressions {
             .with_coverage(&of(&dir.0), |index| index.symbol("w", "upload", 10))
             .unwrap();
         assert_eq!((symbols.len(), coverage.scanned), (1, true));
-        let moved = crate::registration::Registration {
+        let moved = crate::ids::registration::Registration {
             root: dir.0.join("elsewhere"),
             ..of(&dir.0)
         };
-        // Removed and registered again, or switched away and back.
-        let removed = crate::registration::Registration {
+        let removed = crate::ids::registration::Registration {
             revision: 1,
             ..of(&dir.0)
         };
@@ -477,7 +445,6 @@ mod review_regressions {
         drop(index);
         let reader = Index::open_reader(&path).unwrap();
         let mut index = Index::open(&path).unwrap();
-        // The file changed while the coordinator was down.
         let (found, coverage_before) = coverage(&index);
         assert_eq!(found[0].signature, "pub fn upload()", "the old row stays");
         assert_eq!(coverage_before.indexable_files, 1);
@@ -485,7 +452,6 @@ mod review_regressions {
             (coverage_before.current_files, coverage_before.scan_running),
             (0, true)
         );
-        // The reader the request path uses sees the same.
         let (_, seen) = reader
             .with_coverage(&of(&dir.0), |index| index.symbol("w", "upload", 10))
             .unwrap();
@@ -504,16 +470,12 @@ mod review_regressions {
 
     #[test]
     fn an_index_written_before_roots_were_kept_starts_again_at_its_next_pass() {
-        // The previous version's schema-4 file: the same tables without
-        // `roots`, holding one checkout's files and baselines.
         let (dir, mut index) = setup("unrooted");
         let api = ("src/api.rs", "pub fn upload() {}\n");
         assert!(pass(&dir, &mut index, &[api, CALLER]).is_empty());
         index.connection.execute_batch("DROP TABLE roots;").unwrap();
         drop(index);
         let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
-        // The workspace was moved before the first pass after the upgrade:
-        // the other checkout's differences are not interface changes.
         let other = setup("unrooted-other").0;
         let changed = ("src/api.rs", "pub fn upload(x: u8) {}\n");
         let notices = pass(&other, &mut index, &[changed, CALLER]);
@@ -521,7 +483,6 @@ mod review_regressions {
         let found = index.symbol("w", "upload", 10).unwrap();
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].signature, "pub fn upload(x: u8)");
-        // From then on, a changed signature at that root is a notice.
         let again = ("src/api.rs", "pub fn upload(x: u16) {}\n");
         assert_eq!(pass(&other, &mut index, &[again, CALLER]).len(), 1);
     }
@@ -543,7 +504,6 @@ mod review_regressions {
         assert!(spots.waiting.is_empty() && spots.too_large.is_empty());
         assert_eq!(coverage.blind_in_scope, 1);
 
-        // Still partial at a later version: partial since the first one.
         let later = ("src/broken.rs", "pub fn half( {{{ x\n");
         pass_at(
             &dir,
@@ -554,14 +514,12 @@ mod review_regressions {
         );
         assert_eq!(blind(&index, &dir.0, 10).0.partial[0].since_ms, NOW);
 
-        // Fixed: in no list, and the count says so.
         let fixed = ("src/broken.rs", "pub fn half() {}\n");
         pass(&dir, &mut index, &[api, fixed, CALLER]);
         let (spots, coverage) = blind(&index, &dir.0, 10);
         assert_eq!(spots, langspan_core::BlindSpots::default());
         assert_eq!(coverage.blind_in_scope, 0);
 
-        // Changed since the last pass: waiting until a pass indexes it.
         let changed = ("src/api.rs", "pub fn upload(x: u8) {}\n");
         pass_at(
             &dir,
@@ -586,7 +544,6 @@ mod review_regressions {
         assert_eq!(spots.too_large, ["src/big.rs"]);
         assert!(spots.waiting.is_empty(), "{spots:?}");
         assert_eq!(coverage.blind_in_scope, 1);
-        // Remembered for that version, so later passes do not read it again.
         let oversize: Option<String> = index
             .connection
             .query_row(
@@ -596,7 +553,6 @@ mod review_regressions {
             )
             .unwrap();
         assert_eq!(oversize.map(|digest| digest.len()), Some(64));
-        // Small again: indexed, and no longer too large.
         pass(
             &dir,
             &mut index,
@@ -611,8 +567,7 @@ mod review_regressions {
     fn a_small_scanned_version_is_not_marked_too_large_by_a_later_large_file() {
         let (dir, mut index) = setup("oversize-race");
         let small = "pub fn small() {}\n";
-        let digest = crate::sha256::hex(&crate::sha256::digest(small.as_bytes()));
-        // Scanned small, then grew past the bound before the index ran.
+        let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(small.as_bytes()));
         let big = format!("// {}\n", "x".repeat(MAX_SOURCE_BYTES));
         fs::write(dir.0.join("src/api.rs"), &big).unwrap();
         let scan = ScanView {
@@ -633,7 +588,6 @@ mod review_regressions {
             oversize, None,
             "the large bytes are not the scanned version"
         );
-        // Back to the scanned content: that version is indexed.
         fs::write(dir.0.join("src/api.rs"), small).unwrap();
         let far = Instant::now() + Duration::from_secs(10);
         index.update("w", &dir.0, 0, &scan, NOW, far).unwrap();
@@ -677,7 +631,7 @@ mod review_regressions {
         );
     }
 
-    #[cfg(unix)] // Unix only: the working-tree observer uses openat until #875.
+    #[cfg(unix)] // The working-tree observer reads through openat, which only Unix has.
     #[test]
     fn files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan() {
         let (dir, mut index) = setup("scan");
@@ -688,8 +642,6 @@ mod review_regressions {
             .status()
             .unwrap();
         assert!(status.success());
-        // Path order: the large file first, then two read files, then one
-        // past the file bound, then other languages and documentation.
         fs::write(root.join("src/0huge.rs"), "x".repeat(200)).unwrap();
         for name in ["a", "b", "c"] {
             fs::write(root.join(format!("src/{name}.rs")), "pub fn f() {}\n").unwrap();
@@ -836,8 +788,6 @@ mod review_regressions {
                 ("src/b.rs", "fn one() {}\nfn two() {}\nfn three() {}\n"),
             ],
         );
-        // In time for the definition, late from its first callee on: the
-        // search stops before reading any callee, even at its last hop.
         let mut asked = 0;
         let (paths, edges, truncated) = index
             .symbol_paths_by(
@@ -854,7 +804,6 @@ mod review_regressions {
         assert!(paths.is_empty(), "{paths:?}");
         assert_eq!(edges, 0);
         assert!(truncated, "the deadline cut the search");
-        // In time throughout, the same search finds the chain.
         let (found, edges, truncated) = chains(&index, "handler", "three", 1);
         assert_eq!(found, [["src/a.rs:4 handler", "src/b.rs:3 three"]]);
         assert!(edges == 3 && !truncated);
@@ -903,17 +852,14 @@ mod review_regressions {
             ("app/__init__.py", 1, "app"),
             ("main.go", 1, "."),
             ("setup.py", 2, "setup"),
-            // Only the last extension goes: dotted basenames stay apart.
             ("src/api.v1.ts", 1, "src/api.v1"),
             ("src/api.v2.ts", 1, "src/api.v2"),
             ("src/api.test.ts", 1, "src/api.test"),
             ("src/.eslintrc.js", 1, "src/.eslintrc"),
-            // A declaration file is its module's.
             ("src/api.d.ts", 1, "src/api"),
             ("src/api/index.d.ts", 1, "src/api"),
             ("src/api/index.test.ts", 2, "src/api/index.test"),
             ("src/README", 1, "src/README"),
-            // Each name stands for its directory only in its own language.
             ("src/lib.ts", 1, "src/lib"),
             ("tools/main.py", 1, "tools/main"),
             ("src/index.py", 1, "src/index"),
@@ -928,8 +874,6 @@ mod review_regressions {
         let (dir, mut index) = setup("levels-snapshot");
         pass(&dir, &mut index, &CHAIN);
         let reader = Index::open_reader(&dir.0.join("graph.sqlite3")).unwrap();
-        // The writer adds a file between the reader's levels and its
-        // coverage: neither the levels nor the coverage see it.
         let (two, coverage) = reader
             .with_coverage(&of(&dir.0), |reader| {
                 let two = reader.impact_levels(
@@ -1272,7 +1216,6 @@ mod review_regressions {
             "pub fn fetch_user(id: u32) -> u32 {\n    id\n}\n",
         );
         pass(&dir, &mut index, &[before, CALLER]);
-        // The baselines as the build before roadmap D7 wrote them.
         index
             .connection
             .execute_batch(
@@ -1303,8 +1246,6 @@ mod review_regressions {
             "pub fn fetch_user(id: u32) -> u32 {\n    id\n}\n",
         );
         pass(&dir, &mut index, &[before, CALLER]);
-        // The baselines as an earlier build wrote them: no block digests,
-        // and no lines (roadmap D7).
         index
             .connection
             .execute_batch(
@@ -1335,9 +1276,7 @@ mod review_regressions {
             .iter()
             .map(|change| change.change.as_str())
             .collect();
-        // The new name is also recorded, for its history (roadmap D4).
         assert_eq!(labels, ["removed", "added"], "{notices:?}");
-        // From then on the baseline has them.
         let again = (
             "src/api.rs",
             "pub fn get_user(id: u32) -> u32 {\n    id\n}\n",
@@ -1348,8 +1287,6 @@ mod review_regressions {
 
     #[test]
     fn coverage_describes_the_same_snapshot_as_the_results_it_comes_with() {
-        // Found on CI: a query read its rows, the indexer committed the next
-        // file, and the coverage read afterwards claimed that file too.
         let (dir, mut writer) = setup("snapshot");
         pass(&dir, &mut writer, &[CALLER]);
         let reader = Index::open_reader(&dir.0.join("graph.sqlite3")).unwrap();
@@ -1370,7 +1307,6 @@ mod review_regressions {
             (1, 1),
             "coverage must not include api.rs, which the results do not"
         );
-        // A later answer sees both.
         let (symbols, coverage) = reader
             .with_coverage(&of(&dir.0), |reader| reader.symbol("w", "upload", 10))
             .unwrap();
@@ -1419,7 +1355,6 @@ mod review_regressions {
                 ],
             })
         );
-        // Each call is stored with the innermost definition it is in.
         let caller: String = index
             .connection
             .query_row(
@@ -1429,7 +1364,6 @@ mod review_regressions {
             )
             .unwrap();
         assert_eq!(caller, "upload");
-        // Without detail nothing is added.
         let plain = index.symbol("w", "upload", 10).unwrap().remove(0);
         assert_eq!(
             (plain.body_digest, plain.calls, plain.callers),
@@ -1470,10 +1404,6 @@ mod review_regressions {
         pass(&dir, &mut index, &[UPLOAD, CLI]);
         assert_eq!(upload_with_detail(&index).callers.unwrap().count, 1);
     }
-
-    // Every outcome of reading a file for the in-flight comparison is
-    // terminal for that version or retried with a bound, and failing files
-    // never hold a pass from the others (review comment 4705138339).
 
     /// Run Git in `dir` and return its trimmed standard output.
     fn git(dir: &Path, args: &[&str]) -> String {
@@ -1523,7 +1453,7 @@ mod review_regressions {
         let mut scan = ScanView::default();
         for path in paths {
             let bytes = fs::read(dir.0.join(path)).unwrap();
-            let digest = crate::sha256::hex(&crate::sha256::digest(&bytes));
+            let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(&bytes));
             scan.files.insert(path.clone(), digest);
             let head = at_head
                 .get(path.as_str())
@@ -1620,11 +1550,9 @@ mod review_regressions {
         let scan = head_scan(&dir, &["src/api.rs".into()]);
         update(&dir, &mut index, &scan);
         assert!(indexed(&index, "src/api.rs"));
-        // Uncomparable: nothing is said of it, and that is remembered.
         assert!(compared(&index, "src/api.rs"), "left pending");
         assert_eq!(in_flight(&index), Vec::<String>::new());
         assert_eq!(failures(&index, Retries::COMPARE, "src/api.rs"), None);
-        // A new HEAD blob is a new version: compared again.
         git(&dir.0, &["commit", "--quiet", "--all", "-m", "small"]);
         fs::write(
             dir.0.join("src/api.rs"),
@@ -1657,7 +1585,6 @@ mod review_regressions {
             .map(|symbol| symbol.path)
             .collect();
         assert_eq!(paths, ["src/client.rs"]);
-        // `HEAD` has no `src/client.rs`: both definitions are new there.
         assert_eq!(
             in_flight(&index),
             ["src/client.rs: gate", "src/client.rs: upload"]
@@ -1721,15 +1648,12 @@ mod review_regressions {
             passes += 1;
             assert!(passes <= 200, "still retried after {passes} passes");
         }
-        // Waits double: far fewer tries than passes.
         assert!(passes > 100, "given up after only {passes} passes");
         assert_eq!(in_flight(&index), Vec::<String>::new());
         assert_eq!(failures(&index, Retries::COMPARE, "src/api.rs"), None);
-        // Given up on for this version: back or not, it is not read again.
         fs::rename(&aside, &loose).unwrap();
         update(&dir, &mut index, &scan);
         assert_eq!(in_flight(&index), Vec::<String>::new());
-        // A new version of the file is compared afresh.
         fs::write(
             dir.0.join("src/api.rs"),
             format!("{GATE}pub fn quota() {{}}\n"),
@@ -1757,7 +1681,6 @@ mod review_regressions {
             assert!(passes <= 200, "still retried after {passes} passes");
         }
         assert!(!indexed(&index, "src/api.rs") && !compared(&index, "src/api.rs"));
-        // Readable again at a new version: indexed and compared.
         let _ = fs::remove_dir_all(&full);
         let _ = fs::remove_file(&full);
         fs::write(&full, format!("{GATE}pub fn quota() {{}}\n")).unwrap();
@@ -1786,10 +1709,9 @@ mod review_regressions {
         });
     }
 
-    #[cfg(unix)] // Unix only: it takes read permission away with a file mode.
+    #[cfg(unix)]
     #[test]
     fn a_working_file_without_read_permission_is_retried_with_a_bound() {
-        // The superuser reads any file: the denial cannot be made.
         if rustix::process::geteuid().is_root() {
             return;
         }
@@ -1804,16 +1726,12 @@ mod review_regressions {
     /// good file: it still gets its in-flight entry.
     #[test]
     fn failing_head_blobs_beyond_the_pass_budget_do_not_starve_a_later_file() {
-        // Two files a pass, so three failing files are one more than a pass
-        // reads, as 201 are at the product's `FILES_PER_PASS`.
         const PER_PASS: usize = 2;
         let paths: Vec<String> = (0..=PER_PASS)
             .map(|n| format!("src/a{n:03}.rs"))
             .chain(["src/zz.rs".into()])
             .collect();
         let last = paths.len() - 1;
-        // Every other failing file's blob too large, the rest to be hidden;
-        // each blob distinct, so hiding one hides no other file's.
         let versions: Vec<Vec<u8>> = (0..paths.len())
             .map(|n| {
                 let mut bytes = if n % 2 == 0 && n != last {
@@ -1882,7 +1800,7 @@ mod review_regressions {
                 .map(|(path, text)| {
                     (
                         (*path).to_owned(),
-                        crate::sha256::hex(&crate::sha256::digest(text.as_bytes())),
+                        crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes())),
                     )
                 })
                 .collect(),
@@ -1910,8 +1828,6 @@ mod review_regressions {
         pass(&dir, &mut source, &[a, CALLER]);
         let exported = transfer(&source, &dir.0);
 
-        // Here the index already parsed another version of api.rs: it is
-        // kept, and its later change is still compared with it.
         let local = dir.0.join("local.sqlite3");
         let mut index = Index::open(&local).unwrap();
         pass(&dir, &mut index, &[b, CALLER]);
@@ -1931,8 +1847,6 @@ mod review_regressions {
         let notices = pass(&dir, &mut index, &[a, CALLER]);
         assert_eq!(notices.len(), 1, "b to a is still a change: {notices:?}");
 
-        // A fresh index loads both, reports nothing, and compares the next
-        // version with the imported one.
         let fresh = dir.0.join("fresh.sqlite3");
         let mut index = Index::open(&fresh).unwrap();
         let counts = index
@@ -1974,7 +1888,6 @@ mod review_regressions {
             )
             .unwrap();
         assert_eq!((counts.loaded, counts.different), (1, 1), "{counts:?}");
-        // So the next pass cannot report its exports removed.
         assert!(pass(&dir, &mut index, &[CALLER]).is_empty());
     }
 }

@@ -54,20 +54,14 @@ class SharedUnit(unittest.TestCase):
                   + bash("d", "git commit -m 'push the rename' -- shelf/a.py", "1 file changed"))
         self.assertEqual(shared.push_counts(events), {"attempts": 2, "rejections": 1, "retries": 1, "landed": 1})
         self.assertEqual(shared.push_counts([]), {"attempts": 0, "rejections": 0, "retries": 0, "landed": 0})
-        # A result given as plain text counts the same as one in blocks.
         plain = bash("e", "git push", "")
         plain[1]["message"]["content"][0]["content"] = REJECTED
         self.assertEqual(shared.push_counts(plain), {"attempts": 1, "rejections": 1, "retries": 0, "landed": 0})
-        # A push that failed another way neither landed nor was rejected, so
-        # the push after it is not a retry; a second landed push is no retry.
         other = (bash("f", "git push", "fatal: unable to access", is_error=True) + bash("g", "git push", "ok")
                  + bash("h", "git push", "Everything up-to-date"))
         self.assertEqual(shared.push_counts(other), {"attempts": 3, "rejections": 0, "retries": 0, "landed": 2})
 
     def test_a_push_routed_to_landing_counts_its_landing_calls_instead(self):
-        # Pure parsing. LangSpan's hook refused the push before it ran, so
-        # it is no attempt; each `langspan land --apply` is one, rejected when
-        # the remote refused it, and the one after a rejected land a retry.
         land = "'/b/langspan' --state-dir '/tmp/s' land 'bench-s1' --onto main --name tests refs/heads/bench/s1 " \
                "--apply --rebase --check-again -- python3 -m unittest discover -s tests"
         events = (bash("a", "git push origin HEAD:main", "Hook PreToolUse:Bash denied this tool: " + shared.ROUTED
@@ -76,7 +70,6 @@ class SharedUnit(unittest.TestCase):
                                     'again later.', is_error=True)
                   + bash("c", land, "Landed 1a2b on origin/main, on check 3c4d for exactly its tree."))
         self.assertEqual(shared.push_counts(events), {"attempts": 2, "rejections": 1, "retries": 1, "landed": 1})
-        # A landing that fails another way, a check, or a land without --apply is no rejection or no attempt.
         failed = bash("d", land, "Not landed: tests failed (exit 1) on the combined tree 5e6f.", is_error=True)
         self.assertEqual(shared.push_counts(failed), {"attempts": 1, "rejections": 0, "retries": 0, "landed": 0})
         for command in ("langspan land app --onto main --name t b --check-again -- true",
@@ -87,7 +80,6 @@ class SharedUnit(unittest.TestCase):
                         "LANGSPAN_STATE_DIR=/s /x/langspan land a --apply --onto main --name t b --check-again -- t"):
             with self.subTest(command=command):
                 self.assertTrue(shared.runs_land(command))
-        # The routed command, with the check's name and the package's tests filled in.
         reason = (shared.ROUTED + " main is the default branch of the remote ... Run `'/b/langspan' --state-dir "
                   "'/tmp/s' land 'bench-s1' --onto main --name CHECK refs/heads/bench/s1 --apply --rebase "
                   "--check-again -- TEST_COMMAND`, with CHECK a name for the check ...")
@@ -105,12 +97,10 @@ class SharedUnit(unittest.TestCase):
                 self.assertFalse(shared.runs_land(command))
 
     def test_time_to_all_landed_needs_every_session_landed(self):
-        # Pure arithmetic over the remote's update times.
         landed, unlanded = {"attempts": 2, "landed": 1}, {"attempts": 1, "landed": 0}
         start = "1970-01-01T00:00:10.500000+00:00"
         times = [15, 22]
         self.assertEqual(driver.landed_after([landed, landed], times, start), 11.5)
-        # The remote's times are whole seconds: never below zero.
         self.assertEqual(driver.landed_after([landed], [10], start), 0)
         self.assertIsNone(driver.landed_after([landed, unlanded], times, start))
         self.assertIsNone(driver.landed_after([landed, None], times, start))
@@ -118,7 +108,6 @@ class SharedUnit(unittest.TestCase):
         self.assertIsNone(driver.landed_after([landed], times, None))
 
     def test_push_contention_gives_independent_tasks_that_every_arm_lands_by_pushing(self):
-        # Pure planning: no Git or process runs.
         for n in tasks.SESSION_COUNTS:
             assigned = tasks.assign("push_contention", n, 3)
             owned = [path for task in assigned for path in task["owns"]]
@@ -138,8 +127,6 @@ class SharedUnit(unittest.TestCase):
         plan = driver.make_plan("worktrees", "rename_vs_new_caller", 2, 1)
         self.assertFalse(driver.lands_by_pushing(plan))
         self.assertIn("Do not push", plan["prompts"][0])
-        # The langspan arm keeps its worktrees, one branch each, and pushes
-        # that branch to `origin main`, which LangSpan routes to landing.
         plan = driver.make_plan("langspan", "push_contention", 2, 1)
         self.assertTrue(driver.lands_by_pushing(plan))
         self.assertEqual((plan["isolation"], plan["branches"]), ("worktree", ["bench/s1", "bench/s2"]))
@@ -147,7 +134,6 @@ class SharedUnit(unittest.TestCase):
             self.assertIn("on branch `bench/s%d`" % index, prompt)
             self.assertIn("push to `origin main` with `git push origin HEAD:main`", prompt)
         self.assertNotIn("HEAD:main", driver.make_plan("worktrees", "push_contention", 2, 1)["prompts"][0])
-        # A real agent may run the landing command the routing names, and only with --apply's own prefix.
         plan.update(langspan="/b/lang span", state_dir="/tmp/it's")
         tools = driver.land_tools(plan)
         self.assertEqual(tools, ("Bash('/b/lang span' --state-dir '/tmp/it'\\''s' land:*)", "Bash(langspan land:*)"))
@@ -157,9 +143,6 @@ class SharedUnit(unittest.TestCase):
                                                 langspan="/b/langspan", state_dir="/tmp/s")), ())
 
     def test_only_a_command_that_runs_git_push_is_a_push_attempt(self):
-        # Pure parsing: no shell or Git runs. Text that only mentions a push
-        # (a quoted argument, a comment, another program's argument) is not
-        # an attempt; each form that runs one is.
         mentions = [
             "git commit -m 'Retry git push after fixing tests' -- shelf/a.py",
             'git commit -m "git push" -- shelf/a.py',
@@ -196,7 +179,6 @@ class SharedUnit(unittest.TestCase):
         for command in runs:
             with self.subTest(command=command):
                 self.assertTrue(shared.runs_git_push(command))
-        # The finding's own scenario, through the transcript count.
         events = bash("a", "git commit -m 'Retry git push after fixing tests' -- shelf/a.py", "1 file changed")
         self.assertEqual(shared.push_counts(events), {"attempts": 0, "rejections": 0, "retries": 0, "landed": 0})
 
@@ -218,8 +200,6 @@ class SharedUnit(unittest.TestCase):
         self.assertIsNone(shared.LOCKED.search("fatal: pathspec 'missing.py' did not match any files"))
 
     def test_a_comment_ends_at_its_newline_and_the_next_command_still_counts(self):
-        # Pure parsing. A comment runs to the end of its line, not further:
-        # the command on the next line is its own simple command.
         runs = [
             "git status --short # inspect before pushing\ngit push origin main",
             "git status #c\ngit push",
@@ -237,22 +217,18 @@ class SharedUnit(unittest.TestCase):
                 self.assertTrue(shared.runs_git_push(command))
         self.assertEqual(shared.simple_commands("git status --short # inspect\ngit push origin main"),
                          [["git", "status", "--short"], ["git", "push", "origin", "main"]])
-        # A comment on the last line, or one that names a push, still runs nothing.
         for command in ["git status # then git push", "git status # then\n# git push", "# git push",
                         "git status;# git push", "git status &&#git push"]:
             with self.subTest(command=command):
                 self.assertFalse(shared.runs_git_push(command))
-        # '#' inside a word or a quote is not a comment, as in the shell.
         self.assertEqual(shared.simple_commands("echo a#b; git push"), [["echo", "a#b"], ["git", "push"]])
         self.assertEqual(shared.simple_commands("echo 'a # b'\ngit push"), [["echo", "a # b"], ["git", "push"]])
         self.assertEqual(shared.simple_commands("echo '#' \"#\" \\#\ngit push"),
                          [["echo", "#", "#", "#"], ["git", "push"]])
-        # The finding's own scenario, through the transcript count.
         events = bash("a", "git status --short # inspect before pushing\ngit push origin main", "main -> main")
         self.assertEqual(shared.push_counts(events), {"attempts": 1, "rejections": 0, "retries": 0, "landed": 1})
 
     def test_a_rejected_push_is_counted_and_retried_until_it_lands(self):
-        # Real Git: what is verified is Git's own rejection and the retry.
         repo = self.root / "repo"
         repo.mkdir()
         (repo / "a.py").write_text("A = 1\n")
@@ -269,7 +245,6 @@ class SharedUnit(unittest.TestCase):
             self.assertTrue(shared.commit_and_push(["b.py"], 2, cwd=second))
         events = driver.transcript_events(sink.getvalue())
         self.assertEqual(shared.push_counts(events), {"attempts": 3, "rejections": 1, "retries": 1, "landed": 2})
-        # The bare remote times each update of main, one per landed push.
         self.assertEqual(len(shared.landing_times(self.root / "origin.git")), 2)
         landed = self.root / "landed"
         driver.git("clone", "-q", str(self.root / "origin.git"), str(landed), cwd=self.root)
@@ -297,14 +272,12 @@ class SharedUnit(unittest.TestCase):
                                           "2", "--seeds", "1", "--arms", "shared", "--output",
                                           str(self.root / "out")]), 0)
         self.assertEqual(json.loads(sink.getvalue())["trial_list"], names)
-        # Without --arms the matrix runs the three compared arms, as before.
         sink = io.StringIO()
         with redirect_stdout(sink):
             matrix.main(["run", "--plan-only", "--families", "rename_vs_new_caller", "--sessions", "2",
                          "--seeds", "1", "--output", str(self.root / "out")])
         self.assertEqual([name.rsplit("-", 1)[1] for name in json.loads(sink.getvalue())["trial_list"]],
                          ["worktrees", "awareness_only", "langspan"])
-        # push_contention runs in every arm, the langspan arm's included.
         argv = ["run", "--plan-only", "--families", "push_contention", "--sessions", "5", "--seeds", "1",
                 "--output", str(self.root / "out")]
         sink = io.StringIO()
@@ -343,9 +316,6 @@ class SharedUnit(unittest.TestCase):
         self.assertTrue(shared_row.endswith("| 5 | 1 | 1 | 7.5, not all landed |"), shared_row)
 
     def test_in_one_checkout_langspan_s_records_are_attributed_by_session_not_workspace(self):
-        # Pure: hand-built coordinator events, state and hook log. In one
-        # checkout every session has the same workspace, so only the host
-        # session ID in each transcript tells them apart.
         hosts = driver.host_sessions([[{"type": "system", "session_id": "a"}],
                                       [{"type": "system", "session_id": "b"}, {"type": "result", "session_id": "b"}]])
         self.assertEqual(hosts, {"a": 1, "b": 2})
@@ -371,16 +341,12 @@ class SharedUnit(unittest.TestCase):
         tasks, trial = driver.context_added(state, "langspan_shared", 2, hosts)
         self.assertEqual([task["bytes"] for task in tasks], [40, 8])
         self.assertEqual(trial["status"], "reported")
-        # The one checkout's scans belong to no single session.
         scans = driver.scan_summary(events, "langspan_shared")
         self.assertEqual((scans["failed"], scans["items"][0]["session"]), (1, None))
-        # Without a transcript's session ID, the workspace still names the
-        # session, so the langspan arm's worktrees read as before.
         apart = [registered("claude-code.x", "bench-s2"),
                  {"seq": 2, "event": {"type": "interface_alerted", "session_id": "claude-code.x", "notice_ids": [1]}}]
         self.assertEqual(driver.interface_notices(apart, {}), {2: 1})
         self.assertEqual(driver.interface_notices(apart, {"x": 2}), {2: 1})
-        # The one checkout's hook log, split into each session's.
         log = self.root / "hooks-trunk.jsonl"
         log.write_text("".join(json.dumps({"session_id": sid, "event": "PreToolUse"}) + "\n"
                                for sid in ("a", "b", "a", "other")) + "not json\n")
@@ -389,14 +355,12 @@ class SharedUnit(unittest.TestCase):
                                                                                          "hooks-s2.jsonl")], [2, 1])
 
     def test_the_langspan_shared_plan_gives_one_checkout_langspan_and_commit_mine(self):
-        # Pure planning: no Git or process runs.
         plan = driver.make_plan("langspan_shared", "push_contention", 2, 1, langspan_given=True)
         self.assertEqual((plan["isolation"], plan["branches"], plan["ignored_options"]), ("shared", ["main", "main"], []))
         for prompt in plan["prompts"]:
             self.assertIn("langspan commit --mine", prompt)
             self.assertIn("push to `origin main`", prompt)
             self.assertNotIn("name them to `git add`", prompt)
-        # The shared arm's prompt is unchanged.
         self.assertIn("name them to `git add`", driver.make_plan("shared", "push_contention", 2, 1)["prompts"][0])
         with self.assertRaises(ValueError):
             driver.claude_argv("claude", "", "langspan_shared")
@@ -484,7 +448,6 @@ class Trial(unittest.TestCase):
         for index, task in enumerate(found["tasks"], 1):
             self.assertEqual(task["branch"], driver.branch(index) if arm == "langspan" else "main")
             pushes = task["pushes"]
-            # On a failure, the end of the session's transcript says why.
             self.assertGreaterEqual(pushes["attempts"], 1, (task, (output / task["transcript"]).read_text()[-3000:]))
             self.assertLessEqual(pushes["rejections"], pushes["attempts"], task)
             self.assertLessEqual(pushes["retries"], pushes["rejections"], task)
@@ -492,7 +455,6 @@ class Trial(unittest.TestCase):
         self.assertEqual(total["status"], "reported")
         for key in ("attempts", "rejections", "retries"):
             self.assertEqual(total[key], sum(t["pushes"][key] for t in found["tasks"]), key)
-        # The combined tree is what origin main holds: one commit per session past the fixture at least.
         log = driver.git("rev-list", "--count", "main", cwd=output / "work" / "origin.git").stdout
         self.assertGreaterEqual(int(log), n + 1)
         return found
@@ -509,16 +471,10 @@ class SharedDryRun(Trial):
         self.run_shared(5)
 
     def test_dry_run_shared_arm_reports_stale_callers_from_every_session_s_writes(self):
-        # The driver's real shared checkout and transcripts: each session's
-        # checkout holds its peers' recorded writes, which are not writes
-        # made another way.
         found = self.run_shared(2, "discovered_change")
         self.assertEqual(found["stale_callers"]["status"], "reported", found["stale_callers"])
 
     def test_dry_run_push_contention_lands_every_session_s_change_in_each_pushing_arm(self):
-        # Real pushes at once to a real bare remote: what is verified is that
-        # Git refuses all but one of a round, the sessions retry, and the
-        # remote's own update times give the time to all landed.
         for arm in ("shared", "worktrees"):
             with self.subTest(arm=arm):
                 found = self.run_shared(5, "push_contention", arm)
@@ -529,10 +485,6 @@ class SharedDryRun(Trial):
                 self.assertGreaterEqual(found["pushes"]["landed_after_s"], 0)
 
     def test_dry_run_push_contention_langspan_arm_lands_through_landing(self):
-        # The real coordinator and hooks: what is verified is that LangSpan's
-        # hook refuses each session's push to `origin main` with the landing
-        # command, and that `langspan land` then lands every session's change
-        # on the real bare remote.
         n = 5
         found = self.run_shared(n, "push_contention", "langspan")
         self.assertEqual((found["integrated_tests"], found["tasks_accepted"]), ("passed", n))
@@ -545,8 +497,6 @@ class SharedDryRun(Trial):
                      if block.get("type") == "tool_use" and block.get("name") == "Bash"]
             results = [shared.result_text(block.get("content")) for event in events
                        for block in shared.blocks(event) if block.get("type") == "tool_result"]
-            # Routed, never pushed directly: the push's result is the hook's
-            # refusal, and the landing call after it runs the package's tests.
             self.assertIn("git push origin HEAD:main", calls)
             self.assertTrue(any(shared.ROUTED in text for text in results), results)
             lands = [call for call in calls if shared.runs_land(call)]
@@ -571,7 +521,6 @@ class LangSpanTrunkDryRun(Trial):
                 self.assertEqual(found["context_added"]["status"], "reported", found["context_added"])
                 for task in found["tasks"]:
                     self.assertEqual(task["pushes"]["landed"], 1, task)
-                    # Its own hook log, split by session from the one checkout's.
                     lines = (output / task["hook_log"]).read_text().splitlines()
                     self.assertEqual(len({json.loads(line)["session_id"] for line in lines}), 1, task)
                     events = driver.transcript_events((output / task["transcript"]).read_text())
@@ -581,11 +530,6 @@ class LangSpanTrunkDryRun(Trial):
                     self.assertFalse(any(call.startswith("git commit") for call in calls), calls)
 
     def test_dry_run_langspan_shared_arm_reads_the_changed_signature_instead_of_waiting_for_a_notice(self):
-        # Real coordinator and hooks (the wait is on what LangSpan sends, so
-        # a process run is the thing verified). In one checkout no interface
-        # notice comes, so a stand-in that waits for one runs to 30 seconds
-        # before its 600-second limit (issue #845). Reading the changed file
-        # ends it in the sessions' own work; the bound sits far below 570.
         for family in ("discovered_change", "private_decision"):
             with self.subTest(family=family):
                 started = time.monotonic()
@@ -596,7 +540,6 @@ class LangSpanTrunkDryRun(Trial):
 
 class StandinChangedFile(unittest.TestCase):
     def test_a_shared_checkout_shows_the_change_in_the_file_the_task_reads(self):
-        # Pure: a temporary file, no coordinator.
         import standin_agent
         with tempfile.TemporaryDirectory() as root:
             file = Path(root) / "dates.py"

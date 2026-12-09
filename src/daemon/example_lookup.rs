@@ -60,9 +60,8 @@ pub(super) fn prepare_record_check(
                     };
                 }
                 Ok(_) => {}
-                Err(failure) => eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"examples_unavailable","workspace_id":workspace_id,"detail":failure.to_string()})
+                Err(failure) => crate::text::log_line::log_json(
+                    &serde_json::json!({"level":"warn","event":"examples_unavailable","workspace_id":workspace_id,"detail":failure.to_string()}),
                 ),
             }
         }
@@ -108,9 +107,8 @@ pub(super) fn listed(
                 current = found;
             }
             Ok(_) => {}
-            Err(failure) => eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"examples_unchecked","workspace_id":workspace_id,"detail":failure.to_string()})
+            Err(failure) => crate::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"examples_unchecked","workspace_id":workspace_id,"detail":failure.to_string()}),
             ),
         }
     }

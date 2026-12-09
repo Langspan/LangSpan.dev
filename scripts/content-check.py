@@ -60,7 +60,6 @@ PLACEHOLDERS = {
 HOME = re.compile(r"/(?:Users|home)/([A-Za-z0-9._-]+)")
 # Each pattern is written so that it does not match its own text here.
 PATTERNS = [
-    # A session link opens only for the account that owns it (PR #391).
     ("agent session link", re.compile(r"claude\.ai/code/session_", re.I)),
     ("agent sandbox link", re.compile(
         r"cursor\.com/agents|/workspace/(?:reports|scratch)", re.I)),
@@ -70,7 +69,9 @@ PATTERNS = [
     ("restricted-access wording", re.compile(
         r"repository access is [r]equired|private (?:core )?[r]epositor|requires? (?:source|repository) access", re.I)),
     ("literal live-key-shaped string", re.compile(
-        r"(?:sk|rk)_live_[0-9A-Za-z]{8,}|xox[abposr]-[0-9A-Za-z-]{8,}")),
+        r"(?:sk|rk)_live_[0-9A-Za-z]{8,}|xox[abposr]-[0-9A-Za-z-]{8,}"
+        r"|ghp_[0-9A-Za-z]{8,}|github_pat_[0-9A-Za-z_]{8,}"
+        r"|\bsk-[0-9A-Za-z_-]{8,}|\bnpm_[0-9A-Za-z]{16,}\b")),
 ]
 
 
@@ -88,8 +89,8 @@ def entry(phrase):
 
 
 def load_blocklist(path):
-    singles = {}  # length -> set of digests
-    phrases = {}  # word count -> set of digests
+    singles = {}
+    phrases = {}
     with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
             line = line.split("#", 1)[0].strip()
@@ -135,7 +136,7 @@ class Checker:
         words of all the lines in order, so a phrase broken across a line
         break is still found; a hit is named at the line of its first word.
         """
-        words = []  # (word, where)
+        words = []
         for where, text in located:
             words.extend((w, where) for w in WORD.findall(text.lower()))
             for m in HOME.finditer(text):
@@ -217,6 +218,8 @@ SESSION_TRAILER = re.compile(r"^claude-session:", re.I)
 FIXES = {
     "agent session link": "public text never links an agent session; delete the URL (a Co-Authored-By trailer may stay)",
     "agent session trailer": "public text never links an agent session; delete the Claude-Session: line",
+    "home directory": "keep personal home paths out of fixtures, evidence and source; replace with a placeholder such as /Users/owner or /home/user",
+    "literal live-key-shaped string": "keep secrets and tokens out of fixtures, evidence and source; redact or construct test values at run time",
     "subject not in Conventional Commits form": "reword the subject as type(scope): summary, such as fix(cli): name the missing flag, then amend",
 }
 SUBJECT = re.compile(
@@ -307,7 +310,6 @@ def main(argv):
     try:
         checker = Checker(*load_blocklist(blocklist))
     except (OSError, ValueError) as e:
-        # A check that cannot load its list fails rather than passing.
         print(f"content-check: cannot read the blocklist: {e}", file=sys.stderr)
         return 2
     check_tree(checker, args[0], committed_files if committed else tree_files)

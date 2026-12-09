@@ -130,10 +130,8 @@ pub fn count_refusals<E>(
         .iter()
         .map(|anchor| (anchor.generation, anchor))
         .collect();
-    // Each refusal counted, with the sequence number of its last repeat.
     let mut units: BTreeMap<Key<'_>, u64> = BTreeMap::new();
     let (mut repeats, mut undated) = (0u32, 0u32);
-    // The wall time of the oldest refusal read: `None` when it has none.
     let mut oldest: Option<Option<u64>> = None;
     for recorded in query.refusals {
         let Event::WriteRefused {
@@ -191,7 +189,6 @@ pub fn count_refusals<E>(
     let mut omitted_workspaces = 0u32;
     if by_workspace.len() > COUNT_WORKSPACES {
         let mut ranked: Vec<(String, u32)> = by_workspace.into_iter().collect();
-        // The most refused first; ties by name.
         ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         omitted_workspaces = ranked
             .drain(COUNT_WORKSPACES..)

@@ -31,13 +31,8 @@ struct Base(PathBuf);
 
 impl Base {
     fn new() -> Self {
-        // Not `temp_dir()`: on macOS it is a long path under `/var/folders`,
-        // and the home's `.local/state/langspan/daemon.sock` would not fit
-        // in a Unix socket address.
-        let base = Base(support::scratch_dir_in(Path::new("/tmp"), "ls-setup"));
+        let base = Base(support::scratch_dir("ls-setup"));
         fs::create_dir_all(base.home().join(".claude")).unwrap();
-        // Where Claude Code keeps it with `--home`, and with
-        // `CLAUDE_CONFIG_DIR` set (as `support::in_home` sets it).
         fs::write(base.home().join(".claude.json"), "{}\n").unwrap();
         fs::write(base.home().join(".claude/.claude.json"), "{}\n").unwrap();
         base
@@ -159,8 +154,6 @@ const ONE_CHECKOUT: &str = "Run your agents in one checkout: LangSpan refuses th
 
 #[test]
 fn install_apply_ends_on_how_to_work_and_a_dry_run_does_not() {
-    // A process test: what the installed binary prints to a person, from a
-    // real home's host files.
     let base = Base::new();
     let home = base.home().to_string_lossy().into_owned();
     let dry = base.run(&["install", "--home", &home], None);
@@ -182,8 +175,6 @@ fn setup_without_a_terminal_or_yes_prints_the_plan_and_changes_nothing() {
     let shown = text(&output);
     assert!(output.status.success(), "{shown}");
     assert!(shown.contains("State directory: "), "{shown}");
-    // One line per file, no file's text, and the whole plan on a screen
-    // (issue #291).
     assert!(shown.contains(".claude/settings.json"), "{shown}");
     assert!(!shown.contains("would become"), "{shown}");
     assert!(!shown.contains("\"hooks\""), "{shown}");
@@ -216,7 +207,6 @@ fn setup_verbose_shows_each_file_once_in_full() {
         shown.contains(".claude/settings.json would become:"),
         "{shown}"
     );
-    // Claude Code's and Codex's copies of the skill: its text once.
     assert_eq!(
         shown.matches("<!-- langspan-managed:skill:v1 -->").count(),
         1,
@@ -226,7 +216,6 @@ fn setup_verbose_shows_each_file_once_in_full() {
         shown.contains(".codex/AGENTS.md would get the same skill text as "),
         "{shown}"
     );
-    // Each task skill once, with its text (issue #87).
     for name in [
         "langspan-land",
         "langspan-recover",
@@ -257,7 +246,6 @@ fn setup_with_no_host_says_so_in_one_sentence_before_any_plan() {
     let output = base.run(&["setup", "--home", &home, "--yes"], None);
     let shown = text(&output);
     assert!(!output.status.success(), "{shown}");
-    // Not a terminal, so the one line is the error's JSON form.
     assert_eq!(shown.lines().count(), 1, "{shown}");
     assert!(shown.contains("No supported coding agent found"), "{shown}");
     assert!(shown.contains("--hosts"), "{shown}");
@@ -323,18 +311,15 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
     );
     assert!(shown.contains("langspan doctor:"), "{shown}");
     assert!(shown.contains("ok Coordinator reachable"), "{shown}");
-    // A fresh install is a normal state, not a fault (issue #291).
     assert!(!shown.contains("FIX"), "{shown}");
     assert!(shown.contains("Nothing needs attention."), "{shown}");
     let doctor = base.run(&["doctor", "--home", &home], None);
     assert!(doctor.status.success(), "{}", text(&doctor));
-    // Setup ends on the next step, after whatever doctor found (issue #290).
     assert_eq!(
         last_line(&output),
         "Watch agent activity: run langspan in a terminal.",
         "{shown}"
     );
-    // Once: install's own line is not printed again inside setup.
     assert_eq!(line_from_end(&output, 1), ONE_CHECKOUT, "{shown}");
     assert_eq!(shown.matches(ONE_CHECKOUT).count(), 1, "{shown}");
     assert!(
@@ -344,9 +329,6 @@ fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_not
     );
     let coordinator = daemons_for(&base.0);
     assert_eq!(coordinator.len(), 1, "{shown}");
-    // The coordinator keeps recording on its own after setup returns (its
-    // first host check, its source index, liveness), so its stores are left
-    // out; that the second run kept the same coordinator is checked instead.
     let before = base.snapshot_of_setup();
     let again = base.run(&["setup", "--home", &home, "--yes"], None);
     let shown = text(&again);
@@ -433,8 +415,7 @@ exit 1
         unit = unit.display()
     );
     let path = bin.join("systemctl");
-    fs::write(&path, script).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    support::write_executable(&path, script);
 }
 
 #[cfg(target_os = "linux")]
@@ -495,7 +476,6 @@ fn setup_installs_a_systemd_user_unit_that_uninstall_removes() {
         0o600
     );
 
-    // A second run: the file matches and the service runs.
     let again = base.run(&["setup", "--yes"], Some(&bin));
     let shown = text(&again);
     assert!(
@@ -504,8 +484,6 @@ fn setup_installs_a_systemd_user_unit_that_uninstall_removes() {
     );
     assert_eq!(fs::read_to_string(&unit).unwrap(), written);
 
-    // A hook finds the service installed for its state directory and does
-    // not start a second coordinator, even with the first one gone.
     for pid in daemons_for(&base.0) {
         rustix::process::kill_process(
             rustix::process::Pid::from_raw(pid).unwrap(),
@@ -641,8 +619,6 @@ fn two_hooks_with_no_coordinator_start_exactly_one_within_their_budget() {
         hooks.into_iter().map(|hook| hook.join().unwrap()).collect()
     });
     for (took, stderr) in &results {
-        // The budget plus a process start: far below a hook that waited for
-        // a coordinator without a bound.
         assert!(
             *took < Duration::from_millis(budget_ms + 1500),
             "took {took:?}: {stderr}"
@@ -668,7 +644,6 @@ fn two_hooks_with_no_coordinator_start_exactly_one_within_their_budget() {
         1,
         "{log}"
     );
-    // A third hook finds it running and starts nothing.
     let (_, stderr) = run_hook(&base.0, &state_dir, budget_ms, &bin);
     assert!(!stderr.contains("coordinator_"), "{stderr}");
     assert_eq!(daemons_for(&base.0).len(), 1);
@@ -761,7 +736,6 @@ fn setup_with_an_explicit_home_starts_a_coordinator_that_checks_that_home() {
         shown.contains("Started a coordinator in the background"),
         "{shown}"
     );
-    // A host that appears in the explicit home after setup.
     fs::create_dir(home.join(".cursor")).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {

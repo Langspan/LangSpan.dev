@@ -123,7 +123,7 @@ are counted only as `undated`.
 | --- | --- |
 | Sessions listed | At most 16, earliest first. The host totals include every session; the rest are counted in `omitted_sessions`. |
 | `--json` | `window`, `hosts` (each with `sessions`, `counts` and `not_reported`), `sessions` (`session_id`, `host`, `counts`), `truncated` and, when there are any, `omitted_sessions`, `covered_from_ms`, `undated` and `partial`. `counts` carries `refusal_outcomes` only when it holds an outcome. |
-| MCP `langspan_report` | `workspace_id`, and `since`, optional. Returns the same text, labelled as data, within 2,400 bytes: session rows are left out, last first, until it fits, and the host totals keep them. |
+| MCP `langspan_report` | `workspace_id`, and `since`, optional. Returns the same text, labeled as data, within 2,400 bytes: session rows are left out, last first, until it fits, and the host totals keep them. |
 | Daemon down | Exits 1 with "coordination unavailable". |
 
 A window with more than 50,000 events is counted from the newest 50,000 and

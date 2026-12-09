@@ -47,9 +47,6 @@ fn usage_guide_lists_every_code_and_how_to_retry_it() {
     for row in section.lines().filter(|line| line.starts_with("| `")) {
         let cells: Vec<&str> = row.split('|').map(str::trim).collect();
         let code = cells[1].trim_matches('`');
-        // A refusal the core decides is a receipt, replayed for its request
-        // ID, so retrying it needs a new ID (or a change); only a code
-        // written where nothing is recorded retries with the same ID.
         assert!(
             ["Same ID", "New ID", "No"].contains(&cells[2]),
             "{code}: retry is Same ID, New ID or No"

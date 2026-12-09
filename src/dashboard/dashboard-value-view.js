@@ -5,7 +5,6 @@
 // attribute value, never parsed as markup. It asks only while the Value view
 // shows, at most once a minute, one request at a time, and each region
 // draws one of four states: loading, empty, error or full.
-// A minute between requests, and as long for one to answer.
 const VALUE_EVERY_MS = 60 * 1000;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 // The icon for each direction of a measured arrow, named in full so the
@@ -46,7 +45,6 @@ const valueSizer = 'ResizeObserver' in window ? new ResizeObserver(() => window.
 const PLOT_MIN_W = 200;
 function plotBox(draw, label, H) {
   const box = el('div', 'vv-plot-box');
-  // The box keeps the chart's height before it is drawn.
   box.style.minHeight = (H || 190) + 'px';
   box.draw = (width) => {
     const node = shapesSvg('vv-plot', draw(Math.max(PLOT_MIN_W, width)), label);
@@ -72,7 +70,6 @@ function valueState(title, detail, failed, tag) {
   return failed ? add(node, valueButton('button', 'Read it again', 'valueRetry')) : node;
 }
 
-// A stat card is its label, its number and its change: no icon, no sparkline.
 function valueTile(tile) {
   const node = el('li', 'kpi' + (tile.state === 'connect' ? ' vv-off' : ''));
   const figure = el('p', 'kpi-value', tile.state === 'full' ? tile.value : '–');
@@ -85,8 +82,6 @@ function valueTile(tile) {
   return add(node, add(el('p', 'vv-delta vv-' + tile.delta.tone), icon(VALUE_ARROWS[tile.delta.dir]), shown, el('span', 'sr-only', tile.delta.said)));
 }
 
-// One chart: a ghost with the Connect GitHub link while GitHub is not
-// connected, why its source could not be read, an empty state, or the plot.
 function valueChart(m, spec) {
   const cell = add(el('div', 'vv-chart'), el('h3', null, spec.title), spec.sub ? el('p', 'vv-chart-sub', spec.sub) : null);
   if (spec.from === 'github' && m.connect) {
@@ -123,7 +118,6 @@ function valueTable(head, body, label) {
   wrap.setAttribute('aria-label', label);
   return wrap;
 }
-// A disclosure that stays open across refreshes, by its name.
 function valueMore(keep, summary, ...children) {
   const node = add(el('details', 'explain'), el('summary', null, summary), ...children);
   node.dataset.keep = keep;
@@ -133,7 +127,6 @@ function valueMore(keep, summary, ...children) {
 const one = (key, label, color) => [{ key, label, color: color || 's1' }];
 const valueHours = (h) => (h < 1 ? [String(Math.round(h * 60)), 'min'] : h < 48 ? [h.toFixed(1), 'h'] : [(h / 24).toFixed(1), 'days']);
 const valueWhen = (ms) => new Date(ms).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-// A stat card with notes under its number, for a figure with no arrow.
 function valueCard(label, value, unit, ...notes) {
   const figure = add(el('p', 'kpi-value', value), unit ? el('span', 'bound', unit) : null);
   return add(el('li', 'kpi'), el('p', 'kpi-label', label), figure, ...notes.map((note) => (typeof note === 'string' ? el('p', 'kpi-note', note) : note)));
@@ -404,7 +397,6 @@ async function refreshValue() {
   }
   renderValue();
 }
-// Called when the Value view opens, and every few seconds while it shows.
 function valueDue() {
   if (!LIVE || byId('value-view').hidden || document.hidden || Date.now() - valueView.asked < VALUE_EVERY_MS) return;
   refreshValue();
@@ -418,7 +410,6 @@ function startValue() {
     else if (hit('sheet-close')) sheet.close();
     else if (hit('value-retry')) refreshValue();
     else if (copy) {
-      // Without clipboard access, select the command so one keystroke copies it.
       const said = (text) => { copy.textContent = text; window.setTimeout(() => { copy.textContent = 'Copy'; }, 1500); };
       navigator.clipboard.writeText(copy.dataset.copy).then(() => said('Copied'), () => {
         window.getSelection().selectAllChildren(copy.previousElementSibling);

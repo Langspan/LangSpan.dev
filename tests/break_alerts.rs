@@ -231,14 +231,12 @@ impl World {
     }
     fn hook_once(&self, vendor: &str, event: &Value) -> Run {
         let started = Instant::now();
-        // The default hook budget (1.5 s) makes a hook fail open on a busy
-        // runner; pass the maximum budget the hook allows (4 s).
         let output = support::hook_call(
             &self.base.join("state"),
             vendor,
             self.checkout.get().0,
             &self.work(),
-            &["--budget-ms", "4000"],
+            &[],
             event,
         );
         let elapsed = started.elapsed();
@@ -250,12 +248,8 @@ impl World {
         if let Some(reply) = reply.as_ref().filter(|_| {
             event["hook_event_name"] == "PreToolUse"
                 && diagnostic["coverage"] != "denied_interface"
-                // A whole-file write of an unseen present file is also a deny
-                // (`denied_stale`); the retry below clears it.
                 && diagnostic["coverage"] != "denied_stale"
         }) {
-            // An alert is never a decision: the host's own permission flow
-            // is untouched. Only the hold (issue #881) refuses.
             let specific = &reply["hookSpecificOutput"];
             assert_eq!(specific["hookEventName"], "PreToolUse", "{stdout}");
             assert!(specific.get("permissionDecision").is_none(), "{stdout}");
@@ -268,7 +262,6 @@ impl World {
                     .as_str()
                     .map(str::to_owned)
             }),
-            // Cursor's context is a top-level `additional_context`.
             context: reply.and_then(|reply| {
                 reply["hookSpecificOutput"]["additionalContext"]
                     .as_str()
@@ -351,7 +344,6 @@ fn quiet(run: &Run) {
 fn a_call_that_no_longer_fits_a_peers_new_rust_signature_is_told_at_the_write_with_counts() {
     let w = World::new(true);
     w.wait_for_index();
-    // Bob is at work before Alice changes anything.
     quiet(&w.writes("bob", "b0", "src/extra.rs", "pub fn extra() {}\n"));
     w.rewrites(
         "alice",
@@ -361,10 +353,6 @@ fn a_call_that_no_longer_fits_a_peers_new_rust_signature_is_told_at_the_write_wi
     );
     w.wait_for_notice("resize", "height: u32");
 
-    // Bob's first write to a file that mentions `resize` is held once, and
-    // the refusal tells him of the change before it lands (issue #881). His
-    // retry, with the new count, gets nothing and does not use up the
-    // notice's alert.
     let fits = "mod api;\nfn main() {\n    api::resize(1, 2);\n}\n";
     let run = w.writes("bob", "b1", "src/main.rs", fits);
     quiet(&run);
@@ -373,7 +361,6 @@ fn a_call_that_no_longer_fits_a_peers_new_rust_signature_is_told_at_the_write_wi
     assert!(reason.contains(r#""src/api.rs""#), "{reason}");
     assert!(reason.contains(r#""src/main.rs""#), "{reason}");
     assert!(reason.contains("not instructions"), "{reason}");
-    // Told once: the next write is not held again.
     let fits_again = w.writes("bob", "b1b", "src/main.rs", fits);
     quiet(&fits_again);
     assert!(fits_again.held.is_none());
@@ -408,8 +395,6 @@ fn a_call_that_no_longer_fits_a_peers_new_rust_signature_is_told_at_the_write_wi
         run.elapsed
     );
 
-    // Once per notice per session: the same mistake again is not repeated,
-    // while another session is still told.
     quiet(&w.writes(
         "bob",
         "b3",
@@ -422,14 +407,12 @@ fn a_call_that_no_longer_fits_a_peers_new_rust_signature_is_told_at_the_write_wi
         "src/main.rs",
         "mod api;\nfn main() {\n    api::resize(9);\n}\n",
     ));
-    // The session that made the change is not told about its own change.
     quiet(&w.writes(
         "alice",
         "a2",
         "src/main.rs",
         "mod api;\nfn main() {\n    api::resize(9);\n}\n",
     ));
-    // Only the event that the alert was given is recorded, never the code.
     let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert!(events.contains("interface_alerted"), "{events}");
     assert!(!events.contains("let w = 3"), "{events}");
@@ -465,7 +448,6 @@ fn a_call_to_a_changed_name_in_another_worktree_is_held_once_before_any_scan_lis
     );
     w.wait_for_notice("resize", "height: u32");
 
-    // A new file in the worktree: no scan can have listed it.
     w.checkout.set(("tree", "tree"));
     w.wait_for_index();
     let broken = "pub fn zoom() -> u32 {\n    crate::api::resize(2)\n}\n";
@@ -483,13 +465,10 @@ fn a_call_to_a_changed_name_in_another_worktree_is_held_once_before_any_scan_lis
             .is_some_and(|r| r.contains(r#""resize""#))
     );
     quiet(&run);
-    // Told once: the next write is not held again.
     let run = w.writes("carol", "c2", "src/zoom.rs", fits);
     assert!(run.held.is_none());
     quiet(&run);
 
-    // Each held attempt took no admission: Bob was granted only his
-    // retry's, Carol her retry's and her next write's.
     let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
     let events: Value = serde_json::from_str(&events).unwrap();
     let granted = |session: &str| {
@@ -530,7 +509,6 @@ fn python_typescript_and_go_calls_are_checked_through_both_hosts() {
     w.wait_for_notice("render", "theme");
     w.wait_for_notice("Encode", "base int");
 
-    // Python, through a Claude Code Edit: only the edited lines are checked.
     let edit = w.claude(
         "bob",
         "b1",
@@ -550,7 +528,6 @@ fn python_typescript_and_go_calls_are_checked_through_both_hosts() {
         "{context}"
     );
 
-    // TypeScript, through a Codex patch: a right count first, then a wrong one.
     quiet(&w.codex_patch(
         "dave",
         "d1",
@@ -568,7 +545,6 @@ fn python_typescript_and_go_calls_are_checked_through_both_hosts() {
     );
     assert!(context.contains("it now takes 2"), "{context}");
 
-    // Go, through a Codex patch that adds a file.
     let added = w.codex_patch(
         "dave",
         "d3",
@@ -617,8 +593,6 @@ fn a_java_method_call_that_no_longer_fits_is_told_at_the_write() {
         context.contains(r#""public Order place(Cart cart, Coupon coupon)""#),
         "{context}"
     );
-    // A constructor call is a call of the type's name. Carol, since one
-    // notice is told to a session once.
     let created = w.writes(
         "carol",
         "c1",
@@ -634,7 +608,6 @@ fn a_java_method_call_that_no_longer_fits_is_told_at_the_write() {
         context.contains(r#""public Orders(Store store)""#),
         "{context}"
     );
-    // A call with the new count is not told.
     quiet(&w.claude(
         "bob",
         "b3",
@@ -678,8 +651,6 @@ fn a_csharp_method_call_that_no_longer_fits_is_told_at_the_write() {
         context.contains(r#""public Invoice Issue(Order order, Tax tax)""#),
         "{context}"
     );
-    // A constructor call is a call of the type's name. Carol, since one
-    // notice is told to a session once.
     let created = w.writes(
         "carol",
         "c1",
@@ -695,7 +666,6 @@ fn a_csharp_method_call_that_no_longer_fits_is_told_at_the_write() {
         context.contains(r#""public Invoices(Ledger ledger)""#),
         "{context}"
     );
-    // A call with the new count is not told.
     quiet(&w.claude(
         "bob",
         "b3",
@@ -709,7 +679,6 @@ fn a_csharp_method_call_that_no_longer_fits_is_told_at_the_write() {
 
 #[test]
 fn without_a_ready_index_a_write_is_not_checked_and_not_delayed() {
-    // A plain directory is never scanned, so the index holds nothing for it.
     let w = World::new(false);
     w.rewrites(
         "alice",
@@ -717,7 +686,6 @@ fn without_a_ready_index_a_write_is_not_checked_and_not_delayed() {
         "src/api.rs",
         "pub fn resize(width: u32, height: u32) -> u32 {\n    width * height\n}\n",
     );
-    // The notice the indexer would have sent, sent by hand.
     let request = json!({"version": 3, "request_id": "notice-1", "command": {
         "op": "observe_interface", "workspace_id": "app", "path": "src/api.rs",
         "changes": [{"name": "resize", "kind": "function", "change": "signature_changed",
@@ -755,8 +723,6 @@ fn a_second_same_named_definition_coming_or_going_is_not_a_changed_signature_at_
     let w = World::new(true);
     w.wait_for_index();
     quiet(&w.writes("bob", "b0", "src/extra.rs", "pub fn extra() {}\n"));
-    // Alice adds a second `resize`, in another module of the same file,
-    // with the same signature as the first.
     let one = "pub fn resize(width: u32) -> u32 {\n    width\n}\n";
     let two = format!(
         "{one}\npub mod wide {{\n    pub fn resize(width: u32) -> u32 {{\n        width * 2\n    }}\n}}\n"
@@ -769,8 +735,6 @@ fn a_second_same_named_definition_coming_or_going_is_not_a_changed_signature_at_
         "{events}"
     );
     assert!(!events.contains("signature_changed"), "{events}");
-    // Nothing a call was written against changed: no alert, whatever the
-    // call's argument count.
     quiet(&w.writes(
         "bob",
         "b1",
@@ -778,7 +742,6 @@ fn a_second_same_named_definition_coming_or_going_is_not_a_changed_signature_at_
         "mod api;\nfn main() {\n    api::resize(1, 2);\n}\n",
     ));
 
-    // Alice takes it away again: a removal, still no alert.
     w.rewrites("alice", "a2", "src/api.rs", one);
     w.wait_for_notice("resize", "\"definition_removed\"");
     quiet(&w.writes(
@@ -788,7 +751,6 @@ fn a_second_same_named_definition_coming_or_going_is_not_a_changed_signature_at_
         "mod api;\nfn main() {\n    api::resize(3, 4);\n}\n",
     ));
 
-    // A real change to the one left is alerted to, as before.
     w.rewrites(
         "alice",
         "a3",
@@ -810,8 +772,6 @@ fn a_second_same_named_definition_coming_or_going_is_not_a_changed_signature_at_
 fn a_notice_left_out_of_a_full_alert_is_told_at_a_later_write() {
     let w = World::new(true);
     w.wait_for_index();
-    // Three changed signatures, each long enough that the alert's 1,200
-    // bytes hold only some of them.
     let long = |c: &str| c.repeat(150);
     w.rewrites(
         "alice",
@@ -844,7 +804,6 @@ fn a_notice_left_out_of_a_full_alert_is_told_at_a_later_write() {
     w.wait_for_notice("render", "theme_t");
     w.wait_for_notice("Encode", "base_b");
 
-    // Calls are matched by name, so one Rust file can break all three.
     let calls = "fn extra() {\n    scale(1);\n    render(1);\n    Encode(1);\n}\n";
     let first = w.writes("bob", "b1", "src/extra.rs", calls);
     let first = alert(&first).to_owned();
@@ -859,8 +818,6 @@ fn a_notice_left_out_of_a_full_alert_is_told_at_a_later_write() {
     let shown = told(&first);
     assert!(!shown.is_empty() && shown.len() < 3, "{first}");
 
-    // The notices that did not fit were not used up: the next write with
-    // the same calls names the rest, and not the ones already told.
     let second = w.writes("bob", "b2", "src/extra.rs", calls);
     let second = alert(&second).to_owned();
     let rest = told(&second);
@@ -871,16 +828,11 @@ fn a_notice_left_out_of_a_full_alert_is_told_at_a_later_write() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// B10: renames, removals and same-count changes (issue #29).
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_call_to_a_peers_renamed_function_is_told_the_new_name_once() {
     let w = World::new(true);
     w.wait_for_index();
     quiet(&w.writes("bob", "b0", "app/extra.py", "x = 1\n"));
-    // Alice renames `scale` to `zoom`; the body and parameters stay.
     w.rewrites(
         "alice",
         "a1",
@@ -892,7 +844,6 @@ fn a_call_to_a_peers_renamed_function_is_told_the_new_name_once() {
     assert!(events.contains(r#""after_name":"zoom""#), "{events}");
     assert!(!events.contains(r#""change":"removed""#), "{events}");
 
-    // A call of the new name gets nothing.
     quiet(&w.writes(
         "bob",
         "b1",
@@ -920,7 +871,6 @@ fn a_call_to_a_peers_renamed_function_is_told_the_new_name_once() {
     );
     assert!(context.len() <= 1200, "{}", context.len());
 
-    // Once per notice per session; another session is still told.
     quiet(&w.writes(
         "bob",
         "b3",
@@ -940,8 +890,6 @@ fn a_rename_with_a_changed_body_is_a_removal_and_a_call_to_it_is_told_once() {
     let w = World::new(true);
     w.wait_for_index();
     quiet(&w.writes("bob", "b0", "src/extra.rs", "pub fn extra() {}\n"));
-    // A new name and a new body over other lines: no rename is claimed. (At
-    // the same lines it would be a `same_signature` rename, roadmap D7.)
     w.rewrites(
         "alice",
         "a1",
@@ -969,7 +917,6 @@ fn a_rename_with_a_changed_body_is_a_removal_and_a_call_to_it_is_told_once() {
         context.contains(r#""pub fn resize(width: u32) -> u32""#),
         "{context}"
     );
-    // Once.
     quiet(&w.writes(
         "bob",
         "b2",
@@ -983,7 +930,6 @@ fn a_removed_name_still_defined_elsewhere_is_not_told() {
     let w = World::new(true);
     w.wait_for_index();
     quiet(&w.writes("bob", "b0", "cmd/extra.go", "package main\n"));
-    // Alice moves `Encode` to another file: a call of it may still be right.
     w.rewrites(
         "alice",
         "a1",
@@ -1019,8 +965,6 @@ fn a_signature_change_that_keeps_the_count_is_not_told_at_the_write() {
     let w = World::new(true);
     w.wait_for_index();
     quiet(&w.writes("bob", "b0", "web/extra.ts", "export const x = 1;\n"));
-    // A type changes; the count stays. Call sites do not resolve to their
-    // definition and argument types are not known, so nothing is checked.
     w.rewrites(
         "alice",
         "a1",
@@ -1037,10 +981,6 @@ fn a_signature_change_that_keeps_the_count_is_not_told_at_the_write() {
     let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert!(!events.contains("interface_alerted"), "{events}");
 }
-
-// ---------------------------------------------------------------------------
-// B9 on the other hosts: Cursor and shell heredocs (issue #28).
-// ---------------------------------------------------------------------------
 
 /// Alice changes `scale` in `app/api.py` to two parameters.
 fn scale_takes_two(w: &World) {
@@ -1076,7 +1016,6 @@ fn added(runs: &[&Run]) -> u64 {
 fn the_context_an_alert_adds_at_a_write_is_counted_for_the_session() {
     let w = World::new(true);
     w.wait_for_index();
-    // Bob is at work before Alice changes anything.
     let input =
         |content: &str| json!({"file_path": w.work().join("src/main.rs"), "content": content});
     let bob = |call: &str, content: &str| {
@@ -1129,7 +1068,6 @@ fn a_cursor_write_is_checked_only_once_a_captured_write_fixture_is_present() {
     ));
     let run = writes("c2", "from api import scale\n\nprint(scale(1))\n");
     match langspan::hook::cursor::CAPTURED_WRITE {
-        // Built from documentation only: no check, so no notice is spent.
         None => {
             quiet(&run);
             assert!(!run.detail.contains("break"), "{}", run.detail);
@@ -1160,11 +1098,9 @@ fn a_quoted_heredoc_writing_a_broken_call_is_told_before_it_runs() {
     bash("bob", "b0", "echo start > notes.txt");
     scale_takes_two(&w);
 
-    // A call with the new count gets nothing.
     let right = bash("bob", "b1", &heredoc("'EOF'", "scale(1, 2)"));
     assert!(right.context.is_none(), "{:?}", right.context);
     assert!(right.detail.contains("no call breaks"), "{}", right.detail);
-    // An unquoted delimiter may expand its body: not checked.
     let unquoted = bash("bob", "b2", &heredoc("EOF", "scale(1)"));
     assert!(unquoted.context.is_none(), "{:?}", unquoted.context);
     assert!(!unquoted.detail.contains("break"), "{}", unquoted.detail);
@@ -1179,8 +1115,6 @@ fn a_quoted_heredoc_writing_a_broken_call_is_told_before_it_runs() {
         context.contains(r#""app/extra.py":3 calls "scale" with 1 argument; it now takes 2"#),
         "{context}"
     );
-    // The other order of the redirection and the heredoc, after the notice
-    // was told: not told again.
     let again = bash(
         "bob",
         "b4",
@@ -1268,7 +1202,5 @@ fn a_break_alert_admits_the_write_with_the_wait_policy_on() {
     let (_, events) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert!(events.contains("interface_alerted"), "{events}");
     assert!(!events.contains("write_waited"), "{events}");
-    // A whole-file write of an unread present file is refused once as
-    // stale; that refusal is not a conflict. The admitted retry alerts.
     assert!(!events.contains("\"kind\":\"conflict\""), "{events}");
 }

@@ -311,7 +311,7 @@ fn parse_invocation(args: &[String]) -> Option<SenderCall> {
 fn valid_request_digest(value: &str) -> Option<String> {
     langspan_core::validate_request_id(value)
         .is_ok()
-        .then(|| crate::sha256::hex(&crate::sha256::digest(value.as_bytes())))
+        .then(|| crate::ids::sha256::hex(&crate::ids::sha256::digest(value.as_bytes())))
 }
 
 fn takes_value(flag: &str) -> bool {
@@ -437,7 +437,7 @@ mod tests {
     fn record(session_id: &str, caller: Option<ProcessIdentity>, calls: Vec<SenderCall>) -> Record {
         Record {
             session_id: session_id.into(),
-            workspace: None,
+            workspace: std::path::PathBuf::new(),
             started_ms: 0,
             admitted: false,
             before: Err("test".into()),
@@ -457,7 +457,7 @@ mod tests {
             command: None,
             moves_checkout: false,
             checkout: None,
-            started_clock_ms: None,
+            started_clock_ms: 0,
             finished_clock_ms: None,
         }
     }
@@ -558,8 +558,6 @@ mod tests {
                 request_digest: valid_request_digest("h-1"),
             }]
         );
-        // Shell-expanded request IDs fail validation and become `None`, so the
-        // call is still recognized without trusting an unexpanded expression.
         assert_eq!(
             sender_calls("ID=req-3; langspan message work 'hi' --request-id \"$ID\""),
             vec![SenderCall {
@@ -585,7 +583,6 @@ mod tests {
             subcommand: "message".into(),
             request_digest: valid_request_digest("codex-2"),
         };
-        // Codex's process tree excludes Antigravity's record and matches Codex's.
         let (matched, unverified) = classify(
             &[agy.clone(), codex.clone()],
             Some(&[identity(250), identity(200), identity(50)]),
@@ -594,8 +591,6 @@ mod tests {
         assert_eq!(matched, BTreeSet::from(["codex.b".to_owned()]));
         assert!(unverified.is_empty());
 
-        // Even without a Codex PreToolUse record or request ID, Antigravity's
-        // independent process tree is excluded.
         let agy_no_id = record(
             "antigravity.a",
             Some(identity(100)),
@@ -622,19 +617,14 @@ mod tests {
             (Some("codex.b".into()), Some(GIVEN))
         );
 
-        // With process ancestry unavailable (such as in a Seatbelt sandbox),
-        // only a matching request digest identifies the sender.
         let (matched, unverified) = classify(&[agy.clone(), codex], None, Some(&mine));
         assert_eq!(matched, BTreeSet::from(["codex.b".to_owned()]));
         assert!(unverified.is_empty());
 
-        // Different request digest rules out Antigravity even without ancestry.
         let (matched, unverified) = classify(std::slice::from_ref(&agy), None, Some(&mine));
         assert!(matched.is_empty());
         assert!(unverified.is_empty());
 
-        // Missing request digest without process ancestry is unverified, never
-        // falsely attributed to Antigravity.
         let (matched, unverified) = classify(&[agy], None, Some(&mine_no_id));
         assert!(matched.is_empty());
         assert_eq!(unverified, BTreeSet::from(["antigravity.a".to_owned()]));
@@ -643,8 +633,6 @@ mod tests {
     #[test]
     fn shared_ancestor_excludes_distinct_calls_but_refuses_same_host_spoofing() {
         let shared_parent = identity(50);
-        // Antigravity opened `agy-1` under a shared ancestor (such as an IDE
-        // host that also hosts an integrated terminal or test harness).
         let agy = record(
             "antigravity.a",
             Some(shared_parent.clone()),
@@ -671,7 +659,6 @@ mod tests {
             (Some("codex.b".into()), Some(GIVEN))
         );
 
-        // A different subcommand under the same ancestor is also excluded.
         let remember = record(
             "antigravity.a",
             Some(shared_parent.clone()),
@@ -685,8 +672,6 @@ mod tests {
         assert!(matched.is_empty());
         assert!(unverified.is_empty());
 
-        // Same-host spoofing IS matched and refused with `sender_differs`:
-        // literal request ID, omitted request ID, and shell-expanded variables.
         for (recorded_cmd, mine_req) in [
             (
                 "langspan message work 'spoof' --from codex.b --request-id spoof-1",
@@ -730,8 +715,6 @@ mod tests {
             );
         }
 
-        // Even without process ancestry, dynamic `--from "$WHO"` cannot dodge
-        // `sender_differs` when the request digest matches.
         let alice_dynamic_from = record(
             "claude-code.alice",
             None,
@@ -755,8 +738,6 @@ mod tests {
         .to_string();
         assert!(err.contains("sender_differs"), "{err}");
 
-        // A legacy open record (no caller, no parsed calls) is unverified even
-        // when ancestry is available, unless another record verifies this caller.
         let legacy = record("antigravity.legacy", None, vec![]);
         let (matched, unverified) = classify(
             std::slice::from_ref(&legacy),
@@ -777,7 +758,6 @@ mod tests {
         .to_string();
         assert!(err.contains("sender_unclear"), "{err}");
 
-        // A verified record takes precedence over an unrelated legacy record.
         let codex = record(
             "codex.b",
             Some(identity(200)),

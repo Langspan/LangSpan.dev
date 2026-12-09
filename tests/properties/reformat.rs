@@ -46,7 +46,6 @@ struct Relayout {
 
 fn relayout() -> impl Strategy<Value = Relayout> {
     let author = prop_oneof![1 => Just(None), 3 => g::session().prop_map(Some)];
-    // Per line: how many words, its indentation and its author.
     let line = (1_usize..5, 0_usize..3, author);
     prop::collection::vec(line, 1..8).prop_flat_map(|lines| {
         let total: usize = lines.iter().map(|(len, _, _)| len).sum();
@@ -122,9 +121,6 @@ proptest! {
         };
         let committed = written.values().any(Option::is_none);
         for (session, lines) in &credited.sessions {
-            // A session is credited with removing only lines it wrote; the
-            // command's session with only lines in `HEAD`, and only when no
-            // other session's command overlapped it.
             let own = |key: &String| match written.get(key) {
                 Some(Some(author)) => author == session,
                 Some(None) => session == ME && !overlapped,
@@ -136,8 +132,6 @@ proptest! {
             );
             prop_assert!(session != ME || (committed && !overlapped), "{credited:?}");
         }
-        // With no line of unknown owner, every line the rewrite gives is
-        // someone's.
         if !(committed && overlapped) {
             let given: BTreeSet<&String> =
                 credited.sessions.values().flat_map(|lines| &lines.added).collect();

@@ -642,8 +642,6 @@ fn push_local_agents(
             state_now,
             AgentState::Editing | AgentState::Active | AgentState::Idle | AgentState::Ended
         ) {
-            // A subagent shares its parent's host session ID; its own part
-            // keeps it apart in the label.
             let label = match session
                 .parent
                 .as_deref()
@@ -780,7 +778,6 @@ fn overlap_group(state: &State, workspace_id: &str) -> String {
 }
 
 fn overlaps(state: &State, touches: Vec<Touch>) -> Vec<OverlapRow> {
-    // The workspace shown for a group is the first registered one in it.
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     for id in state.workspaces.keys().rev() {
         names.insert(overlap_group(state, id.as_str()), id.to_string());
@@ -790,7 +787,6 @@ fn overlaps(state: &State, touches: Vec<Touch>) -> Vec<OverlapRow> {
             .entry(overlap_group(state, &peer.workspace_id))
             .or_insert_with(|| peer.workspace_id.clone());
     }
-    // Sessions are counted by identity, and each shown by its label.
     type Sessions = BTreeMap<String, String>;
     let mut files: BTreeMap<(String, String), (Sessions, bool)> = BTreeMap::new();
     for touch in touches {
@@ -802,7 +798,6 @@ fn overlaps(state: &State, touches: Vec<Touch>) -> Vec<OverlapRow> {
         .into_iter()
         .filter(|(_, (agents, _))| agents.len() >= 2)
         .map(|((group, path), (agents, editing))| {
-            // Labels in order, each beside the identity it stands for.
             let mut members: Vec<(&String, &String)> =
                 agents.iter().map(|(id, label)| (label, id)).collect();
             members.sort();
@@ -922,7 +917,6 @@ fn push_turn_rows(state: &State, now_ms: u64) -> (Vec<PushTurnRow>, u32) {
 }
 
 fn message_rows(state: &State) -> (Vec<MessageRow>, u32) {
-    // Held messages, then those withdrawn while still in the history.
     let withdrawn = state
         .message_history
         .values()

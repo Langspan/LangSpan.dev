@@ -7,9 +7,9 @@ Three landings and a promotion share one push turn on `trunk`. A promotion can m
 | Model action | Implementation |
 | --- | --- |
 | Join, Grant, ReleaseTurn | `crates/langspan-core/src/checks.rs::decide_take_turn` decides a request against the holder and eligible queue. `crates/langspan-core/src/checks/turn_queue.rs::waiting_for` preserves ticket order. `crates/langspan-core/src/checks.rs::decide_release_turn` releases the holder. |
-| Build, Gate, Push | `src/landing.rs::attempt` fetches and combines after taking the turn. `src/landing.rs::readiness` looks up the combined tree and `src/landing.rs::run_check` records a gate result. `src/integrate/transport.rs::push` pushes that commit without force. |
-| Build, Gate, Push for promotion | `src/landing/promote.rs::merge_back` fetches both tips under the turn. When the merge changes the integration tree, `src/landing/promote/merge_back_gate.rs::failed_log` gates that commit, returning the retained log on failure, before the push. |
-| OpenPromotion, MoveMain, SquashMerge, Placed | Git and the pull request supply commit identities, tree equality and ancestry. `src/landing/promote.rs::promoted` tries the recorded head, a matching tree in the integration history, then the pull request's own merge commit in that history. The last case places the original promotion head. |
+| Build, Gate, Push | `src/checks/landing.rs::attempt` fetches and combines after taking the turn. `src/checks/landing.rs::readiness` looks up the combined tree and `src/checks/landing.rs::run_check` records a gate result. `src/checks/integrate/transport.rs::push` pushes that commit without force. |
+| Build, Gate, Push for promotion | `src/checks/landing/promote.rs::merge_back` fetches both tips under the turn. When the merge changes the integration tree, `src/checks/landing/promote_merge_back_gate.rs::failed_log` gates that commit, returning the retained log on failure, before the push. |
+| OpenPromotion, MoveMain, SquashMerge, Placed | Git and the pull request supply commit identities, tree equality and ancestry. `src/checks/landing/promote.rs::promoted` tries the recorded head, a matching tree in the integration history, then the pull request's own merge commit in that history. The last case places the original promotion head. |
 
 ## Bounds and results
 

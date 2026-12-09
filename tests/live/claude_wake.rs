@@ -193,7 +193,6 @@ fn an_untaken_owner_message_wakes_real_claude_code_headless_and_its_answer_comes
         "the answer reflects the request: {text}"
     );
 
-    // The work waits on the wake's branch; the main checkout is untouched.
     let worktree = state.join("wake-worktrees").join(&wake_id);
     let branch = git(&worktree, &["rev-parse", "--abbrev-ref", "HEAD"]);
     assert_eq!(branch.trim(), format!("langspan/wake/{wake_id}"));
@@ -202,7 +201,6 @@ fn an_untaken_owner_message_wakes_real_claude_code_headless_and_its_answer_comes
         "main"
     );
 
-    // The next session in the repository is briefed on what the wake did.
     let _daemon = support::coordinator(&state);
     let next = serde_json::json!({"hook_event_name": "SessionStart", "session_id": "next-1",
         "cwd": root, "source": "startup", "transcript_path": "/dev/null"});

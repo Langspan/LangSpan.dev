@@ -142,8 +142,6 @@ fn an_adoption_is_one_event_naming_both_sessions_and_a_retry_records_nothing_mor
         Outcome::Adopted { recorded, .. } => assert!(!recorded),
         other => panic!("{other:?}"),
     }
-    // Carol cannot take what Bob holds now; she asks Bob, or adopts Bob
-    // once he has ended.
     assert_eq!(
         refused(adopt(&mut state, "carol", "alice")),
         "already_adopted"
@@ -152,14 +150,12 @@ fn an_adoption_is_one_event_naming_both_sessions_and_a_retry_records_nothing_mor
 
 #[test]
 fn the_reason_is_a_handoff_to_the_adopter_or_a_shared_task_line_and_neither_is_required() {
-    // No link: adopted, without a reason.
     let mut state = ready();
     match adopt(&mut state, "bob", "alice") {
         Outcome::Adopted { adoption, .. } => assert_eq!(adoption.reason, None),
         other => panic!("{other:?}"),
     }
 
-    // The same task line.
     let mut state = ready();
     prompt(&mut state, "bob", "Fix the upload handler");
     match adopt(&mut state, "bob", "alice") {
@@ -169,7 +165,6 @@ fn the_reason_is_a_handoff_to_the_adopter_or_a_shared_task_line_and_neither_is_r
         other => panic!("{other:?}"),
     }
 
-    // A message from the ended session to the adopter, before it ended.
     let mut state = State::default();
     apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
     run(
@@ -255,7 +250,6 @@ fn the_recap_names_the_transfer_and_replay_gives_the_same_state() {
     assert_eq!(session("bob").adopted, vec!["alice".to_owned()]);
     assert!(session("carol").adopted_by.is_none() && session("carol").adopted.is_empty());
 
-    // The event survives as JSON and replays to the same adoption.
     let mut replayed = ready();
     for event in &log {
         let json = serde_json::to_string(event).unwrap();
@@ -291,8 +285,6 @@ fn left_work(state: &mut State, session: &str, left: &[&str]) -> Vec<LeftWork> {
 #[test]
 fn a_briefing_names_only_ended_unadopted_sessions_of_its_workspace_with_their_task_line() {
     let mut state = ready();
-    // Carol is live, Dave is of another workspace, Bob is the session
-    // itself and "ghost" is not registered.
     let named = left_work(
         &mut state,
         "bob",
@@ -305,9 +297,7 @@ fn a_briefing_names_only_ended_unadopted_sessions_of_its_workspace_with_their_ta
             summary: Some("Fix the upload handler".into()),
         }]
     );
-    // Without sessions named (a prompt, or nothing journaled), none.
     assert!(left_work(&mut state, "bob", &[]).is_empty());
-    // Once adopted, Alice's work is nobody's to suggest.
     adopt(&mut state, "bob", "alice");
     assert!(left_work(&mut state, "carol", &["alice"]).is_empty());
 }

@@ -322,7 +322,6 @@ impl Date {
                     (year, month + 1)
                 };
                 let next = crate::time::clock::days_from_civil(next_year, next_month, 1);
-                // 1970-01-01 was a Thursday.
                 let first_weekday = (first + 4).rem_euclid(7);
                 let mut day = first + (weekday - first_weekday).rem_euclid(7) + (week - 1) * 7;
                 while day >= next {
@@ -479,7 +478,6 @@ mod tests {
             "EST5EDT,M3.2.0,M11.1.0",
             "EST5EDT,M3.2.0/2,M11.1.0/2:00",
             "EST5EDT",
-            // What `langspan_windows::local_zone` makes of Eastern Standard Time.
             "<STD>5:00<DST>4:00,M3.2.0/2:00:00,M11.1.0/2:00:00",
         ] {
             let new_york = rule(text);
@@ -500,12 +498,10 @@ mod tests {
                 "{text}"
             );
         }
-        // Southern hemisphere: daylight saving across the new year.
         let sydney = rule("AEST-10AEDT,M10.1.0,M4.1.0/3");
-        let january = 1_767_225_600; // 2026-01-01T00:00:00Z
+        let january = 1_767_225_600;
         assert_eq!(sydney.offset_at(january), 11 * 3600);
         assert_eq!(sydney.offset_at(january + 180 * 24 * HOUR), 10 * 3600);
-        // Fixed offsets, quoted names, minutes and Julian days.
         assert_eq!(rule("<+0530>-5:30").offset_at(0), 5 * 3600 + 1800);
         assert_eq!(rule("UTC0").offset_at(MARCH_8), 0);
         let julian = rule("XST3XDT,J60/0,300");
@@ -533,7 +529,6 @@ mod tests {
 
     #[test]
     fn the_last_week_is_the_months_last_such_weekday() {
-        // The last Sunday of March 2026 is the 29th; of October, the 25th.
         assert_eq!(
             Date::Month(3, 5, 0).day(2026),
             crate::time::clock::days_from_civil(2026, 3, 29)
@@ -542,7 +537,6 @@ mod tests {
             Date::Month(10, 5, 0).day(2026),
             crate::time::clock::days_from_civil(2026, 10, 25)
         );
-        // The second Sunday of March 2026 is the 8th.
         assert_eq!(
             Date::Month(3, 2, 0).day(2026),
             crate::time::clock::days_from_civil(2026, 3, 8)
@@ -583,7 +577,6 @@ mod tests {
         assert_eq!(at(0), -300);
         assert_eq!(at(MARCH_8 + 7 * HOUR - 1), -300);
         assert_eq!(at(MARCH_8 + 7 * HOUR), -240);
-        // Past the last transition the footer rule decides.
         assert_eq!(at(NOVEMBER_1 + 6 * HOUR - 1), -240);
         assert_eq!(at(NOVEMBER_1 + 6 * HOUR), -300);
     }
@@ -592,12 +585,9 @@ mod tests {
     fn truncated_or_malformed_tzif_files_are_refused_without_panicking() {
         let whole = tzif();
         for len in 0..whole.len() - 1 {
-            // Every cut either fails or still parses the 64-bit block.
             let _ = parse_tzif(&whole[..len]);
         }
         assert_eq!(parse_tzif(&whole[..60]), None);
-        // The one transition's type index: after both headers, the 32-bit
-        // block (54 bytes in all) and the 8-byte time.
         let mut bad_type = whole.clone();
         assert_eq!(bad_type[54 + 44 + 8], 1);
         bad_type[54 + 44 + 8] = 9;
@@ -607,7 +597,6 @@ mod tests {
             parse_tzif(b"not a zone file at all, but long enough to read a header"),
             None
         );
-        // Huge counts overflow nothing.
         let mut huge = whole;
         huge[32..36].copy_from_slice(&u32::MAX.to_be_bytes());
         assert_eq!(parse_tzif(&huge), None);
@@ -624,7 +613,6 @@ mod tests {
     #[cfg(not(windows))]
     fn the_systems_new_york_file_agrees_with_its_rules() {
         let Some(zone) = Zone::load(Some("America/New_York")) else {
-            // The fast suite runs where zone files are installed; say so.
             panic!("no America/New_York zone file under TZDIR or {ZONE_DIRS:?}");
         };
         let at = |seconds: i64| zone.offset_minutes(u64::try_from(seconds * 1000).unwrap());
@@ -650,7 +638,7 @@ mod tests {
     fn offsets_agree_with_gnu_date_across_many_zones() {
         use std::io::Write;
         use std::process::{Command, Stdio};
-        let start = 1_704_067_200; // 2024-01-01T00:00:00Z
+        let start = 1_704_067_200;
         let instants: Vec<i64> = (0..2_800).map(|step| start + step * 5 * HOUR).collect();
         let input: String = instants.iter().map(|at| format!("@{at}\n")).collect();
         for tz in [

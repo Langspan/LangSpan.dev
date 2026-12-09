@@ -60,7 +60,6 @@ fn a_subscribed_session_is_pushed_a_peers_change_without_polling() {
     for transport in BOTH {
         let (coordinator, mut client, frame) = subscribed(transport, None);
         let start = frame["after_seq"].as_u64().unwrap();
-        // Not delivered: another file, and bob's own change.
         coordinator.edit("e-1", "alice", "src/b.rs");
         coordinator.edit("e-2", "bob", "src/a.rs");
         let asked = Instant::now();
@@ -81,7 +80,6 @@ fn a_subscribed_session_is_pushed_a_peers_change_without_polling() {
         assert_eq!(event["digest"].as_str().map(str::len), Some(64), "{event}");
         meets_schema(&frame);
         meets_schema(&event);
-        // A bound far from the 50 ms target that load cannot shorten.
         assert!(waited < Duration::from_secs(5), "{transport:?}: {waited:?}");
     }
 }
@@ -195,7 +193,6 @@ fn refused_subscriptions_say_why_and_leave_the_connection_usable() {
             frame["command"]["dependents"] = 3.into();
             frame
         };
-        // An event this log never had: the stream cannot start after it.
         let past = subscribe("s-0", "app", "bob", whole("src/a.rs"), Some(1_000_000));
         for (frame, code) in [
             (without, "invalid_subscription"),
@@ -214,7 +211,6 @@ fn refused_subscriptions_say_why_and_leave_the_connection_usable() {
         }
         client.send(&subscribe("s-4", "app", "bob", whole("src/a.rs"), None));
         assert_eq!(client.frame()["type"], "subscribed");
-        // A later subscription starts where the connection is.
         client.send(&subscribe("s-5", "app", "bob", whole("src/a.rs"), Some(0)));
         assert_eq!(client.frame()["outcome"]["code"], "invalid_subscription");
         client.send(&subscribe("s-4", "app", "bob", whole("src/b.rs"), None));
@@ -364,7 +360,6 @@ fn an_intent_set_and_ended_is_pushed_to_a_subscriber_of_its_file_that_names_the_
     for transport in BOTH {
         let (coordinator, _plain, _) = subscribed(transport, None);
         let mut client = subscribe_intents(&coordinator, transport, true, None);
-        // Another file's intent, and the subscriber's own, are not sent.
         plan(&coordinator, "i-1", "alice", "intent_set", "src/b.rs");
         plan(&coordinator, "i-2", "alice", "intent_end", "");
         plan(&coordinator, "i-3", "alice", "intent_set", "src/a.rs");
@@ -383,7 +378,6 @@ fn an_intent_set_and_ended_is_pushed_to_a_subscriber_of_its_file_that_names_the_
         assert_eq!(ended["event"]["type"], "intent_ended", "{ended}");
         assert_eq!(ended["event"]["session_id"], "alice", "{ended}");
         meets_schema(&ended);
-        // After seq: a resubscription replays what it missed.
         let seq = set["seq"].as_u64().unwrap() - 1;
         drop(client);
         let mut again = subscribe_intents(&coordinator, transport, true, Some(seq));

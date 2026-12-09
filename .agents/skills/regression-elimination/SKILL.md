@@ -16,15 +16,13 @@ regression mining, EXE-011 First-principles investigation, VER-005 Property-base
 VER-007 Test integrity, VER-008 Oracle independence, VER-011 Protected
 acceptance criteria, REV-006 Regression capture, REV-007 Independent
 verification, EXE-012 Permanent defense, ORG-001 Inverted pyramid,
-ORG-002 Codebase as the prompt, ORG-006 Code over comments, ORG-007
-Actionable diagnostics and ORG-016 Post-release outer ring. Load
+ORG-002 Codebase as the prompt, ORG-006 Code over comments and ORG-007
+Actionable diagnostics. Load
 `invariants-and-concurrency` when the defect involves ordering, retries or
 several actors.
 
 ## Protect first
 
-- Leave existing tests as they are. A new test adds coverage; it never
-  replaces a weaker one silently.
 - Declare the range you mine, such as releases v0.40 to v0.46, so the
   denominator is fixed.
 
@@ -32,7 +30,6 @@ several actors.
 
 1. **Mine the sources** over the declared range:
    - `git log --oneline --grep '^fix' RANGE` and the commits it names;
-   - `gh issue list --state closed --label bug --limit 500`;
    - reverts (`git log --grep '^Revert'`);
    - the CI issue "Flaky tests seen on main";
    - review comments and the owner's corrections;
@@ -43,34 +40,27 @@ several actors.
    but keep each example.
 3. **Reproduce** the defect on its revision, in a scratch worktree, or by
    injecting an equivalent fault into current code.
-4. **Write the test** and watch it fail for the intended reason. Then apply
-   the fix, or check out the fixed revision, and watch it pass.
-5. **Generalize** to a property test when the defect spans inputs or
+4. **Generalize** to a property test when the defect spans inputs or
    schedules, following `tests/parser_properties.rs` and
    `crates/langspan-core/tests/properties.rs`. Assert the strongest property
    available, in this order from weakest: no panic, type preserved, an
    invariant holds, idempotence, a round trip or an oracle. Reject a property
    that can't fail and a filter that discards most inputs. Record the seed and
    case count.
-6. **Mutate** the guarded code once and confirm the test catches it. Before
+5. **Mutate** the guarded code once and confirm the test catches it. Before
    calling a surviving mutation equivalent, check the types, whether the
    mutated code is reachable, whether its value is used, and whether a test
    can tell the two apart; if one can, write it.
-7. **For an intermittent failure,** keep the failing runs, find the
+6. **For an intermittent failure,** keep the failing runs, find the
    nondeterminism (timing, ordering, shared state, the machine's home) and
    fix it. Never add a retry to hide it.
-8. **Account for every defect** in the range: covered, not reproducible (and
+7. **Account for every defect** in the range: covered, not reproducible (and
    why) or out of scope.
-9. **Place the defense** in the lowest
+8. **Place the defense** in the lowest
    [layer of trust](../../../docs/engineering-standard.md#every-failure-leaves-a-permanent-defense)
-   that can hold the class: the codebase (an API, a type, a structure),
-   then a static check (a lint, a type check, a test), then runtime or
-   formal verification, then explanatory text. A debugging session ends in
-   a check or an API change, never in a rules line or a code comment.
-   Show the new defense failing on a real mistake from history and passing
-   a valid look-alike.
+   that can hold the class.
    Record why a higher layer was chosen and open an issue for the lower one. The
-   [worked example](references/permanent-defenses.md) applies this to seven
+   [worked example](references/permanent-defenses.md) applies this to six
    failures from one day's work on epic #1142.
 
 ## Tools

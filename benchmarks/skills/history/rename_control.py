@@ -16,7 +16,6 @@ def git(*args):
 
 
 def main():
-    # The frozen fixture is copied by the grader only after the participant exits.
     protected_suite = git("show", f"{FIX}:{SUITE}")
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)

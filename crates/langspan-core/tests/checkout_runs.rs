@@ -142,7 +142,6 @@ fn notices(state: &mut State, session: &str, now: u64) -> Vec<CheckoutNotice> {
 fn a_change_observed_while_the_command_ran_is_its_sessions_own() {
     let mut state = ready();
     checkout(&mut state, "c1", MAIN, 'b', 1_000);
-    // The scan saw it before the hook reported: the harder order.
     let outcome = merged(&mut state, "alice", 'b', 300, 1_100);
     assert!(
         matches!(&outcome, Outcome::CheckoutRunObserved { run } if run.started_ms == 800 && run.finished_ms == 1_100),
@@ -159,14 +158,12 @@ fn a_change_observed_while_the_command_ran_is_its_sessions_own() {
 fn the_first_change_after_the_command_at_the_checkout_it_left_is_its_own() {
     let mut state = ready();
     merged(&mut state, "alice", 'b', 300, 1_000);
-    // The scan sees it only after the hook reported.
     checkout(&mut state, "c1", MAIN, 'b', 3_000);
     assert_eq!(notices(&mut state, "alice", 3_100), []);
     assert_eq!(
         notices(&mut state, "bob", 3_100)[0].by_session.as_deref(),
         Some("alice")
     );
-    // A later change, even back to the same state, is nobody's.
     checkout(&mut state, "c2", OTHER, 'c', 4_000);
     checkout(&mut state, "c3", MAIN, 'b', 5_000);
     let alice = notices(&mut state, "alice", 5_100);
@@ -196,8 +193,6 @@ fn a_change_after_the_run_whose_result_was_already_seen_is_not_its_own() {
         "{bob:?}"
     );
 
-    // A scan while it ran that saw only a step on the way (a rebase's
-    // detour) leaves the grace match for the state it left.
     let mut state = ready();
     checkout(&mut state, "c1", OTHER, 'c', 1_000);
     merged(&mut state, "alice", 'b', 300, 1_100);
@@ -221,20 +216,16 @@ fn a_restore_after_a_commit_that_changed_no_file_is_not_its_own() {
     assert_eq!(bob.len(), 1, "{bob:?}");
     assert_eq!(bob[0].by_session, None);
 
-    // Such a run still explains a change that moved HEAD: a `reset --soft`
-    // whose staged files the scan sees after the hook reported.
     let mut state = ready();
     committed(&mut state, "alice", 'b', 300, 1_000);
     checkout(&mut state, "c1", MAIN, 'b', 3_000);
     assert_eq!(notices(&mut state, "alice", 3_100), []);
 
-    // And a restore while it ran, as any run does.
     let mut state = ready();
     restored(&mut state, "c1", 'b', 900);
     committed(&mut state, "alice", 'b', 300, 1_000);
     assert_eq!(notices(&mut state, "alice", 1_100), []);
 
-    // A run that changed files explains a later restore as before: a stash.
     let mut state = ready();
     merged(&mut state, "alice", 'b', 300, 1_000);
     restored(&mut state, "c1", 'b', 3_000);
@@ -265,7 +256,6 @@ fn later_commits_keep_the_run_that_explains_a_held_change() {
 
 #[test]
 fn a_change_the_command_did_not_leave_or_that_came_too_late_or_too_early_is_told() {
-    // At another HEAD than the command left.
     let mut state = ready();
     merged(&mut state, "alice", 'b', 300, 1_000);
     checkout(&mut state, "c1", MAIN, 'c', 2_000);
@@ -273,14 +263,12 @@ fn a_change_the_command_did_not_leave_or_that_came_too_late_or_too_early_is_told
     assert_eq!(alice.len(), 1);
     assert_eq!(alice[0].by_session, None);
 
-    // At the state it left, but after the grace period.
     let mut state = ready();
     merged(&mut state, "alice", 'b', 300, 1_000);
     let late = 1_000 + CHECKOUT_RUN_GRACE_MS + 1;
     checkout(&mut state, "c1", MAIN, 'b', late);
     assert_eq!(notices(&mut state, "alice", late + 1).len(), 1);
 
-    // Before the command started.
     let mut state = ready();
     checkout(&mut state, "c1", MAIN, 'b', 500);
     merged(&mut state, "alice", 'b', 300, 1_000);
@@ -291,10 +279,6 @@ fn a_change_the_command_did_not_leave_or_that_came_too_late_or_too_early_is_told
 
 #[test]
 fn a_redelivered_report_keeps_the_commands_own_window() {
-    // Alice's one-second merge ran from 9_000 to 10_000; the scan saw it at
-    // 10_500. Another checkout change, nobody's, came at 69_500. Alice's
-    // post hook reached the daemon only at 70_000, on redelivery: 60 s after
-    // the merge finished, as the hook measured.
     let mut state = ready();
     checkout(&mut state, "c1", MAIN, 'b', 10_500);
     checkout(&mut state, "c2", OTHER, 'c', 69_500);
@@ -304,7 +288,6 @@ fn a_redelivered_report_keeps_the_commands_own_window() {
             if run.started_ms == 9_000 && run.finished_ms == 10_000),
         "{outcome:?}"
     );
-    // Her own merge is not news to her; the other change still is.
     let alice = notices(&mut state, "alice", 70_100);
     assert_eq!(alice.len(), 1, "{alice:?}");
     assert_eq!(alice[0].to_branch.as_deref(), Some(OTHER));
@@ -356,15 +339,12 @@ fn a_run_is_refused_for_an_unknown_session_or_an_invalid_state() {
     );
     assert!(matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
     assert!(state.checkout_runs().is_empty());
-    // A duration past a shell call's lifetime is taken as that lifetime.
     let outcome = merged(&mut state, "alice", 'b', u64::MAX, 10_000_000_000);
     assert!(
         matches!(&outcome, Outcome::CheckoutRunObserved { run }
             if run.started_ms == 10_000_000_000 - langspan_core::MAX_CHECKOUT_RUN_MS),
         "{outcome:?}"
     );
-    // A finish longer ago than the daemon's clock has run is taken as its
-    // start: the run is placed back from the daemon's now, never past it.
     let outcome = reported(&mut state, "alice", 'b', 300, u64::MAX, 20_000);
     assert!(
         matches!(&outcome, Outcome::CheckoutRunObserved { run }
@@ -378,8 +358,6 @@ fn delayed_checkout_report_preserves_source_times_and_attribution() {
     for delay in [0, 2_000] {
         let mut state = ready();
         checkout(&mut state, "scan", MAIN, 'b', 900);
-        // Freeze the request bytes at send time, then deliver those same
-        // bytes after a delay longer than the command itself.
         let bytes = serde_json::to_vec(&serde_json::json!({
             "op": "observe_checkout_run", "session_id": "alice",
             "to_branch": MAIN, "to_head": oid('b'), "ran_ms": 500,

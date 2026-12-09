@@ -190,9 +190,13 @@ struct Context {
 }
 
 fn warn_log(event: &str, detail: &dyn std::fmt::Display) {
-    eprintln!(
-        "{}",
-        serde_json::json!({"level": "warn", "event": event, "detail": detail.to_string()})
+    warn_log_to(&mut std::io::stderr().lock(), event, detail);
+}
+
+fn warn_log_to(out: &mut impl std::io::Write, event: &str, detail: &dyn std::fmt::Display) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &serde_json::json!({"level": "warn", "event": event, "detail": detail.to_string()}),
     );
 }
 
@@ -211,13 +215,11 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
         .map_err(|error| format!("cannot listen on {}: {error}", options.listen))?;
     let bound = listener.local_addr()?;
     if warn {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"warn","event":"dashboard_on_network","address":bound.to_string(),
-                "detail":"the dashboard is reachable beyond this machine; anyone with the token can read every session's work"})
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level":"warn","event":"dashboard_on_network","address":bound.to_string(),
+                "detail":"the dashboard is reachable beyond this machine; anyone with the token can read every session's work"}),
         );
     }
-    // An unspecified bind is reached locally through loopback.
     let visible = match bound.ip() {
         IpAddr::V4(ip) if ip.is_unspecified() => {
             SocketAddr::new(Ipv4Addr::LOCALHOST.into(), bound.port())
@@ -231,11 +233,10 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
     println!("{url}");
     io::stdout().flush()?;
     let allowed_names: Vec<String> = allowed_hosts.iter().map(ToString::to_string).collect();
-    eprintln!(
-        "{}",
-        serde_json::json!({"level":"info","event":"dashboard_ready","address":bound.to_string(),
+    crate::text::log_line::log_json(
+        &serde_json::json!({"level":"info","event":"dashboard_ready","address":bound.to_string(),
             "allowed_hosts": allowed_names,
-            "data": if options.demo { "simulated" } else { "coordinator" }})
+            "data": if options.demo { "simulated" } else { "coordinator" }}),
     );
     let launch = options
         .open
@@ -289,7 +290,7 @@ pub fn serve(state_dir: PathBuf, options: Options) -> Result<(), crate::Error> {
             .name("langspan-dashboard".into())
             .spawn(move || {
                 let _slot = slot;
-                let _ = connection(stream, &context); // The client went away.
+                let _ = connection(stream, &context);
             });
         if let Err(error) = spawned {
             warn_log("dashboard_thread_failed", &error);
@@ -389,8 +390,6 @@ fn read_head(stream: &mut TcpStream) -> Result<Vec<u8>, Reply> {
             if end + 4 > MAX_HEAD_BYTES {
                 return Err(Reply::text(431, "request header too large"));
             }
-            // Anything after the head is a body, refused by its headers, or
-            // a pipelined request, which is not served.
             head.truncate(end);
             return Ok(head);
         }
@@ -507,10 +506,6 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
         .split('&')
         .find_map(|pair| pair.strip_prefix("t="))
         .or_else(|| request.header(TOKEN_HEADER));
-    // With --token-file, an installed home-screen shortcut launches `/` without
-    // `?t=`: serve the empty static shell (no data) so the page can reuse its
-    // saved same-origin token or ask for it once; every `/api/*` route still
-    // requires the token.
     let shell_without_token =
         request.path == "/" && context.persistent_token && !context.demo && supplied.is_none();
     if !shell_without_token {
@@ -543,7 +538,6 @@ fn route(request: &Parsed, arrived: SocketAddr, context: &Context) -> Reply {
                 context.page.as_bytes().to_vec(),
             )
         }
-        // Benchmark records, not the coordinator's: served with or without --demo.
         "/api/replay" => match &context.replay {
             Some(dir) => json_reply(200, &replay::read(dir)),
             None => Reply::text(
@@ -609,7 +603,7 @@ pub(crate) fn value_answer(
     log: &mut value::Log,
 ) -> serde_json::Value {
     let now_ms = crate::store::wall_now_ms();
-    let queue = crate::landing::queued_landings(state_dir);
+    let queue = crate::checks::landing::queued_landings(state_dir);
     let read = value::read(sources, now_ms, queue);
     let deadline = Instant::now() + LOG_DEADLINE;
     let folded = loop {
@@ -642,8 +636,6 @@ fn state(context: &Context) -> Reply {
     let state_dir = context.state_dir.as_path();
     match read_snapshot(state_dir) {
         Ok(dashboard) => {
-            // The install command for each uncovered host, naming this
-            // coordinator's state directory (roadmap A7).
             let advice: serde_json::Map<String, serde_json::Value> = dashboard
                 .uninstalled_hosts
                 .iter()
@@ -661,7 +653,6 @@ fn state(context: &Context) -> Reply {
                     "available": true,
                     "dashboard": dashboard,
                     "install_advice": advice,
-                    // This local month's refusals (roadmap H5).
                     "refusals_this_month": month_count(context),
                 }),
             )
@@ -734,7 +725,6 @@ fn feed_page(after: u64, events: &[langspan_core::RecordedEvent]) -> DashboardEv
                             ("path", Value::String(path)) => paths.push(path.clone()),
                             ("paths", Value::Array(items)) => paths
                                 .extend(items.iter().filter_map(Value::as_str).map(str::to_owned)),
-                            // Other sessions' holdings, not this event's files.
                             ("concurrent_holders", _) => {}
                             _ => queue.push_back(field),
                         }
@@ -801,7 +791,6 @@ fn hide_snapshot_ignored(dashboard: &langspan_core::Dashboard, rows: &mut [Dashb
             // character) matches nothing and stays shown.
             let args = [&["-c", "core.quotePath=false", "check-ignore", "--"], chunk].concat();
             let root = Path::new(&workspace.root);
-            // Exit 0 names the ignored paths; 1 means none is.
             if let Ok((status, out)) = crate::git::run_with_env(root, &args, &[], deadline, 1 << 20)
                 && status.success()
             {
@@ -968,7 +957,7 @@ fn content_security_policy(page: &str) -> Result<String, crate::Error> {
         }
         Ok(format!(
             "'sha256-{}'",
-            base64(&crate::sha256::digest(body.as_bytes()))
+            base64(&crate::ids::sha256::digest(body.as_bytes()))
         ))
     };
     Ok(format!(
@@ -1028,6 +1017,17 @@ fn open_browser(state_dir: &Path, url: &str) -> Result<redirect::Launch, crate::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dashboard_warning_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let detail = "accept failed: too many open files in this process; ".repeat(5);
+        warn_log_to(&mut out, "dashboard_accept_failed", &detail);
+        assert_eq!(
+            out.single_line(),
+            serde_json::json!({"level": "warn", "event": "dashboard_accept_failed", "detail": detail})
+        );
+    }
 
     #[test]
     fn base64_matches_rfc_4648_vectors() {
@@ -1091,7 +1091,7 @@ mod tests {
         let end = live.find("</script>").unwrap();
         let expected = format!(
             "'sha256-{}'",
-            base64(&crate::sha256::digest(&live.as_bytes()[start..end]))
+            base64(&crate::ids::sha256::digest(&live.as_bytes()[start..end]))
         );
         assert_eq!(directive(&live_csp, "script-src "), expected);
     }
@@ -1206,7 +1206,6 @@ mod tests {
             );
         }
         let mut icons = quoted_arguments(script, "icon(");
-        // Icons named in tables of marks, records and panel titles.
         for table in [", '", "icon: '"] {
             for name in quoted_arguments(script, table) {
                 if page.contains(&format!("data-icon=\"{name}\"")) {
@@ -1395,7 +1394,6 @@ mod tests {
             ]})
         );
         assert!(!page.to_string().contains("SECRET"), "{page}");
-        // An empty page resumes where it was asked from.
         assert_eq!(
             feed_json(46, []),
             serde_json::json!({"version": 2, "next": 46, "events": []})
@@ -1439,7 +1437,6 @@ mod tests {
                 &serde_json::json!("briefing")
             )
         );
-        // The owner's message has no sending session.
         assert_eq!(rows[2].get("session_id"), None);
         assert!(!page.to_string().contains("SECRET"), "{page}");
     }

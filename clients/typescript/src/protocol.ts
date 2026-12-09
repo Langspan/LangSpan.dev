@@ -1,6 +1,3 @@
-// The transport-agnostic part of the client: frames, requests, answers and
-// errors. It imports nothing from Node, so a browser build can use it behind
-// an embedder's bridge (ADR 0043, "Clients").
 
 import type { Command } from "./commands/index.ts";
 import { CoordinatorError, TransportError } from "./errors.ts";
@@ -73,6 +70,7 @@ export const CAPABILITIES = [
   "swarm_end",
   "swarm_observations",
   "swarm_pane_watcher",
+  "swarm_wait_source",
   "swarms",
   "symbol_findings",
   "task_ledger",
@@ -163,7 +161,6 @@ const lossless = JSON as unknown as {
 
 /** The request as one frame, or a TransportError when it exceeds the limit. */
 export function encodeRequest(request: Request): string {
-  // A `bigint` (a `U64` above 2^53) is written as its exact digits.
   const frame = JSON.stringify(request, (_, value: unknown) =>
     typeof value === "bigint" ? lossless.rawJSON(value.toString()) : value,
   );
@@ -273,7 +270,6 @@ export class Client {
     try {
       frame = await this.#transport.exchange(encoded, options.signal);
     } catch (cause) {
-      // The coordinator may have recorded the request: say which ID it had.
       const message = cause instanceof Error ? cause.message : String(cause);
       throw new TransportError(message, { cause, requestId: request.request_id });
     }

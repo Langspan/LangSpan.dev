@@ -43,10 +43,7 @@ fn stop(state: &mut State, id: &str, session: &str, failure: Option<&str>, now: 
 #[test]
 fn a_stop_releases_only_the_sessions_own_open_tool_admissions() {
     let mut state = ready();
-    // Open: its post-tool event never came (for example, the owner refused
-    // the call at a permission prompt).
     tool_admission(&mut state, "alice", "alice-open", "a.txt", 10);
-    // Finished normally before the stop.
     tool_admission(&mut state, "alice", "alice-done", "b.txt", 11);
     run(
         &mut state,
@@ -57,7 +54,6 @@ fn a_stop_releases_only_the_sessions_own_open_tool_admissions() {
         },
         12,
     );
-    // Asked for by hand (CLI or MCP): not a tool call, so not this turn's.
     let (manual, _) = run(
         &mut state,
         "alice-manual",
@@ -112,7 +108,6 @@ fn a_stop_releases_only_the_sessions_own_open_tool_admissions() {
     assert_eq!(status("alice-manual"), LeaseStatus::Active);
     assert_eq!(status("bob-open"), LeaseStatus::Active);
 
-    // A second stop finds nothing open, and still marks the boundary.
     let Outcome::SessionStopped { released, .. } = stop(&mut state, "stop-2", "alice", None, 30)
     else {
         panic!();
@@ -222,8 +217,6 @@ fn a_tool_batch_is_recorded_with_the_operations_it_contained() {
             generation: 1,
         }]
     );
-    // More calls than the operations named is allowed: only the first 64
-    // are named. The opposite, duplicates, too many or a bad ID are refused.
     let (outcome, _) = run(&mut state, "batch-2", batch(vec!["op-c".into()], 200), 6);
     assert!(matches!(
         outcome,
@@ -266,7 +259,6 @@ fn set_intent(state: &mut State, session: &str) {
     );
 }
 
-// Pure core logic (issue #93): no daemon, socket or process.
 #[test]
 fn a_stop_on_a_rate_limit_marks_the_session_limited_and_keeps_its_intent() {
     let mut state = ready();
@@ -375,8 +367,6 @@ fn brief(state: &mut State, id: &str, now: u64) -> langspan_core::Briefing {
     }
 }
 
-// Pure core logic (issue #93): a peer's briefing names the limited session
-// once, keeps its intent, and drops the mark after its next prompt.
 #[test]
 fn a_peers_briefing_names_the_limited_session_once_until_it_prompts_again() {
     let mut state = ready();
@@ -407,8 +397,6 @@ fn a_peers_briefing_names_the_limited_session_once_until_it_prompts_again() {
     assert!(after.peers.iter().all(|p| p.limited.is_none()));
 }
 
-// Pure core logic (issue #93): `recap` and `today` show the limited session
-// until it prompts again, with its intent still set.
 #[test]
 fn recap_and_today_list_the_limited_session_until_it_prompts_again() {
     use langspan_core::{TodayQuery, TodayWindow, today};

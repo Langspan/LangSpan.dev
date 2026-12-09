@@ -19,7 +19,7 @@ const WAIT: Duration = Duration::from_secs(10);
 #[tokio::test(flavor = "current_thread")]
 async fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
     let directory = std::env::temp_dir().join(format!("ls-sub-queue-{}", std::process::id()));
-    crate::local::new_private_directory(&directory).unwrap();
+    crate::fs::local::new_private_directory(&directory).unwrap();
     let path = directory.join("state.sqlite3");
     let mut store = Store::open(&path).unwrap();
     let reader = EventReader::open(&path).unwrap();
@@ -76,8 +76,6 @@ async fn a_subscriber_that_stops_reading_is_sent_one_resync_and_closed() {
     assert_eq!(ack["type"], "subscribed");
     let start = ack["after_seq"].as_u64().unwrap();
 
-    // Commit one more matching event than fits. Run the real fan-out pass
-    // before yielding to the writer, so the queue must fill on every kernel.
     let change = Command::ObserveDisk {
         workspace_id: "app".into(),
         path: "src/a.rs".into(),

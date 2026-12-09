@@ -13,7 +13,6 @@ pub(super) fn section(policy: &Result<Option<Policy>, String>, branch: &str) -> 
         Ok(Some(Policy { mix: m, per_area })) => {
             json!({"source": source, "state": "ok", "mix": mix(*m), "per_area": per_area})
         }
-        // Without one, the page measures against the default (issue #743).
         Ok(None) => {
             json!({"source": source, "state": "none", "mix": mix(NONE_DECLARED.mix), "detail": format!(
                 "{branch} declares no work mix, so the default of 70% features, 20% bugs and 10% enablers applies. To set one, commit {PATH} there, such as {{\"version\": 1, \"mix\": {{\"feature\": 70, \"bug\": 20, \"enabler\": 10}}}}"
@@ -97,7 +96,7 @@ mod tests {
         assert_eq!(none["mix"], ok["mix"], "the default is 70/20/10");
         let detail = none["detail"].as_str().unwrap();
         let example = detail.split_once("such as ").unwrap().1;
-        assert!(parse(example.as_bytes()).is_ok(), "{detail}");
+        assert!(parse("main", example.as_bytes()).is_ok(), "{detail}");
         let failed = section(&Err("cannot read".into()), "trunk");
         assert_eq!(
             (&failed["state"], &failed["error"]),

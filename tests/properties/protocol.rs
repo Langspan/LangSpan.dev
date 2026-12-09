@@ -130,7 +130,6 @@ proptest! {
                 "version {version} received unread event type {kind:?}"
             );
         }
-        // Emitted sequence numbers are strictly increasing (order preserved).
         prop_assert!(emitted.windows(2).all(|pair| pair[0].0 < pair[1].0));
         prop_assert!(value.get("withheld").is_none(), "frozen v{version} got withheld");
     }
@@ -183,7 +182,6 @@ proptest! {
             prop_assert!(val_a.get("withheld").is_none());
         }
 
-        // With `opaque_events`, every event stays on the page.
         let opaque_names = vec!["opaque_events".to_owned(), "withheld_events".to_owned()];
         let opaque_caps = Capabilities::negotiate(PROTOCOL_VERSION, Some(&opaque_names));
         let wire_opaque = encode_with(opaque_caps, Some(&opaque_names), &response)

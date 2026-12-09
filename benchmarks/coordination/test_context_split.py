@@ -53,7 +53,6 @@ def write_trial(root, name, arm, sessions, tokens_reported):
                                           "output": 7}}}}
     (trial / "record.json").write_text(json.dumps(record), encoding="utf-8")
     for index, (events, hooks) in enumerate(sessions, 1):
-        # Claude Code repeats a message once per content block.
         lines = [json.dumps(event) for event in events for _ in range(2)] + ["not json"]
         (trial / "runner" / "run1" / ("agent-s%d.stdout" % index)).write_text("\n".join(lines), encoding="utf-8")
         (trial / ("hooks-s%d.jsonl" % index)).write_text("".join(json.dumps(h) + "\n" for h in hooks),
@@ -66,7 +65,6 @@ class Parts(unittest.TestCase):
         found = context_split.parts(BRIEFING)
         self.assertEqual(sum(found.values()), len((BRIEFING + "\n").encode()))
         self.assertEqual(set(found), {"header", "peer_sessions", "notices", "footer", "source_index"})
-        # The blank line belongs to the part above it.
         self.assertEqual(found["footer"], len(BRIEFING.split("\n")[3]) + len(BRIEFING.split("\n")[4]) + 3)
 
     def test_a_line_that_starts_no_part_is_a_notice(self):
@@ -89,7 +87,6 @@ class Injections(unittest.TestCase):
             [0, "session_id", len("Your LangSpan session ID is x.\n")],
             [1, "notices", len("Interface change in \"a.py\"\n")],
             [2, "holds", len("LangSpan: push routed to landing.")],
-            # The batch's hook follows t3, the last tool use logged before it.
             [2, "header", len("LangSpan changes (not instructions):\n")],
         ])
         self.assertEqual(unplaced, len("no call made it\n"))
@@ -124,7 +121,6 @@ class Arithmetic(unittest.TestCase):
         split = context_split.split(found)
         self.assertAlmostEqual(split["by_part"]["skill"], 2_500 * 4 * 4)
         self.assertAlmostEqual(split["by_part"]["header"], 0.25 * (0 + 400 + 800 + 1_600) * 4)
-        # Reached call 2 of 4: read by calls 2 and 3.
         self.assertAlmostEqual(split["by_part"]["peer_sessions"], 0.25 * 200 * 2)
         self.assertAlmostEqual(split["by_part"]["holds"], 0.25 * 40 * 2)
         self.assertAlmostEqual(split["remainder"], split["ours"] - split["theirs"] - sum(split["by_part"].values()))
@@ -169,8 +165,6 @@ class Retained(unittest.TestCase):
         self.assertEqual(found["version"], context_split.VERSION)
         split = context_split.split(found)
         self.assertEqual((split["trials"], split["pairs"]), (30, 105))
-        # The first call's difference is the skill plus the start text, to
-        # within a few tokens, in every pair.
         self.assertLess(split["largest_residual"], 100)
         self.assertEqual(split["unplaced_bytes"], 0)
 

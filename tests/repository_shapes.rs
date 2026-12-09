@@ -9,7 +9,6 @@ use langspan_core::{Command, Event, Outcome, ScanSummary, State};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
@@ -58,8 +57,6 @@ impl World {
                 .spawn()
                 .unwrap(),
         );
-        // Bounded by WAIT, far above a loaded machine's start-up time; a
-        // daemon that exits fails at once.
         let started = Instant::now();
         while let Err(error) = client::call(&world.state_dir(), &request(Command::Status)) {
             if let Some(status) = world.daemon.as_mut().unwrap().try_wait().unwrap() {
@@ -124,8 +121,6 @@ impl World {
         });
     }
     fn cli(&self, args: &[&str]) -> (i32, String) {
-        // `doctor` reads the user-level install: this world's own home,
-        // never the machine's.
         let output = support::in_home(
             &mut Process::new(env!("CARGO_BIN_EXE_langspan")),
             &self.base.join("home"),
@@ -145,28 +140,14 @@ impl World {
         )
     }
     fn hook(&self, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.state_dir())
-            // The default hook budget (1.5 s) makes a hook fail open on a busy
-            // runner; pass the maximum budget the hook allows (4 s).
-            .args(["--budget-ms", "4000"])
-            .args(["--workspace", "work", "--root"])
-            .arg(self.work())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_call(
+            &self.state_dir(),
+            "claude-code",
+            "work",
+            &self.work(),
+            &[],
+            &event,
+        );
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -318,7 +299,6 @@ fn a_repository_over_the_scan_bounds_is_scanned_partially_and_says_so() {
     eprintln!("{seen}");
     assert!(coverage.is_partial(), "{seen}");
     assert_eq!(coverage.too_large_paths, ["big.bin"], "{seen}");
-    // 4,202 listed: each one versioned, too large or left out.
     assert_eq!(
         scan.file_count + coverage.too_large + coverage.omitted,
         4202,
@@ -332,14 +312,12 @@ fn a_repository_over_the_scan_bounds_is_scanned_partially_and_says_so() {
     let (_, doctor) = w.cli(&["doctor"]);
     assert!(doctor.contains("The last scan was partial"), "{doctor}");
 
-    // The index works on the files the scan has.
     w.wait("the index to hold a/lib.rs", || {
         let (_, text) = w.cli(&["graph", "symbol", "work", "coverage_marker", "--json"]);
         let value: Value = serde_json::from_str(&text).ok()?;
         (!value["outcome"]["symbols"].as_array()?.is_empty()).then_some(())
     });
 
-    // A change to a file that sorts last, past the bound, is still seen.
     fs::write(w.work().join("d41/f4199.txt"), "changed\n").unwrap();
     w.wait("the change to the last file", || {
         let (events, _) = w.changes();
@@ -414,7 +392,6 @@ fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file(
     });
     w.read(ALICE, "read-a", "a.txt");
     w.read(ALICE, "read-b", "b.txt");
-    // Bob edits a.txt after Alice read it, and commits it.
     w.writes(BOB, "bob-1", "a.txt", "bob a.txt\n");
     ok(&w.work(), &["commit", "--quiet", "-am", "bob"]);
     w.wait_for_scan_of_head();
@@ -456,7 +433,6 @@ fn a_checkout_switch_is_briefed_to_the_sessions_in_it_and_refused_once_per_file(
             "{file}: refused once per change"
         );
     }
-    // A file the checkout did not change is not refused.
     w.read(ALICE, "read-c", "c.txt");
     let untouched = w.tool(ALICE, "PreToolUse", "Write", "c-1", "c.txt");
     assert_eq!(untouched.coverage, "admitted");
@@ -473,8 +449,6 @@ fn a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others() {
     w.read(BOB, "read-b", "b.txt");
     w.wait_for_scan_of_head();
 
-    // Alice merges through her shell tool. The scan records the change
-    // before her post-tool hook reports the command: the harder order.
     let mut seen = None;
     let post = w.shell(ALICE, "alice-merge", "git merge origin/main", || {
         ok(&w.work(), &["merge", "--quiet", "origin/main"]);
@@ -503,7 +477,6 @@ fn a_sessions_own_merge_is_not_briefed_to_it_and_is_named_to_the_others() {
     );
     assert!(theirs.contains("git merge origin/main"), "{theirs}");
 
-    // The owner switches branches in a terminal: no session's command.
     w.wait_for_scan_of_head();
     ok(&w.work(), &["checkout", "--quiet", "other"]);
     w.wait("the owner's checkout change", || {
@@ -598,7 +571,6 @@ fn upstream_to_merge(work: &Path) {
     }
     ok(work, &["add", "."]);
     ok(work, &["commit", "--quiet", "-m", "main"]);
-    // What the remote's main has: a commit on top, as a remote-tracking ref.
     ok(work, &["checkout", "--quiet", "-b", "upstream"]);
     for file in ["a.txt", "b.txt"] {
         fs::write(work.join(file), format!("upstream {file}\n")).unwrap();
@@ -634,8 +606,6 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
     });
     assert_eq!(merged.files, 2);
 
-    // The daemon is unreachable when the command finishes: its socket is
-    // moved aside, so the hook keeps the outcome for a redelivery.
     let socket = w.state_dir().join("daemon.sock");
     let aside = w.state_dir().join("daemon.sock.aside");
     fs::rename(&socket, &aside).unwrap();
@@ -647,17 +617,12 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
     let ran = started.elapsed();
     let reported = Instant::now();
 
-    // Redelivered after longer than the whole run took, so a window placed
-    // back from the redelivery's arrival would start after the scan saw
-    // the merge.
     let later = ran + Duration::from_secs(2);
     support::wait_until(
         "the redelivery to be later than the run's length plus 2 s",
         later + Duration::from_secs(5),
         || reported.elapsed() >= later,
     );
-    // A timed-out reply leaves delivery unknown. Redeliver the same event
-    // before judging what the coordinator tells Alice or Bob.
     let mut post = w.shell_hook(ALICE, "alice-merge", command, "PostToolUse");
     for _ in 0..3 {
         if post.coverage != "timeout" {
@@ -679,7 +644,7 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
         run.started_ms <= merged.at_ms && merged.at_ms <= run.finished_ms,
         "the run's window holds the scan's observation: {run:?} {merged:?}"
     );
-    assert_eq!(Some(run.started_ms), source_run.started_clock_ms);
+    assert_eq!(run.started_ms, source_run.started_clock_ms);
     assert_eq!(Some(run.finished_ms), source_run.finished_clock_ms);
     let own = post.context.unwrap_or_default();
     assert!(!own.contains("The checkout changed"), "{own}");
@@ -693,8 +658,6 @@ fn a_redelivered_merge_report_keeps_the_merges_own_window() {
         !own.contains("The checkout changed"),
         "Alice's own merge is not news to her after a redelivery: {own}"
     );
-    // A report the daemon recorded but whose reply was lost is sent again
-    // with a larger age: answered from its receipt, not refused.
     let report = |ago| {
         Request::new(
             "checkout-run-retried",
@@ -747,17 +710,13 @@ fn a_file_in_conflict_is_refused_at_most_once_and_never_without_an_earlier_read(
     w.wait_for_scan_of_head();
     let (merged, _) = support::try_git(&w.work(), &["merge", "--quiet", "theirs"]);
     assert!(!merged, "the merge stops on the conflict");
-    // Bob never read it: a whole-file write of a present file is refused
-    // once (unread), then resolving the conflict goes through.
     let bob = w.tool(BOB, "PreToolUse", "Write", "bob-1", "shared.txt");
     assert_eq!(bob.coverage, "denied_stale", "{:?}", bob.reason);
     let bob_retry = w.tool(BOB, "PreToolUse", "Write", "bob-2", "shared.txt");
     assert_eq!(bob_retry.coverage, "admitted", "{:?}", bob_retry.reason);
     w.tool(BOB, "PostToolUse", "Write", "bob-2", "shared.txt");
-    // Alice read the version from before the merge: refused once...
     let alice = w.tool(ALICE, "PreToolUse", "Write", "alice-1", "shared.txt");
     assert_eq!(alice.coverage, "denied_stale", "{alice:?}");
-    // ...and her next write goes through, whatever it is.
     let again = w.tool(ALICE, "PreToolUse", "Write", "alice-2", "shared.txt");
     assert_eq!(again.coverage, "admitted", "{again:?}");
     w.tool(ALICE, "PostToolUse", "Write", "alice-2", "shared.txt");

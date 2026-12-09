@@ -49,8 +49,6 @@ pub(crate) fn refuse_secret(command: &Command) -> Option<langspan_core::Outcome>
                 message: "The test or check name looks like a secret, so it was not recorded; a test whose name looks like a secret is never learned about, so there is nothing to forget".into(),
             })
         }
-        // Redaction rewrites message text, not paths; a secret-shaped path
-        // must not leave the machine (ADR 0041).
         Command::SendMessage {
             remote: true,
             paths,
@@ -100,7 +98,6 @@ pub fn redact_command(command: &mut Command) {
                     *text = redact_bounded(text, langspan_core::MAX_SYMBOL_FINDING_TEXT);
                 }
             }
-            // Drop secret-looking test names rather than rewriting them.
             for results in tests.iter_mut().chain(rerun.iter_mut()) {
                 for list in [
                     &mut results.failed,

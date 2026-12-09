@@ -1,60 +1,44 @@
 #!/usr/bin/env bash
-# Capture the hook events a real Codex sends to LangSpan at the end of a reply
-# and on a first patch, for ADR 0027's evidence section
-# (docs/adr/0027-turn-and-batch-events.md, issue A3).
-#
-# Usage: CODEX_HOME=DIR bash scripts/capture-codex.sh DIR
-#
-# The owner runs this. It never signs in, never reads a file under
-# CODEX_HOME, and never passes a trust, approval or bypass option: it asks
-# `codex login status` and stops, writing nothing, unless that reports a
-# signed-in account. It then creates a throwaway repository under DIR,
-# installs LangSpan's project-level Codex hooks there with
-# LANGSPAN_CAPTURE_DIR set, and waits while the owner trusts the project and
-# reviews the hooks in Codex's own `/hooks` screen. Then it runs:
-#
-#   turn 1  read notes.txt with a shell command, then an apply_patch whose
-#           context does not apply (the first patch: a `snapshot`), and end
-#           the reply;
-#   peer    a Claude Code Write of notes.txt through `langspan hook
-#           claude-code`, as session `capture-peer`;
-#   turn 2  the same Codex session, resumed: patch one line of notes.txt
-#           (refused once, naming the peer), reread and patch again;
-#   turn 3  a new Codex session patches notes.txt while a CLI session holds it.
-#
-# Every Codex run uses `-s workspace-write` and the `exec` default approval
-# policy, under which Codex never asks and a refused command fails. Raw events
-# go to DIR/capture (0600), `codex --version` to DIR/codex-version.txt,
-# `langspan status` after each turn to DIR/*.json,
-# and every coordinator event this run recorded, from its first, to
-# DIR/events.txt. They contain local paths and model text: clean them before
-# committing them under fixtures/codex-<version>/.
 set -euo pipefail
-# The hook writes raw events as they arrive: owner-only from the start.
 umask 077
+
+usage() {
+  cat <<'EOF'
+Capture the hook events a real Codex sends to LangSpan at the end of a reply
+and on a first patch, for ADR 0027's evidence section.
+
+Usage: CODEX_HOME=DIR bash scripts/capture-codex.sh DIR
+
+The owner runs this. It checks `codex login status` and stops without writing
+unless signed in, creates a throwaway repository under DIR, installs LangSpan's
+project-level Codex hooks with LANGSPAN_CAPTURE_DIR set, waits for the owner to
+trust the project in Codex's `/hooks` screen, then runs three turns (snapshot
+patch, peer write, resumed refused-and-reread patch, CLI-held patch). Raw events
+go to DIR/capture (0600), version to DIR/codex-version.txt, status to DIR/*.json,
+and events to DIR/events.txt. Clean local paths and model text before committing.
+EOF
+}
+
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
 
 DIR=${1:?usage: CODEX_HOME=DIR bash scripts/capture-codex.sh DIR}
 LANGSPAN=${LANGSPAN:-target/release/langspan}
 [ -x "$LANGSPAN" ] || { echo "build first: cargo build --release --locked" >&2; exit 1; }
 LANGSPAN=$(cd "$(dirname "$LANGSPAN")" && pwd)/$(basename "$LANGSPAN")
 command -v codex >/dev/null || { echo "codex is not on PATH" >&2; exit 1; }
-# A run of this script trusts a throwaway project in Codex's configuration:
-# keep that out of the owner's own by naming a separate Codex home.
 [ -n "${CODEX_HOME:-}" ] || {
   echo "set CODEX_HOME to a Codex home kept for captures, signed in there with \`codex login\`" >&2
   exit 1
 }
 
-# Signed in, or nothing is written. Only the status is read; it is not printed.
 if ! status=$(codex login status 2>&1) || ! printf '%s\n' "$status" | grep -q '^Logged in'; then
   echo "codex is not signed in for CODEX_HOME. Run \`codex login\` yourself, then run this again." >&2
   exit 1
 fi
 "$LANGSPAN" status --json >/dev/null 2>&1 || { echo "start the coordinator first: $LANGSPAN daemon" >&2; exit 1; }
 
-# Write every event after sequence $1 to $2, one `SEQ JSON` line each, a page
-# at a time (a page holds at most 1,000 events and 48 KiB), and print the
-# last sequence read, or $1 when there is none.
 events_after() {
   local after=$1 page
   : > "$2"
@@ -80,7 +64,6 @@ CAPTURE="$DIR/capture"
 case "$CAPTURE" in
   *[\'\"\\\|\&]*) echo "choose a DIR without quotes, backslashes, | or &" >&2; exit 1 ;;
 esac
-# One run, one workspace and one set of sessions: a second run never reuses the first's.
 RUN=$(basename "$REPO" | tr -c 'A-Za-z0-9\n' '-')
 WORKSPACE="capture-$RUN"
 mkdir -p "$CAPTURE"

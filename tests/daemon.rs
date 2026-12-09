@@ -8,7 +8,7 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
+    process::{Command as Process, Stdio},
     time::{Duration, Instant},
 };
 
@@ -17,7 +17,7 @@ mod slow_reads;
 
 struct Fixture {
     root: PathBuf,
-    child: Option<Child>,
+    child: Option<support::Owned>,
 }
 impl Fixture {
     fn new() -> Self {
@@ -32,7 +32,7 @@ impl Fixture {
         self.start_with(&[]);
     }
     fn start_with(&mut self, env: &[(&str, &str)]) {
-        self.child = Some(
+        self.child = Some(support::Owned::spawn(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env_remove("LANGSPAN_TEST_SCAN_EVERY_MS")
@@ -40,17 +40,15 @@ impl Fixture {
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap(),
-        );
+                .stderr(Stdio::piped()),
+        ));
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if client::call(&self.state_dir(), &Request::new("ready", Command::Status)).is_ok() {
                 break;
             }
-            if let Some(status) = self.child.as_mut().unwrap().try_wait().unwrap() {
-                let output = self.child.take().unwrap().wait_with_output().unwrap();
+            if let Some(status) = self.child.as_mut().unwrap().child().try_wait().unwrap() {
+                let output = self.child.take().unwrap().wait_with_output();
                 panic!(
                     "daemon exited before readiness: {status}: {}",
                     String::from_utf8_lossy(&output.stderr)
@@ -65,8 +63,7 @@ impl Fixture {
     }
     fn stop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            child.stop();
         }
     }
     fn setup(&self) {
@@ -233,19 +230,15 @@ fn daemon_rejects_path_escape_and_unifies_symlink_aliases() {
 #[test]
 fn a_client_that_connects_as_soon_as_the_socket_appears_is_answered() {
     for _ in 0..20 {
-        let mut f = Fixture::new();
+        let f = Fixture::new();
         let socket = f.state_dir().join("daemon.sock");
-        // Owned by the fixture at once, so a failed assertion below still
-        // stops it (issue #239).
-        let child = f.child.insert(
+        let mut daemon = support::Owned::spawn(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(f.state_dir()))
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
+                .stderr(Stdio::null()),
         );
         let deadline = Instant::now() + Duration::from_secs(10);
         // Spin without sleeping, so the first sight of the path is as early
@@ -255,12 +248,15 @@ fn a_client_that_connects_as_soon_as_the_socket_appears_is_answered() {
                 Ok(metadata) => break metadata.permissions().mode(),
                 Err(_) => {
                     assert!(Instant::now() < deadline, "daemon did not bind its socket");
-                    assert!(child.try_wait().unwrap().is_none(), "daemon exited");
+                    assert!(
+                        daemon.child().try_wait().unwrap().is_none(),
+                        "daemon exited"
+                    );
                 }
             }
         };
         let answer = client::call(&f.state_dir(), &Request::new("first", Command::Status));
-        f.stop();
+        daemon.stop();
         assert_eq!(mode & 0o077, 0, "socket first seen with mode {mode:o}");
         assert!(answer.is_ok(), "{:?}", answer.err());
     }
@@ -496,8 +492,6 @@ fn assert_bounded_redaction(summary: &str, original: &str, limit: usize) {
     for secret in ["=a", "=b", "--token c", "--secret d"] {
         assert!(!summary.contains(secret), "{secret} kept: {summary}");
     }
-    // Redaction made each of these longer than its limit, so each keeps
-    // the longest redacted prefix that fits, then the mark.
     let kept = summary
         .strip_suffix("[redacted]")
         .unwrap_or_else(|| panic!("{summary}"));
@@ -525,8 +519,6 @@ fn a_summary_near_its_limit_that_holds_secrets_is_stored_redacted_never_refused(
             original.len(),
             first.outcome
         );
-        // The client and the daemon both redact, so the identical retry is
-        // answered from its record only if redaction is a fixed point.
         let retry = f.call(&id, command);
         assert!(retry.replayed, "{:?}", retry.outcome);
         assert_eq!(retry.outcome, first.outcome);
@@ -664,6 +656,64 @@ fn a_no_op_registration_keeps_its_receipt_after_a_coordinator_crash() {
         Outcome::Error { code, .. } if code == "request_id_conflict"));
 }
 
+#[cfg(unix)]
+fn short_root_in_tmp() -> std::path::PathBuf {
+    use std::os::unix::fs::DirBuilderExt;
+    for seed in 0..64u32 {
+        let name = format!(
+            "{:04x}",
+            (std::process::id() ^ seed.wrapping_mul(0x9e37)) & 0xffff
+        );
+        let path = std::path::Path::new("/tmp").join(name);
+        if fs::DirBuilder::new().mode(0o700).create(&path).is_ok() {
+            return fs::canonicalize(path).unwrap();
+        }
+    }
+    panic!("no free 4-character directory in /tmp");
+}
+
+#[test]
+#[cfg(unix)]
+fn the_scratch_root_is_tmp_unless_given_an_existing_short_directory_directly_in_tmp() {
+    let tmp = std::path::PathBuf::from("/tmp");
+    let root = short_root_in_tmp();
+    let long = support::scratch_dir_in(&tmp, "lsr");
+    let nested = root.join("abcd");
+    fs::create_dir(&nested).unwrap();
+    let file = support::scratch_dir_in(&tmp, "lsf").join("f");
+    fs::write(&file, "").unwrap();
+    assert_eq!(support::scratch_root(None), tmp);
+    for invalid in [
+        std::path::PathBuf::new(),
+        "relative".into(),
+        "/tmp/zz-missing-root".into(),
+        long.clone(),
+        nested.clone(),
+        file.clone(),
+        root.join("..")
+            .join(root.file_name().unwrap())
+            .join("missing"),
+    ] {
+        assert_eq!(
+            support::scratch_root(Some(invalid.as_os_str())),
+            tmp,
+            "{}",
+            invalid.display()
+        );
+    }
+    assert_eq!(support::scratch_root(Some(root.as_os_str())), root);
+    let state = support::scratch_dir_in(&root, "lsk").join("state");
+    let below_tmp = state.strip_prefix(fs::canonicalize(&tmp).unwrap()).unwrap();
+    assert_eq!(
+        support::socket_length_on_macos(&state),
+        "/private/tmp/".len() + below_tmp.as_os_str().len() + "/daemon.sock".len()
+    );
+    support::socket_fits(&state);
+    fs::remove_dir_all(&root).unwrap();
+    fs::remove_dir_all(&long).unwrap();
+    fs::remove_dir_all(file.parent().unwrap()).unwrap();
+}
+
 #[test]
 fn the_socket_limit_in_support_is_the_coordinators() {
     let base = support::scratch_dir_in(std::path::Path::new("/tmp"), "lsk");
@@ -728,7 +778,13 @@ fn the_socket_check_requires_scratch_dir_under_tmp() {
     let state = managed.join("state");
     assert_eq!(
         support::socket_length_on_macos(&state),
-        "/private/tmp/".len() + managed.file_name().unwrap().len() + "/state/daemon.sock".len()
+        "/private/tmp/".len()
+            + managed
+                .strip_prefix(fs::canonicalize("/tmp").unwrap())
+                .unwrap()
+                .as_os_str()
+                .len()
+            + "/state/daemon.sock".len()
     );
     support::socket_fits(&state);
     fs::remove_dir_all(&managed).unwrap();

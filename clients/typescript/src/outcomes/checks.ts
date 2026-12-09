@@ -1,6 +1,3 @@
-// Outcomes: automatic checks; checks and test results; landings and
-// landing turns (`Outcome` in `crates/langspan-core/src/outcome.rs`, in its
-// order).
 
 import type {
   AutoCheck,

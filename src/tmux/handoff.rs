@@ -155,7 +155,7 @@ impl Tmux {
             if current != Some(&terminal.socket_path) {
                 let command = format!(
                     "tmux -S {} attach -t '{}'",
-                    crate::vendor::quote(&terminal.socket_path),
+                    crate::hosts::vendor::quote(&terminal.socket_path),
                     session_id
                 );
                 return Ok(Visit::Destination(format!(

@@ -53,7 +53,6 @@ def main():
     revision = trial.git("rev-parse", "HEAD")
     if trial.git("status", "--porcelain", "--untracked-files=no"):
         raise RuntimeError("run from a clean frozen tree")
-    # Each host gets two concurrent task pairs. Arms run sequentially within pairs.
     with ThreadPoolExecutor(max_workers=2) as claude, ThreadPoolExecutor(max_workers=2) as codex:
         jobs = []
         for host, pool in (("claude", claude), ("codex", codex)):

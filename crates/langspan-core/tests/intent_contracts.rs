@@ -80,7 +80,6 @@ fn a_change_and_a_read_of_one_contract_conflict_both_ways() {
     assert_eq!(seen_by_bob[0].session_id, "alice");
     assert_eq!(seen_by_bob[0].changes, ["event-types"]);
     assert!(seen_by_bob[0].reads.is_empty());
-    // Alice declaring again sees Bob's read of what she changes.
     let seen_by_alice = contract_entries(plan(&mut state, "c", "alice", &["event-types"], &[]));
     assert_eq!(seen_by_alice.len(), 1);
     assert_eq!(seen_by_alice[0].session_id, "bob");
@@ -187,7 +186,6 @@ fn both_sessions_are_told_a_met_contract_once_each() {
     let alice = brief(&mut state, "k2", "alice", 2);
     assert_eq!(alice.peers[0].session_id, "bob");
     assert_eq!(alice.peers[0].contract_reads, ["event-types"]);
-    // Told once: the next changes-only briefing of either has no line.
     for (id, session) in [("k3", "bob"), ("k4", "alice")] {
         let again = brief(&mut state, id, session, 3);
         assert!(

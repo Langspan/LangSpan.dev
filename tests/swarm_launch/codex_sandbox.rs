@@ -19,6 +19,8 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
         f.install_hooks();
         let mut hooks = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let out = support::in_home(&mut hooks, &f.home())
+            .env("PATH", f.path())
+            .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(f.state())
             .args(["hooks", "install", "codex", "--workspace"])
@@ -32,15 +34,13 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
         let script =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/evidence/swarm-host-codex/replay.py");
         let fake = f.base.join("bin/codex");
-        fs::write(
+        support::write_executable(
             &fake,
             format!(
-                "#!/bin/sh\nexec python3 -I -B {} --host \"$@\"\n",
+                "#!/bin/sh\nLANGSPAN_AUTOSTART=off exec python3 -I -B {} --host \"$@\"\n",
                 langspan::install::quote(script.to_str().unwrap())
             ),
-        )
-        .unwrap();
-        fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+        );
         let codex = f.home().join(".codex");
         fs::create_dir_all(&codex).unwrap();
         fs::write(codex.join("config.toml"), config).unwrap();
@@ -73,6 +73,8 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
             &format!("CODEX_HOME={}", codex.display()),
             "env",
             &format!("PATH={}", f.path().to_str().unwrap()),
+            "LANGSPAN_AUTOSTART=off",
+            "LANGSPAN_TEST_SWARM_CALL_MS=15000",
             env!("CARGO_BIN_EXE_langspan"),
             "--state-dir",
             f.state().to_str().unwrap(),

@@ -7,10 +7,10 @@ use crate::{
     fs::local::{private_directory, replace_file},
     git,
     git::observer::same_root,
-    journal::{self, Entry},
     ownership::{
         attribution::is_live,
         commit_diff::{FileDiff, body_lines, parse_diff},
+        journal::{self, Entry},
     },
 };
 use langspan_core::{Command, LeaseStatus, LivenessStatus, Outcome, State};
@@ -399,7 +399,6 @@ fn parse_head_gained(bytes: &[u8]) -> BTreeMap<String, BTreeMap<String, GainedLi
                 let added_bodies = body_lines(&hunk.body).into_iter().skip(hunk.removed.len());
                 for (key, body) in hunk.added.iter().zip(added_bodies) {
                     if is_meaningful_line(body) {
-                        // `git log` is newest-first, so keep the newest commit that added the line.
                         by_key.entry(key.clone()).or_insert_with(|| GainedLine {
                             commit_short: commit_short.to_owned(),
                             commit_ts,
@@ -931,7 +930,7 @@ mod tests {
 
     #[test]
     fn a_new_edit_after_backup_survives_restore() {
-        let scratch = crate::rewrite::Scratch::new().unwrap();
+        let scratch = crate::checks::rewrite::Scratch::new().unwrap();
         let file = scratch
             .file("tracked", b"another session's edit\n")
             .unwrap();
@@ -977,17 +976,14 @@ mod tests {
             adopted_from: None,
         };
         let live: BTreeSet<String> = ["s-live".to_owned()].into_iter().collect();
-        // Live session did NOT remove `key`: not owned.
         let entries = vec![entry("s-live", vec![])];
         assert!(!owned_by_live(
             &entries, "src/a.rs", &key, 1000, &live, None
         ));
-        // Ended session removed `key`: not owned by any live session.
         let entries = vec![entry("s-ended", vec![key.clone()])];
         assert!(!owned_by_live(
             &entries, "src/a.rs", &key, 1000, &live, None
         ));
-        // Live session explicitly removed `key`: owned.
         let entries = vec![entry("s-live", vec![key.clone()])];
         assert!(owned_by_live(&entries, "src/a.rs", &key, 1000, &live, None));
     }

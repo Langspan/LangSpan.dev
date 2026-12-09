@@ -1,31 +1,23 @@
 #!/usr/bin/env bash
-# Write what a release adds to the tests (issue #566, ADR 0058): its golden
-# stores and their state snapshots (ADR 0015), and its frozen event-type
-# list with the generated table that names it. The release workflow runs it
-# on the release pull request, before the tag exists, and pushes the result
-# to that pull request, so the commit that bumps the version, and the tag,
-# hold them. It can be run by hand the same way, or at a tag that lacks them.
-#
-# Usage: bash scripts/release-fixtures.sh [--check] VERSION
-#   VERSION  the version being released, such as 0.10.0. HEAD must be its
-#            tag vVERSION, or, before the tag exists, a commit whose
-#            .release-please-manifest.json names VERSION: the release pull
-#            request. The fixtures are made from HEAD's committed tree.
-#   --check  at the tag, write the frozen event-type list and wire-field list
-#            again and fail if either differs from the one the tag holds,
-#            which happens when the release pull request's fixtures were
-#            made from an older commit than the one that merged. The
-#            committed lists are left as they were.
-#
-# Writes tests/fixtures/store-VERSION/, fixtures/event-types/VERSION.txt and
-# fixtures/wire-fields/VERSION.txt (issue #412),
-# rewrites the generated docs tables, and last adds the release's row to
-# RELEASES in tests/protocol.rs (issues #590, #662): its version, protocol
-# version and frozen list, and the newest row's capability list, or a new
-# NAMED_ list before RELEASES when the release names other capabilities.
-# If the row cannot be written it fails saying why, with everything else
-# written, and the row is added by hand.
 set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Write what a release adds to the tests (ADR 0058): golden stores and snapshots,
+frozen event-type and wire-field lists, generated docs tables, and the release's
+RELEASES row in tests/protocol.rs.
+
+Usage: bash scripts/release-fixtures.sh [--check] VERSION
+  VERSION  version being released (e.g. 0.10.0); HEAD must be tag vVERSION or a
+           release PR commit whose .release-please-manifest.json names VERSION
+  --check  at the tag, regenerate the frozen event-type and wire-field lists and
+           fail if either differs from the committed files
+EOF
+}
+
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
 
 check=
 if [ "${1:-}" = --check ]; then check=1; shift; fi
@@ -52,7 +44,6 @@ list=fixtures/event-types/$version.txt
 fields=fixtures/wire-fields/$version.txt
 
 write_lists() {
-# The sorted `type` of each event vector, one per line.
 python3 -I -B - "$list" <<'EOF'
 import glob, json, sys
 types = sorted({json.load(open(path))["type"] for path in glob.glob("fixtures/*-event-v10.json")})

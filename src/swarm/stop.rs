@@ -4,7 +4,7 @@ use super::{
 };
 use crate::process::{bounded, group::RecordedGroup};
 use crate::tmux::{Tmux, TmuxError};
-use langspan_core::{ProcessIdentity, Swarm, SwarmPane};
+use langspan_core::{ProcessIdentity, Swarm, SwarmMemberState, SwarmPane};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -47,14 +47,19 @@ pub(super) fn original(
     member: &str,
 ) -> Result<Option<ProcessIdentity>, crate::Error> {
     let file = record_path(state, swarm, pane, member);
-    Ok(crate::fs::local::read_private(&file, 256)?
-        .map(|bytes| serde_json::from_slice(&bytes))
-        .transpose()?)
+    crate::fs::local::read_private(&file, 256)?
+        .map(|bytes| {
+            serde_json::from_slice(&bytes).map_err(|error| {
+                crate::text::newer_record(&file, &error)
+                    .map_or_else(|| crate::Error::from(error), crate::Error::from)
+            })
+        })
+        .transpose()
 }
 
-pub(super) fn leads_group(pid: u32) -> bool {
+pub(super) fn leads_group(pid: u32, timeout: Duration) -> bool {
     RecordedGroup::from_pid(pid)
-        .is_some_and(|group| group.wait_for_leader(Instant::now() + crate::tmux::CALL_TIMEOUT))
+        .is_some_and(|group| group.wait_for_leader(Instant::now() + timeout))
 }
 
 enum Pane {
@@ -95,7 +100,7 @@ fn inspect(
         }
         (true, _)
             if matches!(
-                group.has_live_members(Instant::now() + crate::tmux::CALL_TIMEOUT),
+                group.has_live_members(Instant::now() + tmux.call_timeout()),
                 Ok(false)
             ) =>
         {
@@ -104,6 +109,25 @@ fn inspect(
         (true, _) if children.iter().any(|child| group.contains(child)) => Ok(Pane::Live(group)),
         _ => Ok(Pane::Skip),
     }
+}
+
+pub(super) fn closed_live_members<'a>(
+    swarm: &'a Swarm,
+    stopped: &Stopped,
+) -> impl Iterator<Item = &'a str> {
+    swarm
+        .members
+        .iter()
+        .filter(|m| {
+            matches!(
+                m.state,
+                SwarmMemberState::Started | SwarmMemberState::Joined
+            ) && m
+                .pane
+                .as_ref()
+                .is_some_and(|p| !stopped.left.contains(&p.pane_id))
+        })
+        .map(|m| m.reservation.name.as_str())
 }
 
 pub(super) fn members(
@@ -158,7 +182,7 @@ pub(super) fn members(
         match inspect(tmux, &swarm.swarm_id, pane, &identity, &witnesses)? {
             Pane::Live(group) => {
                 group.kill()?;
-                let deadline = Instant::now() + crate::tmux::CALL_TIMEOUT;
+                let deadline = Instant::now() + tmux.call_timeout();
                 let gone = bounded::poll_until(deadline, Duration::from_millis(25), || {
                     Ok(matches!(group.has_live_members(deadline), Ok(false)).then_some(()))
                 })?;
@@ -211,4 +235,31 @@ pub(super) fn close_control(
         Err(error) => return Err(error.into()),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pane_record_from_a_newer_build_is_refused_naming_the_file() {
+        let state =
+            std::env::temp_dir().join(format!("ls-swarm-pane-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        let path = record_path(&state, "s", "p", "m");
+        crate::fs::local::replace_private(
+            path.parent().unwrap(),
+            path.file_name().unwrap().to_str().unwrap(),
+            br#"{"pid":1,"start_token":"t","from_the_future":1}"#,
+        )
+        .unwrap();
+        let (shown, unknown) = (path.display().to_string(), "from_the_future");
+        assert_eq!(
+            original(&state, "s", "p", "m").unwrap_err().to_string(),
+            format!(
+                "{shown} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {shown} aside"
+            )
+        );
+        std::fs::remove_dir_all(state).unwrap();
+    }
 }

@@ -154,8 +154,6 @@ fn a_commit_being_landed_needs_a_conventional_subject() {
             .output()
             .unwrap()
     };
-    // Only session links and subjects are checked in messages: an author's
-    // home directory in a trailer is not refused there.
     let home = format!("feat(cli)!: b\n\nSeen in /{}/carol/b", "Users");
     for message in [home.as_str(), "Revert \"feat: b\""] {
         support::git(&t.0, &["commit", "-q", "--allow-empty", "-m", message]);
@@ -218,4 +216,54 @@ fn pull_request_text_may_credit_an_agent_but_not_link_its_session() {
         stdout.contains("PR_BODY:7: agent session trailer"),
         "{stdout}"
     );
+}
+
+#[test]
+fn fixtures_and_evidence_refuse_personal_home_paths_and_token_shapes() {
+    let t = tree("secrets");
+    fs::create_dir_all(t.0.join("fixtures")).unwrap();
+    fs::create_dir_all(t.0.join("docs/evidence")).unwrap();
+    let benign = format!(
+        "/{}/owner/work\n/{}/user/work\nsk-learn\nnpm_config_cache\nnpm_lifecycle_event\n",
+        "Users", "home"
+    );
+    fs::write(t.0.join("fixtures/clean.txt"), benign).unwrap();
+    let out = check(&t.0);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let planted = [
+        format!("/{}/carol/repo", "Users"),
+        format!("/{}/dave/repo", "home"),
+        format!("{}{}", "ghp_", "0123456789abcdef"),
+        format!("{}{}", "github_pat_", "0123456789abcdef"),
+        format!("{}{}", "sk-", "ant-api03-0123456789"),
+        format!("{}{}", "npm_", "0123456789abcdef0123"),
+        format!("{}{}", "xoxb-", "0123456789-abcdef"),
+    ]
+    .join("\n");
+    fs::write(t.0.join("docs/evidence/planted.txt"), planted).unwrap();
+    let out = check(&t.0);
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(stdout.lines().count(), 7, "{stdout}");
+    assert!(
+        stdout.contains("docs/evidence/planted.txt:1: home directory; keep personal home paths"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("docs/evidence/planted.txt:2: home directory; keep personal home paths"),
+        "{stdout}"
+    );
+    for line in 3..=7 {
+        assert!(
+            stdout.contains(&format!(
+                "docs/evidence/planted.txt:{line}: literal live-key-shaped string; keep secrets and tokens"
+            )),
+            "{stdout}"
+        );
+    }
 }

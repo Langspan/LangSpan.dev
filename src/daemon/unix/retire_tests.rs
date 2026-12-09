@@ -45,7 +45,6 @@ fn a_missing_root_is_not_scanned_and_only_a_removed_one_is_retired() {
     assert!(!retired(&base.join("a")));
     assert_eq!(indexed_workspaces(state), ["a", "unmounted", "z"]);
 
-    // The volume is mounted again: its worktree is scanned again.
     fs::create_dir_all(base.join("volume/worktree")).unwrap();
     assert_eq!(next(Some("a")).as_deref(), Some("unmounted"));
     let _ = fs::remove_dir_all(&base);

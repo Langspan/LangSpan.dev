@@ -1,5 +1,15 @@
 use super::*;
 
+const STEP_BUDGET_MS: u64 = 5_000;
+const PROOF_MS: u64 = STEP_BUDGET_MS + 1_000;
+
+fn slow_proof() -> String {
+    format!(
+        "sleep {}\ntest -f b.txt && test ! -f broken",
+        PROOF_MS / 1_000
+    )
+}
+
 fn enforced() -> World {
     let (w, _, _) = World::new();
     let work = w.work();
@@ -13,11 +23,16 @@ fn enforced() -> World {
     w.commit("verify.sh", "test -f b.txt && test ! -f broken");
     w.commit("change.md", "candidate");
     git(&work, &["push", "-q", "origin", "trunk"]);
-    fs::write(
-        w.base.join("bin/gh"),
-        include_str!("../fixtures/promotion-gh.py"),
-    )
-    .unwrap();
+    let gh = w.base.join("bin/gh");
+    support::write_executable(&gh, include_str!("../fixtures/promotion-gh.py"));
+    let warmed = Command::new(&gh)
+        .arg("--prewarm")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .expect("pre-warm fake gh stub");
+    assert!(warmed.success(), "pre-warm fake gh stub failed: {warmed}");
     for (name, value) in [
         ("issues", json!([])),
         ("open", json!([])),
@@ -52,11 +67,10 @@ fn one_shot_promote_reports_unreachable_github_on_the_first_failed_read() {
     use std::{process::Stdio, time::Duration};
     let w = enforced();
     let calls = w.base.join("bin/offline-calls");
-    fs::write(
+    support::write_executable(
         w.base.join("bin/gh"),
         "#!/bin/sh\necho \"$*\" >> \"$(dirname \"$0\")/offline-calls\"\nexit 1\n",
-    )
-    .unwrap();
+    );
     let state = w.base.join("state");
     let mut command = w.command(&["promote", "--state-dir", state.to_str().unwrap()]);
     command.stderr(Stdio::piped());
@@ -387,9 +401,14 @@ fn the_daemon_records_an_expired_hold_after_the_follower_exits() {
     support::private_dir(&parent);
     let checkout = parent.join("checkout");
     support::private_dir(&checkout);
-    let prior = json!({"state":"holding","deadline_ms":1,"reason":"red issue 7","decisions":[]});
-    for name in ["state.json", "last-hold"] {
-        let path = checkout.join(name);
+    let prior = json!({"run_id":"1","state":"holding","deadline_ms":1,"hold_attempts":0,
+        "terminal":false,"reason":"red issue 7","decisions":[]});
+    support::private_dir(&checkout.join("runs"));
+    for path in [
+        checkout.join("state.json"),
+        checkout.join("last-hold"),
+        checkout.join("runs/1.json"),
+    ] {
         fs::write(&path, prior.to_string()).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     }
@@ -481,5 +500,159 @@ fn p0_an_open_red_issue_holds_a_synchronised_tip() {
         !requests(&w)
             .iter()
             .any(|call| call.iter().any(|s| s == "create"))
+    );
+}
+
+#[test]
+fn slow_local_proof_outlasting_budget_still_pushes_and_opens_after_closing_stale_pr() {
+    let w = enforced();
+    let work = w.work();
+    let config = work.join(".langspan/land.json");
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    snapshot["snapshot"] = json!(true);
+    fs::write(config, snapshot.to_string()).unwrap();
+    let stale = w.commit("stale.txt", "stale snapshot");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    w.github(
+        "open",
+        json!([{
+            "number": 7,
+            "url": "https://github.com/acme/shop/pull/7",
+            "title": "old",
+            "body": "",
+            "headRefOid": stale,
+            "headRefName": format!("promote/{}", &stale[..12]),
+            "isCrossRepository": false
+        }]),
+    );
+    w.commit("verify.sh", &slow_proof());
+    let head = w.commit("fresh.txt", "candidate after slow local proof");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let state = w.base.join("state");
+    let started = std::time::Instant::now();
+    let output = w
+        .command(&["promote", "--state-dir", state.to_str().unwrap(), "--json"])
+        .env(
+            "LANGSPAN_TEST_PROMOTE_BUDGET_MS",
+            STEP_BUDGET_MS.to_string(),
+        )
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "exit {:?}\nstdout: {stdout}\nstderr: {stderr}",
+        output.status.code()
+    );
+    assert!(
+        started.elapsed() > std::time::Duration::from_millis(STEP_BUDGET_MS),
+        "the local proof must outlast one step's budget"
+    );
+    let result: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(result["result"], "opened", "{result}");
+    let branch = format!("promote/{}", &head[..12]);
+    assert_eq!(
+        git(
+            &w.base.join("hub.git"),
+            &["rev-parse", &format!("refs/heads/{branch}")]
+        )
+        .trim(),
+        head
+    );
+    let calls = requests(&w);
+    assert!(
+        calls
+            .iter()
+            .any(|args| args.starts_with(&["pr".into(), "close".into(), "7".into()])),
+        "{calls:?}"
+    );
+    assert!(
+        calls.iter().any(|args| {
+            args.starts_with(&["pr".into(), "create".into()])
+                && args
+                    .windows(2)
+                    .any(|pair| pair == ["--head", branch.as_str()])
+        }),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn slow_local_proof_outlasting_budget_without_stale_pr_still_finishes_reconciliation() {
+    let w = enforced();
+    let work = w.work();
+    let config = work.join(".langspan/land.json");
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    snapshot["snapshot"] = json!(true);
+    fs::write(config, snapshot.to_string()).unwrap();
+    w.commit("verify.sh", &slow_proof());
+    let head = w.commit(
+        "fresh.txt",
+        "candidate after slow local proof without stale pr",
+    );
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let state = w.base.join("state");
+    let started = std::time::Instant::now();
+    let output = w
+        .command(&["promote", "--state-dir", state.to_str().unwrap(), "--json"])
+        .env(
+            "LANGSPAN_TEST_PROMOTE_BUDGET_MS",
+            STEP_BUDGET_MS.to_string(),
+        )
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "exit {:?}\nstdout: {stdout}\nstderr: {stderr}",
+        output.status.code()
+    );
+    assert!(
+        started.elapsed() > std::time::Duration::from_millis(STEP_BUDGET_MS),
+        "the local proof must outlast one step's budget"
+    );
+    let result: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(result["result"], "opened", "{result}");
+    let branch = format!("promote/{}", &head[..12]);
+    assert_eq!(
+        git(
+            &w.base.join("hub.git"),
+            &["rev-parse", &format!("refs/heads/{branch}")]
+        )
+        .trim(),
+        head
+    );
+}
+
+#[test]
+fn post_proof_push_timeout_names_the_push_step_and_deadline() {
+    let w = enforced();
+    let work = w.work();
+    let config = work.join(".langspan/land.json");
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    snapshot["snapshot"] = json!(true);
+    fs::write(config, snapshot.to_string()).unwrap();
+    let head = w.commit("fresh.txt", "candidate with slow snapshot push");
+    git(&work, &["push", "-q", "origin", "trunk"]);
+    let hook = w.base.join("hub.git/hooks/pre-receive");
+    support::write_executable(&hook, "#!/bin/sh\nsleep 2\nexit 0\n");
+    let state = w.base.join("state");
+    let output = w
+        .command(&["promote", "--state-dir", state.to_str().unwrap(), "--json"])
+        .env("LANGSPAN_TEST_PROMOTE_CALL_MS", "400")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let branch = format!("promote/{}", &head[..12]);
+    assert!(
+        stderr.contains(&format!("pushing {branch} ran out of its 400 ms deadline")),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("Git operation deadline elapsed"),
+        "{stderr}"
     );
 }

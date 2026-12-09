@@ -1,6 +1,6 @@
 use crate::{
     ids::is_own,
-    journal::{self, Entry},
+    ownership::journal::{self, Entry},
     regions::line_keys::Lines,
 };
 use std::{
@@ -124,35 +124,56 @@ pub(crate) fn credit_adopted<'a>(
     Ok(moved.into_iter().collect())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DeadlineExceeded;
+
 pub(crate) fn remaining_paths<'a>(
     state_dir: &Path,
     root: &'a Path,
     paths: &[String],
     me: &'a str,
     deadline: Instant,
-) -> impl FnMut(&str, &str) -> bool + 'a {
+) -> impl FnMut(&str, &str) -> Result<bool, DeadlineExceeded> + 'a {
     let entries = journal::entries_for(state_dir, root, paths);
     let mut differs = BTreeMap::new();
     let mut changes = BTreeMap::new();
     move |session, path| {
-        entries
+        if Instant::now() >= deadline {
+            return Err(DeadlineExceeded);
+        }
+        if !entries
             .iter()
             .any(|entry| entry.path == path && entry.session_id == session)
-            && *differs
-                .entry(path.to_owned())
-                .or_insert_with(|| differs_from_head(root, path, deadline))
-            && still_changed(
-                me,
-                session,
-                path,
-                &entries,
-                changes
-                    .entry(path.to_owned())
-                    .or_insert_with(|| {
-                        journal::uncommitted_lines(root, path, Some("HEAD"), deadline)
-                    })
-                    .as_ref(),
-            )
+        {
+            return Ok(false);
+        }
+        let differs_now = if let Some(&cached) = differs.get(path) {
+            cached
+        } else {
+            let value = differs_from_head(root, path, deadline);
+            if Instant::now() >= deadline {
+                return Err(DeadlineExceeded);
+            }
+            differs.insert(path.to_owned(), value);
+            value
+        };
+        if !differs_now {
+            return Ok(false);
+        }
+        if !changes.contains_key(path) {
+            let lines = journal::uncommitted_lines(root, path, Some("HEAD"), deadline);
+            if Instant::now() >= deadline {
+                return Err(DeadlineExceeded);
+            }
+            changes.insert(path.to_owned(), lines);
+        }
+        Ok(still_changed(
+            me,
+            session,
+            path,
+            &entries,
+            changes.get(path).and_then(Option::as_ref),
+        ))
     }
 }
 
@@ -200,19 +221,15 @@ mod tests {
             removed: removed.iter().map(|k| (*k).to_owned()).collect(),
         };
         let (me, peer) = ("claude-code.b", "claude-code.a");
-        // The peer's `}` and `old` are committed; the file adds one `}` of
-        // this session's and removes nothing the peer removed.
         let entries = vec![
             entry(peer, &["alice", "}"], &["old"], true),
             entry(me, &["bob", "}"], &[], true),
         ];
         let still = |changed: &Lines| still_changed(me, peer, "a.rs", &entries, Some(changed));
         assert!(!still(&changed(&["bob", "}"], &[])));
-        // A second `}`, more than this session wrote: maybe the peer's.
         assert!(still(&changed(&["bob", "}", "}"], &[])));
         assert!(still(&changed(&["alice"], &[])));
         assert!(still(&changed(&[], &["old"])));
-        // A path the peer did not write, or changes that cannot be read.
         assert!(!still_changed(
             me,
             peer,
@@ -221,7 +238,6 @@ mod tests {
             Some(&changed(&["alice"], &[]))
         ));
         assert!(still_changed(me, peer, "a.rs", &entries, None));
-        // A write of unknown lines may be anywhere.
         let unknown = vec![entry(peer, &[], &[], false)];
         assert!(still_changed(
             me,
@@ -230,5 +246,15 @@ mod tests {
             &unknown,
             Some(&changed(&["bob"], &[]))
         ));
+    }
+
+    #[test]
+    fn remaining_paths_propagates_deadline_exceeded() {
+        let dir = std::env::temp_dir();
+        let expired = Instant::now()
+            .checked_sub(std::time::Duration::from_secs(1))
+            .unwrap_or_else(Instant::now);
+        let mut remains = remaining_paths(&dir, &dir, &["a.rs".into()], "me", expired);
+        assert_eq!(remains("peer", "a.rs"), Err(DeadlineExceeded));
     }
 }

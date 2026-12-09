@@ -12,7 +12,7 @@
 //! changing it, and `chain_gaps` itself is outside it.
 
 use super::StoreResult;
-use crate::{protocol::Link, sha256};
+use crate::{ids::sha256, protocol::Link};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use serde::Serialize;
 use std::{
@@ -73,27 +73,6 @@ fn verdict(events: u64, head: Option<String>, broken_at: Option<u64>, unchained:
         broken_at,
         unchained,
     }
-}
-
-/// Add the chain's column and table if this store lacks them, and say
-/// whether the column is new, so no row is chained yet. A column and a
-/// table, not a schema change (ADR 0038; the marker stays 4): an earlier
-/// build writes rows without a digest, which [`step`] chains after this
-/// build next opens the store.
-pub(super) fn migrate(connection: &Connection) -> StoreResult<bool> {
-    let added = !has_digests(connection)?;
-    if added {
-        // Constant time in SQLite: no row is rewritten.
-        connection.execute_batch("ALTER TABLE events ADD COLUMN digest TEXT")?;
-    }
-    connection.execute_batch(
-        "CREATE TABLE IF NOT EXISTS chain_gaps (
-            seq INTEGER PRIMARY KEY NOT NULL,
-            from_digest TEXT NOT NULL,
-            digest TEXT NOT NULL
-         )",
-    )?;
-    Ok(added)
 }
 
 fn has_digests(connection: &Connection) -> StoreResult<bool> {
@@ -201,9 +180,8 @@ enum Position {
 }
 
 /// Where the chain stands, from the newest row alone, so opening a store of
-/// any size reads and writes no other row. `added` says the digest column
-/// is new, so no row is chained yet.
-pub(super) fn start(connection: &Connection, added: bool) -> StoreResult<Head> {
+/// any size reads and writes no other row.
+pub(super) fn start(connection: &Connection) -> StoreResult<Head> {
     let newest: Option<(i64, Option<String>)> = connection
         .query_row(
             "SELECT seq, digest FROM events ORDER BY seq DESC LIMIT 1",
@@ -218,16 +196,8 @@ pub(super) fn start(connection: &Connection, added: bool) -> StoreResult<Head> {
     if let Some(digest) = digest {
         return Ok(Head::Chained(tail(&gaps(connection)?, seq, digest)));
     }
-    let at = if added {
-        Position::Chaining {
-            after: 0,
-            head: GENESIS.to_string(),
-        }
-    } else {
-        Position::Seeking { before: seq }
-    };
     Ok(Head::Pending(Backfill {
-        at,
+        at: Position::Seeking { before: seq },
         chained: 0,
         newest: seq,
         reported: None,
@@ -322,7 +292,6 @@ pub(super) fn step(
                 *before,
             )?;
             let found = rows.iter().find_map(|(s, d)| Some((*s, d.clone()?)));
-            // A short batch reached the first row.
             let more = i64::try_from(rows.len())? == BATCH;
             match (found, rows.last()) {
                 (Some((seq, head)), _) => {
@@ -351,7 +320,6 @@ pub(super) fn step(
             )?;
             for (seq, json) in &rows {
                 let seq_u = u64::try_from(*seq)?;
-                // A gap that does not follow `head` stays a break, for `verify`.
                 let from = gap(&gaps, *after, seq_u).map_or(head.as_str(), |(_, gap)| &gap.digest);
                 let digest = link(from, json);
                 transaction.execute(
@@ -362,7 +330,6 @@ pub(super) fn step(
             }
             transaction.commit()?;
             backfill.chained += u64::try_from(rows.len())?;
-            // Only this connection writes, so a short batch is the last.
             (i64::try_from(rows.len())? < BATCH).then(|| tail(&gaps, *after, head.clone()))
         }
     };
@@ -392,7 +359,7 @@ fn report(backfill: &mut Backfill, done: bool) {
             "detail": "chaining the events written before this build, in the background; the coordinator answers meanwhile",
         })
     };
-    eprintln!("{line}");
+    crate::text::log_line::log_json(&line);
 }
 
 /// Before a compaction deletes the rows `removed` selects, record each run
@@ -412,13 +379,10 @@ pub(super) fn record_gaps(
         "SELECT seq, digest, ({removed}) FROM events WHERE seq <= ?1 ORDER BY seq"
     ))?;
     let mut rows = statement.query(arguments)?;
-    // The digest of the last kept row, and the last deleted row of the run
-    // that follows it, if any.
     let mut kept: Option<String> = Some(GENESIS.to_string());
     let mut run: Option<(i64, Option<String>)> = None;
     let end_run = |kept: &Option<String>, run: &mut Option<(i64, Option<String>)>, next: u64| {
         if let (Some(from), Some((seq, Some(digest)))) = (kept, run.take()) {
-            // A later gap that did not follow the run stays a break.
             let (seq, digest) = match gap(&existing, u64::try_from(seq)?, next) {
                 Some((later, old)) if old.from == digest => {
                     (i64::try_from(later)?, old.digest.clone())
@@ -444,7 +408,6 @@ pub(super) fn record_gaps(
             kept = digest;
         }
     }
-    // Rows after the snapshot's sequence are kept.
     let next: Option<i64> = transaction.query_row(
         "SELECT MIN(seq) FROM events WHERE seq > ?1",
         [last],
@@ -486,7 +449,7 @@ pub(super) fn read_only(path: &Path) -> StoreResult<Connection> {
 
 fn check(connection: &Connection) -> StoreResult<Verdict> {
     if !has_digests(connection)? {
-        return Err("this store's events carry no digests yet: start the coordinator with this build once, then verify again".into());
+        return Err("this store's events carry no digests; it was written before LangSpan 0.12.0 and LangSpan >= 0.53.0 can no longer upgrade it".into());
     }
     let read = connection.unchecked_transaction()?;
     let gaps = gaps(&read)?;
@@ -502,8 +465,6 @@ fn check(connection: &Connection) -> StoreResult<Verdict> {
                 (after, head, events) = (seq, expected, events + 1);
             }
             _ if stored.is_none() => {
-                // Waiting for the coordinator only if no row from here on
-                // has a digest; otherwise this row is a break.
                 let (rows, chained): (i64, i64) = read.query_row(
                     "SELECT count(*), count(digest) FROM events WHERE seq >= ?1",
                     [i64::try_from(seq)?],
@@ -518,7 +479,6 @@ fn check(connection: &Connection) -> StoreResult<Verdict> {
             _ => return Ok(verdict(events, None, Some(seq), 0)),
         }
     }
-    // A gap after the last row must follow it too.
     let Some(head) = previous(&gaps, after, u64::MAX, &head) else {
         let seq = gap(&gaps, after, u64::MAX).map_or(after, |(seq, _)| seq);
         return Ok(verdict(events, None, Some(seq), 0));
@@ -549,10 +509,10 @@ mod tests {
         let connection = Connection::open_in_memory().unwrap();
         connection
             .execute_batch(
-                "CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_json TEXT NOT NULL)",
+                "CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, event_json TEXT NOT NULL, digest TEXT);
+                 CREATE TABLE chain_gaps (seq INTEGER PRIMARY KEY NOT NULL, from_digest TEXT NOT NULL, digest TEXT NOT NULL);",
             )
             .unwrap();
-        migrate(&connection).unwrap();
         for n in 1..=5 {
             connection
                 .execute(
@@ -567,7 +527,7 @@ mod tests {
 
     /// Chain every row that waits, as the coordinator does a step at a time.
     fn extend(connection: &Connection) {
-        if let Head::Pending(mut backfill) = start(connection, false).unwrap() {
+        if let Head::Pending(mut backfill) = start(connection).unwrap() {
             while step(connection, &mut backfill).unwrap().is_none() {}
         }
     }
@@ -597,7 +557,6 @@ mod tests {
         assert_eq!((verdict.ok, verdict.events), (true, 2), "{verdict:?}");
         compact(&mut connection, "seq >= 4 AND ?1 > 0");
         assert_eq!(check(&connection).unwrap().head, head);
-        // Then a new row chains from that head.
         connection
             .execute("INSERT INTO events(event_json) VALUES ('{\"n\":6}')", [])
             .unwrap();

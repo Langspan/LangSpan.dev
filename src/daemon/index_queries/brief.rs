@@ -37,10 +37,7 @@ pub(in crate::daemon) fn prepare_brief(
             .and_then(|(graph, (workspace_id, concerned))| {
                 brief_inflight(graph, state, session_id, workspace_id, concerned)
                 .inspect_err(|error| {
-                    eprintln!(
-                        "{}",
-                        serde_json::json!({"level":"warn","event":"inflight_unavailable","detail":error.to_string()})
-                    );
+                    crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"inflight_unavailable","detail":error.to_string()}));
                 })
                 .ok()
             })
@@ -49,10 +46,7 @@ pub(in crate::daemon) fn prepare_brief(
             .and_then(|(graph, (workspace_id, concerned))| {
                 mentioned_anchors(graph, state, workspace_id, concerned)
                     .inspect_err(|error| {
-                        eprintln!(
-                            "{}",
-                            serde_json::json!({"level":"warn","event":"note_mentions_unavailable","detail":error.to_string()})
-                        );
+                        crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"note_mentions_unavailable","detail":error.to_string()}));
                     })
                     .ok()
             })
@@ -74,7 +68,6 @@ pub(in crate::daemon) fn prepare_brief(
         deliver: *deliver,
         mid_turn: *mid_turn,
         recent: *recent,
-        // A start uses the daemon's configured window (roadmap C3).
         recent_window_ms: if *recent {
             RECENT_WINDOW_MS.get().copied()
         } else {

@@ -199,7 +199,6 @@ fn the_golden_fixtures_of_protocol_1_frames_meet_the_schema() {
             meets(schema, &value, &file);
         }
     }
-    // The daemon's answers to frames it cannot read, from a real socket.
     let frames = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/frames");
     for name in DAEMON_ERROR_FRAMES {
         let file = format!("{name}.json");

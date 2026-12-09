@@ -1,7 +1,7 @@
 use std::{
     fs,
     io::{self, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 pub(crate) const MAX_SETTINGS_BYTES: u64 = 1024 * 1024;
@@ -74,7 +74,7 @@ pub(crate) fn write_bytes(
     let mode = settings_metadata(path)?
         .map(|metadata| metadata.permissions().mode() & 0o777)
         .unwrap_or(0o600);
-    crate::local::private_directories(parent)?;
+    crate::fs::local::private_directories(parent)?;
     let temporary = parent.join(format!(
         ".{}.langspan-{}",
         path.file_name()
@@ -82,25 +82,53 @@ pub(crate) fn write_bytes(
             .unwrap_or("settings"),
         std::process::id()
     ));
-    // Creation errors must not enter cleanup: the preexisting entry is not ours.
-    let mut file = crate::local::new_private_file(&temporary)?;
-    let result = (|| -> Result<Written, crate::Error> {
-        file.write_all(bytes)?;
-        #[cfg(unix)]
-        file.set_permissions(fs::Permissions::from_mode(mode))?;
-        file.sync_all()?;
-        // Closed before the rename: Windows can refuse to rename an open file.
-        drop(file);
-        before_rename();
-        let now = read_bytes(path)?;
-        if now.as_deref() != from {
-            return Ok(Written::Changed(now));
+    struct TempFileGuard(Option<PathBuf>);
+    impl TempFileGuard {
+        fn disarm(&mut self) {
+            self.0 = None;
         }
-        fs::rename(&temporary, path)?;
-        Ok(Written::Replaced)
-    })();
-    if !matches!(result, Ok(Written::Replaced)) {
-        let _ = fs::remove_file(&temporary);
     }
-    result
+    impl Drop for TempFileGuard {
+        fn drop(&mut self) {
+            if let Some(path) = self.0.take() {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+
+    let mut file = crate::fs::local::new_private_file(&temporary)?;
+    let mut guard = TempFileGuard(Some(temporary.clone()));
+    file.write_all(bytes)?;
+    #[cfg(unix)]
+    file.set_permissions(fs::Permissions::from_mode(mode))?;
+    file.sync_all()?;
+    // Closed before the rename: Windows can refuse to rename an open file.
+    drop(file);
+    before_rename();
+    let now = read_bytes(path)?;
+    if now.as_deref() != from {
+        return Ok(Written::Changed(now));
+    }
+    fs::rename(&temporary, path)?;
+    guard.disarm();
+    Ok(Written::Replaced)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preexisting_temp_file_is_not_removed_on_creation_error() {
+        let dir = std::env::temp_dir().join(format!("ls-settings-guard-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        crate::fs::local::private_directory(&dir).unwrap();
+        let target = dir.join("settings.json");
+        let temp = dir.join(format!(".settings.json.langspan-{}", std::process::id()));
+        fs::write(&temp, b"keep-me").unwrap();
+        let err = write_bytes(&target, None, b"{}", &mut || {});
+        assert!(err.is_err());
+        assert_eq!(fs::read(&temp).unwrap(), b"keep-me");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

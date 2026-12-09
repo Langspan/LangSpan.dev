@@ -88,7 +88,6 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(len({t["name"] for t in trials}), len(trials))
 
     def test_plan_only_counts_the_trials_and_sessions_and_runs_nothing(self):
-        # A child process: what is verified is the command line the owner runs.
         out = self.root / "out"
         done = subprocess.run([sys.executable, "-I", "-B", str(HERE / "matrix.py"), "run", "--plan-only",
                                "--families", "discovered_change", "--sessions", "2", "5", "--seeds", "1", "2", "3",
@@ -120,15 +119,12 @@ class MatrixTests(unittest.TestCase):
         refused = next(line for line in trial_rows if "s2-worktrees" in line)
         self.assertIn("| refused | refused |", refused)
         self.assertIn("change_not_made", next(line for line in trial_rows if "awareness_only" in line))
-        # The incomplete trial is listed apart.
         self.assertIn("No record", text)
         conditions = {line.split(" | ")[4]: line for line in text.splitlines()
                       if line.startswith("| claude-code |") or line.startswith("| standin |")}
-        # langspan: two trials, both passed; tokens summed over both.
         self.assertIn("| 2 of 2 (0.342 to 1.000) |", conditions["langspan"])
         self.assertIn("11 / 22 / 33 / 44", conditions["langspan"])
         self.assertIn("4.5", conditions["langspan"])
-        # worktrees: one compared trial, which failed and was repaired.
         self.assertIn("| 0 of 1 (0.000 to 0.793) |", conditions["worktrees"])
         self.assertIn("11 / 21 / 31 / 41", conditions["worktrees"])
         self.assertIn("1 refused", conditions["worktrees"])
@@ -144,7 +140,6 @@ class MatrixTests(unittest.TestCase):
                      duplicate_work=0, stops=1, questions=0, elapsed_s=10.0)
         second = dict(record("worktrees", 2), semantic_conflicts=0, merge_conflicts=[], duplicate_work=1, stops=0,
                       questions=0, elapsed_s=30.0)
-        # A record without the counts, and one whose trial did not measure one of them.
         bare = record("langspan", 1)
         unmeasured = dict(second, arm="awareness_only", questions=None)
         text = matrix.report([("first", first), ("second", second), ("bare", bare), ("unmeasured", unmeasured)], [])
@@ -164,15 +159,12 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(trials["first"], ["2", "1", "0", "1", "0"])
         self.assertEqual(trials["second"], ["0", "0", "1", "0", "0"])
         self.assertEqual(trials["bare"], ["unknown"] * 5)
-        # Tasks accepted before any repair, each trial's elapsed time, then each
-        # count: its sum, and the trials with at least one, with their interval.
         wanted = ("Tasks accepted", "Elapsed (s)") + matrix.COUNT_COLUMNS
         conditions = rows("| Agent |", "Arm")
         half = "in 1 of 2 (0.095 to 0.905)"
         self.assertEqual(conditions["worktrees"], ["3 of 4", "10, 30", "2, " + half, "1, " + half, "1, " + half,
                                                    "1, " + half, "0, in 0 of 2 (0.000 to 0.658)"])
         self.assertEqual(conditions["langspan"], ["2 of 2", "12.5"] + ["unknown"] * 5)
-        # One unmeasured trial leaves that count unknown, never zero.
         self.assertEqual(conditions["awareness_only"][-2:], ["0, in 0 of 1 (0.000 to 0.793)", "unknown"])
         group = next(g for g in driver.summarize([first, second]))
         self.assertEqual(group["counts"]["semantic_conflicts"], {"total": 2, "trials": 1})
@@ -196,8 +188,6 @@ class MatrixTests(unittest.TestCase):
             found = [dict(zip(columns, line.strip("| ").split(" | "))) for line in body]
             return {row[key]: [row[column] for column in matrix.RESULT_COLUMNS] for row in found}
 
-        # Run 10 + 20 + 30 + 40 tokens over 2 accepted tasks; a repair adds 4.
-        # The time is the sessions' phase, plus the repair's when it made the result correct.
         trials = table_of("| Trial |", "Trial")
         self.assertEqual(trials["passed"], ["50", "40"])
         self.assertEqual(trials["repaired"], ["52", "45.5"])
@@ -224,8 +214,6 @@ class MatrixTests(unittest.TestCase):
         self.assertFalse((self.root / "results.md").exists())
 
     def test_a_journaled_trial_that_never_made_its_directory_has_no_record(self):
-        # A driver that stopped before making its trial's directory leaves
-        # only the journal line; the report still lists the trial.
         out = self.root / "out"
         kept = out / "discovered_change-n2-s1-langspan"
         kept.mkdir(parents=True)
@@ -237,15 +225,11 @@ class MatrixTests(unittest.TestCase):
         named, missing = matrix.read_trials([out])
         self.assertEqual([name for name, _ in named], ["discovered_change-n2-s1-langspan"])
         self.assertEqual(missing, ["discovered_change-n2-s2-langspan", "discovered_change-n2-s3-langspan"])
-        # A journal line this version cannot read is an error, not a trial left out.
         (out / "matrix.jsonl").write_text("{\n")
         with self.assertRaises(ValueError):
             matrix.read_trials([out])
 
     def test_the_matrix_keeps_going_past_a_refused_trial(self):
-        # Child processes: what is verified is that the matrix runs each
-        # trial's driver and keeps every record. Without --langspan the
-        # driver refuses the LangSpan arm before preparing anything.
         out = self.root / "out"
         done = subprocess.run([sys.executable, "-I", "-B", str(HERE / "matrix.py"), "run", "--families",
                                "discovered_change", "--sessions", "2", "--seeds", "1", "2", "--arms", "langspan",
@@ -261,7 +245,6 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(((out / "matrix.jsonl").stat().st_mode & 0o777), 0o600)
 
     def test_a_kept_record_is_reused_only_for_the_same_agent_and_schema(self):
-        # In process: every case here is decided before any driver starts.
         live, dry = json.dumps(record("worktrees", 1, dry_run=False)), json.dumps(record("worktrees", 1))
         cases = [("standin", dry, "kept"), ("claude", live, "kept"), ("claude", dry, "agent_mismatch"),
                  ("standin", live, "agent_mismatch"), ("claude", "{", "unusable_record"),
@@ -350,7 +333,7 @@ class StopTests(unittest.TestCase):
             while live_processes([child.pid]):
                 self.assertLess(time.monotonic(), deadline, "process %d did not exit" % child.pid)
                 time.sleep(.05)
-            os.kill(child.pid, 0)  # Still a zombie: not yet reaped.
+            os.kill(child.pid, 0)
             self.pids.write_text(str(child.pid))
             self.assert_gone([child.pid])
         finally:
@@ -395,8 +378,6 @@ class MatrixDryRun(unittest.TestCase):
                               timeout=1800)
 
     def test_a_dry_run_matrix_keeps_every_trial_and_resumes(self):
-        # Real dry-run trials (Git, child processes, the coordinator): what is
-        # verified is the matrix run end to end, its resume and its report.
         langspan = os.environ.get("LANGSPAN_BENCH_LANGSPAN")
         if not langspan:
             raise AssertionError("set LANGSPAN_BENCH_LANGSPAN to the langspan binary built from this checkout")
@@ -406,8 +387,6 @@ class MatrixDryRun(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         names = ["discovered_change-n2-s1-%s" % arm for arm in driver.ARMS]
         self.assertTrue(all((out / name / "record.json").is_file() for name in names))
-        # Run again with a trial planted that has a directory and no record:
-        # nothing is repeated and the planted trial is reported incomplete.
         (out / "discovered_change-n2-s2-worktrees").mkdir()
         done = self.matrix("run", *common, "--seeds", "1", "2", "--arms", "worktrees")
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
@@ -453,8 +432,6 @@ class ReworkPerOutcome(unittest.TestCase):
         rework = groups["langspan"]["rework"]
         self.assertEqual(rework["repair_tokens_mean"], {"this_arm": 500.0, "worktrees": 4000.0})
         self.assertEqual(rework["trials"], {"this_arm": 2, "worktrees": 2})
-        # (4000 - 500) x 2 trials / 3 adapted refusals; the abandoned and
-        # retried_unchanged ones add nothing to it.
         self.assertEqual((rework["adapted"], rework["avoided_per_adapted"]), (3, 2333))
         self.assertEqual(rework["by_outcome"]["adapted"], {"refusals": 3, "trials": 2, "repair_tokens": 1000})
         self.assertEqual(rework["by_outcome"]["abandoned"], {"refusals": 1, "trials": 1, "repair_tokens": 1000})

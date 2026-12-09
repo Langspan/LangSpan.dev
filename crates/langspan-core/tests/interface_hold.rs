@@ -137,7 +137,6 @@ fn admitted(state: &mut State, id: &str, by: &str, path: &str, now: u64) -> bool
 #[test]
 fn a_dependent_write_is_held_once_with_the_change_and_its_retry_is_admitted() {
     let mut state = ready();
-    // Before the change exists there is nothing to tell.
     assert!(admitted(&mut state, "early", "s1", "src/b.rs", 10));
     change(
         &mut state,
@@ -146,7 +145,6 @@ fn a_dependent_write_is_held_once_with_the_change_and_its_retry_is_admitted() {
         vec!["src/b.rs".into()],
         20,
     );
-    // A file the notice does not list, and the changer's own dependent.
     assert!(admitted(&mut state, "other", "s1", "src/c.rs", 30));
     assert!(admitted(&mut state, "own", "s0", "src/b.rs", 40));
 
@@ -171,18 +169,15 @@ fn a_dependent_write_is_held_once_with_the_change_and_its_retry_is_admitted() {
     assert!(!state.leases().contains_key("held"));
 
     assert!(admitted(&mut state, "retry", "s1", "src/b.rs", 60));
-    // A third session is told on its own write.
     assert!(!admitted(&mut state, "third", "s2", "src/b.rs", 70));
 }
 
 #[test]
 fn a_write_calling_a_changed_name_is_held_before_any_scan_lists_its_file() {
     let mut state = ready();
-    // No scan has found a dependent yet.
     change(&mut state, "n1", ("s0", "src/a.rs", "save"), Vec::new(), 10);
     let paths = ["src/c.rs".to_owned()];
     let calls = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
-    // A call to an unchanged name, and the changer's own call.
     let (outcome, _) = write(&mut state, "load", ("s1", &paths, &calls(&["load"])), 20);
     assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
     let (outcome, _) = write(&mut state, "own", ("s0", &paths, &calls(&["save"])), 30);
@@ -212,7 +207,6 @@ fn a_write_calling_a_changed_name_is_held_before_any_scan_lists_its_file() {
     let (outcome, _) = write(&mut state, "retry", ("s1", &paths, &calls(&["save"])), 50);
     assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
 
-    // The names are bounded as a write check's calls are.
     for called in [
         vec![String::new()],
         vec!["f".to_owned(); 65],
@@ -356,7 +350,6 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
 
 fn check(steps: &[Step]) -> Result<(), TestCaseError> {
     let mut state = ready();
-    // (session, notice) pairs the event stream shows as told.
     let mut told: BTreeSet<(String, String)> = BTreeSet::new();
     for (i, step) in steps.iter().enumerate() {
         let now = 100 + 10 * i as u64;
@@ -394,9 +387,6 @@ fn check(steps: &[Step]) -> Result<(), TestCaseError> {
                     .filter(|(i, _)| calls & (1 << i) != 0)
                     .map(|(_, name)| (*name).to_owned())
                     .collect();
-                // Other sessions' notices that list a written file or
-                // changed a called name, as stored: the invariant's input,
-                // not its answer.
                 let listing: Vec<String> = state
                     .interface_notices()
                     .values()

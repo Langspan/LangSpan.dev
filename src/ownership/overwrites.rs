@@ -1,4 +1,4 @@
-use crate::journal::{Entry, written_lines};
+use crate::ownership::journal::{Entry, written_lines};
 use crate::regions::line_diff::joined;
 use langspan_core::{LINE_HORIZON_MS, LineRange, MAX_WRITTEN, WrittenLines};
 use std::collections::BTreeMap;

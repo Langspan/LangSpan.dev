@@ -1,4 +1,4 @@
-use crate::{ids::is_own, journal, regions::line_keys::Lines};
+use crate::{ids::is_own, ownership::journal, regions::line_keys::Lines};
 use langspan_core::{LineRange, MAX_TRAIL_FACTS, TRAIL_FILES, TRAIL_RANGES, TrailFacts, TrailFile};
 use std::{collections::BTreeSet, path::Path, time::Instant};
 
@@ -15,7 +15,6 @@ pub(crate) fn trail_facts(
         .into_iter()
         .filter(|entry| is_own(session_id, &entry.session_id))
         .collect();
-    // Files by newest own write, newest first.
     let mut paths: Vec<(u64, &str)> = Vec::new();
     for entry in &entries {
         match paths.iter_mut().find(|(_, path)| *path == entry.path) {
@@ -114,7 +113,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         let (state, root) = (base.join("state"), base.join("root"));
         std::fs::create_dir_all(&root).unwrap();
-        crate::local::private_directory(&state).unwrap();
+        crate::fs::local::private_directory(&state).unwrap();
         for index in 0..200 {
             let path = format!("src/m{index}.rs");
             journal::write_for_test(&state, &root, &format!("op-{index}"), "a", &path);

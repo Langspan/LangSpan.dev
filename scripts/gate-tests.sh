@@ -1,18 +1,4 @@
 #!/usr/bin/env sh
-# The landing gate's test names (issue #877). `langspan land` refuses a
-# landing only for failures its base lacks: the gate names its failed tests
-# in LANGSPAN_GATE_FAILURES, and the base runs only those, named in
-# LANGSPAN_GATE_ONLY (docs/usage/checks-and-landing.md).
-#
-#   gate-tests.sh names LOG    the tests a nextest run's summary in LOG names
-#                              as failed every try, as "BINARY_ID TEST", one
-#                              per line; flaky ones, which passed a later
-#                              try, are left out
-#   gate-tests.sh filter FILE  a nextest filterset that selects exactly the
-#                              tests FILE names, one "BINARY_ID TEST" per line
-#
-# The names are data: one that isn't a plain binary ID and test name is
-# refused, so it can't change the filterset.
 set -eu
 usage() {
   echo "usage: gate-tests.sh names LOG | gate-tests.sh filter FILE" >&2
@@ -21,8 +7,6 @@ usage() {
 [ $# -eq 2 ] || usage
 case $1 in
   names)
-    # After "Summary [", each line with a "] " is one test's final status:
-    # "  TRY 3 FAIL [   0.005s] (2/3) langspan::graph tests::x".
     awk '
       /^ *Summary \[/ { summary = 1; next }
       summary && /\] / {

@@ -1,24 +1,23 @@
 #!/usr/bin/env bash
-# Capture the hook events a real Cursor CLI sends to LangSpan, so they can
-# replace the constructed fixtures in fixtures/cursor-constructed
-# (docs/adr/0032-cursor-adapter.md, "Taking a real capture").
-#
-# Usage: bash scripts/capture-cursor.sh DIR [--trust]
-#
-# The owner runs this. It never signs in and never reads Cursor's account
-# files: it asks `cursor-agent status` and stops unless that reports a
-# signed-in account. It runs two short model turns in a new throwaway
-# repository under DIR, through LangSpan's project-level Cursor hooks with
-# LANGSPAN_CAPTURE_DIR set, and leaves the raw events in DIR/capture (0600).
-# They contain local paths and may contain the account email: clean them
-# before committing anything.
-#
-# Cursor runs project hooks only in a trusted workspace. Either trust the
-# repository this script prints by running `cursor-agent` in it once, or pass
-# --trust to have this script pass `--trust` for that one directory.
 set -euo pipefail
-# The hook writes raw events as they arrive: owner-only from the start.
 umask 077
+
+usage() {
+  cat <<'EOF'
+Capture the hook events a real Cursor CLI sends to LangSpan (ADR 0032).
+
+Usage: bash scripts/capture-cursor.sh DIR [--trust]
+
+Checks `cursor-agent status` and stops unless signed in, runs two short turns in
+a throwaway repository under DIR with LANGSPAN_CAPTURE_DIR set, and writes raw
+events to DIR/capture (0600). Clean local paths and email before committing.
+Pass --trust to pass `--trust` to cursor-agent for that directory.
+EOF
+}
+
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
 
 DIR=${1:?usage: bash scripts/capture-cursor.sh DIR [--trust]}
 TRUST=${2:-}
@@ -27,7 +26,6 @@ LANGSPAN=${LANGSPAN:-target/release/langspan}
 LANGSPAN=$(cd "$(dirname "$LANGSPAN")" && pwd)/$(basename "$LANGSPAN")
 command -v cursor-agent >/dev/null || { echo "cursor-agent is not on PATH" >&2; exit 1; }
 
-# Signed in, or nothing runs. Only the status line is read; it is not printed.
 if ! cursor-agent status 2>&1 | grep -q 'Logged in'; then
   echo "cursor-agent is not signed in. Run \`cursor-agent login\` yourself, then run this again." >&2
   exit 1
@@ -41,7 +39,6 @@ CAPTURE="$DIR/capture"
 case "$CAPTURE" in
   *[\'\"\\\|\&]*) echo "choose a DIR without quotes, backslashes, | or &" >&2; exit 1 ;;
 esac
-# One run, one workspace and one holder: a second run never reuses the first's.
 RUN=$(basename "$REPO" | tr -c 'A-Za-z0-9\n' '-')
 WORKSPACE="capture-$RUN"
 mkdir -p "$CAPTURE"
@@ -58,7 +55,6 @@ git -C "$REPO" -c user.name=capture -c user.email=capture@example.invalid commit
 # match LangSpan's exact shape, which is fine in a throwaway repository.
 sed -i.bak "s|\"LANGSPAN_MANAGED=cursor:v1 |\"LANGSPAN_CAPTURE_DIR='$CAPTURE' LANGSPAN_MANAGED=cursor:v1 |" "$REPO/.cursor/hooks.json"
 rm "$REPO/.cursor/hooks.json.bak"
-# Only `ls` runs without a prompt, and only in this repository.
 printf '{"permissions":{"allow":["Shell(ls)"],"deny":[]}}\n' > "$REPO/.cursor/cli.json"
 
 FLAGS=(-p --output-format text)

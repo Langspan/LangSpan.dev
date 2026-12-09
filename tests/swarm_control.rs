@@ -20,7 +20,6 @@ use serde_json::Value;
 use std::{
     ffi::OsString,
     fs,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
     time::Duration,
@@ -52,19 +51,13 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        // macOS limits a socket path to 104 bytes; tmux's lives under TMUX_TMPDIR.
-        let tmp = if cfg!(target_os = "macos") {
-            PathBuf::from("/tmp")
-        } else {
-            std::env::temp_dir()
-        };
-        let base = support::scratch_dir_in(&tmp, "lsc");
+        let base = support::scratch_dir("lsc");
         for dir in ["home", "bin", "tools", "t"] {
             fs::create_dir(base.join(dir)).unwrap();
         }
         let tmux =
             langspan::tmux::resolve_program("tmux", std::env::var_os("PATH").as_deref()).unwrap();
-        std::os::unix::fs::symlink(tmux, base.join("tools/tmux")).unwrap();
+        std::os::unix::fs::symlink(tmux, base.join("bin/tmux")).unwrap();
         let mut fixture = Self { base, daemon: None };
         let root = fixture.root();
         fs::create_dir(&root).unwrap();
@@ -74,6 +67,7 @@ impl Fixture {
         support::git_fixed_date(&root, &["commit", "--quiet", "-m", "init"]);
         let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
         support::in_home(&mut daemon, &fixture.home())
+            .env("PATH", fixture.path())
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
             .arg(support::socket_fits(fixture.state()))
@@ -94,9 +88,7 @@ impl Fixture {
         self.base.join("home")
     }
     fn path(&self) -> OsString {
-        let mut dirs = vec![self.base.join("bin"), self.base.join("tools")];
-        dirs.extend(std::env::split_paths(&support::path_without_agents()));
-        std::env::join_paths(dirs).unwrap()
+        support::launch_path(&self.base.join("bin"))
     }
     fn env(&self) -> Env {
         Env {
@@ -106,6 +98,8 @@ impl Fixture {
                 tmux_tmpdir: Some(self.base.join("t")),
                 home: Some(self.home()),
                 path: Some(self.path()),
+                #[cfg(debug_assertions)]
+                call_timeout: None,
             },
             swarm: None,
             home: Some(self.home()),
@@ -120,6 +114,7 @@ impl Fixture {
         fs::write(self.home().join(".claude.json"), "{}").unwrap();
         let mut install = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let output = support::in_home(&mut install, &self.home())
+            .env("PATH", self.path())
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(self.state())
@@ -165,7 +160,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 send() {{
-  sed "s/@SESSION@/$session/" "{base}/$1.json" | LANGSPAN_TEST_HOST_PID= sh -c "$2" >> "{base}/hooks.log" 2>&1
+  sed "s/@SESSION@/$session/" "{base}/$1.json" | LANGSPAN_TEST_HOST_PID= LANGSPAN_AUTOSTART=off sh -c "$2" >> "{base}/hooks.log" 2>&1
 }}
 send session-start "$(cat "{base}/session-start.cmd")"
 while read -r line; do
@@ -176,12 +171,13 @@ done
 "#
         );
         let path = self.base.join("bin/claude");
-        fs::write(&path, script).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        support::write_executable(&path, script);
     }
 
     fn tmux(&self, args: &[&str]) -> String {
         let out = Process::new("tmux")
+            .env("PATH", self.path())
+            .env("LANGSPAN_AUTOSTART", "off")
             .args(["-L", &private_socket_name(&self.state())])
             .args(args)
             .env_remove("TMUX")
@@ -212,6 +208,7 @@ done
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = Process::new("tmux")
+            .env("PATH", self.path())
             .args(["-L", &private_socket_name(&self.state()), "kill-server"])
             .env("TMUX_TMPDIR", self.base.join("t"))
             .env_remove("TMUX")
@@ -263,7 +260,6 @@ fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
                 .all(|m| m.state == SwarmMemberState::Joined)
         })
     });
-    // The command the swarm's settings file runs for a permission dialog.
     let settings: Value = serde_json::from_slice(&fs::read(&launched.settings).unwrap()).unwrap();
     fs::write(
         fixture.base.join("permission.cmd"),
@@ -277,7 +273,6 @@ fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
     let title = || fixture.tmux(&["display-message", "-p", "-t", window, "#{@langspan_title}"]);
     let name = || fixture.tmux(&["display-message", "-p", "-t", window, "#{window_name}"]);
 
-    // The second member asks for a permission.
     let worker = &launched.members[1];
     fixture.tmux(&["send-keys", "-t", &worker.pane_id, "permission", "Enter"]);
     support::wait_until("the worker waits", Duration::from_secs(10), || {
@@ -303,7 +298,6 @@ fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
         },
     );
 
-    // From the control pane, the jump key reaches the waiting pane.
     fixture.tmux(&["select-pane", "-t", &launched.control_pane]);
     assert_eq!(active(), launched.control_pane);
     fixture.tmux(&["send-keys", "-t", &launched.control_pane, "w"]);
@@ -313,7 +307,6 @@ fn the_control_pane_names_who_waits_and_moves_focus_to_its_pane() {
         || active() == worker.pane_id,
     );
 
-    // Back in the control pane, Enter focuses the selected lane: the lead.
     fixture.tmux(&["select-pane", "-t", &launched.control_pane]);
     fixture.tmux(&["send-keys", "-t", &launched.control_pane, "Enter"]);
     support::wait_until("Enter focuses the lead", Duration::from_secs(10), || {
@@ -383,6 +376,8 @@ fn member_and_outside_session_cannot_stop_the_owners_panes() {
         );
         let mut cli = Process::new(env!("CARGO_BIN_EXE_langspan"));
         let result = support::in_home(&mut cli, &f.home())
+            .env("PATH", f.path())
+            .env("LANGSPAN_AUTOSTART", "off")
             .current_dir(f.root())
             .env_remove("LANGSPAN_SWARM_MEMBER")
             .arg("--state-dir")
@@ -410,4 +405,34 @@ fn member_and_outside_session_cannot_stop_the_owners_panes() {
             );
         }
     }
+}
+
+#[test]
+fn fake_host_hooks_never_autostart_a_daemon_after_fixture_stops_its_own() {
+    if !require_tmux() {
+        return;
+    }
+    let mut f = Fixture::new();
+    f.install();
+    drop(f.daemon.take());
+    let output = Process::new(f.base.join("bin/claude"))
+        .current_dir(f.root())
+        .env("HOME", f.home())
+        .env("PATH", f.path())
+        .env("LANGSPAN_STATE_DIR", f.state())
+        .env_remove("LANGSPAN_AUTOSTART")
+        .args(["--session-id", "11111111-1111-1111-1111-111111111111"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        !langspan::ipc::autostart::running(&f.state()).unwrap(),
+        "fake claude hook autostarted an unowned daemon for {}",
+        f.state().display()
+    );
+    assert!(
+        !f.state().join("daemon.log").exists(),
+        "fake claude hook wrote daemon.log (autostart was not disabled)"
+    );
 }

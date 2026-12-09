@@ -45,18 +45,14 @@ impl McpAdapter {
             .ok()
             .flatten()
         else {
-            eprintln!(
-                "{}",
-                json!({"level":"warn","event":"push_unavailable","detail":"no claude host process found above this server; messages wait for the next hook"})
+            crate::text::log_line::log_json(
+                &json!({"level":"warn","event":"push_unavailable","detail":"no claude host process found above this server; messages wait for the next hook"}),
             );
             return;
         };
         while !peer.is_transport_closed() {
             if let Err(detail) = self.listen(&host, &peer).await {
-                eprintln!(
-                    "{}",
-                    json!({"level":"warn","event":"push_listener_lost","detail":detail.to_string()})
-                );
+                listener_lost(&mut std::io::stderr().lock(), &detail.to_string());
             }
             wait_for_deadline_async(tokio::time::Instant::now() + AGAIN_AFTER).await;
         }
@@ -68,11 +64,11 @@ impl McpAdapter {
         host: &ProcessIdentity,
         peer: &rmcp::Peer<rmcp::RoleServer>,
     ) -> Result<(), crate::Error> {
-        crate::local::check_endpoint(&self.state_dir)?;
+        crate::fs::local::check_endpoint(&self.state_dir)?;
         let (reader, mut writer) = tokio::io::split(connect(&self.state_dir).await?);
         let mut reader = BufReader::new(reader);
         handshake(&mut reader, &mut writer, host).await?;
-        eprintln!("{}", json!({"level":"info","event":"push_listening"}));
+        crate::text::log_line::log_json(&json!({"level":"info","event":"push_listening"}));
         while let Some(frame) = read_frame(&mut reader).await? {
             let pushed: Pushed =
                 serde_json::from_value(frame).map_err(|error| format!("message frame: {error}"))?;
@@ -83,8 +79,6 @@ impl McpAdapter {
             peer.send_notification(ServerNotification::CustomNotification(event))
                 .await
                 .map_err(|error| format!("notify the host: {error}"))?;
-            // Recorded as delivered, so the next briefing does not repeat
-            // it; a failure here repeats it rather than losing it.
             let ack = Command::AckMessage {
                 session_id: pushed.session_id,
                 message_id: pushed.message_id.clone(),
@@ -155,7 +149,7 @@ async fn connect(state_dir: &std::path::Path) -> Result<tokio::net::UnixStream, 
 async fn connect(
     state_dir: &std::path::Path,
 ) -> Result<tokio::net::windows::named_pipe::NamedPipeClient, crate::Error> {
-    let name = crate::local::pipe_name(state_dir)?;
+    let name = crate::fs::local::pipe_name(state_dir)?;
     let deadline = std::time::Instant::now() + CONNECT_TIMEOUT;
     langspan_windows::connect_pipe_async(&name, deadline)
         .await
@@ -195,10 +189,29 @@ async fn read_frame(
         .map_err(|error| format!("a frame from the coordinator: {error}").into())
 }
 
+fn listener_lost(out: &mut impl std::io::Write, detail: &str) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &json!({"level":"warn","event":"push_listener_lost","detail":detail}),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, duplex};
+
+    #[test]
+    fn a_push_listener_lost_record_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let detail =
+            "the coordinator closed the message connection during the handshake; ".repeat(3);
+        listener_lost(&mut out, &detail);
+        assert_eq!(
+            out.single_line(),
+            json!({"level":"warn","event":"push_listener_lost","detail":detail})
+        );
+    }
 
     fn sample_host() -> ProcessIdentity {
         ProcessIdentity {
@@ -287,7 +300,6 @@ mod tests {
         );
         assert_eq!(read_frame(&mut reader).await.unwrap(), None);
 
-        // Over the 64 KiB frame bound (even if valid JSON padded with spaces).
         let (client, mut server) = duplex(MAX_FRAME_BYTES * 2);
         let mut reader = BufReader::new(client);
         let mut oversized = vec![b' '; MAX_FRAME_BYTES];
@@ -296,7 +308,6 @@ mod tests {
         let error = read_frame(&mut reader).await.unwrap_err();
         assert!(error.to_string().contains("64 KiB"), "{error}");
 
-        // Unterminated line (EOF without trailing newline).
         let (client, mut server) = duplex(1024);
         let mut reader = BufReader::new(client);
         server.write_all(b"{\"type\":\"listening\"}").await.unwrap();
@@ -304,7 +315,6 @@ mod tests {
         let error = read_frame(&mut reader).await.unwrap_err();
         assert!(error.to_string().contains("newline"), "{error}");
 
-        // Malformed JSON.
         let (client, mut server) = duplex(1024);
         let mut reader = BufReader::new(client);
         server.write_all(b"{not-json\n").await.unwrap();

@@ -1,0 +1,70 @@
+# Ownership, primary consumer and shrink-only ceiling for every direct entry under scripts/ (#1297).
+# Owners name a namespace from docs/architecture.md.
+# Tab-separated rows:
+#   ceiling	N                       shrink-only ceiling on direct entries under scripts/
+#   scripts/NAME	OWNER	CONSUMER    file that invokes or reads scripts/NAME (must mention NAME)
+#   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
+ceiling	63
+scripts/advisory-ignores.py	checks	scripts/check.sh
+scripts/capture-codex.sh	hook	tests/capture_codex.rs
+scripts/capture-cursor.sh	hook	manual	docs/adr/0032-cursor-adapter.md
+scripts/capture-swarm-host.sh	swarm	tests/capture_swarm_host/deferral.py
+scripts/check.sh	checks	.github/workflows/check.yml
+scripts/ci-cache-prune.sh	checks	.github/workflows/check.yml
+scripts/ci-cache-size.sh	checks	scripts/ci-cache-prune.sh
+scripts/ci-changes.sh	checks	.github/workflows/check.yml
+scripts/ci-failed-tests.sh	checks	scripts/ci-shard-results.sh
+scripts/ci-fast-targets.sh	checks	scripts/check.sh
+scripts/ci-main-red.py	checks	.github/workflows/check.yml
+scripts/ci-shard-results.sh	checks	.github/workflows/check.yml
+scripts/ci-shards.py	checks	.github/workflows/check.yml
+scripts/ci-step-times.sh	checks	manual	docs/evidence/ci/pipeline.md
+scripts/ci-test-times.tsv	checks	scripts/ci-shards.py
+scripts/ci-trunk-sync.py	checks	.github/workflows/trunk-sync.yml
+scripts/cla.py	git	.github/workflows/cla.yml
+scripts/claims.py	checks	tests/claims.rs
+scripts/content-blocklist.txt	checks	scripts/content-check.py
+scripts/content-check.py	checks	.github/workflows/content.yml
+scripts/coverage-baseline.tsv	checks	scripts/coverage-report.py
+scripts/coverage-report.py	checks	scripts/coverage.sh
+scripts/coverage.sh	checks	.github/workflows/coverage.yml
+scripts/dashboard-browser-check.mjs	dashboard	tests/live/claude_live_view_scenes.rs
+scripts/delivery_report	person	tests/evidence_report.rs
+scripts/demo-two-developers.sh	cli	scripts/check.sh
+scripts/doc-read-set.py	checks	scripts/land-tier1.py
+scripts/evidence-report	person	tests/evidence_report.rs
+scripts/evidence-report.py	person	tests/evidence_report.rs
+scripts/experiment-ledger.py	checks	tests/engineering_knowledge.rs
+scripts/factory-intake.py	dispatch	manual	docs/factory/README.md
+scripts/fixed-sleeps.py	checks	.github/workflows/check.yml
+scripts/fixed-sleeps.tsv	checks	scripts/fixed-sleeps.py
+scripts/flaky-tests.py	checks	.github/workflows/check.yml
+scripts/frozen-decision-oracle.sh	checks	.github/workflows/decision-oracle.yml
+scripts/gate-tests.sh	checks	scripts/land-gate.sh
+scripts/gen-docs	cli	tests/tool_count_in_docs.rs
+scripts/gen-docs.py	cli	scripts/land-tier1.py
+scripts/github-drift.py	git	tests/ci_workflows.rs
+scripts/golden-stores.sh	store	scripts/release-fixtures.sh
+scripts/homebrew-formula.sh	install	.github/workflows/release.yml
+scripts/install-ci-tools.sh	checks	.github/workflows/check.yml
+scripts/install.sh	install	.github/workflows/release.yml
+scripts/knowledge-check.py	checks	scripts/land-tier1.py
+scripts/land-gate.sh	checks	.langspan/land.json
+scripts/land-precheck.py	checks	scripts/ratchets/test_land_precheck.py
+scripts/land-tier1.py	checks	scripts/land-gate.sh
+scripts/measure-ci.sh	checks	tests/measure_ci.rs
+scripts/model-refs.py	checks	scripts/land-tier1.py
+scripts/queue-receipts.py	checks	scripts/watch-merge-queue.py
+scripts/ratchets	checks	tests/ratchets.rs
+scripts/ratchets.py	checks	tests/ratchets.rs
+scripts/release-fixtures.sh	protocol	.github/workflows/release.yml
+scripts/skill-size.py	cli	scripts/land-tier1.py
+scripts/slow-tests.py	checks	.github/workflows/check.yml
+scripts/stray-followers.py	checks	scripts/land-gate.sh
+scripts/test-deadlines.py	checks	tests/ratchets.rs
+scripts/test-foreign-home.sh	checks	scripts/check.sh
+scripts/test-integrity.py	checks	scripts/verify-promotion.sh
+scripts/trunk-hold.py	checks	.github/workflows/check.yml
+scripts/verify-promotion.sh	checks	.langspan/promotion.json
+scripts/watch-merge-queue.py	checks	.github/workflows/trunk-hold-watch.yml
+scripts/wire-fields.py	protocol	scripts/release-fixtures.sh

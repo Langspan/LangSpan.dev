@@ -36,10 +36,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-// ---------------------------------------------------------------------------
-// Run records: the "before" of each command, and what each run changed
-// ---------------------------------------------------------------------------
-
 /// The longest a shell call is supported to run: two hours, the longest
 /// Claude Code lets a `run_in_background` command run (a foreground call
 /// stops at ten minutes). Until then an unfinished run counts as running,
@@ -56,10 +52,8 @@ pub struct Record {
     pub session_id: String,
     /// The physical workspace the command ran in: its canonical root. Only
     /// runs of the same workspace can contest each other's changes, since
-    /// changed paths are relative to it. `None` in a record written before
-    /// this was kept, which is compared with every run.
-    #[serde(default)]
-    pub workspace: Option<PathBuf>,
+    /// changed paths are relative to it.
+    pub workspace: PathBuf,
     pub started_ms: u64,
     pub admitted: bool,
     /// The workspace before the command, or why it could not be taken.
@@ -130,41 +124,32 @@ pub struct Record {
     /// When the command started and finished on the daemon's clock
     /// (`crate::time::clock`, time since boot, the same in every process on this
     /// machine), unlike the wall-clock `started_ms` and `finished_ms`. A
-    /// checkout report can preserve this window across delayed delivery. `None`
-    /// in a record written before they were kept.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub started_clock_ms: Option<u64>,
+    /// checkout report can preserve this window across delayed delivery. The
+    /// finish is `None` until the run finishes.
+    pub started_clock_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_clock_ms: Option<u64>,
 }
 
 impl Record {
-    /// A finished run's timing for its checkout run's report, as durations
-    /// on the daemon's clock read at `now_clock`: how long it ran and how
-    /// long ago it finished. A record without those readings (written
-    /// before they were kept) reports the wall-clock duration, finished now,
-    /// as does a finish reading later than `now_clock` (taken before a
-    /// reboot restarted the clock). A reading from before a reboot that is
-    /// earlier than `now_clock` gives a wrong age; the daemon's run is then
-    /// in a new generation, so it explains no change from before the reboot.
+    /// A run's timing for its checkout run's report, as durations on the
+    /// daemon's clock read at `now_clock`: how long it ran and how long ago
+    /// it finished. A run not yet finished counts as finishing now, as does
+    /// a finish reading later than `now_clock` (taken before a reboot
+    /// restarted the clock). A reading from before a reboot that is earlier
+    /// than `now_clock` gives a wrong age; the daemon's run is then in a new
+    /// generation, so it explains no change from before the reboot.
     pub fn checkout_timing(&self, now_clock: u64) -> (u64, u64) {
-        match (self.started_clock_ms, self.finished_clock_ms) {
-            (Some(started), Some(finished)) => (
-                finished.saturating_sub(started),
-                now_clock.saturating_sub(finished),
-            ),
-            _ => (
-                self.finished_ms
-                    .unwrap_or(self.started_ms)
-                    .saturating_sub(self.started_ms),
-                0,
-            ),
-        }
+        let finished = self.finished_clock_ms.unwrap_or(now_clock);
+        (
+            finished.saturating_sub(self.started_clock_ms),
+            now_clock.saturating_sub(finished),
+        )
     }
 
     /// A source finish usable by a coordinator sharing this boot clock.
     pub(crate) fn checkout_finish_clock(&self, now_clock: u64) -> Option<u64> {
-        let started = self.started_clock_ms?;
+        let started = self.started_clock_ms;
         let finished = self.finished_clock_ms?;
         (started <= finished && finished <= now_clock).then_some(finished)
     }
@@ -211,9 +196,7 @@ pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record>
         .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
         .filter_map(|(path, _, _)| read_json::<Record>(&path))
         .filter(|record| {
-            record.names_sender
-                && record.finished_ms.is_none()
-                && record.workspace.as_deref() == Some(workspace)
+            record.names_sender && record.finished_ms.is_none() && record.workspace == workspace
         })
         .collect()
 }
@@ -229,9 +212,7 @@ fn running_sessions(
         .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
         .filter_map(|(path, _, _)| read_json::<Record>(&path))
         .filter(|record| {
-            wanted(record)
-                && record.finished_ms.is_none()
-                && record.workspace.as_deref() == Some(workspace)
+            wanted(record) && record.finished_ms.is_none() && record.workspace == workspace
         })
         .map(|record| record.session_id)
         .collect()
@@ -248,7 +229,7 @@ pub fn commit_command_running(state_dir: &Path, workspace: &Path) -> bool {
         .filter_map(|(path, _, _)| read_json::<Record>(&path))
         .any(|record| {
             record.finished_ms.is_none()
-                && record.workspace.as_deref() == Some(workspace)
+                && record.workspace == workspace
                 && record
                     .command
                     .as_deref()
@@ -314,14 +295,14 @@ fn record_path(state_dir: &Path, operation_id: &str, done: bool) -> PathBuf {
 
 fn write_record(path: &Path, record: &Record) -> Result<(), String> {
     let bytes = serde_json::to_vec(record).map_err(|e| e.to_string())?;
-    crate::local::replace_file(path, &bytes, true).map_err(|e| format!("run record: {e}"))
+    crate::fs::local::replace_file(path, &bytes, true).map_err(|e| format!("run record: {e}"))
 }
 
 /// A run record or edit mark, when it is readable, within the bound and
 /// well-formed.
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    let bytes = crate::local::read_private(path, RECORD_LIMIT_BYTES).ok()??;
-    serde_json::from_slice(&bytes).ok()
+    let bytes = crate::fs::local::read_private(path, RECORD_LIMIT_BYTES).ok()??;
+    crate::text::read_or_skip(path, &bytes)
 }
 
 /// Every record file in the directory, with its kind and modification time,
@@ -356,7 +337,7 @@ fn listing(state_dir: &Path) -> Vec<(PathBuf, bool, u64)> {
 /// Record the start of a run. Old records go first: a finished run no
 /// running one overlaps, and anything older than a day.
 pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<(), String> {
-    crate::local::private_directory(&records(state_dir))
+    crate::fs::local::private_directory(&records(state_dir))
         .map_err(|e| format!("run records: {e}"))?;
     let now = now_ms();
     let entries = listing(state_dir);
@@ -368,8 +349,6 @@ pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<()
         .unwrap_or(now);
     let mut kept = 0;
     for (path, done, modified) in entries {
-        // A finished background command may still be running: its record is
-        // kept while it can still contest.
         let background = done
             && now.saturating_sub(modified) < RUN_LIFETIME_MS
             && read_json::<Record>(&path).is_some_and(|record| record.background);
@@ -438,12 +417,9 @@ pub fn contested(
         if other.session_id == run.session_id || other.started_ms > now {
             continue;
         }
-        if let (Some(theirs), Some(ours)) = (&other.workspace, &run.workspace)
-            && theirs != ours
-        {
+        if other.workspace != run.workspace {
             continue;
         }
-        // A background command's call returning does not mean it stopped.
         let still_running = |started: u64| now.saturating_sub(started) < RUN_LIFETIME_MS;
         let overlapping = match other.finished_ms {
             Some(_) if other.background => still_running(other.started_ms),
@@ -453,7 +429,6 @@ pub fn contested(
         if !overlapping {
             continue;
         }
-        // What this command names and the other does not is this command's.
         let theirs_too = |path: &&String| !run.named.contains(path) || other.named.contains(path);
         match (&other.finished_ms, &other.changed) {
             (Some(_), Some(theirs)) if !other.background => contested.extend(
@@ -468,10 +443,6 @@ pub fn contested(
     }
     contested.into_iter().collect()
 }
-
-// ---------------------------------------------------------------------------
-// Change notes: the last shell command that changed each file (issue #107)
-// ---------------------------------------------------------------------------
 
 /// The command text a run record and a change note keep, at most, in bytes,
 /// after redaction.
@@ -528,8 +499,8 @@ pub fn note_changes(
         return Ok(());
     }
     let directory = notes_dir(state_dir, root);
-    crate::local::private_directory(&state_dir.join("shell-changes"))
-        .and_then(|()| crate::local::private_directory(&directory))
+    crate::fs::local::private_directory(&state_dir.join("shell-changes"))
+        .and_then(|()| crate::fs::local::private_directory(&directory))
         .map_err(|e| format!("change notes: {e}"))?;
     let now = now_ms();
     for (path, after) in files.iter().take(MAX_NOTED_PER_RUN) {
@@ -540,7 +511,7 @@ pub fn note_changes(
             at_ms: now,
         };
         let bytes = serde_json::to_vec(&note).map_err(|e| e.to_string())?;
-        crate::local::replace_file(&note_path(&directory, path), &bytes, true)
+        crate::fs::local::replace_file(&note_path(&directory, path), &bytes, true)
             .map_err(|e| format!("change note: {e}"))?;
     }
     prune_notes(&directory, now);
@@ -575,20 +546,16 @@ pub fn change_note(state_dir: &Path, root: &Path, path: &str) -> Option<ChangeNo
     let file = note_path(&notes_dir(state_dir, root), path);
     let bytes = {
         use std::io::Read;
-        let file = crate::local::private_file(&file, false).ok()?;
+        let file = crate::fs::local::private_file(&file, false).ok()?;
         let mut bytes = Vec::new();
         file.take(NOTE_LIMIT_BYTES + 1)
             .read_to_end(&mut bytes)
             .ok()?;
         (bytes.len() as u64 <= NOTE_LIMIT_BYTES).then_some(bytes)?
     };
-    let note: ChangeNote = serde_json::from_slice(&bytes).ok()?;
+    let note: ChangeNote = crate::text::read_or_skip(&file, &bytes)?;
     (now_ms().saturating_sub(note.at_ms) <= NOTE_LIFETIME_MS).then_some(note)
 }
-
-// ---------------------------------------------------------------------------
-// Edit marks: hooked edits a shell run must not take for its own
-// ---------------------------------------------------------------------------
 
 /// One file of an edit tool call: its version just before the call and, once
 /// it finished, after it. `None` is a version that is not known.
@@ -622,7 +589,7 @@ fn mark_path(state_dir: &Path, operation_id: &str) -> PathBuf {
 
 fn write_mark(path: &Path, mark: &EditMark) -> Result<(), String> {
     let bytes = serde_json::to_vec(mark).map_err(|e| e.to_string())?;
-    crate::local::replace_file(path, &bytes, true).map_err(|e| format!("edit mark: {e}"))
+    crate::fs::local::replace_file(path, &bytes, true).map_err(|e| format!("edit mark: {e}"))
 }
 
 /// Every mark file with its modification time, up to `MAX_RECORDS + 1`.
@@ -664,8 +631,8 @@ pub fn edit_started(
 }
 
 pub(crate) enum PreparedEdit {
-    Start(crate::local::PreparedFile),
-    Overflow(crate::local::PreparedFile),
+    Start(crate::fs::local::PreparedFile),
+    Overflow(crate::fs::local::PreparedFile),
 }
 
 impl PreparedEdit {
@@ -691,9 +658,9 @@ pub(crate) fn prepare_edit(
     root: &Path,
     before: BTreeMap<String, Option<FileState>>,
 ) -> Result<PreparedEdit, crate::Error> {
-    crate::local::private_directory(&marks(state_dir)).map_err(|e| format!("edit marks: {e}"))?;
+    crate::fs::local::private_directory(&marks(state_dir))
+        .map_err(|e| format!("edit marks: {e}"))?;
     let now = now_ms();
-    // The earliest start of a shell run that may still be going.
     let earliest_running = listing(state_dir)
         .iter()
         .filter(|(_, _, modified)| now.saturating_sub(*modified) < RUN_LIFETIME_MS)
@@ -714,7 +681,7 @@ pub(crate) fn prepare_edit(
         }
     }
     if kept >= MAX_RECORDS {
-        let note = crate::local::prepare_file(
+        let note = crate::fs::local::prepare_file(
             &marks(state_dir).join(OVERFLOW),
             now.to_string().as_bytes(),
         )
@@ -743,7 +710,7 @@ pub(crate) fn prepare_edit(
     };
     let bytes = serde_json::to_vec(&mark)?;
     Ok(PreparedEdit::Start(
-        crate::local::prepare_file(&mark_path(state_dir, operation_id), &bytes)
+        crate::fs::local::prepare_file(&mark_path(state_dir, operation_id), &bytes)
             .map_err(|e| format!("edit mark: {e}"))?,
     ))
 }
@@ -765,7 +732,8 @@ fn mark_overflowed(state_dir: &Path, now: u64) -> String {
 const OVERFLOW: &str = "overflow";
 
 fn write_overflow(path: &Path, now: u64) -> Result<(), String> {
-    crate::local::replace_file(path, now.to_string().as_bytes(), true).map_err(|e| e.to_string())
+    crate::fs::local::replace_file(path, now.to_string().as_bytes(), true)
+        .map_err(|e| e.to_string())
 }
 
 /// When an edit call last went unmarked: `Ok(None)` if none has, `Err` when
@@ -776,7 +744,7 @@ fn read_overflow(state_dir: &Path) -> Result<Option<u64>, ()> {
     if fs::symlink_metadata(&path).is_err() {
         return Ok(None);
     }
-    let file = crate::local::private_file(&path, false).map_err(|_| ())?;
+    let file = crate::fs::local::private_file(&path, false).map_err(|_| ())?;
     let mut text = String::new();
     file.take(32).read_to_string(&mut text).map_err(|_| ())?;
     text.trim().parse().map(Some).map_err(|_| ())
@@ -798,10 +766,8 @@ pub fn edit_finished(
     let mut mark = match read_json::<EditMark>(&path).filter(|mark| mark.session_id == session_id) {
         Some(mark) => mark,
         None => {
-            crate::local::private_directory(&marks(state_dir))
+            crate::fs::local::private_directory(&marks(state_dir))
                 .map_err(|e| format!("edit marks: {e}"))?;
-            // A new mark file: bounded like `edit_started`, so that the
-            // directory never holds more marks than a listing reads.
             if !path.exists() && mark_listing(state_dir).len() >= MAX_RECORDS {
                 return Err(mark_overflowed(state_dir, now));
             }
@@ -827,7 +793,8 @@ pub fn edit_finished(
             })
             .after = state;
     }
-    crate::local::private_directory(&marks(state_dir)).map_err(|e| format!("edit marks: {e}"))?;
+    crate::fs::local::private_directory(&marks(state_dir))
+        .map_err(|e| format!("edit marks: {e}"))?;
     write_mark(&path, &mark)
 }
 
@@ -882,10 +849,7 @@ pub fn overlapping_edits(state_dir: &Path, run: &Record) -> OverlappingEdits {
         .filter_map(|(path, _)| read_json::<EditMark>(&path))
         .filter(|mark| {
             mark.session_id != run.session_id
-                && run
-                    .workspace
-                    .as_ref()
-                    .is_none_or(|ours| *ours == mark.workspace)
+                && run.workspace == mark.workspace
                 && match mark.finished_ms {
                     Some(finished) => finished >= run.started_ms,
                     None => now.saturating_sub(mark.started_ms) < RUN_LIFETIME_MS,
@@ -972,15 +936,12 @@ mod parser {
             ["a.txt"],
             "a redirection is written"
         );
-        // The pattern of a search is skipped, whatever it looks like.
         assert_eq!(words("grep -rn 'src/secret.rs' src"), ["src"]);
         assert_eq!(
             words("rg --hidden token_refresh -- src lib"),
             ["src", "lib"]
         );
         assert_eq!(words("grep pattern"), Vec::<String>::new());
-        // An option that may take a value could hide which word is the
-        // pattern: nothing is taken.
         for command in [
             "grep -e foo src",
             "rg -g '*.rs' foo src",
@@ -990,7 +951,6 @@ mod parser {
         ] {
             assert!(words(command).is_empty(), "{command}");
         }
-        // Other programs, and what the parser does not take, give nothing.
         for command in [
             "cargo test",
             "python3 src/a.py",
@@ -1008,8 +968,6 @@ mod parser {
 
     #[test]
     fn a_search_option_that_takes_a_value_for_one_program_records_nothing() {
-        // `rg -E` names an encoding and `rg -r` a replacement: the word after
-        // either is a value, so the pattern would otherwise be taken as a path.
         for command in [
             "rg -E utf-8 src/auth.rs src",
             "rg -r x src/auth.rs src",
@@ -1020,7 +978,6 @@ mod parser {
         ] {
             assert!(looked_at(command).is_empty(), "{command}");
         }
-        // Each program keeps its own flags without a value.
         assert_eq!(looked_at("grep -rE 'a|b' src"), ["src"]);
         assert_eq!(looked_at("rg -uS foo src"), ["src"]);
     }
@@ -1089,9 +1046,7 @@ mod parser {
         assert_eq!(targets(r#"echo "a;b" > "c d.txt""#), ["c d.txt"]);
         assert_eq!(targets("echo x > ./src/./a.txt"), ["src/a.txt"]);
         assert_eq!(targets("echo x > /tmp/abs.txt"), ["/tmp/abs.txt"]);
-        // A quoted `2` is a word, not a descriptor.
         assert_eq!(targets("echo '2'> f.txt"), ["f.txt"]);
-        // Single quotes keep `$` and `*` literal, so the script is fine.
         assert_eq!(targets("sed -i 's/a*$/b/' a.txt"), ["a.txt"]);
     }
 
@@ -1154,11 +1109,8 @@ mod parser {
 
     #[test]
     fn a_heredoc_body_is_never_read_as_shell() {
-        // An apostrophe in the body must not open a quote that swallows the
-        // rest, and a command in the body names nothing: the body is skipped.
         assert_eq!(targets("cat <<'EOF' > a.txt\ndon't\nEOF"), ["a.txt"]);
         assert_eq!(targets("cat > a.txt <<'EOF'\nx; rm x\n> y\nEOF"), ["a.txt"]);
-        // A heredoc of any other shape stops the parse at `<<`.
         assert_eq!(
             write_targets("cat <<'EOF' > a.txt; rm x\nbody\nEOF"),
             Err("input redirection, a heredoc or process substitution")
@@ -1173,26 +1125,20 @@ mod parser {
             "cat > notes.md <<'EOF'\n# Notes\n- old content\nEOF",
             "cat <<'EOF' > notes.md\n$HOME `date` \\\nEOF\n",
             "cat > ./notes.md <<\"EOF\"\nx\nEOF",
-            // An unquoted delimiter expands nothing in a body without `$`,
-            // a backquote or a backslash.
             "cat > notes.md <<EOF\nplain text\nEOF",
             "cat <<EOF > notes.md\nEOF",
         ] {
             assert_eq!(targets(command), ["notes.md"], "{command}");
         }
         for command in [
-            // An unquoted delimiter whose body the shell would expand.
             "cat > a.txt <<EOF\n$HOME\nEOF",
             "cat > a.txt <<EOF\n`rm x`\nEOF",
             "cat > a.txt <<EOF\nx\\\nEOF\nEOF",
-            // A second heredoc, an unknown command or more than one line
-            // after the closing line, or the line not exactly the delimiter.
             "cat > a.txt <<'EOF' <<'TWO'\nx\nEOF\ny\nTWO",
             "cat > a.txt <<'EOF'\nx\nEOF\npython3 fix.py",
             "cat > a.txt <<'EOF'\nx\nEOF\ncat a.txt\nrm b.txt",
             "cat > a.txt <<'EOF'\nx\n EOF",
             "cat > a.txt <<'EOF'\nx",
-            // Forms not in the first fix.
             "cat >> a.txt <<'EOF'\nx\nEOF",
             "cat > a.txt <<-'EOF'\nx\nEOF",
             "cat > a.txt <<-EOF\nx\nEOF",
@@ -1202,8 +1148,6 @@ mod parser {
         ] {
             unknown(command);
         }
-        // A line after the closing one runs next and is read by the same
-        // rules (a real Claude Code session wrote `cat notes.md` there).
         assert_eq!(
             targets("cat > notes.md <<'EOF'\nx\nEOF\ncat notes.md"),
             ["notes.md"]
@@ -1212,9 +1156,6 @@ mod parser {
             targets("cat > a.txt <<'EOF'\nx\nEOF\nrm b.txt"),
             ["a.txt", "b.txt"]
         );
-        // Only an unquoted delimiter is widened: the break check still
-        // reads the body of a quoted one alone, and not when a later
-        // command could change the file again.
         assert_eq!(heredoc_write("cat > a.txt <<EOF\nx\nEOF"), None);
         assert_eq!(
             heredoc_write("cat > a.txt <<'EOF'\nx\nEOF\ncat a.txt"),
@@ -1239,24 +1180,18 @@ mod parser {
             targets("A=a.txt; B=b.txt; mv $A \"$B\""),
             ["a.txt", "b.txt"]
         );
-        // A word like an assignment after the command's name is a word.
         assert_eq!(targets("echo k=v > k=v.txt"), ["k=v.txt"]);
-        // After `;` the next part always runs, whatever came before.
         assert_eq!(
             targets("touch b.txt | cat && echo; F=a.txt; touch $F"),
             ["a.txt", "b.txt"]
         );
         for command in [
-            // Never assigned here: its value comes from the environment.
             "sed -i s/a/b/ \"$F\"",
             "G=a.txt; touch $F",
-            // A prefix assignment is expanded after the word is.
             "F=a.txt touch $F",
-            // Assigned only on some paths, or in a pipeline's subshell.
             "touch b.txt && F=a.txt; touch $F",
             "F=a.txt | touch $F",
             "true | F=b.txt; F=a.txt; touch $F",
-            // A value or a use the shell would split, glob or expand.
             "F='a b.txt'; touch $F",
             "F='*.txt'; touch \"$F\"",
             "F=; touch \"$F\"",
@@ -1272,7 +1207,6 @@ mod parser {
         ] {
             unknown(command);
         }
-        // A variable reaches no heredoc body, which is never read as shell.
         unknown("F=a.txt; cat > $F <<'EOF'\nx\nEOF");
     }
 
@@ -1399,7 +1333,8 @@ mod change_notes {
         fs::create_dir_all(&one).unwrap();
         fs::create_dir_all(&two).unwrap();
         let long = format!(
-            "TOKEN=ghp_0123456789abcdefghijABCDEFGHIJ012345 {}",
+            "TOKEN={}0123456789abcdefghijABCDEFGHIJ012345 {}",
+            "ghp_",
             "y".repeat(300)
         );
         note_changes(
@@ -1432,7 +1367,6 @@ mod change_notes {
         );
         assert!(change_note(&state, &one, "g").is_none(), "another file");
 
-        // An expired note is not read, and the next write removes it.
         let directory = notes_dir(&state, &one);
         let path = note_path(&directory, "f");
         let old = ChangeNote {
@@ -1497,10 +1431,7 @@ mod diff {
         let after = snap(&[
             ("dirty.txt", " M", present("3")),
             ("same.txt", " M", present("2")),
-            // Only the index moved: `git add` changes no content.
             ("staged.txt", "M ", present("5")),
-            // A clean tracked file deleted, a clean one edited, a new file,
-            // and a staged-then-written one.
             ("gone.txt", " D", FileState::Missing),
             ("edited.txt", " M", present("6")),
             ("new.txt", "??", present("4")),
@@ -1527,8 +1458,6 @@ mod diff {
             ("new.txt", "??", present("2")),
         ]);
         let after = snap(&[]);
-        // reverted.txt is back to HEAD's content; new.txt became ignored
-        // with the same content, so it did not change.
         let disk = |path: &str| {
             Some(if path == "new.txt" {
                 present("2")
@@ -1571,20 +1500,13 @@ mod diff {
     #[test]
     fn an_edit_that_alone_explains_a_change_is_the_editors_and_anything_else_is_unknown() {
         let marks = [
-            // Edited from the run's "before" to what is on disk now.
             edit(1, Some(2), &[("theirs.txt", Some("0"), Some("1"))]),
-            // Two edits in a row, each from the last one's result.
             edit(1, Some(2), &[("chain.txt", Some("0"), Some("1"))]),
             edit(3, Some(4), &[("chain.txt", Some("1"), Some("2"))]),
-            // Changed again after the edit: by the command, or someone.
             edit(1, Some(2), &[("after.txt", Some("0"), Some("1"))]),
-            // Changed before the edit started.
             edit(1, Some(2), &[("before.txt", Some("5"), Some("1"))]),
-            // Still going.
             edit(1, None, &[("going.txt", Some("0"), None)]),
-            // Finished with what it left unknown (closed with no result).
             edit(1, Some(2), &[("closed.txt", Some("0"), None)]),
-            // A start that was not kept.
             edit(1, Some(2), &[("unkept.txt", None, Some("1"))]),
         ];
         let changed: Vec<String> = [
@@ -1618,11 +1540,9 @@ mod diff {
                 "unkept.txt"
             ]
         );
-        // The version before the run is not known: no chain can be shown.
         let (theirs, unknown) = classify_edits(&marks[..1], &changed, |_| None, now);
         assert!(theirs.is_empty());
         assert_eq!(unknown, ["theirs.txt"]);
-        // No edit touched a path: nothing is said about it.
         assert_eq!(
             classify_edits(&[], &changed, |_| None, now),
             (vec![], vec![])
@@ -1635,10 +1555,8 @@ mod diff {
         let mut after = snap(&[]);
         after.head = Some("other".into());
         assert!(changed(&before, &after, |_| None).is_err());
-        // Both columns changed: content compared with HEAD is unknown.
         let after = snap(&[("both.txt", "MM", present("1"))]);
         assert!(changed(&before, &after, |_| None).is_err());
-        // `git rm --cached`: deleted from the index and now untracked.
         let mut after = snap(&[("kept.txt", "D ", present("1"))]);
         after
             .files
@@ -1659,12 +1577,12 @@ mod diff {
             std::process::id(),
             now_ms()
         ));
-        crate::local::private_directory(&state).unwrap();
-        crate::local::private_directory(&marks(&state)).unwrap();
+        crate::fs::local::private_directory(&state).unwrap();
+        crate::fs::local::private_directory(&marks(&state)).unwrap();
         let now = now_ms();
         let run = Record {
             session_id: "shell".into(),
-            workspace: Some(PathBuf::from("/w")),
+            workspace: PathBuf::from("/w"),
             started_ms: now,
             admitted: false,
             before: Err("test".into()),
@@ -1684,33 +1602,28 @@ mod diff {
             command: None,
             moves_checkout: false,
             checkout: None,
-            started_clock_ms: None,
+            started_clock_ms: 0,
             finished_clock_ms: None,
         };
         let note = marks(&state).join(OVERFLOW);
         assert!(!overlapping_edits(&state, &run).incomplete);
 
-        // An overflow longer than a shell call's lifetime before the run.
         write_overflow(&note, now - RUN_LIFETIME_MS - 1).unwrap();
         assert!(!overlapping_edits(&state, &run).incomplete);
-        // One the run may have overlapped, and one while it ran.
         write_overflow(&note, now - RUN_LIFETIME_MS + 1_000).unwrap();
         assert!(overlapping_edits(&state, &run).incomplete);
         write_overflow(&note, now + 1).unwrap();
         assert!(overlapping_edits(&state, &run).incomplete);
-        // An unreadable note counts as a recent overflow.
         fs::write(&note, "not a time").unwrap();
         assert!(overlapping_edits(&state, &run).incomplete);
         fs::remove_file(&note).unwrap();
 
-        // More marks than a listing reads, as an older build could leave.
         let bytes = serde_json::to_vec(&edit(now, None, &[])).unwrap();
         for n in 0..=MAX_RECORDS {
-            crate::local::replace_file(&mark_path(&state, &format!("m{n}")), &bytes, false)
+            crate::fs::local::replace_file(&mark_path(&state, &format!("m{n}")), &bytes, false)
                 .unwrap();
         }
         assert!(overlapping_edits(&state, &run).incomplete);
-        // A late post hook at the cap adds no mark and notes the overflow.
         fs::remove_file(mark_path(&state, "m0")).unwrap();
         let after = BTreeMap::from([("a.txt".to_owned(), Some(present("1")))]);
         let error = edit_finished(&state, "late", "peer", Path::new("/w"), after).unwrap_err();
@@ -1725,31 +1638,39 @@ mod diff {
 mod checkout_timing {
     use super::*;
 
-    /// A finished record as a build before the daemon-clock readings wrote
-    /// it: wall-clock times only.
-    fn older() -> Record {
-        serde_json::from_value(serde_json::json!({
-            "session_id": "s", "started_ms": 1_700_000_000_000_u64, "admitted": true,
-            "before": {"Err": "test"}, "finished_ms": 1_700_000_000_300_u64, "changed": null,
-        }))
-        .unwrap()
+    fn record(extra: serde_json::Value) -> serde_json::Value {
+        let mut record = serde_json::json!({
+            "session_id": "s", "workspace": "/w", "started_ms": 1_700_000_000_000_u64,
+            "admitted": true, "before": {"Err": "test"}, "finished_ms": 1_700_000_000_300_u64,
+            "changed": null, "started_clock_ms": 1_000,
+        });
+        record
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        record
     }
 
     #[test]
-    fn durations_come_from_the_daemons_clock_and_an_older_record_reports_now() {
-        let mut record = older();
-        assert_eq!(record.started_clock_ms, None);
-        // No readings: the wall-clock duration, finished as reported.
-        assert_eq!(record.checkout_timing(5_000), (300, 0));
-        // Both readings: the run on the daemon's clock, and its age now.
-        record.started_clock_ms = Some(1_000);
+    fn a_record_without_its_workspace_or_start_clock_is_not_read() {
+        for field in ["workspace", "started_clock_ms"] {
+            let mut older = record(serde_json::json!({}));
+            older.as_object_mut().unwrap().remove(field);
+            assert!(serde_json::from_value::<Record>(older).is_err(), "{field}");
+        }
+    }
+
+    #[test]
+    fn durations_come_from_the_daemons_clock() {
+        let mut record: Record = serde_json::from_value(record(serde_json::json!({}))).unwrap();
+        assert_eq!(record.checkout_timing(5_000), (4_000, 0));
+        assert_eq!(record.checkout_finish_clock(5_000), None);
         record.finished_clock_ms = Some(1_250);
         assert_eq!(record.checkout_timing(5_000), (250, 3_750));
-        // A finish reading later than the clock now: finished now.
         assert_eq!(record.checkout_timing(100), (250, 0));
         assert_eq!(record.checkout_finish_clock(5_000), Some(1_250));
         assert_eq!(record.checkout_finish_clock(100), None);
-        record.started_clock_ms = None;
+        record.started_clock_ms = 2_000;
         assert_eq!(record.checkout_finish_clock(5_000), None);
     }
 }

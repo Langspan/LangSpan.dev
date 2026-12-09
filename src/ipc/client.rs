@@ -79,42 +79,41 @@ mod ipc {
         deadline: Instant,
     ) -> Result<Response, ClientError> {
         remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
-        // Owner and agent text is redacted here, before it leaves the client.
         let mut request = request.clone();
         crate::text::redact::redact_command(&mut request.command);
         let (mut response, granted) = exchange(state_dir, &request, deadline)?;
         // A daemon refuses a request it cannot read before it reads the
         // command (ADR 0037), so the same request asked again cannot take
-        // effect twice. A daemon of an earlier build refuses this version,
-        // or the `capabilities` it does not know, in its own version: it is
-        // asked again in that version, naming none. One of this version
-        // that cannot read the request names the capabilities it granted:
-        // it is asked again with those. Either way the command is reshaped
-        // to what that daemon reads (`protocol::for_capabilities`), and one
-        // that would lose its meaning is not sent at all (`protocol::fits_with`).
+        // effect twice. A daemon of a build before 0.5.0 refuses this
+        // version in its own: it is not asked again, but told to restart.
+        // One of this version that cannot read the request names the
+        // capabilities it granted: it is asked again with those, the
+        // command reshaped to what that daemon reads
+        // (`protocol::for_capabilities`), and one that would lose its
+        // meaning is not sent at all (`protocol::fits_with`).
         let refused = matches!(&response.outcome, Outcome::Error { code, .. }
             if code == ErrorCode::UnsupportedVersion.as_str()
                 || code == ErrorCode::InvalidRequest.as_str());
-        let again = if !refused || request.version != PROTOCOL_VERSION {
-            None
-        } else if response.version < PROTOCOL_VERSION && crate::protocol::answers(response.version)
-        {
-            Some((response.version, None))
-        } else if response.version == PROTOCOL_VERSION && granted.is_some() {
-            Some((response.version, granted))
-        } else {
-            None
-        };
-        if let Some((version, named)) = again {
-            let capabilities = Capabilities::negotiate(version, named.as_deref());
+        if refused && request.version == PROTOCOL_VERSION && response.version < PROTOCOL_VERSION {
+            return Err(ClientError::Refused(crate::protocol::older_daemon(
+                response.version,
+            )));
+        }
+        let again = (refused
+            && request.version == PROTOCOL_VERSION
+            && response.version == PROTOCOL_VERSION)
+            .then_some(granted)
+            .flatten();
+        if let Some(named) = again {
+            let version = request.version;
+            let capabilities = Capabilities::negotiate(version, Some(&named));
             if !crate::protocol::fits_with(capabilities, &request.command) {
                 return Err(ClientError::Refused(crate::protocol::unfit(
                     version,
                     &request.command,
                 )));
             }
-            request.version = version;
-            request.capabilities = named;
+            request.capabilities = Some(named);
             crate::protocol::for_capabilities(capabilities, &mut request.command);
             response = exchange(state_dir, &request, deadline)?.0;
         }
@@ -135,7 +134,7 @@ mod ipc {
         deadline: Instant,
     ) -> Result<(Response, Option<Vec<String>>), ClientError> {
         let bytes = encode(request).map_err(|e| ClientError::Refused(e.to_string()))?;
-        crate::local::check_endpoint(state_dir).map_err(|error| {
+        crate::fs::local::check_endpoint(state_dir).map_err(|error| {
             ClientError::Unavailable(format!(
                 "coordination unavailable: {error}; start `langspan daemon --state-dir <dir>`"
             ))
@@ -147,10 +146,6 @@ mod ipc {
             );
             lost(&error, message)
         })?;
-        // A coordinator that stops during the call resets or closes the
-        // connection. That is the same unavailability as a refused connect,
-        // except the request may already be recorded, so the retry must reuse
-        // its request ID.
         let frame = with_deadline(stream, deadline)
             .and_then(|mut stream| {
                 stream.write_all(&bytes)?;
@@ -230,7 +225,7 @@ mod ipc {
     /// owner-only endpoint checks and bounded connect as a call, so a full
     /// listen backlog, busy pipe or stalled daemon answers "no" in time.
     pub fn accepts(state_dir: &Path, deadline: Instant) -> bool {
-        crate::local::check_endpoint(state_dir).is_ok()
+        crate::fs::local::check_endpoint(state_dir).is_ok()
             && connect_endpoint(state_dir, deadline).1.is_ok()
     }
 
@@ -251,7 +246,7 @@ mod ipc {
         state_dir: &Path,
         deadline: Instant,
     ) -> (String, io::Result<langspan_windows::PipeStream>) {
-        match crate::local::pipe_name(state_dir) {
+        match crate::fs::local::pipe_name(state_dir) {
             Ok(name) => {
                 let stream = langspan_windows::connect_pipe(&name, deadline);
                 (name, stream)
@@ -420,8 +415,6 @@ mod ipc {
             let mut stream = DeadlineStream::new(client, started + budget).unwrap();
             let error = stream.read(&mut [0]).unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::TimedOut);
-            // Load can lengthen this wait, so there is no scheduling-sensitive
-            // upper latency assertion.
             assert!(started.elapsed() >= budget);
         }
 
@@ -438,8 +431,6 @@ mod ipc {
                 std::fs::Permissions::from_mode(0o600),
             )
             .unwrap();
-            // A coordinator that goes away after the connect: it accepts,
-            // then closes without answering.
             let peer = std::thread::spawn(move || drop(listener.accept().unwrap()));
             let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
             let error = call(&dir, &request).unwrap_err();
@@ -465,8 +456,6 @@ mod ipc {
 
         #[test]
         fn a_status_too_large_for_a_frame_is_read_from_its_records() {
-            // 29 November 2026: the dogfood coordinator's status no longer
-            // fitted a frame, so `land` and `status` refused before starting.
             use langspan_core::{Command, ErrorCode, Outcome, StatusRecord, Workspace};
             let workspace = Workspace {
                 workspace_id: "app".into(),
@@ -497,7 +486,6 @@ mod ipc {
             assert_eq!(state.workspaces().get("app"), Some(&workspace));
             assert!(summary.omitted.is_empty());
             assert_eq!(asked.len(), 2, "{asked:?}");
-            // Any other refusal is still the caller's error.
             let refused = crate::ipc::client::status_with(
                 |_| {
                     Ok(Outcome::Error {
@@ -554,16 +542,12 @@ mod ipc {
             );
         }
 
-        /// Roadmap D7 (review comment 4707749784), H9 (review comment
-        /// 4711096877) and issue #222 (review comments 4711375982 and
-        /// 4712860167), roadmap A11 (review comment 4714078108): a daemon
-        /// of an earlier build answers only protocol version 3, or only up
-        /// to 4, 5, 6 (roadmap F5's build), 7 (issue #222's), 8 (issue
-        /// #262's) or 9 (roadmap E1's). It refuses this build's version in
-        /// its own, as that build does, and the client asks again once in
-        /// that version, with the same request, and reads that answer.
+        /// A daemon of a build before 0.5.0 answers only protocol version 3
+        /// to 9 and refuses this build's version in its own. Every daemon
+        /// since 0.5.0 speaks 10, so the client does not ask again in the
+        /// older version: it says to restart the daemon.
         #[test]
-        fn a_daemon_of_an_earlier_build_is_asked_again_in_its_version() {
+        fn a_daemon_of_an_earlier_build_is_told_to_restart_not_asked_again() {
             for version in [
                 crate::protocol::OLDEST_PROTOCOL_VERSION,
                 crate::protocol::PROTOCOL_VERSION_4,
@@ -579,9 +563,7 @@ mod ipc {
 
         /// A daemon of this build's version (roadmap A11's 10) answers a
         /// briefing of changes only as it is asked, once, with
-        /// `changes_only` kept. A daemon of version 9 is asked again in its
-        /// version, still for changes only
-        /// (`a_daemon_of_an_earlier_build_is_asked_again_in_its_version`).
+        /// `changes_only` kept.
         #[test]
         fn a_daemon_of_this_version_is_asked_once_for_changes_only() {
             use std::io::{BufRead, BufReader};
@@ -606,7 +588,6 @@ mod ipc {
                     "replayed": false, "generation": 1, "lease_valid": null,
                     "outcome": {"type": "error", "code": "answered", "message": "in its version"}});
                 writeln!(&stream, "{reply}").unwrap();
-                // A second request would be accepted here; none may come.
                 listener.set_nonblocking(true).unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 (request, listener.accept().is_ok())
@@ -669,7 +650,6 @@ mod ipc {
                     "replayed": false, "generation": 1, "lease_valid": null,
                     "outcome": {"type": "error", "code": "unsupported_version", "message": "older"}});
                 writeln!(&stream, "{reply}").unwrap();
-                // A second request would be accepted here; none may come.
                 listener.set_nonblocking(true).unwrap();
                 std::thread::sleep(std::time::Duration::from_millis(200));
                 listener.accept().is_ok()
@@ -736,8 +716,6 @@ mod ipc {
                         "replayed": false, "generation": 1, "lease_valid": null,
                         "outcome": {"type": "error", "code": "answered", "message": "read"}});
                     if request["command"].get("symbol_findings").is_some() {
-                        // As the daemon answers a request it cannot read:
-                        // without its request ID (review comment 4715859499).
                         reply["request_id"] = serde_json::json!("");
                         reply["generation"] = serde_json::json!(0);
                         reply["outcome"] = serde_json::json!({"type": "error", "code": "invalid_request",
@@ -874,88 +852,31 @@ mod ipc {
             )
             .unwrap();
             let peer = std::thread::spawn(move || {
-                let mut asked = Vec::new();
-                for _ in 0..2 {
-                    let (stream, _) = listener.accept().unwrap();
-                    let mut line = String::new();
-                    BufReader::new(&stream).read_line(&mut line).unwrap();
-                    let request: serde_json::Value = serde_json::from_str(&line).unwrap();
-                    // It reads requests with `deny_unknown_fields`, as
-                    // every earlier build does, and answers one it cannot
-                    // read without its request ID (review comment
-                    // 4715859499).
-                    let unread = request.get("capabilities").is_some();
-                    let outcome = if unread {
-                        serde_json::json!({"type": "error", "code": "invalid_request",
-                            "message": EARLIER_BUILD_UNREADABLE})
-                    } else if request["version"] == version {
-                        serde_json::json!({"type": "error", "code": "answered", "message": "in its version"})
-                    } else {
-                        serde_json::json!({"type": "error", "code": "unsupported_version",
-                            "message": "expected another protocol version; restart the daemon after upgrading LangSpan"})
-                    };
-                    let id = if unread {
-                        serde_json::json!("")
-                    } else {
-                        request["request_id"].clone()
-                    };
-                    let reply = serde_json::json!({"version": version, "request_id": id,
-                        "replayed": false, "generation": 1, "lease_valid": null, "outcome": outcome});
-                    writeln!(&stream, "{reply}").unwrap();
-                    asked.push(request);
-                }
-                asked
+                let (stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(&stream).read_line(&mut line).unwrap();
+                let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+                let reply = serde_json::json!({"version": version, "request_id": request["request_id"],
+                    "replayed": false, "generation": 1, "lease_valid": null,
+                    "outcome": {"type": "error", "code": "unsupported_version",
+                        "message": "expected another protocol version; restart the daemon after upgrading LangSpan"}});
+                writeln!(&stream, "{reply}").unwrap();
+                listener.set_nonblocking(true).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                (request, listener.accept().is_ok())
             });
-            let request = crate::protocol::Request::new(
-                "read",
-                langspan_core::Command::Brief {
-                    session_id: "s".into(),
-                    max_peers: 8,
-                    deliver: true,
-                    mid_turn: false,
-                    left: Vec::new(),
-                    recent: false,
-                    recent_window_ms: None,
-                    mcp: false,
-                    changes_only: true,
-                    confirm: false,
-                    confirm_messages: false,
-                    confirm_inflight: false,
-                    remote_messages: false,
-                },
-            );
-            let response = call(&dir, &request).unwrap();
-            let asked = peer.join().unwrap();
+            let request = crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+            let error = call(&dir, &request).unwrap_err();
+            let (asked, asked_again) = peer.join().unwrap();
             std::fs::remove_dir_all(&dir).unwrap();
-            assert_eq!(
-                asked
-                    .iter()
-                    .map(|r| r["version"].clone())
-                    .collect::<Vec<_>>(),
-                [
-                    serde_json::json!(crate::protocol::PROTOCOL_VERSION),
-                    serde_json::json!(version)
-                ]
-            );
-            // The same request, except that a briefing of changes only,
-            // which a daemon before version 7 cannot read, is asked of it
-            // as the full view (review follow-up #259). A daemon of version
-            // 7 or later, which gives changes only, is asked for them still.
-            assert_eq!(asked[0]["command"]["changes_only"], true);
-            assert!(asked[0].get("capabilities").is_some());
-            assert!(asked[1].get("capabilities").is_none(), "{}", asked[1]);
-            if version >= crate::protocol::PROTOCOL_VERSION_7 {
-                assert_eq!(asked[0]["command"], asked[1]["command"]);
-            } else {
-                let mut full = asked[0]["command"].clone();
-                full.as_object_mut().unwrap().shift_remove("changes_only");
-                assert_eq!(full, asked[1]["command"]);
-            }
-            assert_eq!(asked[1]["request_id"], "read");
-            assert_eq!(response.version, version);
+            assert!(!asked_again, "asked again in version {version}");
+            assert_eq!(asked["version"], crate::protocol::PROTOCOL_VERSION);
+            assert!(matches!(error, ClientError::Refused(_)), "{error:?}");
+            let error = error.to_string();
             assert!(
-                matches!(&response.outcome, Outcome::Error { code, .. } if code == "answered"),
-                "{response:?}"
+                error.contains(&format!("protocol version {version}"))
+                    && error.contains("restart the daemon"),
+                "{error}"
             );
         }
     }
@@ -1028,8 +949,6 @@ pub fn read_all(
                     }
                     record
                 }
-                // A record begun on the last page that is now given whole
-                // changed meanwhile; the whole one is current.
                 record => {
                     part.clear();
                     record

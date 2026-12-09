@@ -1,0 +1,1 @@
+{"version":10,"request_id":"r","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"events","events":[{"seq":1,"event":{"type":"session_waiting_observed","swarm_id":"s1","session_id":"antigravity.agent","waiting":"permission","at":{"at_ms":5000,"generation":1}}}]}}

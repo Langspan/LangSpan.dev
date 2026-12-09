@@ -26,16 +26,29 @@ src/<namespace>/<sub>/<file>.rs and an alias nothing uses. A crate's fn and clos
 may not outnumber its row `CRATE N` in scripts/ratchets/string-errors.tsv
 (no row allows none), and a crate's fn signatures with a `workspace_id: &str`
 or `session_id: &str` parameter its row in scripts/ratchets/str-ids.tsv (no
-row: not measured); lower a row by hand when the count shrinks. Only
-production code is
-measured: `#[cfg(test)]` items and files outside `src/` are skipped. The
-scanner is lexical, not a Rust parser; it is exact for rustfmt-formatted code.
+row: not measured); lower a row by hand when the count shrinks. A crate's
+production lint suppression attributes (`#[allow(...)]`, `#![allow(...)]`,
+`#[expect(...)]`, `#![expect(...)]`, plus `allow(...)`/`expect(...)` inside
+`#[cfg_attr(PRED, ...)]` or `#![cfg_attr(PRED, ...)]` for any predicate other
+than bare `test`, counted once per suppression attribute even when listing
+multiple lints) may not outnumber its row `CRATE N` in
+scripts/ratchets/suppressions.tsv (no row allows none); run `--tighten
+scripts/ratchets/suppressions.tsv` to lower a row after removing suppressions.
+The crate rows count production code in `src/` and `crates/*/src/` only. Test
+code (`#[cfg(test)]` items and the test modules they load, `cfg_attr(test, ...)`
+suppressions, and every `.rs` file under `tests/` and `benches/`, the crates'
+included, fixtures excepted) has one
+row of its own, `tests N`: test helpers may suppress lints like `dead_code`
+that production code must fix, but no more of them than today. The scanner is lexical, not a Rust
+parser; it is exact for rustfmt-formatted code.
 
 Comment lines are the exception: scripts/ratchets/comments.tsv caps them per
-kind (`rs`, `rs-doc`, `js`, `mjs`, `ts`, `py`, `sh`) over every file
+kind (`rs`, `rs-doc`, `js`, `mjs`, `ts`, `py`, `sh`, and `html` for the
+JavaScript in an HTML page's `<script>` elements) over every file
 `git ls-files` lists, tests included, except fixtures, fuzz corpora, vendored
 code and docs/evidence/ (ADR 0064). `// SAFETY:` comments, shebangs, SPDX
-lines and tool directives with a reason don't count. `--tighten` on that file
+lines, tool directives with a reason and the dashboard page's
+`/*langspan:NAME*/` splice markers don't count. `--tighten` on that file
 lowers each row to its count.
 """
 from bisect import bisect_right
@@ -45,6 +58,7 @@ import re
 import subprocess
 import sys
 import tokenize
+import types
 
 MAX_FILE_LINES = 1500
 MAX_FN_LINES = 150
@@ -55,8 +69,44 @@ NAMESPACES = "scripts/ratchets/namespaces.tsv"
 ARCHITECTURE = "docs/architecture.md"
 STRING_ERRORS = "scripts/ratchets/string-errors.tsv"
 STR_IDS = "scripts/ratchets/str-ids.tsv"
+SUPPRESSIONS = "scripts/ratchets/suppressions.tsv"
 COMMENTS = "scripts/ratchets/comments.tsv"
 RESTRICTED_COUNTS = "scripts/ratchets/restricted-apis.tsv"
+LIB_ALIASES = "scripts/ratchets/lib-aliases.tsv"
+SRC_TOP_LEVEL = "scripts/ratchets/src-top-level.tsv"
+SCRIPTS_OWNERS = "scripts/ratchets/scripts-owners.tsv"
+TEST_BIN_WRITES = "scripts/ratchets/test-bin-writes.tsv"
+WALL_CLOCK = "scripts/ratchets/wall-clock.tsv"
+WALL_CLOCK_OWNERS = ("src/store.rs",)
+_WALL_CLOCK = re.compile(r"\bSystemTime\s*::\s*now\s*\(")
+STDOUT_ALLOWLIST = "scripts/ratchets/stdout.tsv"
+STDOUT_OWNERS = ("src/cli/",)
+_STDOUT_WRITE = re.compile(r"\b(?:print|println)\s*!|\bstdout\s*\(\s*\)")
+_JSON_VALUE = re.compile(r"\bjson\s*!|\bserde_json\s*::\s*(?:json\s*!|to_(?:string|vec|writer)(?:_pretty)?\b"
+                         r"|to_value\b|Value\b|Map\b)")
+_USE_KEYWORD = re.compile(r"\buse\s+")
+_USE_RENAME = re.compile(r"as\s+(\w+)\s*")
+_FN_KEYWORD = re.compile(r"\bfn\s+\w+")
+_SERDE_VALUE_PATHS = {("serde_json", "Value"), ("serde_json", "value", "Value")}
+_SERDE_MODULES = {("serde_json",), ("serde_json", "value")}
+_SERDE_WRITERS = {"to_string", "to_string_pretty", "to_vec", "to_vec_pretty", "to_value", "to_writer",
+                  "to_writer_pretty"}
+_LET = re.compile(r"\blet\s+(?:mut\s+)?(\w+)\s*(?::([^=;]*))?=(?!=)")
+_TYPED = re.compile(r"\b(\w+)\s*:\s*&?\s*(?:'\w+\s+)?(?:mut\s+)?((?:\w+\s*::\s*)*\w+)\b(?!\s*(?:::|[(!]))")
+_CHAIN = re.compile(r"\s*&?\s*(\w+)(?:\s*\.\s*(?:to_string|to_owned|clone)\s*\(\s*\))*\s*")
+_FORMAT = re.compile(r"\s*format\s*!\s*\(")
+_STDERR_HANDLE = r"(?:(?:std\s*::\s*)?io\s*::\s*)?stderr\s*\(\s*\)(?:\s*\.\s*lock\s*\(\s*\))?"
+_STDERR_CALL = re.compile(r"\b(eprint(?:ln)?|write(?:ln)?)\s*!\s*\(|\b(Write)\s*::\s*write(?:_all|_fmt)?\s*\("
+                          r"|\.\s*write(?:_all|_fmt)?\s*\(")
+_JSON_LITERAL = re.compile(r'\{\{\s*\\?"level\\?"\s*:')
+_CAPTURE = re.compile(r"\{(\w+)[:}]")
+_JSON_LOGGER = re.compile(r"(?<![.\w])(?<!fn )(?:log_json|write_json_line|write_log_line|log_line)\s*\(")
+_STDERR_MACRO = re.compile(r"\beprint(?:ln)?\s*!")
+STDERR_JSON_FIX = ("Log a JSON record with crate::text::log_line::log_json (write_json_line for a given writer), "
+                   "which writes the record and its newline in one write, so no reader sees a torn line (#1382)")
+NETWORK_SERVER_OWNERS = ("src/dashboard.rs", "src/daemon/websocket.rs")
+_NETWORK_OUTBOUND = re.compile(r"\bTcpStream\s*::\s*connect(?:_timeout)?\s*\(|\bUdpSocket\b|\bToSocketAddrs\b")
+_NETWORK_SERVER = re.compile(r"\b(?:TcpListener|TcpStream)\b")
 HARD_BANS = {"sql", "git"}
 RESTRICTED_APIS = {
     "git": ("start git through crate::git for a caller-owned deadline and bounded output", {
@@ -89,13 +139,12 @@ RESTRICTED_APIS = {
 }
 ROLES = ("adapter", "feature", "module")
 ROLE_MARK = re.compile(r"^//\s*role:\s*(\S*)\s*$", re.M)
-MAX_DEPTH = 3  # src/<namespace>/<sub>/<file>.rs
+MAX_DEPTH = 3
 FIX = (
     "split it, or justify the growth in the pull request and run "
     "`python3 -I -B scripts/ratchets.py --record {path}`"
 )
 TIGHTEN = "run `python3 -I -B scripts/ratchets.py --tighten {path}`"
-# Counts each crate may not grow past the sum of its files' rows: {row: (what, fix)}.
 COUNTS = {
     "pub": ("pub items", "Make the new items pub(crate) or private"),
     "index": ("index expressions", "Use `.get(i)` and handle the missing element"),
@@ -107,7 +156,6 @@ class RatchetError(Exception):
     """A baseline or source the checker can't read; exit status 2."""
 
 
-# --- Lexing -----------------------------------------------------------------
 
 _TOKEN = re.compile(r"//|/\*|b?r#*\"|b?\"|b?'")
 _RAW = re.compile(r"b?r(#*)\"")
@@ -167,7 +215,7 @@ def strip(src, mark=False, keep_git=False, keep_hosts=False, keep_patch=False):
             j = _block_comment_end(src, i)
         elif tok.endswith("'"):
             c = _CHAR.match(src, i)
-            if not c:  # a lifetime
+            if not c:
                 out.append(src[i : m.end()])
                 i = m.end()
                 continue
@@ -245,6 +293,8 @@ _PUB = re.compile(
 # between an operand and its `[`, so the operand is matched across one.
 _RESULT = re.compile(r"->\s*(?:\w+::)*Result\s*<")
 _STR_ID = re.compile(r"(?<!\w)(?:workspace_id|session_id)\s*:\s*&\s*(?:'\w+\s+)?str\b")
+_SUPPRESSION = re.compile(r"#\s*!?\s*\[\s*(allow|expect|cfg_attr)\s*\(")
+_CFG_ATTR_ITEM = re.compile(r"\s*(allow|expect|cfg_attr)\s*\(")
 # One run of spacing and comment, so a long comment is read once, not backtracked over;
 # `indexing` drops a run with no comment in it.
 _INDEX = re.compile(r"(\w+|[)\]?\"])([\s\x01]*)\[")
@@ -253,6 +303,53 @@ _INDEX = re.compile(r"(\w+|[)\]?\"])([\s\x01]*)\[")
 _NOT_OPERAND = {
     "break", "const", "for", "if", "in", "let", "match", "mut", "return", "where", "while",
 }
+
+
+def _cfg_attr_suppression_offsets(s, open_paren, test_only=False):
+    """Byte offsets of production `allow`/`expect` attributes inside a `cfg_attr(...)`,
+    or with TEST_ONLY those of a `cfg_attr(test, ...)`."""
+    depth, items, start = 0, [], open_paren + 1
+    for j in range(open_paren, len(s)):
+        c = s[j]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                items.append((start, j))
+                break
+        elif c == "," and depth == 1:
+            items.append((start, j))
+            start = j + 1
+    if len(items) < 2 or (s[items[0][0] : items[0][1]].strip() == "test") != test_only:
+        return []
+    offsets = []
+    for a, b in items[1:]:
+        m = _CFG_ATTR_ITEM.match(s, a, b)
+        if not m:
+            continue
+        if m.group(1) == "cfg_attr":
+            offsets.extend(_cfg_attr_suppression_offsets(s, m.end() - 1))
+        else:
+            offsets.append(m.start(1))
+    return offsets
+
+
+def _suppression_offsets(s):
+    """Offsets of the `allow` and `expect` attributes of S, once per attribute."""
+    offsets = []
+    for m in _SUPPRESSION.finditer(s):
+        if m.group(1) == "cfg_attr":
+            offsets.extend(_cfg_attr_suppression_offsets(s, m.end() - 1))
+        else:
+            offsets.append(m.start())
+    return offsets
+
+
+def _test_cfg_attr_offsets(s):
+    """Offsets of the `allow` and `expect` attributes inside each `cfg_attr(test, ...)` of S."""
+    return [off for m in _SUPPRESSION.finditer(s) if m.group(1) == "cfg_attr"
+            for off in _cfg_attr_suppression_offsets(s, m.end() - 1, test_only=True)]
 
 
 def _is_attribute_end(s, i):
@@ -280,7 +377,7 @@ def _not_operand(s, m):
     word, at = m.group(1), m.start()
     if word == "]":
         return _is_attribute_end(s, at)
-    if s[at - 1 : at] == "'":  # a lifetime or a label; strip blanks character literals
+    if s[at - 1 : at] == "'":
         return True
     return word in _NOT_OPERAND and not (at >= 2 and s.startswith("r#", at - 2))
 
@@ -294,7 +391,7 @@ class Source:
         self.lines = self.stripped.split("\n")
         if text.endswith("\n"):
             self.lines.pop()
-        self.test_modules = []  # `#[cfg(test)] mod name;`
+        self.test_modules = []
         self.test_module_dirs = []
         self.test_path_attrs = []
         self.excluded = set()
@@ -333,6 +430,7 @@ class Source:
                     end = _matching_brace(s, end)
             self.excluded.update(range(self._line(attr.start()), self._line(end) + 1))
         self.text = self._production(self.lines)
+        self.raw = self._production(text.split("\n"))
         self._marked = self._production(strip(text, mark=True).split("\n"))
 
     def _production(self, lines):
@@ -431,6 +529,21 @@ class Source:
                 count += 1
         return count
 
+    def suppression_lines(self):
+        """1-based line numbers of production `allow` and `expect` attributes (once per attribute)."""
+        return [self.text.count("\n", 0, off) + 1 for off in _suppression_offsets(self.text)]
+
+    def test_suppression_lines(self):
+        """1-based line numbers of `allow` and `expect` attributes inside `#[cfg(test)]` items
+        or a `cfg_attr(test, ...)`."""
+        lines = (self._line(off) for off in _suppression_offsets(self.stripped))
+        cfg_test = (self._line(off) for off in _test_cfg_attr_offsets(self.stripped))
+        return sorted([n + 1 for n in lines if n in self.excluded] + [n + 1 for n in cfg_test])
+
+    def suppressions(self):
+        """Production `allow` and `expect` attributes, including non-`test` `cfg_attr` forms."""
+        return len(self.suppression_lines())
+
     def count(self, metric):
         """The production number a crate-wide ratchet sums: pub, index or slice."""
         if metric == "pub":
@@ -438,7 +551,6 @@ class Source:
         return self.indexing()[("index", "slice").index(metric)]
 
 
-# --- The workspace ----------------------------------------------------------
 
 
 def _crate_name(manifest):
@@ -454,7 +566,7 @@ class Workspace:
 
     def __init__(self, root):
         self.root = root
-        self.crate_of = {}  # path -> crate name
+        self.crate_of = {}
         self.sources = {}
         crates = os.path.join(root, "crates")
         dirs = [""] + sorted(
@@ -463,8 +575,8 @@ class Workspace:
             if os.path.isfile(os.path.join(crates, d, "Cargo.toml"))
         )
         self.root_crate = _crate_name(os.path.join(root, "Cargo.toml"))
-        self.paths = []  # every .rs file of the root crate's src/, tests included
-        self.roles = {}  # "namespace::file" -> adapter or feature
+        self.paths = []
+        self.roles = {}
         tests = set()
         test_dirs = set()
         for d in dirs:
@@ -492,20 +604,21 @@ class Workspace:
                     for name in source.test_modules:
                         tests.update({f"{parent}/{name}.rs", f"{parent}/{name}/mod.rs"})
         test_dir_prefixes = tuple(test_dirs)
+        self.test_sources = {}
         for path in list(self.sources):
             if path in tests or path.startswith(test_dir_prefixes):
-                self.sources.pop(path, None)
+                self.test_sources[path] = self.sources.pop(path)
                 self.crate_of.pop(path, None)
         self.ns = load_namespaces(root)
         self.roles.update(self.ns.roles if self.ns else {})
         self.modules = {_module_path(p)[0] for p in self.sources if self._in_src(p) and _module_path(p)}
         lib = self.sources.get("src/lib.rs")
-        self.aliases = {}  # name -> the module path it stands for, from lib.rs's `use` lines
+        self.aliases = {}
         for m in _ALIAS.finditer(lib.text if lib else ""):
             segs = m.group(1).split("::")
             if segs[0] in self.modules:
                 self.aliases[m.group(2) or segs[-1]] = segs
-        self.used = set()  # aliases a path resolved through
+        self.used = set()
         self._edges, self._layers = None, {}
 
     def _in_src(self, path):
@@ -516,18 +629,22 @@ class Workspace:
         if not m:
             return
         parts = _module_path(path)
-        if len(parts) != 2 or m.group(1) not in ROLES:
+        if not (2 <= len(parts) <= MAX_DEPTH) or m.group(1) not in ROLES:
             raise RatchetError(
                 f"{path}: a `// role:` marker is `adapter` or `feature`, in "
-                f"src/<namespace>/<file>.rs; got {m.group(1)!r}"
+                f"src/<namespace>/<file>.rs or src/<namespace>/<sub>/<file>.rs; got {m.group(1)!r}"
             )
         self.roles["::".join(parts)] = m.group(1)
 
     def _node(self, segs):
-        """The node a module path belongs to: a role file, else its namespace."""
+        """The node a module path belongs to: the deepest role ancestor, else its namespace."""
         if not segs or segs[0] not in self.modules:
             return None
-        return "::".join(segs[:2]) if "::".join(segs[:2]) in self.roles else segs[0]
+        for n in range(min(len(segs), MAX_DEPTH), 1, -1):
+            candidate = "::".join(segs[:n])
+            if candidate in self.roles:
+                return candidate
+        return segs[0]
 
     def resolve(self, segs, use=True):
         """The node of a crate path, through lib.rs's compatibility aliases."""
@@ -536,8 +653,6 @@ class Workspace:
             segs = self.aliases[segs[0]] + list(segs[1:])
         return self._node(segs)
 
-    # Nodes of the root crate: namespaces (top-level files of src/ with their
-    # submodules) and the files with a role.
     def module_of(self, path):
         return self._node(_module_path(path)) if self._in_src(path) else None
 
@@ -559,9 +674,11 @@ class Workspace:
             if not node:
                 continue
             if node == "main":
-                paths = named_paths(source.text, None, (), ("crate", "langspan"))
+                paths = named_paths(source.text, None, (), ("crate", "langspan"), limit=MAX_DEPTH)
             else:
-                paths = named_paths(source.text, _module_path(path), _CHILD.findall(source.text))
+                paths = named_paths(
+                    source.text, _module_path(path), _CHILD.findall(source.text), limit=MAX_DEPTH
+                )
             for segs in paths:
                 target = self.resolve(segs)
                 if target and target != node:
@@ -628,7 +745,7 @@ class Workspace:
         """{node: {target: reason}} for edges that break namespaces.tsv or the layers."""
         edges = self.edges()
         component = _components(edges)
-        for module in sorted(self.modules):  # a bad marker fails even without an edge
+        for module in sorted(self.modules):
             self.layer(module)
         out = {}
         for a, targets in edges.items():
@@ -651,6 +768,12 @@ class Workspace:
             name = parts[1][:-3] if len(parts) == 2 else parts[1]
             if name not in ("lib", "main"):
                 tops.setdefault(name, self.module_root(name) or path)
+        src_dir = os.path.join(self.root, "src")
+        if os.path.isdir(src_dir):
+            for entry in sorted(os.listdir(src_dir)):
+                if not entry.startswith(".") and os.path.isdir(os.path.join(src_dir, entry)):
+                    tops.setdefault(entry, f"src/{entry}")
+        failures += src_top_level_failures(self, tops)
         if self.ns:
             for name in sorted(set(tops) - set(self.ns.layer)):
                 failures.append(
@@ -673,8 +796,6 @@ class Workspace:
             for role in sorted(r for r in self.ns.roles if not self.module_root(r)):
                 failures.append(f"{NAMESPACES}: role {role} has no src/{role.replace('::', '/')}.rs; "
                                 "delete its row")
-        # Users of an alias: every file of the root crate, unit tests and lib.rs
-        # included (where an alias is also a bare path head), and tests/.
         for path in self.paths:
             with open(os.path.join(self.root, path), encoding="utf-8") as fh:
                 raw = fh.read()
@@ -703,16 +824,16 @@ class Workspace:
             ):
                 failures.append(f"{path}: report member and pane through SwarmAttach")
             if module == ["main"]:
-                paths = named_paths(text, None, (), ("crate", "langspan"))
+                paths = named_paths(text, None, (), ("crate", "langspan"), limit=MAX_DEPTH)
             else:
                 children = _CHILD.findall(text) + ([] if module else list(self.aliases))
-                paths = named_paths(text, module, children)
+                paths = named_paths(text, module, children, limit=MAX_DEPTH)
             for segs in paths:
                 self.resolve(segs)
         for here, _, files in os.walk(os.path.join(self.root, "tests")):
             for f in (f for f in files if f.endswith(".rs")):
                 with open(os.path.join(here, f), encoding="utf-8") as fh:
-                    for segs in named_paths(strip(fh.read()), None, (), ("langspan",)):
+                    for segs in named_paths(strip(fh.read()), None, (), ("langspan",), limit=MAX_DEPTH):
                         self.resolve(segs)
         for name in sorted(set(self.aliases) - self.used):
             failures.append(f"src/lib.rs: compatibility alias {name} "
@@ -729,6 +850,7 @@ def _module_path(path):
 
 
 _ALIAS = re.compile(r"^[ \t]*(?:pub(?:\([^)]*\))?\s+)?use\s+(\w+(?:::\w+)+)(?:\s+as\s+(\w+))?\s*;", re.M)
+_LIB_USE = re.compile(r"^[ \t]*(?:#\[[^\]]*\]\s*)*((?:pub(?:\([^)]*\))?\s+)?use\s+[^;]+;)", re.M)
 _CHILD = re.compile(r"^[ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;", re.M)
 _INLINE_MOD = re.compile(r"\bmod\s+(\w+)\s*\{")
 _PATH_HEAD = re.compile(r"(?<![\w:])\$?(\w+)\s*::\s*")
@@ -754,7 +876,7 @@ def _use_tree(text, i):
     if text.startswith("::", m.end()):
         subs, i = _use_tree(text, m.end() + 2)
         return [[m.group(1)] + s for s in subs], i
-    rename = _RENAME.match(text, m.end())  # `b as c` names b; c is a new local name
+    rename = _RENAME.match(text, m.end())
     return [[m.group(1)]], rename.end() if rename else m.end()
 
 
@@ -763,8 +885,8 @@ def _inline_scopes(text):
             for m in _INLINE_MOD.finditer(text)]
 
 
-def named_paths(text, module_path, children, prefixes=("crate",)):
-    """The first two segments of each crate-absolute module path text names.
+def named_paths(text, module_path, children, prefixes=("crate",), limit=2):
+    """The first `limit` segments of each crate-absolute module path text names.
 
     A path starts at one of prefixes or, with a module_path, at `super`, `self`
     or (outside an inline module) one of the file's child modules. `super` and
@@ -794,7 +916,7 @@ def named_paths(text, module_path, children, prefixes=("crate",)):
                 elif seg != "self":
                     path.append(seg)
             if path:
-                yield tuple(path[:2])
+                yield tuple(path[:limit])
 
 
 def _components(edges):
@@ -835,7 +957,6 @@ def _components(edges):
     return comp
 
 
-# --- Baselines --------------------------------------------------------------
 
 
 class Baseline:
@@ -913,7 +1034,12 @@ def parse_namespaces(text, where):
         elif row[0] == "only" and len(row) >= 3:
             ns.only[row[1]] = set(row[2:])
             module_names.extend((at, name) for name in row[1:])
-        elif row[0] == "role" and len(row) == 3 and row[1].count("::") == 1:
+        elif (
+            row[0] == "role"
+            and len(row) == 3
+            and 1 <= row[1].count("::") < MAX_DEPTH
+            and all(row[1].split("::"))
+        ):
             if row[2] not in ROLES:
                 raise RatchetError(f"{at}: unknown role {row[2]!r}; use one of {', '.join(ROLES)}")
             ns.roles[row[1]] = row[2]
@@ -989,7 +1115,6 @@ def load_crate_rows(root, name=STRING_ERRORS):
     return out
 
 
-# Per-crate ceilings: (file, Source method, what, fix, whether a crate without a row allows none).
 CEILINGS = (
     (STRING_ERRORS, "string_errors", "`Result<_, String>` signatures", "Return a typed error instead of String", True),
     (STR_IDS, "str_ids", "signatures with a `&str` ID parameter", "Take &WorkspaceId or &SessionId instead", False),
@@ -1011,6 +1136,113 @@ def _ceiling(ws, allowed, name, method, what, how, all_crates):
         elif actual < base:
             improvements.append(f"crate {crate}: {actual} {what}, baseline {base}; set its row in {name} to {actual}")
     return failures, improvements
+
+
+def _new_sites(root, files):
+    """PATH:LINE of sites added in the work tree, untracked files, or since upstream's merge base."""
+    out = _new_comments(root, files)
+    untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    if untracked:
+        new_files = {p for p in untracked.split("\0") if p}
+        out += [
+            f"{p}:{n}"
+            for p, lines in sorted(files.items())
+            if p in new_files
+            for n in lines
+            if f"{p}:{n}" not in out
+        ]
+    return out
+
+
+TEST_CODE_ROW = "tests"
+TEST_CODE_DIRS = ("tests", "benches")
+
+
+def test_suppression_sites(ws):
+    """{path: [line, ...]} of the `allow` and `expect` attributes in test code."""
+    out = {path: source.test_suppression_lines() for path, source in ws.sources.items()}
+    for path, source in ws.test_sources.items():
+        out[path] = sorted(source.suppression_lines() + source.test_suppression_lines())
+    crates = os.path.join(ws.root, "crates")
+    bases = [""] + sorted("crates/" + d for d in (os.listdir(crates) if os.path.isdir(crates) else ()))
+    for base in bases:
+        for top in TEST_CODE_DIRS:
+            for here, subdirs, files in os.walk(os.path.join(ws.root, base, top)):
+                subdirs[:] = sorted(d for d in subdirs if d not in UNCOUNTED_DIRS)
+                for f in sorted(files):
+                    if f.endswith(".rs"):
+                        path = os.path.relpath(os.path.join(here, f), ws.root).replace(os.sep, "/")
+                        with open(os.path.join(ws.root, path), encoding="utf-8") as fh:
+                            source = Source(fh.read())
+                        out[path] = sorted(source.suppression_lines() + source.test_suppression_lines())
+    return {p: lines for p, lines in sorted(out.items()) if lines}
+
+
+def _suppression_ceiling(ws):
+    """(failures, improvements) of each crate's lint suppressions, and test code's, against SUPPRESSIONS."""
+    allowed = load_crate_rows(ws.root, SUPPRESSIONS)
+    by_crate = {}
+    for path, source in sorted(ws.sources.items()):
+        by_crate.setdefault(ws.crate_of[path], {})[path] = source.suppression_lines()
+    failures, improvements = [], []
+    for crate, files in sorted(by_crate.items()):
+        actual, cap = sum(map(len, files.values())), allowed.get(crate, 0)
+        if actual > cap:
+            non_empty = {p: ls for p, ls in files.items() if ls}
+            new = _new_sites(ws.root, non_empty)
+            if new:
+                where = f"new: {', '.join(new[:10])}"
+            elif actual <= 10:
+                where = "in: " + ", ".join(
+                    f"{p}:{n}" for p, ls in sorted(non_empty.items()) for n in ls
+                )
+            else:
+                top = sorted(non_empty.items(), key=lambda f: (-len(f[1]), f[0]))[:5]
+                where = "in: " + ", ".join(f"{p} ({len(ls)})" for p, ls in top)
+            failures.append(
+                f"crate {crate}: {actual} lint suppressions, cap {cap}, {actual - cap} more; "
+                f"{where}. Fix the warning instead of adding #[allow]/#[expect]"
+            )
+        elif actual < cap:
+            improvements.append(
+                f"crate {crate}: {actual} lint suppressions, cap {cap}; "
+                f"run `python3 -I -B scripts/ratchets.py --tighten {SUPPRESSIONS}`"
+            )
+    tests = test_suppression_sites(ws)
+    actual, cap = sum(map(len, tests.values())), allowed.get(TEST_CODE_ROW, 0)
+    if actual > cap:
+        new = _new_sites(ws.root, tests)
+        top = sorted(tests.items(), key=lambda f: (-len(f[1]), f[0]))[:5]
+        where = f"new: {', '.join(new[:10])}" if new else "in: " + ", ".join(f"{p} ({len(ls)})" for p, ls in top)
+        failures.append(
+            f"test code: {actual} lint suppressions, cap {cap}, {actual - cap} more; {where}. "
+            "Use the helper, remove it, or move it where every test that loads it uses it, "
+            "instead of adding #[allow]/#[expect]"
+        )
+    elif actual < cap:
+        improvements.append(
+            f"test code: {actual} lint suppressions, cap {cap}; "
+            f"run `python3 -I -B scripts/ratchets.py --tighten {SUPPRESSIONS}`"
+        )
+    return failures, improvements
+
+
+def tighten_suppressions(root):
+    """Lower each row of SUPPRESSIONS to its crate's current count, never raising one."""
+    ws, full = Workspace(root), os.path.join(root, SUPPRESSIONS)
+    caps = load_crate_rows(root, SUPPRESSIONS)
+    counts = {TEST_CODE_ROW: sum(map(len, test_suppression_sites(ws).values()))}
+    for path, source in ws.sources.items():
+        crate = ws.crate_of[path]
+        counts[crate] = counts.get(crate, 0) + source.suppressions()
+    with open(full, encoding="utf-8") as f:
+        rows = f.read().split("\n")
+    for at, row in enumerate(rows):
+        crate = row.split("\t")[0]
+        if row.strip() and not row.startswith("#"):
+            rows[at] = f"{crate}\t{min(caps[crate], counts.get(crate, 0))}"
+    with open(full, "w", encoding="utf-8") as f:
+        f.write("\n".join(rows))
 
 
 _GIT_ARGUMENT = re.compile(r"\s*" + _GIT_MARK + r"\s*[,)]")
@@ -1102,6 +1334,626 @@ def restricted_failures(ws):
     return failures
 
 
+def _is_owner(path, owners):
+    return any(path.startswith(o) if o.endswith("/") else path == o for o in owners)
+
+
+def _pattern_ratchet_failures(ws, pattern, owners, table, label, fix):
+    rows = load_crate_rows(ws.root, table) if table else {}
+    uses = {}
+    for path, source in ws.sources.items():
+        if _is_owner(path, owners):
+            continue
+        starts = pattern(source) if callable(pattern) else [m.start() for m in pattern.finditer(source.text)]
+        lines = [source.text.count("\n", 0, at) + 1 for at in starts]
+        if lines:
+            uses[path] = lines
+    failures = []
+    for path in sorted(uses.keys() | rows.keys()):
+        lines = uses.get(path, [])
+        allowed = rows.get(path, 0)
+        if len(lines) > allowed:
+            sites = ", ".join(f"{path}:{line}" for line in lines)
+            detail = (f"{label} count {len(lines)} exceeds allowlist {allowed}"
+                      if table else f"forbidden {label}")
+            failures.append(f"{sites}: {detail}. {fix}")
+        elif len(lines) < allowed:
+            action = f"lower the count to {len(lines)}" if lines else "remove the row (0 uses)"
+            failures.append(f"{table}: {path} has fewer {label} uses ({len(lines)} < {allowed}); {action}")
+    return failures
+
+
+def wall_clock_failures(ws):
+    return _pattern_ratchet_failures(
+        ws,
+        _WALL_CLOCK,
+        WALL_CLOCK_OWNERS,
+        WALL_CLOCK,
+        "SystemTime::now",
+        "Use Instant or crate::time::clock::now_ms for deadlines, and crate::store::wall_now_ms for ages shown to people",
+    )
+
+
+def stdout_failures(ws):
+    return _pattern_ratchet_failures(
+        ws,
+        _STDOUT_WRITE,
+        STDOUT_OWNERS,
+        STDOUT_ALLOWLIST,
+        "stdout output",
+        "Write logs to stderr with crate::text::log_line::log_json for a JSON record or log_text for a "
+        "plain line, and keep stdout for CLI and protocol output under src/cli/",
+    )
+
+
+def _close_paren(s, i):
+    """The index of the `)` closing the `(` at I, or len(s)."""
+    depth = 0
+    for j in range(i, len(s)):
+        depth += {"(": 1, ")": -1}.get(s[j], 0)
+        if depth == 0:
+            return j
+    return len(s)
+
+
+def _statement_end(s, i):
+    """The index of the `;` ending the statement that continues at I, or len(s)."""
+    depth = 0
+    for j in range(i, len(s)):
+        c = s[j]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth < 0:
+                return j
+        elif c == ";" and depth == 0:
+            return j
+    return len(s)
+
+
+def _first_argument(s):
+    depth = 0
+    for j, c in enumerate(s):
+        depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(c, 0)
+        if c == "," and depth == 0:
+            return s[:j], s[j + 1:]
+    return s, ""
+
+
+def _use_bindings(text, i, prefix=()):
+    """([(path segments, local name or "*")] for the use tree at i, the offset after it)."""
+    i = _SPACE.match(text, i).end()
+    if text.startswith("{", i):
+        out, i = [], i + 1
+        while i < len(text) and not text.startswith("}", i):
+            sub, j = _use_bindings(text, i, prefix)
+            out += sub
+            i = _SEPARATOR.match(text, max(j, i + 1)).end()
+        return out, i + 1
+    if text.startswith("*", i):
+        return [(prefix, "*")], i + 1
+    m = _WORD.match(text, i)
+    if not m:
+        return [], i
+    if text.startswith("::", m.end()):
+        return _use_bindings(text, m.end() + 2, prefix + (m.group(1),))
+    rename = _USE_RENAME.match(text, m.end())
+    return [(prefix + (m.group(1),), rename.group(1) if rename else m.group(1))], rename.end() if rename else m.end()
+
+
+def _brace_spans(s):
+    spans, stack = [], []
+    for i, c in enumerate(s):
+        if c == "{":
+            stack.append(i)
+        elif c == "}" and stack:
+            spans.append((stack.pop(), i))
+    return spans
+
+
+def _innermost(spans, positions):
+    """{position: the innermost of SPANS (nested or disjoint) around it, or None}."""
+    out, stack, k, spans = {}, [], 0, sorted(spans)
+    for pos in sorted(set(positions)):
+        while k < len(spans) and spans[k][0] < pos:
+            while stack and stack[-1][1] < spans[k][0]:
+                stack.pop()
+            stack.append(spans[k])
+            k += 1
+        while stack and stack[-1][1] < pos:
+            stack.pop()
+        out[pos] = stack[-1] if stack else None
+    return out
+
+
+class _UseScopes:
+    """The paths that `use` declarations bind each name to, block by block; an explicit
+    name shadows a glob and an inner block an outer one."""
+
+    def __init__(self, s):
+        self.blocks = {}
+        uses = [m.end() for m in _USE_KEYWORD.finditer(s)]
+        around = _innermost(_brace_spans(s), uses)
+        for at in uses:
+            names, globs = self.blocks.setdefault(around[at], ({}, {}))
+            for path, local in _use_bindings(s, at)[0]:
+                path = path[:-1] if path[-1:] == ("self",) else path
+                if local == "*" and path == ("serde_json",):
+                    globs.update({w: path + (w,) for w in _SERDE_WRITERS | {"Value"}})
+                elif local not in ("*", "self", "_"):
+                    names[local] = path
+        self.bound = {n for names, globs in self.blocks.values() for n in (*names, *globs)}
+        self.writers = sorted({n for names, globs in self.blocks.values() for n, p in (*names.items(), *globs.items())
+                               if p[0] == "serde_json" and p[-1] in _SERDE_WRITERS})
+        self.modules = sorted({n for names, _ in self.blocks.values() for n, p in names.items()
+                               if p in _SERDE_MODULES})
+
+    def through_modules(self, text, pos):
+        """(serde_json path, whether it is called) for each path in TEXT that starts with an
+        alias of serde_json or of its value module, such as `sj::to_string(` for `use serde_json as sj`."""
+        for name in self.modules:
+            for m in re.finditer(rf"(?<![.\w:]){name}\s*::\s*((?:\w+\s*::\s*)*\w+)(\s*\()?", text):
+                module = self.resolve(name, pos)
+                if module in _SERDE_MODULES:
+                    yield module + tuple(re.split(r"\s*::\s*", m.group(1))), bool(m.group(2))
+
+    def resolve(self, name, pos):
+        if name not in self.bound:
+            return None
+        found, depth = None, -2
+        for block, (names, globs) in self.blocks.items():
+            start, end = block or (-1, float("inf"))
+            if start < pos < end and start > depth and (name in names or name in globs):
+                found, depth = names.get(name) or globs[name], start
+        return found
+
+
+def _stderr_json_sites(source):
+    """Offsets of each write to stderr whose arguments hold a JSON value: a json! or serde_json
+    serializer, a binding in the same function assigned from one, or a literal that is a JSON
+    record (#1382)."""
+    s, raw = source.text, source.raw
+    calls = list(_STDERR_CALL.finditer(s))
+    if not calls or "stderr" not in s and not _STDERR_MACRO.search(s):
+        return []
+    uses = _UseScopes(s)
+
+    def serde_writer(name, pos):
+        path = uses.resolve(name, pos)
+        return path is not None and path[0] == "serde_json" and path[-1] in _SERDE_WRITERS
+
+    def serde_value(type_path, pos):
+        path = tuple(re.split(r"\s*::\s*", type_path))
+        return (path in _SERDE_VALUE_PATHS or len(path) == 1 and uses.resolve(path[0], pos) in _SERDE_VALUE_PATHS
+                or any(p in _SERDE_VALUE_PATHS for p, _ in uses.through_modules(type_path, pos)))
+
+    def reaches_serde_json(text, pos):
+        return (any(serde_writer(w, pos) for w in uses.writers if re.search(rf"(?<![.\w:]){w}\s*\(", text))
+                or any(p in _SERDE_VALUE_PATHS or called and p[-1] in _SERDE_WRITERS
+                       for p, called in uses.through_modules(text, pos)))
+
+    fns = []
+    for m in _FN_KEYWORD.finditer(s):
+        body = _block_end(s, m.end())
+        if body is not None and s[body] == "{":
+            fns.append((m.start(), _matching_brace(s, body)))
+    typed, lets = list(_TYPED.finditer(s)), list(_LET.finditer(s))
+    scope = _innermost(fns, [m.start() for m in typed + lets + calls])
+    values, fields = {}, set()
+    for m in typed:
+        if serde_value(m.group(2), m.start()):
+            if scope[m.start()] is None:
+                fields.add(m.group(1))
+            else:
+                values.setdefault(scope[m.start()], set()).add(m.group(1))
+
+    def holds_json(start, end, pos):
+        args, text = s[start:end], raw[start:end]
+        known = values.get(scope.get(pos), set())
+        return bool(_JSON_VALUE.search(args) or _JSON_LITERAL.search(text) or reaches_serde_json(args, pos)
+                    or any(re.search(rf"\b{re.escape(v)}\b", args) for v in known)
+                    or any(c in known for c in _CAPTURE.findall(text))
+                    or any(re.search(rf"\.\s*{re.escape(f)}\b", args) for f in fields))
+
+    handles = set()
+    for m in lets:
+        annotation = m.group(2) and _TYPED.match(f"{m.group(1)}:{m.group(2)}")
+        if annotation and serde_value(annotation.group(2), m.start()):
+            continue
+        init = s[m.end():_statement_end(s, m.end())]
+        known = values.setdefault(scope[m.start()], set())
+        chain = _CHAIN.fullmatch(init)
+        if re.fullmatch(r"\s*" + _STDERR_HANDLE + r"\s*", init):
+            handles.add(m.group(1))
+        elif (_JSON_VALUE.search(init) or reaches_serde_json(init, m.start()) or chain and chain.group(1) in known
+              or _FORMAT.match(init) and holds_json(m.end(), m.end() + len(init), m.start())):
+            known.add(m.group(1))
+    handle = _STDERR_HANDLE + (rf"|\b(?:{'|'.join(sorted(handles))})\b" if handles else "")
+
+    sites = []
+    for m in calls:
+        open_at = m.end() - 1
+        close = _close_paren(s, open_at)
+        if m.group(1) in ("eprint", "eprintln"):
+            found = holds_json(open_at + 1, close, m.start())
+        elif m.group(1) or m.group(2):
+            first, _ = _first_argument(s[open_at + 1:close])
+            found = (re.fullmatch(rf"\s*(?:&\s*mut\s+)?(?:{handle})\s*", first) is not None
+                     and holds_json(open_at + 1 + len(first), close, m.start()))
+        else:
+            found = (re.search(rf"(?:{handle})\s*$", s[max(0, m.start() - 200):m.start()]) is not None
+                     and holds_json(open_at + 1, close, m.start()))
+        if found:
+            sites.append(m.start())
+    return sites
+
+
+def stderr_json_failures(ws):
+    """JSON on stderr only through crate::text::log_line, and no raw eprintln! beside it (#1382)."""
+    json_loggers = types.SimpleNamespace(
+        root=ws.root, sources={p: s for p, s in ws.sources.items() if _JSON_LOGGER.search(s.text)})
+    return _pattern_ratchet_failures(
+        ws, _stderr_json_sites, ("src/text/log_line.rs",), None, "eprintln! or stderr write of a JSON value",
+        STDERR_JSON_FIX,
+    ) + _pattern_ratchet_failures(
+        json_loggers,
+        _STDERR_MACRO,
+        (),
+        None,
+        "raw eprintln! in a file that logs JSON",
+        "This file logs JSON through crate::text::log_line, so its other stderr lines go there too: "
+        "log_json for a record, log_text for a person's line, and in the binary the log_line wrapper of "
+        "text::write_log_line (#1382)",
+    )
+
+
+def network_failures(ws):
+    return _pattern_ratchet_failures(
+        ws,
+        _NETWORK_OUTBOUND,
+        (),
+        None,
+        "outbound network socket API",
+        "Remove outbound network or datagram socket calls; LangSpan makes no telemetry or undocumented network calls",
+    ) + _pattern_ratchet_failures(
+        ws,
+        _NETWORK_SERVER,
+        NETWORK_SERVER_OWNERS,
+        None,
+        "network socket API",
+        "Keep TCP listeners inside the documented loopback servers (src/dashboard.rs, src/daemon/websocket.rs)",
+    )
+
+
+SRC_TOP_LEVEL_KEYS = ("src_top_level_modules", "namespace_rows")
+
+
+def load_src_top_level_caps(root):
+    """{key: ceiling} from SRC_TOP_LEVEL, or None when the workspace has no ceiling file."""
+    path = os.path.join(root, SRC_TOP_LEVEL)
+    if not os.path.isfile(path):
+        return None
+    caps = {}
+    with open(path, encoding="utf-8") as f:
+        for number, line in enumerate(f, 1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            fields = line.rstrip("\n").split("\t")
+            at = f"{SRC_TOP_LEVEL}:{number}"
+            if len(fields) != 2 or fields[0] not in SRC_TOP_LEVEL_KEYS or not fields[1].isdigit():
+                raise RatchetError(
+                    f"{at}: expected `({'|'.join(SRC_TOP_LEVEL_KEYS)})\\tN`, tab-separated; got {line.rstrip()!r}"
+                )
+            if fields[0] in caps:
+                raise RatchetError(f"{at}: duplicate ceiling key {fields[0]!r}")
+            caps[fields[0]] = int(fields[1])
+    missing = [key for key in SRC_TOP_LEVEL_KEYS if key not in caps]
+    if missing:
+        raise RatchetError(f"{SRC_TOP_LEVEL}: missing required ceiling key(s): {', '.join(missing)}")
+    return caps
+
+
+def src_top_level_failures(ws, tops):
+    """Enforce shrink-only ceilings on src/ top-level modules and namespaces.tsv namespace rows."""
+    caps = load_src_top_level_caps(ws.root)
+    if caps is None:
+        return []
+    failures = []
+    mod_count = len(tops)
+    mod_cap = caps["src_top_level_modules"]
+    if mod_count > mod_cap:
+        failures.append(
+            f"src/ has {mod_count} top-level modules, {mod_cap} allowed; put the new module "
+            f"under its owning namespace ({ARCHITECTURE}), don't add a top-level one"
+        )
+    elif mod_count < mod_cap:
+        failures.append(
+            f"{SRC_TOP_LEVEL}: src/ has {mod_count} top-level modules, fewer than the {mod_cap} "
+            f"allowed; lower src_top_level_modules to {mod_count}"
+        )
+    if ws.ns is not None:
+        ns_count = len(ws.ns.layer)
+        ns_cap = caps["namespace_rows"]
+        if ns_count > ns_cap:
+            failures.append(
+                f"{NAMESPACES}: {ns_count} namespace rows, {ns_cap} allowed; put the new module "
+                f"under its owning namespace ({ARCHITECTURE}), don't add a top-level one"
+            )
+        elif ns_count < ns_cap:
+            failures.append(
+                f"{SRC_TOP_LEVEL}: {NAMESPACES} has {ns_count} namespace rows, fewer than the "
+                f"{ns_cap} allowed; lower namespace_rows to {ns_count}"
+            )
+    return failures
+
+
+def load_scripts_owners(root):
+    """(ceiling, {path: (owner, consumer_file_or_None)}) from SCRIPTS_OWNERS, or None when absent."""
+    table = os.path.join(root, SCRIPTS_OWNERS)
+    if not os.path.isfile(table):
+        return None
+    ceiling, rows = None, {}
+    with open(table, encoding="utf-8") as f:
+        for number, line in enumerate(f, 1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            fields = line.rstrip("\n").split("\t")
+            at = f"{SCRIPTS_OWNERS}:{number}"
+            if fields[0] == "ceiling":
+                if len(fields) != 2 or not fields[1].isdigit():
+                    raise RatchetError(
+                        f"{at}: expected `ceiling\\tN`, tab-separated; got {line.rstrip()!r}"
+                    )
+                if ceiling is not None:
+                    raise RatchetError(f"{at}: duplicate ceiling row")
+                ceiling = int(fields[1])
+                continue
+            if len(fields) == 3 and fields[2].strip() == "manual":
+                raise RatchetError(
+                    f"{at}: {fields[0]} is run by hand; name the doc that tells a person to run it: "
+                    f"`scripts/NAME\\tOWNER\\tmanual\\tDOC`"
+                )
+            if len(fields) == 3:
+                path, owner, consumer = fields
+                doc = None
+            elif len(fields) == 4 and fields[2] == "manual":
+                path, owner, consumer, doc = fields
+            else:
+                raise RatchetError(
+                    f"{at}: expected `scripts/NAME\\tOWNER\\tCONSUMER` or "
+                    f"`scripts/NAME\\tOWNER\\tmanual\\tDOC`, tab-separated; got {line.rstrip()!r}"
+                )
+            parts = path.split("/")
+            if len(parts) != 2 or parts[0] != "scripts" or not parts[1] or parts[1].startswith("."):
+                raise RatchetError(
+                    f"{at}: expected a direct child of scripts/ (scripts/NAME); got {path!r}"
+                )
+            owner, consumer = owner.strip(), consumer.strip()
+            doc = doc.strip() if doc is not None else None
+            if not owner or not consumer or (doc is not None and not doc):
+                raise RatchetError(f"{at}: owner and consumer must be non-empty; got {line.rstrip()!r}")
+            consumer_file = doc if consumer == "manual" else consumer
+            if consumer_file is not None and (
+                os.path.isabs(consumer_file) or ".." in consumer_file.split("/")
+            ):
+                raise RatchetError(
+                    f"{at}: consumer must be a repository-relative path; got {consumer_file!r}"
+                )
+            if path in rows:
+                raise RatchetError(f"{at}: duplicate scripts/ owner row {path!r}")
+            rows[path] = (owner, consumer_file)
+    if ceiling is None:
+        raise RatchetError(f"{SCRIPTS_OWNERS}: missing required `ceiling\\tN` row")
+    return ceiling, rows
+
+
+def scripts_owners_failures(root):
+    """Enforce scripts/ ownership rows, consumer references and shrink-only entry ceiling."""
+    loaded = load_scripts_owners(root)
+    if loaded is None:
+        return []
+    ceiling, rows = loaded
+    scripts_dir = os.path.join(root, "scripts")
+    entries = {}
+    if os.path.isdir(scripts_dir):
+        for entry in sorted(os.listdir(scripts_dir)):
+            if not entry.startswith(".") and entry != "__pycache__":
+                entries[f"scripts/{entry}"] = entry
+    failures = []
+    count = len(entries)
+    if count > ceiling:
+        failures.append(
+            f"scripts/ has {count} entries, {ceiling} allowed; fold new tooling into an "
+            "existing script or retire one before adding to scripts/"
+        )
+    elif count < ceiling:
+        failures.append(
+            f"{SCRIPTS_OWNERS}: scripts/ has {count} entries, fewer than the {ceiling} "
+            f"allowed; lower ceiling to {count}"
+        )
+    for path in sorted(set(entries) - set(rows)):
+        failures.append(
+            f"{path}: no owner row; add it to {SCRIPTS_OWNERS} with its owner and the file that runs it"
+        )
+    for path in sorted(set(rows) - set(entries)):
+        failures.append(
+            f"{SCRIPTS_OWNERS}: {path} does not exist; remove its row and lower the ceiling"
+        )
+    consumer_cache = {}
+    for path in sorted(set(entries) & set(rows)):
+        _, consumer = rows[path]
+        if consumer is None:
+            continue
+        if consumer == path or consumer.startswith(path + "/"):
+            failures.append(
+                f"{path}: consumer {consumer} cannot be inside {path}; "
+                f"point {SCRIPTS_OWNERS} to an external caller"
+            )
+            continue
+        full = os.path.join(root, consumer)
+        if not os.path.isfile(full):
+            failures.append(
+                f"{path}: consumer {consumer} does not exist; "
+                f"point {SCRIPTS_OWNERS} to the file that runs it or delete the unused script"
+            )
+            continue
+        if consumer not in consumer_cache:
+            with open(full, encoding="utf-8", errors="replace") as fh:
+                consumer_cache[consumer] = fh.read()
+        name = entries[path]
+        if name not in consumer_cache[consumer]:
+            failures.append(
+                f"{path}: consumer {consumer} does not mention {name}; "
+                f"point {SCRIPTS_OWNERS} to the file that runs it or delete the unused script"
+            )
+    return failures
+
+
+def load_lib_aliases(root):
+    """{statement: reason} from LIB_ALIASES, or None when the workspace has no allowlist."""
+    path = os.path.join(root, LIB_ALIASES)
+    if not os.path.isfile(path):
+        return None
+    rows = {}
+    with open(path, encoding="utf-8") as f:
+        for number, line in enumerate(f, 1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            fields = line.rstrip("\n").split("\t")
+            at = f"{LIB_ALIASES}:{number}"
+            if len(fields) != 2 or not fields[0].startswith("use ") or not fields[0].endswith(";") or not fields[1].strip():
+                raise RatchetError(f"{at}: expected `use OWNER::MODULE;\\tREASON`, tab-separated; got {line.rstrip()!r}")
+            stmt = " ".join(fields[0].split())
+            if stmt in rows:
+                raise RatchetError(f"{at}: duplicate allowlist entry {stmt!r}")
+            rows[stmt] = fields[1].strip()
+    return rows
+
+
+def lib_alias_failures(ws):
+    """Enforce the shrink-only allowlist of compatibility aliases in src/lib.rs."""
+    allowed = load_lib_aliases(ws.root)
+    lib = ws.sources.get("src/lib.rs")
+    if allowed is None or lib is None:
+        return []
+    failures, found = [], set()
+    for m in _LIB_USE.finditer(lib.text):
+        stmt = " ".join(m.group(1).split())
+        line = lib.text.count("\n", 0, m.start(1)) + 1
+        found.add(stmt)
+        if stmt not in allowed:
+            failures.append(
+                f"src/lib.rs:{line}: compatibility alias `{stmt}` is disallowed; "
+                "import the real path crate::<owner>::<module>; lib.rs re-exports no compatibility aliases"
+            )
+    for stmt in sorted(set(allowed) - found):
+        failures.append(
+            f"{LIB_ALIASES}: allowlisted alias `{stmt}` is no longer in src/lib.rs; "
+            "remove its row from the shrink-only allowlist"
+        )
+    return failures
+
+
+_TEST_WRITE = re.compile(r"\b(fs\s*::\s*write|File\s*::\s*create)\s*\(")
+_SET_PERM = re.compile(r"(\.)?\s*(?:\w+\s*::\s*)*set_permissions\s*\(")
+_EXEC_MODE = re.compile(r"\b0o7[0-7]{2}\b")
+_BIN_PATH_LITERAL = re.compile(r'"[^"]*(?:bin/|tools/)')
+
+
+def _call_span(code, open_paren):
+    depth, first_comma = 0, None
+    for j in range(open_paren, len(code)):
+        c = code[j]
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return first_comma if first_comma is not None else j, j
+        elif c == "," and depth == 1 and first_comma is None:
+            first_comma = j
+    return len(code), len(code)
+
+
+def _norm_target(expr):
+    expr = " ".join(expr.split())
+    while expr.startswith("&"):
+        expr = expr[1:].lstrip()
+        if expr.startswith("mut "):
+            expr = expr[4:].lstrip()
+    return expr
+
+
+def _scan_test_executable_writes(raw):
+    marked = strip(raw, mark=True)
+    code = strip(raw)
+    no_comments = "".join(" " if m == "\x01" else c for c, m in zip(raw, marked))
+    starts = [0]
+    for line in code.split("\n"):
+        starts.append(starts[-1] + len(line) + 1)
+    hard_hits, bin_hits = [], []
+    for m in _TEST_WRITE.finditer(code):
+        call = re.sub(r"\s+", "", m.group(1))
+        line = bisect_right(starts, m.start())
+        arg1_end, close = _call_span(code, m.end() - 1)
+        arg1 = no_comments[m.end() : arg1_end]
+        end_line = bisect_right(starts, close) - 1
+        window_end = starts[min(end_line + 4, len(starts) - 1)]
+        perm_hit = False
+        for pm in _SET_PERM.finditer(code, close + 1, window_end):
+            p_arg1_end, p_close = _call_span(code, pm.end() - 1)
+            if _EXEC_MODE.search(code, pm.end(), p_close):
+                if pm.group(1) == "." or _norm_target(arg1) == _norm_target(no_comments[pm.end() : p_arg1_end]):
+                    perm_hit = True
+                    break
+        if perm_hit:
+            hard_hits.append((line, call))
+        elif _BIN_PATH_LITERAL.search(arg1):
+            bin_hits.append((line, call))
+    return hard_hits, bin_hits
+
+
+def test_executable_write_failures(root):
+    tests_dir = os.path.join(root, "tests")
+    if not os.path.isdir(tests_dir):
+        return []
+    allowed = load_crate_rows(root, TEST_BIN_WRITES)
+    failures, bin_hits_by_file = [], {}
+    for here, subdirs, files in os.walk(tests_dir):
+        subdirs[:] = sorted(d for d in subdirs if not (here == tests_dir and d in ("support", "fixtures")))
+        for f in sorted(files):
+            if not f.endswith(".rs"):
+                continue
+            full = os.path.join(here, f)
+            path = os.path.relpath(full, root).replace(os.sep, "/")
+            with open(full, encoding="utf-8") as fh:
+                hard_hits, bin_hits = _scan_test_executable_writes(fh.read())
+            for line, call in hard_hits:
+                failures.append(
+                    f"{path}:{line}: writes a fixture executable with {call}, "
+                    "which follows a symlink to the real tool; use support::write_executable(path, body)"
+                )
+            if bin_hits:
+                bin_hits_by_file[path] = bin_hits
+    for path in sorted(bin_hits_by_file.keys() | allowed.keys()):
+        hits = bin_hits_by_file.get(path, [])
+        cap = allowed.get(path, 0)
+        if len(hits) > cap:
+            for line, call in hits:
+                failures.append(
+                    f"{path}:{line}: writes a fixture executable with {call}, "
+                    "which follows a symlink to the real tool; use support::write_executable(path, body)"
+                )
+        elif len(hits) < cap:
+            action = f"lower the count to {len(hits)}" if hits else "remove the row"
+            failures.append(f"{TEST_BIN_WRITES}: {path} has {len(hits)} bin/ writes, allowlist {cap}; {action}")
+    return failures
+
+
 def load_baselines(root):
     base, out = os.path.join(root, BASELINE_DIR), {}
     for here, _, files in os.walk(base):
@@ -1126,18 +1978,26 @@ def save_baseline(root, path, baseline):
 
 
 COMMENT_KINDS = {".rs": "rs", ".js": "js", ".cjs": "js", ".mjs": "mjs", ".ts": "ts", ".tsx": "ts",
-                 ".py": "py", ".sh": "sh"}
-COMMENT_KEYS = ("rs", "rs-doc", "js", "mjs", "ts", "py", "sh")
+                 ".py": "py", ".sh": "sh", ".html": "html"}
+COMMENT_KEYS = ("rs", "rs-doc", "js", "mjs", "ts", "py", "sh", "html")
 UNCOUNTED_DIRS = {"fixtures", "corpus", "vendor", "node_modules"}
 UNCOUNTED_PREFIXES = ("docs/evidence/",)
 COMMENT_FIX = (
     "LangSpan blocks comments (ADR 0064): say it in code instead: a clearer name, a type that "
     "makes the wrong state unrepresentable, a test that pins the behavior, or a check whose "
-    "failure says what to do. Allowed: // SAFETY:, // layer: markers, license headers, tool directives with a reason."
+    "failure says what to do. Allowed: // SAFETY:, // layer: markers, license headers, tool directives with a reason, "
+    "and the dashboard page's /*langspan:NAME*/ splice markers."
 )
+SPLICE_MARKERS = frozenset({
+    "demo-scenes", "live-model", "live-view", "live-view-css", "moments-model", "moments-view",
+    "moments-view-css", "replay-model", "replay-view", "replay-view-css", "value-model", "value-view",
+    "value-view-css",
+})
+_SPLICE_MARKER = re.compile(r"/\*langspan:([a-z0-9][a-z0-9-]*)\*/")
 _ALLOWED_COMMENT = re.compile(
     r"(?://|#|/\*)\s*(?:SPDX-License-Identifier:"
     r"|layer:\s*\S+\s*$"
+    r"|INVARIANT:\s*\S"
     r"|eslint-disable(?:-next-line|-line)?\s.*?\s--\s*\S"
     r"|shellcheck\s+disable=\S+\s+#?\s*\S"
     r"|noqa:\s*[A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)*\s+\S"
@@ -1146,6 +2006,7 @@ _ALLOWED_COMMENT = re.compile(
 _SAFETY = re.compile(r"(?://|/\*)\s*SAFETY:")
 _REGEX_AFTER_MARK = set("(,=:[!&|?{};+-*%<>~^")
 _REGEX_AFTER_WORD = {"return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "yield", "await"}
+_SCRIPT_ELEMENT = re.compile(r"<script(?=[\s/>])[^>]*>(.*?)(?:</script\s*>|\Z)", re.I | re.S)
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*(['\"]?)([A-Za-z_]\w*)\2")
 
 
@@ -1218,6 +2079,12 @@ def _regex_end(src, i):
     return i + 1
 
 
+def _html_comments(src):
+    """(start, end) of each JavaScript comment inside the page's `<script>` elements."""
+    return [(m.start(1) + a, m.start(1) + b)
+            for m in _SCRIPT_ELEMENT.finditer(src) for a, b in _js_comments(m.group(1))]
+
+
 def _sh_comments(src):
     """(start, end) of each comment, past quotes, `$#`, `${#x}` and here-document bodies."""
     spans, heredocs, i, n = [], [], 0, len(src)
@@ -1279,8 +2146,8 @@ def comment_lines(path, src):
     """[(line, kind)] of the counted comment lines of one file, 1-based and in order."""
     ext = os.path.splitext(path)[1]
     kind = COMMENT_KINDS[ext]
-    spans = {"rs": _rust_comments, "py": lambda s: _py_comments(s, path), "sh": _sh_comments}.get(
-        kind, _js_comments)(src)
+    spans = {"rs": _rust_comments, "py": lambda s: _py_comments(s, path), "sh": _sh_comments,
+             "html": _html_comments}.get(kind, _js_comments)(src)
     counted, safety = {}, None
     for start, end in spans:
         text, first = src[start:end], src.count("\n", 0, start) + 1
@@ -1292,6 +2159,9 @@ def comment_lines(path, src):
         else:
             safety = None
         if safety or (start == 0 and text.startswith("#!")) or _ALLOWED_COMMENT.match(text):
+            continue
+        marker = _SPLICE_MARKER.fullmatch(text) if kind == "html" else None
+        if marker and marker.group(1) in SPLICE_MARKERS:
             continue
         what = _rust_kind(text) if kind == "rs" else kind
         for line in range(first, first + text.count("\n") + 1):
@@ -1394,7 +2264,6 @@ def tighten_comments(root):
         f.write("\n".join(rows))
 
 
-# --- The check --------------------------------------------------------------
 
 
 def _totals(ws, baselines, metric):
@@ -1466,7 +2335,6 @@ def check(root):
         if not path:
             continue
         rows = set().union(*(baselines[p].edges for p in ws.sources if ws.module_of(p) == module and p in baselines))
-        # A row names a node, or a module that an alias in lib.rs now stands for.
         allowed = {r: ws.resolve(r.split("::"), use=False) for r in rows}
         for target, reason in sorted(debt.get(module, {}).items()):
             if target not in allowed.values():
@@ -1479,10 +2347,19 @@ def check(root):
             improvements.append(f"{path}: edge {module} -> {row} is no longer debt; "
                                 + TIGHTEN.format(path=path))
     failures += ws.layout()
+    failures += lib_alias_failures(ws)
+    failures += scripts_owners_failures(root)
     failures += restricted_failures(ws)
+    failures += test_executable_write_failures(root)
+    failures += wall_clock_failures(ws)
+    failures += stdout_failures(ws)
+    failures += stderr_json_failures(ws)
+    failures += network_failures(ws)
     for name, *rule in CEILINGS:
         grown, shrunk = _ceiling(ws, load_crate_rows(root, name), name, *rule)
         failures, improvements = failures + grown, improvements + shrunk
+    grown, shrunk = _suppression_ceiling(ws)
+    failures, improvements = failures + grown, improvements + shrunk
     grown, shrunk = _comment_ceiling(root)
     failures, improvements = failures + grown, improvements + shrunk
     for path in sorted(set(baselines) - set(ws.sources)):
@@ -1494,6 +2371,9 @@ def tighten(root, path):
     """Lower PATH's baseline to its current numbers, never raising one."""
     if path == COMMENTS:
         tighten_comments(root)
+        return
+    if path == SUPPRESSIONS:
+        tighten_suppressions(root)
         return
     ws, baselines = Workspace(root), load_baselines(root)
     b = baselines.get(path)

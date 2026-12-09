@@ -4,7 +4,6 @@ use super::*;
 fn only_a_foreground_interactive_install_opens_the_guide() {
     for mode in ["direct", "pipe", "opt-out", "ci", "background", "quiet"] {
         let fixture = Fixture::new(&format!("handoff-{mode}"));
-        // The first installation must work even when langspan is absent from PATH.
         let bin = fixture.base.join("home/.local/bin/langspan");
         fs::remove_file(&bin).unwrap();
         let path = format!("{}:/usr/bin:/bin", fixture.base.join("stubs").display());

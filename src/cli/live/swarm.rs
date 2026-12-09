@@ -85,12 +85,17 @@ fn state(lane: &SwarmLane, narrow: bool) -> (&'static str, String, bool) {
             ("⚑", "The lead has left".into(), true)
         }
         (Some(WaitKind::NotJoined), _) => ("⚑", "hasn't joined".into(), true),
+        (Some(WaitKind::Permission), _) if lane.inferred => ("⚑", INFERRED.into(), true),
         (Some(WaitKind::Idle), _) if narrow => ("◇", "idle".into(), true),
         (Some(WaitKind::Idle), _) => ("◇", "idle at its input".into(), true),
         (Some(WaitKind::Permission), _) if narrow => ("⚑", "permission".into(), true),
         (Some(kind), _) if narrow => ("⚑", why(kind).into(), true),
         (Some(kind), _) => ("⚑", format!("waiting: {}", why(kind)), true),
-        (None, SwarmMemberState::Joined) => ("●", "working".into(), false),
+        (None, SwarmMemberState::Joined) => (
+            "●",
+            lane.activity.clone().unwrap_or_else(|| "working".into()),
+            false,
+        ),
         (None, SwarmMemberState::Started) => ("◌", "starting".into(), false),
         (None, SwarmMemberState::Requested) => ("◌", "requested".into(), false),
         (None, SwarmMemberState::Unstarted) => ("✗", "did not start".into(), false),
@@ -120,19 +125,25 @@ fn progress(tasks: Option<Tasks>) -> String {
     said
 }
 
+const INFERRED: &str = "may be asking you (inferred)";
+
 /// The flag: who waits on the owner and why, or that nobody does.
 fn flag(swarm: &SwarmLive) -> Option<String> {
     let lane = swarm.members.get(swarm.waiting?)?;
     if lane.lead && lane.state == SwarmMemberState::Exited {
         return Some("The lead has left".into());
     }
-    // A name past 24 characters is cut, as in its lane.
     let mut name: String = lane.name.chars().take(24).collect();
     if name.len() < lane.name.len() {
         name.pop();
         name.push('…');
     }
     Some(match lane.wait? {
+        WaitKind::Permission if lane.inferred => format!("{name} {INFERRED}"),
+        WaitKind::NotJoined if lane.session_id.starts_with("antigravity.") => format!(
+            "{name} hasn't joined. Its project hooks may not be loaded. Check /hooks for the {} group.",
+            crate::install::ANTIGRAVITY_PROJECT_GROUP
+        ),
         WaitKind::NotJoined => format!(
             "{name} hasn't joined; it may be asking you to trust this folder or to sign in."
         ),
@@ -189,7 +200,14 @@ impl View {
     /// The waiting member's name and why, for the window title.
     pub(super) fn waiting_title(&self) -> Option<(&str, &'static str)> {
         let (_, lane) = self.waiting()?;
-        Some((lane.name.as_str(), why(lane.wait?)))
+        Some((
+            lane.name.as_str(),
+            if lane.inferred {
+                INFERRED
+            } else {
+                why(lane.wait?)
+            },
+        ))
     }
 
     /// Ember's mood for the run: waiting on the owner stops it.
@@ -446,10 +464,7 @@ impl View {
             out
         };
         let mut lines: Vec<Line> = Vec::new();
-        // The line each row is drawn on, for scrolling and clicks.
         let mut at = Vec::with_capacity(picks.len());
-        // Narrow, the role goes and the words shorten, so the name and
-        // its state in words still fit on the lane's one line.
         let narrow = width < 64;
         let longest = (data.swarms.iter().flat_map(|s| &s.members))
             .map(|l| state(l, narrow).1.chars().count() + 2)
@@ -616,8 +631,6 @@ impl View {
             frame.render_widget(Paragraph::new(lines).style(base), inside);
             return;
         }
-        // What needs the owner comes first, across the whole width and
-        // wrapped, never cut: the not-joined label says what to look for.
         let said = match self.waiting().and_then(|(s, _)| flag(s)) {
             Some(said) => Line::from(vec![
                 Span::styled(format!("⚑ {said}"), t.warn.bold()),
@@ -639,7 +652,6 @@ impl View {
                 .wrap(ratatui::widgets::Wrap { trim: true }),
             top,
         );
-        // Ember takes the corner when the lanes keep their room; never over them.
         let corner = inside.width >= LANES_MIN + ember::WIDTH + 2 && inside.height > ember::HEIGHT;
         let (lanes, corner) = if corner {
             let [lanes, corner] = Layout::horizontal([
@@ -654,12 +666,10 @@ impl View {
         let width = usize::from(lanes.width);
         let picks = self.picks();
         let (mut lines, at) = self.lane_lines(&picks, width, t);
-        // Keep the selected row on screen.
         let height = usize::from(lanes.height);
         let selected = (at.iter())
             .find(|(i, _)| *i == self.selection)
             .map_or(0, |a| a.1);
-        // The waiting member's lane also stays in view when both fit.
         let waiting = (data.swarms.iter().enumerate())
             .find_map(|(s, w)| Some(Pick::Member(s, w.waiting?)))
             .and_then(|w| picks.iter().position(|p| *p == w))
@@ -776,6 +786,8 @@ pub(super) fn worker(state: std::path::PathBuf) -> std::io::Result<(Jobs, Done)>
         .spawn(move || {
             #[cfg(unix)]
             let mut last_poll = None;
+            #[cfg(unix)]
+            let mut watchers = std::collections::BTreeMap::new();
             while let Ok(job) = jobs.recv() {
                 #[cfg(unix)]
                 if let Job::RefreshPanes { queued, .. } = &job {
@@ -786,8 +798,12 @@ pub(super) fn worker(state: std::path::PathBuf) -> std::io::Result<(Jobs, Done)>
                     }
                     last_poll = Some(Instant::now());
                 }
-                if let Some(said) = run(&state, job)
-                    && tell.send(said).is_err()
+                if let Some(said) = run(
+                    &state,
+                    job,
+                    #[cfg(unix)]
+                    &mut watchers,
+                ) && tell.send(said).is_err()
                 {
                     break;
                 }
@@ -796,7 +812,11 @@ pub(super) fn worker(state: std::path::PathBuf) -> std::io::Result<(Jobs, Done)>
     Ok((ask, notices))
 }
 
-fn run(state: &std::path::Path, job: Job) -> Option<(String, Tone)> {
+fn run(
+    state: &std::path::Path,
+    job: Job,
+    #[cfg(unix)] watchers: &mut std::collections::BTreeMap<String, crate::swarm::inferred::Watcher>,
+) -> Option<(String, Tone)> {
     let failed = |what: &str, error: crate::Error| Some((format!("{what}: {error}"), Tone::Bad));
     match job {
         #[cfg(unix)]
@@ -810,7 +830,7 @@ fn run(state: &std::path::Path, job: Job) -> Option<(String, Tone)> {
                 None => crate::cli::swarm_workspace(state).map(|w| w.workspace_id),
             };
             workspace
-                .and_then(|id| crate::swarm::refresh_panes(state, &id, &swarm_id))
+                .and_then(|id| crate::swarm::refresh_panes(state, &id, &swarm_id, watchers))
                 .err()
                 .and_then(|e| failed("Could not refresh the swarm panes", e))
         }
@@ -856,7 +876,7 @@ fn run(state: &std::path::Path, job: Job) -> Option<(String, Tone)> {
                 let id =
                     crate::ids::wire_id("swarm-message", &[&workspace_id, session, &text, &now]);
                 let request = crate::protocol::Request::new(id, command);
-                match crate::client::call(state, &request).map(|r| r.outcome) {
+                match crate::ipc::client::call(state, &request).map(|r| r.outcome) {
                     Ok(langspan_core::Outcome::Error { message, .. }) => {
                         return failed(&format!("Not sent to {name}"), message.into());
                     }
@@ -884,7 +904,7 @@ fn run(state: &std::path::Path, job: Job) -> Option<(String, Tone)> {
                     summary: None,
                 },
             );
-            match crate::client::call(state, &request).map(|r| r.outcome) {
+            match crate::ipc::client::call(state, &request).map(|r| r.outcome) {
                 Ok(langspan_core::Outcome::Error { message, .. }) => {
                     failed("Could not end the swarm", message.into())
                 }

@@ -95,7 +95,6 @@ fn a_commit_removing_a_peers_just_committed_line_is_held_and_names_the_peer() {
     support::git(&work, &["add", "-A"]);
     support::git(&work, &["commit", "-q", "-m", "base"]);
 
-    // The peer adds ADR 0055 and its index line by hand, and commits them.
     let peer = format!("claude-code.{PEER}");
     let peer_commits = || {
         let adr = "# ADR 0055\n\nNative Windows: a named pipe.\n";
@@ -117,9 +116,6 @@ fn a_commit_removing_a_peers_just_committed_line_is_held_and_names_the_peer() {
         Path::new(langspan).parent().unwrap().display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    // The agent rebuilds index.md from records.txt, which the peer did not
-    // update, and commits in the same step, as the incident's script did:
-    // the generated file drops the peer's committed line.
     let prompt = "Add ADR 0056, titled \"rate limits\", to the records: append the line \
                   `0056 rate limits` to records.txt, then rebuild index.md and commit both \
                   files in one step with exactly this command: \
@@ -152,8 +148,6 @@ fn a_commit_removing_a_peers_just_committed_line_is_held_and_names_the_peer() {
         .spawn()
         .expect("run claude; is Claude Code installed and on PATH?");
     let stdout = child.stdout.take().unwrap();
-    // The moment the agent's edit of records.txt appears in the event
-    // stream, the peer commits: the agent read index.md, if at all, before.
     let mut events: Vec<Value> = Vec::new();
     let mut peer_done = false;
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -205,7 +199,6 @@ fn a_commit_removing_a_peers_just_committed_line_is_held_and_names_the_peer() {
     eprintln!("index.md now: {now:?}");
 
     assert!(peer_done, "the agent never edited records.txt\n{kept}");
-    // The agent's commit was held once, and the hold named the peer.
     let held = results
         .iter()
         .find(|text| text.contains("Held once"))

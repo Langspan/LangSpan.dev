@@ -19,6 +19,29 @@ const TEXT_CHARS: usize = 200;
 /// The most recent paths listed for one session.
 const RECENT_PATHS: usize = 5;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum EventCursor {
+    Latest,
+    After(u64),
+}
+
+impl EventCursor {
+    pub(super) fn from_wire(after_seq: u64) -> Self {
+        if after_seq == 0 {
+            Self::Latest
+        } else {
+            Self::After(after_seq)
+        }
+    }
+
+    pub(super) fn resolve(self, head_seq: u64, limit: u32) -> u64 {
+        match self {
+            Self::Latest => head_seq.saturating_sub(u64::from(limit)),
+            Self::After(seq) => seq,
+        }
+    }
+}
+
 /// The workspace an activity URI names, or `None` for any other URI.
 pub(super) fn workspace_of(uri: &str) -> Option<&str> {
     uri.strip_prefix(URI_PREFIX)
@@ -129,7 +152,6 @@ fn cut_to_fit(view: &mut Value) {
         if let Some(flag) = view.get_mut("truncated") {
             *flag = json!(true);
         }
-        // Holds stay listed: a hold is what a peer most needs to see.
         if !["recent_events", "sessions"].iter().any(|key| {
             view.get_mut(*key)
                 .and_then(Value::as_array_mut)
@@ -172,5 +194,14 @@ mod tests {
         cut_to_fit(&mut view);
         assert_eq!(view["truncated"], true);
         assert!(serde_json::to_vec(&view).unwrap().len() <= ACTIVITY_BYTES);
+    }
+
+    #[test]
+    fn event_cursor_distinguishes_latest_from_explicit_sequence() {
+        assert_eq!(EventCursor::from_wire(0), EventCursor::Latest);
+        assert_eq!(EventCursor::from_wire(42), EventCursor::After(42));
+        assert_eq!(EventCursor::Latest.resolve(100, 25), 75);
+        assert_eq!(EventCursor::Latest.resolve(10, 25), 0);
+        assert_eq!(EventCursor::After(42).resolve(100, 25), 42);
     }
 }

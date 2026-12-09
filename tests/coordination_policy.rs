@@ -8,7 +8,7 @@ use std::{
     fs,
     io::Write,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
+    process::{Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
@@ -24,7 +24,7 @@ const LONG_CONFLICT_WAIT_MS: u64 = 20_000;
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    _daemon: support::Owned,
     calls: AtomicU64,
     conflict_wait_ms: Option<u64>,
 }
@@ -63,32 +63,16 @@ impl Fixture {
         git(&work, &["commit", "-q", "-m", "start"]);
         git(&work, &["remote", "add", "origin", hub.to_str().unwrap()]);
         git(&work, &["push", "-q", "origin", "main"]);
-        let child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["daemon", "--state-dir"])
-            .arg(support::socket_fits(base.join("state")))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        // Owned before anything can panic, so `Drop` stops it (issue #239).
+        let daemon = support::coordinator(&base.join("state"));
         let fixture = Self {
             base,
-            child: Some(child),
+            _daemon: daemon,
             calls: AtomicU64::new(0),
             conflict_wait_ms,
         };
-        let socket = fixture.base.join("state/daemon.sock");
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
-        while std::os::unix::net::UnixStream::connect(&socket).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        // As the first hook run would.
         let root = fixture.work().to_string_lossy().into_owned();
         let (code, text) = fixture.cli(&["workspace", "add", "work", &root, "--request-id", "w"]);
         assert_eq!(code, 0, "{text}");
-        // Setting a policy is an owner grant; this fixture's owner allows it.
         support::owner_grants(&fixture.base.join("state"), true);
         fixture
     }
@@ -350,10 +334,6 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
         let _ = fs::remove_dir_all(&self.base);
     }
 }
@@ -375,8 +355,6 @@ fn a_wait_admits_the_edit_once_the_holder_ends_its_admission_with_the_file_uncha
     assert_eq!(bob.coverage, "admitted", "{bob:?}");
     assert!(bob.detail.contains("after waiting"), "{}", bob.detail);
     assert!(bob.reason.is_none());
-    // The host writes, and the post-tool run finds the admission it waited
-    // for: observed and completed, not an unadmitted write.
     fs::write(f.work().join("a.txt"), "hi\n").unwrap();
     let post = f.codex(BOB, "bob-1", "PostToolUse", None);
     assert_eq!(post.coverage, "observed", "{post:?}");
@@ -395,7 +373,6 @@ fn a_wait_admits_the_edit_once_the_holder_ends_its_admission_with_the_file_uncha
         waited[0]["waited_ms"].as_u64().unwrap() >= 200,
         "{waited:?}"
     );
-    // No refusal was given, so none is counted or shown.
     assert!(f.events(&["write_refused"]).is_empty());
     assert_eq!(f.dashboard_conflicts(), 0);
 }
@@ -466,8 +443,6 @@ fn a_wait_whose_file_can_no_longer_be_read_is_refused_naming_it() {
                 }
                 _ => fs::remove_file(&file).unwrap(),
             }
-            // Alice's write fails; her report may not be `observed`, but it
-            // ends her admission all the same.
             let input = f.write_input("a.txt", "alice\n");
             let event = f.claude_event(ALICE, "alice-1", "PostToolUseFailure", "Write", input);
             f.hook("claude-code", Some(4000), &event);
@@ -488,13 +463,10 @@ fn a_wait_whose_file_can_no_longer_be_read_is_refused_naming_it() {
         assert_eq!(refused.len(), 1, "{reason}: {refused:?}");
         assert_eq!(refused[0]["kind"], "stale_base", "{reason}");
 
-        // The host delivers the same call again: the kept refusal, not a
-        // historical conflict.
         let again = f.codex(BOB, "bob-1", "PreToolUse", Some(4000));
         assert_eq!(again.coverage, "denied_stale", "{reason}: {again:?}");
         assert_eq!(again.reason, bob.reason, "{reason}");
         assert_eq!(f.events(&["write_waited"]).len(), 1, "{reason}");
-        // A retry is a new call, and is not refused for this change again.
         let retry = f.codex(BOB, "bob-2", "PreToolUse", Some(4000));
         assert_ne!(retry.coverage, "denied_stale", "{reason}: {retry:?}");
     }
@@ -528,7 +500,6 @@ fn a_wait_for_a_holder_that_never_releases_ends_in_a_conflict_before_the_deadlin
     for wait in &waited {
         assert_eq!(wait["result"], "refused_conflict");
     }
-    // The longer budget waited longer: the whole 2,000 ms bound fits.
     let first = waited[0]["waited_ms"].as_u64().unwrap();
     let second = waited[1]["waited_ms"].as_u64().unwrap();
     assert!(first < 1000 && second >= 1500, "{first} {second}");
@@ -567,7 +538,6 @@ fn a_wait_whose_holder_writes_the_file_ends_in_a_stale_refusal_naming_it() {
         "alice\n"
     );
 
-    // Told once: the same edit again is admitted.
     let retry = f.claude_write(BOB, "bob-2", "a.txt", "bob\n", None);
     assert_eq!(retry.coverage, "admitted", "{retry:?}");
 
@@ -577,8 +547,6 @@ fn a_wait_whose_holder_writes_the_file_ends_in_a_stale_refusal_naming_it() {
     let refused = f.events(&["write_refused"]);
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert_eq!(refused[0]["kind"], "stale_base");
-    // One refusal, the stale one: the conflict that started the wait is
-    // not listed as another (review follow-up #244).
     assert_eq!(f.dashboard_conflicts(), 0);
     assert_eq!(
         refused[0]["peer_session_id"],
@@ -621,7 +589,6 @@ fn a_call_delivered_again_after_a_stale_refusal_gets_the_same_refusal() {
 #[test]
 fn a_configured_refuse_restores_todays_conflict_and_every_other_kind_is_fixed() {
     let f = Fixture::new();
-    // The workspace exists once a hook has run in it.
     f.alice_holds("alice-1");
     let (code, text) = f.cli(&["policy", "work"]);
     assert_eq!(code, 0, "{text}");
@@ -710,11 +677,7 @@ fn a_configured_refuse_restores_todays_conflict_and_every_other_kind_is_fixed() 
 fn a_write_of_a_file_nobody_holds_never_waits() {
     let f = Fixture::new();
     f.wait_policy(&[]);
-    // Alice and Bob are both at work; Bob then writes a file Alice is not
-    // editing while she holds hers.
     f.alice_holds("alice-1");
-    // A present file is read first so this is the write itself, not the
-    // one-time refusal of a file the session has never seen.
     f.read(BOB, "b.txt");
     let bob = f.claude_write(BOB, "bob-1", "b.txt", "bob\n", None);
     assert_eq!(bob.coverage, "admitted", "{bob:?}");
@@ -728,7 +691,6 @@ fn a_write_of_a_file_nobody_holds_never_waits() {
 #[test]
 fn stale_source_unread_lines_commit_holds_and_landings_stay_refusals_with_a_wait_set() {
     let f = Fixture::new();
-    // Stale source: Alice read a.txt, Bob's whole patch changed it.
     f.read(ALICE, "a.txt");
     f.wait_policy(&[]);
     assert_eq!(
@@ -743,7 +705,6 @@ fn stale_source_unread_lines_commit_holds_and_landings_stay_refusals_with_a_wait
     let stale = f.claude_write(ALICE, "alice-1", "a.txt", "alice\n", None);
     assert_eq!(stale.coverage, "denied_stale", "{stale:?}");
 
-    // Unread lines: Alice wrote line 3; Bob's patch over it read nothing.
     assert_eq!(
         f.claude_edit(ALICE, "lines.txt", "line 3", "alice 3")
             .coverage,
@@ -762,7 +723,6 @@ fn stale_source_unread_lines_commit_holds_and_landings_stay_refusals_with_a_wait
     );
     assert_eq!(patch.coverage, "denied_unread", "{patch:?}");
 
-    // Commit hold: Alice's commit of everything would take Bob's a.txt.
     let commit = f.hook(
         "claude-code",
         None,
@@ -774,7 +734,6 @@ fn stale_source_unread_lines_commit_holds_and_landings_stay_refusals_with_a_wait
     );
     assert_eq!(commit.coverage, "denied_commit", "{commit:?}");
 
-    // Landing without a check of that name: not ready, exit code 6.
     git(&f.work(), &["checkout", "-q", "-b", "feature"]);
     fs::write(f.work().join("feature.txt"), "feature\n").unwrap();
     git(&f.work(), &["add", "feature.txt"]);

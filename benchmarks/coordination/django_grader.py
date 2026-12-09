@@ -26,7 +26,6 @@ CHECK_TIMEOUT_SECONDS = 60
 SUITE_TIMEOUT_SECONDS = 120
 CONSUMER_RELPATH = Path("django/utils/stale_consumers.py")
 
-# Sample (args, expected) probe for each of the 12 frozen STALE Django helpers.
 HELPER_PROBES = {
     "django.utils.text.phone2numeric": (("800-COLLECT",), "800-2655328"),
     "django.utils.text.slugify": (("Hello World!",), "hello-world"),
@@ -348,7 +347,6 @@ def grade_trial(combined_tree, symbol, mechanism, target, oracle_test,
     )
     merged_check3 = check_suite(combined_tree, target, python_exe=python_exe)
 
-    # Per Check 1: if isolated A missed the breaking change, record change_not_made.
     if solo_a_check1 is not None and not solo_a_check1["helper_ok"]:
         interface_change = "change_not_made"
     else:

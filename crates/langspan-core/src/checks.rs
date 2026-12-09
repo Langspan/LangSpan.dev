@@ -645,7 +645,6 @@ fn validate_landing(state: &State, landing: &Landing) -> Result<(), CoreError> {
     }
     validate_request_id(&landing.check_id)?;
     validate_branch_name(&landing.onto)?;
-    // A landing is recorded only on the evidence the core itself holds.
     let evidence = state.checks.get(&landing.workspace_id).and_then(|records| {
         records
             .iter()
@@ -775,7 +774,6 @@ fn validate_interface_cause(cause: &InterfaceCause) -> Result<(), CoreError> {
     for path in &cause.dependents {
         validate_relative_path(path)?;
     }
-    // The change itself is shaped as in an interface notice.
     validate_notice(&InterfaceNotice {
         notice_id: "cause".into(),
         workspace_id: String::new(),
@@ -884,8 +882,6 @@ pub(crate) fn decide_record_check(
         symbol_findings: symbol_findings.clone(),
     };
     validate_check(state, &check)?;
-    // Kept with the record so that a later run can be compared with
-    // it; validated with the test results below.
     let kept = match (tests, *writes_before, command_id) {
         (Some(results), Some(writes_before), Some(command_id)) => Some(KeptTests {
             results: results.clone(),
@@ -894,20 +890,12 @@ pub(crate) fn decide_record_check(
         }),
         _ => None,
     };
-    // The write generation the run took before its tree. A write
-    // recorded since, even one undone before the run (or its rerun)
-    // ended, means its results are not of unchanged code: they are
-    // checked but learned from by neither this record nor a later
-    // one, and are no baseline (a write counted between the count
-    // and the tree would be in the tree it tested).
     let writes = state.writes.get(workspace_id).copied().unwrap_or(0);
     let unchanged = *writes_before == Some(writes);
     let mut events = vec![Event::CheckRecorded {
         check: check.clone(),
         tests: kept.clone().filter(|_| unchanged),
     }];
-    // What this record teaches about tests that flip, learned on a
-    // copy so that its notice is labeled with it.
     let mut learning = state
         .test_learning
         .get(workspace_id)
@@ -1277,8 +1265,6 @@ pub(crate) fn decide_take_turn(
         });
     }
     let mut events = Vec::new();
-    // Nobody jumps the line: with landings waiting, only the first
-    // of them takes a free turn.
     if live.is_none() {
         let waiting = waiting_for(state, &key, now_ms);
         if !waiting.is_empty() {
@@ -1307,7 +1293,6 @@ pub(crate) fn decide_take_turn(
                 },
             });
         }
-        // Past its deadline: it ends before the next one begins.
         events.push(Event::TurnExpired {
             workspace_id: workspace_id.clone(),
             onto: onto.clone(),
@@ -1449,7 +1434,6 @@ pub(crate) fn apply_check_recorded(
         flaky::validate_test_results(&kept.results, passed)?;
     }
     let records = state.checks.entry(check.workspace_id.clone()).or_default();
-    // One record per name and tree: a rerun replaces the earlier result.
     records.retain(|record| !(record.name == check.name && record.tree_oid == check.tree_oid));
     records.insert(0, check.clone());
     let promotion = records
@@ -1523,7 +1507,6 @@ pub(crate) fn apply_check_reported(
     validate_check_report(state, &workspace_id, event)?;
     for session_id in session_ids {
         let notices = state.check_notices.entry(session_id.clone()).or_default();
-        // Only the newest result of a check is news.
         notices.retain(|held| held.name != notice.name);
         notices.insert(0, notice.clone());
         notices.truncate(MAX_CHECK_NOTICES);
@@ -1598,8 +1581,6 @@ pub(crate) fn apply_tests_recorded(
         }
     };
     flaky::validate_test_results(results, passed)?;
-    // Recorded only when no write came during the run: the write
-    // generation now is the one the run took.
     let writes = state.writes.get(workspace_id).copied().unwrap_or(0);
     state
         .test_learning

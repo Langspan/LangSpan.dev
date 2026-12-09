@@ -184,7 +184,6 @@ fn every_local_and_remote_session_is_listed_with_current_work_first() {
     assert_eq!(d.editing[0].path, "src/gate.rs");
     assert_eq!(d.editing[0].expires_in_ms, 29_000);
 
-    // Alice here and Carol on her machine both touched src/upload.rs.
     assert_eq!(d.overlaps.len(), 1);
     assert_eq!(d.overlaps[0].path, "src/upload.rs");
     assert_eq!(
@@ -197,15 +196,12 @@ fn every_local_and_remote_session_is_listed_with_current_work_first() {
     assert!(workspace.publishing.as_ref().unwrap().enabled);
     assert_eq!(workspace.coverage, None, "the daemon fills coverage");
 
-    // Past the horizon, the teammate is no longer heard and no longer counts.
     let later = view(&state, 4_000 + REMOTE_HORIZON_MS + 1);
     let carol = later.agents.iter().find(|row| !row.local).unwrap();
     assert_eq!(carol.state, AgentState::Unheard);
     assert_eq!(later.teammates_heard, 0);
     assert!(later.overlaps.is_empty());
 
-    // After a restart, sessions belong to an earlier run and times are not
-    // compared across runs.
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     let restarted = view(&state, 10);
     assert!(
@@ -891,7 +887,6 @@ fn a_parent_and_its_subagents_on_one_file_are_an_overlap_with_distinct_labels() 
             0,
         );
     }
-    // The parent and one subagent share a file; two sibling subagents another.
     edited(&mut state, parent, "src/upload.rs", 1_000);
     edited(&mut state, first, "src/upload.rs", 1_000);
     edited(&mut state, first, "src/gate.rs", 1_000);
@@ -922,7 +917,6 @@ fn a_parent_and_its_subagents_on_one_file_are_an_overlap_with_distinct_labels() 
             ),
         ]
     );
-    // Each subagent is its own row and its own member, by its full ID.
     let gate = d
         .overlaps
         .iter()
@@ -983,7 +977,6 @@ fn an_event_page_carries_the_live_view_facts_as_ids_enums_and_numbers() {
         !wire.contains("SECRET"),
         "the digest is not a Live view fact"
     );
-    // A version 1 page, without the new fields, still decodes.
     let old: DashboardEvents = serde_json::from_str(
         r#"{"version":1,"next":3,"events":[{"seq":3,"type":"write_refused","session_id":"s1","at_ms":5,"paths":["a.rs"],"more_paths":0}]}"#,
     )

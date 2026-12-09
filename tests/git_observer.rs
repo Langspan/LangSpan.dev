@@ -4,7 +4,7 @@ use langspan::git::observer::{self, FileKind, Limits, Snapshot};
 use std::{
     collections::BTreeMap,
     fs,
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::fs::symlink,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -382,15 +382,13 @@ fn repository_filters_and_fsmonitor_are_not_executed() {
     repo.commit();
     let marker = repo.base.join("should-not-exist");
     let script = repo.base.join("repository-program");
-    fs::write(
+    support::write_executable(
         &script,
         format!(
             "#!/bin/sh\nprintf called > '{}'\nexit 1\n",
             marker.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     git(
         &repo.root,
         &["config", "core.fsmonitor", script.to_str().unwrap()],
@@ -471,8 +469,6 @@ fn a_repository_over_the_file_bound_scans_changed_files_first_and_reports_covera
         max_file_bytes: 32,
         ..Limits::default()
     };
-    // Changed files sort after the clean ones, so a scan in path order
-    // would never reach them.
     repo.write("f09.txt", b"changed");
     repo.write("zz-new.txt", b"untracked");
     let first = scan_limited(&repo, limits);
@@ -482,7 +478,6 @@ fn a_repository_over_the_file_bound_scans_changed_files_first_and_reports_covera
     assert!(!first.files.contains_key("big.bin"));
     assert_eq!(first.coverage.too_large, 1);
     assert_eq!(first.coverage.too_large_paths, ["big.bin"]);
-    // 14 listed: 5 versioned, 1 too large, 8 left out by the count bound.
     assert_eq!(first.coverage.omitted, 8);
     assert!(first.coverage.is_partial());
     assert!(first.unobserved.contains("big.bin"));
@@ -492,8 +487,6 @@ fn a_repository_over_the_file_bound_scans_changed_files_first_and_reports_covera
         "the first scan reports only what is dirty"
     );
 
-    // Another small file changes; one clean file falls out of the
-    // selection. The change is seen and nothing is reported deleted.
     repo.write("f10.txt", b"changed too");
     let second = scan_limited(&repo, limits);
     assert!(second.files["f10.txt"].dirty);
@@ -511,8 +504,6 @@ fn a_repository_over_the_file_bound_scans_changed_files_first_and_reports_covera
         "the previous scan did not version it"
     );
 
-    // The oversized file growing or shrinking past the bound is not a
-    // deletion or a creation of it.
     repo.write("big.bin", &[8; 16]);
     let third = scan_limited(&repo, limits);
     assert!(third.files.contains_key("big.bin"));
@@ -558,9 +549,7 @@ fn the_default_file_bound_versions_exactly_4096_files() {
     );
     assert_eq!(snapshot.files.len(), 4096, "{seen}");
     assert_eq!(snapshot.coverage.too_large_paths, ["big.bin"], "{seen}");
-    // 4,201 listed: 4,096 versioned, 1 too large, the rest left out.
     assert_eq!(snapshot.coverage.omitted, 4201 - 4096 - 1, "{seen}");
-    // Path order: the files left out are the last ones.
     assert!(snapshot.files.contains_key("d40/f4095.txt"), "{seen}");
     assert!(!snapshot.files.contains_key("d40/f4096.txt"), "{seen}");
 }
@@ -595,15 +584,13 @@ fn a_partial_scan_asks_git_for_changes_without_running_repository_filters() {
     repo.commit();
     let marker = repo.base.join("should-not-exist");
     let script = repo.base.join("repository-program");
-    fs::write(
+    support::write_executable(
         &script,
         format!(
             "#!/bin/sh\nprintf called > '{}'\nexit 1\n",
             marker.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     for key in ["filter.probe.clean", "filter.probe.process"] {
         git(&repo.root, &["config", key, script.to_str().unwrap()]);
     }
@@ -671,7 +658,6 @@ fn a_submodule_is_recorded_as_present_and_never_read_into() {
         before.files.keys()
     );
     assert!(observer::diff(&None, &before).is_empty());
-    // A change inside the submodule is its own repository's business.
     fs::write(repo.root.join("vendor/library/lib.txt"), b"changed").unwrap();
     let after = repo.scan();
     assert!(observer::diff(&Some(before), &after).is_empty());
@@ -778,31 +764,23 @@ fn a_stalled_git_process_uses_the_callers_deadline() {
     let bin = repo.base.join("bin");
     fs::create_dir(&bin).unwrap();
     let fake_git = bin.join("git");
-    fs::write(&fake_git, "#!/bin/sh\nexec /bin/sleep 10\n").unwrap();
-    fs::set_permissions(&fake_git, fs::Permissions::from_mode(0o700)).unwrap();
-    let mut child = Command::new(std::env::current_exe().unwrap())
+    support::write_executable(&fake_git, "#!/bin/sh\nexec /bin/sleep 30\n");
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
         .args(["--ignored", "--exact"])
         .arg(fixture_name::exact(module_path!(), "stalled_git_child"))
         .env("LANGSPAN_OBSERVER_TEST_ROOT", &repo.root)
         .env("PATH", &bin)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        if Instant::now() >= deadline {
-            child.kill().unwrap();
-            child.wait().unwrap();
-            panic!("observer failed to bound a stalled Git child");
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let output = child.wait_with_output().unwrap();
+        .stderr(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut command);
+    support::wait_until(
+        "observer to bound a stalled Git child",
+        Duration::from_secs(10),
+        || child.child().try_wait().unwrap().is_some(),
+    );
+    let output = child.wait_with_output();
     assert!(output.status.success(), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stdout).contains("test result: ok. 1 passed; 0 failed;"),

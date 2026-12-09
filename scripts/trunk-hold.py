@@ -1,8 +1,10 @@
+import argparse
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 from urllib.parse import quote
 
 
@@ -135,5 +137,64 @@ def queue_head(branch):
     return reply["data"]["repository"]["mergeQueue"]["entries"]["nodes"][0]
 
 
+WIP_LIMIT = 5
+HOT_COMPONENTS = ("protocol", "briefing", "install", "cli", "graph")
+RELEASE_BRANCHES = ("release-please--", "release-fixtures/", "promote/")
+
+
+def hot_components(pr):
+    found = set()
+    for entry in pr.get("files") or []:
+        path = entry["path"]
+        for name in HOT_COMPONENTS:
+            if path == f"src/{name}.rs" or path.startswith(f"src/{name}/"):
+                found.add(name)
+    return found
+
+
+def wip_problems(current, prs):
+    counted = [pr for pr in prs if not pr["headRefName"].startswith(RELEASE_BRANCHES)]
+    found = []
+    if len(counted) > WIP_LIMIT:
+        found.append(f"{len(counted)} pull requests are open, more than the limit of {WIP_LIMIT} "
+                     "(release and promotion pull requests don't count): finish or close one first.")
+    mine = next((pr for pr in prs if pr["number"] == current), None)
+    if mine is None or mine["headRefName"].startswith(RELEASE_BRANCHES):
+        return found
+    for name in sorted(hot_components(mine)):
+        others = sorted(pr["number"] for pr in counted
+                        if pr["number"] != current and name in hot_components(pr))
+        if others:
+            numbers = ", ".join(f"#{n}" for n in others)
+            found.append(f"Hot component {name} already has an open pull request ({numbers}): "
+                         f"land or close it before opening another on src/{name}.")
+    return found
+
+
+def wip_limit(argv):
+    """The work-in-progress limit of docs/development-process.md#work-in-progress.
+
+    At most 5 open pull requests, not counting release and promotion ones,
+    and at most one open pull request per hot component of the module map
+    (docs/architecture.md#module-map): a top-level module of src/, as its
+    file src/NAME.rs and its folder src/NAME/. Reads the open pull requests
+    as the JSON of `gh pr list --json number,headRefName,files`, from a file
+    or `-` for standard input. Prints one line per broken limit and returns
+    1, or returns 0.
+    """
+    parser = argparse.ArgumentParser(prog="trunk-hold.py wip-limit",
+                                     description=wip_limit.__doc__.splitlines()[0])
+    parser.add_argument("--pr", type=int, required=True, help="this pull request's number")
+    parser.add_argument("--open-json", required=True, help="gh pr list JSON, or - for stdin")
+    args = parser.parse_args(argv)
+    text = sys.stdin.read() if args.open_json == "-" else Path(args.open_json).read_text(encoding="utf-8")
+    found = wip_problems(args.pr, json.loads(text))
+    for line in found:
+        print(line)
+    return 1 if found else 0
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["wip-limit"]:
+        sys.exit(wip_limit(sys.argv[2:]))
     check()

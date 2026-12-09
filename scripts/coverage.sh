@@ -1,29 +1,22 @@
 #!/usr/bin/env bash
-# Line coverage of the workspace, which the nightly coverage job
-# (.github/workflows/coverage.yml) measures and holds to a floor
-# (scripts/coverage-report.py; docs/development-process.md#coverage).
-#
-# The tests run once under cargo-llvm-cov and cargo-nextest, with the
-# benchmark harness's dry runs skipped. Tests stop coordinators with
-# SIGKILL, which never runs the profile runtime's exit hook, so the profile
-# is written continuously (`%c`): without it `src/daemon.rs` measured 2.7%,
-# not about 89%. That needs the counters page-aligned on macOS and
-# relocated at run time on Linux, hence RUSTFLAGS below.
-#
-# `cargo llvm-cov report` covers only the root crate of this workspace, so
-# llvm-cov exports the counts itself over every test binary nextest lists,
-# plus the langspan binary the tests start: production.lcov over the
-# integration-test binaries, all.lcov over every one. Their libraries have
-# no #[cfg(test)] code, but a test that includes a source with #[path]
-# compiles its test modules; `coverage-report.py --prepare` drops those
-# lines, here, against the sources just built, and makes the source paths
-# relative so a downloaded artifact reads the same in any checkout.
-#
-# Needs cargo-llvm-cov and cargo-nextest (scripts/install-ci-tools.sh) and
-# rustup's llvm-tools component. Usage: bash scripts/coverage.sh [DIR]
-# Writes DIR (default target/coverage): the two exports and report.md, the
-# per-file table. Fails when a test fails or coverage is under the floor.
 set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Measure workspace line coverage under cargo-llvm-cov and cargo-nextest and hold
+it to the floor in scripts/coverage-baseline.tsv.
+
+Usage: bash scripts/coverage.sh [DIR]
+  DIR  output directory for production.lcov, all.lcov and report.md
+       (default: target/coverage)
+
+Needs cargo-llvm-cov, cargo-nextest, and rustup's llvm-tools component.
+EOF
+}
+
+case "${1:-}" in
+  -h | --help) usage; exit 0 ;;
+esac
 
 out=${1:-target/coverage}
 host=$(rustc -vV | sed -n 's/^host: //p')
@@ -33,6 +26,9 @@ if [ ! -x "$LLVM_COV" ] || [ ! -x "$LLVM_PROFDATA" ]; then
   echo "coverage.sh: no llvm-cov in $tools; run: rustup component add llvm-tools" >&2
   exit 1
 fi
+# Tests stop coordinators with SIGKILL, skipping the profile exit hook, so
+# continuous profiling (%c) is required; macOS needs page-aligned sections and
+# Linux needs runtime counter relocation.
 export LLVM_PROFILE_FILE_NAME='langspan-%c%16m.profraw'
 case "$(uname -s)" in
   Darwin)
@@ -64,11 +60,9 @@ if [ "${#profiles[@]}" -eq 0 ]; then
   exit 1
 fi
 "$LLVM_PROFDATA" merge -sparse "${profiles[@]}" -o "$out/langspan.profdata"
-# The binaries just built; nextest rebuilds nothing in the same environment.
 cargo nextest list --workspace --locked \
   --list-type binaries-only --message-format json >"$out/binaries.json"
 
-# export FILE KIND...: the lcov export over the binaries of those kinds.
 export_lcov() {
   local file=$1
   shift

@@ -14,7 +14,6 @@ pub(crate) fn owed_to(message: &Message, session_id: &str, handoffs: bool) -> bo
                         .as_deref()
                         .is_none_or(|owner| owner == session_id)
             }
-            // Whether the session is concerned is `reaches`'s question.
             Recipient::Paths { .. } => true,
         }
 }

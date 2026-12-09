@@ -381,7 +381,6 @@ impl View {
             tone,
             at: Instant::now(),
         });
-        // Three at most; the oldest goes first.
         let extra = self.notices.len().saturating_sub(3);
         self.notices.drain(..extra);
     }
@@ -465,7 +464,6 @@ impl View {
         }
     }
 
-    // Return true to leave the alternate screen.
     fn key(&mut self, key: KeyEvent) -> bool {
         if key.kind == KeyEventKind::Release {
             return false;
@@ -863,8 +861,6 @@ impl View {
                 }
             }
             MouseEventKind::Down(MouseButton::Left) => match hit {
-                // With something open over the list, a click outside the
-                // footer closes it instead of reaching what is under it.
                 Some(Hit::Section(_) | Hit::Row(_) | Hit::Lane(_)) | None
                     if !matches!(self.mode, Mode::Browse | Mode::Filter) =>
                 {
@@ -1023,8 +1019,6 @@ fn interactive(
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("LangSpan's terminal interface needs an interactive terminal.".into());
     }
-    // Where no coordinator has run yet, the state directory is still
-    // missing; create it before the screen changes, so a refusal reads plainly.
     crate::ipc::autostart::prepare_state_dir(state)?;
     #[cfg(unix)]
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
@@ -1109,8 +1103,6 @@ fn interactive(
         let now = view.title();
         if now != title {
             execute!(io::stdout(), SetTitle(&now))?;
-            // A control pane also names its window and, on LangSpan's own
-            // tmux server, the outer terminal's title.
             if let Some(swarm_id) = &control {
                 let waiting = view.waiting_title().map(|(name, _)| name);
                 jobs.send(swarm::Job::Flag {
@@ -1121,8 +1113,6 @@ fn interactive(
             }
             title = now;
         }
-        // A closed window or dropped SSH session ends Live, before a frame
-        // is written to a terminal that is no longer there.
         #[cfg(unix)]
         if terminal_closed()? {
             return Ok(None);
@@ -1132,7 +1122,6 @@ fn interactive(
         terminal.draw(|f| view.draw(f))?;
         let waiting = match event::poll(Duration::from_millis(150)) {
             Ok(waiting) => waiting,
-            // The terminal closed while Live waited: leave quietly.
             Err(_) => return Ok(None),
         };
         let leave = if waiting {

@@ -118,13 +118,11 @@ fn a_full_view_then_only_the_peer_that_changed_and_only_its_new_file() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 1_000);
     edited(&mut state, "carol", "src/b.rs", 1_000);
-    // The first briefing of a session is the full view, changes only or not.
     let first = prompt(&mut state, "alice", 2_000);
     assert_eq!(names(&first), ["bob", "carol"]);
     assert_eq!(first.unchanged, 0);
     assert!(!first.delta, "the first briefing carries the full text");
     assert!(first.changed);
-    // Nothing new: nothing to say.
     let quiet = prompt(&mut state, "alice", 3_000);
     assert!(!quiet.changed, "{quiet:?}");
 
@@ -138,7 +136,6 @@ fn a_full_view_then_only_the_peer_that_changed_and_only_its_new_file() {
         .map(|recent| recent.path.as_str())
         .collect();
     assert_eq!(paths, ["src/c.rs"], "only the new file");
-    // Told before: Bob's line and his file, Carol's line and her first file.
     assert_eq!(next.unchanged, 4, "{next:?}");
 }
 
@@ -147,7 +144,6 @@ fn an_item_that_goes_away_and_comes_back_is_told_again() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 1_000);
     assert_eq!(names(&prompt(&mut state, "alice", 2_000)), ["bob"]);
-    // Bob ends: his line changes, and is told.
     ok(run(
         &mut state,
         "end-bob",
@@ -159,8 +155,6 @@ fn an_item_that_goes_away_and_comes_back_is_told_again() {
     ));
     let ended = prompt(&mut state, "alice", 4_000);
     assert!(ended.peers[0].ended, "{ended:?}");
-    // He comes back and edits the same file again: his running line was
-    // forgotten when it changed, so it is news again.
     edited(&mut state, "bob", "src/a.rs", 5_000);
     let back = prompt(&mut state, "alice", 6_000);
     assert_eq!(names(&back), ["bob"], "{back:?}");
@@ -186,12 +180,10 @@ fn an_interface_change_repeats_only_after_the_session_edits_an_affected_file_aga
     let first = prompt(&mut state, "alice", 2_000);
     assert_eq!(first.interface_changes.len(), 1);
     assert!(!prompt(&mut state, "alice", 3_000).changed);
-    // Alice edits a file that uses the changed name: the alert repeats.
     edited(&mut state, "alice", "src/api.rs", 4_000);
     let again = prompt(&mut state, "alice", 5_000);
     assert_eq!(again.interface_changes.len(), 1, "{again:?}");
     assert_eq!(again.interface_changes[0].affected, ["src/api.rs"]);
-    // Once per act.
     assert!(!prompt(&mut state, "alice", 6_000).changed);
 }
 
@@ -210,7 +202,6 @@ fn where_a_peer_looks_waits_untold_mid_turn_and_is_told_at_the_next_prompt() {
         },
         3_000,
     ));
-    // Presence alone never interrupts a turn, and is not used up by it.
     let mid = brief_as(&mut state, "alice", 4_000, true, true);
     assert!(!mid.changed, "{mid:?}");
     let next = prompt(&mut state, "alice", 5_000);
@@ -227,7 +218,6 @@ fn where_a_peer_looks_waits_untold_mid_turn_and_is_told_at_the_next_prompt() {
 fn a_full_view_on_request_tells_everything_and_a_look_from_outside_tells_nothing() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 1_000);
-    // A look from outside (the CLI's `brief`) is not a delivery.
     let look = match ok(run(
         &mut state,
         "look",
@@ -243,7 +233,6 @@ fn a_full_view_on_request_tells_everything_and_a_look_from_outside_tells_nothing
     };
     assert_eq!(names(&look), ["bob"]);
     assert_eq!(names(&prompt(&mut state, "alice", 3_000)), ["bob"]);
-    // The full view, delivered, names everything again and leaves out none.
     let full = brief_as(&mut state, "alice", 4_000, false, false);
     assert_eq!(names(&full), ["bob"]);
     assert_eq!(full.unchanged, 0);
@@ -394,7 +383,6 @@ fn a_delivery_remembers_at_most_max_told_keys() {
     assert_eq!(state.activity()["alice"].told.len(), MAX_TOLD);
     let refused = apply(&mut state, &delivered(MAX_TOLD + 1)).unwrap_err();
     assert_eq!(refused.code, "invalid_event");
-    // A briefing never asks to remember more: its keys are cut to the bound.
     for index in 0..40 {
         edited(
             &mut state,
@@ -446,8 +434,6 @@ fn context_records_count_turns_bytes_and_the_largest_turn() {
     assert_eq!(state.activity()["alice"].context, context);
     assert_eq!(context.bytes_per_turn(), 390);
     assert_eq!(ContextUse::estimated_tokens(390), 98);
-    // Nothing added outside a turn's start is not a record; nor is more
-    // than any hook could add.
     for (id, bytes, turn) in [("c5", 0, false), ("c6", 1024 * 1024 + 1, true)] {
         assert!(matches!(
             record(&mut state, id, bytes, turn),
@@ -490,7 +476,6 @@ fn an_item_the_hook_could_not_place_is_news_again_at_the_next_prompt() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 1_000);
     edited(&mut state, "carol", "src/b.rs", 1_000);
-    // The full view at a start: the hook placed Bob's line, not Carol's.
     let first = brief_as(&mut state, "alice", 2_000, false, false);
     assert_eq!(names(&first), ["bob", "carol"]);
     let mut placed = first.clone();
@@ -507,7 +492,6 @@ fn an_item_the_hook_could_not_place_is_news_again_at_the_next_prompt() {
     assert_eq!(next.unchanged, 2, "Bob's line and his file stay told");
     assert!(!prompt(&mut state, "alice", 4_000).changed);
 
-    // Within a briefing of changes only: Carol's new file did not fit.
     edited(&mut state, "carol", "src/c.rs", 5_000);
     let delta = prompt(&mut state, "alice", 6_000);
     assert_eq!(names(&delta), ["carol"]);
@@ -569,7 +553,6 @@ fn every_kind_of_item_the_hook_could_not_place_is_told_again() {
     assert_eq!(first.interface_changes.len(), 1, "{first:?}");
     assert_eq!(first.notes.len(), 1, "{first:?}");
     assert_eq!(first.peers[0].looking.len(), 1, "{first:?}");
-    // Only the peer's own line was placed.
     let mut placed = first.clone();
     placed.interface_changes.clear();
     placed.notes.clear();
@@ -614,7 +597,6 @@ fn forgetting_is_bounded_idempotent_and_for_a_current_session() {
         run(&mut state, "f4", forget(vec![1], "nobody"), 2_000),
         Outcome::Error { .. }
     ));
-    // The event itself is bounded as the delivery is.
     let refused = apply(
         &mut state,
         &Event::ToldForgotten {
@@ -646,13 +628,11 @@ fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
         },
         1_001,
     ));
-    // The start's full view, placed and confirmed.
     let start = hook_brief(&mut state, "alice", 1_500, false);
     assert!(matches!(
         ok(confirm(&mut state, "alice", &start, 1_500)),
         Outcome::ToldConfirmed { confirmed, .. } if confirmed > 0
     ));
-    // Decided, then the hook timed out: no confirmation.
     ok(run(
         &mut state,
         "interface-2",
@@ -677,12 +657,10 @@ fn a_notice_a_timed_out_hook_never_returned_is_told_at_the_next_prompt() {
             .collect()
     };
     assert_eq!(notice(&again), notice(&lost));
-    // This hook returned it and confirmed: told.
     ok(confirm(&mut state, "alice", &again, 3_000));
     let after = hook_brief(&mut state, "alice", 4_000, true);
     assert!(!after.changed, "{after:?}");
     assert!(after.interface_changes.is_empty(), "{after:?}");
-    // Bob's line, confirmed at the start, stayed told throughout.
     assert!(again.peers.is_empty(), "{again:?}");
 }
 
@@ -732,15 +710,12 @@ fn confirming_is_bounded_idempotent_and_a_plain_delivery_tells_at_once() {
         run(&mut state, "c4", confirm_keys(vec![1], "nobody"), 3_000),
         Outcome::Error { .. }
     ));
-    // A session never briefed in this generation has nothing to confirm.
     let unbriefed = decide(&state, &confirm_keys(vec![1], "carol"), "c5", 3_000);
     assert!(unbriefed.events.is_empty(), "{unbriefed:?}");
-    // The told keys stay within the bound.
     let many: Vec<u64> = (0..MAX_TOLD as u64).collect();
     ok(run(&mut state, "c6", confirm_keys(many, "alice"), 3_000));
     assert_eq!(state.activity()["alice"].told.len(), MAX_TOLD);
 
-    // Without `confirm`, delivery tells at once.
     edited(&mut state, "carol", "src/b.rs", 4_000);
     let plain = prompt(&mut state, "bob", 5_000);
     assert!(plain.changed, "{plain:?}");
@@ -819,7 +794,6 @@ fn a_briefing_of_changes_only_names_only_the_notices_it_keeps() {
         prompt(&mut state, "alice", 2_000).interface_notice_ids,
         ["n2"]
     );
-    // Alice starts on a file the older change touches: only it is news.
     edited(&mut state, "alice", "src/cli.rs", 3_000);
     let next = prompt(&mut state, "alice", 4_000);
     assert_eq!(next.interface_changes.len(), 1, "{next:?}");
@@ -917,7 +891,6 @@ fn where_a_peer_works_is_told_once_per_context() {
     edited(&mut state, "dan", "src/b.rs", 3_000);
     let next = prompt(&mut state, "alice", 4_000);
     assert!(dan(&next).place_told, "{next:?}");
-    // Its key is not an item: the count of what was left out is unchanged.
     assert_eq!(next.unchanged, 2, "{next:?}");
 
     ok(run(
@@ -933,7 +906,6 @@ fn where_a_peer_works_is_told_once_per_context() {
     edited(&mut state, "dan", "src/c.rs", 6_000);
     assert!(!dan(&prompt(&mut state, "alice", 7_000)).place_told);
 
-    // A full view, as a start or a compacted context gets, says it again.
     assert!(!dan(&brief_as(&mut state, "alice", 8_000, false, false)).place_told);
     edited(&mut state, "dan", "src/d.rs", 9_000);
     assert!(dan(&prompt(&mut state, "alice", 10_000)).place_told);
@@ -948,7 +920,6 @@ fn where_a_peer_works_is_told_only_once_its_line_is_placed() {
     let first = hook_brief(&mut state, "alice", 2_000, true);
     assert!(!dan(&first).place_told);
     edited(&mut state, "dan", "src/b.rs", 3_000);
-    // Not confirmed: the line was not placed, so the place is not told.
     assert!(!dan(&hook_brief(&mut state, "alice", 4_000, true)).place_told);
     let placed = hook_brief(&mut state, "alice", 5_000, true);
     ok(confirm(&mut state, "alice", &placed, 5_000));

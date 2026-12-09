@@ -17,8 +17,7 @@ macro_rules! usage_kinds {
     };
 }
 
-/// A partial index of those events. Like the others, an index and not a
-/// format change: a store of any version gains it when opened.
+/// Partial index of `usage_recorded` events and generation markers.
 pub(super) const USAGE_INDEX: &str = concat!(
     "CREATE INDEX IF NOT EXISTS events_usage ON events(seq) WHERE ",
     usage_kinds!()

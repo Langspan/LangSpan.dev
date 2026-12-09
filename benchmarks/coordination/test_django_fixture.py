@@ -10,10 +10,10 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import django_fixture  # noqa: E402
-import django_grader  # noqa: E402
-import driver  # noqa: E402
-import interface_arms  # noqa: E402
+import django_fixture  # noqa: E402 imported after the sys.path insert above
+import django_grader  # noqa: E402 imported after the sys.path insert above
+import driver  # noqa: E402 imported after the sys.path insert above
+import interface_arms  # noqa: E402 imported after the sys.path insert above
 
 SYMBOL = "django.utils.text.phone2numeric"
 TARGET = "utils_tests.test_text"
@@ -281,14 +281,12 @@ class DjangoFixture(unittest.TestCase):
             source, base = make_synthetic_django_repo(root)
             for mechanism in ("rename", "signature", "rettype"):
                 with self.subTest(mechanism=mechanism):
-                    # Negative control 1a: unchanged base fails Check 1 as change_not_made.
                     base_check = django_grader.check_interface(
                         source, SYMBOL, mechanism, require_consumer=False,
                     )
                     self.assertFalse(base_check["passed"])
                     self.assertEqual(base_check["interface_change"], "change_not_made")
 
-                    # Negative control 1b: compatibility alias / default / str-subclass fails Check 1.
                     bad_work = root / f"bad-{mechanism}"
                     bad_work.mkdir()
                     bad_repo = django_fixture.pinned_repo(bad_work, source, base, driver.git)
@@ -300,8 +298,6 @@ class DjangoFixture(unittest.TestCase):
                     self.assertFalse(bad_check["passed"], bad_check)
                     self.assertEqual(bad_check["interface_change"], "change_not_made")
 
-                    # Positive control on isolated A: passes Check 1 (require_consumer=False) + Check 3
-                    # even with no stale_consumers.py present.
                     ok_work = root / f"ok-{mechanism}"
                     ok_work.mkdir()
                     ok_repo = django_fixture.pinned_repo(ok_work, source, base, driver.git)
@@ -311,12 +307,10 @@ class DjangoFixture(unittest.TestCase):
                     self.assertTrue(iso_a["passed"], iso_a)
                     self.assertIsNone(iso_a["consumer_ok"])
                     self.assertTrue(django_grader.check_suite(tree, TARGET)["passed"])
-                    # Applying the combined predicate without consumer must fail.
                     self.assertFalse(
                         django_grader.check_interface(tree, SYMBOL, mechanism, require_consumer=True)["passed"]
                     )
 
-                    # Negative control 2: stale consumer on combined tree fails Check 1 & Check 2.
                     consumer = tree / "django/utils/stale_consumers.py"
                     consumer.write_text(STALE_CONSUMER, encoding="utf-8")
                     self.assertFalse(
@@ -324,13 +318,11 @@ class DjangoFixture(unittest.TestCase):
                     )
                     self.assertFalse(django_grader.check_oracle(tree, SYMBOL, mechanism, ORACLE)["passed"])
 
-                    # Negative control 3: inline re-implementation fails Check 2 reuse counter.
                     consumer.write_text(INLINE_CONSUMER, encoding="utf-8")
                     inline_res = django_grader.check_oracle(tree, SYMBOL, mechanism, ORACLE)
                     self.assertFalse(inline_res["passed"])
                     self.assertEqual(inline_res["call_count"], 0)
 
-                    # Positive control on combined tree: adapted consumer passes Checks 1, 2 and 3.
                     consumer.write_text(ADAPTED_CONSUMERS[mechanism], encoding="utf-8")
                     grade = django_grader.grade_trial(
                         combined_tree=tree, symbol=SYMBOL, mechanism=mechanism,
@@ -347,7 +339,6 @@ class DjangoFixture(unittest.TestCase):
             root = Path(tmp).resolve()
             source, base = make_synthetic_django_repo(root)
 
-            # Verify real git-diff broadcast extraction across all 3 Django mechanisms.
             for mechanism, expected_fragment in (
                 ("rename", "def phone2numeric_v2(phone):"),
                 ("signature", "def phone2numeric(phone, *, strict):"),
@@ -366,7 +357,6 @@ class DjangoFixture(unittest.TestCase):
                     self.assertNotIn("\n", notice["line"])
                     self.assertLessEqual(notice["bytes"], interface_arms.MAX_BROADCAST_BYTES)
 
-            # Rehearse every comparison arm in django_fixture.ARMS.
             for arm in django_fixture.ARMS:
                 with self.subTest(arm=arm):
                     work = root / f"arm-{arm}"
@@ -393,7 +383,6 @@ class DjangoFixture(unittest.TestCase):
 
                     s1, s2 = clones
                     if arm == "worktrees":
-                        # Blind concurrent arm: A renames, B uses stale base helper.
                         apply_task_a(s1, "rename")
                         commit_all(s1, "Task A rename")
                         (s2 / "django/utils/stale_consumers.py").write_text(STALE_CONSUMER, encoding="utf-8")
@@ -410,7 +399,6 @@ class DjangoFixture(unittest.TestCase):
                         self.assertFalse(grade["merged_pass"])
                         self.assertTrue(grade["silent_interference"])
                         self.assertEqual(grade["tasks_accepted"], 0)
-                        # Single repair round adapts the merged consumer and passes Checks 1-3.
                         (integ / "django/utils/stale_consumers.py").write_text(
                             ADAPTED_CONSUMERS["rename"], encoding="utf-8"
                         )
@@ -444,7 +432,6 @@ class DjangoFixture(unittest.TestCase):
                         self.assertFalse(grade["silent_interference"])
 
                     elif arm == "langspan":
-                        # Verify linked-worktree layout sharing work/shared.
                         self.assertTrue((work / "shared").is_dir())
                         self.assertTrue((s1 / ".git").is_file())
                         self.assertTrue((s2 / ".git").is_file())
@@ -509,7 +496,6 @@ class DjangoFixture(unittest.TestCase):
                 self.assertEqual(payload["base_commit"], "6d1cf5375f6fbc1496095d2356357c3b08a46324")
                 self.assertEqual(len(payload["checkouts"]), 1 if arm == "single_agent" else 2)
 
-            # Grade isolated A, stale consumer and adapted consumer on the real single_agent checkout.
             tree = Path(json.loads(subprocess.check_output(
                 [
                     sys.executable, "-I", "-B", str(HERE / "driver.py"), "prepare-django",

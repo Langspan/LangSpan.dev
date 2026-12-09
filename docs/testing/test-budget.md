@@ -54,7 +54,7 @@ These are **Targets**, not measurements:
   under 1 s. The fast lane runs all of them.
 - An integration test takes under 5 s in the full lane on Linux.
 - A test that must take longer is named `slow_…` with a comment saying
-  why (see [slow tests](../development-process.md#slow-tests)). The fast
+  why (see [`scripts/fixed-sleeps.py`](../../scripts/fixed-sleeps.py)). The fast
   lane leaves it out.
 - A test that waits on a product delay shortens that delay with a
   `LANGSPAN_TEST_*` setting, and one test keeps the production value.
@@ -76,7 +76,7 @@ tests in `tests/graph.rs`, the slowest at 16.6 / 17.7, and under tests in
 `tests/auto_checks.rs`.
 
 The between-steps watcher waits a fixed 10 s start grace
-(`START_GRACE`, `src/between_steps.rs`). Three tests in
+(`START_GRACE`, `src/hook/between_steps.rs`). Three tests in
 `tests/between_steps.rs` take 8 to 11 s because of it.
 `a_notice_reaches_a_session_that_makes_no_hook_call_for_30_seconds` waits
 30 s by design (36.4 / 36.2) and is not named `slow_…`.

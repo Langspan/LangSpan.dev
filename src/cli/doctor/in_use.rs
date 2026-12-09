@@ -104,8 +104,6 @@ mod tests {
         }
     }
 
-    // Real directories: whether a bound root still exists, and whether two
-    // spellings reach one directory, are what the finding reports.
     #[test]
     fn names_a_hook_whose_workspace_is_bound_to_another_root() {
         let dir = Scratch::new("named");
@@ -132,7 +130,6 @@ mod tests {
         ] {
             assert!(text.contains(&part), "{part:?} in {text}");
         }
-        // A bound root that still exists is named without "no longer exists".
         std::fs::create_dir(&old).unwrap();
         let text = &in_use(&[("shared", &old)]).misbound("Codex", [("shared", new.as_path())])[0];
         assert!(
@@ -146,7 +143,6 @@ mod tests {
         let dir = Scratch::new("quiet");
         let root = dir.path().join("repo");
         std::fs::create_dir(&root).unwrap();
-        // The same directory spelled another way, as a hook may write it.
         let spelled = dir.path().join("repo/../repo");
         let in_use = in_use(&[("shared", &root)]);
         assert!(

@@ -33,7 +33,6 @@ class TwoMachinesUnit(unittest.TestCase):
         work = Path("/w")
         names = sorted(path.name for path in driver.peer_paths(work, 3, 2, ARM))
         self.assertEqual(names, ["integration", "mA", "mB", "origin.git", "repo", "s1", "s3", "shared", "skill-home"])
-        # The repair session is denied them too; the other arms are unchanged.
         self.assertIn(work / "origin.git", driver.repair_denied_paths(work, 3, ARM))
         self.assertNotIn(work / "mA", driver.peer_paths(work, 3, 2, "langspan"))
 
@@ -89,7 +88,6 @@ class TwoMachinesDryRun(unittest.TestCase):
         for name, counts in found["remote_exchange"].items():
             self.assertGreater(counts["published"], 0, (name, counts))
             self.assertGreater(counts["observed"], 0, (name, counts))
-        # Only the Git remote connects the participants: separate clones.
         manifest = json.loads((output / "manifest.json").read_text())
         agents = next(iter(manifest["items"][0]["arms"].values()))["agents"]
         commons = [subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=a["cwd"],
@@ -104,7 +102,6 @@ class TwoMachinesDryRun(unittest.TestCase):
                     r'\\*"(m[AB])\\*"\'s claude-code session \w+ on another machine on branch \\*"bench/s(\d+)',
                     stdout))
             self.assertTrue(told, "session %d was told of no session of %s" % (index, other))
-            # Named as the other participant, and each a session of it.
             self.assertEqual({(name, two_machines.machine(peer)) for name, peer in told}, {(other, other)},
                              (index, told))
 

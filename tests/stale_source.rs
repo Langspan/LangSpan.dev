@@ -7,24 +7,16 @@ mod support;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::PathBuf,
-    process::{Child, Command as Process, Stdio},
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, Instant},
 };
-
-/// How long a test waits for a coordinator it started, at most: a guard
-/// against a hang, not a margin; on a busy machine a start can take far
-/// longer than any fixed margin, and no test here checks how long (#887).
-const START_HANG: Duration = Duration::from_secs(300);
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
 
 struct Fixture {
     base: PathBuf,
-    child: Option<Child>,
+    daemon: Option<support::Owned>,
     calls: AtomicU64,
 }
 
@@ -43,66 +35,31 @@ impl Fixture {
         fs::write(base.join("work/b.txt"), "hello\n").unwrap();
         let mut fixture = Self {
             base,
-            child: None,
+            daemon: None,
             calls: AtomicU64::new(0),
         };
         fixture.start();
         fixture
     }
     fn start(&mut self) {
-        self.child = Some(
-            Process::new(env!("CARGO_BIN_EXE_langspan"))
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["daemon", "--state-dir"])
-                .arg(support::socket_fits(self.base.join("state")))
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + START_HANG;
-        while !self.base.join("state/daemon.sock").exists() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        self.daemon = Some(support::coordinator(&self.base.join("state")));
     }
     /// Stop the daemon as a crash or a closed laptop lid would: no shutdown.
     fn stop(&mut self) {
-        let mut child = self.child.take().unwrap();
-        child.kill().unwrap();
-        child.wait().unwrap();
-        // The next daemon replaces a stale socket itself; removing it here
-        // only lets `start` wait for the new one.
-        fs::remove_file(self.base.join("state/daemon.sock")).unwrap();
+        self.daemon.take().unwrap().stop();
     }
     fn file(&self) -> PathBuf {
         self.base.join("work/a.txt")
     }
     fn run(&self, vendor: &str, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.base.join("state"))
-            .args(["--workspace", "work", "--root"])
-            .arg(self.base.join("work"))
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            // Whoever runs the suite must not decide whether these sessions
-            // look headless.
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_call(
+            &self.base.join("state"),
+            vendor,
+            "work",
+            &self.base.join("work"),
+            &[],
+            &event,
+        );
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -193,10 +150,7 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        self.daemon = None;
         let _ = fs::remove_dir_all(&self.base);
     }
 }
@@ -205,7 +159,6 @@ impl Drop for Fixture {
 fn an_edit_from_an_old_read_is_denied_until_the_file_is_read_again() {
     let f = Fixture::new();
     assert_eq!(f.read(ALICE).coverage, "read_recorded");
-    // Bob's whole edit starts and finishes: no admission is held afterwards.
     assert_eq!(f.codex_writes(BOB, "bob-1", "hi\n").coverage, "admitted");
 
     let denied = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
@@ -235,9 +188,6 @@ fn an_edit_from_an_old_read_is_denied_until_the_file_is_read_again() {
 #[test]
 fn a_change_made_outside_any_hook_is_refused_and_an_unread_file_is_not_called_verified() {
     let f = Fixture::new();
-    // No read recorded: a whole-file write of the present file is refused
-    // once; the retry is admitted, and the diagnostic says nothing was
-    // compared for source freshness beyond that one-time refusal.
     let unread = f.claude(ALICE, "PreToolUse", "Write", "alice-0");
     assert_eq!(unread.coverage, "denied_stale", "{}", unread.detail);
     let retry = f.claude(ALICE, "PreToolUse", "Write", "alice-0b");
@@ -248,7 +198,6 @@ fn a_change_made_outside_any_hook_is_refused_and_an_unread_file_is_not_called_ve
         "observed"
     );
 
-    // Alice's own write is now her known version: her next edit is compared.
     let own = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
     assert!(
         own.detail.contains("source version current"),
@@ -260,7 +209,6 @@ fn a_change_made_outside_any_hook_is_refused_and_an_unread_file_is_not_called_ve
         "observed"
     );
 
-    // An editor, a formatter or a shell command changes the file: no hook saw it.
     fs::write(f.file(), "changed behind everyone's back\n").unwrap();
     let denied = f.claude(ALICE, "PreToolUse", "Write", "alice-2");
     assert_eq!(denied.coverage, "denied_stale");
@@ -270,7 +218,6 @@ fn a_change_made_outside_any_hook_is_refused_and_an_unread_file_is_not_called_ve
             .unwrap()
             .contains("changed outside any reported edit")
     );
-    // A deleted file is a changed file.
     assert_eq!(f.read(ALICE).coverage, "read_recorded");
     fs::remove_file(f.file()).unwrap();
     assert_eq!(
@@ -282,8 +229,6 @@ fn a_change_made_outside_any_hook_is_refused_and_an_unread_file_is_not_called_ve
 #[test]
 fn a_codex_session_is_held_to_the_version_it_last_wrote() {
     let f = Fixture::new();
-    // Codex reads through the shell, which no hook reports: its first patch is
-    // admitted without comparison. Its own write is then its known version.
     assert_eq!(f.codex_writes(BOB, "bob-1", "hi\n").coverage, "admitted");
     assert_eq!(f.read(ALICE).coverage, "read_recorded");
     assert_eq!(
@@ -305,8 +250,6 @@ fn a_codex_session_is_held_to_the_version_it_last_wrote() {
             .contains(&format!("claude-code.{ALICE}"))
     );
     assert_eq!(fs::read_to_string(f.file()).unwrap(), "replacement\n");
-    // Codex has no reported read with which to refresh its record. The
-    // refusal told it; the same change is not refused a second time.
     assert_eq!(
         f.codex_writes(BOB, "bob-3", "after the notice\n").coverage,
         "admitted"
@@ -321,7 +264,6 @@ fn a_deleted_file_is_refused_once_and_can_then_be_written_again() {
     let denied = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
     assert_eq!(denied.coverage, "denied_stale");
     assert!(denied.reason.unwrap().contains("reported once"));
-    // There is nothing left to read; the next attempt must not be refused.
     assert_eq!(
         f.claude(ALICE, "PreToolUse", "Write", "alice-2").coverage,
         "admitted"
@@ -361,7 +303,6 @@ fn a_read_that_cannot_be_versioned_records_nothing_and_decides_nothing() {
         run.coverage
     );
     assert!(run.reason.is_none() && run.context.is_none());
-    // A Read before it ran is not a version anyone saw.
     let pre = f.claude(ALICE, "PreToolUse", "Read", "read-pre");
     assert_eq!(pre.coverage, "unsupported");
 }
@@ -369,7 +310,6 @@ fn a_read_that_cannot_be_versioned_records_nothing_and_decides_nothing() {
 #[test]
 fn a_post_tool_event_lost_while_the_daemon_is_down_costs_at_most_one_refusal_naming_no_peer() {
     let mut f = Fixture::new();
-    // A peer edits the file first and is current in the new generation too.
     assert_eq!(f.codex_writes(BOB, "bob-1", "hi\n").coverage, "admitted");
     assert_eq!(f.read(ALICE).coverage, "read_recorded");
     assert_eq!(
@@ -381,7 +321,6 @@ fn a_post_tool_event_lost_while_the_daemon_is_down_costs_at_most_one_refusal_nam
     let lost = f.claude(ALICE, "PostToolUse", "Write", "alice-1");
     assert_eq!(lost.coverage, "unavailable", "{}", lost.detail);
     f.start();
-    // Bob is still working in this checkout after the restart, on b.txt.
     let bob = f.run(
         "codex",
         json!({"session_id": BOB, "turn_id": "turn-2", "cwd": f.base.join("work"),
@@ -393,7 +332,6 @@ fn a_post_tool_event_lost_while_the_daemon_is_down_costs_at_most_one_refusal_nam
     for call in ["alice-2", "alice-3", "alice-4"] {
         let run = f.claude(ALICE, "PreToolUse", "Write", call);
         if run.coverage == "denied_stale" {
-            // A refused edit never runs, so the host reports nothing after it.
             refusals.push(run.reason.unwrap());
             continue;
         }
@@ -410,9 +348,6 @@ fn a_post_tool_event_lost_while_the_daemon_is_down_costs_at_most_one_refusal_nam
             !reason.contains(BOB),
             "the change was Alice's own: {reason}"
         );
-        // After a lost Post and a daemon restart the generation may have
-        // cleared her read, so the refusal is either "outside any reported
-        // edit" or the one-time unread whole-file refusal.
         assert!(
             reason.contains("changed outside any reported edit")
                 || reason.contains("no recorded version"),
@@ -423,7 +358,6 @@ fn a_post_tool_event_lost_while_the_daemon_is_down_costs_at_most_one_refusal_nam
 
 #[test]
 fn two_subagents_keep_their_own_read_records_and_a_stale_sibling_write_is_refused_once() {
-    // Constructed events: see `Fixture::subagent`.
     let f = Fixture::new();
     assert_eq!(
         f.subagent(ALICE, "agent-a1", "PostToolUse", "Read", "r1", "a.txt")
@@ -454,7 +388,6 @@ fn two_subagents_keep_their_own_read_records_and_a_stale_sibling_write_is_refuse
         reason.contains(&format!("claude-code.{ALICE}.agent-b2")),
         "{reason}"
     );
-    // Told once; the retry is not refused for the same change.
     assert_eq!(
         f.subagent(ALICE, "agent-a1", "PreToolUse", "Write", "w3", "a.txt")
             .coverage,
@@ -464,10 +397,7 @@ fn two_subagents_keep_their_own_read_records_and_a_stale_sibling_write_is_refuse
 
 #[test]
 fn sibling_subagents_hold_files_against_each_other_but_not_unrelated_ones() {
-    // Constructed events: see `Fixture::subagent`.
     let f = Fixture::new();
-    // Present files are read first so these are the writes themselves, not
-    // the one-time refusal of a file the session has never seen.
     assert_eq!(
         f.subagent(ALICE, "agent-a1", "PostToolUse", "Read", "r1", "a.txt")
             .coverage,
@@ -483,13 +413,11 @@ fn sibling_subagents_hold_files_against_each_other_but_not_unrelated_ones() {
             .coverage,
         "admitted"
     );
-    // A sibling editing another file at the same moment is not refused.
     assert_eq!(
         f.subagent(ALICE, "agent-b2", "PreToolUse", "Write", "w2", "b.txt")
             .coverage,
         "admitted"
     );
-    // The same file at the same moment is a real conflict between them.
     let held = f.subagent(ALICE, "agent-b2", "PreToolUse", "Write", "w3", "a.txt");
     assert_eq!(held.coverage, "denied", "{}", held.detail);
     assert!(
@@ -501,9 +429,6 @@ fn sibling_subagents_hold_files_against_each_other_but_not_unrelated_ones() {
 
 #[test]
 fn a_subagent_is_not_briefed_about_its_parent_and_the_parent_sees_its_subagent_as_its_own() {
-    // Constructed events: see `Fixture::subagent`. The prompt is shaped like
-    // the recorded one the subagent described as a suspicious note
-    // (docs/evidence/turn-events/README.md, "Observed, not changed here").
     let f = Fixture::new();
     let prompt = f.run(
         "claude-code",
@@ -513,7 +438,6 @@ fn a_subagent_is_not_briefed_about_its_parent_and_the_parent_sees_its_subagent_a
             "prompt": "Step 1: run exactly this Bash command once: printf x > notes.txt",
         }),
     );
-    // Nobody else is at work yet; the prompt is recorded as the task line.
     assert_eq!(prompt.coverage, "no_briefing", "{}", prompt.detail);
     assert_eq!(f.read(ALICE).coverage, "read_recorded");
     assert_eq!(
@@ -527,10 +451,8 @@ fn a_subagent_is_not_briefed_about_its_parent_and_the_parent_sees_its_subagent_a
     );
     let read = f.subagent(ALICE, "agent-a1", "PostToolUse", "Read", "r1", "b.txt");
     assert_eq!(read.coverage, "read_recorded");
-    // The parent is the only other session, so there is nothing to say.
     assert_eq!(read.context, None);
 
-    // The parent sees the subagent's files, as a subagent it started.
     assert_eq!(
         f.subagent(ALICE, "agent-a1", "PreToolUse", "Write", "w1", "b.txt")
             .coverage,
@@ -552,7 +474,6 @@ fn a_subagent_is_not_briefed_about_its_parent_and_the_parent_sees_its_subagent_a
 
 #[test]
 fn a_subagent_is_still_refused_a_file_its_parent_is_editing() {
-    // Constructed events: see `Fixture::subagent`.
     let f = Fixture::new();
     assert_eq!(f.read(ALICE).coverage, "read_recorded");
     assert_eq!(
@@ -571,7 +492,6 @@ fn a_subagent_is_still_refused_a_file_its_parent_is_editing() {
 
 #[test]
 fn a_parent_that_read_a_file_its_subagent_then_edited_is_refused_once() {
-    // Constructed events: see `Fixture::subagent`.
     let f = Fixture::new();
     assert_eq!(f.read(ALICE).coverage, "read_recorded");
     assert_eq!(
@@ -602,7 +522,6 @@ fn a_parent_that_read_a_file_its_subagent_then_edited_is_refused_once() {
 
 #[test]
 fn a_subagent_is_briefed_about_a_sibling_subagents_work() {
-    // Constructed events: see `Fixture::subagent`.
     let f = Fixture::new();
     assert_eq!(
         f.subagent(ALICE, "agent-a1", "PostToolUse", "Read", "r0", "a.txt")
@@ -641,7 +560,6 @@ fn same_file(dir: &std::path::Path, made: &str, asked: &str) -> bool {
 fn one_existing_file_under_two_spellings_is_one_file_key() {
     let f = Fixture::new();
     let work = f.base.join("work");
-    // NFC "café.txt" and its NFD spelling (e + combining acute accent).
     let (nfc, nfd) = ("caf\u{e9}.txt", "cafe\u{301}.txt");
     if !same_file(&work, "Probe.txt", "pROBE.TXT") || !same_file(&work, nfc, nfd) {
         eprintln!(
@@ -649,9 +567,6 @@ fn one_existing_file_under_two_spellings_is_one_file_key() {
         );
         return;
     }
-    // Case: Alice holds the file under one spelling, Bob asks under another.
-    // A present file is read first so this is the write itself, not the
-    // one-time refusal of a file the session has never seen.
     assert_eq!(
         f.tool(ALICE, None, "PostToolUse", "Read", "c0", "A.TXT")
             .coverage,
@@ -666,7 +581,6 @@ fn one_existing_file_under_two_spellings_is_one_file_key() {
     assert_eq!(held.coverage, "denied", "{}", held.detail);
     assert!(held.reason.unwrap().contains(r#"["a.txt"]"#));
 
-    // Unicode normalisation: the key is the name as stored on disk.
     fs::write(work.join(nfc), "hello\n").unwrap();
     assert_eq!(
         f.tool(ALICE, None, "PostToolUse", "Read", "n0", nfd)
@@ -681,8 +595,6 @@ fn one_existing_file_under_two_spellings_is_one_file_key() {
     let held = f.tool(BOB, None, "PreToolUse", "Write", "n2", nfc);
     assert_eq!(held.coverage, "denied", "{}", held.detail);
 
-    // Documented limit: a file that does not exist yet has no stored name
-    // to resolve against, so its key is the name as spelled.
     assert_eq!(
         f.tool(ALICE, None, "PreToolUse", "Write", "new1", "New.txt")
             .coverage,
@@ -734,9 +646,6 @@ fn a_file_is_refused_once_per_teammate_change_and_the_next_write_goes_through() 
         "admitted",
         "the same change never refuses again"
     );
-    // Bob's next write is refused once too: Alice changed the file since his
-    // own version of it. Then his change goes through, and it refuses Alice
-    // once.
     assert_eq!(
         f.codex_writes(BOB, "bob-2", "two\n").coverage,
         "denied_stale"
@@ -748,7 +657,6 @@ fn a_file_is_refused_once_per_teammate_change_and_the_next_write_goes_through() 
         "admitted",
         "the next write passes"
     );
-    // Carol read before all of it: she is refused once, on her own record.
     assert_eq!(writes(CAROL, "carol-1", "c1\n"), "denied_stale");
     assert_eq!(writes(CAROL, "carol-2", "c2\n"), "admitted");
 }

@@ -13,7 +13,7 @@ when the coordinator starts.
 Optional `config.json` in the state directory must be owner-only (`0600`):
 
 ```json
-{"io_timeout_ms":2000,"request_timeout_ms":5000,"max_clients":32,"auto_check_debounce_ms":2000,
+{"io_timeout_ms":2000,"request_timeout_ms":4000,"max_clients":32,"auto_check_debounce_ms":2000,
  "flaky_rerun_max_s":30,"host_check_ms":3600000,"notify":false,"notify_sound":false,
  "notify_kind_interval_ms":300000,"notify_hourly_limit":10,"notify_handoff_after_ms":600000,
  "recent_window_ms":14400000,"outline_min_lines":1500,"outline_min_bytes":65536}
@@ -31,7 +31,8 @@ read again at use. A value out of range stops the start.*
 
 | Key | Range | Meaning and when it is read |
 | --- | --- | --- |
-| `io_timeout_ms`, `request_timeout_ms` | 100–5000 ms | Timeouts. |
+| `io_timeout_ms` | 100–5000 ms | Per-frame I/O timeout (default 2000 ms). |
+| `request_timeout_ms` | 100–5000 ms | How long a connection waits for the state owner before replying `coordination_unavailable` (default 4000 ms). Keep it below the client's 5 s call limit; at 5000 ms, clients report an I/O deadline instead of the coordinator's answer. |
 | `max_clients` | 1–128 | Client count. |
 | `auto_check_debounce_ms` | 50–60000 | Debounce of the automatic check. |
 | `flaky_rerun_max_s` | 0–3600 | `0`: a failing automatic check is never run again. |
@@ -235,7 +236,7 @@ line.
 | Retries | A retry whose receipt was removed is answered as a new request. |
 | `today` | The daemon start that dates the oldest event left is kept, so `today` can still place every remaining event on a day. |
 | `remote sent` | Lists every publication within the window and says from which date it is complete. |
-| Ages | Wall-clock times recorded with each event and receipt; records from before this version count from the upgrade. |
+| Ages | Wall-clock times recorded with each event and receipt. |
 | Disk | The freed space is reused by SQLite; the file does not shrink. |
 | Cost | The daemon does nothing else while it compacts: about 0.6 s for 500,000 small events on one laptop (see the ADR). |
 
@@ -258,10 +259,14 @@ it does not stop your own account from making one.
 
 ### Upgrading a store
 
-A store from before this build has no digests until the coordinator of this
-build has run on it; until then, `verify` says to start it. The coordinator
-listens first and chains the old events in the background, 512 at a time
-between requests, so an upgrade doesn't hold up the hooks.
+Stores written before `0.53.0` are refused on open; stop the daemon and move
+only these files out of the state directory: `state.sqlite3`, and
+`state.sqlite3-wal` and `state.sqlite3-shm` if present
+([Upgrading from before 0.53.0](retries-and-recovery.md#upgrading-from-before-0530)).
+If a `0.53.0` or `0.54.0` store still holds unchained rows from an interrupted
+background chain, the coordinator listens first and finishes chaining them in
+the background, 512 at a time between requests, so startup doesn't hold up the
+hooks.
 
 | Aspect | Detail |
 | --- | --- |
@@ -269,7 +274,7 @@ between requests, so an upgrade doesn't hold up the hooks.
 | New events | Events written meanwhile wait after the old ones. |
 | `verify` meanwhile | Reports the events that check, then `N newer events are not chained yet` (`unchained` in `--json`), and exits 0. |
 | Compaction | The daily compaction waits until the chain has caught up. |
-| Schema | The chain adds a column and a table, not a schema change, so a build that reads schema 4 still opens the store ([ADR 0038](../adr/0038-store-rollback.md)). |
+| Schema | Fresh stores create the `digest` column and `chain_gaps` table directly at schema version 4 ([ADR 0038](../adr/0038-store-rollback.md)). |
 
 `langspan doctor` shows the same head (`Event log: N events chained, head
 …`), the events still being chained, or where the chain breaks, as a problem to

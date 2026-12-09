@@ -127,9 +127,8 @@ pub fn outline_read(
     if !valid_host_id(host_session) || !valid_host_id(tool_use_id) {
         return Reply::none("unsupported", "missing or unusable native tool identity");
     }
-    // The index reads files up to this bound; a larger one has no outline.
     let limit = langspan_graph::MAX_SOURCE_BYTES as u64;
-    let Some(Some(bytes)) = crate::file_state::read_within(&config.root, key, limit) else {
+    let Some(Some(bytes)) = crate::fs::file_state::read_within(&config.root, key, limit) else {
         return Reply::none(
             "not_outlined",
             "the file is missing, not a regular file, or larger than the index reads",
@@ -241,7 +240,6 @@ pub fn outline_text(
             if entry.exported { " (exported)" } else { "" }
         )
     };
-    // The line that says how many were left out.
     let more = |left: usize| {
         if left == 0 {
             String::new()
@@ -261,7 +259,6 @@ pub fn outline_text(
             entry.line,
         )
     });
-    // Room for the line, at its longest.
     let budget = OUTLINE_LIMIT - head.len() - OUTLINE_ENDING.len() - more(definitions).len();
     let mut body = String::new();
     let mut listed = 0;
@@ -315,7 +312,6 @@ mod outline_text_tests {
         let text = outline_text("src/a.rs", 4000, &entries, 400);
         assert!(text.len() <= OUTLINE_LIMIT, "{}", text.len());
         assert!(text.ends_with(OUTLINE_ENDING));
-        // The longest definitions here span 6 lines past their first.
         let span = |line: &str| -> u32 {
             let (start, end) = line.split(' ').nth(3).unwrap().split_once('-').unwrap();
             end.parse::<u32>().unwrap() - start.parse::<u32>().unwrap()
@@ -361,7 +357,6 @@ mod outline_text_tests {
             )),
             "{text}"
         );
-        // A total below what was sent counts only what the cap left out.
         let text = outline_text("src/a.rs", 3412, &sent, 0);
         assert!(!text.contains("more definitions"), "{text}");
     }

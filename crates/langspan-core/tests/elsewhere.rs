@@ -132,8 +132,6 @@ fn a_rename_in_another_worktree_is_judged_in_that_worktrees_index() {
     assert_eq!(breaks[0].worktree.as_deref(), Some("/repos/app-tree"));
     assert_eq!(breaks[0].by_session, "alice");
 
-    // Without that worktree's index, or with a partial one, nothing is said:
-    // the old name may only have moved.
     assert!(
         call_breaks(&state, "bob", &[call()], &none(), &BTreeMap::new(), 30)
             .unwrap()
@@ -144,7 +142,6 @@ fn a_rename_in_another_worktree_is_judged_in_that_worktrees_index() {
             .unwrap()
             .is_empty()
     );
-    // Another repository's session is never told.
     assert!(
         call_candidates(&state, "dave", &[call()], &none(), 30)
             .unwrap()
@@ -155,8 +152,6 @@ fn a_rename_in_another_worktree_is_judged_in_that_worktrees_index() {
             .unwrap()
             .is_empty()
     );
-    // The session in the worktree that made it sees it as its own
-    // workspace's, with no worktree named.
     let carol = Command::SessionRegister {
         session_id: "carol".into(),
         workspace_id: "tree".into(),
@@ -198,9 +193,6 @@ fn bob_told(state: &State, standings: &Standings, now: u64) -> bool {
 fn a_committed_unmerged_change_is_told_until_the_peers_base_holds_it() {
     let mut state = renamed();
     let late = 20 + BRIEF_HORIZON_MS + 1;
-    // Git is asked about the notice even when only age or an ended session
-    // would leave it out, and never about Bob's own workspace's notices or
-    // another repository's.
     let questions = standing_questions(&state, "bob", &[call()], late).unwrap();
     assert_eq!(
         questions,
@@ -224,8 +216,6 @@ fn a_committed_unmerged_change_is_told_until_the_peers_base_holds_it() {
             .unwrap()
             .is_empty()
     );
-    // A session in the notice's own worktree keeps the uncommitted rules:
-    // Git is not asked for it.
     let carol = Command::SessionRegister {
         session_id: "carol".into(),
         workspace_id: "tree".into(),
@@ -239,7 +229,6 @@ fn a_committed_unmerged_change_is_told_until_the_peers_base_holds_it() {
             .is_empty()
     );
 
-    // Past the horizon: only the committed, unmerged change is told.
     assert!(bob_told(
         &state,
         &standing(&state, Standing::Unmerged),
@@ -252,7 +241,6 @@ fn a_committed_unmerged_change_is_told_until_the_peers_base_holds_it() {
     ] {
         assert!(!bob_told(&state, &left, late), "{left:?}");
     }
-    // Within the horizon, merged is not told even with Alice live.
     assert!(!bob_told(&state, &standing(&state, Standing::Merged), 30));
     assert!(bob_told(
         &state,
@@ -260,8 +248,6 @@ fn a_committed_unmerged_change_is_told_until_the_peers_base_holds_it() {
         30
     ));
 
-    // Alice's session ends: committed and unmerged is still told; the
-    // uncommitted rules are not.
     let end = Command::SessionEnd {
         session_id: "alice".into(),
         trail: None,
@@ -312,7 +298,6 @@ fn another_worktrees_files_are_added_to_a_held_notice_once_each_up_to_the_cap() 
         notice(&state).elsewhere,
         [file("src/a.rs"), file("src/b.rs")]
     );
-    // The notice's own worktree's dependents are unchanged.
     assert_eq!(notice(&state).dependents, ["src/main.rs"]);
     ok(run(
         &mut state,
@@ -321,11 +306,9 @@ fn another_worktrees_files_are_added_to_a_held_notice_once_each_up_to_the_cap() 
         30,
     ));
     assert_eq!(notice(&state).elsewhere.len(), 3);
-    // A file already listed is no new fact.
     let again = decide(&state, &found(&["src/a.rs"], "main", &id), "d3", 30);
     assert!(again.events.is_empty());
 
-    // Full at `NOTICE_DEPENDENTS`.
     let many: Vec<String> = (0..NOTICE_DEPENDENTS)
         .map(|n| format!("m/{n}.rs"))
         .collect();
@@ -335,8 +318,6 @@ fn another_worktrees_files_are_added_to_a_held_notice_once_each_up_to_the_cap() 
     let full = decide(&state, &found(&["src/z.rs"], "main", &id), "d5", 30);
     assert!(full.events.is_empty());
 
-    // Its own worktree, another repository, an unknown notice, too many or
-    // unsafe paths are refused.
     let mut fresh = renamed();
     for (command, expected) in [
         (found(&["src/x.rs"], "tree", &id), "invalid_notice"),
@@ -369,7 +350,6 @@ fn files_found_for_a_replaced_notice_change_nothing_when_replayed() {
         notice_id: id,
         files: vec![file("src/a.rs")],
     };
-    // A newer notice for the file replaces the one the files were found for.
     let newer = Command::ObserveInterface {
         workspace_id: "tree".into(),
         path: "src/config.rs".into(),
@@ -416,7 +396,6 @@ fn a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read() {
     }
     let mut state = renamed();
     let id = notice(&state).notice_id.clone();
-    // The scan of Bob's worktree finds `src/report.rs` mentions the old name.
     ok(run(
         &mut state,
         "f-1",
@@ -424,7 +403,6 @@ fn a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read() {
         25,
     ));
 
-    // Bob has not read it yet: nothing about it concerns him.
     assert!(
         brief(&mut state, "bob", "b-1", 30)
             .interface_changes
@@ -449,7 +427,6 @@ fn a_rename_in_another_worktree_is_briefed_once_a_listed_file_is_read() {
         Some("alice")
     );
 
-    // Another repository's session is never told, even for a file of that name.
     let read = Command::Observe {
         session_id: "dave".into(),
         operation_id: "op-d1".into(),

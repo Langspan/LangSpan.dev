@@ -10,6 +10,49 @@ use langspan_core::Command;
 mod releases;
 
 #[test]
+fn inferred_wait_downgrades_for_each_pre_r5_daemon() {
+    let released = serde_json::json!({"op":"observe_session_waiting",
+        "session_id":"antigravity.agent","waiting":"permission"});
+    for caps in [
+        vec!["swarms".into()],
+        vec!["swarms".into(), "swarm_observations".into()],
+    ] {
+        let mut wire = released.clone();
+        wire["wait_source"] = "inferred".into();
+        let mut command: Command = serde_json::from_value(wire).unwrap();
+        let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&caps));
+        assert!(fits_with(granted, &command));
+        for_capabilities(granted, &mut command);
+        assert_eq!(serde_json::to_value(command).unwrap(), released);
+    }
+}
+
+#[test]
+fn inferred_wait_source_reaches_granted_writers_and_event_readers() {
+    let released = serde_json::json!({"op":"observe_session_waiting","session_id":"antigravity.agent",
+        "waiting":"permission","wait_source":"inferred"});
+    let mut command = serde_json::from_value(released.clone()).unwrap();
+    let current = Capabilities::negotiate(
+        PROTOCOL_VERSION,
+        Some(&["swarms".into(), "swarm_wait_source".into()]),
+    );
+    assert!(fits_with(current, &command));
+    for_capabilities(current, &mut command);
+    assert_eq!(serde_json::to_value(command).unwrap(), released);
+    let with = include_bytes!("../fixtures/capabilities/swarm_wait_source/with.json");
+    let without = include_bytes!("../fixtures/capabilities/swarm_wait_source/without.json");
+    let page: Response = serde_json::from_slice(with).unwrap();
+    assert_eq!(&encode_with(current, None, &page).unwrap(), with);
+    for caps in [
+        vec!["swarms".into()],
+        vec!["swarms".into(), "swarm_observations".into()],
+    ] {
+        let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&caps));
+        assert_eq!(&encode_with(granted, None, &page).unwrap(), without);
+    }
+}
+
+#[test]
 fn swarm_attach_with_join_event_downgrades_for_a_swarms_only_daemon() {
     let released = include_bytes!("../fixtures/swarm-attach-command-v10.json");
     let mut request: Request = serde_json::from_slice(released).unwrap();
@@ -182,8 +225,6 @@ fn swarm_add_commands_and_event_pages_require_the_new_capability() {
     );
 }
 
-// V1 fixtures are archived parsing/replay vectors. Their continued readability
-// does not imply that the live V2 daemon accepts V1 IPC requests.
 #[test]
 fn v1_request_matches_the_committed_golden_vector() {
     let request: Request =
@@ -224,7 +265,6 @@ fn typed_contract_rejects_unknown_fields() {
         )
         .is_err()
     );
-    // Every field-less command is as strict as `status`.
     assert!(
         serde_json::from_str::<Request>(
             r#"{"version":1,"request_id":"r","command":{"op":"dashboard","all":true}}"#
@@ -343,8 +383,6 @@ fn v3_adoption_request_outcome_and_left_work_briefing_request_match_the_golden_v
     );
     assert_eq!(encode(&response).unwrap(), wire);
 
-    // A briefing request names the sessions that left work; one without
-    // the field (every earlier request) names none.
     let wire = include_bytes!("../fixtures/left-work-brief-request-v3.json");
     let request: Request = serde_json::from_slice(wire).unwrap();
     assert!(matches!(
@@ -380,7 +418,6 @@ fn v3_briefing_request_and_response_match_the_committed_golden_vectors() {
     assert_eq!(encode(&response).unwrap(), wire);
     let unknown = String::from_utf8_lossy(wire)
         .replace(r#""changed":true"#, r#""changed":true,"allow":true"#);
-    // Ignored, not obeyed (issue #332).
     assert_eq!(
         serde_json::from_str::<Response>(&unknown).unwrap(),
         response
@@ -430,7 +467,6 @@ fn v3_recent_briefing_request_and_response_match_the_committed_golden_vectors() 
         r#""window_ms":14400000"#,
         r#""window_ms":14400000,"summary":"x""#,
     );
-    // Issue #414: a field a later daemon adds is ignored, not an error.
     assert_eq!(
         serde_json::from_str::<Response>(&unknown).unwrap(),
         response
@@ -443,7 +479,6 @@ fn v3_base_admission_and_stale_result_match_the_committed_golden_vectors() {
     let request: Request = serde_json::from_slice(wire).unwrap();
     assert!(matches!(&request.command, Command::AdmitTool { base, .. } if base.len() == 1));
     assert_eq!(encode(&request).unwrap(), wire);
-    // A version 2 admission, which has no base, still decodes and re-encodes.
     let old = include_bytes!("../fixtures/request-v2.json");
     let request: Request = serde_json::from_slice(old).unwrap();
     assert!(matches!(&request.command, Command::AdmitTool { base, .. } if base.is_empty()));
@@ -468,7 +503,6 @@ fn v3_overwritten_lines_and_unread_lines_match_the_committed_golden_vectors() {
     };
     assert_eq!(overwrites[0].session_id, "claude-code.alice");
     assert_eq!(encode(&request).unwrap(), wire);
-    // An admission without them encodes as before.
     let old = include_bytes!("../fixtures/admit-base-request-v3.json");
     let request: Request = serde_json::from_slice(old).unwrap();
     assert!(
@@ -528,7 +562,6 @@ fn v3_code_context_request_and_response_match_the_committed_golden_vectors() {
     assert_eq!(encode(&response).unwrap(), wire);
     let unknown = String::from_utf8_lossy(wire)
         .replace(r#""truncated":false"#, r#""truncated":false,"prompt":"x""#);
-    // Ignored, not obeyed (issue #332).
     assert_eq!(
         serde_json::from_str::<Response>(&unknown).unwrap(),
         response
@@ -541,7 +574,6 @@ fn v4_version_request_and_answer_match_the_committed_golden_vectors() {
     let request: Request = serde_json::from_slice(wire).unwrap();
     assert_eq!(request.command, Command::Version);
     assert_eq!(encode(&request).unwrap(), wire);
-    // A unit request, strict as `status` is: no field is accepted.
     assert!(
         serde_json::from_str::<Request>(
             r#"{"version":4,"request_id":"read","command":{"op":"version","check":true}}"#
@@ -574,7 +606,6 @@ fn v3_compaction_request_and_reports_match_the_committed_golden_vectors() {
         }
     );
     assert_eq!(encode(&request).unwrap(), wire);
-    // `apply` may be left out: a dry run.
     let dry: Request = serde_json::from_str(
         r#"{"version":3,"request_id":"read","command":{"op":"compact","keep_days":30}}"#,
     )
@@ -597,7 +628,6 @@ fn v3_compaction_request_and_reports_match_the_committed_golden_vectors() {
     assert_eq!(encode(&response).unwrap(), wire);
     let unknown =
         String::from_utf8_lossy(wire).replace(r#""receipts":61204"#, r#""receipts":61204,"x":1"#);
-    // Ignored (issue #332).
     assert_eq!(
         serde_json::from_str::<Response>(&unknown).unwrap(),
         response
@@ -613,7 +643,6 @@ fn v3_compaction_request_and_reports_match_the_committed_golden_vectors() {
         }
     ));
     assert_eq!(encode(&response).unwrap(), wire);
-    // A store never compacted leaves the field out, as earlier builds did.
     let earlier = String::from_utf8_lossy(wire).replace(r#","since_ms":1788134400000"#, "");
     assert!(matches!(
         serde_json::from_str::<Response>(&earlier).unwrap().outcome,
@@ -647,13 +676,11 @@ fn v3_blind_spots_request_and_response_match_the_committed_golden_vectors() {
     assert_eq!((coverage.blind_in_scope, *truncated), (3, false));
     assert!(scan_failure.is_none(), "absent when no scan failed");
     assert_eq!(encode(&response).unwrap(), wire);
-    // A field of a later build is ignored (issue #332).
     let unknown = String::from_utf8_lossy(wire).replace(r#""files":10"#, r#""files":10,"x":1"#);
     assert_eq!(
         serde_json::from_str::<Response>(&unknown).unwrap(),
         response
     );
-    // Coverage without `blind_in_scope` is what earlier builds send: zero.
     let earlier =
         String::from_utf8_lossy(include_bytes!("../fixtures/graph-context-response-v3.json"))
             .into_owned();
@@ -664,8 +691,6 @@ fn v3_blind_spots_request_and_response_match_the_committed_golden_vectors() {
     assert_eq!(coverage.blind_in_scope, 0);
     assert_eq!(encode(&response).unwrap(), earlier.as_bytes());
 
-    // A lookup asks for the count; without the flag it is the request
-    // earlier clients send.
     let asked = r#"{"version":3,"request_id":"read","command":{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10,"blind_in_scope":true}}"#;
     let request: Request = serde_json::from_str(asked).unwrap();
     assert!(matches!(
@@ -687,8 +712,6 @@ fn v3_blind_spots_request_and_response_match_the_committed_golden_vectors() {
     ));
     assert_eq!(encode(&request).unwrap(), format!("{plain}\n").as_bytes());
 
-    // Roadmap D2: a depth above 1 is on the wire; depth 1 never is, so a
-    // depth-1 request is byte-identical to the one earlier builds send.
     let deep = r#"{"version":3,"request_id":"read","command":{"op":"graph_impact","workspace_id":"app","path":"src/a.rs","limit":10,"blind_in_scope":true,"depth":2}}"#;
     let request: Request = serde_json::from_str(deep).unwrap();
     assert!(matches!(
@@ -718,7 +741,6 @@ fn v4_path_and_map_requests_and_responses_match_the_committed_golden_vectors() {
         }
     );
     assert_eq!(encode(&request).unwrap(), wire);
-    // Without `max_hops`, the default of 4.
     let plain = String::from_utf8_lossy(wire).replace(r#","max_hops":4"#, "");
     let request: Request = serde_json::from_str(&plain).unwrap();
     assert!(matches!(
@@ -744,7 +766,6 @@ fn v4_path_and_map_requests_and_responses_match_the_committed_golden_vectors() {
     assert_eq!(encode(&response).unwrap(), wire);
     let unknown =
         String::from_utf8_lossy(wire).replace(r#""edge":"defines""#, r#""edge":"defines","x":1"#);
-    // Ignored (issue #332).
     assert_eq!(
         serde_json::from_str::<Response>(&unknown).unwrap(),
         response
@@ -789,7 +810,6 @@ fn v3_prompt_targets_request_and_target_briefing_match_the_committed_golden_vect
         }
     );
     assert_eq!(encode(&request).unwrap(), wire);
-    // Paths only: a prompt's words have no field to travel in.
     let worded = String::from_utf8_lossy(wire).replace(
         r#""paths":["src/http.rs"]"#,
         r#""paths":["src/http.rs"],"prompt":"x""#,
@@ -803,7 +823,6 @@ fn v3_prompt_targets_request_and_target_briefing_match_the_committed_golden_vect
     };
     assert_eq!(briefing.peers[0].target_overlap, ["src/http.rs"]);
     assert_eq!(encode(&response).unwrap(), wire);
-    // A briefing from before prompt targets has no such field and still reads.
     let older = String::from_utf8_lossy(wire).replace(r#","target_overlap":["src/http.rs"]"#, "");
     let response: Response = serde_json::from_str(&older).unwrap();
     let langspan_core::Outcome::Briefing { briefing } = &response.outcome else {
@@ -884,7 +903,6 @@ fn a_peer_flag_reaches_only_a_client_that_names_its_capability() {
                 "{field} named {named:?}: {wire}"
             );
         }
-        // A client that names none, whatever its version, never gets it.
         for version in 3..=10 {
             let granted = Capabilities::negotiate(version, None);
             let wire = encode_with(granted, None, &response).unwrap();
@@ -981,7 +999,6 @@ fn v3_presence_requests_and_briefing_match_the_committed_golden_vectors() {
         }
     );
     assert_eq!(encode(&request).unwrap(), wire);
-    // Paths only: a search pattern or a command has no field to travel in.
     for field in ["pattern", "command", "glob"] {
         let worded = String::from_utf8_lossy(wire).replace(
             r#""paths":["src/auth"]"#,
@@ -1012,7 +1029,6 @@ fn v3_presence_requests_and_briefing_match_the_committed_golden_vectors() {
     assert_eq!(looking[0].kind, PresenceKind::Read);
     assert_eq!(looking[1].age_s, 200);
     assert_eq!(encode(&response).unwrap(), wire);
-    // A briefing from before presence has no such field and still reads.
     let older = String::from_utf8_lossy(wire).replace(
         r#","looking":[{"path":"src/auth.rs","kind":"read","age_s":180},{"path":"src/session","kind":"search","age_s":200}]"#,
         "",
@@ -1034,7 +1050,6 @@ fn v3_symbol_detail_request_and_response_match_the_committed_golden_vectors() {
         Command::GraphSymbol { name, limit: 10, detail: true, .. } if name == "upload"
     ));
     assert_eq!(encode(&request).unwrap(), wire);
-    // Without detail the request is the one earlier clients send.
     let plain = String::from_utf8_lossy(wire).replace(r#","detail":true"#, "");
     let request: Request = serde_json::from_str(&plain).unwrap();
     assert!(matches!(
@@ -1061,7 +1076,6 @@ fn v3_symbol_detail_request_and_response_match_the_committed_golden_vectors() {
     assert_eq!(symbol.last_check.as_ref().unwrap().result, "passed");
     assert_eq!(encode(&response).unwrap(), wire);
     let unknown = String::from_utf8_lossy(wire).replace(r#""count":1,"#, r#""count":1,"x":1,"#);
-    // Ignored (issue #332).
     assert_eq!(
         serde_json::from_str::<Response>(&unknown).unwrap(),
         response
@@ -1107,7 +1121,6 @@ fn v3_message_handoff_and_ack_requests_match_the_committed_golden_vectors() {
         &request.command,
         Command::Brief { mid_turn: true, .. }
     ));
-    // The earlier briefing request, without the new field, is not mid-turn.
     let old: Request =
         serde_json::from_slice(include_bytes!("../fixtures/brief-request-v3.json")).unwrap();
     assert!(matches!(
@@ -1178,7 +1191,6 @@ fn v3_message_status_request_and_response_match_the_committed_golden_vectors() {
             if workspace_id == "demo" && from == "codex.bob" && id == "m-9"
     ));
     assert_eq!(encode(&request).unwrap(), wire);
-    // `last` leaves the ID out, and the owner leaves out the sender.
     let last: Request = serde_json::from_str(
         r#"{"version":3,"request_id":"read","command":{"op":"message_status","workspace_id":"demo"}}"#,
     )
@@ -1242,11 +1254,9 @@ fn message_events_recorded_before_delivery_receipts_still_read() {
             ..
         }
     ));
-    // A new record carries how and when, and is written the same way back.
     let json = r#"{"type":"message_acknowledged","workspace_id":"app","message_id":"m1","session_id":"codex.bob","via":"mcp_brief","at_ms":5,"generation":2}"#;
     let event: Event = serde_json::from_str(json).unwrap();
     assert_eq!(serde_json::to_string(&event).unwrap(), json);
-    // The brief command says when the MCP tool asked, and only then.
     let brief = r#"{"version":3,"request_id":"b","command":{"op":"brief","session_id":"s","max_peers":4,"deliver":true,"mcp":true}}"#;
     let request: Request = serde_json::from_str(brief).unwrap();
     assert!(matches!(request.command, Command::Brief { mcp: true, .. }));
@@ -1293,7 +1303,6 @@ fn v3_message_retraction_matches_the_committed_golden_vectors() {
     assert_eq!(briefing.retracted.len(), 1);
     assert!(briefing.retracted[0].cut);
     assert_eq!(encode(&response).unwrap(), wire);
-    // The briefing before withdrawals existed still reads the same.
     let old = include_bytes!("../fixtures/message-briefing-response-v3.json");
     let response: Response = serde_json::from_slice(old).unwrap();
     assert_eq!(encode(&response).unwrap(), old);
@@ -1314,7 +1323,6 @@ fn v3_region_admission_matches_the_committed_golden_vector() {
         langspan_core::Region::Symbol { key, start_line: 12, .. } if key == &["Store", "open"]
     ));
     assert_eq!(encode(&request).unwrap(), wire);
-    // An unknown field inside a region is refused, not ignored.
     let unknown =
         String::from_utf8_lossy(wire).replace(r#""end_line":13"#, r#""end_line":13,"allow":true"#);
     assert!(serde_json::from_str::<Request>(&unknown).is_err());
@@ -1341,8 +1349,6 @@ fn v3_status_line_request_and_response_match_the_committed_golden_vectors() {
     assert_eq!(line.text(), "langspan · 3 sessions here · 2 refusals today");
     assert_eq!(response.lease_valid, None, "a read grants nothing");
     assert_eq!(encode(&response).unwrap(), wire);
-    // Counts only: a path has no field to travel in, so one sent is dropped
-    // (issue #414).
     let pathed = String::from_utf8_lossy(wire).replace(
         r#""refusals_today":2"#,
         r#""refusals_today":2,"paths":["src/api.rs"]"#,
@@ -1380,11 +1386,8 @@ fn v3_held_commit_report_and_refusal_event_match_the_committed_golden_vectors() 
         format!("{}\n", serde_json::to_string(&event).unwrap()),
         wire
     );
-    // An event without a peer omits it, and still reads.
     let alone = wire.replace(r#""peer_session_id":"codex.bob","#, "");
     assert!(serde_json::from_str::<langspan_core::Event>(&alone).is_ok());
-    // A refused tool call keeps its input digest, for the report (H8); the
-    // record above, written before it was kept, reads without one.
     let wire = include_str!("../fixtures/write-refused-digest-event-v3.json");
     let event: langspan_core::Event = serde_json::from_str(wire).unwrap();
     assert!(matches!(
@@ -1399,7 +1402,6 @@ fn v3_held_commit_report_and_refusal_event_match_the_committed_golden_vectors() 
         format!("{}\n", serde_json::to_string(&event).unwrap()),
         wire
     );
-    // A held rename keeps its names, a removal without `to` (issue #810).
     let wire = include_str!("../fixtures/write-refused-rename-held-v10.json");
     let event: langspan_core::Event = serde_json::from_str(wire).unwrap();
     let langspan_core::Event::WriteRefused {
@@ -1452,7 +1454,6 @@ fn v3_index_export_and_import_match_the_committed_golden_vectors() {
         Command::GraphImport { apply: true, .. }
     ));
     assert_eq!(encode(&request).unwrap(), wire);
-    // Without `apply` it is a dry run, and the field is left out.
     let dry = String::from_utf8_lossy(wire).replace(r#","apply":true"#, "");
     let request: Request = serde_json::from_str(&dry).unwrap();
     assert!(matches!(
@@ -1494,7 +1495,6 @@ fn v4_rename_history_response_and_its_version_3_form_match_the_golden_vectors() 
         history.entries[1].before_path.as_deref(),
         Some("app/old_users.py")
     );
-    // Versions 5 to 8 added nothing to a history answer: 4 to 8 agree.
     assert_eq!(encode_for(PROTOCOL_VERSION_4, &response).unwrap(), wire);
     assert_eq!(encode_for(PROTOCOL_VERSION_5, &response).unwrap(), wire);
     assert_eq!(encode_for(PROTOCOL_VERSION_6, &response).unwrap(), wire);
@@ -1507,7 +1507,6 @@ fn v4_rename_history_response_and_its_version_3_form_match_the_golden_vectors() 
         encode_for(OLDEST_PROTOCOL_VERSION, &response).unwrap(),
         earlier
     );
-    // The earlier form is only for that reply: the response is unchanged.
     assert!(
         String::from_utf8(encode(&response).unwrap())
             .unwrap()
@@ -1560,12 +1559,7 @@ fn v5_report_response_and_its_version_4_and_3_forms_match_the_golden_vectors() {
     };
     assert_eq!(report.sessions[0].counts.refusal_outcomes["adapted"], 1);
     assert_eq!(report.hosts[0].counts.refusal_outcomes["adapted"], 1);
-    // A version 5 client still reads `refusal_outcomes`.
     assert_eq!(encode_for(PROTOCOL_VERSION_5, &response).unwrap(), wire);
-    // Version 6 changed landings, version 7 (issue #222) activity,
-    // briefings and events, version 8 (issue #262) briefings, version 9
-    // (roadmap E1) notes and version 10 (roadmap A11) activity and events:
-    // their report is the version 5 form.
     for later in [
         PROTOCOL_VERSION_6,
         PROTOCOL_VERSION_7,
@@ -1593,14 +1587,12 @@ fn v5_report_response_and_its_version_4_and_3_forms_match_the_golden_vectors() {
     response.version = 4;
     assert_eq!(encode_for(4, &response).unwrap(), earlier);
     assert_eq!(earlier_counts(earlier).unwrap(), 2);
-    // Version 3 has the version 4 form of a report.
     response.version = OLDEST_PROTOCOL_VERSION;
     let oldest = encode_for(OLDEST_PROTOCOL_VERSION, &response).unwrap();
     assert_eq!(
         String::from_utf8(oldest).unwrap(),
         String::from_utf8_lossy(earlier).replacen(r#""version":4"#, r#""version":3"#, 1)
     );
-    // The earlier form is only for that reply: the response is unchanged.
     assert!(
         String::from_utf8(encode(&response).unwrap())
             .unwrap()
@@ -1686,7 +1678,6 @@ fn v4_between_steps_request_and_outcome_match_the_committed_golden_vectors() {
             ..
         }
     ));
-    // The hook's report of the notices its briefing showed.
     let shown = r#"{"version":4,"request_id":"s","command":{"op":"interface_shown","session_id":"claude-code.alice","notice_ids":["n1","n2"]}}"#;
     let request: Request = serde_json::from_str(shown).unwrap();
     assert_eq!(
@@ -1702,7 +1693,6 @@ fn v4_between_steps_request_and_outcome_match_the_committed_golden_vectors() {
             .trim_end(),
         shown
     );
-    // A stop names its prompt; one from an older hook names none.
     let stop: Request = serde_json::from_str(
         r#"{"version":4,"request_id":"t","command":{"op":"session_stop","session_id":"claude-code.alice","prompt_id":"p1"}}"#,
     )
@@ -1756,7 +1746,6 @@ fn a_version_3_reply_leaves_out_trails() {
     }))
     .unwrap();
     briefing.trail = Some(trail.clone());
-    // Issue #214: notice IDs are version 5.
     briefing.interface_notice_ids = vec!["n1".into()];
     let response = Response {
         version: OLDEST_PROTOCOL_VERSION,
@@ -1781,8 +1770,6 @@ fn a_version_3_reply_leaves_out_trails() {
         "{earlier:#}"
     );
     assert_eq!(earlier["outcome"]["briefing"]["session_id"], "codex.bob");
-    // A version 4 client, which also reads a briefing with
-    // `deny_unknown_fields`, keeps the trail and gets no notice IDs.
     let four: serde_json::Value =
         serde_json::from_slice(&encode_for(4, &response).unwrap()).unwrap();
     assert!(
@@ -2006,11 +1993,9 @@ fn a_state_record_is_encoded_in_each_versions_shape_for_its_parts() {
         for field in ADDED_IN_7 {
             assert!(!text.contains(&format!("\"{field}\"")), "{version}: {text}");
         }
-        // Still the same record otherwise.
         let read: StatusRecord = serde_json::from_str(&text).unwrap();
         assert!(matches!(read, StatusRecord::Activity { key, .. } if key == "codex.bob"));
     }
-    // A version 3 reader also loses version 4's fields in a record's parts.
     let notice: StatusRecord = serde_json::from_value(serde_json::json!({
         "kind": "interface_notice", "key": "app",
         "notice": {
@@ -2135,9 +2120,6 @@ fn an_earlier_reply_leaves_out_what_version_7_added_to_activity_briefings_and_ev
             serde_json::from_str::<Response>(&current).unwrap(),
             response
         );
-        // Version 8 (issue #262) changed only a partial index, version 9
-        // (roadmap E1) only notes and version 10 (roadmap A11) only outline
-        // reads: version 7, 8 and 9 clients read the same answer.
         for version in [PROTOCOL_VERSION_7, PROTOCOL_VERSION_8, PROTOCOL_VERSION_9] {
             assert_eq!(
                 String::from_utf8(encode_for(version, &response).unwrap()).unwrap(),
@@ -2153,7 +2135,6 @@ fn an_earlier_reply_leaves_out_what_version_7_added_to_activity_briefings_and_ev
                     "version {version} has {field}: {earlier}"
                 );
             }
-            // What is left still reads as a response.
             serde_json::from_str::<Response>(&earlier).unwrap();
         }
     }
@@ -2243,8 +2224,6 @@ fn an_earlier_reply_leaves_out_what_version_10_added_to_activity_and_events() {
             assert!(!earlier.contains("\"outlined\""), "{version}: {earlier}");
             assert!(!earlier.contains("read_outlined"), "{version}: {earlier}");
             let read = serde_json::from_str::<Response>(&earlier).unwrap();
-            // Versions 9, 8 and 7 keep what version 7 added; earlier
-            // versions lose it too.
             if let Outcome::Events { events } | Outcome::Changes { events, .. } = read.outcome {
                 let expected = if version >= PROTOCOL_VERSION_7 {
                     vec![kept.clone()]
@@ -2255,7 +2234,6 @@ fn an_earlier_reply_leaves_out_what_version_10_added_to_activity_and_events() {
             }
         }
     }
-    // A state record given in parts, in each earlier version's shape.
     let record = StatusRecord::Activity {
         key: "codex.bob".into(),
         activity,
@@ -2316,8 +2294,6 @@ fn v10_outline_request_answer_and_events_match_the_committed_golden_vectors() {
     };
     assert!(matches!(events[0].event, Event::ReadOutlined { .. }));
     assert_eq!(encode(&response).unwrap(), wire);
-    // Version 9 (roadmap E1) and version 8 have no `read_outlined`: theirs
-    // is the page without it.
     for (version, earlier) in [
         (
             PROTOCOL_VERSION_9,
@@ -2431,7 +2407,6 @@ fn v6_landed_response_and_its_earlier_forms_match_the_golden_vectors() {
         assert_eq!(reply, expected, "version {version}");
         assert!(earlier_reads(reply.as_bytes()), "version {version}");
     }
-    // The earlier form is only for that reply: the response is unchanged.
     assert!(
         String::from_utf8(encode(&response).unwrap())
             .unwrap()
@@ -2599,7 +2574,6 @@ fn anchored_notes_reach_an_earlier_client_only_while_current_and_without_the_new
         lease_valid: None,
         outcome: Outcome::Recap { recap },
     };
-    // Version 9 introduced them and version 10 (roadmap A11) keeps them.
     for version in [PROTOCOL_VERSION_9, PROTOCOL_VERSION] {
         let now: serde_json::Value =
             serde_json::from_slice(&encode_for(version, &response).unwrap()).unwrap();
@@ -2770,8 +2744,6 @@ fn versions_3_to_10_map_to_their_capability_sets() {
             "{version}"
         );
     }
-    // A capability added after version 10 (`None` in the table) reaches
-    // only a client that names it.
     let all = Capabilities::ALL.names();
     assert_eq!(
         Capabilities::negotiate(PROTOCOL_VERSION, Some(&all)),
@@ -2872,7 +2844,6 @@ fn peer_callers_reach_only_a_client_with_the_rename_holds_capability() {
     assert_eq!(renamed, &["parse_config".to_owned()]);
     assert!(fits_with(Capabilities::ALL, &request.command));
     assert!(!fits_with(granted, &request.command));
-    // With calls to check, the request goes without its names.
     let mut with_calls = request.command.clone();
     let Command::CheckCalls { calls, .. } = &mut with_calls else {
         unreachable!()
@@ -2893,7 +2864,6 @@ fn peer_callers_reach_only_a_client_with_the_rename_holds_capability() {
         unreachable!()
     };
     assert!(renamed.is_empty());
-    // Earlier check_calls requests keep their bytes.
     let earlier = include_bytes!("../fixtures/check-calls-command-v10.json");
     let request: Request = serde_json::from_slice(earlier).unwrap();
     assert_eq!(encode(&request).unwrap(), earlier);
@@ -3071,7 +3041,6 @@ fn a_confirmed_briefing_reaches_only_a_daemon_with_confirmed_briefings() {
         assert!(!granted.has("confirmed_briefings"), "{version}");
         assert!(!fits_with(granted, &confirm.command), "{version}");
     }
-    // A brief without `confirm` keeps its earlier bytes.
     let earlier = include_bytes!("../fixtures/brief-command-v10.json");
     let request: Request = serde_json::from_slice(earlier).unwrap();
     assert!(matches!(
@@ -3131,8 +3100,6 @@ fn a_message_for_other_machines_reaches_only_a_daemon_with_remote_messages() {
         "{sent:?}"
     );
 
-    // The stored objects an earlier client reads refusing unknown fields
-    // reach it without what `remote_messages` added.
     let answer = |outcome: &str| -> Response {
         serde_json::from_str(&format!(
             r#"{{"version":{PROTOCOL_VERSION},"request_id":"r-1","replayed":false,"generation":1,"lease_valid":null,"outcome":{outcome}}}"#
@@ -3235,8 +3202,6 @@ fn the_daemon_grants_the_capabilities_it_knows_and_names_them_when_fewer() {
         encode(&response).unwrap()
     );
     let current = Request::new("r-1", Command::Status);
-    // Every capability but `chained_events`, the links this build's own
-    // clients do without.
     let own: Vec<String> = all.into_iter().filter(|n| n != "chained_events").collect();
     assert_eq!(current.capabilities, Some(own));
     assert_eq!(current.with_version(PROTOCOL_VERSION_9).capabilities, None);
@@ -5340,8 +5305,6 @@ fn each_release_is_sent_only_field_names_it_declares() {
         }),
     ));
     assert!(responses.len() > 100, "{} vectors", responses.len());
-    // An object key that no source file declares is a map key (a path, a
-    // session, a kind), not a field.
     let mut fields_now = std::collections::BTreeSet::new();
     field_names_now(&root.join("src"), &mut fields_now);
     field_names_now(&root.join("crates"), &mut fields_now);
@@ -5353,24 +5316,18 @@ fn each_release_is_sent_only_field_names_it_declares() {
                 .unwrap_or_else(|error| panic!("fixtures/wire-fields/{release}.txt: {error}"))
                 .lines()
                 .map(str::to_string)
-                // `type` is the serde tag of every outcome and event, not a field.
                 .chain(["type".to_string()])
                 .collect();
         let (granted, named) = release_grant(version, named);
         for (name, response) in &responses {
             let wire = encode_with(granted, named.as_deref(), response).unwrap();
             let mut wire_value: serde_json::Value = serde_json::from_slice(&wire).unwrap();
-            // An event of a type the release does not know reaches it only
-            // with `opaque_events`, which reads it by its name alone.
             if let Some(events) = wire_value["outcome"]["events"].as_array_mut() {
                 events.retain(|recorded| {
                     let kind = recorded["event"]["type"].as_str().unwrap_or_default();
                     types.lines().any(|known| known == kind)
                 });
             }
-            // An outcome the release has no variant for answers a request it
-            // never sends (`fits_with`); `scripts/wire-fields.py` records
-            // the variants as `outcome:TYPE`.
             let kind = wire_value["outcome"]["type"].as_str().unwrap_or_default();
             if !declared.contains(&format!("outcome:{kind}")) {
                 continue;
@@ -5488,8 +5445,6 @@ fn the_client_ignores_response_fields_it_does_not_know() {
     }
     assert!(read > 100, "{read} response vectors");
 
-    // Objects only responses carry: a briefing, a peer's work, a recent
-    // path, a scan summary.
     let mut briefing: Value =
         serde_json::from_slice(include_bytes!("../fixtures/briefing-outcome-v10.json")).unwrap();
     briefing["outcome"]["briefing"]["later"] = json!(1);
@@ -5501,7 +5456,6 @@ fn the_client_ignores_response_fields_it_does_not_know() {
     changes["outcome"]["scan"]["later"] = json!(1);
     serde_json::from_value::<Response>(changes).unwrap();
 
-    // Requests and events, which the daemon and its store read, do not.
     let mut request: Value =
         serde_json::from_slice(include_bytes!("../fixtures/changes-command-v10.json")).unwrap();
     request["command"]["later"] = json!(1);

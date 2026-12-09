@@ -1,19 +1,21 @@
 //! The hosts LangSpan installs hooks for, by name, and the shell quoting
 //! their installed commands use.
 
-/// What a refused Gemini CLI install says.
-pub(crate) const GEMINI_REMOVED: &str = "Gemini CLI support was removed: Google replaced Gemini CLI with the Antigravity CLI, which LangSpan supports as `antigravity`. `langspan uninstall --hosts gemini-cli --apply` and `langspan hooks remove gemini-cli --root DIR --apply` remove an earlier install. Nothing was changed";
+/// What `hook gemini-cli` and `--hosts gemini-cli` say: Gemini CLI support
+/// was removed (issue #246, ADR 0033), and with it the removal of what an
+/// earlier install wrote.
+pub const GEMINI_REMOVED: &str = "Gemini CLI support was removed (LangSpan supports its successor as `antigravity`); remove LangSpan's `langspan hook gemini-cli` hooks and `langspan` MCP server from ~/.gemini/settings.json and each project's .gemini/settings.json, and its section from ~/.gemini/GEMINI.md, by hand. Nothing was changed";
+
+/// Whether `name` names Gemini CLI, whose support was removed.
+pub fn is_gemini(name: &str) -> bool {
+    matches!(name, "gemini-cli" | "gemini")
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Vendor {
     ClaudeCode,
     Codex,
     Cursor,
-    /// Gemini CLI, no longer supported (issue #246, ADR 0033). For one
-    /// release LangSpan still recognizes what an earlier install wrote, so
-    /// `uninstall`, `hooks remove` and `doctor` can deal with it; nothing
-    /// installs it, and `langspan hook gemini-cli` does nothing.
-    Gemini,
     Antigravity,
     /// The Hermes agent (ADR 0053). Not in `ALL`: its hooks are per
     /// profile, in YAML. The guide offers its own profile choice, and
@@ -23,7 +25,6 @@ pub enum Vendor {
 
 impl Vendor {
     /// Every supported host, in the order help text and checks list them.
-    /// Gemini CLI is not one of them: see `Vendor::Gemini`.
     pub const ALL: [Self; 4] = [
         Self::ClaudeCode,
         Self::Codex,
@@ -36,21 +37,24 @@ impl Vendor {
             Self::ClaudeCode => super::CLAUDE_CODE_SOURCE,
             Self::Codex => super::CODEX_SOURCE,
             Self::Cursor => super::CURSOR_SOURCE,
-            Self::Gemini => "gemini-cli",
             Self::Antigravity => super::ANTIGRAVITY_SOURCE,
             Self::Hermes => super::HERMES_SOURCE,
         }
     }
 
-    /// The host a command-line name stands for, Gemini CLI's included so
-    /// that removing it works; `gemini` also names it.
-    pub fn from_name(name: &str) -> Option<Self> {
-        if name == "gemini" {
-            return Some(Self::Gemini);
+    /// The host a command-line name stands for, refusing Gemini CLI's.
+    pub fn named(name: &str) -> Result<Option<Self>, &'static str> {
+        if is_gemini(name) {
+            return Err(GEMINI_REMOVED);
         }
+        Ok(Self::from_name(name))
+    }
+
+    /// The host a command-line name stands for.
+    pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
-            .chain([Self::Gemini, Self::Hermes])
+            .chain([Self::Hermes])
             .find(|vendor| vendor.name() == name)
     }
 
@@ -82,13 +86,12 @@ impl Vendor {
         langspan_core::SWARM_HOSTS.contains(&self.name())
     }
 
-    pub(crate) fn joins_swarm_on_start(self) -> bool {
-        self.supports_swarm() || self == Self::Antigravity
+    pub(crate) fn joins_swarm_at_first_prompt(self) -> bool {
+        self == Self::Antigravity
     }
 
-    /// Whether the host is no longer supported: only removal works for it.
-    pub fn removed(self) -> bool {
-        self == Self::Gemini
+    pub(crate) fn joins_swarm_on_start(self) -> bool {
+        self.supports_swarm() || self == Self::Antigravity
     }
 }
 

@@ -305,7 +305,6 @@ fn recorded_route(op: &str) -> Route {
         | "trails" | "policy" | "holders" | "recall" | "decisions" | "task_list" | "swarm_get" => {
             Route::Read
         }
-        // A dry run without `apply`, as its vector sends it.
         "workspace_remove" => Route::Read,
         "plan_work" => Route::Index,
         _ => Route::Decide,
@@ -377,7 +376,6 @@ fn every_command_routes_as_recorded() {
     let state = State::default();
     for (name, command, route) in &cases {
         assert_eq!(command.route(), *route, "{name}");
-        // The core refuses exactly what the daemon answers elsewhere.
         let refused = matches!(
             decide(&state, command, "r-1", 0).outcome,
             Outcome::Error { ref code, .. } if code == "storage_operation"

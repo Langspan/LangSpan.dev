@@ -27,7 +27,6 @@ def check(revision):
                              text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
         passed = f"test {TEST} ... ok" in run.stdout
         failed = f"test {TEST} ... FAILED" in run.stdout
-        # A compile error, missing filter match, or unrelated failure is inconclusive.
         expected_failure = failed and "unknown field `finished_clock_ms`" in run.stdout
         qualifies = ((run.returncode == 0 and passed) if revision == FIX
                      else (run.returncode == 101 and expected_failure))

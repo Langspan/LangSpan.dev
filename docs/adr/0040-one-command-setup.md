@@ -61,16 +61,16 @@ setup ran with, so an automatic check finds the tools the user's shell finds
 (`cargo` under `~/.cargo/bin`, for example) rather than the manager's default.
 A relative directory, or one holding a control character, a quote, a
 backslash, `%` or `$`, is left out; with none left, the file sets no `PATH`.
-Both files also keep each of `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and
-`GEMINI_CLI_HOME` that setup ran with, made absolute against setup's working
+Both files also keep each of `CLAUDE_CONFIG_DIR` and `CODEX_HOME` that setup
+ran with, made absolute against setup's working
 directory, so the coordinator's host checks read the directories setup
 installed into rather than the defaults. The unit refuses one holding a
 control character, a quote, a backslash, `%` or `$` instead of dropping it,
 since dropping it would point the checks at another directory. A coordinator
-started on demand keeps the same three, also made absolute against its
-caller's working directory, since it runs in `/`. Gemini CLI support was
-removed ([ADR 0033](0033-gemini-cli-adapter.md)); `GEMINI_CLI_HOME` is kept
-so that removing an earlier Gemini CLI install reads the right directory.
+started on demand keeps the same two, also made absolute against its
+caller's working directory, since it runs in `/`. `GEMINI_CLI_HOME` was kept
+too until 8 December 2026, for removing an earlier Gemini CLI install, which
+LangSpan no longer does ([ADR 0033](0033-gemini-cli-adapter.md)).
 Every manager command is bounded to 10 seconds. Linux
 without a reachable user manager (`systemctl --user show` fails), another
 platform, or `--home` (a home that is not the login user's) gets no service;
@@ -103,7 +103,7 @@ directory, starts `langspan daemon --state-dir DIR` itself:
   `USER`, `LOGNAME`, `SHELL`, `HOSTNAME`, `SSH_AUTH_SOCK`, `GIT_SSH`,
   `GIT_SSH_COMMAND`, the desktop session variables notices need,
   `LANGSPAN_STATE_DIR`, and the host configuration directories
-  `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `GEMINI_CLI_HOME`, so the
+  `CLAUDE_CONFIG_DIR` and `CODEX_HOME`, so the
   coordinator's host checks read the directories the host uses. A host's API
   keys and tokens are not passed on. Setup with `--home DIR` starts it with
   `HOME` set to `DIR` and without those directory overrides, `XDG_STATE_HOME`,

@@ -100,8 +100,6 @@ fn a_code_context_that_fits_one_frame_is_left_whole() {
 
 #[test]
 fn a_code_context_cuts_dependents_first_and_keeps_their_counts() {
-    // Review comment 4709803050: twelve names, three definitions,
-    // five dependents of about 300 bytes each.
     let coverage = GraphCoverage::default();
     let mut fitted = context(3, 5, 300);
     assert!(fit_context(&mut fitted, &coverage), "cut, and said so");
@@ -126,8 +124,6 @@ fn a_code_context_cuts_dependents_first_and_keeps_their_counts() {
 #[test]
 fn a_code_context_cuts_mentioning_files_then_definitions_then_names() {
     let coverage = GraphCoverage::default();
-    // Without dependents (an answer that is not ranked), long
-    // mentioning files are cut next and the name is marked.
     let mut unranked = context(3, 0, 800);
     for matched in &mut unranked {
         matched.definition_count = None;
@@ -146,8 +142,6 @@ fn a_code_context_cuts_mentioning_files_then_definitions_then_names() {
     assert!(unranked.iter().all(|m| m.definitions.len() == 3));
     encodes(unranked);
 
-    // Longer still, definitions go down to one each, lowest-ranked
-    // first.
     let whole = context(3, 5, 1900);
     let mut fewer = whole.clone();
     assert!(fit_context(&mut fewer, &coverage));
@@ -160,8 +154,6 @@ fn a_code_context_cuts_mentioning_files_then_definitions_then_names() {
     }
     encodes(fewer);
 
-    // A single definition per name that cannot all fit loses the
-    // last names.
     let mut names = context(1, 0, 8000);
     assert!(fit_context(&mut names, &coverage));
     assert!(!names.is_empty() && names.len() < 12, "{}", names.len());

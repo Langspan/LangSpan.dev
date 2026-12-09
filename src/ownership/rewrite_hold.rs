@@ -1,5 +1,5 @@
 use super::{attribution::is_live, liveness::live_in, uncommitted::still_changed};
-use crate::{hosts::port::Config, ids::is_own, journal, shell::Snapshot};
+use crate::{hosts::port::Config, ids::is_own, ownership::journal, shell::Snapshot};
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::Instant,
@@ -20,8 +20,6 @@ pub(crate) fn assess(
     reached: impl Fn(&str) -> bool,
     deadline: Instant,
 ) -> Assessment {
-    // Another session's journaled write of a file that still differs from
-    // `HEAD`: perhaps its uncommitted change.
     let entries = journal::entries(&config.state_dir, &config.root);
     let mut candidates: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for entry in &entries {
@@ -43,9 +41,6 @@ pub(crate) fn assess(
         Err(error) => return Assessment::Unavailable(error),
     };
     candidates.retain(|session, _| is_live(&live, session));
-    // The journal keeps writes a commit through Git has since taken: a
-    // session is named for a file only while its lines are still among the
-    // file's changes from `HEAD` (the review of #142).
     let mut changes = BTreeMap::new();
     for (session, paths) in &mut candidates {
         paths.retain(|path| {

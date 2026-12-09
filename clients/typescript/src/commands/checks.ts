@@ -1,5 +1,3 @@
-// Commands: checks and test results; landings and landing turns
-// (`Command` in `crates/langspan-core/src/command.rs`, in its order).
 
 import type {
   CheckReport,

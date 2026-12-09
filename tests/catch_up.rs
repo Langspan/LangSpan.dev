@@ -10,10 +10,9 @@
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
@@ -135,7 +134,6 @@ impl World {
 fn files_nobody_edits_take_the_new_version_and_an_edit_gets_the_change_merged_in() {
     let world = World::new();
     let work = world.work();
-    // A session's uncommitted edit at the end of b.txt, and a local commit.
     let edited = B.replace("seven", "seven, edited here");
     fs::write(work.join("b.txt"), &edited).unwrap();
     fs::write(work.join("local.txt"), "local\n").unwrap();
@@ -167,8 +165,6 @@ fn files_nobody_edits_take_the_new_version_and_an_edit_gets_the_change_merged_in
             .replace("seven", "seven, edited here"),
         "the incoming change merged into the uncommitted edit"
     );
-    // The branch moved to a merge of both; the edit is still uncommitted,
-    // and is all that differs from the new HEAD.
     let commit = out["commit"].as_str().unwrap();
     assert_eq!(git_out(&work, &["rev-parse", "HEAD"]), commit);
     assert_eq!(
@@ -413,28 +409,7 @@ fn the_session_whose_edit_was_merged_into_hears_it_at_its_next_prompt() {
     let state = world.base.join("state");
     let _daemon = support::coordinator(&state);
     let hook = |event: Value| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(&state)
-            .args(["--workspace", "work", "--root"])
-            .arg(&work)
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_call(&state, "claude-code", "work", &work, &[], &event);
         assert_eq!(output.status.code(), Some(0), "{output:?}");
         String::from_utf8(output.stdout).unwrap()
     };

@@ -1,7 +1,7 @@
 //! A rename planned from text alone: no I/O, so every rule here is tested
 //! in-process. The caller gives the index's answers and each file's content.
 
-use crate::rewrite::word_matches;
+use crate::checks::rewrite::word_matches;
 use langspan_core::{GraphCoverage, SymbolRef};
 use langspan_graph::{Language, Site, name_sites};
 use std::{borrow::Cow, ops::Range};
@@ -524,7 +524,6 @@ pub(super) mod tests {
             refused(&one, &[], complete(), &member, false)
                 .starts_with("src/x.rs:1 mentions upload written as a member")
         );
-        // The same member call of a method is a site.
         let method = [symbol("src/net.rs", 1, "method")];
         assert_eq!(refused(&method, &[], complete(), &member, false), "");
         let mut broken = files();

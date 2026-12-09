@@ -32,7 +32,6 @@ pub(super) fn title(
         title.push_str(&format!(" · ▲ {held} held"));
     }
     title.push_str(&format!(" · {working} working"));
-    // A title is one line, without control characters.
     title.chars().filter(|c| !c.is_control()).collect()
 }
 

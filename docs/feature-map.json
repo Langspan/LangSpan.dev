@@ -224,7 +224,7 @@
           "summary": "Publish this workspace's work summary to teammates through the Git remote and receive theirs, without pushing source.",
           "where": ["`langspan remote enable|disable|outbox|sent WORKSPACE`", "teammates in briefings and on the dashboard"],
           "commands": ["remote"],
-          "modules": ["src/remote.rs", "crates/langspan-core/src/remote.rs"],
+          "modules": ["src/git/remote.rs", "crates/langspan-core/src/remote.rs"],
           "docs": ["docs/usage/share-context-through-a-git-remote.md"],
           "tests": ["tests/remote.rs", "tests/remote_backoff.rs"],
           "verify": "langspan remote outbox WORKSPACE shows exactly what would be published"
@@ -528,7 +528,7 @@
           "summary": "Combine branches onto the remote's target outside your checkout and run a command on that exact result.",
           "where": ["`langspan integrate check WORKSPACE --onto BRANCH --name NAME BRANCH... -- COMMAND`", "MCP `langspan_integrate_check`"],
           "commands": ["integrate"],
-          "modules": ["src/integrate.rs", "src/integrate/pick.rs"],
+          "modules": ["src/checks/integrate.rs", "src/checks/integrate/pick.rs"],
           "docs": ["docs/usage/checks-and-landing.md"],
           "tests": ["tests/landing.rs"],
           "verify": "langspan integrate check WORKSPACE --onto main --name n BRANCH -- true reports the combined tree and its result"
@@ -541,7 +541,7 @@
           "where": ["`langspan land`", "`langspan land WORKSPACE --onto BRANCH`", "`langspan land-queue`", "`langspan land-cancel`", "Live terminal: Queue (`2`)"],
           "commands": ["land", "land-queue", "land-cancel"],
           "live_sections": ["Queue"],
-          "modules": ["src/landing.rs", "src/landing", "src/cli/land.rs"],
+          "modules": ["src/checks/landing.rs", "src/checks/landing", "src/cli/land.rs"],
           "docs": ["docs/concepts/land-and-promote.md", "docs/usage/checks-and-landing.md"],
           "tests": ["tests/landing.rs", "tests/land_gate.rs", "tests/stop_the_line.rs"],
           "verify": "langspan land WORKSPACE --onto main --name n BRANCH (a dry run) says whether it would push"
@@ -553,7 +553,7 @@
           "summary": "Put your own commits on a pull-request branch without touching your checkout, and bring your checkout up to date file by file.",
           "where": ["`langspan ship BRANCH COMMIT...`", "`langspan ship BRANCH --sync`", "`langspan catch-up`"],
           "commands": ["ship", "catch-up"],
-          "modules": ["src/integrate/ship.rs", "src/integrate/catch_up.rs"],
+          "modules": ["src/checks/integrate/ship.rs", "src/checks/integrate/catch_up.rs"],
           "docs": ["docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch", "docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch"],
           "tests": ["tests/ship.rs", "tests/catch_up.rs"],
           "verify": "langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict"
@@ -565,7 +565,7 @@
           "summary": "Open or update the one pull request from the integration branch to the default branch, and merge it once every required check passed.",
           "where": ["`langspan promote [--merge | --dry-run | --follow]`"],
           "commands": ["promote"],
-          "modules": ["src/landing/promote.rs", "src/landing/promote", "src/landing/follow.rs"],
+          "modules": ["src/checks/landing/promote.rs", "src/checks/landing/follow.rs"],
           "docs": ["docs/concepts/land-and-promote.md", "docs/usage/value-first-delivery.md"],
           "tests": ["tests/promote.rs", "tests/promote_merge_back.rs", "tests/promote_repair.rs"],
           "verify": "langspan promote --dry-run says what the pull request would carry"

@@ -1,6 +1,3 @@
-// A real coordinator for the tests: this build's binary (`cargo build`, or
-// the one LANGSPAN_BIN names) in a temporary state directory of its own,
-// with a temporary folder to register as a workspace root.
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -17,11 +14,9 @@ const bin = process.env.LANGSPAN_BIN ?? fileURLToPath(new URL("target/debug/lang
 export interface Coordinator {
   stateDir: string;
   root: string;
-  /** Stops the coordinator and removes both folders. */
   stop(): Promise<void>;
 }
 
-/** Starts a coordinator and returns once it answers. */
 export async function startCoordinator(): Promise<Coordinator> {
   const stateDir = await mkdtemp(join(tmpdir(), "langspan-ts-"));
   const root = await mkdtemp(join(tmpdir(), "langspan-ts-root-"));

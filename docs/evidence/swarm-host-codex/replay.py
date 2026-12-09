@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -94,7 +95,17 @@ class Wait(unittest.TestCase):
         claude = base / "bin/claude"
         claude.write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo '2.1.337 (Claude Code)'\n")
         claude.chmod(0o700)
-        env = dict(PATH=str(fake.parent) + ":" + os.environ["PATH"], HOME=str(base / "home"),
+        agy = base / "bin/agy"
+        agy.write_text("#!/bin/sh\n[ \"$1\" = --version ] && echo 'agy 1.5.25'\n")
+        agy.chmod(0o700)
+        cls.offered_hosts = (fake, claude, agy)
+        # Link the tools by name before sealing PATH. Their directories can also contain real hosts.
+        for tool in ("tmux", "git"):
+            resolved = shutil.which(tool)
+            if not resolved:
+                raise FileNotFoundError(f"The replay requires {tool} on the parent PATH")
+            (fake.parent / tool).symlink_to(Path(resolved).resolve())
+        env = dict(PATH=f"{fake.parent}:/usr/bin:/bin", HOME=str(base / "home"),
                    TERM="xterm-256color", TMUX_TMPDIR=str(base / "tmux"),
                    LANGSPAN_STATE_DIR=str(base / "state"), LANGSPAN_AUTOSTART="off")
 
@@ -104,6 +115,9 @@ class Wait(unittest.TestCase):
                 raise AssertionError(f"{argv} exited {result.returncode}: {result.stderr}")
             return result
 
+        assert run("/bin/sh", "-c", "command -v langspan-parent-only", check=False).returncode != 0, (
+            "The launch PATH exposes langspan-parent-only from the parent environment"
+        )
         run("git", "init", "-q", "-b", "main")
         run("git", "-c", "user.name=Replay", "-c", "user.email=replay@example.test",
             "commit", "-qm", "fixture", "--allow-empty")
@@ -147,13 +161,25 @@ class Wait(unittest.TestCase):
         screen = lambda: self.tmux("capture-pane", "-pt", pane)
         self.assertTrue(until(lambda: "Overview" in screen()), screen())
         self.tmux("send-keys", "-t", pane, "n")
-        self.assertTrue(until(lambda: "Lead: Codex" in screen()), screen())
+        def lead():
+            return next((line.split("Lead: ", 1)[1].strip() for line in screen().splitlines()
+                         if "Lead: " in line), "")
+
+        def select(name):
+            for _ in self.offered_hosts:
+                previous = lead()
+                if previous.startswith(name):
+                    return
+                self.tmux("send-keys", "-t", pane, "Space")
+                self.assertTrue(until(lambda: (current := lead()) and current != previous), screen())
+            self.assertIn(f"Lead: {name}", screen(), f"Picker exhausted its {len(self.offered_hosts)} hosts")
+
+        self.assertTrue(until(lead), screen())
+        select("Codex")
         self.assertTrue(until(lambda: "not verified with Codex 9.9.9" in screen()), screen())
-        self.tmux("send-keys", "-t", pane, "Space")
-        self.assertTrue(until(lambda: "Lead: Claude Code" in screen()), screen())
+        select("Claude Code")
         self.assertNotIn("not verified", screen())
-        self.tmux("send-keys", "-t", pane, "Space")
-        self.assertTrue(until(lambda: "Lead: Codex" in screen()), screen())
+        select("Codex")
         self.assertEqual(self.launch.get("notices"), ["not verified with Codex 9.9.9"])
 
     def test_pane_command(self):

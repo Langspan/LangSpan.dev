@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import subprocess
 import tempfile
 import time
 from unittest.mock import patch
@@ -24,11 +25,19 @@ def langspan():
 
 @unittest.skipUnless(os.name == "posix", "the coordinator needs Unix sockets")
 class HolderWaitStandin(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        subprocess.run([langspan(), "--version"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="langspan-holder-")
         self.out = Path(self.temp.name) / "out"
+        self.autostart = patch.dict(os.environ, {"LANGSPAN_AUTOSTART": "off"})
+        self.autostart.start()
 
     def tearDown(self):
+        self.autostart.stop()
         self.temp.cleanup()
 
     def test_delayed_second_write_still_meets_the_holder(self):
@@ -59,11 +68,8 @@ class HolderWaitStandin(unittest.TestCase):
         self.assertEqual(refuse["policy"][1]["policy"], "refuse")
         self.assertEqual(wait["policy"][1], {"case": "conflict", "policy": "wait", "configurable": True,
                                              "wait_ms": 2000})
-        # Refused at once: a conflict, then a retry after a new read.
         self.assertEqual(refuse["measures"]["waits"], 0)
         self.assertGreaterEqual(refuse["measures"]["refusals_by_kind"].get("conflict", 0), 1)
-        # Waited for the holder, which wrote the file: a stale refusal, not
-        # an admission, and then the retry.
         self.assertEqual(wait["measures"]["waits_by_result"], {"refused_stale": 1})
         self.assertEqual(wait["measures"]["refusals_by_kind"], {"stale_base": 1})
         for run in runs:
@@ -77,7 +83,6 @@ class HolderWaitStandin(unittest.TestCase):
             self.assertEqual(report[arm]["held_runs"], 1)
             self.assertEqual(report[arm]["stop_rate"], 0.0)
         self.assertIn("not a result", holder_wait.text(report))
-        # A second invocation adds runs; it never replaces a kept one.
         holder_wait.main(["--arm", "langspan_wait", "--out", str(self.out), "--langspan", langspan()])
         self.assertEqual(holder_wait.summarize(self.out)["langspan_wait"]["runs"], 2)
 
@@ -92,10 +97,13 @@ class CoordinatorLifetime(unittest.TestCase):
             pid_file = Path(temp, "daemon.pid")
             fake = Path(temp, "langspan")
             fake.write_text("#!/bin/sh\n"
+                            "if [ \"$1\" = --prewarm ]; then exit 0; fi\n"
                             "if [ \"$1\" = daemon ]; then echo $$ > '%s'; exec sleep 600; fi\n"
                             "while [ ! -s '%s' ]; do sleep 0.05; done\n"
                             "kill -INT $PPID; sleep 5\n" % (pid_file, pid_file))
             fake.chmod(0o700)
+            subprocess.run([str(fake), "--prewarm"], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             with self.assertRaises(KeyboardInterrupt):
                 driver.Coordinator(str(fake), Path(temp, "state"), Path(temp, "daemon.log"))
             pid = int(pid_file.read_text())
@@ -103,7 +111,7 @@ class CoordinatorLifetime(unittest.TestCase):
                 os.kill(pid, 0)
             except ProcessLookupError:
                 return
-            os.kill(pid, signal.SIGKILL)  # This test leaves nothing running either.
+            os.kill(pid, signal.SIGKILL)
             self.fail("daemon %d outlived the interrupt" % pid)
 
 

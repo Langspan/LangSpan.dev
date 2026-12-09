@@ -1,7 +1,7 @@
 //! What `integrate check`, `land` and `land-queue` print.
 
 /// An inconclusive check's reason and next step, as the MCP result has them.
-pub fn print_inconclusive(name: &str, reason: &Option<crate::landing::Inconclusive>) {
+pub fn print_inconclusive(name: &str, reason: &Option<crate::checks::landing::Inconclusive>) {
     match reason {
         Some(reason) => {
             println!("{}", reason.message);
@@ -14,7 +14,7 @@ pub fn print_inconclusive(name: &str, reason: &Option<crate::landing::Inconclusi
 pub fn print_conflict(
     branch: &str,
     paths: &[String],
-    conflicts: &[crate::integrate::ConflictFile],
+    conflicts: &[crate::checks::integrate::ConflictFile],
     onto: &str,
     remote: &str,
 ) {
@@ -62,7 +62,7 @@ pub fn print_conflict(
     println!("Nothing was run, recorded or pushed.");
 }
 
-pub fn print_renames(renames: &[crate::integrate::Rename]) {
+pub fn print_renames(renames: &[crate::checks::integrate::Rename]) {
     for rename in renames {
         println!(
             "Followed a rename that already landed: {} edits {:?}, which is now {:?}.",
@@ -72,9 +72,9 @@ pub fn print_renames(renames: &[crate::integrate::Rename]) {
 }
 
 pub fn print_combined(
-    target: &crate::landing::Target,
+    target: &crate::checks::landing::Target,
     tip: &str,
-    merged: &crate::integrate::Merged,
+    merged: &crate::checks::integrate::Merged,
 ) {
     println!(
         "Combined {} onto {}/{} at {tip}: commit {}, tree {}.",
@@ -90,7 +90,7 @@ pub fn print_combined(
 
 /// Identifier renames, adapted and rebased commits. Names and paths are
 /// repository text, shown quoted.
-pub fn print_notes(notes: &crate::rewrite::Notes) {
+pub fn print_notes(notes: &crate::checks::rewrite::Notes) {
     for rename in &notes.identifier_renames {
         let uses: Vec<String> = rename
             .uses
@@ -134,7 +134,7 @@ pub fn print_not_rewritten(
     rebase: bool,
     branch: &str,
     reason: &str,
-    notes: &crate::rewrite::Notes,
+    notes: &crate::checks::rewrite::Notes,
 ) {
     print_notes(notes);
     println!(

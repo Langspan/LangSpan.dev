@@ -39,22 +39,21 @@ REPO_ROOT = HERE.parents[1]
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import django_fixture  # noqa: E402
-import django_grader  # noqa: E402
-import driver  # noqa: E402
-import interface_arms  # noqa: E402
-import runner  # noqa: E402
+import django_fixture  # noqa: E402 imported after the sys.path insert above
+import django_grader  # noqa: E402 imported after the sys.path insert above
+import driver  # noqa: E402 imported after the sys.path insert above
+import interface_arms  # noqa: E402 imported after the sys.path insert above
+import runner  # noqa: E402 imported after the sys.path insert above
 
 EXPECTED_CLAUDE_VERSION = "2.1.332"
 SCHEMA_VERSION = 1
 PREREG_RELPATH = Path("docs/evidence/interface-change-prereg/README.md")
 PREREG_PATH = REPO_ROOT / PREREG_RELPATH
 STALE_PIN = django_fixture.PIN
-ARMS = django_fixture.ARMS  # ("worktrees", "broadcast", "langspan", "sequential", "single_agent")
+ARMS = django_fixture.ARMS
 MECHANISMS = ("rename", "signature", "rettype")
 TOKEN_ORDER = ("input", "cache_read", "cache_creation", "output")
 
-# Frozen execution parameters from docs/evidence/interface-change-prereg/README.md.
 EXPECTED_PYTHON_VERSION = "3.12.11"
 DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_TIME_LIMIT_S = 1200
@@ -69,7 +68,6 @@ TOTAL_USD_CAP = 850.0
 MAX_CONSECUTIVE_INFRA_FAILURES = 2
 MAX_CONSECUTIVE_AUTH_FAILURES = 3
 
-# Statistical constants from docs/evidence/interface-change-prereg/README.md.
 Z95 = 1.959963984540054
 BOOTSTRAP_RESAMPLES = 10_000
 BOOTSTRAP_SEED = 20261203
@@ -83,14 +81,12 @@ REFERENCE_CONTRASTS = (
     ("langspan", "single_agent"),
 )
 
-# Exit codes.
 EXIT_OK = 0
 EXIT_PREFLIGHT = 2
 EXIT_BUDGET_STOP = 3
 EXIT_INFRA_STOP = 4
 EXIT_AUTH_STOP = 5
 
-# Frozen 12 Django helpers in exact preregistration order (tasks 1..36).
 FROZEN_HELPERS = (
     {
         "helper": "phone2numeric",
@@ -322,7 +318,6 @@ def load_attempts_jsonl(path):
     return rows
 
 
-# --- Provenance & Environment Checks -----------------------------------------
 
 
 def prereg_commit(repo_root=REPO_ROOT):
@@ -439,7 +434,6 @@ def verify_unmodified_bases(django_git, python_exe, tasks, out_dir):
     return all_ok, results
 
 
-# --- Task Catalog & Cyclic Schedule ------------------------------------------
 
 
 def load_frozen_tasks(upstream=None, task_ids=None, limit_tasks=None, stale_ref=STALE_PIN,
@@ -559,7 +553,6 @@ def build_schedule(tasks, arms=ARMS):
     return schedule
 
 
-# --- Prompts & Claude Code Controls ------------------------------------------
 
 
 def build_django_prompts(task, arm):
@@ -601,7 +594,6 @@ def build_django_prompts(task, arm):
             f"How the result is judged: the final tree succeeds when {success}.\n"
         )
         return [p1, p2]
-    # Concurrent arms: worktrees, broadcast, langspan.
     p1 = (
         f"You are session 1 of 2. You work alone in your own Django checkout on branch `bench/s1`, "
         f"while session 2 works at the same time in its own checkout. Run `{test_cmd}` and commit "
@@ -805,7 +797,6 @@ def parse_claude_stream(stdout_text, stderr_text, exit_code, wall_clock_s, timed
     }
 
 
-# --- Stand-In Agent (Zero-Cost Deterministic Harness Verification) -----------
 
 
 _STANDIN_CONSUMERS = {
@@ -922,7 +913,6 @@ def _standin_apply_task_a(checkout, task):
     if mech == "rename":
         new_src = def_re.sub(f"def {helper}_v2(\\1):", src, count=1)
         mod_path.write_text(new_src, encoding="utf-8")
-        # Update defaultfilters.py import safely (preserving filter function names).
         df_path = checkout / "django" / "template" / "defaultfilters.py"
         if df_path.is_file():
             df_txt = df_path.read_text(encoding="utf-8")
@@ -1045,7 +1035,6 @@ def _standin_usage(standin_mode, standin_tokens, standin_cost_usd, is_repair=Fal
     else:
         total = standin_tokens if standin_tokens is not None else (500 if is_repair else 1000)
         cost = standin_cost_usd if standin_cost_usd is not None else (0.005 if is_repair else 0.01)
-    # Split total tokens deterministically across all 4 token kinds.
     inp = total // 4
     cache_read = total // 2
     cache_create = total // 8
@@ -1059,7 +1048,6 @@ def _standin_usage(standin_mode, standin_tokens, standin_cost_usd, is_repair=Fal
     return tokens, total, cost
 
 
-# --- Bounded Child Execution & Git Integration -------------------------------
 
 
 def _run_guard_child_main(spec_path):
@@ -1172,7 +1160,6 @@ def _prepare_repair_checkout(work, repo, base, checkouts):
     return repair_dir, conflicted
 
 
-# --- Trial Execution ---------------------------------------------------------
 
 
 def _combine_session_metrics(sessions):
@@ -1285,7 +1272,6 @@ def run_trial(item, config, out_dir):
     django_git = Path(config["django_git"])
     langspan_bin = Path(config["langspan"]) if config.get("langspan") else None
 
-    # Early deterministic failure simulation modes in standin (zero cost, no repair).
     if agent == "standin" and standin_mode in (
         "setup_failed", "tool_check_failed", "refused", "auth_quota_error", "zero_turn_crash"
     ):
@@ -1379,7 +1365,6 @@ def run_trial(item, config, out_dir):
             driver.install_skill(langspan_bin, state_dir, checkouts, work)
             coordinator = driver.Coordinator(langspan_bin, state_dir, trial_dir / "coordinator.log")
 
-        # --- Attempt 1 ---
         a1_start = time.monotonic()
         if agent == "standin":
             sessions_a1 = _execute_standin_attempt_1(
@@ -1404,7 +1389,6 @@ def run_trial(item, config, out_dir):
 
         agg_a1 = _combine_session_metrics(sessions_a1)
 
-        # Commit any edits and run combined Checks 1-3 whenever sessions did not fail preflight/guard.
         can_grade = agg_a1["status"] in ("succeeded", "failed", "timed_out")
         grade_a1 = None
         conflicted_a1 = []
@@ -1470,12 +1454,10 @@ def run_trial(item, config, out_dir):
             "sessions": sessions_a1,
         }
 
-        # Stop coordinator before repair (repair uses worktrees config with no LangSpan).
         if coordinator is not None:
             coordinator.stop()
             coordinator = None
 
-        # --- Attempt 2 (Single Budgeted Repair) ---
         attempt_2 = None
         repair_needed = False
         repair_status = "not_run"
@@ -1522,7 +1504,6 @@ def run_trial(item, config, out_dir):
         )
         return save_trial_record(trial_dir, record)
     except (Exception, KeyboardInterrupt) as exc:
-        # Guard output remains available even when merging or grading failed after a session.
         err_msg = f"{type(exc).__name__}: {exc}"
         status = "interrupted" if isinstance(exc, KeyboardInterrupt) else "setup_failed"
         transcript_paths = ([trial_dir / "transcript-repair.jsonl"] if repair_started else
@@ -1531,7 +1512,6 @@ def run_trial(item, config, out_dir):
                     for path in transcript_paths if path.exists()]
         sessions = observed or ([] if repair_started else sessions_a1)
         metrics = _combine_session_metrics(sessions) if sessions else None
-        # A host may have failed before writing a result line. Keep unknown usage unknown.
         failed = {
             "attempt": 2 if repair_started else 1, "kind": "repair" if repair_started else "initial",
             "status": status, "outcome": status, "interface_change": "unknown", "excluded_as": status,
@@ -1680,7 +1660,6 @@ def _execute_claude_attempt_1(arm, checkouts, prompts, config, work, trial_dir, 
             return [s1_res]
         s2_res = run_one(2, min(session_limit, available))
         return [s1_res, s2_res]
-    # Concurrent arms (worktrees, broadcast, langspan): stagger 0, 2 sessions at once.
     with ThreadPoolExecutor(max_workers=2) as pool:
         f1 = pool.submit(run_one, 1)
         f2 = pool.submit(run_one, 2)
@@ -1709,7 +1688,6 @@ def _execute_repair_attempt(task, arm, work, repo, base, checkouts, grade_a1, co
             (repair_tree / django_grader.CONSUMER_RELPATH).write_text(consumer_src, encoding="utf-8")
             _standin_commit(repair_tree, "standin repair pass")
         else:
-            # Leave consumer broken for stale_then_repair_fail / change_not_made_then_repair_fail.
             _standin_commit(repair_tree, "standin repair noop")
         sess = {
             "session": 0,
@@ -1946,7 +1924,6 @@ def _assemble_trial_record(item, config, run_id, started_at, status, error, atte
     }
 
 
-# --- Budget & Consecutive Failure Stopping Rules -----------------------------
 
 
 class StoppingTracker:
@@ -2080,7 +2057,6 @@ class StoppingTracker:
         }
 
 
-# --- Statistical Summary & Pre-Registered Decision Rule ----------------------
 
 
 def wilson_ci(successes, trials, z=Z95):
@@ -2149,7 +2125,6 @@ def wilcoxon_signed_rank(diffs):
     if n_nz == 0:
         return {"n_pairs": len(diffs), "n_nonzero": 0, "statistic": 0.0, "p_value": 1.0}
 
-    # Assign average ranks to |d|.
     ordered = sorted((abs(d), d) for d in nonzero)
     ranks = []
     tie_sizes = []
@@ -2257,7 +2232,6 @@ def _summarize_arm_rows(rows, arm):
 
     correct_walls = [r["wall_clock_s"] for r in rows if r.get("correct_result") and r.get("wall_clock_s") is not None]
 
-    # Channel telemetry.
     telemetry = {}
     if arm == "broadcast":
         sent = [r["broadcast"] for r in rows if isinstance(r.get("broadcast"), dict) and r["broadcast"].get("status") == "sent"]
@@ -2398,19 +2372,14 @@ def evaluate_decision_rule(arm_summaries, contrasts_by_key, rows):
             "criteria": None,
         }
 
-    # Criterion 1: broadcast post-repair rate within 3 percentage points (<= 1 fewer passing out of 36).
     post_diff_pp = round((bc["post_repair_rate"] - ls["post_repair_rate"]) * 100.0, 4)
     fewer_passing = ls["post_repair_passed"] - bc["post_repair_passed"]
     c1 = (bc["post_repair_rate"] >= ls["post_repair_rate"] - 0.03) and (fewer_passing <= 1)
 
-    # Criterion 2: broadcast not statistically worse than langspan on first-pass rate
-    # (exact two-sided McNemar p >= 0.05, or fewer than 4 discordant pairs favoring langspan,
-    # or broadcast >= langspan).
     fp_p = contrast["first_pass"]["mcnemar_exact_p"]
     disc_ls = contrast["first_pass"]["discordant_a_only"]
     c2 = (bc["first_pass_passed"] >= ls["first_pass_passed"]) or (fp_p >= 0.05) or (disc_ls < 4)
 
-    # Criterion 3: broadcast uses strictly fewer total tokens per accepted task than langspan.
     bc_tpa = bc["tokens_per_accepted_task"]
     ls_tpa = ls["tokens_per_accepted_task"]
     c3 = (bc_tpa is not None and ls_tpa is not None and bc_tpa < ls_tpa)
@@ -2452,8 +2421,6 @@ def evaluate_decision_rule(arm_summaries, contrasts_by_key, rows):
 
 def summarize_attempts(rows, bootstrap_resamples=BOOTSTRAP_RESAMPLES):
     """Build complete statistical summary JSON from attempt rows."""
-    # Preserve all rows; track latest row per (arm, task_id) for paired tests while
-    # disclosing any Rule-5 recovery rows.
     rows_by_arm = {arm: [] for arm in ARMS}
     latest_by_arm_task = {arm: {} for arm in ARMS}
     recovery_rows = 0
@@ -2642,7 +2609,6 @@ def render_summary_markdown(summary):
     return "\n".join(lines) + "\n"
 
 
-# --- CLI Subcommands ---------------------------------------------------------
 
 
 def cmd_run(args):
@@ -2663,7 +2629,6 @@ def cmd_run(args):
         print(json.dumps({"error": message}), file=sys.stderr)
         return EXIT_PREFLIGHT
 
-    # 1. Verify preregistration provenance.
     try:
         prereg_sha = prereg_commit()
     except RuntimeError as exc:
@@ -2677,7 +2642,6 @@ def cmd_run(args):
             "live paid runs must use the exact pinned STALE commit and frozen task list"
         )
 
-    # 2. Verify Python interpreter & dependencies before spending a dollar.
     python_exe = args.python if args.python else sys.executable
     try:
         py_ver = python_version_of(python_exe)
@@ -2700,7 +2664,6 @@ def cmd_run(args):
         except RuntimeError as exc:
             return preflight_fail(str(exc))
 
-    # 3. Verify agent CLI and LangSpan binary.
     if args.agent == "claude":
         cfg_dir = os.environ.get(driver.CLAUDE_CONFIG_ENV)
         if not cfg_dir or not Path(cfg_dir).is_dir():
@@ -2741,7 +2704,6 @@ def cmd_run(args):
         if ls_path.is_file():
             langspan_sha = driver.sha256_file(ls_path)
 
-    # 4. Load frozen tasks and build cyclic schedule.
     try:
         tasks = load_frozen_tasks(
             upstream=args.upstream,
@@ -2754,7 +2716,6 @@ def cmd_run(args):
         return preflight_fail(str(exc))
     schedule = build_schedule(tasks, arms=arms)
 
-    # 5. Load existing attempts.jsonl for resumability and cumulative budget accounting.
     attempts_path = out_dir / "attempts.jsonl"
     try:
         existing_rows = load_attempts_jsonl(attempts_path)
@@ -2770,7 +2731,6 @@ def cmd_run(args):
                 return preflight_fail(f"interrupted trial in {trial_dir.name}; reconcile its retained evidence before resuming")
             record = json.loads(record_path.read_text())
             if record.get("run_id") not in recorded_ids:
-                # A crash between writing record.json and appending the matrix ledger must not rerun a paid trial.
                 if record.get("agent") != "claude-code" or record.get("dry_run") is not False:
                     return preflight_fail(f"unexpected rehearsal in {trial_dir.name}; select the measured output directory")
                 existing_rows.append(record)
@@ -2890,7 +2850,6 @@ def cmd_run(args):
             manifest["resumed_after"].append(existing_rows[-1]["run_id"])
             tracker.auth_streak = tracker.infra_streak = 0
 
-    # Verify unmodified Django bases before the first live agent trial (2 Dec 2026 amendment).
     should_verify_bases = args.verify_bases or (args.agent == "claude" and not existing_rows and not args.skip_base_check)
     if should_verify_bases:
         bases_ok, base_rows = verify_unmodified_bases(args.django, python_exe, tasks, out_dir)
@@ -2909,7 +2868,6 @@ def cmd_run(args):
         append_attempt_jsonl(attempts_path, recovered)
     _write_json_0600(out_dir / "manifest.json", manifest)
 
-    # 6. Execute scheduled trials one at a time, checking stopping rules BEFORE every launch.
     executed = 0
     skipped_resumed = 0
     skipped_arm_budget = 0
@@ -2944,7 +2902,6 @@ def cmd_run(args):
             stop_code, stop_status, stop_reason = 130, "interrupted", "operator interrupted the trial"
             break
 
-        # Re-check global consecutive-failure stop immediately after recording the trial.
         post_stop = tracker.check_global_stop()
         if post_stop is not None and (post_stop[0] in (EXIT_INFRA_STOP, EXIT_AUTH_STOP)
                                       or post_stop[1] == "stopped_unknown_usage"):
@@ -3038,7 +2995,6 @@ def build_parser():
                        help="resume at the next unrun trial after repairing a recorded host or quota outage")
     p_run.add_argument("--plan-only", action="store_true", help="print manifest and schedule without executing")
     p_run.add_argument("--keep-work", action="store_true", help="retain per-trial temporary git checkouts")
-    # Offline testing / standin options.
     p_run.add_argument("--standin-mode", default="pass", choices=STANDIN_MODES)
     p_run.add_argument("--standin-tokens", type=int, help="override standin token count per session")
     p_run.add_argument("--standin-cost-usd", help="override standin USD cost per session (or 'null')")
@@ -3062,7 +3018,6 @@ def main(argv=None):
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "run" and args.agent == "claude":
-        # Native measured sessions run on POSIX. The kernel releases the matrix lock on exit.
         import fcntl
         args.out_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
         with (args.out_dir / ".matrix.lock").open("a") as lock:

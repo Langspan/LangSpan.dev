@@ -158,27 +158,14 @@ impl World {
         self.hook_in(vendor, workspace, &self.root(workspace), event)
     }
     fn hook_in(&self, vendor: &str, workspace: &str, root: &Path, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.base.join("state"))
-            .args(["--workspace", workspace, "--root"])
-            .arg(root)
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_call(
+            &self.base.join("state"),
+            vendor,
+            workspace,
+            root,
+            &[],
+            &event,
+        );
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -589,15 +576,12 @@ fn the_event_feed_serves_a_held_renames_names() {
 #[test]
 fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_through() {
     let w = World::new();
-    // Bob, in the linked worktree, writes an uncommitted caller.
     let bob = w.write("tree", "bob", "b1", "src/main.rs", CALLER);
     assert_eq!(bob.coverage, "admitted", "{}", bob.detail);
     fs::write(w.root("tree").join("src/main.rs"), CALLER).unwrap();
     let post = w.claude("tree", "bob", "b1", "src/main.rs", CALLER, "PostToolUse");
     assert_eq!(post.coverage, "observed", "{}", post.detail);
 
-    // Alice renames parse_config. Until the index has Bob's file, her
-    // write is admitted; each such attempt is reported failed.
     let renamed = CONFIG.replace("parse_config", "load_config");
     let mut call = 0;
     let held = support::wait_for("the rename to be held", WAIT, || {
@@ -622,24 +606,18 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
     );
     assert!(reason.contains(&expected), "{reason}");
     assert!(reason.contains("forwarding alias"), "{reason}");
-    // A held write takes no admission: another session's write of the
-    // same file, renaming nothing, is admitted at once.
     let body = CONFIG.replace("text.len() as u32", "1");
     let dave = w.write("app", "dave", "d1", "src/config.rs", &body);
     assert_eq!(dave.coverage, "admitted", "{}", dave.detail);
     w.failed("app", "dave", "d1", "src/config.rs", &body);
 
-    // The same call delivered again gets the same answer.
     let again = w.write("app", "alice", &held.0, "src/config.rs", &renamed);
     assert_eq!(again.coverage, "held_rename", "{}", again.detail);
-    // Repeated as a new call, the write goes through.
     let repeated = w.write("app", "alice", "a-repeat", "src/config.rs", &renamed);
     assert_eq!(repeated.coverage, "admitted", "{}", repeated.detail);
     assert!(repeated.stdout.is_empty(), "{}", repeated.stdout);
     w.failed("app", "alice", "a-repeat", "src/config.rs", &renamed);
 
-    // A name no other worktree uses is renamed with no hold, the index
-    // being current (it just found Bob's caller).
     let other = CONFIG.replace("other_name", "another_name");
     let unused = w.write("app", "alice", "a-other", "src/config.rs", &other);
     assert_eq!(unused.coverage, "admitted", "{}", unused.detail);
@@ -651,7 +629,6 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
     );
     w.failed("app", "alice", "a-other", "src/config.rs", &other);
 
-    // Codex's apply_patch, removing the name, is held for its own session.
     let patch = w.codex_patch(
         "carol",
         "c1",
@@ -664,8 +641,6 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
         "{reason}"
     );
 
-    // Deleting the whole file removes the name too (review comment
-    // 4722261554): held for another session the same way.
     let deleted = w.codex_patch(
         "erin",
         "e1",
@@ -678,9 +653,6 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
         "{reason}"
     );
     assert!(!reason.contains("other_name"), "{reason}");
-    // Repeated as a new call: the rename hold is settled. A whole-file delete
-    // of a present file this Codex session has never snapshotted is then
-    // refused once as unread; the next call goes through.
     let unread = w.codex_patch(
         "erin",
         "e2",
@@ -694,10 +666,6 @@ fn a_rename_with_a_peers_uncommitted_caller_is_held_once_and_a_repeat_goes_throu
     );
     assert_eq!(repeated.coverage, "admitted", "{}", repeated.detail);
 
-    // Issue #810: each hold is in the coordinator's event log as a
-    // `rename_held` refusal of the held session, with its old and new
-    // names and Bob as the peer; the same call delivered again is not
-    // recorded twice, and a write that went through records none.
     let (code, text) = w.cli(&["events", "--limit", "1000", "--json"]);
     assert_eq!(code, 0, "{text}");
     let events: Value = serde_json::from_str(&text).unwrap();

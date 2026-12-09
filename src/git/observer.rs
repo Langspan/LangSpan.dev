@@ -17,7 +17,6 @@ pub struct Snapshot {
     pub files: BTreeMap<String, FileVersion>,
     pub branches: Vec<BranchRecord>,
     /// What this scan listed but did not version, counted by reason.
-    #[serde(default)]
     pub coverage: langspan_core::ScanCoverage,
     /// Every listed path this scan did not version, for the comparison with
     /// the previous scan only: none of them is a deletion. Not persisted.
@@ -116,7 +115,7 @@ impl Default for Limits {
 /// What groups the worktrees of one repository: a digest of their shared Git
 /// common directory, never the path itself.
 pub(crate) fn repository_id(common_dir: &str) -> String {
-    let digest = crate::sha256::hex(&crate::sha256::digest(common_dir.as_bytes()));
+    let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(common_dir.as_bytes()));
     format!("local-{}", &digest[..32])
 }
 
@@ -182,7 +181,7 @@ pub fn scan_with_limits(
     #[cfg(not(unix))]
     {
         let _ = (root, limits);
-        Err("Git observer currently requires Unix".into())
+        Err("Git observer requires Unix".into())
     }
     #[cfg(unix)]
     {
@@ -201,8 +200,6 @@ pub fn scan_with_limits(
             .to_str()
             .ok_or("Git common directory is not UTF-8")?;
         let started = Instant::now();
-        // Clean files are versioned only in the first half of the budget, so
-        // the changed ones and the final consistency check still fit in it.
         let clean_until = started + deadline.saturating_duration_since(started) / 2;
         let listing = listing(&identity.root, deadline, limits)?;
         let index = parse_index(&listing.index)?;
@@ -218,7 +215,6 @@ pub fn scan_with_limits(
             .collect::<BTreeSet<_>>()
         {
             let indexed = index.get(path);
-            // A gitlink is another repository: present, never read into.
             if indexed.is_some_and(|indexed| indexed.entry.gitlink)
                 || head_files.get(path).is_some_and(|head| head.gitlink)
             {
@@ -229,8 +225,6 @@ pub fn scan_with_limits(
                 unobserved.insert(path.clone());
                 continue;
             }
-            // Outside a sparse checkout: not in the working tree, and not
-            // deleted from it.
             if indexed.is_some_and(|indexed| indexed.skip_worktree) {
                 coverage.skip_worktree += 1;
                 unobserved.insert(path.clone());
@@ -238,9 +232,6 @@ pub fn scan_with_limits(
             }
             candidates.push(path.clone());
         }
-        // Changed by the listings alone: untracked, staged, unmerged or
-        // staged for deletion. `git status` adds working-tree edits, and is
-        // asked only once some file has to be left out.
         let listed_change = |path: &String| match index.get(path) {
             None => true,
             Some(indexed) => {
@@ -253,7 +244,6 @@ pub fn scan_with_limits(
         let mut changed: Option<BTreeSet<String>> = None;
         if candidates.len() > limits.max_files {
             let reported = changed_paths(&identity.root, deadline, limits)?;
-            // Changed files first, then clean ones, each in path order.
             candidates.sort_by_key(|path| !(listed_change(path) || reported.contains(path)));
             changed = Some(reported);
         }
@@ -266,8 +256,6 @@ pub fn scan_with_limits(
             rustix::fs::Mode::empty(),
         )
         .map_err(|error| format!("cannot open physical workspace: {error}"))?;
-        // Clean files may use half of the byte budget, so changed files
-        // always have at least the other half.
         let clean_budget = limits.max_total_bytes / 2;
         let mut total_bytes = 0;
         let mut clean_bytes = 0;
@@ -291,12 +279,9 @@ pub fn scan_with_limits(
                 if files.len() >= limits.max_files || skip_clean && !is_changed {
                     break None;
                 }
-                // A staged deletion may leave an ignored backing file.
-                // Represent the removed source path without opening it.
                 if indexed.is_none() && !untracked.contains(&path) {
                     break Some(Observed::missing());
                 }
-                // Not known to be changed: counted as clean.
                 let maybe_clean = !is_changed || changed.is_none() && !listed_change(&path);
                 let mut budget = limits.max_total_bytes.saturating_sub(total_bytes);
                 if maybe_clean {
@@ -326,7 +311,6 @@ pub fn scan_with_limits(
                         }
                         break None;
                     }
-                    // Ask Git which files changed, then decide this one again.
                     Reading::OverBudget if changed.is_none() => skip_clean = true,
                     Reading::OverBudget => {
                         skip_clean = true;
@@ -353,8 +337,6 @@ pub fn scan_with_limits(
                     || observed.version.kind != indexed.entry.kind
                     || observed.version.kind == FileKind::Regular
                         && observed.executable != (indexed.entry.mode == "100755");
-                // The working bytes as a Git blob ID, compared with the
-                // indexed blob: the raw content, never filtered.
                 if !dirty {
                     dirty = observed.blob.as_deref() != Some(&indexed.entry.object);
                 }
@@ -500,12 +482,7 @@ pub fn diff(previous: &Option<Snapshot>, current: &Snapshot) -> Vec<Change> {
             let before = previous.files.get(path);
             let after = current.files.get(path);
             match (before, after) {
-                // Listed but not versioned now (left out by a bound, too
-                // large, outside a sparse checkout): unknown, not deleted.
                 (Some(_), None) if current.unobserved.contains(path) => None,
-                // A partial previous scan may simply not have versioned it.
-                // Like a first scan, only a dirty file is worth reporting,
-                // and its earlier version is unknown.
                 (None, Some(after)) if previous_partial => {
                     (after.dirty || after.kind == FileKind::Missing).then(|| Change {
                         path: path.clone(),
@@ -514,9 +491,6 @@ pub fn diff(previous: &Option<Snapshot>, current: &Snapshot) -> Vec<Change> {
                         before_unknown: true,
                     })
                 }
-                // A formerly missing path leaving the index is still absent,
-                // not a second deletion. Staging/committing alone is not a
-                // content change.
                 _ => (content_identity(before) != content_identity(after)).then(|| Change {
                     path: path.clone(),
                     before: before.cloned(),
@@ -544,7 +518,7 @@ fn check_deadline(deadline: Instant) -> Result<(), String> {
 
 fn content_digest(bytes: &[u8], deadline: Instant) -> Result<String, String> {
     check_deadline(deadline)?;
-    let digest = crate::sha256::hex(&crate::sha256::digest(bytes));
+    let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(bytes));
     check_deadline(deadline)?;
     Ok(digest)
 }
@@ -730,7 +704,6 @@ fn parse_index(bytes: &[u8]) -> Result<BTreeMap<String, Indexed>, String> {
         if fields.len() != 4 || !matches!(fields[3], "0" | "1" | "2" | "3") {
             return Err("Git index enumeration is malformed".into());
         }
-        // H: cached; M: unmerged; S: skip-worktree (sparse checkout).
         if !matches!(fields[0], "H" | "M" | "S") {
             return Err("Git index entry status is unsupported; observation is incomplete".into());
         }
@@ -836,14 +809,16 @@ enum Reading {
 pub(crate) fn blob_id(bytes: &[u8], object_length: usize) -> Option<String> {
     let header = format!("blob {}\0", bytes.len());
     match object_length {
-        40 => Some(crate::sha256::hex(&crate::git::sha1::digest(&[
+        40 => Some(crate::ids::sha256::hex(&crate::git::sha1::digest(&[
             header.as_bytes(),
             bytes,
         ]))),
         64 => {
             let mut object = header.into_bytes();
             object.extend_from_slice(bytes);
-            Some(crate::sha256::hex(&crate::sha256::digest(&object)))
+            Some(crate::ids::sha256::hex(&crate::ids::sha256::digest(
+                &object,
+            )))
         }
         _ => None,
     }

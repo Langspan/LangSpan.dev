@@ -90,9 +90,6 @@ fn tool_admission_uses_the_same_all_or_none_conflict_rules() {
         run(&mut state, "lease-a", attempt, 20),
         Outcome::Conflict { .. }
     ));
-    // Nothing is reserved; only the refusal is remembered, for a starting
-    // session's recent section (roadmap C3) and until what followed it
-    // settles it (roadmap B28).
     assert_eq!(state.path_refusals().len(), 1);
     assert_eq!(
         state.path_refusals()[0].paths,
@@ -125,9 +122,6 @@ fn every_changed_identity_field_is_an_input_mismatch_without_changing_authority(
             20,
         );
         assert_eq!(relation(&outcome), "\"input_mismatch\"", "{field}");
-        // The advisory record of touched paths may move; authority may not.
-        // Counted writes mark automatic-check reruns, and who wrote when
-        // marks a check's comparison with its baseline; they grant nothing.
         let derived = ["activity", "writes", "first_writes", "write_runs"];
         assert_eq!(
             without(&state, &derived),

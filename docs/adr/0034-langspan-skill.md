@@ -9,8 +9,8 @@ been observed using the skill on a real host yet.
 
 **Update, 26 November 2026:** Gemini CLI support was removed (issue #246,
 [ADR 0033](0033-gemini-cli-adapter.md)), so the skill has no Gemini CLI form.
-`langspan uninstall --hosts gemini-cli` still removes LangSpan's section from
-`~/.gemini/GEMINI.md`. The Gemini CLI parts below record the decision as it
+Since 8 December 2026 LangSpan's section of `~/.gemini/GEMINI.md` is removed by
+hand ([ADR 0033](0033-gemini-cli-adapter.md#removal)). The Gemini CLI parts below record the decision as it
 was made.
 
 **Amended 4 December 2026.** Real hosts have now loaded the skill. The
@@ -109,9 +109,10 @@ other line is kept byte for byte. A second section, or a marker without its
 partner, stops the install. Reinstalling replaces LangSpan's file or section
 where it is, so hand edits inside it are replaced. `langspan uninstall`
 removes the Claude Code file (and its `skills/langspan` folder when that is
-then empty) and the Codex section, and `--hosts gemini-cli` removes an earlier
-Gemini CLI section; a file that held only the
-section is removed with it. `langspan hooks remove cursor` removes Cursor's
+then empty) and the Codex section; a file that held only the section is
+removed with it. `--hosts gemini-cli` is refused in one line that names
+`~/.gemini/GEMINI.md`, whose section an earlier install wrote, to be removed
+by hand. `langspan hooks remove cursor` removes Cursor's
 rule. Writes use the installer's guarded writer: atomic replacement, new files
 `0600`, symlinks refused, 1 MiB bound, and a file changed since it was
 planned is planned again, never overwritten; a removal is refused if the file
@@ -164,8 +165,8 @@ the project files a given session's chain includes.
 - Part 2 of I8, the task skills, builds on this module. **Update, 29
   November 2026:** for Claude Code, `install --skill` also writes
   `skills/langspan-land`, `skills/langspan-recover` and
-  `skills/langspan-shared-commit` (`src/task_skills.rs`, texts in
-  `src/task_skills/`), each a whole file marked
+  `skills/langspan-shared-commit` (`src/cli/task_skills.rs`, texts in
+  `src/cli/task_skills/`), each a whole file marked
   `<!-- langspan-managed:task-skill:v1 -->` and at most 4 KiB; they ride on the
   existing `--skill` switch instead of a second flag. Same rules as above: a
   file of the name without the mark stops the install before any write,

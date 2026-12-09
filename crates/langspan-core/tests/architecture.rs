@@ -52,9 +52,6 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
         "unreviewed dependency in the pure core"
     );
 
-    // Keep the production std boundary explicit. An intentional new pure import
-    // can extend this list; clocks, files, sockets and root adapters cannot slip
-    // into the current boundary with an otherwise routine dependency addition.
     let source = include_str!("../src/lib.rs");
     let allowed_imports = [
         "use std::collections::{BTreeMap, BTreeSet};",
@@ -79,9 +76,6 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
             "an extern alias bypasses the explicit import boundary"
         );
     }
-    // A submodule may import only the same pure standard-library items, serde
-    // and its own crate. Every file under src/ is a submodule, found when the
-    // test runs, so a new module is checked without an edit here.
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let files = rust_files(&src);
     let submodules: Vec<String> = files
@@ -89,8 +83,6 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
         .filter(|path| **path != src.join("lib.rs"))
         .map(|path| fs::read_to_string(path).expect("read a core source file"))
         .collect();
-    // Range bounds, `mem::take` and `iter::empty` for the status pages, and
-    // `Borrow` so a map keyed by an ID is read with a `&str`: pure.
     let allowed_imports = [
         &allowed_imports[..],
         &[
@@ -119,8 +111,6 @@ fn pure_core_dependencies_point_inward_and_import_no_effect_adapters() {
         );
         assert!(!line.contains("extern crate"));
     }
-    // Each module the crate declares is one of the scanned files, so none can
-    // come from outside src/ (`#[path]`) and escape the import check.
     assert!(
         !source.contains("#[path"),
         "a core module must live under src/"
@@ -246,19 +236,31 @@ fn root_items(text: &str) -> Vec<String> {
 
 /// The name a `pub` item declares, such as `State` in `pub struct State {`.
 fn item_name(item: &str) -> Option<&str> {
-    let mut words = item.split_whitespace().skip(1);
-    words.find(|word| {
-        matches!(
-            *word,
-            "fn" | "struct" | "enum" | "trait" | "type" | "const" | "static" | "mod" | "union"
-        )
-    })?;
-    let mut name = words.next()?;
-    // `pub const fn name` names the function, not a constant called `fn`.
-    if name == "fn" {
-        name = words.next()?;
+    let mut words = item.split_whitespace().skip(1).peekable();
+    loop {
+        match words.peek().copied() {
+            Some("async" | "unsafe" | "extern") => {
+                words.next();
+            }
+            Some("const") => {
+                words.next();
+                if !matches!(words.peek().copied(), Some("fn" | "unsafe" | "extern")) {
+                    break;
+                }
+            }
+            Some("fn" | "struct" | "enum" | "trait" | "type" | "static" | "mod" | "union") => {
+                words.next();
+                break;
+            }
+            Some(_) => {
+                words.next();
+            }
+            None => return None,
+        }
     }
-    name.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+    words
+        .next()?
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
         .next()
 }
 
@@ -275,4 +277,15 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
     }
     out.sort();
     out
+}
+
+#[test]
+fn item_name_strips_leading_qualifiers() {
+    assert_eq!(item_name("pub const fn foo() {}"), Some("foo"));
+    assert_eq!(item_name("pub const unsafe fn bar() {}"), Some("bar"));
+    assert_eq!(item_name("pub async fn baz() {}"), Some("baz"));
+    assert_eq!(item_name("pub unsafe fn qux() {}"), Some("qux"));
+    assert_eq!(item_name("pub extern \"C\" fn quux() {}"), Some("quux"));
+    assert_eq!(item_name("pub const MAX: usize = 1;"), Some("MAX"));
+    assert_eq!(item_name("pub struct State {"), Some("State"));
 }

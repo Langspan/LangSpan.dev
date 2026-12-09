@@ -50,9 +50,17 @@ impl Item {
 }
 
 /// Parse and check the ranking file's bytes.
-pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Item>, Error> {
-    let file: File =
-        serde_json::from_slice(bytes).map_err(|e| format!("{PATH} is not valid: {e}"))?;
+pub(super) fn parse(branch: &str, bytes: &[u8]) -> Result<Vec<Item>, Error> {
+    let file: File = serde_json::from_slice(bytes)
+        .map_err(|e| crate::text::or_newer_at(branch, &e, format!("{PATH} is not valid: {e}")))?;
+    if file.version > 1 {
+        return Err(crate::text::written_by_newer_at(
+            std::path::Path::new(PATH),
+            branch,
+            &format!("version {}", file.version),
+        )
+        .into());
+    }
     if file.version != 1 {
         return Err(format!(
             "{PATH} has version {}; this LangSpan reads version 1",
@@ -92,7 +100,7 @@ pub(super) fn read(
     deadline: Instant,
 ) -> Result<Option<Vec<Item>>, Error> {
     crate::work_mix::policy::blob(root, branch, PATH, LIMIT, deadline)?
-        .map(|bytes| parse(&bytes))
+        .map(|bytes| parse(branch, &bytes))
         .transpose()
 }
 
@@ -142,7 +150,6 @@ mod tests {
         };
         assert_eq!(item(13, 8, 13, 5).tenths(), 68);
         assert_eq!(item(3, 3, 8, 2).tenths(), 70);
-        // 29 / 13 is 2.23: rounded to 2.2; 1 / 4 is 0.25: rounded up to 0.3.
         assert_eq!(item(13, 8, 8, 13).tenths(), 22);
         assert_eq!(item(1, 0, 0, 4).tenths(), 3);
     }
@@ -150,8 +157,8 @@ mod tests {
     #[test]
     fn a_ranking_is_version_1_with_known_keys_bounded_scores_and_one_entry_per_issue() {
         let ok = br#"{"version": 1, "ranked": [{"issue": 7, "value": 1, "time": 2, "risk": 3, "size": 1}]}"#;
-        assert_eq!(parse(ok).unwrap().len(), 1);
-        let ours = parse(include_bytes!("../../../.langspan/wsjf.json")).unwrap();
+        assert_eq!(parse("main", ok).unwrap().len(), 1);
+        let ours = parse("main", include_bytes!("../../../.langspan/wsjf.json")).unwrap();
         assert!(!ours.is_empty(), "this repository ranks its backlog");
         let entry = |issue: u64, size: u64| {
             format!(r#"{{"issue": {issue}, "value": 1, "time": 1, "risk": 1, "size": {size}}}"#)
@@ -178,7 +185,7 @@ mod tests {
             ),
             (r#"{"version": 1}"#.to_owned(), "ranked".to_owned()),
         ] {
-            let error = parse(bad.as_bytes()).unwrap_err().to_string();
+            let error = parse("main", bad.as_bytes()).unwrap_err().to_string();
             assert!(
                 error.starts_with(PATH) && error.contains(&said),
                 "{said}: {error}"
@@ -195,7 +202,6 @@ mod tests {
             risk: 0,
             size,
         };
-        // Twelve open issues, one closed with the highest score, and a tie.
         let mut items: Vec<Item> = (1..=12).map(|n| item(n, n, 1)).collect();
         items.push(item(99, 500, 1));
         items.push(item(50, 24, 2));
@@ -218,13 +224,31 @@ mod tests {
         let none = section(&Ok(None), "trunk", open);
         let detail = none["detail"].as_str().unwrap();
         assert!(
-            parse(detail.split_once("such as ").unwrap().1.as_bytes()).is_ok(),
+            parse("main", detail.split_once("such as ").unwrap().1.as_bytes()).is_ok(),
             "{detail}"
         );
         let failed = section(&Err("cannot read".into()), "trunk", open);
         assert_eq!(
             (&failed["state"], &failed["error"]),
             (&json!("failed"), &json!("cannot read"))
+        );
+    }
+
+    #[test]
+    fn a_ranking_for_a_newer_build_is_refused_naming_the_file() {
+        let error = parse("main", br#"{"version":1,"ranked":[],"from_the_future":1}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with(".langspan/wsjf.json is not valid: unknown field `from_the_future`")
+                && error.ends_with("; if a newer LangSpan wrote it, upgrade, or change it at main"),
+            "{error}"
+        );
+        assert_eq!(
+            parse("main", br#"{"version":2,"ranked":[]}"#)
+                .unwrap_err()
+                .to_string(),
+            ".langspan/wsjf.json at main was written by a newer LangSpan (`version 2` is unknown to this build); upgrade, or change it at main"
         );
     }
 }

@@ -6,7 +6,7 @@ use super::{
     worker_commit_policy,
 };
 use crate::hosts::home::{check_config_dir, cursor_home};
-use crate::{Error, local};
+use crate::{Error, fs::local};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -36,7 +36,6 @@ impl Models {
             self.host == Host::ClaudeCode || *name == self.model || *name == self.strong
         });
         let model = label.unwrap_or(if strong { &self.strong } else { &self.model });
-        // Codex and Cursor can use one model at two effort levels.
         let paired = matches!(self.host, Host::Codex | Host::Cursor) && self.model == self.strong;
         let high = if paired { strong } else { model == self.strong };
         (model.to_owned(), if high { "high" } else { "medium" })
@@ -154,9 +153,6 @@ impl Host {
                     .arg(format!("model_reasoning_effort={:?}", pick.effort))
                     .arg("-");
             }
-            // Print mode requires the prompt as an argument. `start` appends
-            // it. These flags are the whole command: no trust, force, yolo,
-            // or MCP auto-approval.
             Self::Cursor => {
                 if channel.is_some() {
                     return Err(
@@ -265,10 +261,6 @@ fn strip_remote_credentials(command: &mut Command) {
 fn configure_codex_probe(probe: &mut Command, setup: &Setup) -> Result<(), Error> {
     probe.arg("sandbox");
     codex(probe, setup, false)?;
-    // mktemp creates only our file. The probe runs inside the same permissions
-    // profile as the worker, checking both the worktree Git directory (for
-    // commit --mine's private index) and the common Git directory (for objects
-    // and refs in a linked shared checkout).
     probe.args([
         "-P",
         "langspan-dispatch",
@@ -356,16 +348,12 @@ fn codex(command: &mut Command, setup: &Setup, enrolled: bool) -> Result<(), Err
         .to_str()
         .ok_or("Codex needs a UTF-8 checkout directory")?;
     let mut git_writes = Vec::new();
-    // Enrolled workers (ADR 0062) get ZERO direct write access to git_dir or
-    // git_common_dir; they request commits solely through the per-job channel.
     if !enrolled {
         for path in git_metadata_dirs(&root)? {
             git_writes.push(format!("{}=\"write\"", serde_json::to_string(&path)?));
         }
     }
     let mut sockets = Vec::new();
-    // The native worker receives only its exact job socket below. The policy
-    // probe needs no sockets. Ordinary dispatch keeps its coordination settings.
     if !enrolled {
         for dir in [&setup.state_dir, &std::env::temp_dir()] {
             let path = dir.canonicalize()?;
@@ -910,7 +898,6 @@ mod tests {
             effort: "high",
         };
 
-        // Regular checkout: only its .git directory is added to :workspace.
         let regular_setup = setup_for(main.clone(), state.clone(), models.clone());
         let regular_worker = worker(&regular_setup, &pick, None).unwrap();
         let regular_args = args(&regular_worker);
@@ -927,9 +914,6 @@ mod tests {
             "{regular_perms}"
         );
 
-        // Linked worktree passed through a symlink: canonical -C, both worktree
-        // git-dir and git-common-dir writable, empty domain allowlist, state and
-        // temp unix sockets allowed, trusted hooks enabled, zero forbidden flags.
         let linked_setup = setup_for(linked_alias, state.clone(), models);
         let worker = worker(&linked_setup, &pick, None).unwrap();
         let mut probe = Command::new(&linked_setup.host);
@@ -1136,11 +1120,9 @@ mod tests {
             ],
         );
 
-        // Separate 0700 state dir outside checkout and Git dirs: accepted.
         assert!(verify_codex_policy_boundary(&state, &main, &[]).is_ok());
         assert!(verify_codex_policy_boundary(&state, &linked, &[]).is_ok());
 
-        // State dir inside checkout (standalone or linked): refused.
         let in_main = main.join(".langspan-state");
         local::private_directory(&in_main).unwrap();
         assert!(verify_codex_policy_boundary(&in_main, &main, &[]).is_err());
@@ -1149,18 +1131,15 @@ mod tests {
         local::private_directory(&in_linked).unwrap();
         assert!(verify_codex_policy_boundary(&in_linked, &linked, &[]).is_err());
 
-        // State dir inside standalone .git AND linked worktree's common-git-dir: refused.
         let in_common_git = main.join(".git/langspan-state");
         local::private_directory(&in_common_git).unwrap();
         assert!(verify_codex_policy_boundary(&in_common_git, &main, &[]).is_err());
         assert!(verify_codex_policy_boundary(&in_common_git, &linked, &[]).is_err());
 
-        // State dir inside linked worktree's per-worktree git-dir: refused.
         let in_wt_git = main.join(".git/worktrees/linked/langspan-state");
         local::private_directory(&in_wt_git).unwrap();
         assert!(verify_codex_policy_boundary(&in_wt_git, &linked, &[]).is_err());
 
-        // State dir inside an extra configured writable root: refused.
         let extra = base.join("extra-writable");
         let in_extra = extra.join("state");
         local::private_directory(&in_extra).unwrap();
@@ -1168,12 +1147,10 @@ mod tests {
             verify_codex_policy_boundary(&in_extra, &linked, std::slice::from_ref(&extra)).is_err()
         );
 
-        // Symlink state dir pointing outside checkout: refused.
         let state_link = base.join("state-link");
         symlink(&state, &state_link).unwrap();
         assert!(verify_codex_policy_boundary(&state_link, &linked, &[]).is_err());
 
-        // Ancestor directory inside checkout traversing a symlink out: refused.
         let outside = base.join("outside-target");
         let outside_state = outside.join("state");
         local::private_directory(&outside_state).unwrap();
@@ -1182,7 +1159,6 @@ mod tests {
         let via_checkout_ancestor = link_in_checkout.join("state");
         assert!(verify_codex_policy_boundary(&via_checkout_ancestor, &linked, &[]).is_err());
 
-        // Outside symlink whose target lies inside checkout: refused.
         let hidden_in_checkout = linked.join("hidden");
         let hidden_state = hidden_in_checkout.join("state");
         local::private_directory(&hidden_state).unwrap();
@@ -1190,7 +1166,6 @@ mod tests {
         symlink(&hidden_in_checkout, &outside_link).unwrap();
         assert!(verify_codex_policy_boundary(&outside_link.join("state"), &linked, &[]).is_err());
 
-        // Symlink policy file escaping into checkout: refused.
         let checkout_policy = linked.join("policy.json");
         fs::write(&checkout_policy, r#"{"version":1,"grants":[]}"#).unwrap();
         fs::set_permissions(&checkout_policy, fs::Permissions::from_mode(0o600)).unwrap();
@@ -1203,7 +1178,6 @@ mod tests {
         .unwrap();
         assert!(verify_codex_policy_boundary(&state_with_link, &linked, &[]).is_err());
 
-        // Missing or widened (0755) state dir and empty writable roots fail closed.
         assert!(verify_codex_policy_boundary(&base.join("missing-state"), &linked, &[]).is_err());
         let open_state = base.join("open-state");
         fs::create_dir_all(&open_state).unwrap();
@@ -1211,7 +1185,6 @@ mod tests {
         assert!(verify_codex_policy_boundary(&open_state, &linked, &[]).is_err());
         assert!(verify_policy_boundary(&state, &[]).is_err());
 
-        // Prepare check refuses non-existent state dir inside checkout without creating it.
         let not_created = linked.join("never-created-state");
         assert!(verify_codex_policy_boundary_for_prepare(&not_created, &linked, &[]).is_err());
         assert!(!not_created.exists());
@@ -1265,12 +1238,8 @@ mod tests {
         let mut setup = setup_for(canonical_linked.clone(), state.clone(), models);
         setup.host = stub.clone();
 
-        // Enrolled worker refuses launch without a confined channel.
         assert!(worker(&setup, &pick, None).is_err());
 
-        // Enrolled worker profile removes git_dir and git_common_dir from
-        // filesystem writes, passes channel env vars, and matches the policy
-        // boundary probe profile identically.
         let ch_env = EnrolledChannelEnv {
             socket_path: state.join("wc/deadbeef.s"),
             token: "a".repeat(64),
@@ -1315,7 +1284,6 @@ mod tests {
         assert!(envs.contains(&(OsStr::new("SSH_AUTH_SOCK"), None)));
         assert!(envs.contains(&(OsStr::new("GIT_ASKPASS"), None)));
 
-        // 1. Unconfined stub that runs the probe script directly: policy dir is writable -> refused.
         let write_stub = |script: &str| {
             fs::write(&stub, script).unwrap();
             fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
@@ -1332,11 +1300,9 @@ exec "$@"
         let err = probe_codex_policy_boundary(&setup).unwrap_err().to_string();
         assert!(err.contains("policy directory"), "{err}");
 
-        // 2. Stub that exits 0 without running the probe script (no nonce): refused.
         write_stub("#!/bin/sh\nexit 0\n");
         assert!(probe_codex_policy_boundary(&setup).is_err());
 
-        // 3. Stub that mutates the sentinel file while printing the expected nonce: refused.
         write_stub(
             r#"#!/bin/sh
 while [ "$#" -gt 0 ]; do
@@ -1351,7 +1317,6 @@ exit 0
         );
         assert!(probe_codex_policy_boundary(&setup).is_err());
 
-        // 4. Stub that unlinks the sentinel file while printing the expected nonce: refused.
         write_stub(
             r#"#!/bin/sh
 while [ "$#" -gt 0 ]; do
@@ -1365,7 +1330,6 @@ exit 0
         );
         assert!(probe_codex_policy_boundary(&setup).is_err());
 
-        // 5. Confined stub enforcing read-only policy dir on the real probe script: accepted.
         let ro_dir = base.join("ro-probe-dir");
         fs::create_dir_all(&ro_dir).unwrap();
         let ro_probe = ro_dir.join("sentinel");
@@ -1391,7 +1355,6 @@ fi
         write_stub(&confined_script);
         assert!(probe_codex_policy_boundary(&setup).is_ok());
 
-        // ProbeCleanup removed every temporary probe file from state dir.
         let leftovers: Vec<_> = fs::read_dir(&state)
             .unwrap()
             .filter_map(Result::ok)
@@ -1400,7 +1363,6 @@ fi
             .collect();
         assert!(leftovers.is_empty(), "leftover probe files: {leftovers:?}");
 
-        // Restore permissions before cleanup.
         fs::set_permissions(&ro_dir, fs::Permissions::from_mode(0o700)).unwrap();
         fs::set_permissions(&ro_probe, fs::Permissions::from_mode(0o600)).unwrap();
         let _ = fs::remove_dir_all(&base);

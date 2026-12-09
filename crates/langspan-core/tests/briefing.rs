@@ -100,7 +100,6 @@ fn a_briefing_names_only_related_sessions_with_current_work() {
     edited(&mut state, "carol", "src/api.rs", 3_000);
     edited(&mut state, "dave", "src/api.rs", 3_000);
     let briefing = brief(&mut state, "alice", "b1", 4_000);
-    // dave works in another repository; alice never sees herself.
     assert_eq!(names(&briefing), ["carol", "bob"], "newest overlap first");
     let carol = &briefing.peers[0];
     assert!(!carol.same_workspace, "a worktree is a logical neighbor");
@@ -131,7 +130,6 @@ fn an_unchanged_situation_is_not_delivered_twice_and_a_change_is() {
     assert_eq!(names(&again), ["bob"], "the content is still returned");
     edited(&mut state, "bob", "src/b.rs", 6_000);
     assert!(brief(&mut state, "alice", "b3", 7_000).changed);
-    // Each session has its own delivery record.
     edited(&mut state, "alice", "src/a.rs", 7_500);
     assert!(brief(&mut state, "bob", "b4", 8_000).changed);
 }
@@ -210,7 +208,6 @@ fn stale_exited_and_ended_work_is_excluded() {
     let mut state = ready();
     edited(&mut state, "bob", "src/a.rs", 100);
     edited(&mut state, "carol", "src/a.rs", 100);
-    // Beyond the horizon, bob's edit is history, not current work.
     let late = 100 + BRIEF_HORIZON_MS + 1;
     assert!(brief(&mut state, "alice", "b1", late).peers.is_empty());
     edited(&mut state, "bob", "src/a.rs", late);
@@ -241,14 +238,12 @@ fn stale_exited_and_ended_work_is_excluded() {
         },
         late + 2,
     ));
-    // An ended session's recent edits are still what a peer must not overwrite.
     let after_end = brief(&mut state, "alice", "b3", late + 3);
     assert_eq!(names(&after_end), ["carol"]);
     assert!(after_end.peers[0].ended && after_end.changed);
     assert_eq!(after_end.peers[0].recent[0].path, "src/a.rs");
     let aged = brief(&mut state, "alice", "b3b", late + BRIEF_HORIZON_MS + 3);
     assert!(aged.peers.is_empty(), "and they age out like any other");
-    // A restart makes every earlier session stale until it registers again.
     edited(&mut state, "alice", "src/a.rs", late + 4);
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     ok(run(
@@ -306,7 +301,6 @@ fn current_admissions_intents_and_prompt_summaries_are_reported() {
         Some("rename the gate module")
     );
     assert_eq!(briefing.peers[1].intent.as_deref(), Some("plan"));
-    // The admission expires; the prompt keeps bob visible, without the path.
     let later = brief(&mut state, "alice", "b2", 2_000);
     assert!(later.peers[0].editing.is_empty() || later.peers[0].session_id != "bob");
     assert!(later.changed);
@@ -426,7 +420,6 @@ fn the_largest_briefing_is_still_an_event_the_core_accepts_and_fits_one_frame() 
             200,
         ));
     }
-    // `run` applies the decision's events: a rejected one would panic there.
     let outcome = ok(run(
         &mut state,
         "big",
@@ -612,8 +605,6 @@ fn an_owed_trail_of_escaped_paths_beside_full_peers_still_fits_one_frame() {
     assert_eq!(view.trail.session_id, "erin");
     assert!(encoded_len(view) <= langspan_core::TRAIL_JSON_BYTES);
     assert!(!briefing.peers.is_empty(), "peers share the frame");
-    // The trail takes its room from the peers' 40 KiB, so the briefing is
-    // no larger than one without a trail.
     let shared = encoded_len(&briefing.peers) + encoded_len(view);
     assert!(shared <= 40 * 1024, "{shared}");
     assert_eq!(state.trails()["main"][0].taken_by.as_deref(), Some("alice"));
@@ -730,8 +721,6 @@ fn ending_a_session_always_labels_it_and_drops_its_task_line() {
     let briefing = brief(&mut state, "alice", "b1", 40);
     assert!(briefing.peers[0].ended);
     assert_eq!(briefing.peers[0].summary, None);
-    // A session with nothing recorded is labeled too, so later edits by a
-    // process that outlived its host session are not shown as a live session's.
     ok(run(
         &mut state,
         "end2",
@@ -820,8 +809,6 @@ fn a_subagent_is_not_briefed_about_its_parent_but_still_about_siblings_and_other
     for session in ["alice", "alice.a1", "alice.b2", "bob"] {
         edited(&mut state, session, &format!("src/{session}.rs"), 10);
     }
-    // The parent edited and holds files of the subagent's own work: still
-    // not news to the subagent.
     edited(&mut state, "alice", "src/alice.a1.rs", 11);
     ok(run(
         &mut state,
@@ -834,14 +821,11 @@ fn a_subagent_is_not_briefed_about_its_parent_but_still_about_siblings_and_other
         12,
     ));
     let child = brief(&mut state, "alice.a1", "b1", 20);
-    // The parent started this subagent and knows its own task and files.
     assert_eq!(names(&child), ["alice.b2", "bob"], "{child:?}");
     let sibling = &child.peers[0];
     assert_eq!(sibling.relation, Some(PeerRelation::Sibling));
     assert_eq!(sibling.recent[0].path, "src/alice.b2.rs");
     assert_eq!(child.peers[1].relation, None);
-    // Admission still applies between them: the parent's held file is
-    // refused to the subagent as to anyone.
     match run(
         &mut state,
         "child-admit",
@@ -864,7 +848,6 @@ fn a_parent_sees_its_subagents_files_but_not_their_task_lines() {
     register(&mut state, "alice.a1", Some("alice"), false);
     register(&mut state, "alice.b2", Some("alice"), false);
     prompted(&mut state, "alice.a1", "the parent's request, relayed", 5);
-    // A subagent with a task and no edits has nothing to tell its parent.
     prompted(&mut state, "alice.b2", "another relayed request", 5);
     ok(run(
         &mut state,
@@ -945,7 +928,6 @@ fn a_recorded_subagents_first_briefing_names_no_parent() {
         apply(&mut state, &event).unwrap();
     }
     let subagent = subagent.expect("the recording registers a subagent");
-    // The time of the subagent's first completed Read in the recording.
     let briefing = brief(&mut state, &subagent, "recorded", 1_934_203_657);
     assert!(briefing.peers.is_empty(), "{briefing:?}");
     assert!(!briefing.changed, "nothing to deliver to the subagent");
@@ -973,14 +955,13 @@ fn a_session_cannot_be_its_own_parent() {
 }
 
 #[test]
-fn a_parent_relation_in_a_briefing_stored_by_an_older_version_still_reads() {
-    let relation: langspan_core::PeerRelation =
-        serde_json::from_str("\"parent\"").expect("an older stored relation reads");
-    assert_eq!(relation, langspan_core::PeerRelation::Parent);
+fn a_parent_relation_no_released_build_wrote_is_not_read() {
+    for relation in ["subagent", "sibling"] {
+        serde_json::from_str::<langspan_core::PeerRelation>(&format!("{relation:?}"))
+            .expect("a current relation reads");
+    }
+    assert!(serde_json::from_str::<langspan_core::PeerRelation>("\"parent\"").is_err());
 }
-
-// Prompt targets (roadmap C8, ADR 0023): the definition paths a prompt's
-// code briefing found, compared with other sessions' targets and work.
 
 fn targets(state: &mut State, session: &str, paths: &[&str], now: u64) {
     match ok(run(
@@ -1039,7 +1020,6 @@ fn two_sessions_whose_tasks_point_at_one_file_are_each_told_before_either_writes
         1_000,
     );
     targets(&mut state, "alice", &["src/http.rs"], 1_000);
-    // Alice is first: nobody else's task points anywhere yet.
     assert!(brief(&mut state, "alice", "a1", 1_000).peers.is_empty());
 
     prompted(
@@ -1049,7 +1029,6 @@ fn two_sessions_whose_tasks_point_at_one_file_are_each_told_before_either_writes
         61_000,
     );
     targets(&mut state, "bob", &["src/http.rs"], 61_000);
-    // Bob is told in his prompt's briefing.
     let bobs = brief(&mut state, "bob", "b1", 61_000);
     assert!(bobs.changed);
     let alice = peer(&bobs, "alice");
@@ -1057,15 +1036,12 @@ fn two_sessions_whose_tasks_point_at_one_file_are_each_told_before_either_writes
     assert!(alice.overlap.is_empty(), "nobody has edited anything");
     assert!(alice.editing.is_empty() && alice.recent.is_empty());
 
-    // Alice is told at her next delivery point, once.
     let alices = brief_mid_turn(&mut state, "alice", "a2", 62_000);
     assert!(alices.changed);
     assert_eq!(peer(&alices, "bob").target_overlap, ["src/http.rs"]);
     assert!(!brief_mid_turn(&mut state, "alice", "a3", 63_000).changed);
-    // Naming the same function again renews the targets without a repeat.
     targets(&mut state, "bob", &["src/http.rs"], 64_000);
     assert!(!brief_mid_turn(&mut state, "alice", "a4", 65_000).changed);
-    // No write is held because of it: targets are not admissions.
     assert!(matches!(
         ok(run(
             &mut state,
@@ -1105,7 +1081,6 @@ fn a_task_pointing_at_a_peers_edits_admissions_or_intent_is_told_to_both() {
         },
         100,
     ));
-    // Carol is in a linked worktree of the same repository.
     prompted(&mut state, "carol", "rework three things", 200);
     targets(
         &mut state,
@@ -1118,8 +1093,6 @@ fn a_task_pointing_at_a_peers_edits_admissions_or_intent_is_told_to_both() {
         ],
         200,
     );
-    // Carol's task points at files alice works on: for carol that is the
-    // ordinary overlap of alice's work with her own.
     let carols = brief(&mut state, "carol", "c1", 300);
     let alice = peer(&carols, "alice");
     assert_eq!(
@@ -1127,7 +1100,6 @@ fn a_task_pointing_at_a_peers_edits_admissions_or_intent_is_told_to_both() {
         ["src/declared.rs", "src/edited.rs", "src/held.rs"]
     );
     assert!(alice.target_overlap.is_empty());
-    // Alice is told carol's task points at her files.
     let alices = brief(&mut state, "alice", "a1", 300);
     let carol = peer(&alices, "carol");
     assert_eq!(
@@ -1135,7 +1107,6 @@ fn a_task_pointing_at_a_peers_edits_admissions_or_intent_is_told_to_both() {
         ["src/declared.rs", "src/edited.rs", "src/held.rs"]
     );
     assert!(carol.overlap.is_empty(), "carol has not edited anything");
-    // Dave works in another repository: never compared.
     prompted(&mut state, "dave", "same names elsewhere", 400);
     targets(&mut state, "dave", &["src/edited.rs"], 400);
     assert!(
@@ -1159,7 +1130,6 @@ fn old_targets_and_an_ended_sessions_targets_cause_no_notice() {
         bobs.peers.iter().all(|peer| peer.target_overlap.is_empty()),
         "alice's targets are past the horizon: {bobs:?}"
     );
-    // Alice is not told either: her own targets are past it.
     let alices = brief(&mut state, "alice", "a1", late);
     assert!(
         alices
@@ -1168,7 +1138,6 @@ fn old_targets_and_an_ended_sessions_targets_cause_no_notice() {
             .all(|peer| peer.target_overlap.is_empty()),
         "{alices:?}"
     );
-    // Carol's are fresh, but her session ended.
     prompted(&mut state, "carol", "parse_header", late);
     targets(&mut state, "carol", &["src/http.rs"], late);
     ok(run(
@@ -1205,7 +1174,6 @@ fn the_next_prompts_targets_supersede_the_last() {
     let recorded = state.activity()["alice"].prompt_targets.as_ref().unwrap();
     assert_eq!(recorded.paths, ["src/other.rs"]);
     assert_eq!(recorded.at_ms, 400);
-    // The whole state, as `langspan status --json` shows it, carries them.
     let json = serde_json::to_value(&state).unwrap();
     assert_eq!(
         json["activity"]["alice"]["prompt_targets"]["paths"][0],
@@ -1237,7 +1205,6 @@ fn invalid_prompt_targets_are_rejected_without_events() {
         );
         assert!(decision.events.is_empty());
     }
-    // At the limit is accepted, and a repeated path counts once.
     let full: Vec<String> = (0..langspan_core::MAX_PROMPT_TARGETS)
         .flat_map(|n| [format!("src/f{n}.rs"), format!("src/f{n}.rs")])
         .collect();
@@ -1290,8 +1257,6 @@ fn a_targets_event_holds_paths_only_and_from_an_older_generation_is_refused() {
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     assert!(apply(&mut state, event).is_err(), "a stale generation");
 }
-
-// Presence (roadmap A13): where peers are looking.
 
 fn read(state: &mut State, session: &str, path: &str, now: u64) {
     use langspan_core::{FileState, ObservedFile, SourceOrigin};
@@ -1353,7 +1318,6 @@ fn a_peers_reads_and_searches_are_shown_as_presence_until_the_window_passes() {
         &["src/session"],
         2_000,
     );
-    // A peer known only by where it looked is still a peer worth naming.
     let briefing = brief(&mut state, "bob", "b1", 3_000);
     assert_eq!(
         looking(&briefing, "alice"),
@@ -1364,11 +1328,8 @@ fn a_peers_reads_and_searches_are_shown_as_presence_until_the_window_passes() {
     );
     let presence = &briefing.peers[0].looking[1];
     assert_eq!(presence.age_s, 2, "seconds since the read");
-    // Not to a peer in another repository, and never to oneself.
     assert!(brief(&mut state, "dave", "d1", 3_000).peers.is_empty());
     assert!(looking(&brief(&mut state, "alice", "a1", 3_000), "alice").is_empty());
-    // Ten minutes after the last read and search, the clause and the peer
-    // are gone; at exactly ten minutes the search is still shown.
     let edge = brief(&mut state, "bob", "b2", 2_000 + 10 * MINUTE);
     assert_eq!(
         looking(&edge, "alice"),
@@ -1376,7 +1337,6 @@ fn a_peers_reads_and_searches_are_shown_as_presence_until_the_window_passes() {
     );
     let late = brief(&mut state, "bob", "b2b", 2_000 + 10 * MINUTE + 1);
     assert!(late.peers.is_empty(), "{late:?}");
-    // Each newer read comes first; one path is listed once; at most four.
     for (i, path) in ["a", "b", "c", "d", "e", "a"].iter().enumerate() {
         read(&mut state, "alice", path, 20 * MINUTE + i as u64);
     }
@@ -1431,7 +1391,6 @@ fn presence_never_takes_the_place_of_a_peer_with_work() {
     else {
         panic!()
     };
-    // Carol's edit is older than Alice's read, but it is work.
     assert_eq!(names(&briefing), ["carol"]);
     assert_eq!(briefing.omitted_peers, 1);
 }
@@ -1466,7 +1425,6 @@ fn presence_off_hides_a_sessions_reads_and_searches_from_every_peer() {
         "{refused:?}"
     );
     assert!(brief(&mut state, "bob", "b1", 2_000).peers.is_empty());
-    // Turned on again, nothing looked at before or while it was off appears.
     ok(run(
         &mut state,
         "on",
@@ -1479,7 +1437,6 @@ fn presence_off_hides_a_sessions_reads_and_searches_from_every_peer() {
     ));
     assert!(state.presence().is_empty(), "the default is not stored");
     assert!(brief(&mut state, "bob", "b2", 2_200).peers.is_empty());
-    // The reads are still versions for the session's own stale checks.
     assert!(
         state.activity()["alice"]
             .known
@@ -1513,7 +1470,6 @@ fn a_session_chooses_how_old_a_peers_presence_it_is_shown() {
             .peers
             .is_empty()
     );
-    // Bob's window is his own: Carol, in a linked worktree, has the default.
     assert_eq!(
         looking(&brief(&mut state, "carol", "c1", 9 * MINUTE), "alice").len(),
         1
@@ -1550,7 +1506,6 @@ fn presence_records_name_paths_only_within_bounds() {
         observe(PresenceKind::Shell, &["src/b.rs", "src/a.rs", "src/a.rs"]),
         1,
     ));
-    // The wire form is the issue's: path, kind and age in seconds.
     let briefing = brief(&mut state, "bob", "b", 5_000);
     let wire = serde_json::to_value(&briefing.peers[0].looking).unwrap();
     assert_eq!(
@@ -1590,7 +1545,6 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
     };
     assert!(!mid_turn(&mut state, "m1", 4_000).changed);
     assert_eq!(state.activity()["bob"].briefed.as_ref(), Some(&briefed));
-    // At the prompt it is news, once.
     let prompt = brief(&mut state, "bob", "b2", 5_000);
     assert!(prompt.changed);
     assert_eq!(
@@ -1598,16 +1552,13 @@ fn a_change_of_presence_alone_waits_for_the_next_prompt_not_the_next_tool_call()
         [("src/auth.rs", PresenceKind::Read)]
     );
     assert!(!brief(&mut state, "bob", "b3", 6_000).changed);
-    // When it ages out, nothing new is said.
     let quiet = brief(&mut state, "bob", "b4", 3_000 + 10 * MINUTE + 1);
     assert!(!quiet.changed, "{quiet:?}");
-    // A peer known only by where it looked is not news mid-turn either.
     read(&mut state, "carol", "src/tree.rs", 11 * MINUTE);
     let later = mid_turn(&mut state, "m3", 11 * MINUTE + 1);
     assert_eq!(looking(&later, "carol").len(), 1);
     assert!(!later.changed, "{later:?}");
     assert!(brief(&mut state, "bob", "b5", 11 * MINUTE + 2).changed);
-    // Real work still arrives mid-turn, with the presence beside it.
     edited(&mut state, "alice", "src/b.rs", 11 * MINUTE + 3);
     let news = mid_turn(&mut state, "m2", 11 * MINUTE + 4);
     assert!(news.changed);
@@ -1628,7 +1579,6 @@ fn presence_belongs_to_one_generation_and_an_ended_session_has_none() {
         1_500,
     ));
     assert!(brief(&mut state, "bob", "b1", 2_000).peers.is_empty());
-    // A record stored before presence existed reads as before.
     let old: SessionActivity = serde_json::from_value(serde_json::json!({
         "session_id": "x", "generation": 1, "last_ms": 0
     }))
@@ -1677,8 +1627,6 @@ fn a_prompt_is_told_how_many_leading_lines_a_live_peer_in_its_repository_shares(
     let first = prompted_with(&mut state, "alice", "Shared brief", template(3, "a"), 10);
     assert_eq!(first, 0, "nobody to share with yet");
     assert_eq!(state.activity()["alice"].line_digests, template(3, "a"));
-    // Bob in the same checkout and Carol in a linked worktree share the
-    // template's three lines; Dave's repository is someone else's.
     assert_eq!(
         prompted_with(&mut state, "bob", "Shared brief", template(3, "b"), 20),
         3
@@ -1691,12 +1639,10 @@ fn a_prompt_is_told_how_many_leading_lines_a_live_peer_in_its_repository_shares(
         prompted_with(&mut state, "dave", "Shared brief", template(5, "d"), 40),
         0
     );
-    // The longest shared run counts; a session's own earlier prompt does not.
     assert_eq!(
         prompted_with(&mut state, "alice", "Shared brief", template(3, "a"), 50),
         3
     );
-    // An ended session is not live: what it shared no longer counts.
     for session in ["alice", "bob", "carol"] {
         if session != "bob" {
             ok(run(
@@ -1714,7 +1660,6 @@ fn a_prompt_is_told_how_many_leading_lines_a_live_peer_in_its_repository_shares(
         prompted_with(&mut state, "bob", "Shared brief", template(3, "b"), 70),
         0
     );
-    // Digests are bounded in number and form.
     for lines in [
         vec!["not hex".to_string()],
         vec!["0".repeat(65)],
@@ -1869,8 +1814,6 @@ fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_workt
     let found = |signature: &str| {
         vec![
             quota("tree", signature, &["src/routes.rs", "src/other.rs"]),
-            // The asking session's own checkout, and another repository:
-            // never told through this channel.
             quota("main", signature, &["src/routes.rs"]),
             quota("other", signature, &["src/routes.rs"]),
         ]
@@ -1881,20 +1824,15 @@ fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_workt
     assert_eq!(notice.worktree, "/repos/app-tree");
     assert_eq!(notice.session.as_deref(), Some("carol"));
     assert_eq!(notice.signature, v1);
-    // Only alice's own files are named.
     assert_eq!(notice.mentioned_in, ["src/routes.rs"]);
     assert!(told.changed);
-    // Bob's files mention nothing of it.
     assert!(
         brief_with(&mut state, "bob", "b2", 2_000, found(v1))
             .inflight
             .is_empty()
     );
-    // Told once.
     let again = brief_with(&mut state, "alice", "b3", 3_000, found(v1));
     assert!(again.inflight.is_empty(), "{again:?}");
-    // A message waits for no one: the new signature waits for the next
-    // briefing, counted.
     ok(run(
         &mut state,
         "m1",
@@ -1925,7 +1863,6 @@ fn an_in_flight_signature_is_told_once_per_signature_and_only_from_another_workt
             .inflight
             .is_empty()
     );
-    // A look from outside shows it and records nothing.
     let v3 = "pub fn quota() -> u64";
     let look = match ok(run(
         &mut state,
@@ -1981,7 +1918,6 @@ fn in_flight_lines_are_at_most_three_within_their_share_and_the_rest_counted() {
         "one worktree's changes group into one notice up to INFLIGHT_LINES: {told:?}"
     );
     assert_eq!(told.omitted_inflight as usize, 10 - told.inflight.len());
-    // More than the daemon may offer is refused.
     let too_many: Vec<_> = (0..=langspan_core::INFLIGHT_CANDIDATES)
         .map(|n| langspan_core::InflightSymbol {
             name: format!("q{n}"),
@@ -2098,7 +2034,6 @@ fn a_session_is_told_each_in_flight_signature_once_up_to_its_memory() {
     let (told, now) = tell_every(&mut state, "alice", &all, 2_000);
     let names: Vec<String> = all.iter().map(|item| item.name.clone()).collect();
     assert_eq!(told, names, "each told once, none starved");
-    // One of the first briefing's lines, which were told together.
     let again = told_again(&mut state, "alice", &all, now);
     assert_eq!(again.len(), 1, "only the oldest is forgotten: {again:?}");
     assert!(
@@ -2122,15 +2057,12 @@ fn presence_and_an_in_flight_signature_are_each_news_once() {
     assert!(both.changed);
     assert_eq!(both.inflight.len(), 1, "{both:?}");
     assert_eq!(looking(&both, "bob"), [("src/auth.rs", PresenceKind::Read)]);
-    // Told once: the next briefings carry presence but not the signature,
-    // and once settled nothing new is news.
     let next = brief_with(&mut state, "alice", "b2", 2_500, found(v1));
     assert!(next.inflight.is_empty(), "{next:?}");
     assert_eq!(looking(&next, "bob"), [("src/auth.rs", PresenceKind::Read)]);
     let same = brief_with(&mut state, "alice", "b2b", 3_000, found(v1));
     assert!(!same.changed, "{same:?}");
     assert!(same.inflight.is_empty());
-    // Mid-turn, a new presence path is not news, with a signature carried.
     read(&mut state, "bob", "src/session.rs", 3_200);
     let mid = match ok(run(
         &mut state,
@@ -2162,12 +2094,10 @@ fn presence_and_an_in_flight_signature_are_each_news_once() {
     };
     assert!(!mid.changed, "{mid:?}");
     assert!(mid.inflight.is_empty());
-    // At the next prompt it is news; the told signature stays told.
     let looked = brief_with(&mut state, "alice", "b3", 4_000, found(v1));
     assert!(looked.changed, "{looked:?}");
     assert!(looked.inflight.is_empty());
     assert_eq!(looking(&looked, "bob").len(), 2);
-    // A changed signature is news while presence is unchanged.
     let v2 = "pub fn quota(user: &User, limit: u64) -> u64";
     let changed = brief_with(&mut state, "alice", "b4", 5_000, found(v2));
     assert!(changed.changed, "{changed:?}");
@@ -2179,8 +2109,6 @@ fn presence_and_an_in_flight_signature_are_each_news_once() {
             .is_empty()
     );
 }
-
-// Recent change at session start (roadmap C3, ADR 0023).
 
 const HOUR: u64 = 60 * MINUTE;
 
@@ -2284,7 +2212,6 @@ fn a_starting_session_hears_which_files_changed_recently_and_by_how_many_session
     edited(&mut state, "alice", "src/api.rs", start - 2 * HOUR);
     edited(&mut state, "bob", "src/store.rs", start - HOUR);
     edited(&mut state, "bob", "src/api.rs", start - 40 * MINUTE);
-    // Another repository is not this one's news.
     edited(&mut state, "dave", "src/api.rs", start - MINUTE);
     end(&mut state, "alice", start - 90 * MINUTE);
     end(&mut state, "bob", start - 30 * MINUTE);
@@ -2302,7 +2229,6 @@ fn a_starting_session_hears_which_files_changed_recently_and_by_how_many_session
         "most sessions first, each with the newest age"
     );
     assert!(recent.changed_paths.iter().all(|path| !path.elsewhere));
-    // Two sessions edited one file: it was worked on from two sides.
     assert_eq!(recent.contested_paths.len(), 1);
     assert_eq!(recent.contested_paths[0].path, "src/api.rs");
     assert_eq!(recent.contested_paths[0].sessions, 2);
@@ -2318,7 +2244,6 @@ fn edits_in_a_linked_worktree_are_counted_and_marked_as_elsewhere() {
     let recent = recent(&mut state, "erin", 2 * HOUR);
     assert_eq!(changed_paths(&recent), ["src/tree.rs"]);
     assert!(recent.changed_paths[0].elsewhere, "{recent:?}");
-    // The line journal is per checkout: nothing of carol's is left in this one.
     assert!(recent.left_uncommitted.is_empty(), "{recent:?}");
 }
 
@@ -2343,7 +2268,6 @@ fn an_interface_change_appears_even_when_the_new_sessions_files_do_not_mention_i
     ));
     register_at(&mut state, "erin", "main", 2 * HOUR);
     let briefing = start_brief(&mut state, "erin", None, 2 * HOUR);
-    // The peer section names only changes its own files mention.
     assert!(briefing.interface_changes.is_empty());
     let recent = briefing.recent.unwrap();
     assert_eq!(recent.interface_changes.len(), 1);
@@ -2390,7 +2314,6 @@ fn an_ended_session_in_this_checkout_is_a_candidate_for_work_left_uncommitted() 
     edited(&mut state, "alice", "src/lib.rs", HOUR);
     edited(&mut state, "alice", "src/main.rs", HOUR + 5);
     end(&mut state, "alice", HOUR + 10);
-    // A live session's edits are its own, still in progress.
     edited(&mut state, "bob", "src/bob.rs", HOUR + 20);
     register_at(&mut state, "erin", "main", 2 * HOUR);
     let recent = recent(&mut state, "erin", 2 * HOUR);
@@ -2419,13 +2342,11 @@ fn nothing_older_than_the_window_or_from_before_the_current_boot_appears() {
         changed_paths(&recent(&mut state, "erin", now)),
         ["src/new.rs", "src/edge.rs"]
     );
-    // A shorter configured window.
     let short = start_brief(&mut state, "erin", Some(5 * MINUTE), now)
         .recent
         .unwrap();
     assert_eq!(short.window_ms, 5 * MINUTE);
     assert_eq!(changed_paths(&short), ["src/new.rs"]);
-    // A window outside the accepted range is refused, not stretched.
     for window in [MINUTE - 1, 24 * HOUR + 1] {
         let outcome = run(
             &mut state,
@@ -2441,8 +2362,6 @@ fn nothing_older_than_the_window_or_from_before_the_current_boot_appears() {
         );
         assert!(matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
     }
-    // After a restart, the earlier run's edits and refusals are gone, even
-    // within the window: only this boot's events count.
     apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
     register_at(&mut state, "erin", "main", now + MINUTE);
     register_at(&mut state, "bob", "main", now + MINUTE);
@@ -2471,9 +2390,7 @@ fn the_section_is_bounded_and_counts_what_it_leaves_out() {
     let recent = recent(&mut state, "erin", 2 * HOUR);
     assert_eq!(recent.changed_paths.len(), 8);
     assert_eq!(recent.contested_paths.len(), 4);
-    // 4 changed and 8 contested paths left out.
     assert_eq!(recent.omitted, 12, "{recent:?}");
-    // Newest first among equals.
     assert_eq!(recent.changed_paths[0].path, "src/a11.rs");
 }
 
@@ -2485,11 +2402,8 @@ fn only_a_starting_briefing_carries_the_section_and_it_is_never_news_by_itself()
     register_at(&mut state, "erin", "main", 2 * HOUR);
     let start = start_brief(&mut state, "erin", None, 2 * HOUR);
     assert!(!start.recent.unwrap().is_empty());
-    // A prompt briefing does not carry it, and what it said is not
-    // remembered as delivered peer work.
     let prompt = brief(&mut state, "erin", "prompt-1", 2 * HOUR + 10);
     assert_eq!(prompt.recent, None);
-    // A mid-turn briefing cannot ask for it.
     let outcome = run(
         &mut state,
         "mid",
@@ -2504,7 +2418,6 @@ fn only_a_starting_briefing_carries_the_section_and_it_is_never_news_by_itself()
         2 * HOUR + 20,
     );
     assert!(matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
-    // The asking session's own edits are not news to it.
     edited(&mut state, "erin", "src/mine.rs", 2 * HOUR + 30);
     let again = recent(&mut state, "erin", 2 * HOUR + 40);
     assert!(
@@ -2521,14 +2434,12 @@ fn presence_that_only_partly_ages_out_is_not_news() {
     read(&mut state, "alice", "src/auth.rs", 1_000);
     read(&mut state, "alice", "src/token.rs", 5 * MINUTE);
     assert!(brief(&mut state, "bob", "b1", 5 * MINUTE + 1).changed);
-    // The older path ages out, the newer one remains: nothing happened.
     let partly = brief(&mut state, "bob", "b2", 10 * MINUTE + 2_000);
     assert_eq!(
         looking(&partly, "alice"),
         [("src/token.rs", PresenceKind::Read)]
     );
     assert!(!partly.changed, "{partly:?}");
-    // A path not shown before is news again.
     read(&mut state, "alice", "src/session.rs", 11 * MINUTE);
     assert!(brief(&mut state, "bob", "b3", 11 * MINUTE + 1).changed);
 }
@@ -2571,10 +2482,6 @@ fn presence_never_takes_a_work_bearing_peers_place_in_the_briefing() {
     }
     assert_eq!(briefing.omitted_peers, 0);
 }
-
-// Same task (issue #537): two running sessions whose recorded prompt
-// targets meet each other's targets or claims. Decided from those records
-// alone, never from model judgment.
 
 fn brief_changes(state: &mut State, session: &str, id: &str, now: u64) -> Briefing {
     match ok(run(
@@ -2621,7 +2528,6 @@ fn told_same_task(briefing: &Briefing, other: &str) -> bool {
 #[test]
 fn two_sessions_whose_targets_share_a_file_are_each_told_same_task_once() {
     let mut state = ready();
-    // Bob was already told alice's task line before her targets were known.
     prompted(
         &mut state,
         "alice",
@@ -2642,7 +2548,6 @@ fn two_sessions_whose_targets_share_a_file_are_each_told_same_task_once() {
     assert!(bobs.changed);
     let alice = peer(&bobs, "alice");
     assert!(alice.same_task, "{bobs:?}");
-    // The notice names her task line, although bob was told it before.
     assert_eq!(
         alice.summary.as_deref(),
         Some("make parse_header accept folded lines")
@@ -2655,7 +2560,6 @@ fn two_sessions_whose_targets_share_a_file_are_each_told_same_task_once() {
         Some("fix the 400 from parse_header")
     );
 
-    // Once each: the next briefings do not repeat it.
     for (session, other, id) in [("bob", "alice", "b2"), ("alice", "bob", "a2")] {
         let again = brief_changes(&mut state, session, id, 500);
         assert!(!told_same_task(&again, other), "told twice: {again:?}");
@@ -2673,7 +2577,6 @@ fn a_whole_briefing_carries_same_task_in_its_signature_once() {
     let bobs = brief(&mut state, "bob", "b1", 200);
     assert!(bobs.changed && told_same_task(&bobs, "alice"), "{bobs:?}");
     assert!(!brief(&mut state, "bob", "b2", 300).changed);
-    // Once told in a whole view, a briefing of changes does not repeat it.
     assert!(!told_same_task(
         &brief_changes(&mut state, "bob", "b3", 400),
         "alice"
@@ -2683,7 +2586,6 @@ fn a_whole_briefing_carries_same_task_in_its_signature_once() {
 #[test]
 fn a_task_pointing_at_a_file_a_peer_holds_is_the_same_task_on_both_sides() {
     let mut state = ready();
-    // Carol, in a linked worktree, holds the file; she has no prompt targets.
     prompted(&mut state, "carol", "rework the session store", 100);
     hold(&mut state, "carol", "src/store.rs", 100);
     prompted(&mut state, "alice", "add expiry to the session store", 200);
@@ -2707,7 +2609,6 @@ fn disjoint_targets_and_shared_edits_alone_are_never_the_same_task() {
     prompted(&mut state, "bob", "render the footer", 100);
     targets(&mut state, "bob", &["src/footer.rs"], 100);
     hold(&mut state, "bob", "src/footer.rs", 100);
-    // Both edited one file, outside either task's targets.
     edited(&mut state, "alice", "src/shared.rs", 150);
     edited(&mut state, "bob", "src/shared.rs", 160);
     let bobs = brief(&mut state, "bob", "b1", 200);
@@ -2718,7 +2619,6 @@ fn disjoint_targets_and_shared_edits_alone_are_never_the_same_task() {
         &brief(&mut state, "alice", "a1", 200),
         "bob"
     ));
-    // Nor does the field appear on the wire when false.
     let json = serde_json::to_value(&bobs).unwrap();
     assert!(json["peers"][0].get("same_task").is_none(), "{json}");
 }
@@ -2735,9 +2635,6 @@ fn a_subagent_on_its_parents_request_is_not_the_same_task_to_the_parent() {
     let parent = brief(&mut state, "alice", "p1", 20);
     assert!(!peer(&parent, "alice.a1").same_task, "{parent:?}");
 }
-
-// Review comment 4724596946: a match that lapses and returns is the same
-// peer on the same task; it is not told again, whatever made it lapse.
 
 /// Bob is told alice's task, `lapse` removes the match for one delivered
 /// briefing (a whole view or changes only), and `restore` brings it back.
@@ -2770,7 +2667,6 @@ fn told_once_across_a_lapse(
 
 #[test]
 fn a_peer_whose_hold_lapses_and_returns_is_not_told_same_task_again() {
-    // The 60-second lease expires before 70_000; alice then admits again.
     for whole_view in [false, true] {
         told_once_across_a_lapse(
             whole_view,
@@ -2782,7 +2678,6 @@ fn a_peer_whose_hold_lapses_and_returns_is_not_told_same_task_again() {
 
 #[test]
 fn a_session_whose_targets_lapse_and_return_is_not_told_same_task_again() {
-    // Bob's next prompt points elsewhere, and the one after it back.
     for whole_view in [false, true] {
         told_once_across_a_lapse(
             whole_view,
@@ -2811,9 +2706,6 @@ fn another_peer_on_the_same_task_is_told_after_the_first_one_ended() {
     assert!(told_same_task(&carols, "carol"), "{carols:?}");
 }
 
-// Issue #686: in one checkout, a file a session wrote stays its own after the
-// briefing horizon, so a peer's later edit of it, or of a name it uses, is told.
-
 #[test]
 fn a_peers_edit_of_a_file_this_session_wrote_long_ago_is_told() {
     let mut state = ready();
@@ -2826,8 +2718,6 @@ fn a_peers_edit_of_a_file_this_session_wrote_long_ago_is_told() {
         ["clients/ts/package.json"],
         "{briefing:?}"
     );
-    // The peer's side is still its work within the horizon: Alice's old
-    // edit is not shown to Bob as work she is doing.
     let bobs = brief_changes(&mut state, "bob", "b1", later + 2);
     assert!(
         bobs.peers.iter().all(|peer| peer.session_id != "alice"),
@@ -2860,8 +2750,6 @@ fn an_interface_change_to_a_name_a_file_written_long_ago_uses_is_told() {
     assert_eq!(briefing.interface_changes.len(), 1, "{briefing:?}");
     assert_eq!(briefing.interface_changes[0].affected, ["src/api.rs"]);
 }
-
-// ---- Which briefed files agents use (issue #43, step 1) ----
 
 use langspan_core::{FileState, ObservedFile, RecordedEvent, SourceOrigin, briefing_stats};
 
@@ -3071,7 +2959,6 @@ fn a_write_without_a_read_and_a_peek_settle_as_documented() {
         },
         1_500,
     );
-    // A peek records no delivery, so it settles nothing.
     logged(
         &mut state,
         &mut log,

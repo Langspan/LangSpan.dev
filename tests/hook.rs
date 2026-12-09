@@ -172,7 +172,6 @@ impl Fixture {
             detail: diagnostic["detail"].as_str().unwrap_or_default().into(),
             code: output.status.code().unwrap(),
         };
-        // The adapter never allows and never uses the blocking exit status.
         assert_eq!(run.code, 0, "{stderr}");
         assert!(!run.stdout.contains("\"allow\""), "{}", run.stdout);
         run
@@ -317,7 +316,6 @@ fn a_result_reported_after_expiry_is_a_late_observation_that_revives_nothing() {
             .coverage,
         "admitted"
     );
-    // Stands in for a permission prompt held open past the admission.
     let slow = identities(ALICE, "toolu_slow");
     support::wait_until(
         "alice's admission to expire",
@@ -363,7 +361,6 @@ fn restart_between_pre_and_post_records_an_invalidated_late_observation() {
     assert!(late.detail.contains("invalidated"), "{}", late.detail);
     let alice = identities(ALICE, "toolu_r");
     assert_eq!(f.lease_status(&alice.admit), LeaseStatus::Invalidated);
-    // A new tool call reattaches the session in the new generation.
     assert_eq!(
         f.hook(&f.event("PreToolUse", ALICE, "toolu_r2", "a.txt"))
             .coverage,
@@ -408,8 +405,6 @@ fn failures_and_interruptions_are_observed_and_release_the_admission() {
 fn a_matching_independently_committed_admission_is_completed_by_the_post_event() {
     let mut f = Fixture::new();
     f.start();
-    // This constructs the matching admission directly; it exercises recovery
-    // by the post callback, not a forced timeout or a genuinely lost reply.
     f.hook(&f.event("PreToolUse", ALICE, "toolu_warm", "b.txt"));
     let ids = identities(ALICE, "toolu_lost");
     let post_event = f.event("PostToolUse", ALICE, "toolu_lost", "a.txt");
@@ -462,20 +457,13 @@ fn unavailable_coordination_and_unsupported_calls_get_no_decision() {
             ("unsupported", "")
         );
     }
-    let mut malformed = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args(["hook", "claude-code", "--state-dir"])
-        .arg(f.state_dir())
-        .args(["--workspace", "demo", "--root"])
-        .arg(f.root())
-        // The largest budget the hook allows: the default 1.5 s runs
-        // out on a loaded machine before the hook reaches the daemon.
-        .args(["--budget-ms", "4000"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+    let mut malformed =
+        support::hook_command(&f.state_dir(), "claude-code", "demo", &f.root(), &[])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
     malformed
         .stdin
         .take()

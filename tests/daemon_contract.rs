@@ -46,8 +46,6 @@ impl Daemon {
         for dir in [&base, &state] {
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
         }
-        // The shortest I/O deadline the daemon accepts, for the read timeout,
-        // and owner grants allowed, so every request type reaches its check.
         let config = state.join("config.json");
         fs::write(&config, r#"{"io_timeout_ms":100,"owner_grants":true}"#).unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
@@ -256,7 +254,6 @@ fn every_request_type_is_answered_through_the_socket_in_every_version_the_daemon
     let daemon = Daemon::start();
     let vectors = vectors();
     assert!(vectors.len() >= 90, "the request vectors moved");
-    // Codes that say the request never reached its handler.
     let unread = [
         "invalid_request",
         "invalid_frame",
@@ -288,7 +285,6 @@ fn every_request_type_is_answered_through_the_socket_in_every_version_the_daemon
 fn a_version_the_daemon_does_not_answer_is_refused_in_the_current_version() {
     let daemon = Daemon::start();
     let status = json!({"request_id": "old", "command": {"op": "status"}});
-    // An export is checked on its way to the indexer, not by the coordinator.
     let export = json!({"request_id": "old", "command": {"op": "graph_export", "workspace_id": "app", "path": "/x"}});
     for (name, request, version) in [
         ("unsupported-older", &status, OLDEST_PROTOCOL_VERSION - 1),
@@ -304,8 +300,6 @@ fn a_version_the_daemon_does_not_answer_is_refused_in_the_current_version() {
 #[test]
 fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_shape() {
     let daemon = Daemon::start();
-    // The largest frame read: 64 KiB with its newline, padded with the
-    // whitespace JSON allows after a value.
     let mut largest =
         br#"{"version":10,"request_id":"largest","command":{"op":"workspace_list"}}"#.to_vec();
     largest.resize(MAX_FRAME_BYTES - 1, b' ');
@@ -328,7 +322,6 @@ fn serve_connection_reads_one_frame_of_at_most_64_kib_and_answers_every_other_sh
     for (name, bytes) in cases {
         pin(name, &daemon.exchange(bytes));
     }
-    // Nothing sent before the I/O deadline: the connection stays open.
     let socket = fs::canonicalize(daemon.state())
         .unwrap()
         .join("daemon.sock");
@@ -389,7 +382,6 @@ fn prepare_move_refuses_each_root_it_cannot_verify_and_changes_nothing() {
     let daemon = Daemon::start();
     let file = vec![("lib.rs".to_owned(), "pub fn one() {}\n".to_owned())];
     let old = daemon.checkout("app", "app", &file);
-    // Another commit, so that its history holds none of the old root's.
     let unrelated = vec![("lib.rs".to_owned(), "pub fn two() {}\n".to_owned())];
     let other = daemon.checkout("other", "other", &unrelated);
     fs::create_dir_all(old.join("sub")).unwrap();
@@ -419,7 +411,6 @@ fn prepare_move_refuses_each_root_it_cannot_verify_and_changes_nothing() {
             "{root} switch={switch}: {outcome:?}"
         );
     }
-    // The checkout moved: without --switch it is followed, with it refused.
     let moved = daemon.base.join("moved");
     fs::rename(&old, &moved).unwrap();
     let to = |switch| Command::WorkspaceMove {
@@ -436,7 +427,6 @@ fn prepare_move_refuses_each_root_it_cannot_verify_and_changes_nothing() {
         matches!(outcome, Outcome::WorkspaceMoved { .. }),
         "{outcome:?}"
     );
-    // An unknown ID is the core's to refuse.
     let unknown = Command::WorkspaceMove {
         workspace_id: "nobody".into(),
         root: text(&moved),
@@ -476,7 +466,6 @@ fn answers_longer_than_one_frame_are_cut_to_fit_and_say_so() {
     let (frame, reply) = daemon.indexed(&symbol("target", 200), 410);
     assert!(frame.len() <= MAX_FRAME_BYTES, "{}", frame.len());
     let kept = reply["outcome"]["symbols"].as_array().unwrap().len();
-    // Sizes count each number that varies by machine as one digit.
     let summary = format!(
         "graph symbol --detail: {} bytes, {kept} of 210 definitions, truncated {}\n",
         steady_len(&frame),

@@ -59,8 +59,6 @@ fn a_key_record_is_left_out_of_an_older_clients_event_page() {
             }],
         },
     };
-    // A client with `opaque_events` reads any type, so only one without it
-    // is sent the page without the record.
     let (granted, others) = without(&["versioned_keys", "opaque_events"]);
     let text = String::from_utf8(encode_with(granted, Some(&others), &response).unwrap()).unwrap();
     assert!(!text.contains("keys_recorded"), "{text}");
@@ -80,7 +78,6 @@ fn a_daemon_without_versioned_keys_decides_the_admission_per_file_and_is_sent_no
     let request: Request = serde_json::from_slice(wire).unwrap();
     assert_eq!(encode(&request).unwrap(), wire);
     let (granted, _) = without_versioned_keys();
-    // The admission still fits: without its keys it is decided per file.
     assert!(fits_with(granted, &request.command));
     let mut sent = request.command.clone();
     for_capabilities(Capabilities::ALL, &mut sent);
@@ -98,7 +95,6 @@ fn a_daemon_without_versioned_keys_decides_the_admission_per_file_and_is_sent_no
             &report.command
         ));
     }
-    // Earlier admissions keep their bytes.
     let earlier = include_bytes!("../fixtures/admit-tool-command-v10.json");
     let request: Request = serde_json::from_slice(earlier).unwrap();
     assert_eq!(encode(&request).unwrap(), earlier);

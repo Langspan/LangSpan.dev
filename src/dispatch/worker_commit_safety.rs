@@ -5,7 +5,7 @@
 //! drivers, `core.fsmonitor`, and local signing programs must never execute
 //! with the trusted writer's privileges.
 
-use crate::{Error, local, ownership::commit_mine::git_safe};
+use crate::{Error, fs::local, ownership::commit_mine::git_safe};
 use std::{
     fs, io,
     path::{Path, PathBuf},

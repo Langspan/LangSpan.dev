@@ -178,7 +178,6 @@ fn delivered(out: &mut Vec<Line<'static>>, d: &Value, now: Option<i64>, t: &Tone
         ));
         return;
     }
-    // The releases whose time falls in the 24 hours ending `end`.
     let released = |end: Option<i64>, key: &str| -> f64 {
         releases
             .iter()
@@ -542,7 +541,6 @@ fn spark(values: &[Option<f64>]) -> String {
     values
         .iter()
         .map(|v| {
-            // ▁ (U+2581) for the lowest of the eight heights up to █ (U+2588).
             let level = v.map(|v| {
                 if top > 0.0 {
                     ((v / top) * 7.0).round().clamp(0.0, 7.0) as u32
@@ -621,7 +619,6 @@ pub(super) fn minutes(at: &str) -> Option<i64> {
     let field = |range: std::ops::Range<usize>| at.get(range).and_then(|s| s.parse::<i64>().ok());
     let (y, m, d) = (field(0..4)?, field(5..7)?, field(8..10)?);
     let (hour, minute) = (field(11..13)?, field(14..16)?);
-    // Days from the civil date (Howard Hinnant's algorithm).
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -722,7 +719,6 @@ pub(in crate::cli::live) mod tests {
         ] {
             assert!(screen.contains(text), "missing {text:?} in\n{screen}");
         }
-        // Features released in the last 24 h: v0.41.0's one, up from none.
         assert!(
             screen.contains("Features released, 24 h     1         ↑ +1"),
             "{screen}"

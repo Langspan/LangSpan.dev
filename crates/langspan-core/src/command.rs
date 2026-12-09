@@ -19,7 +19,7 @@ use crate::{
 use crate::{GitTroubleKind, GitVerb};
 use crate::{SwarmReservation, SwarmStep, TaskAction, WaitKind};
 use crate::{WakeSetting, WakeStep};
-// For the link in `RecordCheck`'s documentation only.
+
 #[cfg(doc)]
 use crate::State;
 
@@ -70,9 +70,6 @@ impl Command {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
-    // -----------------------------------------------------------------------
-    // Workspaces and sessions
-    // -----------------------------------------------------------------------
     WorkspaceRegister {
         workspace_id: String,
         root: String,
@@ -167,9 +164,6 @@ pub enum Command {
         session_id: String,
         keys: Vec<u64>,
     },
-    // -----------------------------------------------------------------------
-    // Intents, admissions and source versions
-    // -----------------------------------------------------------------------
     IntentSet {
         session_id: String,
         paths: Vec<String>,
@@ -259,9 +253,6 @@ pub enum Command {
         session_id: String,
         keys: Vec<KeyReport>,
     },
-    // -----------------------------------------------------------------------
-    // Remote publication
-    // -----------------------------------------------------------------------
     RemoteEnable {
         workspace_id: String,
         remote: String,
@@ -320,9 +311,6 @@ pub enum Command {
     RemoteWithdrawn {
         workspace_id: String,
     },
-    // -----------------------------------------------------------------------
-    // Checks and test results
-    // -----------------------------------------------------------------------
     RecordCheck {
         workspace_id: String,
         name: String,
@@ -474,6 +462,8 @@ pub enum Command {
     ObserveSessionWaiting {
         session_id: String,
         waiting: Option<WaitKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wait_source: Option<String>,
     },
     /// Start the host headless for an owner message nobody took (ADR 0049).
     /// An owner grant, from the CLI only. Replaces any earlier setting.
@@ -514,9 +504,6 @@ pub enum Command {
         name: String,
         tree_oid: String,
     },
-    // -----------------------------------------------------------------------
-    // Landings and landing turns
-    // -----------------------------------------------------------------------
     RecordLanding {
         workspace_id: String,
         onto: String,
@@ -563,9 +550,6 @@ pub enum Command {
         workspace_id: String,
         onto: String,
     },
-    // -----------------------------------------------------------------------
-    // Interface changes and notes
-    // -----------------------------------------------------------------------
     ObserveInterface {
         workspace_id: String,
         path: String,
@@ -622,9 +606,6 @@ pub enum Command {
     Decisions {
         workspace_id: String,
     },
-    // -----------------------------------------------------------------------
-    // Messages
-    // -----------------------------------------------------------------------
     /// Send one line to a session of the workspace, or with `to` absent to
     /// every other session of it. `from` absent means the owner.
     SendMessage {
@@ -705,9 +686,6 @@ pub enum Command {
         from: Option<String>,
         message_id: Option<String>,
     },
-    // -----------------------------------------------------------------------
-    // Scans, checkouts, uncoordinated changes and hosts
-    // -----------------------------------------------------------------------
     /// The observer's latest attempt: a failure with its reason, or `None`
     /// for a completed scan.
     ObserveScan {
@@ -771,9 +749,6 @@ pub enum Command {
     ObserveHosts {
         not_installed: Vec<String>,
     },
-    // -----------------------------------------------------------------------
-    // Recaps, trails, recall and reports
-    // -----------------------------------------------------------------------
     /// Read-only: a bounded account of one workspace. With `tag`, only
     /// notes carrying it are listed (roadmap E1). With `since`, the answer
     /// also says what happened after that point of the event log, read by
@@ -873,9 +848,6 @@ pub enum Command {
         root: String,
         from_ms: u64,
     },
-    // -----------------------------------------------------------------------
-    // Refusals, the conflict policy and waits
-    // -----------------------------------------------------------------------
     /// A refusal the hook decided itself (a held commit), recorded as a
     /// `WriteRefused` event. Other kinds are recorded by the admission
     /// that refuses them.
@@ -936,9 +908,6 @@ pub enum Command {
         model: Option<String>,
         tokens: TokenCounts,
     },
-    // -----------------------------------------------------------------------
-    // The source graph
-    // -----------------------------------------------------------------------
     /// Read-only, answered from the derived index: where `name` is defined.
     /// With `detail`, each definition also carries its body digest, calls,
     /// callers, notes and last check (roadmap D1).
@@ -1060,9 +1029,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "is_false")]
         apply: bool,
     },
-    // -----------------------------------------------------------------------
-    // Write checks, interface alerts and outlines
-    // -----------------------------------------------------------------------
     /// Answered by the daemon from its records, the line journal and its
     /// source index (roadmap B26): whether `paths` are held, which of their
     /// lines peers wrote recently and whether they are stale for the
@@ -1128,9 +1094,6 @@ pub enum Command {
         lines: u64,
         bytes: u64,
     },
-    // -----------------------------------------------------------------------
-    // Completions and observed operations, files, branches and Git state
-    // -----------------------------------------------------------------------
     Complete {
         session_id: String,
         lease_id: String,
@@ -1177,9 +1140,6 @@ pub enum Command {
         kind: GitTroubleKind,
         verb: GitVerb,
     },
-    // -----------------------------------------------------------------------
-    // Prompts, presence and a session's turns
-    // -----------------------------------------------------------------------
     SessionPrompt {
         session_id: String,
         summary: String,
@@ -1234,9 +1194,6 @@ pub enum Command {
         operation_ids: Vec<String>,
         calls: u32,
     },
-    // -----------------------------------------------------------------------
-    // Briefings, adoption and prepared adapter input
-    // -----------------------------------------------------------------------
     Brief {
         session_id: String,
         max_peers: u32,
@@ -1371,9 +1328,6 @@ pub enum Command {
         examples: Vec<crate::ExampleFound>,
         wall_ms: u64,
     },
-    // -----------------------------------------------------------------------
-    // Reads of the state and the event log, the version and retention
-    // -----------------------------------------------------------------------
     /// Read-only: the bounded view of what matters now. Closed admissions
     /// are counted, not listed; the answer always fits one frame.
     #[serde(deserialize_with = "no_fields")]

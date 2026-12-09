@@ -13,8 +13,6 @@ pub(super) fn adoptable<'a>(
     same_task: bool,
 ) -> Result<&'a Session, CoreError> {
     let session_id = session_id.as_str();
-    // The adopter is the caller, at work: registered, perhaps not yet again
-    // since the coordinator restarted.
     let me = known_session(state, session_id)?;
     let theirs = known_session(state, from)?;
     if session_id == from {

@@ -6,9 +6,7 @@
 //! Cursor as a project rule (`.cursor/rules/langspan.mdc`): each a whole file
 //! that LangSpan writes and marks. Codex reads it from its user `AGENTS.md`:
 //! there it is one section between marker lines, and every other line is the
-//! owner's, kept byte for byte. An earlier release put the same section in
-//! Gemini CLI's `GEMINI.md`; `uninstall --hosts gemini-cli` removes it.
-//! The same body is in every form, so no host's copy can drift from it.
+//! owner's, kept byte for byte. The same body is in every form, so no host's copy can drift from it.
 
 use crate::install::{self, Vendor};
 use std::{
@@ -40,7 +38,7 @@ pub const MESSAGES: [&str; 12] = [
     crate::briefing::render::CONFLICT,
     crate::regions::breaks::ALERT,
     crate::briefing::render::CHECK_RESULT,
-    crate::commit::HELD,
+    crate::ownership::commit::HELD,
     crate::ownership::formatter::NOTICE,
 ];
 
@@ -54,22 +52,17 @@ pub(crate) const USER_HOSTS: [Vendor; 3] = [Vendor::ClaudeCode, Vendor::Codex, V
 pub(crate) const PROJECT_HOSTS: [Vendor; 2] = [Vendor::Cursor, Vendor::Antigravity];
 
 /// Where `vendor` reads the skill. `dir` is the host's user configuration
-/// directory (`~/.claude`, `~/.codex`, `~/.gemini/config`, `~/.gemini` for
-/// a removed Gemini CLI section, or where the host's own variable moves
-/// it), or for Cursor the project root.
+/// directory (`~/.claude`, `~/.codex`, `~/.gemini/config`, or where the
+/// host's own variable moves it), or for Cursor the project root.
 /// For a project's Antigravity rule, see `project_path`.
 pub fn path(vendor: Vendor, dir: &Path) -> PathBuf {
     match vendor {
-        // The Hermes agent reads the same `skills/<name>/SKILL.md` layout.
         Vendor::ClaudeCode | Vendor::Hermes => dir.join("skills").join(NAME).join("SKILL.md"),
         Vendor::Codex => dir.join("AGENTS.md"),
-        Vendor::Gemini => dir.join("GEMINI.md"),
         Vendor::Cursor => dir
             .join(".cursor")
             .join("rules")
             .join(format!("{NAME}.mdc")),
-        // `~/.gemini/config/rules/*.md` and `.agents/rules/*.md`
-        // (<https://antigravity.google/docs/rules/>).
         Vendor::Antigravity => dir.join("rules").join(format!("{NAME}.md")),
     }
 }
@@ -91,8 +84,7 @@ fn whole(vendor: Vendor) -> bool {
 }
 
 /// The skill in `vendor`'s format: the whole file for Claude Code, Cursor
-/// and Antigravity, the marked section for Codex (and for the Gemini CLI
-/// section that `uninstall` removes).
+/// and Antigravity, the marked section for Codex.
 pub fn render(vendor: Vendor) -> String {
     let (front, note) = match vendor {
         Vendor::ClaudeCode | Vendor::Hermes => (
@@ -109,7 +101,7 @@ pub fn render(vendor: Vendor) -> String {
             format!("trigger: always_on\ndescription: \"{DESCRIPTION}\""),
             "<!-- Written by `langspan install --skill` or `langspan hooks install antigravity --skill`; `langspan uninstall` or `langspan hooks remove antigravity` removes this file. -->",
         ),
-        Vendor::Codex | Vendor::Gemini => {
+        Vendor::Codex => {
             return format!(
                 "{BEGIN}\n<!-- Written by `langspan install --skill`; `langspan uninstall` removes this section. -->\n\n{SOURCE}{END}\n"
             );
@@ -204,7 +196,6 @@ fn plan(vendor: Vendor, existing: Option<&str>, install: bool) -> Result<Option<
     let planned = match (split_section(text)?, install) {
         (Some((before, _, after)), true) => format!("{before}{}{after}", render(vendor)),
         (Some((before, _, after)), false) => {
-            // Undo the blank separator install adds before a section at the end.
             let before = if after.is_empty() && before.ends_with("\n\n") {
                 before.strip_suffix('\n').unwrap_or(before)
             } else {
@@ -222,7 +213,6 @@ fn plan(vendor: Vendor, existing: Option<&str>, install: bool) -> Result<Option<
         }
         (None, false) => return Ok(existing.map(str::to_owned)),
     };
-    // A file that held only LangSpan's section goes with it.
     Ok((!planned.is_empty()).then_some(planned))
 }
 
@@ -287,9 +277,6 @@ impl FilePlan {
         if self.vendor == Vendor::ClaudeCode
             && let Some(folder) = path.parent()
         {
-            // The skill's own folder goes too, but only when nothing else is
-            // in it: `remove_dir` refuses a folder that is not empty, and
-            // then it is left as it is.
             let _ = fs::remove_dir(folder);
         }
         Ok(true)
@@ -438,7 +425,6 @@ mod tests {
         for vendor in Vendor::ALL {
             let text = render(vendor);
             assert_eq!(text.matches(SOURCE).count(), 1, "{}", vendor.name());
-            // Nothing but the host's own wrapper is added around it.
             let wrapper = text.replace(SOURCE, "");
             assert!(wrapper.lines().count() <= 8, "{}: {wrapper}", vendor.name());
         }
@@ -473,8 +459,6 @@ mod tests {
                 );
             }
         }
-        // Claude Code truncates a skill's description in its listing at
-        // 1,536 characters.
         assert!(DESCRIPTION.len() <= headroom(1536));
     }
 
@@ -554,8 +538,6 @@ mod tests {
                     .any(|tool| span.starts_with(tool))
             })
             .collect();
-        // (command, what it reaches with FILE... given as `web/a.ts`):
-        // `None` rewrites nothing.
         let expected: [(&str, Option<Reach>); 5] = [
             (
                 "rustfmt FILE...",
@@ -595,7 +577,6 @@ mod tests {
         for vendor in [Vendor::ClaudeCode, Vendor::Cursor, Vendor::Antigravity] {
             let written = plan(vendor, None, true).unwrap().unwrap();
             assert_eq!(state(vendor, Some(&written)), Ok(State::Current));
-            // An older or edited copy of LangSpan's is replaced.
             let older = written.replace("Never edit", "Do not edit");
             assert_eq!(state(vendor, Some(&older)), Ok(State::Outdated));
             assert_eq!(
@@ -604,8 +585,6 @@ mod tests {
             );
             assert_eq!(plan(vendor, Some(&older), false).unwrap(), None);
             assert_eq!(plan(vendor, None, false).unwrap(), None);
-            // Someone else's file of the same name stops the install and is
-            // never removed.
             let error = plan(vendor, Some(OWNER), true).unwrap_err();
             assert!(error.contains("not written by LangSpan"), "{error}");
             assert_eq!(
@@ -618,43 +597,40 @@ mod tests {
 
     #[test]
     fn a_section_keeps_every_other_line_and_is_removed_byte_for_byte() {
-        for vendor in [Vendor::Codex, Vendor::Gemini] {
-            assert_eq!(state(vendor, Some(OWNER)), Ok(State::Absent));
-            let installed = plan(vendor, Some(OWNER), true).unwrap().unwrap();
-            assert!(installed.starts_with(OWNER));
-            assert_eq!(state(vendor, Some(&installed)), Ok(State::Current));
-            assert_eq!(
-                plan(vendor, Some(&installed), true).unwrap(),
-                Some(installed.clone())
-            );
-            assert_eq!(
-                plan(vendor, Some(&installed), false).unwrap(),
-                Some(OWNER.into())
-            );
-            // A section the owner moved is replaced where it is.
-            let moved = format!("{}\n{OWNER}", render(vendor)).replace("Never edit", "Do not edit");
-            assert_eq!(state(vendor, Some(&moved)), Ok(State::Outdated));
-            assert_eq!(
-                plan(vendor, Some(&moved), true).unwrap().unwrap(),
-                format!("{}\n{OWNER}", render(vendor))
-            );
-            // A file that held only the section is removed with it.
-            let fresh = plan(vendor, None, true).unwrap().unwrap();
-            assert_eq!(fresh, render(vendor));
-            assert_eq!(plan(vendor, Some(&fresh), false).unwrap(), None);
-            assert_eq!(
-                plan(vendor, Some(OWNER), false).unwrap(),
-                Some(OWNER.into())
-            );
-            assert_eq!(plan(vendor, None, false).unwrap(), None);
-            for broken in [
-                format!("{BEGIN}\nhalf\n"),
-                format!("{END}\n"),
-                format!("{}{}", render(vendor), render(vendor)),
-            ] {
-                assert!(plan(vendor, Some(&broken), true).is_err(), "{broken}");
-                assert!(plan(vendor, Some(&broken), false).is_err(), "{broken}");
-            }
+        let vendor = Vendor::Codex;
+        assert_eq!(state(vendor, Some(OWNER)), Ok(State::Absent));
+        let installed = plan(vendor, Some(OWNER), true).unwrap().unwrap();
+        assert!(installed.starts_with(OWNER));
+        assert_eq!(state(vendor, Some(&installed)), Ok(State::Current));
+        assert_eq!(
+            plan(vendor, Some(&installed), true).unwrap(),
+            Some(installed.clone())
+        );
+        assert_eq!(
+            plan(vendor, Some(&installed), false).unwrap(),
+            Some(OWNER.into())
+        );
+        let moved = format!("{}\n{OWNER}", render(vendor)).replace("Never edit", "Do not edit");
+        assert_eq!(state(vendor, Some(&moved)), Ok(State::Outdated));
+        assert_eq!(
+            plan(vendor, Some(&moved), true).unwrap().unwrap(),
+            format!("{}\n{OWNER}", render(vendor))
+        );
+        let fresh = plan(vendor, None, true).unwrap().unwrap();
+        assert_eq!(fresh, render(vendor));
+        assert_eq!(plan(vendor, Some(&fresh), false).unwrap(), None);
+        assert_eq!(
+            plan(vendor, Some(OWNER), false).unwrap(),
+            Some(OWNER.into())
+        );
+        assert_eq!(plan(vendor, None, false).unwrap(), None);
+        for broken in [
+            format!("{BEGIN}\nhalf\n"),
+            format!("{END}\n"),
+            format!("{}{}", render(vendor), render(vendor)),
+        ] {
+            assert!(plan(vendor, Some(&broken), true).is_err(), "{broken}");
+            assert!(plan(vendor, Some(&broken), false).is_err(), "{broken}");
         }
     }
 
@@ -666,7 +642,6 @@ mod tests {
             Path::new("/c/skills/langspan/SKILL.md")
         );
         assert_eq!(path(Vendor::Codex, dir), Path::new("/c/AGENTS.md"));
-        assert_eq!(path(Vendor::Gemini, dir), Path::new("/c/GEMINI.md"));
         assert_eq!(
             path(Vendor::Cursor, dir),
             Path::new("/c/.cursor/rules/langspan.mdc")
@@ -684,8 +659,6 @@ mod tests {
 
     #[test]
     fn antigravitys_rule_has_the_frontmatter_without_which_it_is_discarded() {
-        // A rule file without valid frontmatter and a known trigger is
-        // silently discarded (<https://antigravity.google/docs/rules/>).
         let text = render(Vendor::Antigravity);
         assert!(
             text.starts_with("---\ntrigger: always_on\ndescription: \""),
@@ -693,7 +666,6 @@ mod tests {
         );
         let frontmatter = text.split("\n---\n").next().unwrap();
         assert_eq!(frontmatter.lines().count(), 3, "{frontmatter}");
-        // Antigravity truncates a rule file past 24,000 bytes.
         assert!(text.len() <= 24_000);
     }
 }

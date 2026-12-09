@@ -11,8 +11,7 @@ exec {} "$@"
 "#,
         langspan::install::quote(env!("CARGO_BIN_EXE_langspan"))
     );
-    fs::write(&wrapper, script).unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    support::write_executable(&wrapper, script);
     swarm::start_with(
         &StartRequest {
             state_dir: &f.state(),
@@ -113,6 +112,7 @@ fn add(
     support::in_home(&mut cli, &f.home())
         .current_dir(f.root())
         .env("PATH", f.path())
+        .env("LANGSPAN_AUTOSTART", "off")
         .env("TMUX_TMPDIR", f.base.join("t"))
         .env("TMUX", server.trim())
         .env("TMUX_PANE", pane)
@@ -290,9 +290,9 @@ fn control_reports_unstarted_when_tmux_cannot_split_the_window() {
     }
     let f = Fixture::new();
     f.install_hooks();
-    let wrapper = f.base.join("bin/tmux");
+    let wrapper = f.tmux_stub_path();
     let flag = f.base.join("refuse-split");
-    fs::write(
+    support::write_executable(
         &wrapper,
         format!(
             r#"#!/bin/sh
@@ -307,9 +307,7 @@ exec "{}" "$@"
             flag.display(),
             f.base.join("tools/tmux").display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     let run = f.start(&[], &f.env()).unwrap();
     joined(&f, 1);
     fs::write(flag, []).unwrap();

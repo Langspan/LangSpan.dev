@@ -1,5 +1,3 @@
-// Commands: interface changes and notes; messages (`Command` in
-// `crates/langspan-core/src/command.rs`, in its order).
 
 import type { InterfaceChange, ToSymbol } from "../values.ts";
 

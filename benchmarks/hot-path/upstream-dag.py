@@ -28,7 +28,6 @@ def main():
 
         git("init", "-q", "-b", "main")
         _, (tree,) = git("mktree", data="")
-        # Independent roots, ordinary branches, two criss-cross merges and a join.
         parents = [(), (), (0,), (0,), (2, 3), (3, 2), (4,), (5,), (6, 7), (1,), (0, 1)]
         oids, ancestors = [], []
         for i, previous in enumerate(parents):

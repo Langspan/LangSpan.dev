@@ -1,20 +1,18 @@
 use super::*;
 
-const AGY_SESSION: &str = "antigravity.577e1e33-1536-43d6-a61a-3c7659e5cf60.w000000000001";
+pub(super) const AGY_SESSION: &str =
+    "antigravity.577e1e33-1536-43d6-a61a-3c7659e5cf60.w000000000001";
 
-fn agy_roster() -> Run {
+pub(super) fn agy_roster() -> Run {
     let mut r = Run::default();
     r.workspace("w");
-    r.ok(start("s1", "w", 2), 1, 1);
-    r.ok(started(2), 2, 1);
-    let mut snapshot = serde_json::to_value(langspan_core::SnapshotRecord::of(&r.state)).unwrap();
-    let member = snapshot.pointer_mut("/state/swarms/s1/members/1").unwrap();
-    *member.get_mut("name").unwrap() = "agy-2".into();
-    *member.get_mut("host").unwrap() = "antigravity".into();
-    *member.get_mut("session_id").unwrap() = "antigravity.reservation".into();
-    r.state = serde_json::from_value::<langspan_core::SnapshotRecord>(snapshot)
-        .unwrap()
-        .into_state();
+    let mut command = start("s1", "w", 2);
+    command["members"][1] = json!({"name":"agy-2","host":"antigravity",
+        "session_id":"antigravity.reservation","lead":false});
+    r.ok(command, 1, 1);
+    let mut pane = started(2);
+    pane["step"]["member"] = "agy-2".into();
+    r.ok(pane, 2, 1);
     r.ok(
         json!({"op":"session_register","workspace_id":"w","session_id":AGY_SESSION}),
         2,
@@ -24,24 +22,137 @@ fn agy_roster() -> Run {
 }
 
 #[test]
-fn agy_reservation_is_still_refused() {
+fn unknown_swarm_host_is_refused() {
     let mut r = Run::default();
     r.workspace("w");
     let mut command = start("s1", "w", 1);
     let member = command.pointer_mut("/members/0").unwrap();
-    *member.get_mut("host").unwrap() = "antigravity".into();
-    *member.get_mut("session_id").unwrap() = "antigravity.reservation".into();
+    *member.get_mut("host").unwrap() = "unknown".into();
+    *member.get_mut("session_id").unwrap() = "unknown.reservation".into();
     let refusal = r.refuse(command);
     assert_eq!(refusal.get("code").unwrap(), "host_not_offered");
     assert_eq!(
         refusal.get("message").unwrap(),
-        "Choose Claude Code or Codex for this swarm."
+        "Choose Claude Code, Codex or Antigravity for this swarm."
     );
 }
 
-fn agy_attach() -> Value {
+pub(super) fn agy_attach() -> Value {
     json!({"op":"swarm_attach","swarm_id":"s1","member":"agy-2","pane_id":"%2",
         "session_id":AGY_SESSION,"join_event":"SessionStart"})
+}
+
+fn agy_invocation() -> Value {
+    let mut command = agy_attach();
+    command["join_event"] = "PreInvocation".into();
+    command
+}
+
+#[test]
+fn agy_first_invocation_binds_and_records_its_own_event() {
+    let mut r = agy_roster();
+    let mut replay = r.state.clone();
+    r.log.clear();
+    let out = r.ok(agy_invocation(), 3, 2);
+    let member = out.pointer("/swarm/members/1").unwrap();
+    assert_eq!(member.get("session_id").unwrap(), AGY_SESSION);
+    assert_eq!(member.get("state").unwrap(), "joined");
+    let observed: Vec<_> = r
+        .log
+        .iter()
+        .map(|event| serde_json::to_value(event).unwrap())
+        .filter(|event| event["type"] == "swarm_join_observed")
+        .collect();
+    assert_eq!(observed.len(), 1, "{observed:?}");
+    assert_eq!(observed[0]["host_event"], "PreInvocation");
+    for event in &r.log {
+        apply(&mut replay, event).unwrap();
+    }
+    assert_eq!(replay, r.state);
+}
+
+#[test]
+fn agy_later_invocation_of_the_bound_conversation_changes_nothing() {
+    let mut r = agy_roster();
+    r.ok(agy_invocation(), 3, 2);
+    let before = r.state.clone();
+    let repeated_delivery_or_next_prompt = agy_invocation();
+    r.refuse(repeated_delivery_or_next_prompt);
+    assert_eq!(before, r.state);
+    let start_of_the_bound_conversation = agy_attach();
+    r.ok(start_of_the_bound_conversation, 4, 0);
+    assert_eq!(before, r.state);
+}
+
+#[test]
+fn agy_later_conversation_never_binds_by_invocation() {
+    let mut r = agy_roster();
+    r.ok(agy_invocation(), 3, 2);
+    r.ok(
+        json!({"op":"session_register","workspace_id":"w","session_id":"antigravity.later"}),
+        4,
+        1,
+    );
+    let before = r.state.clone();
+    let mut later = agy_invocation();
+    later["session_id"] = "antigravity.later".into();
+    r.refuse(later);
+    assert_eq!(before, r.state);
+}
+
+#[test]
+fn agy_invocation_of_another_member_or_pane_does_not_bind() {
+    let mut r = agy_roster();
+    let before = r.state.clone();
+    let refuse_for_member_or_pane_not_hook = |r: &mut Run, command: Value| {
+        let refusal = r.refuse(command);
+        let message = refusal["message"].as_str().unwrap();
+        assert!(
+            !message.starts_with("Joining agy requires its first"),
+            "{message}"
+        );
+    };
+    for (key, value) in [
+        ("swarm_id", "other"),
+        ("member", "claude-1"),
+        ("member", "agy-3"),
+        ("pane_id", "%3"),
+    ] {
+        let mut command = agy_invocation();
+        command[key] = value.into();
+        refuse_for_member_or_pane_not_hook(&mut r, command);
+        assert_eq!(before, r.state);
+    }
+    for key in ["member", "pane_id"] {
+        let mut command = agy_invocation();
+        command.as_object_mut().unwrap().remove(key);
+        refuse_for_member_or_pane_not_hook(&mut r, command);
+        assert_eq!(before, r.state);
+    }
+}
+
+#[test]
+fn agy_other_hooks_do_not_bind() {
+    let mut r = agy_roster();
+    let before = r.state.clone();
+    for event in [
+        "PreToolUse",
+        "PostToolUse",
+        "PostInvocation",
+        "Stop",
+        "UserPromptSubmit",
+        "",
+    ] {
+        let mut command = agy_attach();
+        command["join_event"] = event.into();
+        let refusal = r.refuse(command);
+        assert_eq!(
+            refusal["message"],
+            "Joining agy requires its first SessionStart or PreInvocation hook.",
+            "{event}"
+        );
+        assert_eq!(before, r.state, "{event}");
+    }
 }
 
 #[test]

@@ -36,7 +36,6 @@ SEQUENTIAL = "sequential"
 SINGLE_AGENT = "single_agent"
 ARMS = (BROADCAST, SEQUENTIAL, SINGLE_AGENT)
 
-# Hard UTF-8 byte ceiling for the one-line broadcast built from an observed diff.
 MAX_BROADCAST_BYTES = 240
 # Fast bounded poll interval for concurrent dry-run stand-in sessions waiting
 # for the leader's observed diff or completion in the broadcast arm.
@@ -50,7 +49,6 @@ GIT_IDENTITY = (
     "-c", "init.defaultBranch=main",
 )
 
-# Signature start patterns across common languages in unified diff lines.
 _SIGNATURE_START = re.compile(
     r"^(?:"
     r"(?:async\s+)?def\s+(?P<py_fn>[A-Za-z_][A-Za-z0-9_]*)\s*\("
@@ -156,7 +154,6 @@ def _collect_signatures(lines):
                 break
             parts.append(nxt)
         joined = _clean_single_line(" ".join(parts))
-        # Trim trailing body brace if present so only the signature remains.
         if joined.endswith("{"):
             joined = joined[:-1].rstrip()
         found.append((name, joined))
@@ -168,13 +165,11 @@ def _pair_signatures(removed, added):
     """Return the best (old_sig, new_sig) pair where the signature changed, or None."""
     if not removed or not added:
         return None
-    # Prefer a modified signature of the same symbol name.
     added_by_name = {name: sig for name, sig in added}
     for name, old_sig in removed:
         new_sig = added_by_name.get(name)
         if new_sig is not None and new_sig != old_sig:
             return old_sig, new_sig
-    # Otherwise pair the first removed and added signature that differ (e.g. rename).
     for _, old_sig in removed:
         for _, new_sig in added:
             if old_sig != new_sig:
@@ -222,7 +217,6 @@ def extract_signature_change(diff_text):
         elif raw.startswith("+") and not raw.startswith("+++"):
             hunk["added"].append(raw[1:])
 
-    # First pass: pair within the same hunk (the most direct signature change).
     for entry in files:
         if entry["old_path"] == "/dev/null" or entry["new_path"] == "/dev/null":
             continue
@@ -231,7 +225,6 @@ def extract_signature_change(diff_text):
             if pair is not None:
                 return entry["path"], pair[0], pair[1]
 
-    # Second pass: pair across hunks in the same modified file (e.g. moved function).
     for entry in files:
         if entry["old_path"] == "/dev/null" or entry["new_path"] == "/dev/null":
             continue
@@ -328,12 +321,10 @@ def format_broadcast_line(path, old_signature, new_signature, max_bytes=MAX_BROA
 
     base_overhead = len((head + tail + sep).encode("utf-8"))
     sig_bytes = len(clean_old.encode("utf-8")) + len(clean_new.encode("utf-8"))
-    # Reserve explicit budget for both signatures first; elide the path to fit.
     min_sig_budget = min(sig_bytes, max(16, max_bytes - base_overhead - 24))
     if max_bytes - base_overhead >= min_sig_budget and max_bytes > base_overhead:
         path_budget = max_bytes - base_overhead - sig_bytes
         if path_budget < 8:
-            # Both path and signatures are long: cap path tightly so signatures keep most of the line.
             path_cap = max(8, min(32, (max_bytes - base_overhead) // 5))
             path_budget = min(len(clean_path.encode("utf-8")), max(0, min(path_cap, max_bytes - base_overhead - 16)))
         short_path = _elide_path_utf8(clean_path, path_budget)
@@ -578,7 +569,6 @@ def format_broadcast_section(line):
     return BROADCAST_SECTION.format(line=line)
 
 
-# --- Sequential handoff ------------------------------------------------------
 
 def sequential_order(assigned):
     """Execution order of sessions (1-based): leader first when present, else 1..N."""
@@ -607,7 +597,6 @@ def handoff_checkout(prev_checkout, curr_checkout, prev_index):
     return head
 
 
-# --- Prompts -----------------------------------------------------------------
 
 def sequential_prompt(family, assigned, index, order):
     task = assigned[index - 1]
@@ -644,7 +633,6 @@ def session_prompt(plan, index):
     return plan["prompts"][index - 1]
 
 
-# --- Per-attempt rows --------------------------------------------------------
 
 def _agent_process_statuses(final):
     if not isinstance(final, dict):

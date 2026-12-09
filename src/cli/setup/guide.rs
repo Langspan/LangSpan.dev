@@ -36,7 +36,6 @@ pub(super) fn display_name(host: Vendor) -> &'static str {
         Vendor::Codex => "Codex",
         Vendor::Cursor => "Cursor",
         Vendor::Antigravity => "Antigravity",
-        Vendor::Gemini => "Gemini CLI",
         Vendor::Hermes => "Hermes",
     }
 }
@@ -119,8 +118,6 @@ fn activation(host: Vendor) -> &'static str {
 
 fn connection(host: Vendor, settings: &str, hook: &str, mcp: &str) {
     heading(&format!("{} connection", display_name(host)));
-    // One row per state, so the difference between saved, observed and
-    // verified is visible at a glance and as words without color.
     for (label, state) in [
         ("Settings", settings),
         ("Startup hook", hook),
@@ -170,7 +167,6 @@ fn report(host: Vendor, root: &Path, hook: bool, mcp: bool) {
         println!();
         return;
     }
-    // The next steps, numbered in the order the developer does them.
     println!();
     let mut step = 0;
     let mut next = |text: String| {
@@ -416,7 +412,6 @@ fn finish(state: &Path, checkout: Option<&Path>) -> Result<u8, crate::Error> {
     if let Some(root) = checkout
         && let Err(error) = repository::offer(root)
     {
-        // A terminal Ctrl-D ends this run; a second prompt would wait for a second Ctrl-D.
         if end_of_input(&error) {
             return Ok(0);
         }

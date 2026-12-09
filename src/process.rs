@@ -73,7 +73,7 @@ mod linux {
             .ok_or_else(|| io::Error::other("missing process start identity"))?;
         let boot = bounded("/proc/sys/kernel/random/boot_id")?;
         let input = format!("langspan-process-v1\0{}\0{}\0{}", boot.trim(), pid, start);
-        let start_token = crate::sha256::hex(&crate::sha256::digest(input.as_bytes()));
+        let start_token = crate::ids::sha256::hex(&crate::ids::sha256::digest(input.as_bytes()));
         Ok(Sample {
             identity: ProcessIdentity { pid, start_token },
             parent,
@@ -175,7 +175,7 @@ mod macos {
         Some(Sample {
             identity: ProcessIdentity {
                 pid,
-                start_token: crate::sha256::hex(&crate::sha256::digest(input.as_bytes())),
+                start_token: crate::ids::sha256::hex(&crate::ids::sha256::digest(input.as_bytes())),
             },
             parent: fields[1].parse().ok()?,
             uid: fields[2].parse().ok()?,
@@ -252,7 +252,7 @@ mod windows {
             "langspan-process-v1-windows\0{pid}\0{}",
             sample.creation_time
         );
-        let start_token = crate::sha256::hex(&crate::sha256::digest(input.as_bytes()));
+        let start_token = crate::ids::sha256::hex(&crate::ids::sha256::digest(input.as_bytes()));
         Ok((ProcessIdentity { pid, start_token }, sample.exited))
     }
 }
@@ -438,7 +438,6 @@ pub fn host_parent(source: &str) -> Option<ProcessIdentity> {
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        // No host whose processes are known: nothing to look for.
         if !matches!(source, "codex" | "claude-code") {
             return None;
         }
@@ -624,8 +623,6 @@ mod macos_tests {
             .unwrap(),
             format!("{LINE}\n")
         );
-        // `ps -p` exits 1 with nothing listed when none of the processes
-        // exists: that is a complete, empty table.
         assert_eq!(
             macos::listing("/bin/sh", &["-c", "exit 1"], LISTING_TIMEOUT).unwrap(),
             ""

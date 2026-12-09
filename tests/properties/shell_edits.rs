@@ -138,8 +138,6 @@ proptest! {
                         times.push(times.last().copied().unwrap_or(10) + 10);
                     }
                     times.sort_unstable();
-                    // Strictly increasing timestamps so sorting by `started_ms`
-                    // recovers the exact chain order regardless of input order.
                     for i in 1..times.len() {
                         if times[i] <= times[i - 1] {
                             times[i] = times[i - 1] + 1;

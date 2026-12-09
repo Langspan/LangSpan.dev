@@ -74,7 +74,6 @@ fn steps_in(
     nesting: usize,
     steps: &mut Vec<GitStep>,
 ) -> Result<(), &'static str> {
-    // Cheap exit for the common case: no Git command at all.
     if !command.contains("git") {
         return Ok(());
     }
@@ -220,7 +219,6 @@ fn is_name(name: &str) -> bool {
 fn git_step(words: &[Word], cwd: Option<&PathBuf>) -> Result<Option<GitStep>, &'static str> {
     let mut cwd = cwd.cloned();
     let mut at = 0;
-    // Global options, before the subcommand.
     while let Some(word) = words.get(at) {
         match word.text.as_str() {
             "-C" => {
@@ -246,8 +244,6 @@ fn git_step(words: &[Word], cwd: Option<&PathBuf>) -> Result<Option<GitStep>, &'
             | "--noglob-pathspecs"
             | "--icase-pathspecs" => at += 1,
             text if text.starts_with('-') => {
-                // `--git-dir`, `--work-tree` and the rest: another repository
-                // or a work tree this reader does not follow.
                 let stages = words[at..]
                     .iter()
                     .any(|word| word.text == "add" || word.text == "commit");
@@ -293,7 +289,6 @@ fn add(words: &[Word], cwd: Option<PathBuf>) -> Result<Option<GitStep>, &'static
             }
             "-A" | "--all" | "--no-ignore-removal" => all = true,
             "-u" | "--update" => update = true,
-            // Nothing staged now, or staged by a person choosing hunks.
             "-n" | "--dry-run" | "-p" | "--patch" | "-i" | "--interactive" | "-e" | "--edit"
             | "-N" | "--intent-to-add" | "--refresh" => skip = true,
             _ if text.starts_with("--pathspec-from-file") => {
@@ -395,8 +390,6 @@ fn commit(words: &[Word], cwd: Option<PathBuf>) -> Result<Option<GitStep>, &'sta
                 if COMMIT_VALUES.contains(&text) {
                     at += 1;
                 } else if !COMMIT_FLAGS.contains(&name) && !COMMIT_VALUES.contains(&name) {
-                    // An abbreviation or an option this reader does not
-                    // know may take a value: the pathspecs are not known.
                     return Err("a `git commit` option this reader does not know");
                 }
             }
@@ -407,14 +400,12 @@ fn commit(words: &[Word], cwd: Option<PathBuf>) -> Result<Option<GitStep>, &'sta
                         'a' => all = true,
                         'i' => include = true,
                         'p' => skip = true,
-                        // A value: the rest of the word, or the next word.
                         'm' | 'F' | 'C' | 'c' | 't' => {
                             if index + 1 == flags.len() {
                                 at += 1;
                             }
                             break;
                         }
-                        // An optional value, only ever attached.
                         'u' | 'S' => break,
                         _ => {}
                     }
@@ -433,10 +424,6 @@ fn commit(words: &[Word], cwd: Option<PathBuf>) -> Result<Option<GitStep>, &'sta
         pathspecs,
     }))
 }
-
-// ---------------------------------------------------------------------------
-// A lenient shell lexer: words and command boundaries, nothing more
-// ---------------------------------------------------------------------------
 
 /// One open `${…}` in [`Lexer::parameter`].
 struct Brace {
@@ -557,7 +544,6 @@ impl Lexer {
         self.depth -= 1;
         skipped?;
         if self.depth == 0 {
-            // Without the closing `)` or backquote.
             let end = self.at.saturating_sub(1).max(start);
             let text = self.chars.get(start..end).unwrap_or_default();
             self.substituted.push(text.iter().collect());
@@ -598,7 +584,6 @@ impl Lexer {
     /// first. A command can have substitutions and no words (`>$(cmd)`).
     pub(super) fn commands(mut self) -> Result<Vec<Command>, &'static str> {
         let mut segments = vec![Command::default()];
-        // The segment each substitution was found in.
         let mut owners: Vec<usize> = Vec::new();
         let mut word: Option<Word> = None;
         let end_word = |segments: &mut Vec<Command>, word: &mut Option<Word>| {
@@ -618,7 +603,6 @@ impl Lexer {
                     self.at += 1;
                     end_word(&mut segments, &mut word);
                     if c == '\n' {
-                        // A heredoc's body belongs to the line's command.
                         self.skip_heredoc_bodies()?;
                         owners.resize(self.substituted.len(), segments.len().saturating_sub(1));
                     }
@@ -635,7 +619,6 @@ impl Lexer {
                         last.redirected_input = true;
                     }
                 }
-                // A line continuation: Bash removes it, between words too.
                 '\\' if self.peek(1) == Some('\n') => self.at += 2,
                 '#' if word.is_none() => {
                     while self.peek(0).is_some_and(|c| c != '\n') {
@@ -650,7 +633,6 @@ impl Lexer {
                         segment.redirected_input = true;
                     }
                 }
-                // A process substitution: part of a word.
                 '<' | '>' if self.peek(1) == Some('(') => self.word_part(&mut word)?,
                 '<' | '>' => {
                     if c == '<'
@@ -658,8 +640,6 @@ impl Lexer {
                     {
                         segment.redirected_input = true;
                     }
-                    // A redirection: its descriptor and its target are not
-                    // words of the command.
                     if word.as_ref().is_some_and(|w| {
                         !w.text.is_empty() && w.text.bytes().all(|b| b.is_ascii_digit())
                     }) {
@@ -799,7 +779,6 @@ impl Lexer {
                 self.parameter(quoted)
             }
             Some('\'') => {
-                // `$'…'`: skip to the closing quote, honoring escapes.
                 self.at += 1;
                 while let Some(c) = self.peek(0) {
                     self.at += 1;
@@ -1065,7 +1044,6 @@ impl Lexer {
                     break;
                 }
             }
-            // Inside a substitution, the outermost one's text holds the body.
             if !quoted && self.depth == 0 {
                 self.substituted.extend(Self::heredoc_substitutions(&body)?);
             }
@@ -1211,19 +1189,16 @@ mod tests {
     #[test]
     fn single_quotes_in_a_double_quoted_parameter_read_as_bash_reads_them() {
         for command in [
-            // Review of PR #613: a valid commit that read as an error.
             "git commit -m \"${msg#'`'}\"",
             "git commit -m \"${msg%%'`'*}\"",
             "git commit -m \"${msg/'`'/x}\"",
             "git commit -m \"${msg//'`'}\"",
             "git commit -m \"${msg#'$(true)'}\"",
-            // A `}` in a nested double-quoted string does not close it.
             "git commit -m \"${msg:-\"}\"}\"",
             "git commit -m \"${msg:-\"${x}\"}\"",
         ] {
             assert_eq!(steps(command), [commit(false, &[])], "{command}");
         }
-        // A word's single-quoted text, a replacement's too, is expanded.
         for command in [
             "echo \"${x:-'$(git commit -m fix)'}\"",
             "echo \"${x/a/'$(git commit -m fix)'}\"",
@@ -1310,7 +1285,6 @@ mod tests {
         assert_eq!(steps("echo git commit -am x"), []);
         assert_eq!(steps("langspan commit --mine -m x"), []);
         assert_eq!(steps("# git commit -am x"), []);
-        // A quoted glob is Git's own pathspec, exactly what Git will use.
         assert_eq!(steps("git add '*.rs'"), [add(&["*.rs"], false)]);
     }
 
@@ -1343,7 +1317,6 @@ mod tests {
             steps("git commit --amend --no-edit -a"),
             [commit(true, &[])]
         );
-        // An abbreviated option may take a value: not guessed.
         assert!(git_steps("git commit --mess x").is_err());
     }
 }

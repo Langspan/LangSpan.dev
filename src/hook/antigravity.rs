@@ -19,10 +19,10 @@
 //! goes out as a system message in `injectSteps`, on the two events that
 //! take it. Every other outcome is `{}`.
 
+use crate::fs::input::read_event;
 use crate::hook::{self, BRIEFING_LIMIT, Operation};
 use crate::hosts::port::{Config, LifecycleKind, Phase, Reply, context, joined};
 use crate::ids::{file_key, valid_host_id};
-use crate::input::read_event;
 use langspan_core::ToolResult;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ use std::{
     time::Instant,
 };
 
-pub use crate::hosts::ANTIGRAVITY_SOURCE as SOURCE;
+use crate::hosts::ANTIGRAVITY_SOURCE as SOURCE;
 /// What `install`, `hooks install` and `doctor` say was verified, and its
 /// limits: the real-host run on issue #110 (ADR 0035, "Evidence").
 pub const VERIFIED: &str = "verified on a real host, Antigravity CLI (agy) 1.5.14 (ADR 0035): admission, conflict and stale-source refusals, and an allowed harmless command. A resumed conversation sends no SessionStart; its first prompt registers it.";
@@ -201,10 +201,54 @@ fn handle(input: impl Read, config: &Config, event_name: &str, deadline: Instant
         "PostToolUse" => false,
         _ => return Reply::none("unsupported", "unsupported Antigravity hook event"),
     };
-    match tool_call(&event, &conversation, pre, config, deadline) {
+    let parsed = tool_call(&event, &conversation, pre, config, deadline);
+    #[cfg(unix)]
+    let session = super::swarm::swarm_id().and_then(|swarm| {
+        use super::swarm::{Step, record};
+        let workspace = match &parsed {
+            Ok((_, resolved)) => resolved.workspace_id.clone(),
+            Err(_) => {
+                crate::hook_workspace::resolve_event_workspace(
+                    config,
+                    event.directory(None),
+                    deadline.into(),
+                    Some(event_name),
+                )
+                .ok()?
+                .workspace_id
+            }
+        };
+        let session = format!("{SOURCE}.{}", scoped_session(&conversation, &workspace));
+        let step = if pre {
+            Step::PreToolUse(event.step_idx)
+        } else {
+            Step::PostToolUse(event.step_idx?)
+        };
+        record(&config.state_dir, &swarm, &session, step, deadline);
+        Some((swarm, session))
+    });
+    let reply = match parsed {
         Ok((operation, resolved)) => hook::execute(operation, &resolved, deadline),
         Err(reply) => reply,
+    };
+    #[cfg(unix)]
+    if pre
+        && matches!(
+            reply.coverage,
+            "admitted" | "shell_observing" | "shell_unobserved"
+        )
+        && let Some(step) = event.step_idx
+        && let Some((swarm, session)) = session
+    {
+        super::swarm::record(
+            &config.state_dir,
+            &swarm,
+            &session,
+            super::swarm::Step::Admitted(step),
+            deadline,
+        );
     }
+    reply
 }
 
 /// At most this many workspace folders are registered and briefed at one
@@ -219,7 +263,7 @@ const LIFECYCLE_FOLDERS: usize = 8;
 /// digest of that workspace's ID. The same pair always gives the same ID; a
 /// conversation ID too long to take the suffix is replaced by its digest.
 fn scoped_session(conversation: &str, workspace_id: &str) -> String {
-    let digest = |text: &str| crate::sha256::hex(&crate::sha256::digest(text.as_bytes()));
+    let digest = |text: &str| crate::ids::sha256::hex(&crate::ids::sha256::digest(text.as_bytes()));
     let scope = &digest(workspace_id)[..12];
     let head = if conversation.len() + scope.len() + 2 <= 100 {
         conversation.to_owned()
@@ -248,12 +292,14 @@ fn lifecycle(
     }
     let mut workspaces = Vec::new();
     let mut replies = Vec::new();
-    // What the contexts so far take of the one briefing limit, separators
-    // included. Each workspace is briefed within the rest, so nothing is
-    // delivered that the join would then cut.
     let mut used = 0_usize;
     for folder in folders {
-        let resolved = match crate::hook_workspace::resolve_workspace(config, folder, deadline) {
+        let resolved = match crate::hook_workspace::resolve_event_workspace(
+            config,
+            folder,
+            deadline.into(),
+            Some(event_name),
+        ) {
             Ok(resolved) => resolved,
             Err(reply) => {
                 replies.push(reply);
@@ -262,6 +308,22 @@ fn lifecycle(
         };
         if workspaces.contains(&resolved.workspace_id) {
             continue;
+        }
+        #[cfg(unix)]
+        if event_name == "PreInvocation"
+            && let Some(swarm) = super::swarm::swarm_id()
+        {
+            let session = format!(
+                "{SOURCE}.{}",
+                scoped_session(conversation, &resolved.workspace_id)
+            );
+            super::swarm::record(
+                &resolved.state_dir,
+                &swarm,
+                &session,
+                super::swarm::Step::PreInvocation,
+                deadline,
+            );
         }
         let separator = if used == 0 { 0 } else { 2 };
         let reply = hook::lifecycle_resolved(
@@ -318,12 +380,18 @@ fn tool_call(
         .filter(|args| args.is_object())
         .ok_or_else(|| unsupported("Antigravity tool call has no args"))?;
     let text = |key: &str| args.get(key).and_then(Value::as_str);
+    let resolve = |folder| {
+        crate::hook_workspace::resolve_event_workspace(
+            config,
+            folder,
+            crate::hook_workspace::HookDeadline::new(deadline, pre),
+            Some(if pre { "PreToolUse" } else { "PostToolUse" }),
+        )
+    };
     if tool == SHELL_TOOL {
         let command = text("CommandLine")
             .ok_or_else(|| unsupported("run_command args have no CommandLine"))?;
         let folder = event.directory(text("Cwd"));
-        // The command runs in `Cwd`; a relative one is taken from the
-        // workspace folder, an empty one is that folder.
         let cwd: Option<PathBuf> = match text("Cwd").filter(|cwd| !cwd.is_empty()) {
             Some(cwd) if Path::new(cwd).is_absolute() => Some(cwd.into()),
             Some(cwd) => folder.map(|folder| Path::new(folder).join(cwd)),
@@ -332,12 +400,8 @@ fn tool_call(
         let cwd = cwd.as_deref().and_then(Path::to_str);
         // The workspace is the folder's, as for a file tool: Antigravity
         // reads `.agents/hooks.json` there, not in the command's directory.
-        let config = crate::hook_workspace::resolve_workspace(
-            config,
-            folder,
-            crate::hook_workspace::HookDeadline::new(deadline, pre),
-        )?;
-        let operation = hook::shell_operation(
+        let config = resolve(folder)?;
+        let operation = hook::shell_hooks::shell_operation_with_context(
             SOURCE,
             &scoped_session(conversation, &config.workspace_id),
             // A subagent is a conversation of its own; its events do not
@@ -347,24 +411,16 @@ fn tool_call(
             command,
             cwd,
             pre,
-            // A persistent command is meant to outlive its call.
             args.get("RunPersistent").and_then(Value::as_bool) == Some(true),
             &config.root,
-            // `PostToolUse` takes no context (ADR 0035).
-            false,
-            // Nor does `PreToolUse`: its answer is a decision or `{}`.
-            false,
+            hook::shell_hooks::ShellContext::NONE,
         );
         return Ok((operation, config));
     }
     let file_path =
         text(path_key(tool)).ok_or_else(|| unsupported("Antigravity tool call names no file"))?;
     let cwd = event.directory(Some(file_path));
-    let config = crate::hook_workspace::resolve_workspace(
-        config,
-        cwd,
-        crate::hook_workspace::HookDeadline::new(deadline, pre),
-    )?;
+    let config = resolve(cwd)?;
     let key = file_key(&config.root, cwd, file_path)
         .map_err(|error| Reply::none("unsupported", error))?;
     let phase = match (pre, reads, event.failed()) {
@@ -389,7 +445,6 @@ fn tool_call(
             // next `PreInvocation` instead.
             mid_turn_context: false,
             parent: None,
-            // It reports its reads, so it gets no snapshot.
             snapshot_unknown: false,
             shell: None,
             contents: Vec::new(),
@@ -503,8 +558,6 @@ mod tests {
             .unwrap()
     }
 
-    // Relocate the recorded paths after decoding JSON. Backslashes and quotes
-    // in a native directory name are data in the event.
     fn relocate(value: &mut Value, from: &Path, to: &Path) {
         match value {
             Value::String(text) => {
@@ -640,8 +693,6 @@ mod tests {
         let ids = hook::identities_for(SOURCE, &pre.host_session, &pre.tool_use_id);
         assert_eq!(ids.session_id, format!("antigravity.{}", pre.host_session));
         langspan_core::validate_request_id(&ids.session_id).unwrap();
-        // A whole-file write states what it changes; a multi-chunk replace
-        // whose chunk fields are not documented holds the file whole.
         let write = s.parse(&s.event("pre-write-to-file.json"), true).unwrap();
         assert_eq!(write.edits.len(), 1, "write_to_file states what it changes");
         assert_eq!(write.paths, ["a.txt"]);
@@ -659,7 +710,6 @@ mod tests {
             s.parse(&failed, false).unwrap().phase,
             Phase::Post(ToolResult::Failed)
         ));
-        // An empty error is success, as the documentation says.
         failed["error"] = json!("");
         assert!(matches!(
             s.parse(&failed, false).unwrap().phase,
@@ -726,7 +776,6 @@ mod tests {
                 name,
             );
             assert_eq!(reply.coverage, "unsupported", "{event}: {}", reply.detail);
-            // `PreToolUse` must allow explicitly: `{}` there is a refusal.
             let expected = if name == "PreToolUse" {
                 ALLOW
             } else {
@@ -792,7 +841,6 @@ mod tests {
         let read = s.parse(&captured("post-read-file.json"), false).unwrap();
         assert!(matches!(read.phase, Phase::Read));
         assert_eq!(read.paths, ["calc.py"]);
-        // `run_command` sends no `Cwd`: the command runs in the workspace.
         let shell = s
             .parse(&captured("pre-run-command-append.json"), true)
             .unwrap();
@@ -835,7 +883,6 @@ mod tests {
                 .contains("not instructions")
         );
         assert_eq!(value.as_object().unwrap().len(), 2, "{value}");
-        // A denial is never sent on an event that takes no decision.
         for event in ["PostToolUse", "SessionStart", "PreInvocation"] {
             assert_eq!(answer(event, deny.clone()).stdout, NO_DECISION, "{event}");
         }
@@ -862,8 +909,6 @@ mod tests {
             assert_eq!(dropped.stdout, fallback(Some(event)), "{event}");
             assert!(dropped.detail.contains("dropped"), "{event}");
         }
-        // Anything that is not a deny is the explicit allow, never another
-        // permission.
         for stdout in [
             r#"{"hookSpecificOutput":{"permissionDecision":"allow"}}"#,
             r#"{"hookSpecificOutput":{"permissionDecision":"deny"}}"#,
@@ -893,7 +938,6 @@ mod tests {
         assert_ne!(one, scoped_session(conversation, "root-two"));
         assert_ne!(one, scoped_session("other", "root-one"));
         assert!(one.starts_with(conversation), "{one}");
-        // The longest valid conversation ID still gives a valid, distinct one.
         let long = "a".repeat(100);
         let scoped = scoped_session(&long, "root-one");
         assert!(valid_host_id(&scoped), "{scoped}");
@@ -923,15 +967,12 @@ mod tests {
             "first\n\nsecond"
         );
         assert!(both.detail.contains("deferred"), "{}", both.detail);
-        // Each part was briefed within the room the ones before it left, and
-        // what it delivered is acknowledged: the join never cuts it.
         let long = joined(vec![briefed(&"x".repeat(BRIEFING_LIMIT)), briefed("tail")]);
         let value: Value = serde_json::from_str(&long.stdout).unwrap();
         let text = value["hookSpecificOutput"]["additionalContext"]
             .as_str()
             .unwrap();
         assert!(text.ends_with("\n\ntail"), "{}", text.len());
-        // Nothing to say: the coverage of the workspace that did not fail.
         let quiet = joined(vec![
             Reply::none("unsupported", "not a repository"),
             Reply::none("no_briefing", "nothing new"),
@@ -955,8 +996,6 @@ mod tests {
             event.directory(Some(&absolute("elsewhere/a.txt"))),
             Some(absolute("one").as_str())
         );
-        // The most specific folder holding the target, whatever the order,
-        // compared by whole path components.
         let nested: HostEvent = serde_json::from_value(json!({
             "workspacePaths": [absolute("repo"), absolute("repo/.worktrees/topic"), absolute("repo2")],
         }))

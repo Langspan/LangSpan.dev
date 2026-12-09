@@ -115,11 +115,8 @@ fn a_real_merge_conflict_in_claude_code_is_counted_once() {
     println!("git-trouble --json: {answer}");
     assert_eq!(answer["live"]["conflicts"], 1, "{answer}");
     assert_eq!(answer["live"]["rejected_pushes"], 0, "{answer}");
-    // `main` holds its two commits; the merge stopped before making one.
     assert_eq!(answer["weeks"][0]["commits"], 2, "{answer}");
 
-    // The stored events hold the kind and verb, never Git's output or a
-    // subject.
     let events = run(langspan().args(["events", "--json"]));
     let trouble: Vec<&str> = events
         .lines()

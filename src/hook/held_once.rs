@@ -52,7 +52,7 @@ impl Session<'_> {
 }
 
 pub(super) fn mark_path(dir: &Path, key: &str) -> PathBuf {
-    let name = crate::sha256::hex(&crate::sha256::digest(key.as_bytes()));
+    let name = crate::ids::sha256::hex(&crate::ids::sha256::digest(key.as_bytes()));
     dir.join(name.get(..32).unwrap_or(&name))
 }
 
@@ -65,7 +65,7 @@ pub(super) fn unheld(dir: &Path, key: &str, operation_id: &str) -> bool {
         return true;
     }
     let mut held = String::new();
-    crate::local::private_file(&path, false)
+    crate::fs::local::private_file(&path, false)
         .ok()
         .and_then(|file| file.take(512).read_to_string(&mut held).ok())
         .is_some()
@@ -74,10 +74,10 @@ pub(super) fn unheld(dir: &Path, key: &str, operation_id: &str) -> bool {
 
 /// Mark each of `keys` as held by `operation_id`.
 pub(super) fn mark(dir: &Path, keys: &[String], operation_id: &str) -> Result<(), String> {
-    crate::local::private_directory(dir).map_err(|e| e.to_string())?;
+    crate::fs::local::private_directory(dir).map_err(|e| e.to_string())?;
     super::wait::prune(dir);
     for key in keys {
-        crate::local::replace_file(&mark_path(dir, key), operation_id.as_bytes(), false)
+        crate::fs::local::replace_file(&mark_path(dir, key), operation_id.as_bytes(), false)
             .map_err(|e| e.to_string())?;
     }
     Ok(())

@@ -1,12 +1,13 @@
 //! Bounded local transport; one dedicated owner applies and persists all state.
 
-pub use crate::registration::Registration;
+pub use crate::ids::registration::Registration;
 
 mod connection;
 mod endpoint;
 mod example_lookup;
 mod index_queries;
 mod index_worker;
+mod liveness_worker;
 mod plan_query;
 mod prepare;
 mod refusals;
@@ -36,13 +37,14 @@ mod unix {
     use super::index_worker::{
         IndexJob, Transfer, forward_transfer, index_worker, is_transfer, open_index,
     };
+    use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
     use super::remote_worker::{host_worker, remote_worker};
     use super::report_worker::{forward_report, is_report, start_report_reader};
     use super::scan_worker::{self, ScanResult};
     use super::subscriptions::Hub;
     use super::workspace_reader::{Completed, Inputs, Reader};
-    use crate::{checks::auto_check, local, person::notify};
+    use crate::{checks::auto_check, fs::local, person::notify};
     use crate::{
         protocol::{self, PROTOCOL_VERSION, Request, Response, reads_event},
         store::{Execution, Store},
@@ -109,7 +111,7 @@ mod unix {
         fn default() -> Self {
             Self {
                 io_timeout_ms: 2000,
-                request_timeout_ms: 5000,
+                request_timeout_ms: 4000,
                 max_clients: 32,
                 remote_pass_ms: 5000,
                 auto_check_debounce_ms: 2000,
@@ -140,7 +142,15 @@ mod unix {
                     if bytes.len() > 8192 {
                         return Err("config.json exceeds 8 KiB".into());
                     }
-                    serde_json::from_slice(&bytes)?
+                    serde_json::from_slice(&bytes).map_err(|error| {
+                        crate::text::unknown_name(&error).map_or_else(
+                            || crate::Error::from(error),
+                            |key| {
+                                let shown = path.display();
+                                format!("{shown} has `{key}`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `{key}` from {shown}").into()
+                            },
+                        )
+                    })?
                 }
                 Err(error)
                     if error
@@ -176,7 +186,6 @@ mod unix {
                         .into(),
                 );
             }
-            // Fail closed: a WebSocket on another address never starts.
             if let Some(websocket) = &result.websocket {
                 websocket.check()?;
             }
@@ -198,6 +207,7 @@ mod unix {
         /// unhandled, once the workspace is no longer in it.
         of: Option<Registration>,
         pub(super) completed: Option<Completed>,
+        pub(super) probed: Option<Probed>,
     }
     impl Job {
         /// A client's request, answered on `reply`.
@@ -208,6 +218,7 @@ mod unix {
                 reply,
                 of,
                 completed: None,
+                probed: None,
             }
         }
     }
@@ -242,8 +253,6 @@ mod unix {
                     "state_directory_removed",
                     format!("{} no longer exists", self.path.display()),
                 )),
-                // Unreadable is not proof that it is gone: the next check
-                // looks again.
                 Err(_) => None,
                 Ok(identity) if identity != self.identity => Some((
                     "state_directory_replaced",
@@ -330,19 +339,22 @@ mod unix {
     /// the state owner between requests, so no transaction of its own is
     /// open.
     fn stop(checks: &auto_check::Runs, level: &str, reason: &str, detail: &str, code: i32) -> ! {
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":level,"event":"daemon_stopping","reason":reason,"detail":detail})
-        );
+        stopping(&mut std::io::stderr().lock(), level, reason, detail);
         end(checks, code)
+    }
+
+    fn stopping(out: &mut impl std::io::Write, level: &str, reason: &str, detail: &str) {
+        let _ = crate::text::log_line::write_json_line(
+            out,
+            &serde_json::json!({"level":level,"event":"daemon_stopping","reason":reason,"detail":detail}),
+        );
     }
 
     /// Stops any automatic check still running, then ends the process.
     fn end(checks: &auto_check::Runs, code: i32) -> ! {
         if !checks.cancel_all(CHECKS_STOP_WITHIN) {
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"warn","event":"auto_check_not_stopped","detail":format!("an automatic check was still running {} ms after it was canceled", CHECKS_STOP_WITHIN.as_millis())})
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"auto_check_not_stopped","detail":format!("an automatic check was still running {} ms after it was canceled", CHECKS_STOP_WITHIN.as_millis())}),
             );
         }
         std::process::exit(code)
@@ -419,9 +431,8 @@ mod unix {
                 info.location()
                     .map_or_else(|| "an unknown location".to_owned(), ToString::to_string)
             );
-            eprintln!(
-                "{}",
-                serde_json::json!({"level":"error","event":"daemon_stopping","reason":"panic","thread":thread.name().unwrap_or("unnamed"),"detail":detail})
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"error","event":"daemon_stopping","reason":"panic","thread":thread.name().unwrap_or("unnamed"),"detail":detail}),
             );
             end(&checks, 1)
         }));
@@ -459,7 +470,7 @@ mod unix {
                 serde_json::json!({"level":"error","event":"compaction_failed","detail":error.to_string()})
             }
         };
-        eprintln!("{line}");
+        crate::text::log_line::log_json(&line);
     }
 
     /// Opens, or creates, an owner-only file in the state directory for
@@ -521,7 +532,7 @@ mod unix {
         let generation = store.state().generation();
         let listener = super::endpoint::Listener::bind(&directory)?;
         let (promotion_tick, ticks) = tokio::sync::watch::channel(());
-        tokio::spawn(crate::landing::follow::monitor_deadlines(
+        tokio::spawn(crate::checks::landing::follow::monitor_deadlines(
             directory.clone(),
             ticks,
         ));
@@ -529,27 +540,26 @@ mod unix {
         stop_on_panic(directory.clone(), check_runs.clone());
         let (sender, receiver) = mpsc::sync_channel::<Job>(config.max_clients);
         let workspace_reader = Reader::start(directory.clone(), sender.clone())?;
+        let mut liveness_worker = LivenessWorker::start(sender.clone())?;
         let (scan_sender, scan_receiver) = mpsc::sync_channel(1);
         let (scan_result_sender, scan_results) = mpsc::sync_channel::<ScanResult>(1);
         std::thread::Builder::new()
             .name("langspan-git-reader".into())
             .spawn(move || scan_worker::run(scan_receiver, scan_result_sender))?;
-        // After the owner's store, whose tables they read.
-        let report_sender = start_report_reader(&directory)?;
-        let hub = Hub::start(&directory)?;
+        let report_sender = start_report_reader(&directory, &store)?;
+        let hub = Hub::start(&directory, &store)?;
         let (index_sender, index_receiver) = mpsc::sync_channel::<IndexJob>(1);
         let (transfer_sender, transfer_receiver) = mpsc::sync_channel::<Transfer>(1);
-        {
+        let index_ready = {
             let sender = sender.clone();
-            // Opened here, before the owner thread answers anything, so no
-            // request's reader finds the file without its tables.
-            let index = open_index(&graph_path);
+            let (index, index_ready) = open_index(&graph_path);
             std::thread::Builder::new()
                 .name("langspan-indexer".into())
                 .spawn(move || {
                     index_worker(index_receiver, transfer_receiver, sender, index, generation)
                 })?;
-        }
+            index_ready
+        };
         let (check_sender, check_receiver) = mpsc::sync_channel::<auto_check::Message>(256);
         let write_counts = auto_check::WriteCounts::default();
         {
@@ -581,8 +591,6 @@ mod unix {
             super::wake_worker::start(sender.clone(), directory.clone(), check_runs.clone())?;
         let (notice_sender, notice_receiver) = mpsc::sync_channel::<notify::Notice>(notify::QUEUE);
         {
-            // Read again for each notice, so `langspan notify on|off` needs
-            // no restart.
             let directory = directory.clone();
             std::thread::Builder::new()
                 .name("langspan-notices".into())
@@ -602,18 +610,24 @@ mod unix {
         let (owner_slots, owner_held) = (slots.clone(), held.clone());
         let (owner_activity, owner_hub) = (activity.clone(), hub.clone());
         let max_clients = config.max_clients;
+        struct OwnerGuard {
+            _lock: std::fs::File,
+            _index_ready: super::index_worker::IndexSchemaReady,
+        }
+        let owner_guard = OwnerGuard {
+            _lock: lock,
+            _index_ready: index_ready,
+        };
         std::thread::Builder::new()
             .name("langspan-owner".into())
             .spawn(move || {
-                // Holding the file handle keeps ownership for exactly the writer's lifetime.
-                let _lock = lock;
+                let _owner_guard = owner_guard;
                 let mut handoffs = notify::Handoffs::default();
                 super::wake_worker::record_interrupted(&mut store);
-                // Never waits: a notice that finds the queue full is dropped.
                 let raise = |notice: notify::Notice| {
                     let kind = notice.kind.name();
                     if notice_sender.try_send(notice).is_err() {
-                        eprintln!("{}", serde_json::json!({"level":"info","event":"notice_dropped","kind":kind,"reason":"queue_full"}));
+                        crate::text::log_line::log_json(&serde_json::json!({"level":"info","event":"notice_dropped","kind":kind,"reason":"queue_full"}));
                     }
                 };
                 let mut scan_pending = false;
@@ -628,8 +642,6 @@ mod unix {
                 let mut last_maintenance_error: Option<String> = None;
                 let mut urgent = std::collections::VecDeque::<String>::new();
                 let mut last_scanned = std::collections::HashMap::<String, Instant>::new();
-                // The first compaction runs as the writer starts, then one a
-                // day.
                 let mut next_compaction = Instant::now();
                 let mut next_watch = Instant::now() + WATCH_EVERY;
                 let mut refusals = langspan_core::Refusals::default();
@@ -646,7 +658,13 @@ mod unix {
                                 forward_transfer(store.state(), &transfer_sender, job);
                             } else if is_report(&job.request.command) {
                                 forward_report(&store, &report_sender, job);
-                            } else if let Some((job, inputs)) = workspace_reader.dispatch(&store, job) {
+                            } else if let Some((job, probed)) = liveness_worker.dispatch(&store, job)
+                                && let Some((job, inputs)) = workspace_reader.dispatch(&store, job)
+                            {
+                            let inputs = match probed {
+                                Some(prepared) => Inputs::Prepared(Box::new(prepared)),
+                                None => inputs,
+                            };
                             let touched = touched_workspace(store.state(), &job.request.command);
                             let check_before = auto_check_of(store.state(), &job.request.command);
                             let boundary = boundary_session(&job.request.command);
@@ -658,20 +676,17 @@ mod unix {
                                 interface_message(store.state(), graph_reader.as_ref(), &response),
                             ];
                             for message in messages.into_iter().flatten() {
-                                // Never waits: a full queue loses this one
-                                // trigger, and the session's next one counts.
                                 if let Err(error) = check_sender.try_send(message) {
-                                    eprintln!("{}", serde_json::json!({"level":"warn","event":"auto_check_unavailable","detail":error.to_string()}));
+                                    crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"auto_check_unavailable","detail":error.to_string()}));
                                 }
                             }
-                            // A workspace where a session just acted is scanned ahead of the rest.
                             if let Some(id) = touched
                                 && !urgent.contains(&id)
                                 && urgent.len() < 64
                             {
                                 urgent.push_back(id);
                             }
-                            owner_hub.1.answer(store.state(), response, job.reply); // Retry recovers a committed but dropped reply.
+                            owner_hub.1.answer(store.state(), response, job.reply);
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -683,7 +698,7 @@ mod unix {
                         Err(error) => {
                             let message = error.to_string();
                             if last_maintenance_error.as_ref() != Some(&message) {
-                                eprintln!("{}", serde_json::json!({"level":"error","event":"maintenance_failed","detail":message}));
+                                crate::text::log_line::log_json(&serde_json::json!({"level":"error","event":"maintenance_failed","detail":message}));
                                 last_maintenance_error = Some(message);
                             }
                         }
@@ -691,14 +706,9 @@ mod unix {
                     if let Ok(ScanResult {of, snapshot}) = scan_results.try_recv() {
                         scan_pending = false;
                         let workspace_id = of.workspace_id.clone();
-                        // The same registration: a scan of another root, or
-                        // of the workspace's earlier lifetime, is not
-                        // recorded for this one.
                         let recorded = if of.is_current(store.state()) {
                             snapshot.and_then(|(snapshot, baseline)| {
                                 store.record_verified_scan(&workspace_id, &snapshot, baseline, now)?;
-                                // Hand the scan to the indexer. If it is busy the
-                                // next scan carries the same information.
                                 let _ = index_sender.try_send(IndexJob {
                                     of,
                                     scan: crate::graph::ScanView::of(&snapshot),
@@ -710,9 +720,6 @@ mod unix {
                                 ))
                             }).map_err(|e| e.to_string())
                         } else { Err("workspace changed before the observation could be recorded".into()) };
-                        // The outcome of every attempt is state, not only a log
-                        // line: a failed scan means what LangSpan shows for this
-                        // workspace is as of the last one that completed.
                         if store.state().workspaces().contains_key(&workspace_id) {
                             let command = Command::ObserveScan {
                                 workspace_id: workspace_id.clone(),
@@ -733,19 +740,19 @@ mod unix {
                                 Err(error) => Some(error.to_string()),
                             };
                             if let Some(detail) = failure {
-                                eprintln!("{}", serde_json::json!({"level":"warn","event":"scan_outcome_not_recorded","workspace_id":workspace_id,"detail":detail}));
+                                crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"scan_outcome_not_recorded","workspace_id":workspace_id,"detail":detail}));
                             }
                             observe_elsewhere(&mut store, graph_reader.as_ref(), &workspace_id, now);
                         }
                         match recorded {
                             Ok(_) => {
                                 if scan_errors.remove(&workspace_id).is_some() {
-                                    eprintln!("{}", serde_json::json!({"level":"info","event":"git_observation_recovered","workspace_id":workspace_id}));
+                                    crate::text::log_line::log_json(&serde_json::json!({"level":"info","event":"git_observation_recovered","workspace_id":workspace_id}));
                                 }
                             }
                             Err(detail) => {
                                 if scan_errors.get(&workspace_id) != Some(&detail) {
-                                    eprintln!("{}", serde_json::json!({"level":"warn","event":"git_observation_incomplete","workspace_id":workspace_id,"detail":detail}));
+                                    crate::text::log_line::log_json(&serde_json::json!({"level":"warn","event":"git_observation_incomplete","workspace_id":workspace_id,"detail":detail}));
                                     scan_errors.insert(workspace_id, detail);
                                 }
                             }
@@ -757,8 +764,9 @@ mod unix {
                         next_compaction = Instant::now() + COMPACTION_EVERY;
                         compact_daily(&mut store, days);
                     }
+                    liveness_worker.drain_periodic(&mut store, now);
                     if Instant::now() >= next_liveness {
-                        observe_processes(&mut store, &mut previous_session, now);
+                        liveness_worker.poll_periodic(store.state(), &mut previous_session);
                         let _ = promotion_tick.send(());
                         wakes.tick(store.state());
                         for notice in handoffs.due(store.state(), Instant::now(), handoff_after) {
@@ -766,8 +774,6 @@ mod unix {
                         }
                         next_liveness = Instant::now() + Duration::from_secs(1);
                     }
-                    // Between requests, so nothing this thread writes is cut
-                    // short (issue #239).
                     if let Some(signal) = asked_to_stop.get() {
                         stop(&check_runs, "info", "signal", &format!("received {signal}"), 0);
                     }
@@ -776,9 +782,6 @@ mod unix {
                         if let Some((reason, detail)) = anchor.lost() {
                             stop(&check_runs, "warn", reason, &detail, 1);
                         }
-                        // A running automatic check is activity too: its
-                        // result is still to be recorded. So is a held
-                        // connection: its client is still there.
                         if let Some(limit) = idle_limit
                             && owner_slots.available_permits() == max_clients
                             && owner_held.available_permits() == MAX_HELD
@@ -788,7 +791,6 @@ mod unix {
                             stop(&check_runs, "info", "idle", &format!("no client for {} ms", limit.as_millis()), 0);
                         }
                     }
-                    // Facts already committed, whoever asked for them.
                     owner_hub.committed();
                     let tapped = store.take_tapped();
                     for notice in notify::notices_for(store.state(), &tapped) {
@@ -812,14 +814,11 @@ mod unix {
                             let previous = store.previous_scan(&of.workspace_id);
                             match scan_sender.try_send((of, previous)) {
                                 Ok(()) => { scan_pending = true; }
-                                Err(error) => eprintln!("{}", serde_json::json!({"level":"error","event":"git_worker_unavailable","detail":error.to_string()})),
+                                Err(error) => crate::text::log_line::log_json(&serde_json::json!({"level":"error","event":"git_worker_unavailable","detail":error.to_string()})),
                             }
                         }
                         next_scan = Instant::now() + scan_every;
                     }
-                    // What the automatic-check worker marks a run with. Only
-                    // ever behind the state, so a stale mark refuses a
-                    // comparison and never allows one.
                     let counts = store.state().writes();
                     let mut published = write_counts.lock().unwrap_or_else(|e| e.into_inner());
                     if *published != *counts {
@@ -845,13 +844,13 @@ mod unix {
                 .name("langspan-hosts".into())
                 .spawn(move || host_worker(sender, directory, generation, every))?;
         }
-        let websocket = config.websocket.clone();
+        let websocket = super::websocket::bind(config.websocket.clone()).await?;
         let context = Context::new(sender, config, directory, hub, (slots, held), activity);
-        // Bound before `daemon_ready`, so a refused address stops the start.
-        super::websocket::start(websocket, &context).await?;
-        eprintln!(
-            "{}",
-            serde_json::json!({"level":"info","event":"daemon_ready","generation":generation})
+        if let Some(websocket) = websocket {
+            websocket.serve(&context);
+        }
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level":"info","event":"daemon_ready","generation":generation}),
         );
         accept_socket(listener, context).await
     }
@@ -880,6 +879,7 @@ mod unix {
                 reply,
                 of,
                 completed: None,
+                probed: None,
             })
             .ok()?;
         receive
@@ -917,9 +917,7 @@ mod unix {
     pub(super) fn error(
         id: String,
         generation: u64,
-        // `impl Into<String>` only until the report worker's three string
-        // codes take `ErrorCode` too (#367, second slice).
-        code: impl Into<String>,
+        code: ErrorCode,
         message: impl Into<String>,
     ) -> Response {
         relayed(id, generation, code.into(), message.into())
@@ -1044,8 +1042,6 @@ mod unix {
         let workspace_id = &state.sessions().get(&session_id)?.workspace_id;
         let check = state.auto_checks().get(workspace_id).filter(|_| wrote)?;
         let of = Registration::of(state, workspace_id)?;
-        // Read only for a check with a wider command: one bounded query of
-        // the index's own file.
         let index_scanned = check.on_interface_change.is_some()
             && index_coverage(graph, &of).is_some_and(|coverage| coverage.scanned);
         Some(auto_check::Message::Wrote {
@@ -1142,67 +1138,6 @@ mod unix {
     /// An unchanged process observation younger than this is not recorded
     /// again, nor re-probed when a hook reports it.
     pub(super) const LIVENESS_COALESCE_MS: u64 = 15_000;
-    fn observe_processes(store: &mut Store, after: &mut Option<String>, now: u64) {
-        use std::ops::Bound::{Excluded, Unbounded};
-        let mut observations: Vec<_> = if let Some(cursor) = after.as_ref() {
-            store
-                .state()
-                .session_liveness()
-                .range((Excluded(cursor.clone()), Unbounded))
-                .take(64)
-                .map(|(_, value)| value.clone())
-                .collect()
-        } else {
-            Vec::new()
-        };
-        if observations.is_empty() {
-            observations = store
-                .state()
-                .session_liveness()
-                .values()
-                .take(64)
-                .cloned()
-                .collect();
-        }
-        // One probe for the whole page: on macOS a single process listing.
-        let processes: Vec<_> = observations
-            .iter()
-            .map(|prior| prior.process.clone())
-            .collect();
-        let statuses = crate::process::probe_all(&processes);
-        for (prior, status) in observations.into_iter().zip(statuses) {
-            *after = Some(prior.session_id.clone());
-            let same = prior.generation == store.state().generation() && prior.status == status;
-            // Dead incarnations remain dead. Other unchanged samples are
-            // coalesced, while every transition is recorded at the next poll.
-            if same
-                && (status == langspan_core::LivenessStatus::Exited
-                    || now.saturating_sub(prior.observed_at_ms) < LIVENESS_COALESCE_MS)
-            {
-                continue;
-            }
-            let command = Command::ObserveSessionLiveness {
-                session_id: prior.session_id,
-                process: prior.process,
-                status,
-            };
-            let id = super::internal_request_id("liveness", store.state().generation(), now);
-            let failure = match store.execute(&id, &command, &command, now) {
-                Ok(Execution {
-                    outcome: Outcome::Error { code, message },
-                    ..
-                }) => Some(format!("{code}: {message}")),
-                Ok(_) => None,
-                Err(error) => Some(error.to_string()),
-            };
-            if let Some(detail) = failure {
-                eprintln!(
-                    "{}",
-                    serde_json::json!({"level":"warn","event":"process_observation_failed","detail":detail})
-                );
-            }
-        }
-    }
     fn current_response(store: &Store, id: String, mut execution: Execution) -> Response {
         if let Outcome::Admitted { lease } = &execution.outcome {
             let now = now_ms();
@@ -1247,7 +1182,6 @@ mod unix {
         let reads_blind = reads_blind_in_scope(&request.command);
         let acting = langspan_core::acting_session(&request.command).map(str::to_owned);
         let mut response = answer(store, graph, state_dir, request, inputs);
-        // Refused or retried, the request still shows the session's hook ran.
         if let Some(session_id) = acting {
             super::seen::record(store, session_id, &response.outcome, now_ms());
         }
@@ -1326,7 +1260,6 @@ mod unix {
         if let Err(e) = validate_request_id(&request_id) {
             return relayed(request_id, store.state().generation(), e.code, e.message);
         }
-        // Every client, not only the CLI: the command is stored as it is.
         if let Command::AutoCheckEnable {
             argv,
             on_interface_change,
@@ -1399,9 +1332,6 @@ mod unix {
                     | Command::GraphReferences { .. }
                     | Command::GraphImpact { .. } => graph_query(graph, store.state(), &command)
                         .map_err(|message| (ErrorCode::IndexUnavailable, message)),
-                    // A transfer goes to the indexer before it gets here; one
-                    // that does arrive goes on to the store, which refuses it.
-                    // No other command routes here.
                     _ => break 'index,
                 };
                 return match answer {
@@ -1436,7 +1366,9 @@ mod unix {
             }
         }
         let mut repository = None;
-        let prepared = if let Inputs::Workspace(read) = inputs {
+        let prepared = if let Inputs::Prepared(command) = inputs {
+            *command
+        } else if let Inputs::Workspace(read) = inputs {
             repository = read.repository;
             match read.prepared {
                 Ok(command) => command,
@@ -1493,7 +1425,6 @@ mod unix {
                 if let Outcome::Dashboard { dashboard } = &mut execution.outcome {
                     complete_dashboard(dashboard, store.state(), graph);
                 }
-                // Only the daemon looks at the filesystem.
                 if let Outcome::Workspaces { workspaces, .. } = &mut execution.outcome {
                     for workspace in workspaces {
                         workspace.root_exists = Path::new(&workspace.root).is_dir();
@@ -1536,12 +1467,26 @@ mod unix {
     mod event_paging_tests;
     #[cfg(test)]
     mod frame_tests;
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, unix))]
     mod liveness_tests;
     #[cfg(test)]
     mod registration_tests;
     #[cfg(test)]
     mod retire_tests;
+
+    #[cfg(test)]
+    mod log_line_tests {
+        #[test]
+        fn a_stopping_record_reaches_stderr_in_one_write() {
+            let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+            let detail = "the state owner's store refused a write: disk full; ".repeat(8);
+            super::stopping(&mut out, "error", "store_failed", &detail);
+            assert_eq!(
+                out.single_line(),
+                serde_json::json!({"level":"error","event":"daemon_stopping","reason":"store_failed","detail":detail})
+            );
+        }
+    }
 }
 
 pub use request_id::{coordinator_wire_id, internal_request_id, wake_step_request_id};
@@ -1551,4 +1496,23 @@ pub use unix::run;
 /// (issue #883). A file that cannot be read or breaks a limit is an error.
 pub fn dispatch_granted(state_dir: &std::path::Path) -> Result<bool, crate::Error> {
     unix::Config::read(state_dir).map(|config| config.dispatch)
+}
+
+#[cfg(all(test, unix))]
+mod config_tests {
+    #[test]
+    fn a_config_key_for_a_newer_build_is_refused_naming_the_file_and_key() {
+        let state = std::env::temp_dir().join(format!("ls-config-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        crate::fs::local::replace_private(&state, "config.json", br#"{"from_the_future":1}"#)
+            .unwrap();
+        let shown = state.join("config.json").display().to_string();
+        assert_eq!(
+            super::dispatch_granted(&state).unwrap_err().to_string(),
+            format!(
+                "{shown} has `from_the_future`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from {shown}"
+            )
+        );
+        std::fs::remove_dir_all(state).unwrap();
+    }
 }

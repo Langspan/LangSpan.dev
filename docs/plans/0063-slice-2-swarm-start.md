@@ -307,7 +307,7 @@ Waves:
 
 - **(a) Enter.** Today Enter inspects the selected row. Proposal: the Overview gets a first "Start a swarm" row, selected when nothing needs attention, plus a palette entry and the key `n`. Enter on that row opens the start screen. Accept, or does Enter always start a swarm from the home screen?
 - **(b) Getting back to the control pane** from an agent pane on the private server. Options:
-  - mouse click only;
+  - mouse clicks only;
   - `tmux`'s prefix `C-b` arrow keys;
   - a root-table key such as `F12`, which an agent's TUI might also want.
   - In the owner's `tmux`, their own navigation applies and nothing is bound.

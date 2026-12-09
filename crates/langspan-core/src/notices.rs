@@ -695,8 +695,6 @@ fn follow_renames(state: &mut State, notice: &InterfaceNotice) {
             _ => None,
         };
         if let Some(back) = back {
-            // Only a definition of the renamed one's kind takes its name
-            // back, as the lookup's own check does.
             renames.retain(|rename| rename.name != *back || rename.kind != change.kind);
         }
         if let ("renamed", Some(to), false) = (change.change.as_str(), &change.after_name, moved) {
@@ -726,7 +724,6 @@ fn follow_renames(state: &mut State, notice: &InterfaceNotice) {
             .into_iter()
             .flatten()
         {
-            // Sorted and once each, as a note's paths are recorded.
             if let Some(at) = note.paths.iter().position(|path| path == from) {
                 note.paths[at].clone_from(&notice.path);
                 note.paths.sort();
@@ -1150,8 +1147,6 @@ pub fn call_breaks(
             .flatten()
             .map(|workspace| workspace.root.clone());
         let after = change.after.as_deref().unwrap_or("");
-        // `Some`: a call breaks when its count does not fit; `None`: every
-        // call of the name breaks.
         let fit: Option<Arity> = match change.change.as_str() {
             "signature_changed" => match change.after_arity {
                 Some(arity) if holds(&notice.path, &change.name, after) => Some(arity),
@@ -1217,7 +1212,6 @@ pub(crate) fn decide_interface_shown(
 ) -> Result<Decision, CoreError> {
     current_session(state, session_id)?;
     delivery::validate_told(notice_ids)?;
-    // A notice told before, either way, is not recorded twice.
     let newly_told: Vec<String> = notice_ids
         .iter()
         .filter(|id| !told_notices(state, session_id).any(|told| told.notice_id == **id))
@@ -1292,10 +1286,6 @@ pub(crate) fn decide_between_steps(
         .get(session_id)
         .filter(|activity| activity.generation == state.generation);
     let now_stops = activity.map_or(0, |activity| activity.stops);
-    // The watcher's turn is over once its own prompt's reply
-    // finished, whenever its first answer came, or once any reply
-    // finished after its first ask; an ended or earlier-generation
-    // session has none.
     let open = me.generation == state.generation
         && !activity.is_some_and(|activity| activity.ended)
         && !prompt_id.as_ref().is_some_and(|prompt| {
@@ -1438,11 +1428,6 @@ pub(crate) fn apply_interface_changed(
 ) -> Result<(), CoreError> {
     validate_notice(notice)?;
     validate_known_workspace(state, &notice.workspace_id)?;
-    // An added export is history only (roadmap D4): a new name is
-    // news to no dependent, so it is not held for briefings, recaps,
-    // break alerts or the dashboard, and an addition alone does not
-    // replace the file's held notice or open a workspace's entry.
-    // A private definition moved with its file is history only too.
     follow_renames(state, notice);
     let mut held = notice.clone();
     held.changes
@@ -1452,11 +1437,6 @@ pub(crate) fn apply_interface_changed(
             .interface_notices
             .entry(notice.workspace_id.clone())
             .or_default();
-        // A newer notice for the same file by the same session replaces the
-        // older one and, while that one could still be told, carries the
-        // names it alone changed and the files it listed, so a dependent
-        // not yet told of the older change is still held for it (issue
-        // #895). Another session's notice for the file stays.
         if let Some(at) = notices
             .iter()
             .position(|older| older.path == held.path && older.by_session == held.by_session)
@@ -1503,7 +1483,6 @@ pub(crate) fn apply_interface_dependents_found(
     for file in files {
         validate_relative_path(&file.path)?;
     }
-    // A notice replaced or dropped since then has nothing to add to.
     if let Some(notice) = state
         .interface_notices
         .get_mut(notice_workspace_id)

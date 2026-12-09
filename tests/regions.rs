@@ -10,7 +10,6 @@ use langspan_core::{Command, Event, Outcome, Region};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
@@ -76,28 +75,14 @@ impl Fixture {
 
     /// Runs the hook; returns its diagnostic and its stdout.
     fn hook(&self, adapter: &str, event: &Value) -> (Value, String) {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", adapter, "--workspace", "demo", "--root"])
-            .arg(self.root())
-            .arg("--state-dir")
-            .arg(self.state_dir())
-            .args(["--ttl-ms", "30000"])
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_call(
+            &self.state_dir(),
+            adapter,
+            "demo",
+            &self.root(),
+            &["--ttl-ms", "30000"],
+            event,
+        );
         let stdout = String::from_utf8(output.stdout).unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
@@ -199,7 +184,6 @@ fn two_claude_sessions_editing_different_functions_of_one_file_are_both_admitted
         (alice["coverage"].as_str(), stdout.as_str()),
         (Some("admitted"), "")
     );
-    // Alice's admission is current: her tool has not reported back.
     let (bob, stdout) = f.hook(
         "claude-code",
         &f.claude(BOB, "toolu_b", "    2\n", "    20\n"),
@@ -226,7 +210,6 @@ fn a_second_edit_of_the_same_function_is_denied_with_a_reason_naming_it() {
         .0["coverage"],
         "admitted"
     );
-    // Another line, the same function.
     let (bob, stdout) = f.hook(
         "claude-code",
         &f.claude(BOB, "toolu_b", "let one = 1;", "let one = 10;"),
@@ -250,7 +233,6 @@ fn an_edit_that_cannot_be_placed_is_held_as_the_whole_file() {
         .0["coverage"],
         "admitted"
     );
-    // `}` occurs twice: the edit's place is ambiguous.
     let (bob, stdout) = f.hook("claude-code", &f.claude(BOB, "toolu_b", "}\n", "};\n"));
     assert_eq!(bob["coverage"], "denied");
     let reason = reason(&stdout);
@@ -276,7 +258,6 @@ fn a_codex_patch_and_a_claude_edit_in_different_functions_are_both_admitted() {
         (Some("admitted"), ""),
         "{codex}"
     );
-    // The same function from Codex is denied.
     let same = "*** Begin Patch\n*** Update File: src/lib.rs\n@@\n     let one = 1;\n-    one\n+    one * 2\n }\n*** End Patch";
     let (codex, stdout) = f.hook("codex", &f.codex("call_alpha", same));
     assert_eq!(codex["coverage"], "denied");

@@ -17,7 +17,6 @@ use support::git;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
@@ -100,27 +99,8 @@ impl Fixture {
         }
     }
     fn run(&self, vendor: &str, event: &Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.state_dir())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.root())
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output =
+            support::hook_call(&self.state_dir(), vendor, "work", &self.root(), &[], event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -256,9 +236,6 @@ fn many_turns_while_peers_keep_to_the_same_files_repeat_nothing_after_the_first(
     assert!(context.contains(r#""b.txt""#), "{context}");
     assert!(context.contains(r#""src/c.rs""#), "{context}");
 
-    // Carol keeps editing the same two files, in turn, so the order of her
-    // recent edits keeps changing; Bob keeps holding his. Alice takes many
-    // turns, each with a tool call of her own on a file nobody else touches.
     for turn in 0..6 {
         let file = if turn % 2 == 0 { "b.txt" } else { "src/c.rs" };
         f.write(
@@ -295,7 +272,6 @@ fn peers_a_full_briefing_could_not_show_are_named_at_the_next_prompt() {
         .map(|n| format!("{n}{n}{n}{n}{n}{n}{n}{n}-0000-4000-8000-00000000000{n}"))
         .collect();
     let line = |peer: &str| format!("claude-code session {}", &peer[..8]);
-    // Each peer's line fits whole; the five together do not.
     for (n, peer) in peers.iter().enumerate() {
         for file in 0..4 {
             let name = format!("peer{n}_{file}_{}.txt", "x".repeat(90));
@@ -338,22 +314,16 @@ fn when_a_peer_changes_something_the_next_turn_names_only_that_change() {
     assert!(f.start_session(ALICE).context.is_some());
     assert_eq!(added(&f.prompt(ALICE)), "");
 
-    // Carol edits a file she had not touched.
     f.write(CAROL, "carol-3", "e.txt", "new\n");
     let changed = f.prompt(ALICE);
     let context = changed.context.expect("the change reaches the next turn");
     assert!(context.contains(r#""e.txt""#), "{context}");
     assert!(context.contains(CAROL_LINE), "{context}");
-    // Nothing Alice was already told comes again: not Bob's hold, not
-    // Carol's earlier files.
     for told in [r#""a.txt""#, r#""b.txt""#, r#""src/c.rs""#, BOB_LINE] {
         assert!(!context.contains(told), "{told} repeated: {context}");
     }
-    // Nor a count of what it left out and a pointer at the full view: the
-    // skill names `langspan_brief` once (issue #871).
     assert!(!context.contains("langspan_brief"), "{context}");
 
-    // The full view is there on request, every peer's work in it.
     let session = format!("claude-code.{ALICE}");
     let full = f.cli(&["brief", &session, "--request-id", "full-view"]);
     for part in [BOB_LINE, r#""a.txt""#, r#""b.txt""#, r#""e.txt""#] {
@@ -362,7 +332,6 @@ fn when_a_peer_changes_something_the_next_turn_names_only_that_change() {
             "{part} missing from the full view: {full}"
         );
     }
-    // Asking did not use anything up: the next turn is still quiet.
     assert_eq!(added(&f.prompt(ALICE)), "");
 }
 
@@ -379,13 +348,10 @@ fn a_hold_on_a_file_the_session_works_on_repeats_when_it_acts_on_that_file_again
     assert!(told.contains("shares files with your work"), "{told}");
     assert!(told.contains(r#"editing now: "a.txt""#), "{told}");
 
-    // Alice works elsewhere: the hold is not repeated.
     let elsewhere = f.write(ALICE, "alice-2", "d.txt", "x\n");
     assert_eq!(added(&elsewhere), "");
     assert_eq!(added(&f.prompt(ALICE)), "");
 
-    // Alice reads the held file again: the hold still applies, so it is
-    // told again, beside the read.
     let again = f.read(ALICE, "alice-3", "a.txt");
     let context = again
         .context
@@ -393,7 +359,6 @@ fn a_hold_on_a_file_the_session_works_on_repeats_when_it_acts_on_that_file_again
     assert!(context.contains(CAROL_LINE), "{context}");
     assert!(context.contains(r#"editing now: "a.txt""#), "{context}");
     assert!(context.contains("shares files with your work"), "{context}");
-    // Once only: her next turn, without another act on a.txt, is quiet.
     assert_eq!(added(&f.prompt(ALICE)), "");
 }
 
@@ -408,8 +373,6 @@ fn a_typical_session_stays_within_the_context_budget_per_turn_and_status_shows_i
     let f = Fixture::new();
     two_peers_at_work(&f);
     f.start_session(ALICE);
-    // Twelve turns of three tool calls each; now and then a peer starts on a
-    // new file, and between those it keeps to its own.
     let turns = 12;
     for turn in 0..turns {
         let file = match turn % 4 {
@@ -450,7 +413,6 @@ fn a_typical_session_stays_within_the_context_budget_per_turn_and_status_shows_i
         per_turn <= BUDGET_BYTES_PER_TURN,
         "{per_turn} bytes per turn, over the budget of {BUDGET_BYTES_PER_TURN}: {context}"
     );
-    // The text view says it in bytes and in estimated tokens.
     let text = f.cli(&["status"]);
     let line = text
         .lines()
@@ -503,7 +465,6 @@ fn a_turn_is_counted_before_its_briefing_is_asked_for() {
         2,
         "{order:?}"
     );
-    // The two records add up as one did: every byte placed, in its turn.
     let status: Value = serde_json::from_str(&f.cli(&["status", "--json"])).unwrap();
     let context = &status["outcome"]["state"]["activity"][&session]["context"];
     assert_eq!(context["turns"], 2, "{context}");
@@ -531,7 +492,6 @@ fn a_turn_is_counted_before_its_briefing_is_asked_for() {
 fn an_earlier_client_reads_activity_given_in_parts_without_the_fields_version_7_added() {
     let f = Fixture::new();
     two_peers_at_work(&f);
-    // Long paths Alice has read make her activity larger than a small page.
     for n in 0..8 {
         let file = format!("{}{n}.txt", "long-name-".repeat(20));
         fs::write(f.root().join(&file), "hello\n").unwrap();

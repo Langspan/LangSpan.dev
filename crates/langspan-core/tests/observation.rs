@@ -13,8 +13,6 @@ use langspan_core::{
 /// observation may update the advisory record of what a session last
 /// touched; it may change nothing else.
 fn authority(state: &State) -> serde_json::Value {
-    // Counted writes mark automatic-check reruns, and who wrote when marks
-    // a check's comparison with its baseline; they grant nothing.
     let mut record = serde_json::to_value(SnapshotRecord::of(state)).unwrap();
     let top = record.as_object_mut().unwrap();
     top.remove("first_writes");

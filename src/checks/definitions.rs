@@ -290,7 +290,7 @@ fn index(
     let graph = |source: &[u8]| -> Result<FileGraph, String> {
         let mut graph = langspan_graph::extract(language, source)?;
         langspan_graph::digest_blocks(&mut graph, source, |block| {
-            crate::sha256::hex(&crate::sha256::digest(block))
+            crate::ids::sha256::hex(&crate::ids::sha256::digest(block))
         });
         Ok(graph)
     };
@@ -301,8 +301,6 @@ fn index(
             .iter()
             .find(|s| s.exported && s.name == name && s.kind == kind)
     }
-    // A partial parse is not trusted to report changes, but any new or modified
-    // exported symbol still marks the name as the branch's own.
     let changes = if old.partial || new.partial {
         for sym in new.symbols.iter().filter(|s| s.exported) {
             let kept = old.symbols.iter().any(|was| {
@@ -349,7 +347,6 @@ fn index(
                 branch.added.insert((family(language), change.name));
                 continue;
             }
-            // Multiple definitions share the name: calls are ambiguous from text alone.
             Change::DefinitionsAdded { .. } | Change::DefinitionsRemoved { .. } => continue,
         };
         branch.changed.push(Definition {
@@ -653,8 +650,6 @@ mod tests {
     #[test]
     fn a_branch_that_changes_or_defines_the_name_itself_is_not_told_about_it() {
         let base = "pub fn save(x: u32) {}\n";
-        // It adds a call that fits its own new version of `save`, and a
-        // call with one argument alongside a definition of its own.
         let own = branch(
             "own",
             &[
@@ -683,8 +678,6 @@ mod tests {
         assert_eq!(clean("ééé", 5), "éé");
     }
 
-    // Review follow-ups #265.
-
     #[test]
     fn a_call_with_more_arguments_than_an_arity_states_is_not_a_finding() {
         let base = "export function save(...rest: number[]) {}\n";
@@ -699,7 +692,6 @@ mod tests {
 
     #[test]
     fn a_name_the_branch_renamed_a_definition_to_is_its_own() {
-        // It renames `store` to `save` and calls its own `save`.
         let own = branch(
             "own",
             &[
@@ -714,11 +706,8 @@ mod tests {
         assert_eq!(found(&[sync(), own]).0, Vec::new());
     }
 
-    // Review follow-up on #279 (#285).
     #[test]
     fn a_definition_of_the_name_in_another_language_is_not_the_branch_own() {
-        // It adds a TypeScript `save`, or changes a Python one, then calls
-        // the Rust `save` the way `sync` no longer takes.
         let elsewhere = [
             ("web/save.ts", "", "export function save() {}\n"),
             (
@@ -760,13 +749,10 @@ mod tests {
 
     #[test]
     fn a_file_that_did_not_parse_completely_changes_no_definition() {
-        // Its parse finds nothing defined, which is not evidence `save` went.
         let edit = branch("edit", &[("src/s.rs", "pub fn save(x: u32) {}\n", ")\n")]);
         let caller = branch("caller", &[("src/i.rs", "", "fn c() { save(1); }\n")]);
         assert_eq!(found(&[edit, caller]).0, Vec::new());
     }
-
-    // Review follow-up #265: comparison work is bounded.
 
     fn sync_and_callers(lines: usize, line: &str) -> [Branch; 2] {
         let calls: String = (0..lines).map(|_| format!("{line}\n")).collect();
@@ -785,7 +771,6 @@ mod tests {
 
     #[test]
     fn findings_past_the_bound_are_counted_once_per_line() {
-        // Two calls on one line are one finding, past the bound as well.
         let branches = sync_and_callers(40, "fn c() { save(1); save(2); }");
         let (findings, more, cut) = compare(&branches, far());
         assert_eq!(findings.len(), MAX_SYMBOL_FINDINGS);
@@ -802,9 +787,6 @@ mod tests {
     fn far() -> Instant {
         Instant::now() + Duration::from_secs(3600)
     }
-
-    // Review follow-up on #279: a partial parse still names the branch's own
-    // definitions.
 
     /// `first`, then more exported functions than one parse extracts.
     fn past_the_symbol_bound(first: &str) -> String {
@@ -871,8 +853,6 @@ mod tests {
 
     #[test]
     fn a_definition_a_partial_file_keeps_unchanged_is_not_the_branch_own() {
-        // `save` is in the file before and after, as it was: a call to it
-        // still breaks against the other branch's change.
         let big = past_the_symbol_bound("pub fn save(x: u32) {}");
         let caller = branch(
             "caller",

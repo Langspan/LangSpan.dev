@@ -220,9 +220,7 @@ fn an_intent_reaches_the_subscribers_of_its_files_only() {
     let plan = intent("app", "alice", &["src/a.rs"]);
     assert!(on_a.delivers_intent(&plan));
     assert!(!on_b.delivers_intent(&plan));
-    // A symbol key of the file sees its file's intent.
     assert!(below.delivers_intent(&plan));
-    // Not another workspace, and not the subscriber's own intent.
     assert!(!on_a.delivers_intent(&intent("other", "alice", &["src/a.rs"])));
     assert!(!on_a.delivers_intent(&intent("app", "bob", &["src/a.rs"])));
 }

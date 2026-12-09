@@ -86,11 +86,17 @@ fn buffer(bytes: &Mutex<Vec<u8>>) -> Result<std::sync::MutexGuard<'_, Vec<u8>>, 
         .map_err(|_| RunError::Read(io::Error::other("output reader failed")))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadPolicy {
+    ReadToEnd,
+    SingleReadBestEffort,
+}
+
 /// Keeps the bytes read so far available to the caller at its deadline.
 fn read_pipe(
     pipe: Option<impl Read + Send + 'static>,
     limit: Capture,
-    first_read_only: bool,
+    policy: ReadPolicy,
     done: mpsc::Sender<Result<(), RunError>>,
 ) -> Arc<Mutex<Vec<u8>>> {
     let bytes = Arc::new(Mutex::new(Vec::new()));
@@ -108,12 +114,13 @@ fn read_pipe(
                         {
                             break Err(e);
                         }
-                        if first_read_only || Arc::strong_count(&kept) == 1 {
+                        if policy == ReadPolicy::SingleReadBestEffort
+                            || Arc::strong_count(&kept) == 1
+                        {
                             break Ok(());
                         }
                     }
-                    // Dispatch historically treats an unreadable prefix as empty.
-                    Err(_) if first_read_only => break Ok(()),
+                    Err(_) if policy == ReadPolicy::SingleReadBestEffort => break Ok(()),
                     Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                     Err(e) => break Err(RunError::Read(e)),
                 }
@@ -161,15 +168,42 @@ pub(crate) fn run_to_stderr(
         child.try_wait()
     });
     if !matches!(&result, Ok(Some(status)) if status.code().is_some()) {
-        stop(&mut child, &group)?;
+        stop(child, &group)?;
     }
     result
 }
 
-fn stop(child: &mut Child, group: &super::group::ProcessGroup) -> io::Result<()> {
-    let _ = group.kill();
-    let _ = child.kill();
-    child.wait().map(|_| ())
+/// Maximum time `stop` waits for a killed child to exit before returning.
+const STOP_WAIT: Duration = Duration::from_secs(1);
+
+fn stop(child: Child, group: &super::group::ProcessGroup) -> io::Result<()> {
+    stop_with(child, |child| {
+        let _ = group.kill();
+        let _ = child.kill();
+    })
+}
+
+fn stop_with(mut child: Child, kill: impl FnOnce(&mut Child)) -> io::Result<()> {
+    kill(&mut child);
+    if poll_until(Instant::now() + STOP_WAIT, Duration::from_millis(5), || {
+        child.try_wait()
+    })?
+    .is_none()
+    {
+        let pid = child.id();
+        crate::text::log_line::log_json(&serde_json::json!({
+            "level": "warn",
+            "event": "child_reap_deferred",
+            "pid": pid,
+            "wait_ms": u64::try_from(STOP_WAIT.as_millis()).unwrap_or(u64::MAX),
+        }));
+        let _ = std::thread::Builder::new()
+            .name("langspan-reap".into())
+            .spawn(move || {
+                let _ = child.wait();
+            });
+    }
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -204,7 +238,7 @@ pub(crate) fn exchange<T: Send + 'static>(
         rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))?
     })();
     if result.is_err() || !matches!(wait_until(&mut child, deadline), Ok(Some(_))) {
-        stop(&mut child, &group)?;
+        stop(child, &group)?;
     }
     result
 }
@@ -350,8 +384,13 @@ fn execute(
         }
         let pipes = usize::from(child.stdout.is_some()) + usize::from(child.stderr.is_some());
         let (tx, rx) = mpsc::channel();
-        let stdout = read_pipe(child.stdout.take(), stdout_limit, after_exit, tx.clone());
-        let stderr = read_pipe(child.stderr.take(), stderr_limit, after_exit, tx);
+        let policy = if after_exit {
+            ReadPolicy::SingleReadBestEffort
+        } else {
+            ReadPolicy::ReadToEnd
+        };
+        let stdout = read_pipe(child.stdout.take(), stdout_limit, policy, tx.clone());
+        let stderr = read_pipe(child.stderr.take(), stderr_limit, policy, tx);
         for _ in 0..pipes {
             let read = if cancel.is_some() {
                 poll_until_cancelled(deadline, Duration::from_millis(1), cancel, || {
@@ -399,7 +438,7 @@ fn execute(
 
     // Successful helpers (a private tmux server or Git credential cache) may outlive the client.
     if !matches!(result, Ok(BoundedOutput::Exited { .. })) {
-        stop(&mut child, &group).map_err(RunError::Wait)?;
+        stop(child, &group).map_err(RunError::Wait)?;
     }
     result
 }
@@ -638,5 +677,45 @@ mod tests {
         .unwrap();
         assert!(matches!(result, BoundedOutput::TimedOut { .. }));
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn stop_returns_within_bound_when_child_does_not_exit() {
+        let child = Command::new("/bin/sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = rustix::process::Pid::from_child(&child);
+        let (done_tx, done_rx) = mpsc::channel();
+        let started = Instant::now();
+        let handle = std::thread::spawn(move || {
+            let result = stop_with(child, |_| {});
+            let _ = done_tx.send(result.is_ok());
+        });
+        let finished = done_rx.recv_timeout(Duration::from_secs(3));
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        handle.join().unwrap();
+        assert_eq!(
+            finished,
+            Ok(true),
+            "stop waited unboundedly after {:?}",
+            started.elapsed()
+        );
+        assert!(
+            poll_until(
+                Instant::now() + Duration::from_secs(2),
+                Duration::from_millis(5),
+                || Ok(
+                    (rustix::process::test_kill_process(pid) == Err(rustix::io::Errno::SRCH))
+                        .then_some(())
+                ),
+            )
+            .unwrap()
+            .is_some(),
+            "deferred reaper did not reap the child after it exited"
+        );
     }
 }

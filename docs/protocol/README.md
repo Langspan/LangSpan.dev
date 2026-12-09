@@ -371,7 +371,7 @@ Capability `versioned_keys` (ADR 0043, "The unit"). A **key** is
 with 1 to 8 names, outermost first. A file key encloses every symbol key of
 its path; a symbol key encloses every key whose names it is a prefix of. A
 **key hash** is a digest, or `missing`. The coordinator keeps, per workspace,
-each key's **version**, a number it assigns in order to every recorded
+each key's **version**, a sequential number it assigns to every recorded
 change, and its last reported hash.
 
 A **keyed write** has `key`, `kind` (`body_edit`, `signature_change`,

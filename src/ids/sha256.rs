@@ -13,7 +13,6 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
-    // FIPS 180-4 / NIST CAVP example vectors, including the two-block boundary.
     #[test]
     fn matches_published_vectors() {
         let cases: [(&[u8], &str); 4] = [

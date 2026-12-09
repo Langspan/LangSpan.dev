@@ -1,7 +1,3 @@
-// The client against the real coordinator binary over its real socket: what
-// these tests verify is the operating system's socket, the owner-only file
-// checks and the coordinator's answers, which no in-process test reaches.
-// Build the binary first (`cargo build`); LANGSPAN_BIN names another one.
 
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -153,7 +149,6 @@ test("a state directory open to others is refused before connecting", async () =
   await connect(stateDir).request({ op: "status" });
 });
 
-/** A peer on an owner-only socket that answers as `answer` says, which no coordinator does. */
 async function fakePeer(answer: (socket: import("node:net").Socket) => void): Promise<{ dir: string; server: Server }> {
   const dir = await mkdtemp(join(tmpdir(), "langspan-ts-peer-"));
   const server = createServer(answer);

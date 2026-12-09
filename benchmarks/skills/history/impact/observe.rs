@@ -1,4 +1,3 @@
-// The verifier supplies a socket and a lease ID. This adapter reports the subject's answer.
 #[test]
 fn impact_observe_lease() {
     let fixture = std::mem::ManuallyDrop::new(Fixture {

@@ -14,8 +14,6 @@ fn repo() -> std::path::PathBuf {
 
 fn python(args: &[&str]) -> (bool, String) {
     let output = Command::new("python3")
-        // -I: ignore the environment and the user's site packages; -B: write
-        // no bytecode beside the scripts.
         .args(["-I", "-B"])
         .args(args)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -37,8 +35,6 @@ fn the_skill_runner_reports_incomplete_host_sessions() {
 
 #[test]
 fn independent_engineering_oracles_reject_the_known_defects() {
-    // This target runs only repository-owned controls. Live model candidates
-    // use the offline container in benchmarks/skills/outcomes/executor.py.
     let (ok, report) = python(&["benchmarks/skills/outcomes/test_fixtures.py"]);
     assert!(ok, "{report}");
 }
@@ -79,6 +75,22 @@ fn knowledge_copy(name: &str) -> std::path::PathBuf {
         std::os::unix::fs::symlink(format!("../../.agents/skills/{name}"), links.join(name))
             .unwrap();
     }
+    let standard = fs::read_to_string(root.join("docs/engineering-standard.md")).unwrap();
+    for token in standard.split('`').skip(1).step_by(2) {
+        if token.is_empty()
+            || token.contains(' ')
+            || token.starts_with('/')
+            || token.contains("..")
+            || !repo().join(token).is_file()
+        {
+            continue;
+        }
+        let stub = root.join(token);
+        if !stub.exists() {
+            fs::create_dir_all(stub.parent().unwrap()).unwrap();
+            fs::write(&stub, "").unwrap();
+        }
+    }
     assert!(skills.is_dir());
     root
 }
@@ -105,8 +117,6 @@ fn the_knowledge_check_fails_when_a_principle_disappears() {
     ]);
     let _ = fs::remove_dir_all(&root);
     assert!(!ok, "a removed principle passed the check");
-    // The skills that name VER-007 also complain; this line comes only from
-    // the list of principles that must never disappear.
     assert!(report.contains("principle VER-007 disappeared"), "{report}");
 }
 
@@ -291,4 +301,128 @@ fn the_knowledge_check_skips_only_when_the_catalog_and_skills_are_both_absent() 
         "{report}"
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_knowledge_check_requires_each_superseded_principle_to_name_an_active_replacement() {
+    if !repo().join("docs/engineering/catalog.md").is_file() {
+        eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to mutate");
+        return;
+    }
+    let replace_ver007 = |root: &std::path::Path, defined: &str| {
+        let catalog = root.join("docs/engineering/catalog.md");
+        let text = fs::read_to_string(&catalog).unwrap();
+        let mut replaced = false;
+        let updated: String = text
+            .lines()
+            .map(|line| {
+                if line.starts_with("| VER-007 |") {
+                    replaced = true;
+                    format!("| VER-007 | Test integrity | {defined} | SRC-001 |\n")
+                } else {
+                    format!("{line}\n")
+                }
+            })
+            .collect();
+        assert!(replaced, "VER-007 row not found in catalog");
+        fs::write(&catalog, updated).unwrap();
+    };
+    for (case, defined, expected) in [
+        (
+            "bare",
+            "Superseded",
+            "VER-007 is superseded and must name its replacement ID as 'Superseded by ID'",
+        ),
+        (
+            "missing",
+            "Superseded by VER-999",
+            "VER-007 is superseded by VER-999, whose replacement chain does not end at an active principle (stopped at VER-999)",
+        ),
+        (
+            "cycle",
+            "Superseded by VER-007",
+            "VER-007 is superseded by VER-007, whose replacement chain does not end at an active principle (stopped at VER-007)",
+        ),
+    ] {
+        let root = knowledge_copy(&format!("sup-{case}"));
+        replace_ver007(&root, defined);
+        let (ok, report) = python(&[
+            "scripts/knowledge-check.py",
+            "--check",
+            root.to_str().unwrap(),
+        ]);
+        let _ = fs::remove_dir_all(&root);
+        assert!(!ok, "{case}: invalid superseded row passed the check");
+        assert!(report.contains(expected), "{case}: {report}");
+    }
+    let root = knowledge_copy("sup-valid");
+    replace_ver007(&root, "Superseded by VER-001");
+    let (_, report) = python(&[
+        "scripts/knowledge-check.py",
+        "--check",
+        root.to_str().unwrap(),
+    ]);
+    let _ = fs::remove_dir_all(&root);
+    assert!(
+        !report.contains("VER-007") && !report.contains("superseded"),
+        "valid superseded row triggered a superseded error: {report}"
+    );
+}
+
+#[test]
+fn the_knowledge_check_requires_each_principle_criterion_to_name_a_check_or_convention() {
+    if !repo().join("docs/engineering/catalog.md").is_file() {
+        eprintln!("skipped: no docs/engineering/catalog.md, so no engineering knowledge to mutate");
+        return;
+    }
+    let original_row = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | Convention: a reviewer judges whether the feedback is noticeable. |";
+    let expected = "docs/engineering-standard.md: Hitstop: its criterion names no existing check and isn't marked Convention:; name the file that enforces it or start with \"Convention: <why a person must judge it>\"";
+    let clean = knowledge_copy("crit-clean");
+    let (_, report) = python(&[
+        "scripts/knowledge-check.py",
+        "--check",
+        clean.to_str().unwrap(),
+    ]);
+    let _ = fs::remove_dir_all(&clean);
+    assert!(
+        !report.contains("its criterion names no existing check"),
+        "clean copy triggered a criterion error: {report}"
+    );
+    for (case, criterion) in [
+        ("neither", "Check that feedback is noticeable."),
+        ("missing-path", "`tests/no_such_check.rs`."),
+        ("bare-convention", "Convention:"),
+    ] {
+        let root = knowledge_copy(&format!("crit-{case}"));
+        let standard = root.join("docs/engineering-standard.md");
+        let text = fs::read_to_string(&standard).unwrap();
+        assert!(text.contains(original_row), "Hitstop row not found");
+        let replacement = format!(
+            "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | {criterion} |"
+        );
+        fs::write(&standard, text.replace(original_row, &replacement)).unwrap();
+        let (ok, report) = python(&[
+            "scripts/knowledge-check.py",
+            "--check",
+            root.to_str().unwrap(),
+        ]);
+        let _ = fs::remove_dir_all(&root);
+        assert!(!ok, "{case}: invalid criterion passed the check");
+        assert!(report.contains(expected), "{case}: {report}");
+    }
+    let root = knowledge_copy("crit-script");
+    let standard = root.join("docs/engineering-standard.md");
+    let text = fs::read_to_string(&standard).unwrap();
+    let replacement = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | `scripts/ratchets.py`. |";
+    fs::write(&standard, text.replace(original_row, replacement)).unwrap();
+    let (_, report) = python(&[
+        "scripts/knowledge-check.py",
+        "--check",
+        root.to_str().unwrap(),
+    ]);
+    let _ = fs::remove_dir_all(&root);
+    assert!(
+        !report.contains("Hitstop") && !report.contains("its criterion names no existing check"),
+        "criterion naming an existing script failed the check: {report}"
+    );
 }

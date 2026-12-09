@@ -167,7 +167,6 @@ mod tests {
         );
         let moved = [symbol("src/net.rs", 9, "function")];
         assert!(refused(&moved, complete(), &[], false).contains("index is behind"));
-        // A method's member calls are calls.
         let method = [symbol("src/net.rs", 1, "method")];
         assert_eq!(refused(&method, complete(), &member, false), "");
     }

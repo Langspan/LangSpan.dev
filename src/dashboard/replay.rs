@@ -37,7 +37,6 @@ pub(super) fn read(dir: &Path) -> Value {
         .collect();
     let arm = |name: &str| -> Vec<&Value> {
         let mut found: Vec<&Value> = records.iter().filter(|r| text(r, "arm") == name).collect();
-        // Newest first; an RFC 3339 UTC time sorts as text.
         found.sort_by(|a, b| text(b, "started_at").cmp(text(a, "started_at")));
         found
     };
@@ -104,13 +103,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("langspan-replay-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        // Nothing yet: the answer names the fix.
         let empty = read(&root);
         assert_eq!(empty["available"], false);
         assert!(text(&empty, "error").contains("--replay"));
         write(&root, "a", &rec("worktrees", 1, "2026-11-01T00:00:00Z"));
         write(&root, "b", &rec("langspan", 1, "2026-11-01T00:05:00Z"));
-        // A newer run of another seed pairs with nothing, so the older pair wins.
         write(&root, "c", &rec("worktrees", 9, "2026-11-02T00:00:00Z"));
         write(&root, "d", &rec("langspan", 1, "2026-11-03T00:00:00Z"));
         fs::write(root.join("e"), "not a directory").unwrap();

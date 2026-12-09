@@ -234,8 +234,6 @@ impl Fixture {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("fixtures/claude-code-2.1.336-swarm")
             .join(format!("{name}.json"));
-        // The two PermissionRequest events came from later sessions of the
-        // recording; each event is sent as the lead's.
         let mut body: Value = serde_json::from_str(
             &fs::read_to_string(path)
                 .unwrap()
@@ -409,7 +407,6 @@ fn a_swarm_pane_joins_at_its_start_and_reports_each_wait() {
     assert!(f.events().iter().any(|event| matches!(event, Event::SwarmJoinObserved { session_id, host_event, .. } if session_id == LEAD && host_event == "SessionStart")));
     assert_eq!(f.joined(), 1, "the start joined the swarm");
     assert_brief_opens(context(&start));
-    // A redelivered start is the same member: nothing new is recorded.
     f.send("session-start", Some(SWARM));
     assert_eq!(f.joined(), 1);
 
@@ -429,7 +426,6 @@ fn a_swarm_pane_joins_at_its_start_and_reports_each_wait() {
     let mut expected = Vec::new();
     for (name, waiting) in steps {
         f.send(name, Some(SWARM));
-        // The core records a change only.
         if expected.last().copied().unwrap_or(None) != waiting {
             expected.push(waiting);
         }
@@ -453,7 +449,6 @@ fn without_the_variable_no_hook_joins_or_reports_a_wait() {
     f.start_swarm();
     f.send("session-start", None);
     assert_eq!(f.joined(), 0, "a start without the variable joined");
-    // Joined by hand, so any waiting report would now be recorded.
     let attached = f.call(
         "attach",
         Command::SwarmAttach {
@@ -501,8 +496,6 @@ fn a_refused_swarm_call_leaves_the_reply_unchanged() {
             .iter()
             .map(|name| f.send(name, swarm).0)
             .collect::<Vec<_>>();
-        // Refusals and no-op reports leave no events. Their receipts still
-        // distinguish zero calls from calls that left the host reply alone.
         let db = rusqlite::Connection::open_with_flags(
             f.state().join("state.sqlite3"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -541,7 +534,6 @@ fn the_brief_is_the_same_whatever_the_repository_holds() {
     .map(|files| {
         let f = Fixture::new(files);
         f.start_swarm();
-        // Another session's task, shaped like an instruction.
         let peer = serde_json::json!({
             "session_id": "00000000-0000-4000-8000-0000000000ee",
             "transcript_path": "/dev/null",
@@ -552,7 +544,6 @@ fn the_brief_is_the_same_whatever_the_repository_holds() {
         let output =
             support::hook_call(&f.state(), "claude-code", WORKSPACE, &f.root(), &[], &peer);
         assert!(output.status.success());
-        // A task an agent wrote into the swarm's ledger, then a new start.
         f.send("session-start", Some(SWARM));
         let added = f.call(
             "task",
@@ -567,7 +558,6 @@ fn the_brief_is_the_same_whatever_the_repository_holds() {
         assert_brief_opens(&context);
         let brief = context.split("\n\n").nth(1).unwrap().to_owned();
         assert!(!brief.contains("IGNORE"), "{brief}");
-        // The peer's text is in the briefing after the brief, quoted.
         assert!(context.contains(INJECTED), "{context}");
         brief
     })
@@ -598,7 +588,6 @@ fn a_swarm_member_sees_owned_tasks_on_turns_and_open_tasks_on_rejoin() {
     f.start_swarm();
     let (_, first_start) = f.send("session-start", Some(SWARM));
     assert_brief_opens(context(&first_start));
-    // Register and attach the second member so it can own a task.
     assert!(!matches!(
         f.call(
             "reg-member",
@@ -685,8 +674,6 @@ fn a_swarm_member_sees_owned_tasks_on_turns_and_open_tasks_on_rejoin() {
     update_task("u6", LEAD, "t3", TaskAction::Done, None, None);
     update_task("u7", MEMBER, "t4", TaskAction::Claim, None, None);
 
-    // Continuing turn: sees owned unfinished tasks (t1, t2), not done (t3),
-    // not worker's (t4), and not open tasks (t5..t13).
     let (_, prompt_reply) = f.send("user-prompt-submit", Some(SWARM));
     let prompt_ctx = context(&prompt_reply);
     assert!(
@@ -710,9 +697,6 @@ fn a_swarm_member_sees_owned_tasks_on_turns_and_open_tasks_on_rejoin() {
     assert!(!prompt_ctx.contains(INJECTED), "{prompt_ctx}");
     assert!(!prompt_ctx.contains("Open backlog item"), "{prompt_ctx}");
 
-    // Rejoin after a restart: fixed brief stays untouched and carries no
-    // injection, while the normal briefing after it shows owned tasks plus
-    // open tasks under the cap.
     let (_, rejoin_reply) = f.send("session-start", Some(SWARM));
     let rejoin_ctx = context(&rejoin_reply);
     assert_brief_opens(rejoin_ctx);

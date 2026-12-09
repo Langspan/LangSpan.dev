@@ -1,9 +1,3 @@
-// The structured values commands carry, and outcomes too where noted. Each
-// type has the name of its Rust type in `crates/langspan-core/src`, and
-// test/rust-source.test.ts checks every struct and plain enum here against
-// it, field by field. A field is optional (`?`) when the Rust field has a
-// serde default or is skipped when empty, and takes `null` when it is an
-// `Option` the coordinator writes as `null`.
 
 /**
  * A Rust `u64` that can exceed `Number.MAX_SAFE_INTEGER`, such as a briefing

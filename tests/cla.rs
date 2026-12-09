@@ -204,8 +204,6 @@ fn a_fork_contributor_signs_by_comment_once_for_every_later_pull_request() {
     assert_eq!(stored[0]["cla_version"], 1);
     assert_eq!(stored[0]["pull_request"], 7);
 
-    // A later pull request, with no comment, passes on the stored record;
-    // a second contributor's signature is added beside the first.
     let (_, status, _) = remote.check(alice.clone(), &commits, &[]);
     assert_eq!(state(&status), "success", "{status}");
     let bob = user("bob", 202);
@@ -223,7 +221,6 @@ fn a_fork_contributor_signs_by_comment_once_for_every_later_pull_request() {
         .collect();
     assert_eq!(ids, [json!(101), json!(202)]);
 
-    // A new version of the agreement asks everyone again.
     fs::write(remote.0.join("CLA.md"), "# CLA\n\nVersion 2, later\n").unwrap();
     let (_, status, _) = remote.check(alice, &commits, &[]);
     assert_eq!(state(&status), "failure", "{status}");
@@ -235,7 +232,6 @@ fn a_fork_contributor_signs_by_comment_once_for_every_later_pull_request() {
 /// bob's signature, stored before, must survive the retry.
 #[test]
 fn a_refused_push_is_retried_on_the_branch_as_it_now_is() {
-    use std::os::unix::fs::PermissionsExt;
     let remote = Remote::new();
     let bob = user("bob", 202);
     let (_, status, _) = remote.check(
@@ -246,16 +242,14 @@ fn a_refused_push_is_retried_on_the_branch_as_it_now_is() {
     assert_eq!(state(&status), "success", "{status}");
     let hook = remote.bare().join("hooks/pre-receive");
     let marker = remote.0.join("refused-once");
-    fs::write(
+    support::write_executable(
         &hook,
         format!(
             "#!/bin/sh\ncat >/dev/null\n[ -e '{}' ] && exit 0\ntouch '{}'\necho busy >&2\nexit 1\n",
             marker.display(),
             marker.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let alice = user("alice", 101);
     let commits = [commit(&"a".repeat(40), alice.clone())];
@@ -290,13 +284,10 @@ fn maintainers_and_bots_pass_without_signing() {
         assert!(ok, "{err}");
         assert_eq!(state(&status), "success", "{association}: {status}");
     }
-    // A collaborator outside the organization signs like anyone else.
     let opened = pull(owner.clone(), "COLLABORATOR", commits.len());
     let (_, status, _) = remote.run(&opened, &commits, &[], "");
     assert_eq!(state(&status), "failure", "{status}");
 
-    // Another maintainer's commit in an outside pull request: exempt only
-    // when CLA_EXEMPT names them (any case, commas or spaces).
     let alice = user("alice", 101);
     let mixed = [commit(&"c".repeat(40), user("Second-Maintainer", 2))];
     let signs = [comment(alice.clone(), &sign_line())];
@@ -320,8 +311,6 @@ fn maintainers_and_bots_pass_without_signing() {
 #[test]
 fn an_unsigned_opener_or_an_author_email_without_an_account_fails() {
     let remote = Remote::new();
-    // Commits that name a maintainer as author, opened by someone else:
-    // the author is only an email anyone can set, the opener is not.
     let mallory = user("mallory", 666);
     let spoofed = [commit(&"a".repeat(40), user("the-owner", 1))];
     let opened = pull(mallory, "NONE", spoofed.len());
@@ -332,8 +321,6 @@ fn an_unsigned_opener_or_an_author_email_without_an_account_fails() {
         "{status}"
     );
 
-    // A signed outside opener's commit under an email no account has:
-    // nobody signed for its author.
     let alice = user("alice", 101);
     let no_account = [commit(&"d".repeat(40), Value::Null)];
     let signs = [comment(alice.clone(), &sign_line())];
@@ -347,9 +334,6 @@ fn an_unsigned_opener_or_an_author_email_without_an_account_fails() {
             .contains("dddddddddddd"),
         "{status}"
     );
-    // A maintainer who opens it answers for such a commit, as the owner's
-    // own rolling pull request does for commits made under a test's
-    // identity (seen on 29 November 2026).
     let opened = pull(user("the-owner", 1), "OWNER", no_account.len());
     let (_, status, _) = remote.run(&opened, &no_account, &[], "");
     assert_eq!(state(&status), "success", "{status}");
@@ -388,9 +372,7 @@ fn only_an_author_s_comment_of_the_exact_line_signs() {
     let alice = user("alice", 101);
     let commits = [commit(&"a".repeat(40), alice.clone())];
     let comments = [
-        // Someone who wrote none of the pull request cannot sign for it.
         comment(user("eve", 303), &sign_line()),
-        // A quote of the line inside other text is not a signature.
         comment(
             alice.clone(),
             &format!("Do I have to say \"{}\"?", sign_line()),
@@ -407,9 +389,6 @@ fn only_an_author_s_comment_of_the_exact_line_signs() {
 fn more_commits_than_were_read_is_an_error_not_a_status() {
     let remote = Remote::new();
     let alice = user("alice", 101);
-    // A commit list shorter than the pull request's count (GitHub's
-    // pull-request commits endpoint stops at 250) must not pass on the
-    // commits that were listed.
     let cut_short = pull(alice.clone(), "NONE", 300);
     let listed = [commit(&"a".repeat(40), alice.clone())];
     let (ok, status, err) = remote.run(&cut_short, &listed, &[comment(alice, &sign_line())], "");
@@ -447,7 +426,6 @@ fn the_workflow_runs_on_fork_pull_requests_without_their_code() {
     );
     assert!(on.lines().any(|l| l.trim_end() == "  merge_group:"), "{on}");
     assert!(text.contains("\npermissions: {}\n"));
-    // Checkout takes its default ref (the base branch); nothing names the head.
     assert!(
         !text.contains("ref:"),
         "the workflow checks out something other than the base"
@@ -463,7 +441,6 @@ fn the_workflow_runs_on_fork_pull_requests_without_their_code() {
     // own commits endpoint stops at (the rolling pull request had 323).
     assert!(text.contains("\"repos/$REPO/compare/$base...$sha?per_page=100\""));
     assert!(!text.contains("pulls/$PR/commits\""));
-    // Maintainers come from a repository variable, through the environment.
     assert!(text.contains("CLA_EXEMPT: ${{ vars.CLA_EXEMPT }}"));
     assert!(text.contains("--exempt \"$CLA_EXEMPT\""));
     for doc in ["CLA.md", "CONTRIBUTING.md"] {

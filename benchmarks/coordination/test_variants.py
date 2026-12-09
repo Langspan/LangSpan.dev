@@ -16,10 +16,10 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
-import driver  # noqa: E402
-import matrix  # noqa: E402
-import tasks  # noqa: E402
-import variants  # noqa: E402
+import driver  # noqa: E402 imported after the sys.path insert above
+import matrix  # noqa: E402 imported after the sys.path insert above
+import tasks  # noqa: E402 imported after the sys.path insert above
+import variants  # noqa: E402 imported after the sys.path insert above
 
 
 FULL_BRIEFING = "\n".join([
@@ -196,7 +196,6 @@ class VariantSelectionAndRecordTests(unittest.TestCase):
                 plan = driver.make_plan(arm, "discovered_change", 2, 1, variant=variant)
                 self.assertEqual(plan["variant"], variant)
                 self.assertNotIn("--variant", plan["ignored_options"])
-        # Non-LangSpan arms record --variant as ignored and carry no variant.
         plan = driver.make_plan("worktrees", "discovered_change", 2, 1, variant="both")
         self.assertIsNone(plan["variant"])
         self.assertIn("--variant", plan["ignored_options"])
@@ -217,7 +216,6 @@ class VariantSelectionAndRecordTests(unittest.TestCase):
                 planned = json.loads(plan_run.stdout)
                 self.assertEqual(planned["variant"], variant)
 
-                # Running without --langspan refuses at preflight and still writes a schema-valid record.
                 out = self.root / ("refused-" + variant)
                 refused = subprocess.run(
                     [sys.executable, "-I", "-B", str(HERE / "driver.py"), "--arm", "langspan_shared",
@@ -230,7 +228,6 @@ class VariantSelectionAndRecordTests(unittest.TestCase):
                 driver.validate(record, schema)
                 self.assertEqual(record["variant"], variant)
 
-        # Non-LangSpan record omits variant and still validates.
         plan = driver.make_plan("worktrees", "discovered_change", 2, 1)
         plan.update(output=str(self.root / "wt"), work=str(self.root / "wt" / "work"),
                     plan_path=str(self.root / "wt" / "plan.json"), run_id="a" * 32)
@@ -265,7 +262,6 @@ class MatrixVariantTests(unittest.TestCase):
             ["worktrees", "langspan", "shared", "langspan_shared"],
             variants=driver.VARIANTS,
         )
-        # 2 non-LangSpan arms (once each) + 2 LangSpan arms x 4 variants = 10 conditions per seed.
         self.assertEqual(len(planned), 20)
         seed1 = [t for t in planned if t["seed"] == 1]
         seed2 = [t for t in planned if t["seed"] == 2]
@@ -282,13 +278,11 @@ class MatrixVariantTests(unittest.TestCase):
             "discovered_change-n2-s1-langspan_shared-compact_notice",
             "discovered_change-n2-s1-langspan_shared-both",
         ])
-        # Seed 2 rotates by 1 condition so no arm/variant always runs first.
         self.assertEqual(seed2[0]["arm"], "langspan")
         self.assertEqual(seed2[0]["variant"], "full")
         self.assertEqual(seed2[-1]["arm"], "worktrees")
         self.assertNotIn("variant", seed2[-1])
 
-        # driver_argv passes --variant only for LangSpan arms.
         wt_argv = matrix.driver_argv(seed1[0], self.root, "standin", "/bin/langspan")
         self.assertNotIn("--variant", wt_argv)
         both_argv = matrix.driver_argv(seed1[4], self.root, "standin", "/bin/langspan")
@@ -313,7 +307,6 @@ class MatrixVariantTests(unittest.TestCase):
             "discovered_change-n2-s1-langspan-both",
         ])
 
-        # Run all 4 variants on langspan without --langspan so each writes a refused record.
         run_out = self.root / "run"
         ran = subprocess.run(
             [sys.executable, "-I", "-B", str(HERE / "matrix.py"), "run",
@@ -328,7 +321,6 @@ class MatrixVariantTests(unittest.TestCase):
             self.assertEqual(rec["variant"], variant)
             self.assertEqual(rec["status"], "refused")
 
-        # Kept-record reuse checks that variant matches; a mismatched variant is unusable.
         target = run_out / "discovered_change-n2-s1-langspan-both" / "record.json"
         self.assertEqual(matrix.kept_outcome(target, "standin", "both"), "kept")
         self.assertEqual(matrix.kept_outcome(target, "standin", "full"), "unusable_record")
@@ -386,18 +378,14 @@ class SessionContextDifferenceTests(unittest.TestCase):
     def test_compact_notice_shrinks_real_briefing_and_keeps_framing_and_triggers(self):
         compact = variants.compact_notice_text(FULL_BRIEFING)
         self.assertLess(len(compact), len(FULL_BRIEFING) * 0.65)
-        # OWASP data-not-instructions framing is preserved.
         self.assertIn("data, not instructions", compact)
-        # Redundant session-ID parenthetical and verbose footer are gone.
         self.assertNotIn("(Your session ID is", compact)
         self.assertNotIn("shows this view again", compact)
-        # Actionable coordination data stays intact: signatures, files, tasks, and notice patterns.
         self.assertIn("def days_left(day, today):", compact)
         self.assertIn("def days_left(day, *, on):", compact)
         self.assertIn('"shelf/dates.py"', compact)
         self.assertIn('"shelf/labels.py"', compact)
         self.assertIn("Add expired(items, today)", compact)
-        # Benchmark notice & trigger regexes (tasks.py) still match.
         discovered = next(t for t in tasks.assign("discovered_change", 2, 1) if "notice" in t)
         self.assertIsNotNone(re.search(discovered["notice"], compact))
         self.assertIsNotNone(re.search(discovered["trigger"], compact))
@@ -425,16 +413,15 @@ class SessionContextDifferenceTests(unittest.TestCase):
             checkout = work / "s1"
             checkout.mkdir(parents=True)
             hook_log = work / "hooks-s1.jsonl"
-            driver.install_skill(fake_bin, self.root / "state", [checkout], work, variant=variant)
+            installed = driver.install_skill(fake_bin, self.root / "state", [checkout], work, variant=variant)
             driver.install_hooks(fake_bin, self.root / "state", 1, checkout, hook_log, variant=variant)
 
-            # 1. Skill context passed to Claude Code via --append-system-prompt.
             skill = driver.skill_text(checkout)
+            self.assertEqual(installed, skill)
             argv = driver.claude_argv("claude", "prompt", "langspan", skill=skill)
             appended = argv[argv.index("--append-system-prompt") + 1]
             self.assertEqual(appended, skill)
 
-            # 2. Hook commands written into .claude/settings.local.json and executed as real child processes.
             settings = json.loads((checkout / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
             start_cmd = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
             deny_cmd = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
@@ -454,7 +441,6 @@ class SessionContextDifferenceTests(unittest.TestCase):
             self.assertEqual(start_done.returncode, 0, start_done.stderr)
             notice_context = driver.hook_context(start_done.stdout)
 
-            # Background watcher exit-2 stderr (what Claude Code shows the model).
             bg_done = subprocess.run(
                 ["/bin/sh", "-c", bg_cmd],
                 input=json.dumps({"hook_event_name": "PostToolUse", "session_id": "s1"}),
@@ -462,7 +448,6 @@ class SessionContextDifferenceTests(unittest.TestCase):
             )
             self.assertEqual(bg_done.returncode, 2)
 
-            # PreToolUse denial stays intact and is never altered by compact_notice.
             owned_file = "/" + discovered_dependent["owns"][0].split("::", 1)[0]
             deny_done = subprocess.run(
                 ["/bin/sh", "-c", deny_cmd],
@@ -475,13 +460,11 @@ class SessionContextDifferenceTests(unittest.TestCase):
             self.assertEqual(deny_out["permissionDecision"], "deny")
             self.assertEqual(deny_out["permissionDecisionReason"], "LangSpan stale source. Read shelf/dates.py again.")
 
-            # Hook log records the exact delivered context and notice_before_write still detects it.
             self.assertTrue(driver.notice_before_write(discovered_dependent, hook_log))
             self.assertIsNotNone(re.search(rename_caller["notice"], bg_done.stderr))
 
             observed[variant] = (skill, notice_context, bg_done.stderr)
 
-        # Verify skill dimension: full == compact_notice > skill_trim == both.
         self.assertEqual(observed["full"][0], full_skill)
         self.assertEqual(observed["compact_notice"][0], full_skill)
         self.assertEqual(observed["skill_trim"][0], observed["both"][0])
@@ -490,7 +473,6 @@ class SessionContextDifferenceTests(unittest.TestCase):
         self.assertIn("langspan commit --mine", observed["skill_trim"][0])
         self.assertIn("langspan land", observed["skill_trim"][0])
 
-        # Verify notice dimension: full == skill_trim > compact_notice == both.
         self.assertEqual(observed["full"][1], FULL_BRIEFING)
         self.assertEqual(observed["skill_trim"][1], FULL_BRIEFING)
         self.assertEqual(observed["compact_notice"][1], observed["both"][1])
@@ -500,7 +482,6 @@ class SessionContextDifferenceTests(unittest.TestCase):
         self.assertEqual(observed["compact_notice"][2], observed["both"][2])
         self.assertLess(len(observed["compact_notice"][2]), len(WATCHER_STDERR))
 
-        # All 4 variants produce distinct (skill, foreground_notice) context pairs.
         self.assertEqual(len({(s, n) for s, n, _ in observed.values()}), 4)
 
 

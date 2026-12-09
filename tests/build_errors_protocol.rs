@@ -38,7 +38,6 @@ fn build_errors_reach_only_a_client_with_the_build_errors_capability() {
     for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
         let text = String::from_utf8(encode_for(version, &response).unwrap()).unwrap();
         assert!(!text.contains("\"errors\""), "{version}: {text}");
-        // The rest of the notice is kept.
         assert!(text.contains("could not compile"), "{version}: {text}");
     }
 }
@@ -86,7 +85,6 @@ fn a_daemon_without_build_errors_is_asked_to_record_the_check_without_them() {
     let mut dropped = record();
     for_capabilities(without_build_errors().0, &mut dropped);
     assert_eq!(errors(&dropped), 0);
-    // Only the errors: the rest of the report is sent as it was.
     let Command::RecordCheck { report, .. } = &dropped else {
         unreachable!()
     };

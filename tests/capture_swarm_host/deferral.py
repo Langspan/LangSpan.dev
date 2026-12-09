@@ -103,10 +103,10 @@ class CaptureHooks(unittest.TestCase):
         run("langspan", "install", "--hosts", vendor, "--apply", environment=owner)
         if vendor == "cursor":
             project = user = ".cursor/hooks.json"
-            fixture, table, event = "cursor-cli-2026.12.01-2cce722", "hooks", "sessionStart"
+            fixture, table, user_table, event = "cursor-cli-2026.12.01-2cce722", "hooks", "hooks", "sessionStart"
         else:
             project, user = ".agents/hooks.json", ".gemini/config/hooks.json"
-            fixture, table, event = "antigravity-1.5.14", "langspan", "SessionStart"
+            fixture, table, user_table, event = "antigravity-1.5.14", "langspan-project", "langspan", "SessionStart"
         data = json.loads((ROOT / "fixtures" / fixture / "session-start.json").read_text())
         if vendor == "cursor":
             data.update(workspace_roots=[str(repo)], user_email="private@example.invalid")
@@ -123,8 +123,8 @@ class CaptureHooks(unittest.TestCase):
             if vendor == "cursor":
                 self.check_recorder_contention(work, env)
             before = outcome("events", owner)["events"]
-            for path in (home / user, repo / project):
-                entries = json.loads(path.read_text())[table][event]
+            for path, group in ((home / user, user_table), (repo / project, table)):
+                entries = json.loads(path.read_text())[group][event]
                 for entry in entries:
                     run("sh", "-c", entry["command"], payload=json.dumps(data))
             new = outcome("events", owner)["events"][len(before):]

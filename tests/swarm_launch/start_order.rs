@@ -29,8 +29,8 @@ fn assert_first_start(order: SessionStart) {
     let real_tmux = real_tmux.display();
     let await_pane = match order {
         SessionStart::BeforePaneRecord => {
-            let wrapper = f.base.join("bin/tmux");
-            fs::write(
+            let wrapper = f.tmux_stub_path();
+            support::write_executable(
                 &wrapper,
                 format!(
                     r#"#!/bin/sh
@@ -44,27 +44,24 @@ fi
 exec "{real_tmux}" "$@"
 "#
                 ),
-            )
-            .unwrap();
-            fs::set_permissions(wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+            );
             ""
         }
         SessionStart::AfterPaneRecord => "tmux wait-for pane-recorded",
     };
-    fs::write(
+    support::write_executable(
         f.base.join("bin/claude"),
         format!(
             r#"#!/bin/sh
 [ "$1" = --version ] && {{ echo '2.1.337 (Claude Code)'; exit; }}
 {await_pane}
-sed 's/@SESSION@/{host_id}/' "{base}/session-start.json" | LANGSPAN_TEST_HOST_PID= sh -c "$(cat "{base}/session-start.cmd")" > "{base}/reply" 2> "{base}/hook-stderr"
+sed 's/@SESSION@/{host_id}/' "{base}/session-start.json" | LANGSPAN_TEST_HOST_PID= LANGSPAN_AUTOSTART=off sh -c "$(cat "{base}/session-start.cmd")" > "{base}/reply" 2> "{base}/hook-stderr"
 "{real_tmux}" wait-for -S hook-finished
 "{real_tmux}" wait-for -S host-ready
 read -r line
 "#
         ),
-    )
-    .unwrap();
+    );
 
     let launch = f.start(&[], &f.env()).unwrap();
     let signal = match order {

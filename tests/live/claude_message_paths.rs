@@ -112,7 +112,6 @@ fn a_message_to_a_file_reaches_a_real_session_that_read_it_and_not_one_about_ano
         ])
         .arg(&root)
         .arg("--apply"));
-    // The sender: a second session, through the real hook binary.
     let output = support::hook_call(
         &state,
         "claude-code",
@@ -124,7 +123,6 @@ fn a_message_to_a_file_reaches_a_real_session_that_read_it_and_not_one_about_ano
     );
     assert!(output.status.success(), "{output:?}");
 
-    // The real session reads the file the message will be about.
     let (session, read) = claude(&root, &state, READ, &[]);
     println!("read: session {session}, answer: {read}");
     let me = format!("claude-code.{session}");

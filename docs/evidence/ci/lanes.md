@@ -72,7 +72,7 @@ nothing to restore, since the cache key names the toolchain, and a new cargo-nex
 `timeout-minutes` can't read what the change touches, so such a pull
 request raises the two limits in `check.yml` itself, and the next one
 lowers them once `main` has saved the new cache
-([which tests run when](../../development-process.md#which-tests-run-when)).
+([`scripts/check.sh`](../../../scripts/check.sh)).
 
 ## What runs only at night
 
@@ -96,7 +96,7 @@ night, or in the full lane only for a change that needs it:
   (`LANGSPAN_CHECK_RELEASE` is true only on the nightly schedule). The
   release workflow builds and checks its own.
 - **Coverage**, which isn't a test but runs only nightly
-  ([coverage](../../development-process.md#coverage)).
+  ([`scripts/coverage.sh`](../../../scripts/coverage.sh)).
 
 No other test was moved out of the full lane.
 

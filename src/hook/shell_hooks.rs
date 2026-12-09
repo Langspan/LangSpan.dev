@@ -10,6 +10,19 @@ use langspan_core::{Command, Outcome, ToolResult};
 use serde_json::json;
 use std::{path::Path, time::Instant};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ShellContext {
+    pub(super) mid_turn_context: bool,
+    pub(super) pre_tool_context: bool,
+}
+
+impl ShellContext {
+    pub(super) const NONE: Self = Self {
+        mid_turn_context: false,
+        pre_tool_context: false,
+    };
+}
+
 /// The operation for a shell tool call (`Bash` on both hosts). Before it
 /// runs, the files it will write are named only when the whole command
 /// parsed and every target is a file inside this workspace; otherwise there
@@ -29,6 +42,36 @@ pub fn shell_operation(
     root: &Path,
     mid_turn_context: bool,
     pre_tool_context: bool,
+) -> Operation {
+    shell_operation_with_context(
+        source,
+        host_session,
+        parent,
+        tool_use_id,
+        command,
+        cwd,
+        pre,
+        background,
+        root,
+        ShellContext {
+            mid_turn_context,
+            pre_tool_context,
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn shell_operation_with_context(
+    source: &str,
+    host_session: &str,
+    parent: Option<String>,
+    tool_use_id: &str,
+    command: &str,
+    cwd: Option<&str>,
+    pre: bool,
+    background: bool,
+    root: &Path,
+    context: ShellContext,
 ) -> Operation {
     let (paths, phase) = if pre {
         match shell_keys(root, cwd, command) {
@@ -56,14 +99,10 @@ pub fn shell_operation(
         tool_use_id: tool_use_id.into(),
         tool: SHELL_TOOL.into(),
         paths,
-        // A shell command says nothing about which part of a file it
-        // changes: every target is held whole.
         edits: Vec::new(),
-        // Only the command decides what runs; a description or timeout the
-        // host adds does not make it a different call.
         input_fingerprint: input_fingerprint(SHELL_TOOL, &json!({ "command": command })),
         phase,
-        mid_turn_context,
+        mid_turn_context: context.mid_turn_context,
         parent,
         snapshot_unknown: false,
         shell: Some(ShellCall {
@@ -71,10 +110,7 @@ pub fn shell_operation(
             cwd: cwd.map(str::to_owned),
         }),
         contents: Vec::new(),
-        // The context carries a break alert for a quoted heredoc's calls
-        // (`shell_pre`).
-        // A shell write's calls are checked only before it runs.
-        pre_tool_context,
+        pre_tool_context: context.pre_tool_context,
     }
 }
 
@@ -162,9 +198,9 @@ fn new_shell_record(
     let names_sender = !sender_calls.is_empty();
     crate::shell::Record {
         session_id,
-        workspace: Some(crate::shell::workspace_identity(root)),
+        workspace: crate::shell::workspace_identity(root),
         started_ms: crate::shell::now_ms(),
-        started_clock_ms: Some(crate::time::clock::now_ms()),
+        started_clock_ms: crate::time::clock::now_ms(),
         admitted: false,
         before,
         finished_ms: None,
@@ -227,9 +263,6 @@ impl Session<'_> {
         call: Option<&ShellCall>,
         pre_tool_context: bool,
     ) -> Reply {
-        // A push to the default branch is routed to landing, every time,
-        // before anything else (ADR 0007). A denied command does not run,
-        // so no run is recorded.
         let mut routed = None;
         if let Some(reply) = call.and_then(super::push_route::woken) {
             return reply;
@@ -241,8 +274,6 @@ impl Session<'_> {
                 super::push_route::Routed::NotAPush => {}
             }
         }
-        // A commit that would carry another live session's lines is held
-        // once (ADR 0026).
         let mut guarded = None;
         if let Some(call) = call {
             match worktree::guard_commit(self.config, &ids.session_id, call, self.deadline) {
@@ -251,14 +282,9 @@ impl Session<'_> {
                 worktree::Guarded::NotACommit => {}
             }
         }
-        // The snapshot may use two thirds of the time left; the rest is kept
-        // for the admission decision.
         let now = Instant::now();
         let snapshot_deadline = now + self.deadline.saturating_duration_since(now) * 2 / 3;
         let before = crate::shell::snapshot(self.root, snapshot_deadline);
-        // A formatter or golden update that would rewrite another live
-        // session's uncommitted files is held once (issue #689). A held
-        // command does not run, so no run is recorded.
         let mut rewrite = None;
         if let (Some(call), Ok(snapshot)) = (call, &before)
             && let Some(hold) = worktree::formatter_notice(
@@ -290,7 +316,6 @@ impl Session<'_> {
         if let Ok(before) = &record.before {
             worktree::before_shell(&self.config.state_dir, self.root, before, snapshot_deadline);
         }
-        // Only a complete snapshot outside a merge or rebase allows a decision.
         let note = match (&record.before, unknown) {
             (Err(reason), _) => Some(format!(
                 "no decision; workspace snapshot incomplete ({reason}), so this command's changes will not be observed"
@@ -310,7 +335,6 @@ impl Session<'_> {
             Some(_) => None,
             None => {
                 let reply = self.shell_admit(ids, operation, keys, call);
-                // A denied command does not run, so no run is recorded.
                 if reply.coverage.starts_with("denied") {
                     return reply;
                 }
@@ -326,9 +350,6 @@ impl Session<'_> {
         for detail in [routed, guarded, rewrite].into_iter().flatten() {
             reply.detail = format!("{}; {detail}", reply.detail);
         }
-        // A quoted heredoc states the whole new content of its file, so its
-        // calls are checked like a `Write` (ADR 0029). Nothing above denied
-        // it, so it will run.
         if pre_tool_context
             && let Some(call) = call
             && let Some((target, body)) = crate::shell::heredoc_write(&call.command)
@@ -398,7 +419,6 @@ impl Session<'_> {
         };
         let mut replaced = None;
         let (run, kept) = match record.finished_ms {
-            // Compared before, but the daemon did not record it: record it now.
             Some(_) if record.pending => (record, Ok(())),
             Some(_) => {
                 return Reply::none("unknown", "this command's changes were already handled");
@@ -412,8 +432,6 @@ impl Session<'_> {
                             let changed = crate::shell::changed(before, &after, |path| {
                                 file_state(self.root, path)
                             });
-                            // The session's own Git command changed the
-                            // checkout: not news to it (issue #139).
                             if record.moves_checkout {
                                 checkout = crate::shell::checkout_left(
                                     before,
@@ -434,8 +452,6 @@ impl Session<'_> {
                         run.contested =
                             crate::shell::contested(state_dir, &ids.operation_id, &run, &changed);
                         if let Ok(before) = &run.before {
-                            // Another session's hooked edits while the
-                            // command ran are that session's, or unknown.
                             let edits = crate::shell::overlapping_edits(state_dir, &run);
                             let (theirs, unknown) = crate::shell::classify_edits(
                                 &edits.marks,
@@ -452,8 +468,6 @@ impl Session<'_> {
                                 |path| file_state(self.root, path),
                             );
                             run.edited_elsewhere = theirs;
-                            // Contested only because another session's shell
-                            // run overlapped, so far.
                             let overlapped: Vec<String> = run
                                 .contested
                                 .iter()
@@ -461,10 +475,6 @@ impl Session<'_> {
                                 .cloned()
                                 .collect();
                             run.contested.extend(unknown);
-                            // A rewrite of another session's uncommitted
-                            // lines (a formatter's, say) is both sessions'.
-                            // That file was still changed by this command,
-                            // so it is noted as this command's change below.
                             let mut noted = run.attributed(&changed);
                             let rewritten = worktree::rewrites_others(
                                 state_dir,
@@ -476,18 +486,11 @@ impl Session<'_> {
                             );
                             run.contested.extend(rewritten.iter().cloned());
                             let mut partial = Vec::new();
-                            // Past a shell call's supported lifetime, what
-                            // other sessions did may no longer be known; nor
-                            // when an edit may have gone unmarked at the cap.
                             if edits.incomplete || run.outlived(run.finished_ms.unwrap_or_default())
                             {
                                 run.contested.extend(changed.iter().cloned());
                                 noted.clear();
                             } else {
-                                // A line the command only reformatted keeps
-                                // its author, whatever ran alongside (issues
-                                // #124 and #141); a change of tokens is
-                                // still credited to no session.
                                 let candidates: Vec<worktree::Candidate> = overlapped
                                     .into_iter()
                                     .map(|path| (path, true))
@@ -507,7 +510,6 @@ impl Session<'_> {
                                     self.deadline,
                                 );
                                 run.contested.retain(|path| !reformats.whole.contains(path));
-                                // Now this session's, so this command's change.
                                 noted.extend(reformats.whole.iter().cloned());
                                 partial = reformats.partial;
                                 replaced = Some(worktree::replaced_in(
@@ -533,10 +535,7 @@ impl Session<'_> {
                                 &partial,
                                 run.started_ms,
                             ) {
-                                eprintln!(
-                                    "{}",
-                                    json!({"event":"journal_unavailable","detail":error})
-                                );
+                                journal_unavailable(&mut std::io::stderr().lock(), &error);
                             }
                             let attributed = run.attributed(&changed);
                             if let Err(error) = worktree::record(
@@ -550,18 +549,13 @@ impl Session<'_> {
                                     started_ms: run.started_ms,
                                 },
                             ) {
-                                eprintln!(
-                                    "{}",
-                                    json!({"event":"journal_unavailable","detail":error})
-                                );
+                                journal_unavailable(&mut std::io::stderr().lock(), &error);
                             }
                         }
                         run.changed = Some(changed);
                     }
                     Err(reason) => run.unobserved = Some(reason),
                 }
-                // Kept until the daemon has recorded it, so a redelivered
-                // hook records this outcome rather than comparing again.
                 let kept = crate::shell::computed(state_dir, &ids.operation_id, &run);
                 (run, kept)
             }
@@ -597,9 +591,8 @@ impl Session<'_> {
             run.command.as_deref(),
             &files,
         ) {
-            eprintln!(
-                "{}",
-                json!({"event":"change_notes_unavailable","detail":error})
+            crate::text::log_line::log_json(
+                &json!({"event":"change_notes_unavailable","detail":error}),
             );
         }
     }
@@ -613,11 +606,17 @@ impl Session<'_> {
         operation: &langspan_core::ToolIdentity,
         run: &crate::shell::Record,
     ) -> Result<Reply, Failure> {
-        // First, so that this hook's own briefing already leaves it out.
+        let checkout = self.publish_checkout_run(ids, run)?;
+        self.publish_shell_changes(ids, operation, run, checkout)
+    }
+
+    fn publish_checkout_run(
+        &self,
+        ids: &Identities,
+        run: &crate::shell::Record,
+    ) -> Result<CheckoutPublished, Failure> {
         if let Some(left) = &run.checkout {
             self.attach(ids)?;
-            // Durations on the daemon's clock, read from the record written
-            // when the command finished, so a redelivery keeps its window.
             let now = crate::time::clock::now_ms();
             let (ran_ms, finished_ago_ms) = run.checkout_timing(now);
             match self.call(
@@ -637,15 +636,22 @@ impl Session<'_> {
                 },
             ) {
                 Ok(_) => {}
-                // Refused as invalid: the checkout change stays news to
-                // this session, as before; nothing else depends on it.
-                Err(Failure::Rejected(reason)) => eprintln!(
-                    "{}",
-                    json!({"event":"checkout_run_refused","detail":reason})
+                Err(Failure::Rejected(reason)) => crate::text::log_line::log_json(
+                    &json!({"event":"checkout_run_refused","detail":reason}),
                 ),
                 Err(failure) => return Err(failure),
             }
         }
+        Ok(CheckoutPublished)
+    }
+
+    fn publish_shell_changes(
+        &self,
+        ids: &Identities,
+        operation: &langspan_core::ToolIdentity,
+        run: &crate::shell::Record,
+        _checkout: CheckoutPublished,
+    ) -> Result<Reply, Failure> {
         let changed = match (&run.changed, &run.unobserved) {
             (Some(changed), _) => changed,
             (None, reason) => {
@@ -686,7 +692,6 @@ impl Session<'_> {
                     session_id: ids.session_id.clone(),
                     operation: operation.clone(),
                     paths: attributed.clone(),
-                    // The changes happened whatever the command's exit status.
                     result: ToolResult::Succeeded,
                     lease_id: Some(super::wait::admission_of(
                         &self.config.state_dir,
@@ -711,7 +716,6 @@ impl Session<'_> {
                     ));
                 }
             }
-            // What the session just wrote is the version it now knows.
             let _ = self.record_source(
                 ids,
                 observed_files(self.root, &attributed),
@@ -772,5 +776,29 @@ impl Session<'_> {
             }
         }
         Ok(())
+    }
+}
+
+struct CheckoutPublished;
+
+fn journal_unavailable(out: &mut impl std::io::Write, error: &str) {
+    let _ = crate::text::log_line::write_json_line(
+        out,
+        &json!({"event":"journal_unavailable","detail":error}),
+    );
+}
+
+#[cfg(test)]
+mod log_line_tests {
+    #[test]
+    fn a_journal_unavailable_record_reaches_stderr_in_one_write() {
+        let mut out = crate::text::log_line::recorder::WriteRecorder::default();
+        let error =
+            "could not write the change journal for /work/app: permission denied; ".repeat(3);
+        super::journal_unavailable(&mut out, &error);
+        assert_eq!(
+            out.single_line(),
+            serde_json::json!({"event":"journal_unavailable","detail":error})
+        );
     }
 }

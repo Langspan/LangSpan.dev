@@ -103,11 +103,6 @@ pub(crate) fn validate_notice(notice: &InterfaceNotice) -> Result<(), CoreError>
             (None, None) => None,
             _ => Some((0, 0)),
         };
-        // Only a rename has a new name, other than the old one, and both
-        // signatures. A count change names its counts, in the direction it
-        // says, and carries the signatures that came or went; nothing else
-        // has counts.
-        // A definition moved with its file keeps its name (roadmap D7).
         let renamed = change.change == "renamed";
         let moved = change.evidence.as_deref() == Some(FILE_MOVED);
         let named = match &change.after_name {
@@ -120,7 +115,6 @@ pub(crate) fn validate_notice(notice: &InterfaceNotice) -> Result<(), CoreError>
             && match (change.change.as_str(), counts) {
                 ("removed" | "signature_changed", None) => true,
                 ("renamed", None) => change.before.is_some() && change.after.is_some(),
-                // A new export: its signature, and no parameter counts.
                 ("added", None) => {
                     change.before.is_none()
                         && change.after.is_some()
@@ -201,10 +195,6 @@ pub(crate) fn interface_impacts<'a>(
     called: &'a [String],
     now_ms: u64,
 ) -> impl Iterator<Item = (String, InterfaceImpact)> + 'a {
-    // A change made in another worktree of the repository reaches this
-    // session through the files of its worktree that the notice lists as
-    // `elsewhere`, so it is told once it reads or edits one, before it
-    // writes a caller (issue #881).
     let own = state.interface_notices.get(&me.workspace_id);
     let others = state
         .interface_notices
@@ -239,8 +229,6 @@ pub(crate) fn interface_impacts<'a>(
                 .take(BRIEF_PATHS)
                 .cloned()
                 .collect();
-            // A write calling a changed name depends on it before any scan
-            // has listed its file.
             if affected.is_empty() && notice.changes.iter().any(|c| called.contains(&c.name)) {
                 affected = concerned.iter().take(BRIEF_PATHS).cloned().collect();
             }

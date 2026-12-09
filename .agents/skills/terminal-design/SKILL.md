@@ -12,13 +12,10 @@ state.
 ## Load
 
 From the [catalog](../../../docs/engineering/catalog.md): TUI-001 to TUI-006,
-ORG-009 Runtime verification, ORG-013 User-facing state charts, VER-005
-Property-based testing, UX-001 to UX-008, DES-001 to DES-009, DES-011 to DES-014 and DES-016 to
+UX-001 to UX-008, DES-001 to DES-009, DES-011 to DES-014 and DES-016 to
 DES-020, and the
 [interaction design](../../../docs/engineering-standard.md#interaction-design)
-frequency model and test matrix. Load `performance-engineering` for
-responsiveness and CPU, and `usability-research` for a task people get lost
-in.
+frequency model and test matrix.
 
 ## Protect first
 
@@ -62,12 +59,8 @@ in.
 - `ps -o %cpu` on the running process for idle CPU.
 - The [feature map](../../../docs/feature-map.md).
 
-For a live comparison, use the [worked interaction review](../web-design-engineering/references/comparing-interactions.md).
-
 ## Examples
 
-- Good: a held edit shows "held: src/auth.rs, read by claude-2 3 s ago,
-  re-read and retry", above the activity list, in bold, not only in color.
 - Bad: a shimmer on every row, or a 200 ms slide when Escape closes the
   inspector.
 - Bad: a header that counts "0 active" beside sessions from an hour ago.
@@ -79,8 +72,6 @@ For a live comparison, use the [worked interaction review](../web-design-enginee
   for a fixed time.
 - Watch a recording before attaching it. One that stops before the intended
   frame proves nothing.
-- Keyboard-only completion of the task, Escape included, with motion on and
-  off.
 - The worst-case matrix exercised, in `src/cli/live/tests.rs` where it can be
   automated.
 - Idle CPU, measured.
@@ -95,5 +86,4 @@ For a live comparison, use the [worked interaction review](../web-design-enginee
 
 - Decorating instead of informing.
 - Color as the only signal.
-- Testing only with perfect demo data.
 - Copying another product's look.

@@ -4,7 +4,6 @@ use std::{collections::BTreeMap, path::Path};
 const REMEDY: &str = "To allow it, set sandbox_mode = \"danger-full-access\" in Codex's config.toml (in the active profile if it sets one).";
 
 pub(super) fn notice(home: Option<&Path>) -> Option<String> {
-    // UserHome::files honors CODEX_HOME, the config location named in codex --help.
     let config = UserHome::new(home.map(Path::to_owned)).ok().and_then(|h| {
         install::read_text(&h.files(install::Vendor::Codex).mcp)
             .ok()

@@ -1,13 +1,5 @@
 # Motion that can be checked
 
-Adapted from the website's motion playbook and its `langspan-motion`
-standard (REPO-004). Use the [engineering standard's interaction rules](../../../../docs/engineering-standard.md#interaction-design)
-for curves and durations on both the website and the dashboard. Use the
-website playbook for other site-specific numbers. This reference guides the dashboard's Live view
-(`src/dashboard-live-view.js`), its demo page and any recording page in this
-repository. Unverified until measured under the
-[#1156](https://github.com/Langspan/LangSpan.dev/issues/1156) protocol.
-
 ## Write the brief in numbers
 
 - Replace every adjective with a value. "Smooth" becomes a curve and a
@@ -72,11 +64,6 @@ A review of screenshots passes an animation that never moves.
   largest first-screen element is never lazy.
 
 ## Curves
-
-The owner decided on 4 December 2026 to follow Emil Kowalski's
-recommendations (SRC-001), as the
-[engineering standard](../../../../docs/engineering-standard.md#interaction-design)
-states them:
 
 - Interface motion stays under 300 ms. Modals, drawers and sheets may take
   up to 500 ms.

@@ -112,15 +112,15 @@ impl World {
     /// The hook as an interactive Claude Code session runs it (issue #534),
     /// whatever session runs these tests.
     fn hook_command(&self, options: &[&str]) -> Process {
-        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let mut command = support::hook_command(
+            &self.base.join("state"),
+            "claude-code",
+            "app",
+            &self.work(),
+            options,
+        );
         command
-            .env("LANGSPAN_AUTOSTART", "off")
             .env("CLAUDE_CODE_ENTRYPOINT", "cli")
-            .args(["hook", "claude-code", "--state-dir"])
-            .arg(self.base.join("state"))
-            .args(["--workspace", "app", "--root"])
-            .arg(self.work())
-            .args(options)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -128,9 +128,7 @@ impl World {
     }
     /// The hook's coverage and additional context.
     fn hook(&self, event: Value) -> (String, Option<String>) {
-        // These tests read what a hook delivers, not how fast it is; a loaded
-        // runner with a between-steps watcher open must not decide the outcome.
-        let mut child = self.hook_process(&["--budget-ms", "4000"]);
+        let mut child = self.hook_process(&[]);
         child
             .stdin
             .take()
@@ -311,7 +309,6 @@ fn alice_starts_a_turn(w: &World) -> Child {
 fn slow_a_notice_reaches_a_session_that_makes_no_hook_call_for_30_seconds() {
     let w = World::new();
     let mut watcher = alice_starts_a_turn(&w);
-    // Alice is waiting on a long command: no hook call of hers from here.
     let quiet_from = Instant::now();
     support::holds_for("the watcher waits while the turn runs", QUIET, || {
         watcher.try_wait().unwrap().is_none()
@@ -340,7 +337,6 @@ fn slow_a_notice_reaches_a_session_that_makes_no_hook_call_for_30_seconds() {
         "only the notice reaches the model: {stderr}"
     );
 
-    // Recorded, once, as told between steps.
     let told: Vec<Value> = w
         .events()
         .into_iter()
@@ -349,8 +345,6 @@ fn slow_a_notice_reaches_a_session_that_makes_no_hook_call_for_30_seconds() {
     assert_eq!(told.len(), 1, "{told:#?}");
     assert_eq!(told[0]["session_id"], "claude-code.alice");
     assert_eq!(told[0]["via"], "between_steps");
-    // What the wake placed in alice's context is counted (review follow-up
-    // #269).
     let added: Vec<Value> = w
         .events()
         .into_iter()
@@ -359,8 +353,6 @@ fn slow_a_notice_reaches_a_session_that_makes_no_hook_call_for_30_seconds() {
     assert_eq!(added.len(), 1, "{added:#?}");
     assert_eq!(added[0]["turn"], false);
 
-    // Alice's next prompt is not told it again, and neither is a second
-    // watcher.
     assert!(
         w.prompt("alice")
             .is_none_or(|context| !context.contains("Interface change")),
@@ -391,7 +383,6 @@ fn a_watcher_stops_when_its_turn_ends_and_never_wakes_an_idle_session() {
     let (code, stderr) = finished(watcher, Duration::from_secs(10));
     assert_eq!(code, 0, "{stderr}");
     assert!(stderr.contains("the turn is over"), "{stderr}");
-    // A change after the turn waits for the next prompt's briefing.
     change_signature(&w);
     support::wait_until("alice's next prompt to tell the change", WAIT, || {
         w.prompt("alice")
@@ -440,7 +431,6 @@ fn a_watcher_started_before_the_coordinator_waits_for_it_and_still_tells() {
         Duration::from_secs(1),
         || watcher.try_wait().unwrap().is_none(),
     );
-    // The prompt hook's coordinator is up; alice's turn goes on.
     w.start_daemon();
     w.edits("alice", "a1", "src/main.rs", &format!("{MAIN}// touched\n"));
     w.indexed("alice's edit indexed", "references", "upload", |outcome| {
@@ -472,7 +462,6 @@ fn a_watcher_ends_quietly_when_the_coordinator_never_comes() {
     assert_eq!(code, 0, "{stderr}");
     assert!(stderr.contains("coordinator unavailable"), "{stderr}");
     assert!(started.elapsed() >= GRACE, "after the grace");
-    // The test grace took the place of the 10 s a session gets.
     assert!(started.elapsed() < Duration::from_secs(10), "within it");
 }
 
@@ -491,12 +480,10 @@ fn a_watcher_whose_prompt_already_finished_ends_and_never_wakes_the_session() {
         w.hook(stop_event(&w.work(), "alice", "prompt-1")).0,
         "stopped"
     );
-    // The watcher for that prompt asks only now.
     let late = w.watcher(prompt_event_for(&w.work(), "alice", "prompt-1"));
     let (code, stderr) = finished(late, Duration::from_secs(10));
     assert_eq!(code, 0, "{stderr}");
     assert!(stderr.contains("the turn is over"), "{stderr}");
-    // The watcher of alice's next prompt is open and tells the change.
     w.hook(prompt_event_for(&w.work(), "alice", "prompt-2"));
     let mut next = w.watcher(prompt_event_for(&w.work(), "alice", "prompt-2"));
     support::holds_for(
@@ -520,6 +507,13 @@ fn a_watcher_whose_prompt_already_finished_ends_and_never_wakes_the_session() {
 /// fail (options it cannot use, an event it cannot read, input that never
 /// ends) exits 0, so a background hook never fails a prompt, with a log
 /// line that says what went wrong.
+fn write_stdin_allowing_early_exit(child: &mut Child, input: &[u8]) {
+    match child.stdin.take().unwrap().write_all(input) {
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+        written => written.unwrap(),
+    }
+}
+
 #[test]
 fn a_watcher_that_cannot_run_exits_0_and_says_why() {
     let w = World::new();
@@ -532,33 +526,27 @@ fn a_watcher_that_cannot_run_exits_0_and_says_why() {
         let mut args = vec!["--mode", "between-steps"];
         args.extend_from_slice(options);
         let mut child = w.hook_process(&args);
-        // The child rejects invalid options and exits before reading stdin,
-        // so writing the event can race its exit with BrokenPipe.
-        let _ = child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(prompt_event(&w.work(), "alice").to_string().as_bytes());
+        write_stdin_allowing_early_exit(
+            &mut child,
+            prompt_event(&w.work(), "alice").to_string().as_bytes(),
+        );
         let (code, stderr) = finished(child, Duration::from_secs(10));
         assert_eq!(code, 0, "{options:?}: {stderr}");
         assert!(stderr.contains("langspan_between_steps"), "{stderr}");
         assert!(stderr.contains(why), "{options:?}: {stderr}");
     }
-    // The ordinary hook keeps exit 1 for the same mistake: a non-blocking
-    // error that its host shows.
     let mut child = w.hook_process(&["--ttl-ms", "0"]);
     drop(child.stdin.take());
     assert_eq!(finished(child, Duration::from_secs(10)).0, 1);
 
     for input in [&b"not json"[..], b"[]", b"{\"hook_event_name\": 3}"] {
         let mut child = w.hook_process(&["--mode", "between-steps"]);
-        let _ = child.stdin.take().unwrap().write_all(input);
+        write_stdin_allowing_early_exit(&mut child, input);
         let (code, stderr) = finished(child, Duration::from_secs(10));
         assert_eq!(code, 0, "{stderr}");
         assert!(stderr.contains("malformed host event"), "{stderr}");
     }
 
-    // Input that never ends: the read is bounded by the hook's budget.
     let started = Instant::now();
     let mut child = w.hook_process(&["--mode", "between-steps", "--budget-ms", "500"]);
     let stdin = child.stdin.take().unwrap();
@@ -600,7 +588,6 @@ fn a_watcher_in_a_non_interactive_session_ends_at_once() {
         let (code, stderr) = finished(child, Duration::from_secs(10));
         assert_eq!(code, 0, "{entrypoint:?}: {stderr}");
         assert!(stderr.contains("CLAUDE_CODE_ENTRYPOINT"), "{stderr}");
-        // Well under the 1 s poll, the shortest a watcher that asks can take.
         assert!(started.elapsed() < GRACE, "{entrypoint:?} ended at once");
     }
 }
@@ -645,13 +632,12 @@ fn a_watcher_ends_quietly_at_its_bound() {
     let event = prompt_event(&w.work(), "alice").to_string();
     let started = Instant::now();
     let watched =
-        langspan::between_steps::watch_within(event.as_bytes(), &config, Some("cli"), limit);
+        langspan::hook::between_steps::watch_within(event.as_bytes(), &config, Some("cli"), limit);
     let elapsed = started.elapsed();
     assert_eq!(watched.exit, 0, "{watched:?}");
     assert_eq!(watched.detail, "watch limit reached");
     assert!(watched.stderr.is_empty(), "{watched:?}");
     assert!(elapsed >= limit, "{elapsed:?}");
-    // One ask (1.5 s) and one poll (1 s) at most past the limit.
     assert!(elapsed < limit + Duration::from_secs(5), "{elapsed:?}");
 }
 

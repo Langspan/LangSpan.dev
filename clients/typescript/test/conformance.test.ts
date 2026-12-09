@@ -1,15 +1,3 @@
-// The protocol's scenario vectors (docs/protocol/vectors, "Scenario vectors"
-// in docs/protocol/README.md) through this client, against a real
-// coordinator over its real socket: each step's command is sent with
-// `Client.send` under the step's request ID, the outcome the client decodes
-// must equal the step's `reply`, and the entries the client then reads with
-// `events` must be the ones the vector's steps log. The socket and the
-// coordinator's own store are what this verifies, so it runs out of process.
-//
-// A running coordinator reads its own clock, so a time (`*_ms`, `ms_*`) is
-// compared for presence, and the workspace root is a real folder. Where an
-// outcome depends on the clock, a step that logs `lease_expired`, the run
-// waits out that lease's real time to live first.
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -34,12 +22,6 @@ interface Vector {
 const vectors = new URL("../../../docs/protocol/vectors/", import.meta.url);
 const names = readdirSync(vectors).filter((name) => name.endsWith(".json")).sort();
 
-/**
- * `value` with what a running coordinator reads from its own machine
- * replaced by a marker: each time, each workspace root, and the status of an
- * observed process, which the reference coordinator probes itself (the
- * vectors' processes are made up, so it answers `exited`).
- */
 function timeless(value: unknown, within = ""): unknown {
   if (Array.isArray(value)) return value.map((item) => timeless(item, within));
   if (typeof value !== "object" || value === null) return value;
@@ -52,18 +34,9 @@ function timeless(value: unknown, within = ""): unknown {
   );
 }
 
-// The event types protocol 1 logs, as the schema lists them where it defines
-// an extension event: one of any other type.
 const schema = JSON.parse(readFileSync(new URL("../schema/event.schema.json", vectors), "utf8"));
 const protocol1: string[] = schema.$defs.extension.properties.type.not.enum;
 
-/**
- * Every entry of the log after `seq`, read a page at a time, as `seq` and
- * `event`. The client names `chained_events` and `opaque_events`, so no
- * entry is left out and each carries its link in the chain ("The chain" in
- * docs/protocol/README.md): its digest is recomputed here with Node's own
- * SHA-256, and each entry chains from the one before it.
- */
 async function eventsAfter(client: Client, seq: number): Promise<RecordedEvent[]> {
   const recorded: RecordedEvent[] = [];
   let head: string | undefined;
@@ -83,6 +56,63 @@ async function eventsAfter(client: Client, seq: number): Promise<RecordedEvent[]
   }
 }
 
+interface GrantedLease {
+  session_id: string;
+  paths: readonly string[];
+  ttl_ms: number;
+}
+
+interface EditingRow {
+  path?: unknown;
+  session_id?: unknown;
+  expires_in_ms?: unknown;
+}
+
+async function waitForLeaseExpiry(
+  client: Pick<Client, "request">,
+  lease: GrantedLease,
+): Promise<void> {
+  const paths = new Set(lease.paths);
+  const deadline = performance.now() + lease.ttl_ms + 30_000;
+  for (;;) {
+    const outcome = await client.request({ op: "dashboard" });
+    assert.ok(outcome.type === "dashboard", outcome.type);
+    const editing = Array.isArray(outcome.dashboard.editing) ? (outcome.dashboard.editing as EditingRow[]) : [];
+    const active = editing.filter(
+      (row) => row.session_id === lease.session_id && typeof row.path === "string" && paths.has(row.path),
+    );
+    if (active.length === 0) return;
+    if (performance.now() >= deadline) {
+      assert.fail(`lease for ${lease.session_id} (${lease.paths.join(", ")}) remained active past deadline`);
+    }
+    const remaining = active.reduce(
+      (max, row) => Math.max(max, typeof row.expires_in_ms === "number" ? row.expires_in_ms : 50),
+      0,
+    );
+    await new Promise((resolve) => setTimeout(resolve, Math.min(50, Math.max(10, remaining))));
+  }
+}
+
+test("waitForLeaseExpiry waits until coordinator dashboard no longer lists the lease as active", async () => {
+  let polls = 0;
+  const fakeClient: Pick<Client, "request"> = {
+    async request(command) {
+      assert.equal(command.op, "dashboard");
+      polls++;
+      const editing =
+        polls < 3
+          ? [{ workspace_id: "app", path: "src/api.rs", session_id: "claude-code.alice", expires_in_ms: 5 }]
+          : [];
+      return { type: "dashboard", dashboard: { editing } };
+    },
+  };
+  await waitForLeaseExpiry(
+    fakeClient,
+    { session_id: "claude-code.alice", paths: ["src/api.rs"], ttl_ms: 0 },
+  );
+  assert.equal(polls, 3);
+});
+
 test("the scenario vectors are there", () => {
   assert.ok(names.length >= 4, `only ${names.length} vectors in ${vectors.pathname}`);
 });
@@ -93,21 +123,17 @@ for (const name of names) {
     const coordinator = await startCoordinator();
     try {
       const client = connect(coordinator.stateDir);
-      // The coordinator starts its own log, as the vector's begins: `booted`.
       const boot = await eventsAfter(client, 0);
       assert.deepEqual(boot[0], vector.log[0], `${name}: the log's first entry`);
-      // When each lease this run was granted ends, on this process's clock.
-      const ends = new Map<string, number>();
+      const leases = new Map<string, GrantedLease>();
       for (const [index, { request, reply, log }] of vector.steps.entries()) {
         const what = `${name} step ${index + 1} (${request.request_id})`;
         for (const { event } of log) {
           if (event.type !== "lease_expired") continue;
-          const end = ends.get(String(event.lease_id));
-          assert.ok(end !== undefined, `${what}: lease ${event.lease_id} expires, and no earlier step was granted it`);
-          await new Promise((resolve) => setTimeout(resolve, Math.max(0, end - performance.now())));
+          const lease = leases.get(String(event.lease_id));
+          assert.ok(lease !== undefined, `${what}: lease ${event.lease_id} expires, and no earlier step was granted it`);
+          await waitForLeaseExpiry(client, lease);
         }
-        // The vector's command is JSON as the wire carries it: the
-        // coordinator checks it, and the cast says only that.
         const { command } = request;
         const sent = (command.root === undefined ? command : { ...command, root: coordinator.root }) as unknown as Command;
         let response: Answer;
@@ -115,8 +141,6 @@ for (const name of names) {
           response = await client.send(sent, { requestId: request.request_id });
         } catch (error) {
           assert.ok(error instanceof CoordinatorError, `${what}: ${error}`);
-          // The code is the contract; a coordinator may word the message
-          // differently from the reference.
           assert.deepEqual({ type: "error", code: error.code }, { type: reply.type, code: reply.code }, what);
           continue;
         }
@@ -124,14 +148,13 @@ for (const name of names) {
         assert.equal(response.replayed, false, what);
         assert.deepEqual(timeless(outcome), timeless(reply), what);
         if (outcome.type === "admitted") {
-          // The lease ends `ttl_ms` after the coordinator decided, which was
-          // before this answer arrived; the margin covers a clock's rounding.
-          ends.set(outcome.lease.lease_id, performance.now() + (command.ttl_ms ?? 0) + 100);
+          leases.set(outcome.lease.lease_id, {
+            session_id: outcome.lease.session_id,
+            paths: outcome.lease.paths,
+            ttl_ms: command.ttl_ms ?? 0,
+          });
         }
       }
-      // A running coordinator numbers its own entries among the requests'
-      // (extension events, which a client skips), so the entries the steps
-      // appended are compared in order, without `seq`.
       const appended = (await eventsAfter(client, boot.at(-1)!.seq))
         .map((recorded) => recorded.event)
         .filter((event) => protocol1.includes(event.type));

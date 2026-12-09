@@ -1,6 +1,3 @@
-// Commands: the source graph; write checks, interface alerts and outlines
-// (`Command` in `crates/langspan-core/src/command.rs`, in its order).
-// The daemon answers these from its source index.
 
 import type { CallSite, PlanUnit } from "../values.ts";
 

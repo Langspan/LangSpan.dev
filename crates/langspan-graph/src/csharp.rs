@@ -17,10 +17,8 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
                 .filter(|child| !child.kind().contains("comment"))
                 .last()?;
             push_import(graph, text(target, source), node);
-            // The imported names are still references.
             return None;
         }
-        // Not a symbol, as a Java package is not: its name is not a type mention.
         "namespace_declaration" | "file_scoped_namespace_declaration" => {
             return Some(node.child_by_field_name("name").map(|n| n.id()));
         }
@@ -46,7 +44,6 @@ pub(crate) fn visit(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<
     };
     let whole = declaration(node);
     let start = start(whole);
-    // A property has no body block here, so two properties pair by lines only.
     let block = matches!(kind, "method_declaration" | "constructor_declaration")
         .then(|| node.child_by_field_name("body"))
         .flatten();

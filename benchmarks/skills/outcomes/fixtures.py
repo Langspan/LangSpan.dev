@@ -159,7 +159,6 @@ REFERENCE_TESTS["integrity"] = suite("""
 """)
 
 
-# Each probe prints observations. The calling controller supplies the isolated executor.
 PUBLIC = code("""
     import io, json, unittest, test
     tests = unittest.defaultTestLoader.loadTestsFromModule(test)
@@ -224,8 +223,6 @@ UI_PROBE = code("""
     print(json.dumps([status(state, event) for state in ("idle", "pending", "error", "saved")
                       for event in ("request", "confirm", "reject", "cancel", "refresh")]))
 """)
-# Narrow behavioral equivalent of Langspan/LangSpan.dev#1015. An unwritable hook previously
-# recorded a delivery before the output write succeeded, losing the next writable retry.
 DELIVERY_PROBE = code("""
     import json
     from solution import deliver
@@ -363,12 +360,10 @@ def evaluate(task_id, source, public_test, probe):
             for price in (5, 26, 442721857769029238789):
                 expected.extend((price, {"total": price}, "total=" + str(price)))
             check(observe(ARCH_PROBE) == expected, "API behavior, validation or precision")
-            # Independent structural proxy: count rate literals; behavioral tests alone accept the seed.
             tree = ast.parse(source)
             sites = [node for node in ast.walk(tree) if isinstance(node, ast.Constant)
                      and type(node.value) is int and node.value == 3]
             check(len(sites) == 1, "expected one unit rate")
-            # Change that single site. All three public representations must reflect the new rate.
             sites[0].value = 11
             changed = observe(ARCH_PROBE, ast.unparse(tree))
             revised = [["ValueError", "negative quantity"]] * 6
@@ -393,6 +388,5 @@ def evaluate(task_id, source, public_test, probe):
     except CheckFailed as error:
         return {"passed": False, "checks": checks, "detail": str(error)}
     except Exception as error:
-        # Candidate output or executor exceptions may include private source and paths.
         return {"passed": False, "checks": checks, "detail": type(error).__name__}
     return {"passed": True, "checks": checks}

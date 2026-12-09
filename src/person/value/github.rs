@@ -291,7 +291,6 @@ impl Github {
         json!({
             "main_runs": runs,
             "main_fail": failed,
-            // Failed main runs over completed ones, in percent.
             "cfr": percent(failed, runs),
             "recover_min": median(recoveries),
             "prs": merged.len(),
@@ -403,7 +402,6 @@ pub(super) mod tests {
     #[test]
     fn the_pages_give_failure_rate_recovery_flow_and_backlog() {
         let github = fixtures();
-        // A run without a time and an issue whose labels are text.
         assert_eq!(github.dropped, 2);
         let day = Span {
             from: NOW - 20 * H - 30 * 60_000,

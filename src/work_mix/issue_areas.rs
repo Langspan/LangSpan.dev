@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, path::Path};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, local};
+use crate::{Error, fs::local};
 
 /// Where a repository declares its work-mix policy.
 pub(crate) const POLICY_PATH: &str = ".langspan/work-mix.json";
@@ -82,7 +82,7 @@ mod tests {
     fn temporary(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("ls-areas-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        crate::local::private_directory(&dir).unwrap();
+        crate::fs::local::private_directory(&dir).unwrap();
         dir
     }
 

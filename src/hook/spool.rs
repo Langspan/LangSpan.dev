@@ -56,10 +56,7 @@ pub(crate) struct Entry {
     pub parent: Option<String>,
     /// The presence setting of the hook run that kept it, so that the run
     /// that sends it again, whatever its own options, attaches the session
-    /// as that run would have. An entry kept before this was recorded has
-    /// none and is sent with presence off: what it read is still recorded as
-    /// a version, but never shown as where its session looked.
-    #[serde(default = "Presence::unrecorded")]
+    /// as that run would have.
     pub presence: Presence,
     pub report: Report,
 }
@@ -70,15 +67,6 @@ pub(crate) struct Entry {
 pub(crate) struct Presence {
     pub shown: bool,
     pub window_ms: u64,
-}
-
-impl Presence {
-    fn unrecorded() -> Self {
-        Self {
-            shown: false,
-            window_ms: langspan_core::PRESENCE_WINDOW_MS,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,7 +155,7 @@ struct Kept {
 }
 
 fn read_entry(path: &Path) -> Option<(Entry, u64)> {
-    let bytes = crate::local::read_private(path, MAX_ENTRY_BYTES).ok()??;
+    let bytes = crate::fs::local::read_private(path, MAX_ENTRY_BYTES).ok()??;
     let entry: Entry = serde_json::from_slice(&bytes).ok()?;
     (path.file_stem().and_then(|s| s.to_str()) == Some(entry.request_id.as_str()))
         .then_some((entry, bytes.len() as u64))
@@ -187,7 +175,8 @@ fn encode_entry(entry: &Entry) -> Result<Vec<u8>, crate::Error> {
 
 fn write_entry(path: &Path, entry: &Entry) -> Result<(), crate::Error> {
     let bytes = encode_entry(entry)?;
-    crate::local::replace_file(path, &bytes, true).map_err(|e| format!("spool entry: {e}").into())
+    crate::fs::local::replace_file(path, &bytes, true)
+        .map_err(|e| format!("spool entry: {e}").into())
 }
 
 /// Every entry that reads back, oldest first. A file that does not (another
@@ -199,7 +188,6 @@ fn entries(state_dir: &Path) -> Vec<Kept> {
         return Vec::new();
     };
     let mut kept = Vec::new();
-    // Bounded: anything past this many files is not looked at in this run.
     for item in listing.filter_map(Result::ok).take(4 * MAX_ENTRIES) {
         let path = item.path();
         match path.extension().and_then(|e| e.to_str()) {
@@ -239,7 +227,7 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), crate::Error> 
         return Err("spool entry request ID is outside the file-name grammar".into());
     }
     let dir = directory(state_dir);
-    crate::local::private_directory(&dir).map_err(|e| format!("spool: {e}"))?;
+    crate::fs::local::private_directory(&dir).map_err(|e| format!("spool: {e}"))?;
     let path = dir.join(format!("{}.json", entry.request_id));
     let now = clocks();
     let session = entry.session_id();
@@ -266,7 +254,6 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), crate::Error> 
     let bytes = encode_entry(entry)?;
     let mut total: u64 = others.iter().map(|k| k.bytes).sum::<u64>() + bytes.len() as u64;
     let mut count = others.len() + 1;
-    // Oldest first.
     for kept in &others {
         if count <= MAX_ENTRIES && total <= MAX_TOTAL_BYTES {
             break;
@@ -275,7 +262,8 @@ pub(crate) fn keep(state_dir: &Path, entry: &Entry) -> Result<(), crate::Error> 
         count -= 1;
         total -= kept.bytes;
     }
-    crate::local::replace_file(&path, &bytes, true).map_err(|e| format!("spool entry: {e}").into())
+    crate::fs::local::replace_file(&path, &bytes, true)
+        .map_err(|e| format!("spool entry: {e}").into())
 }
 
 /// How one resend went.
@@ -405,7 +393,7 @@ mod tests {
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("ls-spool-unit-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        crate::local::private_directory(&dir).unwrap();
+        crate::fs::local::private_directory(&dir).unwrap();
         dir
     }
 
@@ -437,12 +425,16 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_kept_before_presence_was_recorded_is_sent_with_presence_off() {
-        let mut value = serde_json::to_value(entry("old", "s", "a.txt")).unwrap();
+    fn an_entry_kept_before_presence_was_recorded_is_removed_unsent() {
+        let state = scratch("presence");
+        keep(&state, &entry("old", "s", "a.txt")).unwrap();
+        let path = entries(&state).remove(0).path;
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         value.as_object_mut().unwrap().remove("presence").unwrap();
-        let old: Entry = serde_json::from_value(value).unwrap();
-        assert_eq!(old.presence, Presence::unrecorded());
-        assert!(!old.presence.shown);
+        crate::fs::local::replace_file(&path, &serde_json::to_vec(&value).unwrap(), true).unwrap();
+        assert!(entries(&state).is_empty());
+        assert!(!path.exists());
     }
 
     #[test]
@@ -450,16 +442,15 @@ mod tests {
         let state = scratch("bounds");
         for n in 0..(MAX_ENTRIES + 10) {
             let mut e = entry(&format!("e{n:04}"), "s", &format!("f{n}.txt"));
-            e.created_wall_ms += n as u64; // a strict age order
+            e.created_wall_ms += n as u64;
             keep(&state, &e).unwrap();
         }
         let kept = entries(&state);
         assert_eq!(kept.len(), MAX_ENTRIES);
         assert_eq!(kept[0].entry.request_id, "e0010", "the oldest went first");
-        crate::local::check_private_directory(&directory(&state)).unwrap();
-        crate::local::private_file(&kept[0].path, false).unwrap();
+        crate::fs::local::check_private_directory(&directory(&state)).unwrap();
+        crate::fs::local::private_file(&kept[0].path, false).unwrap();
 
-        // Large entries: the byte bound holds before the count does.
         let state = scratch("bytes");
         for n in 0..40 {
             let mut e = entry(&format!("b{n:04}"), "s", "x");
@@ -476,7 +467,6 @@ mod tests {
         assert!(total <= MAX_TOTAL_BYTES, "{total}");
         assert!(kept.len() < 40 && kept.last().unwrap().entry.request_id == "b0039");
 
-        // A file that does not read back as an entry is removed, not sent.
         fs::write(directory(&state).join("junk.json"), "{}").unwrap();
         fs::write(
             directory(&state).join("big.json"),
@@ -504,10 +494,8 @@ mod tests {
             2,
             "kept once, tries and all"
         );
-        // Another session's report of the same file does not replace it.
         keep(&state, &entry("b1", "bob", "b.txt")).unwrap();
         assert_eq!(entries(&state).len(), 2);
-        // Alice's newer report of b.txt does.
         keep(&state, &entry("a2", "alice", "b.txt")).unwrap();
         let ids: Vec<_> = entries(&state)
             .into_iter()

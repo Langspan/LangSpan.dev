@@ -39,13 +39,16 @@ crates/langspan-graph/src/calls.rs	90.2
 crates/langspan-graph/src/csharp.rs	96.3
 crates/langspan-graph/src/lib.rs	97.5
 crates/langspan-graph/src/resolve.rs	94.0
-src/between_steps.rs	100.0
 src/briefing/recent.rs	98.5
 src/briefing/render.rs	96.6
 src/briefing/since.rs	92.5
 src/briefing/trail.rs	93.6
 src/checks/auto_check.rs	86.1
 src/checks/definitions.rs	92.3
+src/checks/integrate.rs	92.0
+src/checks/landing.rs	91.6
+src/checks/rewrite.rs	87.3
+src/checks/test_output.rs	98.3
 src/cli/check.rs	93.6
 src/cli/demo.rs	88.9
 src/cli/doctor.rs	88.3
@@ -74,6 +77,7 @@ src/fs/local.rs	91.7
 src/fs/settings_file.rs	94.9
 src/git.rs	95.0
 src/git/observer.rs	92.1
+src/git/remote.rs	94.1
 src/graph.rs	96.9
 src/graph/head.rs	92.8
 src/graph/index_file.rs	98.8
@@ -82,6 +86,7 @@ src/graph/write.rs	95.2
 src/hook.rs	97.4
 src/hook/admit.rs	88.5
 src/hook/antigravity.rs	96.3
+src/hook/between_steps.rs	100.0
 src/hook/claude_code.rs	79.6
 src/hook/codex.rs	91.1
 src/hook/cursor.rs	77.3
@@ -101,11 +106,8 @@ src/install/service.rs	84.6
 src/install/settings.rs	94.9
 src/install/user_install.rs	97.1
 src/install/user_install/detect.rs	97.8
-src/integrate.rs	92.0
 src/ipc/autostart.rs	88.0
 src/ipc/client.rs	85.1
-src/journal.rs	95.1
-src/landing.rs	91.6
 src/main.rs	84.8
 src/mcp.rs	84.5
 src/mcp/frame.rs	95.7
@@ -115,6 +117,7 @@ src/ownership/commit.rs	91.5
 src/ownership/commit_diff.rs	98.0
 src/ownership/commit_mine.rs	89.2
 src/ownership/formatter.rs	96.2
+src/ownership/journal.rs	95.1
 src/ownership/lines.rs	95.9
 src/ownership/reformat.rs	96.3
 src/ownership/status_mine.rs	96.4
@@ -127,8 +130,6 @@ src/protocol.rs	99.4
 src/regions.rs	95.8
 src/regions/breaks.rs	92.6
 src/regions/patch.rs	91.1
-src/remote.rs	94.1
-src/rewrite.rs	87.3
 src/shell.rs	94.4
 src/shell/formatters.rs	96.3
 src/shell/git_commands.rs	85.4
@@ -140,7 +141,6 @@ src/store/paging.rs	94.9
 src/store/reads.rs	95.4
 src/store/retention.rs	89.5
 src/store/scan.rs	96.3
-src/test_output.rs	98.3
 src/text/bounded_line.rs	98.8
 src/text/redact.rs	99.2
 src/time/zone.rs	94.5

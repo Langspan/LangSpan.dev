@@ -1,8 +1,3 @@
-// The Value view's model (issue #658), run by tests/live_view.rs. It loads
-// src/dashboard/dashboard-value.js as the page does, a plain script, and checks the
-// figures, arrows, trend lines and chart shapes it makes from the answer
-// `/api/value` is pinned to (fixtures/value-v1.json). Pure: no DOM, clock or
-// network. The drawn page is scripts/dashboard-browser-check.mjs's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -11,7 +6,6 @@ import vm from "node:vm";
 vm.runInThisContext(readFileSync(new URL("../src/dashboard/dashboard-value.js", import.meta.url), "utf8"));
 const Value = globalThis.LangSpanValue;
 const answer = () => JSON.parse(readFileSync(new URL("../fixtures/value-v1.json", import.meta.url), "utf8"));
-// Times in UTC, so the tests don't depend on the machine's zone.
 const clock = {
   hour: (ms) => new Date(ms).getUTCHours(),
   day: (ms) => new Date(ms).toISOString().slice(5, 10),
@@ -29,14 +23,10 @@ test("the pinned answer becomes seven days of joined windows and both days", () 
   assert.equal(m.asof, Date.UTC(2026, 10, 25, 20, 30));
   const newest = m.rows[41];
   assert.deepEqual([newest.at, newest.partial], [Date.UTC(2026, 10, 25, 20), true]);
-  // One row carries every source's figures for its window.
   for (const key of ["refused", "merged", "tok_out", "main_runs", "open"]) assert.equal(typeof newest[key], "number", key);
   assert.deepEqual([m.day.merged, m.day.fix, m.day.other, m.day.cfr, m.day.per_change, m.day.per_change_k], [1, 1, 0, 50, 187597, 188]);
-  // Per change, input and output apart from cache reads: 61,997 + 619, and 124,981.
   assert.deepEqual([m.day.per_change_io, m.day.per_change_io_k, m.day.per_change_cache_k], [62616, 63, 125]);
-  // 1 of 2 refused writes completed by the same session; 61,997 + 124,981 + 619 tokens.
   assert.deepEqual([m.day.settled_pct, m.day.tokens_m, m.before.settled_pct], [50, 0.2, undefined]);
-  // No agent counted as working, so no merged-per-agent figure: never a division by zero.
   assert.equal(m.day.per_agent, undefined);
   assert.equal(Value.figures([{ merged: 6, feat: 1, fix: 2 }, { conc: 2.5 }]).per_agent, 2.4);
   assert.equal(m.confounders.length, 16);
@@ -46,7 +36,6 @@ test("DORA's four keys are the server's 7 days, each with its band", () => {
   const m = Value.model(answer()), four = keys(m);
   assert.deepEqual(Object.keys(four), ["deploys", "lead_h", "cfr", "recover_min"]);
   const read = (t) => [t.state, t.value, t.unit, t.band, t.tone];
-  // One release in 7 days is 0.1 a day, high; the band is the server's.
   assert.deepEqual(read(four.deploys), ["full", "0.1", "a day", "High", "good"]);
   assert.deepEqual(read(four.lead_h), ["full", "27.0", "h", "High", "good"]);
   assert.deepEqual(read(four.cfr), ["full", "50", "%", "Low", "bad"]);
@@ -62,7 +51,6 @@ test("DORA's four keys are the server's 7 days, each with its band", () => {
   assert.deepEqual(read(keys(Value.model(unbanded)).cfr), ["full", "50", "%", null, "none"]);
   const work = tiles(Value.model(answer()), Value.WORK);
   assert.deepEqual([work.settled_pct.value, work.settled_pct.unit, work.iface.delta.text, work.per_agent.state], ["50", "%", "+1", "none"]);
-  // Agents working at once has no better direction: its arrow is never green or red.
   assert.equal(Value.delta(3, 2, null, Value.FORMAT.one).tone, "none");
 });
 
@@ -102,7 +90,6 @@ test("a source that failed says why on its own tiles and the rest still show", (
   assert.deepEqual([four.cfr.state, four.cfr.why], ["failed", "gh api failed: rate limited"]);
   assert.deepEqual([four.deploys.state, four.deploys.why], ["failed", "no branch"]);
   assert.deepEqual(Value.daily(m), [], "neither source has its days");
-  // Tokens answered, but tokens per change needs Git's merged changes.
   assert.equal(m.rows.length, 42);
   assert.equal(m.rows[40].tok_out, 619);
   const partly = answer();
@@ -145,9 +132,7 @@ test("a bar chart draws each value once, the partial window lighter, with the tr
   assert.deepEqual([drawn.W, drawn.H, drawn.trend, drawn.empty], [520, 190, true, false]);
   const bars = tagged(drawn, "rect").filter(([, a]) => a.class !== "hit");
   assert.equal(bars.length, 4, "a zero draws no bar");
-  // Neutral at or under the target, red only above it.
   assert.deepEqual(bars.map(([, a]) => a.class), ["s1", "s1", "sbad", "sbad partial"]);
-  // Taller values are taller bars on one shared baseline.
   assert.ok(bars[0][1].height < bars[1][1].height && bars[1][1].height < bars[2][1].height);
   assert.equal(new Set(bars.map(([, a]) => a.y + a.height)).size, 1);
   assert.equal(tagged(drawn, "line", "target").length, 1);
@@ -155,7 +140,6 @@ test("a bar chart draws each value once, the partial window lighter, with the tr
   assert.equal(tagged(drawn, "line", "trend").length, 1);
   const titles = tagged(drawn, "rect", "hit").map((shape) => shape[3]);
   assert.deepEqual(titles, ["01-01T00+4: Failed 2%", "01-01T04+4: Failed 0%", "01-01T08+4: Failed 4%", "01-01T12+4: Failed 6%", "01-01T16+4, so far: Failed 8%"]);
-  // The day's first window is labelled; no shape carries markup or a style.
   assert.deepEqual(tagged(drawn, "text").filter(([, a]) => a.y === 184).map((shape) => shape[2]), ["01-01"]);
   assert.ok(drawn.shapes.every(([, attrs]) => !("style" in attrs)));
 });
@@ -189,7 +173,6 @@ test("every charted value is also in the table", () => {
 
 test("value delivered counts each release's features and fixes and the work still waiting", () => {
   const m = Value.model(answer()), v = Value.delivered(m);
-  // v0.1.0, 3 hours ago, released the feature; the fix of an hour ago waits on main.
   assert.deepEqual(v.releases.map((r) => [r.tag, r.feature, r.bug]), [["v0.1.0", 1, 0]]);
   assert.deepEqual([v.day, v.before], [{ feature: 1, bug: 0 }, { feature: 0, bug: 0 }]);
   assert.deepEqual([v.waiting.bug, v.waiting.total, v.waiting.promoted, v.waiting.oldest], [1, 1, 1, Date.UTC(2026, 10, 25, 19, 30)]);
@@ -229,8 +212,6 @@ test("a ghost chart is a fixed shape", () => {
   assert.deepEqual(Value.ghost(), ghost);
 });
 
-// Issue #726: hooks turned away register no session, so the coordination
-// figures leave them out, and the section says so and from where.
 test("the coordination section names hooks the coordinator turned away", () => {
   for (const none of [undefined, null, [], "x", [null, 3]]) assert.equal(Value.refused(none), "", JSON.stringify(none));
   const row = (id, root, registered) => ({ workspace_id: id, root, registered_root: registered, refusals: 12, age_ms: 1000 });
@@ -240,7 +221,6 @@ test("the coordination section names hooks the coordinator turned away", () => {
   assert.ok(one.includes("before the coordinator last started, are not known"), one);
   const two = Value.refused([row("a", "/r/a", "/old/a"), row("b", "/r/b", "/old/b")]);
   assert.ok(two.includes("of 2 checkouts") && two.includes("/old/a); /r/b ("), two);
-  // A peer-named root is text, never markup: the page places it with textContent.
   assert.ok(Value.refused([row("<b>", "<img src=x onerror=1>", "")]).includes("<img src=x onerror=1>"));
 });
 
@@ -251,6 +231,5 @@ test("the landing queue lists what waits and how long each queued landing waited
   const q = Value.queue({ state: "ok", waiting: [{ commits: 2, queued_ms: 5, waited_ms: 60000 }, "junk"],
     last_24h: { ran: 3, landed: 2, wait_median_ms: 120000, wait_max_ms: 300000 }, ran: [{ commits: 1, waited_ms: 7, result: "conflict" }] });
   assert.deepEqual([q.waiting.length, q.waiting[0].waited, q.day.median, q.day.max, q.before.ran, q.ran[0].ran], [1, 60000, 120000, 300000, 0, null]);
-  // An answer without the section, from an older dashboard server, shows nothing.
   assert.deepEqual([Value.queue(undefined).ok, Value.queue(undefined).waiting], [false, []]);
 });

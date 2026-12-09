@@ -62,28 +62,14 @@ impl Fixture {
     }
     /// One hook run: its diagnostic's `coverage`.
     fn run(&self, vendor: &str, event: Value) -> String {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.base.join("state"))
-            .args(["--workspace", "work", "--root"])
-            .arg(self.base.join("work"))
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output = support::hook_call(
+            &self.base.join("state"),
+            vendor,
+            "work",
+            &self.base.join("work"),
+            &[],
+            &event,
+        );
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -256,8 +242,6 @@ fn a_stale_refusal_followed_by_a_read_and_an_edit_is_adapted() {
 fn a_refusal_followed_by_the_identical_retry_is_retried_unchanged() {
     let f = Fixture::new();
     stale_refusal(&f);
-    // The same write under a new tool-call ID is let through once, with no
-    // Read in between (a Read would settle the refusal as adapted).
     assert_eq!(
         f.claude_write("PreToolUse", "a-2", "a.txt", "mine\n"),
         "admitted"
@@ -277,7 +261,6 @@ fn a_conflict_refusal_then_the_holders_completion_then_a_write_is_waited() {
     let f = Fixture::new();
     assert_eq!(f.codex_patch(BOB, "PreToolUse", "bob-1", "hi"), "admitted");
     conflict_refusal(&f, "a-1", "mine\n");
-    // Bob's patch finishes: its admission is completed (`lease_completed`).
     fs::write(f.file("a.txt"), "hi\n").unwrap();
     assert_eq!(f.codex_patch(BOB, "PostToolUse", "bob-1", "hi"), "observed");
     assert_eq!(f.claude_read("a.txt"), "read_recorded");
@@ -288,7 +271,6 @@ fn a_conflict_refusal_then_the_holders_completion_then_a_write_is_waited() {
 
 #[test]
 fn no_write_within_the_window_settles_abandoned() {
-    // The 30-minute window, shortened for the test only.
     let window = Duration::from_millis(3000);
     let f = Fixture::with_env(&[(
         "LANGSPAN_TEST_REFUSAL_WINDOW_MS",
@@ -320,9 +302,6 @@ fn no_write_within_the_window_settles_abandoned() {
             }
         },
     );
-    // A later prompt, then a write: it changes nothing, as the refusal was
-    // settled once. (An admission has no time of its own; the report places
-    // it at the timed event before it, here the prompt.)
     f.claude_prompt();
     assert_eq!(f.claude_writes("a-2", "a.txt", "mine\n"), "admitted");
     assert_eq!(outcomes(&f.counts(&alice())), &json!({"abandoned": 1}));
@@ -339,21 +318,18 @@ fn ending_the_session_settles_abandoned_at_once() {
 
 #[test]
 fn three_refusals_of_one_session_and_path_set_are_one_outcome_settled_once() {
-    // Bob (Codex) holds a.txt, and Alice is refused three different writes.
     let f = Fixture::new();
     assert_eq!(f.codex_patch(BOB, "PreToolUse", "bob-1", "hi"), "admitted");
     conflict_refusal(&f, "a-1", "one\n");
     conflict_refusal(&f, "a-2", "two\n");
     conflict_refusal(&f, "a-3", "three\n");
     assert_eq!(outcomes(&f.counts(&alice())), &json!({"pending": 1}));
-    // Bob's patch finishes, and the first call is sent again.
     fs::write(f.file("a.txt"), "hi\n").unwrap();
     assert_eq!(f.codex_patch(BOB, "PostToolUse", "bob-1", "hi"), "observed");
     assert_eq!(f.claude_writes("a-4", "a.txt", "one\n"), "admitted");
     let counts = f.counts(&alice());
     assert_eq!(counts["refusals"], json!({"conflict": 3}), "{counts:#}");
     assert_eq!(outcomes(&counts), &json!({"waited": 1}), "{counts:#}");
-    // Later writes and the session's end settle nothing again.
     assert_eq!(f.claude_writes("a-5", "a.txt", "four\n"), "admitted");
     f.claude_ends();
     assert_eq!(outcomes(&f.counts(&alice())), &json!({"waited": 1}));
@@ -363,20 +339,16 @@ fn three_refusals_of_one_session_and_path_set_are_one_outcome_settled_once() {
 fn a_codex_identical_retry_is_unknown_read_and_a_changed_one_adapted() {
     let f = Fixture::new();
     let bob = format!("codex.{BOB}");
-    // Bob's first patch records the file as he found it.
     assert_eq!(f.codex_writes(BOB, "bob-1", "hi"), "admitted");
-    // Alice changes the file; Bob's next patch is refused stale.
     assert_eq!(f.claude_read("a.txt"), "read_recorded");
     assert_eq!(f.claude_writes("a-1", "a.txt", "hello\n"), "admitted");
     assert_eq!(
         f.codex_patch(BOB, "PreToolUse", "bob-2", "yo"),
         "denied_stale"
     );
-    // Codex reports no reads: the identical retry cannot be told apart.
     assert_eq!(f.codex_writes(BOB, "bob-3", "yo"), "admitted");
     assert_eq!(outcomes(&f.counts(&bob)), &json!({"unknown_read": 1}));
 
-    // Refused again; this time the patch differs from the refused one.
     assert_eq!(f.claude_read("a.txt"), "read_recorded");
     assert_eq!(f.claude_writes("a-2", "a.txt", "hello\n"), "admitted");
     assert_eq!(
@@ -448,8 +420,6 @@ fn every_counts(reply: &Value) -> Vec<&Value> {
 fn clients_of_protocol_4_and_3_get_reports_without_refusal_outcomes() {
     let f = Fixture::new();
     stale_refusal(&f);
-    // Version 5 added it, and versions 6 (roadmap F5), 7 (issue #222), 8
-    // (issue #262), 9 (roadmap E1) and 10 (roadmap A11) keep it.
     for version in [
         langspan::protocol::PROTOCOL_VERSION,
         langspan::protocol::PROTOCOL_VERSION_9,

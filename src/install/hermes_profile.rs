@@ -158,8 +158,6 @@ mod tests {
             );
         }
         assert_eq!(text.matches("timeout: 5").count(), 4);
-        // The shell quoting `shlex.split` reads, inside a JSON string, whose
-        // `\\` YAML's double-quoted scalar reads as one backslash.
         assert!(
             text.contains(
                 r#"command: "'/opt/lang span/langspan' hook hermes --state-dir '/s/it'\\''s'""#
@@ -182,12 +180,10 @@ mod tests {
         let quoted = block(&registration("/s/it's"));
         assert!(names_state_dir(&quoted, std::path::Path::new("/s/it's")));
         assert_eq!(super::installed(owner).unwrap(), None);
-        // Another state directory replaces the block in place.
         let moved = plan(Some(&installed), Some(&registration("/t"))).unwrap();
         assert_eq!(moved, format!("{owner}{}", block(&registration("/t"))));
         assert_eq!(plan(Some(&installed), None).unwrap(), owner);
         assert_eq!(plan(Some(owner), None).unwrap(), owner);
-        // A file LangSpan created holds nothing once the block is gone.
         let created = plan(None, Some(&r)).unwrap();
         assert_eq!(created, block(&r));
         assert_eq!(plan(Some(&created), None).unwrap(), "");
@@ -209,7 +205,6 @@ mod tests {
             let error = plan(Some(owner), Some(&r)).unwrap_err().to_string();
             assert!(error.contains(why), "{owner:?}: {error}");
         }
-        // A nested `hooks:` is the owner's own and is not a clash.
         assert!(plan(Some("plugins:\n  hooks: {}\n"), Some(&r)).is_ok());
         let error = plan(Some("hooks:\n  x: []\n"), Some(&r))
             .unwrap_err()

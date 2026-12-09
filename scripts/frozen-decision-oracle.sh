@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run the base's decision tests against the candidate's code and locked dependencies.
 set -euo pipefail
 
 if [[ $# != 2 ]]; then
@@ -71,7 +70,6 @@ binary=$(jq -ers --arg source "$tree/$harness" '
 unchanged
 
 for test in decisions_match_their_golden every_command_has_a_golden_decision; do
-  # The harness names the commands added since the base instead of failing on them.
   LANGSPAN_FROZEN_DECISIONS_BASE=$base "$binary" --exact "$test" --nocapture |
     tee "$scratch/result"
   # The Rust test runner exits successfully even when a filter or ignored test runs zero cases.

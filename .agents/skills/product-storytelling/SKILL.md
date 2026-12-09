@@ -11,9 +11,7 @@ the recording shows.
 
 ## Load
 
-From the [catalog](../../../docs/engineering/catalog.md): STO-001 Stop → Stay →
-Feel → Finish → Send, TUI-004 Causal storytelling, TUI-006 Authentic
-demonstrations, UX-003, UX-007, UX-008 and REV-009. Follow
+Follow
 [the positioning](../../../docs/positioning.md) and
 [the writing style](../../../docs/writing-style.md).
 
@@ -49,8 +47,6 @@ demonstrations, UX-003, UX-007, UX-008 and REV-009. Follow
 
 ## Examples
 
-- Good: "Held, re-read, saved", with the final file shown, and the recording
-  labeled with its version and date.
 - Bad: a held-edit clip followed by a release graph, implying one caused the
   other.
 
@@ -69,4 +65,3 @@ demonstrations, UX-003, UX-007, UX-008 and REV-009. Follow
 
 - A feature list instead of a problem.
 - Activity presented as value.
-- An ending with nothing the reader can check.

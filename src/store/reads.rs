@@ -57,10 +57,6 @@ impl Store {
         let mut rows = statement.query(params![window, page])?;
         let mut conflicts = Vec::new();
         while let Some(row) = rows.next()? {
-            // A conflict the hook waited out (ADR 0036) is a refusal only if
-            // the wait ended in it: an admission asked for after the wait is
-            // listed by its own outcome, and a stale source found during it
-            // with the stale refusals.
             let first = row.get::<_, String>(2)?;
             let waited: bool = self.connection.query_row(
                 "SELECT EXISTS(SELECT 1 FROM receipts WHERE request_id = ?1
@@ -258,15 +254,11 @@ impl Store {
         events.reverse();
         let first = events.first().map_or(0, |recorded| recorded.seq);
         let first = i64::try_from(first)?;
-        // Older events exist when the log holds some before the first one
-        // read. What retention removed is the caller's to pass separately,
-        // as its cutoff: the kept generation markers are older than it.
         let earlier: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM events WHERE seq < ?1)",
             [first],
             |row| row.get(0),
         )?;
-        // The generation the first event read belongs to, if it was anchored.
         let before: Option<String> = connection
             .query_row(ANCHOR_LOOKUP, [first], |row| row.get(0))
             .optional()?;
@@ -471,8 +463,6 @@ impl Store {
                         let mut granted: Vec<&String> = lease.paths.iter().collect();
                         granted.sort();
                         granted.dedup();
-                        // A refusal keeps the first `REFUSAL_PATHS` paths,
-                        // sorted: the grant's, cut the same way, must match.
                         if lease.workspace_id == workspace
                             && granted
                                 .iter()
@@ -525,16 +515,12 @@ impl Store {
         };
         let before = before_seq.map_or(i64::MAX, |seq| i64::try_from(seq).unwrap_or(i64::MAX));
         let mut events = read(HISTORY_BEFORE, before, HISTORY_EVENTS)?;
-        // The oldest event read, when the log may hold older ones.
         let older = (events.len() == HISTORY_EVENTS)
             .then(|| events.last().map(|recorded| recorded.seq))
             .flatten();
         if before_seq.is_some() {
             events.extend(read(HISTORY_FOLLOWING, before, HISTORY_EVENTS)?);
         }
-        // A note read here may have been forgotten after every event read:
-        // its forgetting is looked up by note, never within a capped window,
-        // so a forgotten note's text cannot come back.
         let read_seqs: std::collections::BTreeSet<u64> =
             events.iter().map(|recorded| recorded.seq).collect();
         let notes: std::collections::BTreeSet<String> = events
@@ -556,9 +542,6 @@ impl Store {
             );
         }
         drop(statement);
-        // Likewise a message read here may have been withdrawn after every
-        // event read; withdrawals are not among the kinds read above, so
-        // each is looked up by message.
         let messages: std::collections::BTreeSet<String> = events
             .iter()
             .filter_map(|recorded| match &recorded.event {
@@ -573,7 +556,6 @@ impl Store {
             events.extend(rows_of(statement.query([message_id])?)?);
         }
         drop(statement);
-        // A moved file's earlier paths hold on every page (roadmap D7).
         let mut statement = self.connection.prepare_cached(MOVES_LOOKUP)?;
         let moves = rows_of(statement.query([i64::try_from(HISTORY_MOVES)?])?)?;
         drop(statement);
@@ -645,8 +627,6 @@ impl Store {
         let scan = summary
             .map(|json| serde_json::from_str(&json))
             .transpose()?;
-        // Every client reads both types, so the page needs no client's
-        // filter before its limit, as `event_page` has (tests/protocol.rs).
         let mut statement = self.connection.prepare(
             "SELECT seq,event_json FROM events
              WHERE json_extract(event_json,'$.type') IN ('disk_observed','branch_observed')

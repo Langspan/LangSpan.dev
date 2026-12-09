@@ -114,7 +114,6 @@ fn intent_overlaps(state: &State, me: &Session, intent: &Intent, now_ms: u64) ->
         && !state.scan_failures.contains_key(&me.workspace_id);
     let mut found: Vec<(u64, IntentOverlap)> = Vec::new();
     for peer in state.sessions.values() {
-        // A subagent's parent knows its own work, as in a briefing.
         if peer.session_id == me.session_id
             || peer.generation != state.generation
             || me.parent.as_deref() == Some(peer.session_id.as_str())

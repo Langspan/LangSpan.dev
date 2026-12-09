@@ -62,7 +62,6 @@ impl World {
                 .unwrap(),
         );
         let deadline = Instant::now() + START_HANG;
-        // Ready means what a client checks: an owner-only socket that accepts.
         while !langspan::ipc::client::accepts(
             &world.state(),
             Instant::now() + Duration::from_secs(1),
@@ -272,8 +271,6 @@ async fn an_events_page_full_of_quotes_fits_one_reply_and_resumes() {
     assert!(!shown.is_empty());
     let note = first.cut().expect("the first page was cut to fit");
     assert!(note.contains("langspan_events"), "{note}");
-    // The CLI's page is unchanged: the daemon's full 48 KiB, longer than
-    // the MCP page.
     let cli = world.cli(&["events", "--after", "0", "--limit", "1000"]);
     assert!(seqs(&cli["outcome"]["events"]).len() > shown.len());
 
@@ -288,7 +285,6 @@ async fn an_events_page_full_of_quotes_fits_one_reply_and_resumes() {
 #[tokio::test]
 async fn a_changes_page_full_of_quotes_fits_one_reply_and_resumes() {
     let world = World::start();
-    // Paths cannot hold a backslash; quotation marks alone are escaped twice.
     let quotes = "\"".repeat(480);
     for index in 0..120 {
         world.call(Command::ObserveDisk {
@@ -438,7 +434,6 @@ async fn a_recap_full_of_quotes_fits_one_reply_and_status_holds_the_rest() {
     );
     assert!(cli["notes"].as_array().unwrap().len() >= shown);
 
-    // What the recap left out are records `status` with `all` gives.
     let (records, _) = status_pages(&client).await;
     assert_eq!(of_kind(&records, "note").len(), 16);
     assert_eq!(keys(&records, "intent").len(), 16);
@@ -452,8 +447,6 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
     let work = world.base.join("work");
     fs::create_dir_all(home.join(".claude")).unwrap();
 
-    // Register enough removed workspaces that `doctor --json`, doubled into
-    // MCP structured + text content, exceeds one 64 KiB frame.
     let pad = "w".repeat(160);
     for index in 0..260 {
         let dir = world.base.join(format!("gone-{pad}-{index:03}"));
@@ -479,8 +472,6 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
             .any(|section| section == "workspaces")
     );
 
-    // Install project Claude Code hooks in `work` and remove `Stop`, placing
-    // an actionable non-workspace problem after all the workspace findings.
     let installed = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("HOME", &home)
         .env("LANGSPAN_AUTOSTART", "off")
@@ -586,7 +577,6 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
         first.response
     );
 
-    // Paging with `offset` reads every finding once with no duplicates.
     let mut collected: Vec<(bool, String)> = Vec::new();
     let mut offset: Option<u64> = Some(0);
     let mut pages = 0;
@@ -637,7 +627,6 @@ async fn doctor_fits_one_reply_on_a_large_store_and_pages_the_rest() {
 
 #[test]
 fn the_shared_bound_leaves_room_for_the_envelope() {
-    // The envelope around a result: `{"jsonrpc":"2.0","id":…,"result":…}`.
     let envelope = json!({"jsonrpc": "2.0", "id": u64::MAX, "result": null});
     assert!(serde_json::to_vec(&envelope).unwrap().len() + 1 < ENVELOPE_ROOM_BYTES);
 }

@@ -167,7 +167,6 @@ fn ended_sessions_and_expired_admissions_are_not_listed() {
         },
         2,
     );
-    // Carol's admission ran out at 11.
     let found = overlaps(set(&mut state, "ib", "bob", &["src/a.rs"], 100));
     assert!(found.is_empty(), "{found:?}");
 }

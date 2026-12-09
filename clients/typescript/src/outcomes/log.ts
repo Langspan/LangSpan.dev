@@ -1,6 +1,3 @@
-// Outcomes: state, the event log and Git state; remote publication and
-// retention; the dashboard and the daemon's version; errors (`Outcome` in
-// `crates/langspan-core/src/outcome.rs`, in its order).
 
 import type {
   CompactionReport,

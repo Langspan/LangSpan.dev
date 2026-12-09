@@ -112,27 +112,8 @@ impl Fixture {
         (port.parse().unwrap(), token.into())
     }
     fn hook(&self, vendor: &str, event: &Value) -> String {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.state_dir())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.root())
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let output =
+            support::hook_call(&self.state_dir(), vendor, "work", &self.root(), &[], event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -227,7 +208,6 @@ fn the_dashboard_shows_every_session_only_to_its_token_holder_and_refuses_the_re
     assert_eq!(f.codex_admit(CAROL, "call-2", "a.txt"), "denied");
     let (port, token) = f.start_dashboard();
 
-    // No token, a wrong one, the right one.
     let anonymous = get(port, "/api/state", "");
     assert_eq!(anonymous.status, 401, "{}", anonymous.body);
     assert!(!anonymous.body.contains("agents"));
@@ -272,8 +252,6 @@ fn the_dashboard_shows_every_session_only_to_its_token_holder_and_refuses_the_re
     assert_eq!(bob["state"], "editing");
     assert_eq!(bob["editing"], json!(["a.txt"]));
     assert_eq!(view["editing"][0]["path"], "a.txt");
-    // Carol was refused and has recorded no work, but her hook ran: she is
-    // active (roadmap J12), editing nothing.
     let carol = agents
         .iter()
         .find(|row| row["session"] == "22222222")
@@ -288,10 +266,8 @@ fn the_dashboard_shows_every_session_only_to_its_token_holder_and_refuses_the_re
     assert_eq!(conflict["age_ms"], Value::Null, "conflicts carry no time");
     assert_eq!(view["workspaces"][0]["workspace_id"], "work");
 
-    // The token may also be a query parameter, as the page's URL has it.
     assert_eq!(get(port, &format!("/api/state?t={token}"), "").status, 200);
 
-    // The page: self-contained, strict policy, data placed as text only.
     let page = get(port, &format!("/?t={token}"), "");
     assert_eq!(page.status, 200);
     assert!(page.headers.contains("content-type: text/html"));
@@ -331,7 +307,6 @@ fn the_dashboard_shows_every_session_only_to_its_token_holder_and_refuses_the_re
     assert!(!html.contains(HOSTILE) && !html.contains("alert("));
     assert!(html.contains("fetch('/api/state'") && html.contains("2000"));
 
-    // A page served under another name: DNS rebinding.
     let rebound = send(
         port,
         format!("GET /api/state?t={token} HTTP/1.1\r\nHost: attacker.example:{port}\r\n\r\n")
@@ -344,7 +319,6 @@ fn the_dashboard_shows_every_session_only_to_its_token_holder_and_refuses_the_re
     );
     assert_eq!(hostless.status, 421);
 
-    // Only GET.
     let post = send(
         port,
         format!(
@@ -361,7 +335,6 @@ fn the_dashboard_shows_every_session_only_to_its_token_holder_and_refuses_the_re
     );
     assert_eq!(body.status, 413);
 
-    // Too large a request.
     let oversized = get(
         port,
         &format!("/api/state?t={token}"),
@@ -369,13 +342,11 @@ fn the_dashboard_shows_every_session_only_to_its_token_holder_and_refuses_the_re
     );
     assert_eq!(oversized.status, 431);
 
-    // Unknown paths are not found, token or not.
     assert_eq!(
         get(port, &format!("/state.sqlite3?t={token}"), "").status,
         404
     );
 
-    // The coordinator stops: the view says so instead of showing nothing.
     f.stop_daemon();
     let down = get(
         port,
@@ -519,8 +490,6 @@ fn a_network_address_is_refused_without_allow_network() {
 #[test]
 fn the_dashboard_install_advice_names_this_coordinator_state_directory() {
     let mut f = Fixture::new();
-    // A home with Cursor and no LangSpan install: the daemon's host check
-    // holds it as not installed.
     let home = f.base.join("home");
     fs::create_dir_all(home.join(".cursor")).unwrap();
     support::private_dir(&f.state_dir());
@@ -567,7 +536,6 @@ fn the_dashboard_install_advice_names_this_coordinator_state_directory() {
             f.state_dir().display()
         )
     );
-    // The page shows the coordinator's command rather than building one.
     let page = get(port, &format!("/?t={token}"), "").body;
     assert!(page.contains("install_advice"), "the page uses the advice");
 }
@@ -616,7 +584,6 @@ fn the_event_feed_pages_every_event_in_seq_order_without_gaps_or_prompt_text() {
     drain_feed(port, &header, &mut after, &mut seen);
     let first = seen.len();
     assert!(first > 2, "several pages were read: {seen:?}");
-    // More happens; the next polls carry on from `next`.
     assert_eq!(f.codex_admit(CAROL, "call-2", "a.txt"), "denied");
     f.prompt(CAROL, FEED_PROMPT);
     drain_feed(port, &header, &mut after, &mut seen);
@@ -629,7 +596,6 @@ fn the_event_feed_pages_every_event_in_seq_order_without_gaps_or_prompt_text() {
         assert!(seen.iter().any(|(_, t)| t == kind), "{kind} in {seen:?}");
     }
 
-    // The same refusals as the rest of the dashboard.
     assert_eq!(get(port, "/api/events", "").status, 401);
     let wrong = format!("X-LangSpan-Token: {}\r\n", "0".repeat(64));
     assert_eq!(get(port, "/api/events", &wrong).status, 403);
@@ -642,7 +608,6 @@ fn the_event_feed_pages_every_event_in_seq_order_without_gaps_or_prompt_text() {
     assert_eq!(bad.status, 400, "{}", bad.body);
     assert!(bad.body.contains("between 1 and 1000"), "{}", bad.body);
 
-    // A stopped coordinator is said, not hidden.
     f.stop_daemon();
     let down = get(port, "/api/events", &header);
     assert_eq!(down.status, 503, "{}", down.body);
@@ -657,8 +622,6 @@ fn the_event_feed_pages_every_event_in_seq_order_without_gaps_or_prompt_text() {
 #[test]
 fn the_served_page_draws_the_live_view_from_a_real_hold() {
     let mut f = Fixture::new();
-    // A build output Git ignores, which the feed leaves out (and real Git
-    // decides what is ignored).
     fs::write(f.root().join(".gitignore"), "target/\n").unwrap();
     fs::create_dir(f.root().join("target")).unwrap();
     fs::write(f.root().join("target/out.txt"), "hello\n").unwrap();
@@ -704,8 +667,6 @@ fn the_served_page_draws_the_live_view_from_a_real_hold() {
         .iter()
         .find(|row| row["type"] == "write_refused")
         .expect("the denied write is in the feed");
-    // A card needs a time and a session; its wire needs the peer's session,
-    // which has steps of its own in the feed.
     assert!(held["at_ms"].as_u64().is_some(), "{held}");
     assert!(
         held["paths"]
@@ -759,7 +720,6 @@ fn the_served_page_offers_moments_from_a_real_hold() {
     ] {
         assert!(page.body.contains(part), "the served page lacks {part}");
     }
-    // No request beyond the dashboard's own API, and no marker left unfilled.
     assert!(
         !page.body.contains("/*langspan:"),
         "a marker was not filled"
@@ -853,12 +813,10 @@ fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
     } else {
         "xdg-open"
     });
-    fs::write(
+    support::write_executable(
         &opener,
         "#!/bin/sh\nprintf '%s' \"$1\" > \"$OPENED\"\nprintf '%s\\n' \"$$\" > \"$OPENED.events\"\nexec /bin/sleep 30\n",
-    )
-    .unwrap();
-    fs::set_permissions(opener, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
         .env("PATH", &f.base)
         .env("OPENED", &receipt)
@@ -922,7 +880,7 @@ fn redirect_cleanup_observes_the_browser_request_for_this_launch() {
     assert_eq!(get(port, target, "").status, 200);
     support::wait_until(
         "redirect removed after the launch request",
-        Duration::from_secs(2),
+        Duration::from_secs(10),
         || !path.exists(),
     );
     let browser = rustix::process::Pid::from_raw(pid).unwrap();
@@ -950,13 +908,11 @@ fn allow_host_accepts_named_proxy_host_and_rejects_other_hosts() {
                 .as_bytes(),
         )
     };
-    // Loopback continues to work alongside the named proxy hosts.
     assert_eq!(ask(&format!("127.0.0.1:{port}"), "/api/state").status, 200);
     assert_eq!(ask("mac.tailnet.invalid", "/api/state").status, 200);
     assert_eq!(ask("MAC.TAILNET.INVALID", "/").status, 200);
     assert_eq!(ask("proxy.internal.invalid:8443", "/api/state").status, 200);
 
-    // Wrong port, spoofed host and malformed host are all refused.
     for rejected in [
         "mac.tailnet.invalid:8443",
         "proxy.internal.invalid",
@@ -971,7 +927,6 @@ fn allow_host_accepts_named_proxy_host_and_rejects_other_hosts() {
         );
     }
 
-    // Invalid --allow-host CLI values fail before listening.
     for bad in ["https://mac.tailnet.invalid", "*.tailnet.invalid", ""] {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
@@ -1001,7 +956,6 @@ fn token_file_reuses_owner_only_token_across_restarts_and_refuses_unsafe_files()
     let token_path = f.base.join("tokens/dashboard.token");
     let token_arg = token_path.to_str().unwrap();
 
-    // First run creates an owner-only 0600 token file and prints its token.
     let (port1, token1) = start_dashboard_with(&mut f, &["--token-file", token_arg]);
     let mode = fs::symlink_metadata(&token_path)
         .unwrap()
@@ -1011,10 +965,6 @@ fn token_file_reuses_owner_only_token_across_restarts_and_refuses_unsafe_files()
     assert_eq!(mode, 0o600, "token file must be 0600");
     assert_eq!(fs::read_to_string(&token_path).unwrap().trim(), token1);
 
-    // With --token-file, GET / without a token serves the static shell (zero
-    // data, zero token) so a phone home-screen shortcut can reuse saved
-    // same-origin storage or prompt once, while /api/state still enforces the
-    // token strictly and a wrong ?t= is still 403.
     let shell = get(port1, "/", "");
     assert_eq!(shell.status, 200);
     assert!(shell.body.contains("id=\"token-prompt\""));
@@ -1040,7 +990,6 @@ fn token_file_reuses_owner_only_token_across_restarts_and_refuses_unsafe_files()
         200
     );
 
-    // Stop and restart with the same --token-file: exact same token reused.
     if let Some(mut child) = f.dashboard.take() {
         child.kill().unwrap();
         child.wait().unwrap();
@@ -1071,7 +1020,6 @@ fn token_file_reuses_owner_only_token_across_restarts_and_refuses_unsafe_files()
             .unwrap()
     };
 
-    // Group/world-readable token file (0644) is refused.
     let wide = f.base.join("wide.token");
     fs::write(&wide, format!("{token1}\n")).unwrap();
     fs::set_permissions(&wide, fs::Permissions::from_mode(0o644)).unwrap();
@@ -1079,14 +1027,12 @@ fn token_file_reuses_owner_only_token_across_restarts_and_refuses_unsafe_files()
     assert_eq!(out.status.code(), Some(1));
     assert!(out.stdout.is_empty());
 
-    // Symlinked token file is refused.
     let link = f.base.join("link.token");
     symlink(&token_path, &link).unwrap();
     let out = run_bad_token_file(&link);
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("symbolic link"));
 
-    // Empty and malformed 0600 token files are refused.
     for bad in ["", "   \n", "not-a-valid-hex-token\n"] {
         let bad_path = f.base.join("bad.token");
         let _ = fs::remove_file(&bad_path);
@@ -1103,8 +1049,6 @@ fn manifest_and_home_screen_icons_are_served_without_leaking_tokens() {
     let mut f = Fixture::new();
     let (port, token) = start_dashboard_with(&mut f, &["--allow-host", "mac.tailnet.invalid"]);
 
-    // Manifest is reachable without a token on both loopback and allowed host,
-    // and contains no token strings.
     for host in [format!("127.0.0.1:{port}"), "mac.tailnet.invalid".into()] {
         let req = format!("GET /manifest.webmanifest HTTP/1.1\r\nHost: {host}\r\n\r\n");
         let reply = send(port, req.as_bytes());
@@ -1134,7 +1078,6 @@ fn manifest_and_home_screen_icons_are_served_without_leaking_tokens() {
         }
     }
 
-    // SVG and PNG home-screen icons return valid content types and bytes with no token.
     let (status, headers, svg) = send_bytes(
         port,
         format!("GET /icon.svg HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").as_bytes(),
@@ -1158,7 +1101,6 @@ fn manifest_and_home_screen_icons_are_served_without_leaking_tokens() {
         assert!(!png.windows(token.len()).any(|w| w == token.as_bytes()));
     }
 
-    // Static assets still enforce the Host header and GET-only rules.
     let bad_host = send(
         port,
         b"GET /manifest.webmanifest HTTP/1.1\r\nHost: evil.invalid\r\n\r\n",

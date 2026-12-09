@@ -10,7 +10,7 @@ pub(super) fn notify_writers(
     state_dir: &Path,
     root: &Path,
     head: &str,
-    entries: &[crate::journal::Entry],
+    entries: &[crate::ownership::journal::Entry],
     report: &mut MineReport,
     sender_source: &str,
     deadline: Instant,

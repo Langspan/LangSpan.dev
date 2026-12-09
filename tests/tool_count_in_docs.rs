@@ -229,8 +229,6 @@ fn command_forms(source: &str) -> Vec<String> {
 /// first leads a group of subcommands (two or more forms whose second word
 /// is a subcommand, as `graph symbol` and `graph map` are).
 fn command_names(forms: &[String]) -> BTreeSet<String> {
-    // Placeholders are short (`w`, `s1`) or hold digits or dots; options
-    // start with `-`.
     let subcommand = |word: &str| {
         word.len() >= 3
             && word.starts_with(|c: char| c.is_ascii_lowercase())
@@ -308,9 +306,6 @@ fn the_command_name_reader_groups_subcommands_only() {
 
 #[test]
 fn the_command_reference_names_every_command() {
-    // Issue #766: the command reference is written by hand, so that a help
-    // wording change doesn't make it stale, and held complete here: a new
-    // command fails this test until it has a row.
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let source = fs::read_to_string(root.join("src/cli/run/option_table.rs")).unwrap();
     let page = fs::read_to_string(root.join("docs/reference/cli.md")).unwrap();
@@ -424,9 +419,6 @@ fn held_to(
 
 #[test]
 fn the_feature_map_names_every_command_and_view() {
-    // The feature map is the shared vocabulary of what a user can do: a
-    // command or a screen it leaves out has no name an agent and a person
-    // agree on, so a new one fails here until it has a place.
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let map = feature_map();
     let table = fs::read_to_string(root.join("src/cli/run/option_table.rs")).unwrap();
@@ -551,8 +543,6 @@ fn every_feature_names_a_status_and_paths_that_exist() {
 
 fn python(args: &[&str]) -> (bool, String) {
     let output = Command::new("python3")
-        // -I: ignore the environment and the user's site packages; -B: write
-        // no bytecode beside the scripts.
         .args(["-I", "-B"])
         .args(args)
         .current_dir(env!("CARGO_MANIFEST_DIR"))

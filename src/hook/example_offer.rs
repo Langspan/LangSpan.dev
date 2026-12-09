@@ -98,7 +98,6 @@ impl Session<'_> {
         let Outcome::Examples { examples, .. } = listed.outcome else {
             return None;
         };
-        // Stale, expired, offered before, or a live peer's files: not offered.
         let usable: Vec<Example> = examples
             .into_iter()
             .filter(|l| l.fresh == Some(true) && !l.expired && !l.offered && !l.peer_editing)

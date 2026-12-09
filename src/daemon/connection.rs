@@ -9,7 +9,7 @@
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
 use super::index_worker::{TRANSFER_WAIT, is_transfer};
 use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
-use super::unix::{Activity, Config, Job, error, unsupported_version};
+use super::unix::{Activity, Config, Job, error, relayed, unsupported_version};
 use super::websocket;
 use crate::protocol::{
     self, Capabilities, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
@@ -158,7 +158,6 @@ async fn serve_socket(
         hold(frames, held, Some(first), context).await;
         return;
     }
-    // A `langspan mcp` process listening for pushed messages (ADR 0048).
     if let Ok(bytes) = &read
         && super::subscriptions::relay::is_listen(bytes)
     {
@@ -229,7 +228,7 @@ fn owner_grant_refusal(directory: &Path, command: &Command) -> Option<String> {
         #[cfg(unix)]
         Err(error)
             if let Some(mode) = error
-                .downcast_ref::<crate::local::StatePermissions>()
+                .downcast_ref::<crate::fs::local::StatePermissions>()
                 .and_then(|reason| reason.owned_file_mode) =>
         {
             Some(format!(
@@ -265,14 +264,11 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             Ok(mut request) => 'reply: {
                 asked = request.version;
                 named.clone_from(&request.capabilities);
-                // Clients redact before sending; a client that did not
-                // still cannot have a secret recorded.
                 crate::text::redact::redact_command(&mut request.command);
                 let id = request.request_id.clone();
                 if let Some(message) = owner_grant_refusal(directory, &request.command) {
-                    eprintln!(
-                        "{}",
-                        serde_json::json!({"level":"warn","event":"owner_grant_refused","request_id":id})
+                    crate::text::log_line::log_json(
+                        &serde_json::json!({"level":"warn","event":"owner_grant_refused","request_id":id}),
                     );
                     break 'reply error(id, 0, ErrorCode::OwnerGrantOff, message);
                 }
@@ -282,6 +278,7 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                 );
                 let transfer = is_transfer(&request.command);
                 let (tx, rx) = oneshot::channel();
+                let queued_at = Instant::now();
                 match sender.try_send(Job::new(request, tx)) {
                     Ok(()) => {
                         let wait = if transfer {
@@ -291,16 +288,29 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
                         };
                         match timeout(wait, rx).await {
                             Ok(Ok(reply)) => reply,
-                            _ => error(
-                                id,
-                                0,
-                                ErrorCode::CoordinationUnavailable,
-                                if status {
-                                    "the state owner did not answer the status request before its deadline"
+                            outcome => {
+                                let event = if outcome.is_err() {
+                                    "owner_reply_late"
                                 } else {
-                                    "request outcome is unknown; retry the identical request ID"
-                                },
-                            ),
+                                    "owner_reply_dropped"
+                                };
+                                crate::text::log_line::log_json(&serde_json::json!({
+                                    "level": "warn",
+                                    "event": event,
+                                    "request_id": id,
+                                    "queue_age_ms": u64::try_from(queued_at.elapsed().as_millis()).unwrap_or(u64::MAX),
+                                }));
+                                error(
+                                    id,
+                                    0,
+                                    ErrorCode::CoordinationUnavailable,
+                                    if status {
+                                        "the state owner did not answer the status request before its deadline"
+                                    } else {
+                                        "request outcome is unknown; retry the identical request ID"
+                                    },
+                                )
+                            }
                         }
                     }
                     Err(_) => error(
@@ -519,7 +529,6 @@ pub(super) async fn hold(
             }
             context.activity.touch();
         }
-        // The fan-out dropped the queue: it sent why first, unless it stopped.
         if let Ok((last_seq, reason)) = resynced.await {
             let line = resync_line(last_seq, reason);
             let _ = timeout(io_timeout, writer.send(&Outgoing::Text(line))).await;
@@ -529,8 +538,6 @@ pub(super) async fn hold(
         () = read => true,
         () = write => false,
     };
-    // The answer to the last request, or to a frame that did not read, is
-    // still sent once the client stops writing.
     while read_ended && let Ok(frame) = answered.try_recv() {
         if !matches!(timeout(io_timeout, writer.send(&frame)).await, Ok(Ok(()))) {
             break;
@@ -556,7 +563,7 @@ fn refusal(bytes: &[u8], code: impl Into<String>, message: impl Into<String>) ->
         .and_then(serde_json::Value::as_str)
         .filter(|id| validate_request_id(id).is_ok())
         .unwrap_or_default();
-    let mut reply = error(id.into(), 0, code, message);
+    let mut reply = relayed(id.into(), 0, code.into(), message.into());
     reply.version = field("version")
         .and_then(serde_json::Value::as_u64)
         .and_then(|version| u16::try_from(version).ok())
@@ -656,7 +663,6 @@ async fn subscribe(bytes: &[u8], stream: &mut Stream, context: &Context) -> Opti
             None
         }
         (Ok(()), Ok(Ok(Err(refused)))) => {
-            // A refused first subscription hands the queue back.
             if opened {
                 stream.open = refused.open;
             }

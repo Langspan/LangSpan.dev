@@ -222,9 +222,6 @@ impl Store {
         }
         let stored = self.sent_event(workspace_id, message_id)?;
         let Some((sent_seq, stored)) = stored else {
-            // Retention deletes the oldest events. Once any were deleted, an
-            // ID not found may be a message whose event went with them, and
-            // the log cannot tell that from one never sent: say so plainly.
             if let Some(first_kept) = self.first_kept_event()? {
                 return Ok(Outcome::Error {
                     code: "message_not_kept".into(),

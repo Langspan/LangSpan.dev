@@ -565,7 +565,6 @@ pub(crate) fn check_writes(
     if writes.is_empty() {
         return Ok(check);
     }
-    // Loaded for each keyed admission; it never falls back to another rule.
     let table = ConflictTable::shipped()?;
     let mut destinations = Vec::new();
     for write in writes {
@@ -626,8 +625,6 @@ pub(crate) fn check_writes(
                 match decide_stale(&table, write, records, (base_version, base_hash)) {
                     Ok(over) => check.rebased.extend(over),
                     Err(refusing) => {
-                        // Named first: another session's change, so a rename
-                        // comes before the add of its new name.
                         let change = refusing
                             .iter()
                             .find(|change| change.author.as_deref() != Some(session_id))
@@ -658,8 +655,6 @@ pub(crate) fn check_writes(
             }
         }
     }
-    // A rename is decided against its new name too: one the coordinator
-    // knows to exist, or that changed after the base, is stale.
     for (write, destination) in writes
         .iter()
         .filter(|write| write.renamed_to.is_some())
@@ -744,7 +739,6 @@ pub(crate) fn decide_report_keys(
             }
             None => entries.push(changed(&report.key, &report.hash, report.kind)),
         }
-        // Only keys the coordinator knows, and not ones changed here.
         for around in &report.enclosing {
             if let Some(known) = record(records, &around.key)
                 && !reported.contains(&around.key)
@@ -841,7 +835,6 @@ pub(crate) fn apply_keys_recorded(
                     version: entry.version,
                     hash: entry.hash.clone(),
                     kind,
-                    // A change found by a refusal was nobody's report.
                     author: (kind.is_some() && !refused).then(|| session_id.to_owned()),
                     renamed_from: found
                         .ok()
@@ -861,10 +854,6 @@ pub(crate) fn apply_keys_recorded(
             }
         }
     }
-    // A refusal told the session each key as it now stands, so the base is
-    // the clock: it acknowledges every change so far, an enclosing key's or
-    // a hash refreshed at its version included, and the same change is
-    // refused once.
     if refused {
         for entry in keys {
             bases.retain(|base| base.key != entry.key);

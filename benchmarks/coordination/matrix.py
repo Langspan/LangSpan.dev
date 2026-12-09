@@ -31,17 +31,14 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import driver  # noqa: E402
-import runner  # noqa: E402
-import tasks as families  # noqa: E402
+import driver  # noqa: E402 imported after the sys.path insert above
+import runner  # noqa: E402 imported after the sys.path insert above
+import tasks as families  # noqa: E402 imported after the sys.path insert above
 
-# A bound on one trial, above the driver's own: the longest sessions and
-# stagger, the oracle and the repair round with its oracle.
 TRIAL_SECONDS = 4 * 3600
 Z95 = 1.959963984540054
 TOKEN_ORDER = ("input", "cache_read", "cache_creation", "output")
 MISSING = ("incomplete", "no_record", "timed_out", "agent_mismatch", "unusable_record")
-# How long a stopped driver and its sessions get to exit before SIGKILL.
 STOP_SECONDS = 30
 
 
@@ -208,7 +205,6 @@ def run_matrix(planned, output, agent, langspan):
     return missing
 
 
-# --- The results document ----------------------------------------------------
 
 def wilson(k, n, z=Z95):
     """The Wilson score interval for K successes in N trials, or None."""
@@ -480,7 +476,6 @@ def main(argv=None):
             return 0
         planned = trials(args.families, args.sessions, args.seeds, args.arms, args.variants)
         for trial in planned:
-            # A trial the driver cannot plan stops the matrix before any trial runs.
             driver.make_plan(trial["arm"], trial["family"], trial["sessions"], trial["seed"],
                              agent=args.agent, variant=trial.get("variant"))
         if args.plan_only:

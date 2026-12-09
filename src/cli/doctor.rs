@@ -12,7 +12,6 @@ use std::path::PathBuf;
 mod in_use;
 mod stale_copy;
 
-// Doctor needs these parts even when the bounded status view omits them.
 const REQUIRED_STATUS_PARTS: &[&str] = &[
     "workspaces",
     "workspace_git",
@@ -97,12 +96,8 @@ pub fn findings(
                 .join(", ")
         ),
     );
-    // Registered workspace roots and the hosts whose sessions work in them.
     let mut in_use: Option<InUse> = None;
-    // The running coordinator's build, when it says (roadmap I5).
     let mut running: Option<(String, u32)> = None;
-    // Each executable an installed hook or MCP entry for this state
-    // directory names, with what names it, in the order found.
     let mut binaries: Vec<(String, PathBuf)> = Vec::new();
     let coordinator_state = match crate::ipc::client::status_with(
         |command| {
@@ -161,7 +156,6 @@ pub fn findings(
                     state.sessions().len() - stale
                 ),
             );
-            // The normal state of a fresh install, not a fault (issue #291).
             if state.workspaces().is_empty() {
                 note(
                     true,
@@ -176,6 +170,9 @@ pub fn findings(
         }
     };
     if let Some((ok, text)) = event_log_finding(state_dir) {
+        note(ok, text);
+    }
+    if let Some((ok, text)) = store_writers_finding(state_dir) {
         note(ok, text);
     }
     if let Some((ok, text)) = source_index_finding(state_dir) {
@@ -195,8 +192,8 @@ pub fn findings(
                     Ok(None) => (Vec::new(), Vec::new(), Vec::new()),
                     Ok(Some(settings)) => {
                         let ours = |hook: &serde_json::Value| install::is_managed_for(vendor, hook);
-                        if install::switched_off(vendor, &settings) {
-                            note(false, switched_off_finding(vendor, &path));
+                        for problem in project_group_findings(vendor, &settings, &path) {
+                            note(false, problem);
                         }
                         (
                             install::managed_hooks(&settings, ours)
@@ -208,8 +205,6 @@ pub fn findings(
                         )
                     }
                 };
-            // Cursor and Antigravity are newer and optional: their absence
-            // is not a problem.
             if managed.is_empty() && matches!(vendor, Vendor::Cursor | Vendor::Antigravity) {
                 continue;
             }
@@ -226,8 +221,6 @@ pub fn findings(
                 );
                 continue;
             }
-            // Each event's registration is read on its own, so each may name
-            // its own executable and state directory: all of them count.
             let points_here = managed
                 .iter()
                 .all(|hook| install::same_directory(&hook.state_dir, state_dir));
@@ -288,13 +281,10 @@ pub fn findings(
                             ". Cursor CLI verified on cursor-agent 2026.12.01-2cce722 (ADR 0032); the editor is not yet verified; Cursor runs project hooks only in a trusted workspace.",
                         Vendor::Antigravity =>
                             ". Antigravity: hooks verified on a real host, agy 1.5.14 (ADR 0035); `/hooks` in its CLI lists the hooks it loaded.",
-                        // Not in `Vendor::ALL`: see `gemini_leftovers`.
-                        // The Hermes agent has no project install (ADR 0053).
-                        Vendor::ClaudeCode | Vendor::Gemini | Vendor::Hermes => ".",
+                        Vendor::ClaudeCode | Vendor::Hermes => ".",
                     }
                 ),
             );
-            // Only this coordinator's bindings judge hooks that talk to it.
             let here = managed
                 .iter()
                 .filter(|hook| install::same_directory(&hook.state_dir, state_dir))
@@ -390,9 +380,6 @@ pub fn findings(
     ) {
         note(ok, text);
     }
-    for text in gemini_leftovers(home, root) {
-        note(false, text);
-    }
     stale_copy::append_findings(state_dir, coordinator_state.as_ref(), root, &mut findings);
     Ok(findings)
 }
@@ -426,8 +413,6 @@ fn workspace_status_findings(
                 ),
             ),
             None if state.workspace_git().contains_key(id) => match state.scan_coverage().get(id) {
-                // A stated limit of the scan, not a fault the owner
-                // can fix: reported, without failing the check.
                 Some(coverage) => note(
                     true,
                     format!(
@@ -499,7 +484,7 @@ fn workspace_status_findings(
                     (true, _) => format!(
                         "Workspace {id}: publishing to {:?} at {} as {:?}; {} publication(s) recorded; {heard} teammate(s) heard.{}",
                         link.remote,
-                        crate::remote::peer_ref(link),
+                        crate::git::remote::peer_ref(link),
                         link.name,
                         link.sequence,
                         if link.sequence == 0 {
@@ -513,7 +498,7 @@ fn workspace_status_findings(
                     }
                     (false, false) => format!(
                         "Workspace {id}: publication is off but its ref {} has not yet been removed from {:?}. The coordinator keeps trying; if the host refuses deletions (see its log), delete the ref there by hand.",
-                        crate::remote::peer_ref(link),
+                        crate::git::remote::peer_ref(link),
                         link.remote
                     ),
                 },
@@ -575,6 +560,33 @@ fn source_index_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
     } else {
         (true, format!("Source index: {size} on disk."))
     })
+}
+
+/// What `doctor` says about the store's writer versions and compatibility floor, read-only.
+fn store_writers_finding(state_dir: &std::path::Path) -> Option<(bool, String)> {
+    let path = state_dir.join("state.sqlite3");
+    if !path.is_file() {
+        return None;
+    }
+    match crate::store::inspect_store_writers(&path).ok()?? {
+        crate::store::StoreWriters::Compatible {
+            oldest: Some(oldest),
+            newest,
+        } => Some((
+            true,
+            format!("Store writers: oldest {oldest}, newest {newest}."),
+        )),
+        crate::store::StoreWriters::Compatible {
+            oldest: None,
+            newest,
+        } => Some((
+            true,
+            format!("Store writers: oldest not recorded, newest {newest}."),
+        )),
+        crate::store::StoreWriters::Unsupported(reason) => {
+            Some((false, format!("Store writers: {reason}")))
+        }
+    }
 }
 
 /// What `doctor` says about the event log's hash chain (roadmap J9): its
@@ -646,8 +658,6 @@ fn worktree_install_findings(
             )];
         }
     };
-    // The main worktree comes first; a listed worktree that no longer
-    // exists on disk has no install to run.
     let mut trees = listed
         .split(|byte| *byte == 0)
         .filter_map(|field| field.strip_prefix(b"worktree "))
@@ -807,7 +817,6 @@ fn version_findings(
     let mut grouped: Vec<(Vec<&str>, &std::path::Path)> = Vec::new();
     for (label, path) in binaries {
         match grouped.iter_mut().find(|(_, seen)| *seen == path.as_path()) {
-            // Each hook event of one install adds the same label.
             Some((labels, _)) if labels.contains(&label.as_str()) => {}
             Some((labels, _)) => labels.push(label),
             None => grouped.push((vec![label], path)),
@@ -818,7 +827,6 @@ fn version_findings(
         let labels = labels.join(", ");
         let path_text = path.display();
         let version = match binary_version::of_file(path) {
-            // A missing executable is already reported with its install.
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(error) => {
                 findings.push((
@@ -865,76 +873,6 @@ fn version_findings(
         findings.push(finding);
     }
     findings
-}
-
-/// What `doctor` says about the user-level install of each host present
-/// under the home: hooks, MCP registration, the executable both run, and the
-/// state directory both point at.
-/// What an install made before Gemini CLI support was removed left behind:
-/// LangSpan's project hooks in `root`'s `.gemini/settings.json`, and its
-/// user-level hooks, MCP server entry and skill section under the home.
-/// Each is a problem, with the command that removes it. A file LangSpan
-/// cannot read (Gemini CLI accepts comments in its settings) holds nothing
-/// LangSpan wrote, so it says nothing.
-fn gemini_leftovers(home: &UserHome, root: Option<&std::path::Path>) -> Vec<String> {
-    use crate::{install, install::Vendor, install::user_install};
-    let vendor = Vendor::Gemini;
-    let name = vendor.name();
-    let mut found = Vec::new();
-    if let Some(root) = root {
-        let path = root.join(vendor.project_hook_files()[0]);
-        let hooks = match install::read(&path) {
-            Ok(Some(settings)) => {
-                install::managed_hooks(&settings, |hook| install::is_managed_for(vendor, hook))
-                    .len()
-            }
-            _ => 0,
-        };
-        if hooks > 0 {
-            found.push(format!(
-                "{name}: {} holds {hooks} LangSpan hook(s) from an earlier install. Gemini CLI support was removed, so they do nothing; run `langspan hooks remove {name} --root {} --apply`.",
-                path.display(),
-                root.display()
-            ));
-        }
-    }
-    let files = home.files(vendor);
-    let mut parts = Vec::new();
-    if let Ok(Some(settings)) = install::read(&files.hooks) {
-        let hooks =
-            install::managed_hooks(&settings, |hook| install::is_user_managed_for(vendor, hook))
-                .len();
-        if hooks > 0 {
-            parts.push(format!("{hooks} LangSpan hook(s)"));
-        }
-        if settings["mcpServers"]
-            .get(user_install::SERVER_NAME)
-            .and_then(user_install::parse_claude_entry)
-            .is_some()
-        {
-            parts.push("the MCP server `langspan`".to_owned());
-        }
-    }
-    let skill = crate::cli::skill::path(vendor, &files.config_dir);
-    if install::read_text(&skill)
-        .ok()
-        .flatten()
-        .is_some_and(|text| {
-            crate::cli::skill::state(vendor, Some(&text))
-                .is_ok_and(|state| state != crate::cli::skill::State::Absent)
-        })
-    {
-        parts.push(format!("the LangSpan skill section in {}", skill.display()));
-    }
-    if !parts.is_empty() {
-        found.push(format!(
-            "{name}: {} from an earlier install {} under {}. Gemini CLI support was removed, so they do nothing; run `langspan uninstall --hosts {name} --apply`.",
-            parts.join(", "),
-            if parts.len() == 1 { "is" } else { "are" },
-            files.config_dir.display()
-        ));
-    }
-    found
 }
 
 /// The Hermes agent's install, when its profile holds LangSpan's block
@@ -1028,8 +966,8 @@ fn user_level_findings(
                 Ok(Some(settings)) => {
                     let ours =
                         |hook: &serde_json::Value| install::is_user_managed_for(vendor, hook);
-                    if install::switched_off(vendor, &settings) {
-                        findings.push((false, switched_off_finding(vendor, &files.hooks)));
+                    if let Some(problem) = switched_off_finding(vendor, &files.hooks, &settings) {
+                        findings.push((false, problem));
                     }
                     (
                         install::managed_hooks(&settings, ours)
@@ -1042,8 +980,7 @@ fn user_level_findings(
                 }
             };
         let server: Result<Option<user_install::McpServer>, String> = match vendor {
-            // Gemini CLI is not in `Vendor::ALL`: see `gemini_leftovers`.
-            Vendor::ClaudeCode | Vendor::Cursor | Vendor::Gemini | Vendor::Antigravity => match install::read_mcp(vendor, &files.mcp) {
+            Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity => match install::read_mcp(vendor, &files.mcp) {
                 Err(error) => Err(error.to_string()),
                 Ok(config) => match config
                     .as_ref()
@@ -1059,7 +996,6 @@ fn user_level_findings(
             Vendor::Codex => install::read_text(&files.mcp)
                 .map_err(|e| e.to_string())
                 .and_then(|text| user_install::parse_codex(text.as_deref().unwrap_or(""))),
-            // No MCP entry is written to its profile (ADR 0053).
             Vendor::Hermes => Ok(None),
         };
         let server = match server {
@@ -1075,8 +1011,6 @@ fn user_level_findings(
         let readable = findings.len() == before;
         user_skill_findings(vendor, &files, &mut findings);
         if hooks.is_empty() && server.is_none() {
-            // Needs attention when the coordinator is in use by another
-            // host's sessions and nothing covers this one (roadmap A7).
             let uncovered = in_use.filter(|in_use| {
                 in_use.hosts.iter().any(|host| host != name)
                     && readable
@@ -1097,7 +1031,6 @@ fn user_level_findings(
             ));
             continue;
         }
-        // Every event's registration, as for a project install.
         for hook in &hooks {
             if install::same_directory(&hook.state_dir, state_dir) {
                 binaries.push((
@@ -1182,15 +1115,40 @@ fn user_level_findings(
     Ok(findings)
 }
 
+fn project_group_findings(
+    vendor: crate::install::Vendor,
+    settings: &serde_json::Value,
+    path: &std::path::Path,
+) -> Vec<String> {
+    use crate::install::{self, Vendor};
+    let mut findings = Vec::new();
+    let table = vendor.installed_table(settings);
+    if vendor == Vendor::Antigravity
+        && table == install::ANTIGRAVITY_HOOK_NAME
+        && let Some(hook) =
+            install::managed_hooks(settings, |entry| install::is_managed_for(vendor, entry))
+                .first()
+                .and_then(|entry| install::parse_project_hook(vendor, entry))
+    {
+        findings.push(format!("Antigravity's legacy project group `{table}` can be shadowed by a user-level group. Run `langspan hooks install antigravity --workspace {} --root {} --apply`.", install::quote(&hook.workspace_id), install::quote(&hook.root.to_string_lossy())));
+    }
+    findings.extend(switched_off_finding(vendor, path, settings));
+    findings
+}
+
 /// What `doctor` says when the host is told not to run LangSpan's hooks in
 /// the file at `path` at all.
-fn switched_off_finding(vendor: crate::install::Vendor, path: &std::path::Path) -> String {
-    format!(
+fn switched_off_finding(
+    vendor: crate::install::Vendor,
+    path: &std::path::Path,
+    settings: &serde_json::Value,
+) -> Option<String> {
+    crate::install::switched_off(vendor, settings).then(|| format!(
         "{}: the `{}` hook definition in {} has \"enabled\": false, so none of LangSpan's hooks there run; remove that line or set it to true.",
         vendor.name(),
-        crate::install::ANTIGRAVITY_HOOK_NAME,
+        vendor.installed_table(settings),
         path.display()
-    )
+    ))
 }
 
 /// What `doctor` says about the LangSpan skill in the file at `path`. Not

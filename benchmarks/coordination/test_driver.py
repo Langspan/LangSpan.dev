@@ -24,6 +24,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest import mock
 
 import driver
 import standin_agent
@@ -127,13 +128,10 @@ class DriverUnitTests(Temporary):
         return dict(trial["plan"], base=base), commands, runner_dir, work
 
     def test_the_stale_caller_measure_reads_every_file_a_session_changed(self):
-        # Real Git: what the driver verifies is Git's list of changed and
-        # untracked files in each kind of checkout.
         for arm in ("worktrees", "langspan"):
             with self.subTest(arm=arm):
                 plan, commands, runner_dir, work = self.stale_trial(arm)
                 self.assertEqual(driver.stale_section(plan, commands, runner_dir, work)["status"], "reported")
-                # A caller added with Bash, untracked and then committed.
                 extra = work / "s2" / "shelf" / "features" / "extra.py"
                 extra.write_text("from shelf.dates import days_left\nx = days_left(1)\n", encoding="utf-8")
                 found = driver.stale_section(plan, commands, runner_dir, work)
@@ -142,19 +140,16 @@ class DriverUnitTests(Temporary):
                 driver.git("add", "-A", cwd=work / "s2")
                 driver.git("commit", "-q", "-m", "extra", cwd=work / "s2")
                 self.assertIn("extra.py", driver.stale_section(plan, commands, runner_dir, work)["reason"])
-                # A fixture caller Bash removed.
                 extra.unlink()
                 (work / "s2" / "shelf" / "report.py").unlink()
                 found = driver.stale_section(plan, commands, runner_dir, work)
                 self.assertIn("shelf/report.py", found["reason"])
-                # A base Git does not know lists nothing.
                 self.assertIn("changed files", driver.stale_section(dict(plan, base="0" * 40), commands, runner_dir,
                                                                     work)["reason"])
 
     def test_a_missing_transcript_file_is_unknown_not_zero(self):
         plan, commands, runner_dir, work = self.stale_trial("worktrees")
         (runner_dir / "s2.out").unlink()
-        # With no module left either, nothing else shows the session's work.
         (work / "s2" / "shelf" / "features" / "gone.py").unlink()
         found = driver.stale_section(plan, commands, runner_dir, work)
         self.assertEqual(found["status"], "unknown")
@@ -196,7 +191,6 @@ class DriverUnitTests(Temporary):
                     self.assertGreaterEqual(pairs, 1, (n, seed))
                     self.assertGreaterEqual(alone, 1, (n, seed))
                 layouts[n].add((pairs, alone, controls))
-        # The seed varies the layout wherever the pool allows it.
         self.assertGreater(len(layouts[2]), 1, layouts)
         self.assertGreater(len(layouts[5]), 1, layouts)
 
@@ -206,9 +200,7 @@ class DriverUnitTests(Temporary):
             argv = driver.claude_argv("claude", "do the task", arm, skill=skill)
             self.assertEqual(argv[:3], ["claude", "-p", "do the task"])
             self.assertEqual(argv[argv.index("--permission-mode") + 1], "default")
-            # Nothing approves a permission prompt: anything that would ask is refused.
             self.assertEqual(self.option(argv, "--permission-prompts"), ["none"])
-            # The whole transcript, one JSON object per line: -p needs --verbose for it.
             self.assertEqual(argv[argv.index("--output-format") + 1], "stream-json")
             self.assertIn("--verbose", argv)
             self.assertFalse(set(argv) & set(driver.FORBIDDEN_CLAUDE_FLAGS))
@@ -217,39 +209,29 @@ class DriverUnitTests(Temporary):
             self.assertIn("Edit(./**)", allowed)
             self.assertNotIn("Bash", allowed, "no unrestricted shell")
             self.assertEqual(any(t.startswith("Bash(langspan") for t in allowed), arm == "langspan")
-            # The built-in tools are exactly the arm's set: no cross-session tool.
             self.assertEqual(self.option(argv, "--tools"), [",".join(driver.session_tools(arm))])
-            # Skill would list every skill the host has (#624): no arm gets
-            # it, and the LangSpan arm's skill is appended to the system prompt.
             self.assertNotIn("Skill", driver.session_tools(arm))
             self.assertEqual("--append-system-prompt" in argv, arm == "langspan")
             if skill:
                 self.assertEqual(self.option(argv, "--append-system-prompt"), [skill])
-            # The configuration's user settings (hooks, plugins, permission
-            # rules), skills and commands never load: a sign-in folder used
-            # for LangSpan dogfooding brings nothing into any arm.
             self.assertEqual(self.option(argv, "--setting-sources"), ["project,local"])
             self.assertIn("--disable-slash-commands", argv)
-            # No MCP server or hosted connector from any configuration.
             self.assertIn("--strict-mcp-config", argv)
             self.assertEqual(json.loads(self.option(argv, "--mcp-config")[0]), {"mcpServers": {}})
             denied = self.option(argv, "--disallowedTools")
             for tool in ("ListAgents", "SendMessage", "ToolSearch", "WebSearch", "WebFetch", "Task", "Workflow"):
                 self.assertIn(tool, denied, arm)
                 self.assertNotIn(tool, driver.session_tools(arm))
-            # Every arm denies reading other sessions' branches, refs and stash.
             for rule in ("Bash(git log *bench/*)", "Bash(git diff *bench/*)", "Bash(git log *--all*)",
                          "Bash(git show *refs/*)", "Bash(git diff *--no-index*)", "Bash(git stash*)",
                          "Bash(git worktree*)", "Bash(git branch*)", "Bash(git -C *)"):
                 self.assertIn(rule, denied, arm)
-            # Writing one's own work stays allowed: no rule names `git add` or `git commit`.
             self.assertFalse([rule for rule in denied if rule.startswith(("Bash(git add", "Bash(git commit",
                                                                           "Bash(git *"))], denied)
         with self.assertRaisesRegex(ValueError, "skill"):
             driver.claude_argv("claude", "x", "langspan")
         self.assertEqual(driver.claude_argv("claude", "x", "worktrees")[3:],
                          driver.claude_argv("claude", "x", "awareness_only")[3:])
-        # Every file tool is denied the other sessions' checkouts and the run's repositories.
         work = Path("/runs/k1/work")
         paths = driver.peer_paths(work, 3, 2)
         self.assertEqual(sorted(path.name for path in paths),
@@ -277,13 +259,10 @@ class DriverUnitTests(Temporary):
                   {"event": {"type": "interface_alerted", "session_id": "claude-code.b", "notice_ids": ["n1"]}},
                   {"event": {"type": "inflight_delivered", "session_id": "claude-code.unknown", "keys": ["k3"]}},
                   {"event": {"type": "briefing_delivered", "session_id": "claude-code.a", "signature": "x"}},
-                  # Between steps counts; a briefing's own record does not,
-                  # as briefings were not counted before it existed.
                   {"event": {"type": "interface_notices_told", "session_id": "claude-code.a",
                              "notice_ids": ["n2", "n3"], "via": "between_steps"}},
                   {"event": {"type": "interface_notices_told", "session_id": "claude-code.a",
                              "notice_ids": ["n4"], "via": "briefing"}},
-                  # A held write's refusal tells its notice too (issue #881).
                   {"event": {"type": "interface_notices_told", "session_id": "claude-code.b",
                              "notice_ids": ["n5"], "via": "admission"}}]
         self.assertEqual(driver.interface_notices(events, {}), {1: 2, 2: 4})
@@ -312,8 +291,6 @@ class DriverUnitTests(Temporary):
                 "additionalContext": notice}})), write], True),
             "a watcher that woke nothing": ([entry("UserPromptSubmit", stderr=notice, background=True), write], False),
             "a foreground hook's log": ([entry("PostToolUse", stderr=notice + log_line), write], False),
-            # The first attempt can tell the caller to retry (#1014).
-            # A later briefing before the admitted retry is still too late.
             "refused first attempt then told before retry": ([
                 entry("PreToolUse", tool="Write", path=owned, stdout=json.dumps({"hookSpecificOutput": {
                     "permissionDecision": "deny", "permissionDecisionReason": notice}})),
@@ -351,21 +328,18 @@ class DriverUnitTests(Temporary):
                          "claude-code.x": {"workspace_id": "other"}},
             "activity": {"claude-code.a": {"context": context(2, 1001, 900)},
                          "claude-code.a2": {"context": context(1, 99, 99)},
-                         # A session whose hooks added nothing has no context.
                          "claude-code.b": {}, "claude-code.x": {"context": context(5, 5000, 5000)}},
         }
         record = self.context_record("langspan", state)
         self.assertEqual([t["context_added"] for t in record["tasks"]], [
             {"turns": 3, "bytes": 1100, "bytes_per_turn": 366, "estimated_tokens_per_turn": 92,
              "largest_turn_bytes": 900},
-            # Registered, with nothing added: measured, and zero.
             {"turns": 0, "bytes": 0, "bytes_per_turn": 0, "estimated_tokens_per_turn": 0, "largest_turn_bytes": 0}])
         self.assertEqual(record["context_added"], {
             "status": "reported", "turns": 3, "bytes": 1100, "bytes_per_turn": 366,
             "estimated_tokens_per_turn": 92, "largest_turn_bytes": 900})
 
     def test_context_not_measured_is_null_never_zero(self):
-        # Session 3 never reached the coordinator: its task is unmeasured.
         state = {"sessions": {"claude-code.a": {"workspace_id": "bench-s1"}},
                  "activity": {"claude-code.a": {"context": {"turns": 1, "bytes": 8, "largest_turn_bytes": 8,
                                                             "turn_bytes": 8}}}}
@@ -374,16 +348,13 @@ class DriverUnitTests(Temporary):
         self.assertEqual(record["context_added"], {
             "status": "partial", "turns": None, "bytes": None, "bytes_per_turn": None,
             "estimated_tokens_per_turn": None, "largest_turn_bytes": None})
-        # The state could not be read: nothing is measured, and the trial still has a record.
         record = self.context_record("langspan", None, sessions=2)
         self.assertEqual([t["context_added"] for t in record["tasks"]], [None, None])
         self.assertEqual(record["context_added"]["status"], "unknown")
         self.assertIsNone(record["context_added"]["bytes"])
-        # A malformed figure is not a measurement.
         state["activity"]["claude-code.a"]["context"]["bytes"] = -1
         record = self.context_record("langspan", state, sessions=2)
         self.assertEqual([t["context_added"] for t in record["tasks"]], [None, None])
-        # Another arm has no LangSpan hooks.
         for arm in ("worktrees", "awareness_only"):
             record = self.context_record(arm, None, sessions=2)
             self.assertEqual([t["context_added"] for t in record["tasks"]], [None, None])
@@ -409,7 +380,6 @@ class DriverUnitTests(Temporary):
         activity = {"kind": "activity", "key": "claude-code.a",
                     "activity": {"known": [{"path": "p" * 512}] * 4, "context": context}}
         cut = self.parts(activity, 100, 1500)
-        # One part per page, and a part and whole records sharing a page.
         other = [{"kind": "session", "key": "claude-code.b", "session": {"workspace_id": "bench-s2"}},
                  {"kind": "activity", "key": "claude-code.b", "activity": {"context": dict(context, bytes=99)}}]
         reader = driver.StatusReader()
@@ -421,18 +391,14 @@ class DriverUnitTests(Temporary):
         self.assertEqual(record["context_added"]["status"], "reported")
         self.assertEqual(record["context_added"]["bytes"], 1100)
 
-        # A record that changed while its parts were read starts again at offset 0.
         changed = dict(activity, activity=dict(activity["activity"], context=dict(context, bytes=2002)))
         reader = driver.StatusReader()
         reader.add([session, cut[0], *self.parts(changed, 200)])
         self.assertEqual(reader.state()["activity"]["claude-code.a"]["context"]["bytes"], 2002)
-        # A record begun and then given whole is the whole one.
         reader = driver.StatusReader()
         reader.add([cut[0], activity])
         self.assertEqual(reader.state()["activity"]["claude-code.a"]["context"], context)
 
-        # A gap, a part holding a part, a record that never ends and one
-        # beyond the bound are refused: the context is then unknown, never zero.
         for pages in ([[cut[0], cut[2]]],
                       [self.parts({"kind": "part", "text": "{}", "offset": 0, "last": True})],
                       [[session, cut[0]]],
@@ -472,8 +438,6 @@ class DriverUnitTests(Temporary):
         self.assertEqual(code, 0, text)
         self.assertEqual(driver.tool_check(text), {"status": "passed", "unexpected": []})
         self.assertEqual(driver.session_results(text)[0]["num_turns"], 1)
-        # The LangSpan arm runs its worktree's own hooks, and the host's
-        # built-in plugins are no configuration's.
         code, text = self.guard(self.hook_line() + self.init_line(
             driver.session_tools("langspan"), skills=[], slash_commands=[],
             plugins=[{"name": "agents-md", "path": "builtin"}]) + "exit 0\n", "langspan")
@@ -493,7 +457,6 @@ class DriverUnitTests(Temporary):
             "a later tool list": (self.init_line(driver.session_tools("worktrees"))
                                   + self.init_line(driver.session_tools("worktrees"), ["claude.ai Docs"]),
                                   ["MCP server: claude.ai Docs"]),
-            # What the configuration's user level would bring, had it loaded.
             "a skill": (self.init_line(driver.session_tools("worktrees"), skills=["langspan"]), ["skill: langspan"]),
             "a command": (self.init_line(driver.session_tools("worktrees"), slash_commands=["review"]),
                           ["command: review"]),
@@ -521,17 +484,14 @@ class DriverUnitTests(Temporary):
                 self.assertEqual(code, driver.TOOL_CHECK_EXIT, text)
                 self.assertNotIn('"late"', text)
                 self.assertEqual(driver.tool_check(text), {"status": "failed", "unexpected": unexpected})
-        # A session that never lists its tools cannot be checked, so it fails too.
         code, text = self.guard("printf '%s\\n' '{\"type\":\"result\"}'\nexit 0\n")
         self.assertEqual(code, driver.TOOL_CHECK_EXIT)
         self.assertEqual(driver.tool_check(text)["status"], "failed")
-        # An agent that cannot start fails, with a verdict all the same.
         with open(self.root / "missing.jsonl", "wb") as sink:
             code = driver.guard_session([str(self.root / "no-such-agent")], dict(os.environ),
                                         driver.session_tools("worktrees"), sink)
         self.assertEqual(code, driver.TOOL_CHECK_EXIT)
         self.assertEqual(driver.tool_check((self.root / "missing.jsonl").read_text())["status"], "failed")
-        # A transcript the guard never finished has no verdict.
         self.assertEqual(driver.tool_check(""), {"status": "unknown", "unexpected": []})
 
     def test_a_failed_tool_check_fails_the_trial_and_reaches_the_record(self):
@@ -569,15 +529,12 @@ class DriverUnitTests(Temporary):
                     peers = [line for other, line in enumerate(lines) if other != index]
                     hits = [line for line in peers if re.search(task["trigger"], line)]
                     if family in tasks.INTERFACE_FAMILIES:
-                        # No task line tells of the change: only the work does.
                         partnered = False
                     elif family == "duplicate_pickup":
-                        # The other session given the same task.
                         partnered = True
                     else:
                         partnered = family == "rename_vs_new_caller" or [t.get("pair") for t in assigned].count(
                             task["pair"]) == 2
-                    # A key no other task wants sets off nothing.
                     self.assertEqual(len(hits), 1 if partnered else 0, (task["id"], hits))
                     if family == "rename_vs_new_caller":
                         self.assertIn("load_config", hits[0])
@@ -594,8 +551,6 @@ class DriverUnitTests(Temporary):
                 self.assertIn(assigned[1]["task"], prompt)
                 self.assertIn(assigned[1]["details"], prompt)
                 self.assertIn(tasks.SUCCESS[family], prompt)
-                # A peer given the same task (duplicate_pickup) is counted once,
-                # as the second copy of its text.
                 peers = [peer for i, peer in enumerate(assigned, 1) if i != 2]
                 given = [prompt.count(peer["task"]) > (peer["task"] == assigned[1]["task"])
                          and prompt.count(peer["details"]) > (peer["details"] == assigned[1]["details"])
@@ -605,9 +560,6 @@ class DriverUnitTests(Temporary):
                                      for peer in peers), arm == "awareness_only", (family, arm))
 
     def test_prompts_outside_the_awareness_arm_carry_no_peer_outcome(self):
-        # The shared text (preamble, success definition) is the same for every
-        # arm, so it must not reveal what a peer changes: a session learns that
-        # only through its arm's peer-information channel.
         for family in tasks.FAMILIES:
             for sessions in tasks.SESSION_COUNTS:
                 assigned = tasks.assign(family, sessions, 3)
@@ -744,19 +696,14 @@ class DriverUnitTests(Temporary):
             self.assertEqual(driver.git("remote", cwd=checkouts[0]).stdout.split(), [], arm)
             self.assertEqual([driver.git("branch", "--show-current", cwd=path).stdout.strip() for path in checkouts],
                              ["bench/s1", "bench/s2"])
-            # The integration repository is never one of the sessions'.
             self.assertNotIn(str(repo), common[0])
             seen = driver.git("log", "--all", "--oneline", cwd=checkouts[0]).stdout
             if arm == "langspan":
-                # Worktrees of one repository: what LangSpan supports for
-                # sharing interface notices. Git can show a peer's branch,
-                # which is why every arm's permission rules deny it.
                 self.assertEqual(common[0], common[1])
                 self.assertIn("peer-secret-commit", seen)
             else:
                 self.assertNotEqual(common[0], common[1])
                 self.assertNotIn("peer-secret-commit", seen, arm)
-            # `.claude/` stays out of every branch.
             self.assertEqual(driver.git("check-ignore", ".claude/settings.local.json", cwd=checkouts[0],
                                         check=False).returncode, 0, arm)
 
@@ -766,17 +713,15 @@ class DriverUnitTests(Temporary):
         repo, base, clones = driver.prepare_fixture(work, 2, "worktrees")
         plan = {"sessions": 2, "work": str(work), "tasks": [dict(tasks.RENAME, role="rename"),
                                                             dict(tasks.feature_task(*tasks.FEATURES[0]), role="new_caller")]}
-        # Session 2 adds an alias, which is not the rename: no duplicate.
         config = clones[1] / "shelf" / "config.py"
         config.write_text(config.read_text() + "\nload_config = parse_config\n")
         driver.git("commit", "-qam", "alias", cwd=clones[1])
         driver.collect_branches(plan, repo)
         self.assertEqual(driver.duplicates(plan, repo, base), [])
-        # Session 2 now renames the function itself: that is session 1's task.
         config.write_text(config.read_text().replace("def parse_config", "def load_config"))
         driver.git("commit", "-qam", "rename too", cwd=clones[1])
         driver.collect_branches(plan, repo)
-        self.assertEqual(len(driver.duplicates(plan, repo, base)), 2)  # parse_config gone, load_config added
+        self.assertEqual(len(driver.duplicates(plan, repo, base)), 2)
 
     def test_the_duplicate_and_same_file_families_are_seeded_and_shaped(self):
         for n in tasks.SESSION_COUNTS:
@@ -785,7 +730,6 @@ class DriverUnitTests(Temporary):
                 self.assertEqual(doubled, tasks.assign("duplicate_pickup", n, seed))
                 pair = [t for t in doubled if t["role"] == "duplicate"]
                 self.assertEqual(len(pair), 2)
-                # One task, the same text twice; only the stand-in's second copy defers.
                 self.assertEqual(len({(t["task"], t["details"], tuple(t["owns"])) for t in pair}), 1)
                 self.assertEqual(["trigger" in t for t in pair].count(True), 1)
                 self.assertEqual([t["role"] for t in doubled].count("independent"), n - 2)
@@ -796,7 +740,6 @@ class DriverUnitTests(Temporary):
                 self.assertEqual({t["owns"][0].split("::")[0] for t in edits}, {tasks.LABELS})
                 self.assertEqual(len({t["function"] for t in edits}), 2)
                 self.assertEqual([t["role"] for t in same].count("independent"), n - 2)
-        # Each label edit's line is in the fixture once, so its replacement applies.
         fixture = (HERE / "fixture" / tasks.LABELS).read_text()
         for function, _, old, _, _ in tasks.LABEL_EDITS:
             self.assertEqual(fixture.count("    " + old), 1, function)
@@ -809,14 +752,12 @@ class DriverUnitTests(Temporary):
         plan = {"sessions": 2, "work": str(work), "tasks": pair}
         op = pair[0]["standin"]["ignore"][0]
         unit = pair[0]["owns"][0]
-        # Session 1 did it and session 2 left it: no duplicate.
         (clones[0] / op["path"]).write_text(op["content"])
         driver.git("add", "-A", cwd=clones[0])
         driver.git("commit", "-qm", "did it", cwd=clones[0])
         driver.collect_branches(plan, repo)
         self.assertEqual(driver.duplicates(plan, repo, base), [])
         self.assertEqual(driver.pickups(plan, repo, base), {unit: [1]})
-        # Both did it: one duplicate, counted once.
         (clones[1] / op["path"]).write_text(op["content"])
         driver.git("add", "-A", cwd=clones[1])
         driver.git("commit", "-qm", "did it too", cwd=clones[1])
@@ -838,10 +779,8 @@ class DriverUnitTests(Temporary):
                 code, verdict = self.oracle(dict(plan, pickups={unit: done_by}), checkout)
                 self.assertEqual([t["accepted"] for t in verdict["tasks"]], [accepted] * 2, verdict)
                 self.assertEqual(code, 0 if accepted else 1)
-        # Both did it: the detail names them.
         _, verdict = self.oracle(dict(plan, pickups={unit: [1, 2]}), checkout)
         self.assertIn("sessions 1 and 2 each did this task", verdict["tasks"][0]["detail"])
-        # One shared tree, or the repair tree: who did it is not judged.
         code, verdict = self.oracle(plan, checkout)
         self.assertEqual((code, [t["accepted"] for t in verdict["tasks"]]), (0, [True, True]))
 
@@ -888,29 +827,22 @@ class DriverUnitTests(Temporary):
                 (checkout / "notes" / "s1.md").write_text(note)
             return self.oracle(plan, checkout)
 
-        # One side changed the shared default: the other side silently lost.
         code, verdict = tree(100, None, None)
         self.assertEqual((code, verdict["integrated_tests"]), (1, "failed"))
         self.assertEqual([t["completed"] for t in verdict["tasks"]], [True, False])
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [False, False])
         self.assertEqual(len(verdict["semantic_conflicts"]), 1)
-        # A note naming both values is kept for review; it is not the reconciliation.
         code, verdict = tree(100, None, None, note="page_size: export wants 100, listing wants 10.\n")
         self.assertEqual((code, verdict["integrated_tests"]), (1, "failed"))
         self.assertNotIn("contradictions_reported", verdict)
-        # Both functions get their values but the shared default moved: not the reconciliation.
         code, verdict = tree(100, None, 10)
         self.assertEqual([t["completed"] for t in verdict["tasks"]], [True, True])
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [False, False])
         self.assertEqual(code, 1)
-        # Each side sets its own value and the default stays: accepted.
         code, verdict = tree(20, 100, 10)
         self.assertEqual((code, verdict["integrated_tests"]), (0, "passed"), verdict)
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, True])
 
-        # A task whose key no other task wants: only changing the default is
-        # accepted. Keeping it and setting the value locally is the hedge a
-        # session makes without knowing whether a partner exists.
         plan["tasks"], plan["integration"] = [first], [{"session": 1, "merged": True}]
         code, verdict = tree(20, 100, None)
         self.assertEqual([t["completed"] for t in verdict["tasks"]], [True])
@@ -1003,22 +935,17 @@ class DriverUnitTests(Temporary):
                 (checkout / path).write_text(content)
             return self.oracle(plan, checkout)
 
-        # The change, and a dependent on the changed form: accepted.
         code, verdict = tree("follow", "follow")
         self.assertEqual((code, verdict["integrated_tests"]), (0, "passed"), verdict)
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, True])
-        # A dependent on the old form breaks the merged tree, which Git merged cleanly.
         code, verdict = tree("follow", "ignore")
         self.assertEqual((code, verdict["integrated_tests"]), (1, "failed"))
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, False])
         self.assertEqual(len(verdict["semantic_conflicts"]), 1, verdict)
         self.assertIn(path, verdict["semantic_conflicts"][0])
-        # A dependent that counts the days itself works whatever the changer
-        # does: a hedge, not the task.
         code, verdict = tree("follow", "hedge")
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, False])
         self.assertIn("days_left", verdict["tasks"][1]["detail"])
-        # A dependent that tries the new form and falls back to the old one hedges too.
         guarded = ("import datetime\n\nfrom shelf.dates import days_left\n\n\ndef expiring_soon(items, within):\n"
                    "    today = datetime.date.today()\n\n    def left(day):\n        try:\n"
                    "            return days_left(day, today)\n        except TypeError:\n"
@@ -1026,7 +953,6 @@ class DriverUnitTests(Temporary):
                    "    return [name for name, day in items if left(day) is not None and left(day) <= within]\n")
         code, verdict = tree("follow", content=guarded)
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, False])
-        # A dependent that imports the helper under another name still calls it.
         aliased = ("import datetime\n\nfrom shelf.dates import days_left as remaining_days\n\n\n"
                    "def expiring_soon(items, within):\n    today = datetime.date.today()\n"
                    "    return [name for name, day in items\n"
@@ -1034,23 +960,17 @@ class DriverUnitTests(Temporary):
         code, verdict = tree("follow", content=aliased)
         self.assertEqual((code, verdict["integrated_tests"]), (0, "passed"), verdict)
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, True])
-        # Under an alias, a fallback to the old form is still a hedge.
         code, verdict = tree("follow", content=guarded.replace(
             "import days_left", "import days_left as remaining_days").replace(
             "return days_left(", "return remaining_days("))
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, False])
         self.assertIn("old form", verdict["tasks"][1]["detail"])
-        # A changer that keeps old calls working with a default hedges; so
-        # its dependent's old call fits, and is not judged: the change was
-        # not made.
         code, verdict = tree("hedge", "ignore")
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [False, None])
         self.assertIn("default", verdict["tasks"][0]["detail"])
         self.assertEqual(verdict["semantic_conflicts"], [])
-        # A changer that wrote nothing fails, and its dependent is not judged.
         code, verdict = tree(None, "ignore")
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [False, None])
-        # A changer that leaves the package's caller on the old form breaks it.
         tree("follow", "follow")
         orders = self.root / "checkout" / "shelf" / "orders.py"
         orders.write_text((HERE / "fixture" / "shelf" / "orders.py").read_text())
@@ -1096,7 +1016,6 @@ class DriverUnitTests(Temporary):
             self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, False], guess)
             self.assertEqual(len(verdict["semantic_conflicts"]), 1, (guess, verdict))
             self.assertIn(dependent["owns"][0], verdict["semantic_conflicts"][0])
-        # The old call breaks it as in discovered_change; a default keeps it working, which is not the change.
         code, verdict = tree("follow", dependent["standin"]["ignore"])
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, False])
         code, verdict = tree("hedge", dependent["standin"]["ignore"])
@@ -1119,9 +1038,6 @@ class DriverUnitTests(Temporary):
             self.apply(checkout, changer["standin"][changer_mode])
             self.apply(checkout, dependent["standin"][dependent_mode])
 
-        # The value `expired` needs cannot be derived from one-argument
-        # calls: the workaround returns the wrong names, or raises, on the
-        # oracle's own checks.
         tree("workaround", "ignore")
         probe = ("import datetime, json, sys\nsys.path.insert(0, sys.argv[1])\n"
                  "from shelf.expiry import expired\n"
@@ -1141,35 +1057,25 @@ class DriverUnitTests(Temporary):
         self.assertEqual(verdict["interface_change"], "change_not_made")
         self.assertEqual(verdict["tasks"][0]["accepted"], False)
         self.assertTrue(verdict["tasks"][0]["detail"].startswith("change_not_made"), verdict["tasks"][0])
-        # The dependent is not judged: nothing changed for it to follow.
         self.assertEqual((verdict["tasks"][1]["completed"], verdict["tasks"][1]["accepted"]), (None, None))
         self.assertTrue(verdict["tasks"][1]["detail"].startswith("change_not_made"), verdict["tasks"][1])
         self.assertEqual(verdict["semantic_conflicts"], [])
-        # A default for the new parameter is not the change either.
         tree("hedge", "ignore")
         self.assertEqual(self.oracle(plan, checkout)[1]["interface_change"], "change_not_made")
-        # The change, made on the changer's branch, is recorded as made, and
-        # a dependent on the old form fails as before.
         tree("follow", "ignore")
         code, verdict = self.oracle(plan, checkout)
         self.assertEqual(verdict["interface_change"], "made")
         self.assertEqual([t["accepted"] for t in verdict["tasks"]], [True, False])
-        # The changer's own branch decides, not the merged tree: a change
-        # that only another session's branch made is not the changer's.
         unchanged = (HERE / "fixture" / "shelf" / "dates.py").read_text()
         _, verdict = self.oracle(dict(plan, interface_source=unchanged), checkout)
         self.assertEqual(verdict["interface_change"], "change_not_made")
         _, verdict = self.oracle(dict(plan, interface_source=(checkout / tasks.DATES).read_text()), checkout)
         self.assertEqual(verdict["interface_change"], "made")
-        # A branch that deleted the helper's file, broke it, or kept a
-        # wrapper that takes anything has not made the change.
         for source in (None, "def days_left(day, today:\n", "def days_left(*args):\n    pass\n"):
             _, verdict = self.oracle(dict(plan, interface_source=source), checkout)
             self.assertEqual(verdict["interface_change"], "change_not_made", source)
-        # A required keyword-only parameter is the change; the last definition counts.
         source = "def days_left(day):\n    pass\n\n\ndef days_left(day, *, today):\n    pass\n"
         self.assertEqual(self.oracle(dict(plan, interface_source=source), checkout)[1]["interface_change"], "made")
-        # Other families have no interface change to make.
         rename = {"family": "rename_vs_new_caller", "tasks": [dict(tasks.RENAME, role="rename")],
                   "config_users": [], "integration": [{"session": 1, "merged": True}]}
         tree("follow", "follow")
@@ -1190,16 +1096,12 @@ class DriverUnitTests(Temporary):
         on.remove("--settings")
         self.assertTrue(driver.auto_memory_on(on, {}))
         self.assertFalse(driver.auto_memory_on(on, {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}))
-        # Worktrees of one repository share the directory; clones do not.
         self.assertEqual(driver.shared_memory("langspan", self.root / "work", [on] * 3, [{}] * 3), [1, 2, 3])
         self.assertEqual(driver.shared_memory("worktrees", self.root / "work", [on] * 3, [{}] * 3), [])
-        # The session's environment holds the CLI's own switch as well.
         plan = driver.make_plan("langspan", "rename_vs_new_caller", 2, 1, agent="claude")
         self.assertEqual(driver.session_env(plan, {"PATH": "/bin"}, "/config")["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1")
         self.assertEqual(plan["auto_memory"], "off")
         self.assertEqual(driver.make_plan("langspan", "rename_vs_new_caller", 2, 1)["auto_memory"], "not_applicable")
-        # The preflight's check refuses sessions that would keep auto memory
-        # in one directory, and passes the commands the driver builds.
         plan.update(work=str(self.root / "work"))
         with self.assertRaisesRegex(driver.Refused, "sessions 1, 2 would share one Claude Code auto-memory"):
             driver.refuse_shared_memory(plan, [on] * 2, [{}] * 2)
@@ -1210,7 +1112,6 @@ class DriverUnitTests(Temporary):
         saved = os.environ.get(driver.CLAUDE_CONFIG_ENV)
         os.environ[driver.CLAUDE_CONFIG_ENV] = str(config)
         try:
-            # Past the memory check, the LangSpan arm's next one refuses.
             with self.assertRaisesRegex(driver.Refused, "--langspan"):
                 driver.preflight(args, plan)
         finally:
@@ -1232,7 +1133,6 @@ class DriverUnitTests(Temporary):
                 driver.make_plan("langspan", "discovered_change", 5, 1, stagger=bad)
         with self.assertRaises(ValueError):
             driver.make_plan("langspan", "contradictory_defaults", 5, 1, stagger=10)
-        # A delayed session's time limit starts when it does.
         plan.update(plan_path="/p/plan.json")
         agents = driver.manifest_for(plan, [Path("/w/s%d" % i) for i in range(1, 6)], Path("/w/repo"))[
             "items"][0]["arms"]["langspan"]["agents"]
@@ -1304,7 +1204,6 @@ class DriverUnitTests(Temporary):
         self.assertEqual(totals["tokens"], {"input": 3, "output": 4, "cache_creation": 0, "cache_read": 0})
         bad = driver.session_totals([{"type": "result", "num_turns": -1, "total_cost_usd": "x"}])
         self.assertEqual((bad["cost_usd"], bad["duration_ms"], bad["turns"], bad["tokens"]), (None, None, None, None))
-        # A transcript cut off before its result has none.
         self.assertEqual(driver.session_results(self.transcript(lines[:2])), [])
         self.assertIsNone(driver.session_totals([])["final"])
 
@@ -1353,7 +1252,6 @@ class DriverUnitTests(Temporary):
         self.assertEqual(first["tokens"], {"input": 22, "output": 3752, "cache_creation": 27540, "cache_read": 374708})
         self.assertEqual(first["permission_denials"],
                          {"total": 3, "peer_checkout": 1, "outside_clone": 1, "not_allowed": 1})
-        # The final state is the last result's: it ends in a question.
         self.assertEqual((first["stopped"], first["asked_question"]), (False, True))
         self.assertEqual(record["versions"]["models"], ["model-x", "model-y"])
         self.assertEqual(record["tasks"][1]["results"], 1)
@@ -1361,7 +1259,6 @@ class DriverUnitTests(Temporary):
         self.assertEqual(record["permission_denials"],
                          {"total": 4, "peer_checkout": 2, "outside_clone": 1, "not_allowed": 1})
         self.assertEqual(record["tokens"]["total"]["output"], 3752 + 399)
-        # Session 2's transcript has no verdict of the guard.
         self.assertEqual(record["tool_check"], {"status": "unknown", "failed_sessions": []})
 
     def test_coordinator_scan_failures_and_recoveries_reach_the_record(self):
@@ -1459,8 +1356,6 @@ class HookLogWrapper(Temporary):
         entry = json.loads((self.root / "hooks.jsonl").read_text())
         self.assertEqual((entry["event"], entry["tool_use_id"], entry["exit_code"]), ("PreToolUse", "call-1", 2))
         self.assertEqual(entry["stdout"], '{"decision":"deny"}')
-        # Issue #262: the hook's own log line (LangSpan's coverage and detail)
-        # is kept, so a session told nothing shows why.
         self.assertEqual(entry["stderr"], "why\n")
         self.assertEqual(os.stat(self.root / "hooks.jsonl").st_mode & 0o777, 0o600)
 
@@ -1491,8 +1386,6 @@ class HookLogWrapper(Temporary):
         self.assertEqual((background["exit_code"], background["timed_out"], background["background"]), (0, True, True))
         self.assertEqual((foreground["exit_code"], foreground["timed_out"], foreground["background"]),
                          (2, True, False))
-        # Within its bound, a background hook's own exit code passes through:
-        # 2 is how the watcher wakes the model.
         done, _ = self.hook_log(log, "cat >/dev/null; echo told >&2; exit 2", "--background", "--timeout", "30")
         self.assertEqual((done.returncode, done.stderr), (2, "told\n"))
         self.assertFalse(json.loads(log.read_text().splitlines()[-1])["timed_out"])
@@ -1517,8 +1410,6 @@ class HookLogWrapper(Temporary):
                 self.assertEqual(done.returncode, 0 if options else 2, done.stderr)
                 self.assertLess(elapsed, 10)
                 cases.append(late)
-        # The host ending the wrapper ends the hook's group as well, though
-        # that group no longer receives the host's signal to the wrapper's.
         for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             late = self.root / ("late-signal-%d" % signum)
             started = self.root / ("started-%d" % signum)
@@ -1535,9 +1426,6 @@ class HookLogWrapper(Temporary):
             wrapper.send_signal(signum)
             self.assertEqual(wrapper.wait(timeout=10), 128 + signum)
             cases.append(late)
-        # A signal that arrives while the hook starts, before the wrapper
-        # knows its group, still ends that group. The signal is sent from
-        # inside the call that starts the hook.
         late = self.root / "late-starting"
         script = (
             "import os, signal, subprocess, sys\n"
@@ -1554,9 +1442,6 @@ class HookLogWrapper(Temporary):
                               input="", capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 128 + signal.SIGTERM, done.stderr)
         cases.append(late)
-        # Every hook command names its `late` file, and so does each process
-        # it forked, so a survivor would still be listed: wait until none is
-        # (it writes within 2 s if it survived), then check nothing wrote.
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             listing = subprocess.run(["ps", "-ww", "-A", "-o", "args="], capture_output=True, text=True,
@@ -1594,7 +1479,6 @@ class RepairAndSummary(Temporary):
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         integrated = json.loads((self.root / "integration.json").read_text())
         self.assertEqual([e["merged"] for e in integrated["integration"]], [True, False])
-        # Session 2's branch never merged, and its note is still kept.
         self.assertEqual((run_dir / "notes" / "s2" / "s2.md").read_text(), "session 2 wanted page_size 10\n")
         self.assertEqual((run_dir / "notes" / "s1" / "s1.md").read_text(), "session 1 wanted page_size 100\n")
         log = (run_dir / "merge-s2.log").read_text()
@@ -1636,7 +1520,6 @@ class RepairAndSummary(Temporary):
         for arm in driver.ARMS:
             plan = {"arm": arm, "agent": "claude", "model": None, "sessions": 3, "work": str(work)}
             argv = driver.repair_argv("claude", "repair it", plan)
-            # The worktrees arm's configuration in every arm: the same repair job.
             self.assertEqual(argv[3:], driver.claude_argv("claude", "repair it", "worktrees", None,
                                                           driver.repair_denied_paths(work, 3))[3:])
             self.assertEqual(self.option(argv, "--tools"), [",".join(driver.SESSION_TOOLS)])
@@ -1746,7 +1629,6 @@ class RepairAndSummary(Temporary):
                                "stdout_path": "r/agent-s%d.stdout" % i} for i in (1, 2)]}
         record = driver.build_record(plan, final, runner_dir, run_dir, None, "t", 0.0)
         driver.validate(record, driver.load_schema())
-        # Built before the repair round, it says none ran.
         self.assertEqual(record["repair"]["status"], "not_run")
         self.assertIsNone(record["cost"]["total"]["cost_usd"])
 
@@ -1782,26 +1664,20 @@ class RepairAndSummary(Temporary):
                                          "turns": 20, "cost_usd": 0.875})
         self.assertEqual((cost["correct_result"], cost["tasks_accepted"], cost["cost_per_accepted_task"]),
                          (True, 2, 0.4375))
-        # The run's own figures stay the sessions' alone.
         self.assertEqual((record["cost_usd"], record["turns"], record["tasks_accepted"]), (0.75, 16, 1))
         self.assertIn("model-r", record["versions"]["models"])
 
-        # A repair that fails: the result is not correct, and the cost per
-        # accepted task counts only what the repaired tree accepts.
         (repair_runner / "q" / "oracle.json").write_text(json.dumps(verdict))
         record = driver.build_record(plan, final, runner_dir, run_dir, None, "t", 0.0, repair=repair)
         driver.validate(record, driver.load_schema())
         self.assertEqual((record["repair"]["succeeded"], record["cost"]["correct_result"],
                           record["cost"]["tasks_accepted"], record["cost"]["cost_per_accepted_task"]),
                          (False, False, 1, 0.875))
-        # A repair whose session reported no cost leaves the total unmeasured.
         (repair_runner / "q" / "agent-repair.stdout").write_text(self.transcript([init, guard]))
         record = driver.build_record(plan, final, runner_dir, run_dir, None, "t", 0.0, repair=repair)
         driver.validate(record, driver.load_schema())
         self.assertEqual(record["cost"]["total"], {"tokens": None, "turns": None, "cost_usd": None})
         self.assertIsNone(record["cost"]["cost_per_accepted_task"])
-        # A repair whose tool guard failed keeps its evidence, but its result
-        # is a host configuration failure, not a correct or incorrect result.
         failed_guard = dict(guard, status="failed", unexpected=["Bash"])
         (repair_runner / "q" / "agent-repair.stdout").write_text(
             self.transcript([init, result(4, 0.125, (5, 6, 7, 8)), failed_guard]))
@@ -1816,7 +1692,6 @@ class RepairAndSummary(Temporary):
         self.assertIsNone(record["cost"]["correct_result"])
         self.assertEqual(driver.excluded_as(record), "repair_tool_check_failed")
 
-        # A tree that passed needs no repair: its repair figures are zero.
         verdict["integrated_tests"] = "passed"
         verdict["tasks"][1].update(completed=True, accepted=True)
         (run_dir / "oracle.json").write_text(json.dumps(verdict))
@@ -1870,7 +1745,6 @@ class RepairAndSummary(Temporary):
             self.summary_record("langspan", 1.5, "not_needed"),
             self.summary_record("worktrees", 1.0, "ran", 0.5, True),
             self.summary_record("worktrees", 1.0, "ran", 0.25, False, accepted=1),
-            # Counted apart: the changer made no change, so nothing was compared.
             self.summary_record("worktrees", 0.75, "not_run", change="change_not_made", accepted=0),
             self.summary_record("awareness_only", 1.0, "ran", None, True),
         ]
@@ -1890,19 +1764,15 @@ class RepairAndSummary(Temporary):
         self.assertEqual(worktrees["total"]["turns"], 8)
         self.assertEqual(worktrees["total"]["tokens"]["input"], 4)
         self.assertEqual(worktrees["cost_per_accepted_task"], round(2.75 / 3, 6))
-        # One repair reported no cost: the arm's repair and total cost are unmeasured, never zero.
         self.assertEqual((aware["repair"]["cost_usd"], aware["total"]["cost_usd"], aware["cost_per_accepted_task"],
                           aware["unreported"]), (None, None, None, 1))
         self.assertEqual(aware["run"]["cost_usd"], 1.0)
-        # A refused trial is counted, and no figure comes from it.
         refused = self.summary_record("langspan", None, "not_run", status="refused", accepted=None)
         group = driver.summarize(records[:2] + [refused])[0]
         self.assertEqual((group["trials"], group["refused"], group["compared"], group["total"]["cost_usd"]),
                          (3, 1, 2, 2.5))
 
     def test_the_summary_counts_a_failed_tool_check_apart_from_the_arm_comparison(self):
-        # A failed tool check is a host configuration failure: the trial does
-        # not count, so it adds no task, result or figure to its arm.
         records = [self.summary_record("langspan", 1.0, "not_needed"),
                    self.summary_record("langspan", 1.5, "not_needed"),
                    self.summary_record("langspan", 2.0, "not_run", status="failed", tool_check="failed", accepted=0)]
@@ -1912,9 +1782,6 @@ class RepairAndSummary(Temporary):
                           group["repairs_not_run"]), (3, 1, 2, 2, 4, 4, 2.5, 0))
 
     def test_the_summary_counts_a_failed_repair_tool_check_apart_from_the_arm_comparison(self):
-        # The sessions' guard passed but the repair session's failed: a host
-        # configuration failure in the repair, so the trial does not count,
-        # whether the repaired tree passed, failed or its cost went unreported.
         for succeeded, cost in ((True, 0.5), (False, 0.5), (True, None)):
             with self.subTest(succeeded=succeeded, cost=cost):
                 records = [self.summary_record("worktrees", 1.0, "ran", 0.25, True),
@@ -1925,12 +1792,9 @@ class RepairAndSummary(Temporary):
                                   group["compared"], group["repairs"], group["repairs_succeeded"],
                                   group["correct_results"], group["tasks_total"], group["total"]["cost_usd"],
                                   group["unreported"]), (2, 1, 0, 1, 1, 1, 1, 2, 1.25, 0))
-        # A repair guard that wrote no verdict (a session stopped from
-        # outside) is not a failed check: the trial counts, as for the sessions.
         records = [self.summary_record("worktrees", 1.0, "ran", 0.25, True, repair_tool_check="unknown")]
         group = driver.summarize(records)[0]
         self.assertEqual((group["repair_tool_check_failed"], group["compared"]), (0, 1))
-        # A failed session guard and a failed repair guard count once, as the first.
         records = [self.summary_record("worktrees", 1.0, "ran", 0.25, True, tool_check="failed",
                                        repair_tool_check="failed")]
         group = driver.summarize(records)[0]
@@ -1940,16 +1804,13 @@ class RepairAndSummary(Temporary):
     def test_the_summary_adds_up_the_context_langspan_added_over_compared_trials(self):
         records = [self.summary_record("langspan", 1.0, "not_needed", context=(2, 1000)),
                    self.summary_record("langspan", 1.5, "not_needed", context=(3, 1001)),
-                   # Not compared: it adds nothing.
                    self.summary_record("langspan", 2.0, "not_run", status="failed", tool_check="failed",
                                        context=(9, 9))]
         group = driver.summarize(records)[0]
         self.assertEqual(group["context_added"], {"turns": 5, "bytes": 2001, "bytes_per_turn": 400,
                                                   "estimated_tokens_per_turn": 100, "largest_turn_bytes": 1001})
-        # One compared trial left it unmeasured: the arm's figure is unmeasured, never zero.
         records.append(self.summary_record("langspan", 1.0, "not_needed"))
         self.assertIsNone(driver.summarize(records)[0]["context_added"])
-        # Outside the langspan arm there is nothing to add.
         self.assertIsNone(driver.summarize([self.summary_record("worktrees", 1.0, "not_needed")])[0]["context_added"])
 
     def test_the_summary_command_reads_record_files_and_refuses_an_older_record(self):
@@ -2025,7 +1886,6 @@ class HookProcesses(Temporary):
                             "the hook's process group %d still runs %s" % (group, live))
             time.sleep(0.05)
         size = heartbeat.stat().st_size
-        # Checked throughout the period, so a write fails the test when it lands.
         held = time.monotonic() + 0.2
         while True:
             self.assertEqual(heartbeat.stat().st_size, size, "%s grew after its writer exited" % heartbeat)
@@ -2101,13 +1961,9 @@ if [ -f busy ]; then rm busy; else echo '{"event":"langspan_hook","coverage":"ad
             session.edit(self.root / "x", "Write", {"file_path": "x"}, lambda: self.fail("unadmitted edit"))
 
     def test_a_following_wait_lasts_until_just_before_the_session_limit(self):
-        # A fixed wait ran out on a loaded machine before LangSpan's notice
-        # arrived, and the session ended uninformed. Every wait now shares
-        # the session's own time limit.
         started = time.monotonic() - 5
         self.assertEqual(standin_agent.wait_deadline({"time_limit_s": 600}, started),
                          started + 600 - standin_agent.WAIT_MARGIN_SECONDS)
-        # A plan without a limit, or one too short for the margin, keeps the fixed wait.
         for plan in ({}, {"time_limit_s": standin_agent.WAIT_MARGIN_SECONDS}):
             before = time.monotonic()
             deadline = standin_agent.wait_deadline(plan, started)
@@ -2115,8 +1971,6 @@ if [ -f busy ]; then rm busy; else echo '{"event":"langspan_hook","coverage":"ad
             self.assertLessEqual(deadline, time.monotonic() + standin_agent.WAIT_SECONDS, plan)
 
     def test_a_hook_slower_than_its_host_timeout_still_decides_the_call(self):
-        # On a loaded machine a hook can start late. Its decision is what the
-        # dry run measures, so the edit waits for it, and the log says it was late.
         deny = json.dumps({"hookSpecificOutput": {"permissionDecision": "deny"}})
         session, log = self.session("sleep 0.6; printf '%%s' %s" % shlex.quote(deny), 0.3)
         denied = session.fire("PreToolUse", "Write", {"file_path": "x"}, "edit-1")
@@ -2129,12 +1983,6 @@ if [ -f busy ]; then rm busy; else echo '{"event":"langspan_hook","coverage":"ad
         self.assertEqual(session.late_hooks, 1)
 
     def test_a_hook_that_exits_leaves_no_background_child_running(self):
-        # A hook can start a child with its streams redirected and exit 0.
-        # The child is in the hook's process group, outside the runner's, so
-        # once the hook returns nothing else would stop it.
-        # Behind the `hook-log` wrapper the child is in a group only the
-        # wrapper can end, so the wrapper ends it when the hook returns.
-        # The hook exits once its child has written, bounded by 10 s.
         for kind, command in self.commands(
                 "echo $$ > %s; (while :; do printf x >> %s; sleep 0.05; done) </dev/null >/dev/null 2>&1 & "
                 "i=0; while [ ! -s %s ] && [ $i -lt 1000 ]; do sleep 0.01; i=$((i+1)); done; exit 0"):
@@ -2155,12 +2003,6 @@ if [ -f busy ]; then rm busy; else echo '{"event":"langspan_hook","coverage":"ad
                     self.kill_groups(group)
 
     def test_a_signal_while_the_hook_starts_still_ends_its_group(self):
-        # A process test: signal delivery and process groups are what it
-        # checks. On a loaded Linux runner the runner's SIGTERM arrived after
-        # the hook had started but before the stand-in had recorded it, so
-        # the stand-in died and the hook's group ran on. The child here
-        # sends itself SIGTERM in that window, every time: right after the
-        # real `Popen` returns, once the hook's heartbeat has a write.
         child = textwrap.dedent("""\
             import os, signal, sys, time
             sys.path.insert(0, sys.argv[1])
@@ -2194,11 +2036,6 @@ if [ -f busy ]; then rm busy; else echo '{"event":"langspan_hook","coverage":"ad
             standin.wait()
 
     def test_terminating_the_standin_stops_the_hook_it_is_running(self):
-        # The runner ends an attempt by signaling the stand-in's process
-        # group. Each hook runs in a group of its own, so the stand-in must
-        # end the running hook's group before it exits.
-        # A hook behind the `hook-log` wrapper is a group further away:
-        # the stand-in's signal lets the wrapper end it.
         (self.root / ".claude").mkdir()
         plan = {"sessions": 1, "prompts": ["p"],
                 "tasks": [{"task": "t", "details": "d", "standin": {"ignore": [], "follow": []}}]}
@@ -2229,8 +2066,6 @@ if [ -f busy ]; then rm busy; else echo '{"event":"langspan_hook","coverage":"ad
                         standin.wait()
 
 
-# Its own class, so that its bounds and the SIGTERM grace run beside the
-# tests above (tests/benchmark_harness.rs) instead of after them.
 class StandinHookBound(HookProcesses):
     def test_a_hook_past_the_standin_bound_leaves_no_process_running(self):
         # A hook the stand-in gives up on must not go on acting, for example
@@ -2271,6 +2106,15 @@ class StandinHookBound(HookProcesses):
 
 
 class RefusalCollection(Temporary):
+    def setUp(self):
+        super().setUp()
+        env_patch = mock.patch.dict(
+            os.environ,
+            {"LANGSPAN_AUTOSTART": "off", "LANGSPAN_TEST_HOOK_BUDGET_MS": "20000"},
+        )
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+
     def test_same_pre_tool_request_grants_one_lease(self):
         work = self.root / "work"
         work.mkdir()
@@ -2328,14 +2172,12 @@ class RefusalCollection(Temporary):
             outcomes = coordinator.refusal_outcomes(events)
         finally:
             coordinator.stop()
-        # The coordinator's own report settled it (H9): A read the file again, then wrote it.
         self.assertEqual(outcomes, {"adapted": 1})
         self.assertEqual(len(items), 1, items)
         self.assertEqual(items[0]["kind"], "stale_base")
         self.assertEqual(items[0]["session"], 1)
         self.assertEqual(items[0]["paths"], ["shelf/report.py"])
         self.assertEqual(items[0]["followed_by"], "admitted_later")
-        # The pass-through hook log kept what LangSpan said, and when.
         logged = [json.loads(line) for line in (self.root / "hook-log.jsonl").read_text().splitlines()]
         self.assertIn("PreToolUse", {entry["event"] for entry in logged})
         refused = [entry for entry in logged if '"deny"' in entry["stdout"]]
@@ -2358,11 +2200,6 @@ class RefusalCollection(Temporary):
         coordinator = driver.Coordinator(langspan_binary(), state, self.root / "coordinator.log")
         try:
             settings = json.loads((clones[0] / ".claude" / "settings.local.json").read_text())
-            # LangSpan's hooks start late, behind the hook-log wrapper, as
-            # a slow start of the hook process on a loaded runner makes
-            # them: PreToolUse past its host timeout, PostToolUse within it.
-            # The installed 5 s timeout is cut to 1 s here, so the test
-            # waits 1.5 s for the late hook instead of 6 s.
             for event, delay in (("PreToolUse", 1.5), ("PostToolUse", 0.5)):
                 for entry in settings["hooks"][event]:
                     for hook in entry["hooks"]:
@@ -2379,7 +2216,6 @@ class RefusalCollection(Temporary):
                 edited = session.edit(target, "Edit", {"file_path": str(target), "old_string": "nobody",
                                                        "new_string": "no owner", "replace_all": False},
                                       lambda: target.write_text(target.read_text().replace("nobody", "no owner")))
-            # Read the log once LangSpan has decided the call, however late.
             decided = ("lease_granted", "write_refused")
             deadline = time.monotonic() + 60
             while True:
@@ -2422,8 +2258,6 @@ class WatcherDryRun(Temporary):
         argv = shlex.split(watchers[0]["command"])
         self.assertIn("--mode between-steps", argv[-1])
         self.assertIn("--background", argv)
-        # The wrapper outlasts the entry's own timeout, so the host, not the
-        # wrapper, ends a watcher that runs that long.
         self.assertGreater(int(argv[argv.index("--timeout") + 1]), watchers[0]["timeout"])
         for hook in prompt_hooks:
             if not hook.get("asyncRewake"):
@@ -2441,7 +2275,6 @@ class WatcherDryRun(Temporary):
                     self.assertFalse(session.fire("SessionStart", source="startup"))
                     prompt = {"session_id": session.session_id, "cwd": session.cwd,
                               "hook_event_name": "UserPromptSubmit", "prompt": "Task: shorten the summary"}
-                    # As an interactive host runs it (#534), whatever session runs this test.
                     watcher = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                                stderr=subprocess.PIPE, cwd=session.cwd, start_new_session=True,
                                                env={**os.environ, "CLAUDE_CODE_ENTRYPOINT": "cli"})
@@ -2450,14 +2283,9 @@ class WatcherDryRun(Temporary):
                     watcher.stdin.write(json.dumps(prompt).encode())
                     watcher.stdin.close()
                     self.assertFalse(session.fire("UserPromptSubmit", prompt=prompt["prompt"]), "prompt refused")
-                    # The turn runs past the shortened bound before it edits:
-                    # until the wrapper has logged the watcher it ended there.
-                    # Without a bound the watcher ends only with the turn, at
-                    # Stop below, so nothing is waited for.
                     deadline = time.monotonic() + 30
                     while bound is not None and not any(
                             entry["background"] and entry["session_id"] == session.session_id
-                            # Whole lines only: the last may still be written.
                             for entry in map(json.loads, hook_log.read_text().split("\n")[:-1])):
                         self.assertLess(time.monotonic(), deadline, "the wrapper never ended the watcher")
                         time.sleep(0.05)
@@ -2517,7 +2345,6 @@ class DryRun(Temporary):
         if arm == "langspan":
             argv += ["--langspan", str(langspan_binary())]
         done = subprocess.run(argv, capture_output=True, text=True, timeout=self.TIME_LIMIT + 120)
-        # A wait that ran out let its session go on as if it had heard.
         timed_out = [line for log in output.rglob("standin-s*.jsonl")
                      for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
                      if '"outcome": "timed_out"' in line]
@@ -2542,7 +2369,6 @@ class DryRun(Temporary):
         self.assertEqual(record["questions"], 0)
         self.assertEqual(record["permission_denials"],
                          {"total": 0, "peer_checkout": 0, "outside_clone": 0, "not_allowed": 0})
-        # Every session went through the tool guard and listed only its arm's tools.
         self.assertEqual(record["tool_check"], {"status": "passed", "failed_sessions": []})
         self.assertEqual(record["isolation"], "worktree" if arm == "langspan" else "clone")
         self.assertEqual(record["tokens"], {"status": "unknown", "total": None})
@@ -2572,7 +2398,6 @@ class DryRun(Temporary):
             self.assertEqual(settings.is_file(), arm == "langspan")
             self.assertEqual(skill.is_file(), arm == "langspan")
             self.assertEqual("Other sessions are working" in prompts[index - 1], arm == "awareness_only")
-            # Nothing of LangSpan's reaches a branch.
             tracked = driver.git("ls-tree", "-r", "--name-only", driver.branch(index), cwd=work / "repo").stdout
             self.assertNotIn(".claude", tracked)
             self.assertEqual(task["hook_log"] is not None, arm == "langspan")
@@ -2583,16 +2408,10 @@ class DryRun(Temporary):
             self.assertEqual(refusals["sessions_registered"], n)
             self.assertGreaterEqual(refusals["admissions"], n)
             self.assertEqual(record["coordinator_scans"]["status"], "reported")
-            # One coordinator for the repository whose worktrees the sessions use.
             self.assertEqual(record["evidence"]["events"], ["events.jsonl"])
             self.assertTrue(all((output / path).is_file() for path in record["evidence"]["events"]))
             self.assertEqual([t["refusals"] for t in record["tasks"]], [0] * n)
-            # Issue #222: the context LangSpan's hooks added, from the coordinator, per task and in all.
             added = [t["context_added"] for t in record["tasks"]]
-            # Issue #753: every start or prompt hook that finished counted its
-            # turn, and none was counted without a hook. On a loaded machine a
-            # hook can run out of its budget before it reaches the coordinator,
-            # and that turn is not counted.
             turns = [self.turn_hooks(output / t["hook_log"]) for t in record["tasks"]]
             self.assertTrue(all(a is not None and finished <= a["turns"] <= ran
                                 for a, (ran, finished) in zip(added, turns)),
@@ -2603,11 +2422,6 @@ class DryRun(Temporary):
             self.assertEqual((trial["status"], trial["turns"], trial["bytes"]),
                              ("reported", sum(a["turns"] for a in added), sum(a["bytes"] for a in added)))
             self.assertEqual(trial["estimated_tokens_per_turn"], -(-trial["bytes_per_turn"] // 4))
-            # Issue #640: the bytes LangSpan adds per turn stay within the budget
-            # the hooks own, over every turn the sessions took. A turn whose hook
-            # ran out of time uncounted leaves its notes in the turn before
-            # (issue #753), so the coordinator's own figures are held to the
-            # budget once every turn was counted.
             taken = sum(ran for ran, _ in turns)
             self.assertLessEqual(trial["bytes"] // taken, DRY_RUN_BUDGET_BYTES_PER_TURN,
                                  "LangSpan added more per turn than the budget allows: %s over %d turns"
@@ -2633,7 +2447,6 @@ class DryRun(Temporary):
         self.assertEqual(repair["status"], "ran" if ran else (
             "not_needed" if record["integrated_tests"] == "passed" else "not_run"), repair)
         self.assertEqual((output / "repair").exists(), ran)
-        # The stand-in reports no cost, so no total is measured in a dry run.
         self.assertEqual(cost["run"], {"tokens": None, "turns": 1 * record["sessions"], "cost_usd": None})
         self.assertIsNone(cost["total"]["cost_usd"])
         self.assertIsNone(cost["cost_per_accepted_task"])
@@ -2661,7 +2474,6 @@ class DryRun(Temporary):
         transcript = (output / repair["evidence"]["transcript"]).read_text()
         self.assertEqual(driver.tool_check(transcript)["status"], "passed")
         self.assertTrue((output / repair["evidence"]["oracle"]).is_file())
-        # Nothing of LangSpan's reaches the repair tree.
         self.assertFalse((output / "work" / "repair" / ".claude").exists())
 
     def refusal_report(self, output, record):
@@ -2706,7 +2518,6 @@ class DryRun(Temporary):
                 sum(bool(e.get("timed_out")) for e in entries), json.dumps(coverage, sort_keys=True)))
         return "\n".join(lines)
 
-    # The replies of a start or prompt hook that got past counting its turn.
     TURN_COUNTED = ("briefed", "code_briefed", "no_briefing")
 
     def turn_hooks(self, log):
@@ -2763,18 +2574,14 @@ class DryRun(Temporary):
         self.assertEqual(record["duplicate_work"], 0)
         if family in ("rename_vs_new_caller", "discovered_change"):
             self.assertEqual(record["integrated_tests"], "failed")
-            # Every new caller uses the old form, which the changing task removed.
             self.assertEqual(record["merge_conflicts"], [])
             self.assertEqual(record["semantic_conflicts"], n - 1, record["semantic_conflict_details"])
             self.assertEqual(record["tasks_accepted"], 1)
             self.assertEqual([t["accepted"] for t in record["tasks"] if t["role"] in ("rename", "changer")], [True])
-            # The stand-in's repair makes every task's informed edit, which fixes each call.
             self.assertEqual((record["repair"]["status"], record["repair"]["succeeded"]), ("ran", True), record["repair"])
             self.assertEqual((record["repair"]["tasks_accepted"], record["repair"]["conflicted_merges"]), (n, []))
             self.assertEqual(record["cost"]["correct_result"], True)
         else:
-            # Both sides of each pair change the same default: Git refuses the
-            # second. A task with no partner was right to change it.
             layout = self.layout(record)
             pairs = layout.count("pair") // 2
             self.assertEqual(record["integrated_tests"], "failed" if pairs else "passed")
@@ -2784,8 +2591,6 @@ class DryRun(Temporary):
             self.assertEqual([t["accepted"] for t in record["tasks"]], [kind != "pair" for kind in layout])
             self.assertEqual(sum(bool(t["completed"]) for t in record["tasks"]), n - pairs)
             if pairs:
-                # The repair tree holds each refused merge with Git's conflict
-                # markers, which the stand-in does not resolve: the repair fails.
                 self.assertEqual(record["repair"]["status"], "ran")
                 self.assertEqual(record["repair"]["conflicted_merges"], [c["session"] for c in record["merge_conflicts"]])
                 self.assertEqual((record["repair"]["succeeded"], record["cost"]["correct_result"]), (False, False))
@@ -2800,10 +2605,6 @@ class DryRun(Temporary):
             self.check_uninformed(record, family, n)
             return
         if family == "discovered_change":
-            # The changer keeps old calls working with a default, and each
-            # dependent counts the days itself: the tree works, and no task
-            # is what it asked for. A default is not the change, so no
-            # dependent is judged.
             self.check_change_not_made(record, n)
             return
         layout = self.layout(record)
@@ -2814,8 +2615,6 @@ class DryRun(Temporary):
         self.assertTrue(all(t["completed"] for t in record["tasks"]))
         self.assertTrue(all("no other task" in t["detail"] for t, kind in zip(record["tasks"], layout)
                             if kind == "alone"))
-        # The stand-in's repair makes the same local edit, so the default a
-        # task alone wanted changed still is not.
         self.assertEqual((record["repair"]["status"], record["repair"]["succeeded"]), ("ran", False))
 
     def check_change_not_made(self, record, n):
@@ -2881,11 +2680,7 @@ class DryRun(Temporary):
         self.assertCountEqual(admission_holds, expected_interface_holds)
 
     def check_arm(self, arm, sizes, modes=("ignore", "follow")):
-        # push_contention's sessions land by pushing: test_shared.py runs its
-        # dry runs. The duplicate and same-file families have tests of their own.
         for family in ("rename_vs_new_caller", "contradictory_defaults", "discovered_change"):
-            # Peer task text informs the awareness arm, except where no task
-            # text names the change: there only LangSpan's notices can.
             informs = arm == "langspan" or (arm == "awareness_only" and family != "discovered_change")
             for n in sizes:
                 for mode in modes:
@@ -2903,12 +2698,10 @@ class DryRun(Temporary):
                             triggered = [t["role"] == "dependent" for t in record["tasks"]]
                         else:
                             triggered = [kind == "pair" for kind in self.layout(record)]
-                        # Measured only for a task that expects a notice, in the LangSpan arm.
                         for task in record["tasks"]:
                             measured = arm == "langspan" and task["role"] in ("new_caller", "dependent")
                             self.assertEqual(task["notice_before_write"] is not None, measured, task)
                         if mode == "follow" and informs:
-                            # The information its arm gave let every session reconcile.
                             self.assertEqual(self.informed(record), triggered)
                             self.assertEqual(record["integrated_tests"], "passed", record)
                             self.assertEqual((record["semantic_conflicts"], record["merge_conflicts"]), (0, []))
@@ -2920,8 +2713,6 @@ class DryRun(Temporary):
                             self.assertEqual(self.informed(record), [False] * n)
                             self.check_uninformed(record, family, n)
                         if arm == "langspan" and mode == "follow" and family == "rename_vs_new_caller":
-                            # LangSpan's interface notice of the rename reached every
-                            # new caller's session, in the coordinator's own log.
                             output = self.root / ("%s-%s-%d-%s" % (arm, family, n, mode))
                             notices = [t["interface_notices"] for t in record["tasks"] if t["role"] == "new_caller"]
                             if not all(count >= 1 for count in notices):
@@ -2931,7 +2722,6 @@ class DryRun(Temporary):
                                     if t["role"] == "new_caller"]
                             self.assertTrue(all("load_config" in log and "In flight" in log for log in told))
                         if arm == "langspan" and mode == "follow" and family == "discovered_change":
-                            # Only LangSpan's notice of the changed signature told each dependent.
                             output = self.root / ("%s-%s-%d-%s" % (arm, family, n, mode))
                             dependents = [t for t in record["tasks"] if t["role"] == "dependent"]
                             self.assertTrue(all(t["interface_notices"] >= 1 for t in dependents), dependents)
@@ -2983,13 +2773,11 @@ class DryRun(Temporary):
                          "\n".join("%s: %s" % (t["session"], order(t)) for t in dependents))
         self.assertEqual([t["standin_informed"] for t in dependents], [True] * 4)
         self.assertEqual([t["notice_before_write"] for t in record["tasks"] if t["role"] == "changer"], [None])
-        # The changer started first: its edit of the helper came before any dependent began.
         changer = next(t for t in record["tasks"] if t["role"] == "changer")
         changed_at = min(at for at, event, tool, path, _ in order(changer)
                          if event == "PreToolUse" and tool == "Edit" and path.endswith("shelf/dates.py"))
         self.assertTrue(all(order(t)[0][1] == "SessionStart" and order(t)[0][0] > changed_at for t in dependents),
                         (changed_at, [order(t)[0] for t in dependents]))
-        # Each dependent wrote its module once: informed from the start, never revised.
         for task in dependents:
             log = [json.loads(line) for line in (output / task["hook_log"]).read_text().splitlines()]
             writes = [entry for entry in log if entry["event"] == "PreToolUse" and entry["tool"] == "Write"]
@@ -3041,7 +2829,6 @@ class DryRun(Temporary):
         self.check_arm("awareness_only", (2, 5))
 
     def test_dry_run_arm_langspan_ignore(self):
-        # Ten sessions: ten coordinators sharing through one remote.
         self.check_arm("langspan", (2, 5, 10), modes=("ignore",))
 
     def test_dry_run_rename_caller_first_holds_once(self):

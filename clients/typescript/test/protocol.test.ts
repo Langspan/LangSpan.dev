@@ -1,5 +1,3 @@
-// The transport-agnostic part, in process against the golden vectors: no
-// coordinator, socket or child process.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -94,7 +92,6 @@ test("an error for a frame the coordinator could not read answers any request", 
 });
 
 test("an error outcome is thrown with the coordinator's code and the request ID", async () => {
-  // An in-memory transport: this checks the client's mapping, not a socket.
   const transport: Transport = { exchange: async () => unread };
   const client = new Client(transport, { requestId: () => "r-1" });
   await assert.rejects(
@@ -122,7 +119,6 @@ test("an answer that is not a protocol response is refused", () => {
 });
 
 test("a 64-bit briefing key keeps every digit through decoding, commands and encoding", async () => {
-  // `item_key` in briefing.rs is a full u64; this one is above 2^53.
   const key = 1234567890123456789n;
   const told = `{"version":10,"request_id":"r-1","replayed":false,"generation":1,"lease_valid":null,"outcome":{"type":"events","events":[{"seq":1,"event":{"type":"briefing_delivered","session_id":"s","signature":"x","told":[${key},7]}}]}}`;
   const response = decodeResponse(told, { ...version, request_id: "r-1" });

@@ -116,13 +116,11 @@ impl Month {
     /// read, so no count is built from a partial or guessed month.
     pub fn day_starts(self, mut offset_at: impl FnMut(u64) -> Option<i32>) -> Option<Vec<u64>> {
         let mut asked: Vec<(u64, Option<i32>)> = Vec::new();
-        let mut failed = false;
         let mut ask = |at: u64| {
             if let Some(&(_, answer)) = asked.iter().find(|(seen, _)| *seen == at) {
                 return answer;
             }
             let answer = offset_at(at);
-            failed |= answer.is_none();
             asked.push((at, answer));
             answer
         };
@@ -149,14 +147,8 @@ impl Month {
                 offset = found;
                 noon = noon_at(offset).ok()?;
             }
-            // `local_midnight_ms` falls back to UTC or another sampled
-            // offset when a lookup fails; `failed` refuses that fallback.
-            starts.push(time::local_midnight_ms(noon, &mut ask));
+            starts.push(time::try_local_midnight_ms(noon, &mut ask)?);
         }
-        if failed {
-            return None;
-        }
-        // A zone that skipped a whole day has two days with one start.
         starts.dedup();
         Some(starts)
     }
@@ -405,7 +397,6 @@ mod tests {
         assert_eq!(Month::parse("2027-03").unwrap().label(), "March 2027");
         assert_eq!(Month::parse("2028-02").unwrap().days(), 29);
         assert_eq!(Month::parse("2027-12").unwrap().next().key(), "2028-01");
-        // 2027-03-31T23:30:00Z is in April at +01:00 and March at -05:00.
         let at = 1_806_535_800_000;
         assert_eq!(Month::of(at, 60).key(), "2027-04");
         assert_eq!(Month::of(at, -300).key(), "2027-03");
@@ -413,22 +404,17 @@ mod tests {
 
     #[test]
     fn a_month_with_a_clock_change_has_each_day_start_at_its_own_midnight() {
-        // March 2027 in New York: EST (-05:00) until 2027-03-14T07:00:00Z,
-        // EDT (-04:00) after.
         let change = 1_805_007_600_000;
         let new_york = |at: u64| Some(if at < change { -300 } else { -240 });
         let march = Month::parse("2027-03").unwrap();
         let starts = march.day_starts(new_york).unwrap();
         assert_eq!(starts.len(), 32);
-        // 2027-03-01T05:00:00Z, and April 1 at 04:00 UTC.
         assert_eq!(starts[0], 1_803_877_200_000);
         assert_eq!(starts[31], 1_806_552_000_000);
         let lengths: Vec<u64> = starts.windows(2).map(|pair| pair[1] - pair[0]).collect();
         assert_eq!(lengths.iter().filter(|&&ms| ms == 23 * HOUR).count(), 1);
         assert_eq!(lengths.iter().filter(|&&ms| ms == 24 * HOUR).count(), 30);
-        // Without the first day's offset there is no window.
         assert!(march.day_starts(|_| None).is_none());
-        // Nor when any later lookup fails: no month from fallback offsets.
         for answered in [1, 2, 10, 60] {
             let mut calls = 0;
             let partial = march.day_starts(|at| {
@@ -441,13 +427,11 @@ mod tests {
 
     #[test]
     fn a_month_across_a_date_line_change_ends_at_the_next_months_first_midnight() {
-        // December 2011 in Apia: -10:00 until 2011-12-30T10:00:00Z, +14:00
-        // after, so local December 30 never happened.
         let change = 1_325_239_200_000;
         let apia = |at: u64| Some(if at < change { -600 } else { 840 });
         let december = Month::parse("2011-12").unwrap();
-        let expected_first = 1_322_733_600_000; // 2011-12-01T10:00:00Z
-        let expected_end = 1_325_325_600_000; // 2012-01-01 00:00 at +14:00
+        let expected_first = 1_322_733_600_000;
+        let expected_end = 1_325_325_600_000;
         let cases = [
             Some(december.day_starts(apia).unwrap()),
             // Unix only: Windows has no zone files to read Apia's change from.

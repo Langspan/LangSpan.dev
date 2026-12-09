@@ -153,8 +153,6 @@ pub(crate) fn activity_mut<'a>(state: &'a mut State, session_id: &str) -> &'a mu
             ..SessionActivity::default()
         });
     if activity.generation != generation {
-        // Times from an earlier generation are not comparable; start again.
-        // A version the session read is still what it read: keep it, undated.
         let mut known = take_all(&mut activity.known);
         for version in &mut known {
             version.at_ms = 0;
@@ -167,7 +165,6 @@ pub(crate) fn activity_mut<'a>(state: &'a mut State, session_id: &str) -> &'a mu
             ..SessionActivity::default()
         };
     }
-    // Any new record from the session means it is running again.
     activity.ended = false;
     activity
 }

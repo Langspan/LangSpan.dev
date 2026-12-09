@@ -13,7 +13,6 @@ use langspan_core::{CheckRecord, CheckResult, Command, Outcome, State};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
@@ -98,7 +97,6 @@ impl Fixture {
         let state = base.join("state");
         support::private_dir(&state);
         let config = state.join("config.json");
-        // Turning a check on is an owner grant; the owner allows it.
         let config_json = json!({"auto_check_debounce_ms": 100, "owner_grants": true});
         fs::write(&config, config_json.to_string()).unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
@@ -127,8 +125,6 @@ impl Fixture {
             );
             assert!(!start.coverage.is_empty(), "{}", start.detail);
         }
-        // Bob works on the file that calls `parse_upload`: a comment, no
-        // change of interface, and no boundary, so no check of his.
         fixture.write(
             BOB,
             "bob-1",
@@ -195,9 +191,12 @@ impl Fixture {
         }
     }
     fn tree(&self) -> String {
-        langspan::integrate::working_tree(&self.root(), Instant::now() + Duration::from_secs(30))
-            .unwrap()
-            .1
+        langspan::checks::integrate::working_tree(
+            &self.root(),
+            Instant::now() + Duration::from_secs(30),
+        )
+        .unwrap()
+        .1
     }
     fn cli(&self, args: &[&str]) -> (i32, String, String) {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
@@ -259,28 +258,10 @@ impl Fixture {
         }
     }
     fn run(&self, vendor: &str, event: Value) -> Run {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["hook", vendor, "--state-dir"])
-            .arg(self.state_dir())
-            .args(["--workspace", "work", "--root"])
-            .arg(self.root())
-            // The largest budget the hook allows: the default 1.5 s runs
-            // out on a loaded machine before the hook reaches the daemon.
-            .args(["--budget-ms", "4000"])
-            .env_remove("CLAUDE_CODE_SESSION_ATTENDED")
-            .env_remove("LANGSPAN_CAPTURE_DIR")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(event.to_string().as_bytes())
-            .unwrap();
-        let output = child.wait_with_output().unwrap();
+        let mut command =
+            support::hook_command(&self.state_dir(), vendor, "work", &self.root(), &[]);
+        command.env_remove("LANGSPAN_CAPTURE_DIR");
+        let output = support::hook_output(&mut command, &event);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(0), "{stderr}");
         let diagnostic: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -380,9 +361,6 @@ fn a_body_only_change_runs_only_the_regular_check() {
     );
     let checks = f.wait_for_checks(1);
     assert_eq!(checks[0].name, "fast");
-    // The index has read the new content, and several scan rounds at the
-    // test's 200 ms tick pass: a notice, had there been one, would have
-    // started the wider check.
     f.wait_for_index();
     support::holds_for("only the regular check ran", SCAN_ROUNDS, || {
         f.log_lines() == ["fast 0"]
@@ -412,9 +390,7 @@ fn a_signature_change_runs_the_whole_wider_command_after_the_regular_one_and_gra
     assert_eq!(all.result, CheckResult::Failed { exit_code: 101 });
     assert_eq!(fast.tree_oid, tree);
     assert_eq!(all.tree_oid, tree, "the wider check ran on the same tree");
-    // In that order, and the owner's command whole: no path was added.
     assert_eq!(f.log_lines(), ["fast 0", "all 0"]);
-    // The grade, the export and the files that mention it, in the event.
     let (_, events, _) = f.cli(&["events", "--limit", "1000", "--json"]);
     assert!(events.contains("\"interface_grade\":\"broke\""), "{events}");
 
@@ -435,14 +411,12 @@ fn a_signature_change_runs_the_whole_wider_command_after_the_regular_one_and_gra
         "{alice}"
     );
     assert!(alice.contains("fast passed"), "{alice}");
-    // Bob works on a file that mentions it: he is told at his next briefing.
     let bob = f.briefings(BOB);
     assert!(
         bob.contains("the wider check all failed (exit 101)"),
         "{bob}"
     );
     assert!(bob.contains(MAIN), "{bob}");
-    // Nothing more runs.
     support::holds_for("nothing more ran", SCAN_ROUNDS, || {
         f.log_lines() == ["fast 0", "all 0"]
     });

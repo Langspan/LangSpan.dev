@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// Stages the npm package for one release in a new folder.
-// Usage: node stage.js SHA256SUMS OUT
-// SHA256SUMS is the release's checksum file; the package takes its version
-// and its four archive digests from it. Check the archives first:
-//   gh attestation verify FILE -R Langspan/LangSpan.dev
-// Publish the staged folder with: npm publish OUT
 'use strict';
 
 const fs = require('node:fs');
