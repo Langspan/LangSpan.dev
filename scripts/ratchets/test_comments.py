@@ -139,12 +139,13 @@ class Comments(unittest.TestCase):
 
     def test_a_spliced_name_with_digits_is_a_marker(self):
         page = "<script>\n/*langspan:view2*/\n/*langspan:view3*/\n</script>\n"
-        original = ratchets.SPLICE_MARKERS
-        ratchets.SPLICE_MARKERS = original | {"view2"}
+        comments_mod = sys.modules[ratchets.comment_lines.__module__]
+        original = comments_mod.SPLICE_MARKERS
+        comments_mod.SPLICE_MARKERS = original | {"view2"}
         try:
             self.assertEqual(self.counted("a.html", page), [(3, "html")])
         finally:
-            ratchets.SPLICE_MARKERS = original
+            comments_mod.SPLICE_MARKERS = original
 
     @staticmethod
     def spliced_names(source):

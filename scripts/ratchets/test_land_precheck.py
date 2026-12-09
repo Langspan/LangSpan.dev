@@ -20,6 +20,8 @@ class LandingPolicy(unittest.TestCase):
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.org")
         self.write("scripts/ratchets.py", (SCRIPTS / "ratchets.py").read_text())
+        for rule in sorted((SCRIPTS / "ratchets" / "rules").glob("*.py")):
+            self.write(f"scripts/ratchets/rules/{rule.name}", rule.read_text())
         self.write("scripts/land-tier1.py", (SCRIPTS / "land-tier1.py").read_text())
         for check in ("gen-docs", "doc-read-set", "knowledge-check", "fixed-sleeps",
                       "content-check", "model-refs", "skill-size"):

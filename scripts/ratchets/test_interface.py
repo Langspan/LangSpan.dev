@@ -5,8 +5,10 @@
 import contextlib
 import io
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,6 +47,29 @@ class Interface(unittest.TestCase):
         code, _, err = self.run_main("--record", "src/nope.rs", "--root", self.ws.root)
         self.assertEqual(code, 2)
         self.assertIn("src/nope.rs: not a measured source file", err)
+
+    def test_a_missing_rule_module_fails_check(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        scripts_dir = os.path.dirname(HERE)
+        dst_scripts = os.path.join(scratch.name, "scripts")
+        os.makedirs(dst_scripts)
+        shutil.copy2(os.path.join(scripts_dir, "ratchets.py"), os.path.join(dst_scripts, "ratchets.py"))
+        dst_rules = os.path.join(dst_scripts, "ratchets", "rules")
+        shutil.copytree(
+            os.path.join(HERE, "rules"),
+            dst_rules,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+        os.remove(os.path.join(dst_rules, "wall_clock.py"))
+        done = subprocess.run(
+            [sys.executable, "-I", "-B", os.path.join(dst_scripts, "ratchets.py"), "--check", self.ws.root],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("RatchetError", done.stderr)
+        self.assertIn("wall_clock", done.stderr)
+        self.assertIn("RULE_ORDER", done.stderr)
 
 
 class ShellScriptUsageTests(unittest.TestCase):
