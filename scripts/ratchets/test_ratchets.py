@@ -1454,11 +1454,57 @@ class Suppressions(unittest.TestCase):
         self.ws.write("src/a.rs", self.SOURCE)
         self.ws.write("src/b.rs", "")
         self.ws.write("tests/integration.rs", "#[allow(dead_code)]\nfn helper() {}\n")
-        self.ws.write(ratchets.SUPPRESSIONS, "langspan\t5\ncore\t0\n")
+        self.ws.write(ratchets.SUPPRESSIONS, "langspan\t5\ncore\t0\ntests\t2\n")
 
-    def test_the_fixture_counts_production_allow_and_expect_attributes_only(self):
+    def test_the_fixture_counts_production_and_test_code_against_their_own_rows(self):
         self.assertEqual(ratchets.Source(self.SOURCE).suppressions(), 5)
+        self.assertEqual(ratchets.Source(self.SOURCE).test_suppression_lines(), [16])
+        self.assertEqual(ratchets.test_suppression_sites(ratchets.Workspace(self.ws.root)),
+                         {"src/a.rs": [16], "tests/integration.rs": [1]})
         self.assertEqual(self.ws.check(), ([], []))
+
+    def test_a_planted_test_suppression_fails_against_the_test_code_row(self):
+        git(self.ws.root, "init", "-q")
+        git(self.ws.root, "add", "-A")
+        git(self.ws.root, "commit", "-q", "-m", "base")
+        self.ws.write("tests/integration.rs", "#[allow(dead_code)]\nfn helper() {}\n#[expect(unused)]\nfn more() {}\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("test code: 3 lint suppressions, cap 2, 1 more; new: tests/integration.rs:3", failures[0])
+        self.assertNotIn("crate langspan", failures[0])
+
+    def test_test_modules_benches_and_crate_tests_count_and_fixtures_do_not(self):
+        self.ws.write("src/b.rs", "#[cfg(test)]\nmod b_tests;\n")
+        self.ws.write("src/b/b_tests.rs", "#[allow(dead_code)]\nfn h() {}\n")
+        self.ws.write("benches/speed.rs", "#![allow(unused)]\n")
+        self.ws.write("crates/core/tests/it.rs", "#[expect(dead_code)]\nfn h() {}\n")
+        self.ws.write("tests/fixtures/sample.rs", "#[allow(dead_code)]\nfn h() {}\n")
+        sites = ratchets.test_suppression_sites(ratchets.Workspace(self.ws.root))
+        self.assertEqual(sorted(sites), ["benches/speed.rs", "crates/core/tests/it.rs", "src/a.rs",
+                                         "src/b/b_tests.rs", "tests/integration.rs"])
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("test code: 5 lint suppressions, cap 2, 3 more", failures[0])
+
+    def test_without_a_tests_row_test_code_allows_none(self):
+        self.ws.write(ratchets.SUPPRESSIONS, "langspan\t5\ncore\t0\n")
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("test code: 2 lint suppressions, cap 0, 2 more", failures[0])
+
+    def test_removing_a_test_suppression_tightens_the_tests_row_and_never_raises_it(self):
+        self.ws.write("tests/integration.rs", "fn helper() {}\n")
+        failures, improvements = self.ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1, improvements)
+        self.assertIn("test code: 1 lint suppressions, cap 2", improvements[0])
+        self.ws.tighten(ratchets.SUPPRESSIONS)
+        with open(os.path.join(self.ws.root, ratchets.SUPPRESSIONS), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "langspan\t5\ncore\t0\ntests\t1\n")
+        self.ws.write("tests/integration.rs", "#[allow(dead_code)]\nfn helper() {}\n")
+        self.ws.tighten(ratchets.SUPPRESSIONS)
+        with open(os.path.join(self.ws.root, ratchets.SUPPRESSIONS), encoding="utf-8") as f:
+            self.assertIn("tests\t1\n", f.read())
 
     def test_comments_and_strings_do_not_count_and_inner_expect_counts(self):
         ignored = (
@@ -1489,7 +1535,7 @@ class Suppressions(unittest.TestCase):
         self.assertNotIn("src/a.rs", failures[0])
 
     def test_a_crate_without_a_row_allows_none(self):
-        self.ws.write(ratchets.SUPPRESSIONS, "langspan\t5\n")
+        self.ws.write(ratchets.SUPPRESSIONS, "langspan\t5\ntests\t2\n")
         self.ws.write("crates/core/src/lib.rs", "#![expect(dead_code)]\n")
         failures, _ = self.ws.check()
         self.assertEqual(len(failures), 1, failures)
@@ -1500,17 +1546,18 @@ class Suppressions(unittest.TestCase):
         self.ws.write("src/a.rs", "#![allow(clippy::ptr_arg)]\n#[expect(dead_code)]\nfn one() {}\n")
         failures, improvements = self.ws.check()
         self.assertEqual(failures, [])
-        self.assertEqual(len(improvements), 1)
+        self.assertEqual(len(improvements), 2, improvements)
         self.assertIn("crate langspan: 2 lint suppressions, cap 5", improvements[0])
         self.assertIn(f"--tighten {ratchets.SUPPRESSIONS}", improvements[0])
+        self.assertIn("test code: 1 lint suppressions, cap 2", improvements[1])
         self.ws.tighten(ratchets.SUPPRESSIONS)
         with open(os.path.join(self.ws.root, ratchets.SUPPRESSIONS), encoding="utf-8") as f:
-            self.assertEqual(f.read(), "langspan\t2\ncore\t0\n")
+            self.assertEqual(f.read(), "langspan\t2\ncore\t0\ntests\t1\n")
         self.assertEqual(self.ws.check(), ([], []))
         self.ws.write("src/b.rs", "#[allow(dead_code)]\nfn extra() {}\n")
         self.ws.tighten(ratchets.SUPPRESSIONS)
         with open(os.path.join(self.ws.root, ratchets.SUPPRESSIONS), encoding="utf-8") as f:
-            self.assertEqual(f.read(), "langspan\t2\ncore\t0\n")
+            self.assertEqual(f.read(), "langspan\t2\ncore\t0\ntests\t1\n")
         self.assertEqual(len(self.ws.check()[0]), 1)
 
     def test_cfg_attr_counts_production_predicates_and_exempts_exact_test(self):

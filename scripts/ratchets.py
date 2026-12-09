@@ -34,10 +34,11 @@ than bare `test`, counted once per suppression attribute even when listing
 multiple lints) may not outnumber its row `CRATE N` in
 scripts/ratchets/suppressions.tsv (no row allows none); run `--tighten
 scripts/ratchets/suppressions.tsv` to lower a row after removing suppressions.
-Only production code in `src/` and `crates/*/src/` is measured: `#[cfg(test)]`
-items, `tests/` and `benches/` are skipped because test helpers legitimately
-suppress lints like `dead_code` or `unused`, while production crates should
-fix warnings rather than silence them. The scanner is lexical, not a Rust
+The crate rows count production code in `src/` and `crates/*/src/` only. Test
+code (`#[cfg(test)]` items and the test modules they load, and every `.rs` file
+under `tests/` and `benches/`, the crates' included, fixtures excepted) has one
+row of its own, `tests N`: test helpers may suppress lints like `dead_code`
+that production code must fix, but no more of them than today. The scanner is lexical, not a Rust
 parser; it is exact for rustfmt-formatted code.
 
 Comment lines are the exception: scripts/ratchets/comments.tsv caps them per
@@ -331,6 +332,17 @@ def _cfg_attr_suppression_offsets(s, open_paren):
     return offsets
 
 
+def _suppression_offsets(s):
+    """Offsets of the `allow` and `expect` attributes of S, once per attribute."""
+    offsets = []
+    for m in _SUPPRESSION.finditer(s):
+        if m.group(1) == "cfg_attr":
+            offsets.extend(_cfg_attr_suppression_offsets(s, m.end() - 1))
+        else:
+            offsets.append(m.start())
+    return offsets
+
+
 def _is_attribute_end(s, i):
     """Whether the `]` at i closes an attribute `#[...]` or `#![...]`."""
     depth = 0
@@ -510,14 +522,12 @@ class Source:
 
     def suppression_lines(self):
         """1-based line numbers of production `allow` and `expect` attributes (once per attribute)."""
-        s = self.text
-        offsets = []
-        for m in _SUPPRESSION.finditer(s):
-            if m.group(1) == "cfg_attr":
-                offsets.extend(_cfg_attr_suppression_offsets(s, m.end() - 1))
-            else:
-                offsets.append(m.start())
-        return [s.count("\n", 0, off) + 1 for off in offsets]
+        return [self.text.count("\n", 0, off) + 1 for off in _suppression_offsets(self.text)]
+
+    def test_suppression_lines(self):
+        """1-based line numbers of `allow` and `expect` attributes inside `#[cfg(test)]` items."""
+        lines = (self._line(off) for off in _suppression_offsets(self.stripped))
+        return [n + 1 for n in lines if n in self.excluded]
 
     def suppressions(self):
         """Production `allow` and `expect` attributes, including non-`test` `cfg_attr` forms."""
@@ -583,9 +593,10 @@ class Workspace:
                     for name in source.test_modules:
                         tests.update({f"{parent}/{name}.rs", f"{parent}/{name}/mod.rs"})
         test_dir_prefixes = tuple(test_dirs)
+        self.test_sources = {}
         for path in list(self.sources):
             if path in tests or path.startswith(test_dir_prefixes):
-                self.sources.pop(path, None)
+                self.test_sources[path] = self.sources.pop(path)
                 self.crate_of.pop(path, None)
         self.ns = load_namespaces(root)
         self.roles.update(self.ns.roles if self.ns else {})
@@ -1132,8 +1143,32 @@ def _new_sites(root, files):
     return out
 
 
+TEST_CODE_ROW = "tests"
+TEST_CODE_DIRS = ("tests", "benches")
+
+
+def test_suppression_sites(ws):
+    """{path: [line, ...]} of the `allow` and `expect` attributes in test code."""
+    out = {path: source.test_suppression_lines() for path, source in ws.sources.items()}
+    for path, source in ws.test_sources.items():
+        out[path] = sorted(source.suppression_lines() + source.test_suppression_lines())
+    crates = os.path.join(ws.root, "crates")
+    bases = [""] + sorted("crates/" + d for d in (os.listdir(crates) if os.path.isdir(crates) else ()))
+    for base in bases:
+        for top in TEST_CODE_DIRS:
+            for here, subdirs, files in os.walk(os.path.join(ws.root, base, top)):
+                subdirs[:] = sorted(d for d in subdirs if d not in UNCOUNTED_DIRS)
+                for f in sorted(files):
+                    if f.endswith(".rs"):
+                        path = os.path.relpath(os.path.join(here, f), ws.root).replace(os.sep, "/")
+                        with open(os.path.join(ws.root, path), encoding="utf-8") as fh:
+                            source = Source(fh.read())
+                        out[path] = sorted(source.suppression_lines() + source.test_suppression_lines())
+    return {p: lines for p, lines in sorted(out.items()) if lines}
+
+
 def _suppression_ceiling(ws):
-    """(failures, improvements) of each crate's lint suppressions against SUPPRESSIONS."""
+    """(failures, improvements) of each crate's lint suppressions, and test code's, against SUPPRESSIONS."""
     allowed = load_crate_rows(ws.root, SUPPRESSIONS)
     by_crate = {}
     for path, source in sorted(ws.sources.items()):
@@ -1162,6 +1197,22 @@ def _suppression_ceiling(ws):
                 f"crate {crate}: {actual} lint suppressions, cap {cap}; "
                 f"run `python3 -I -B scripts/ratchets.py --tighten {SUPPRESSIONS}`"
             )
+    tests = test_suppression_sites(ws)
+    actual, cap = sum(map(len, tests.values())), allowed.get(TEST_CODE_ROW, 0)
+    if actual > cap:
+        new = _new_sites(ws.root, tests)
+        top = sorted(tests.items(), key=lambda f: (-len(f[1]), f[0]))[:5]
+        where = f"new: {', '.join(new[:10])}" if new else "in: " + ", ".join(f"{p} ({len(ls)})" for p, ls in top)
+        failures.append(
+            f"test code: {actual} lint suppressions, cap {cap}, {actual - cap} more; {where}. "
+            "Use the helper, remove it, or move it where every test that loads it uses it, "
+            "instead of adding #[allow]/#[expect]"
+        )
+    elif actual < cap:
+        improvements.append(
+            f"test code: {actual} lint suppressions, cap {cap}; "
+            f"run `python3 -I -B scripts/ratchets.py --tighten {SUPPRESSIONS}`"
+        )
     return failures, improvements
 
 
@@ -1169,7 +1220,7 @@ def tighten_suppressions(root):
     """Lower each row of SUPPRESSIONS to its crate's current count, never raising one."""
     ws, full = Workspace(root), os.path.join(root, SUPPRESSIONS)
     caps = load_crate_rows(root, SUPPRESSIONS)
-    counts = {}
+    counts = {TEST_CODE_ROW: sum(map(len, test_suppression_sites(ws).values()))}
     for path, source in ws.sources.items():
         crate = ws.crate_of[path]
         counts[crate] = counts.get(crate, 0) + source.suppressions()
