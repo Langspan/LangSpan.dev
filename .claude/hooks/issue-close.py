@@ -1,12 +1,15 @@
 """PreToolUse hook: close an issue as completed only when trunk CI is green.
 
-Claude Code sends the Bash call as JSON on stdin. A command without `gh issue
-close` passes at once, with no output and no `gh` call. `--reason "not planned"`
-always passes. Any other close names a commit: the first 7-40 digit hex SHA in
-`--comment` that is on origin/trunk, else origin/trunk's head. Every workflow
-run on trunk for that commit must have finished with conclusion success. No
-runs, a run still going, or a `gh` or `git` failure denies the call, with the
-reason. Standard library only.
+Claude Code sends the Bash call as JSON on stdin. A command that closes no
+issue passes at once, with no output and no `gh` call. A close is
+`gh issue close` or `gh api` setting an issue's state to closed. One with
+reason "not planned" always passes. Any other close names a commit: the first
+7-40 digit hex SHA in `--comment` that is on origin/trunk, else origin/trunk's
+head. Every workflow run on trunk for that commit must have finished with
+conclusion success. No runs, a run still going, a `gh` or `git` failure, a
+guard error or running out of time denies the call, with the reason: Claude
+Code lets the call run when a hook crashes or times out, so every failure
+here is a denial. Standard library only.
 """
 
 import json
@@ -14,16 +17,27 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
+import time
 
-CLOSE = re.compile(r"\bgh\b.*\bissue\b.*\bclose\b", re.S)
+CLOSE = re.compile(r"\bgh\b[\s\S]*close")
 SHA = re.compile(r"\b[0-9a-fA-F]{7,40}\b")
 ISSUE_URL = re.compile(r"^https?://[^/]+/([^/]+/[^/]+)/issues/\d+")
-OPERATORS = {"&&", "||", ";", "|", "&", ";;", "(", ")", "|&"}
-VALUED = {"-R": "repo", "--repo": "repo", "-r": "reason", "--reason": "reason",
-          "-c": "comment", "--comment": "comment", "--duplicate-of": None}
-GH_TIMEOUT = 20
+ISSUE_PATH = re.compile(r"^/?repos/([^/]+)/([^/]+)/issues/\d+/?$")
+PUNCTUATION = "();<>|&\n"
+CLOSE_FLAGS = {"-R": "repo", "--repo": "repo", "-r": "reason", "--reason": "reason",
+               "-c": "comment", "--comment": "comment", "--duplicate-of": None}
+API_FLAGS = {"-X": "method", "--method": "method", "-f": "field", "-F": "field",
+             "--field": "field", "--raw-field": "field", "-H": None, "--header": None,
+             "-q": None, "--jq": None, "-t": None, "--template": None, "--input": None,
+             "-p": None, "--preview": None, "--hostname": None, "--cache": None}
+DEADLINE_S = 20.0
+
+
+class Deny(Exception):
+    pass
 
 
 def deny(reason):
@@ -35,44 +49,111 @@ def deny(reason):
     sys.exit(0)
 
 
-def closes(command):
-    """Each `gh issue close` in COMMAND as a dict of repo, reason and comment."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+def segments(command):
+    """COMMAND's simple commands, split at newlines and shell operators."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=PUNCTUATION)
+    lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
-    segment, found = [], []
-    for token in list(lexer) + [";"]:
-        if token not in OPERATORS:
+    segment = []
+    for token in list(lexer) + ["\n"]:
+        if token and all(c in PUNCTUATION for c in token):
+            if segment:
+                yield segment
+            segment = []
+        else:
             segment.append(token)
+
+
+def options(args, table):
+    """(values by TABLE's name, positional words) of ARGS; values are lists."""
+    values, words = {}, []
+    args = iter(args)
+    for word in args:
+        name, eq, value = word.partition("=")
+        if name.startswith("--") and name in table and eq:
+            pass
+        elif word in table:
+            name, value = word, next(args, "")
+        elif word[:2] in table and not word.startswith("--") and len(word) > 2:
+            name, value = word[:2], word[2:]
+        else:
+            if not word.startswith("-"):
+                words.append(word)
             continue
-        for at, word in enumerate(segment):
-            if os.path.basename(word) == "gh" and segment[at + 1:at + 3] == ["issue", "close"]:
-                found.append(parse_close(segment[at + 3:]))
-                break
-        segment = []
+        if table[name]:
+            values.setdefault(table[name], []).append(value)
+    return values, words
+
+
+def closes(command):
+    """Each close in COMMAND as a dict of repo, reason and comment."""
+    found = []
+    for segment in segments(command):
+        at = next((i for i, word in enumerate(segment) if os.path.basename(word) == "gh"), None)
+        if at is None:
+            continue
+        env_repo = next((w.split("=", 1)[1] for w in segment[:at] if w.startswith("GH_REPO=")), None)
+        values, words = options(segment[at + 1:], {**CLOSE_FLAGS, **API_FLAGS})
+        if words[:2] == ["issue", "close"]:
+            close = close_args(segment[at + 1:], values)
+        elif words[:1] == ["api"]:
+            close = api_close(values, words[1:])
+        else:
+            continue
+        if close is not None:
+            close["repo"] = close["repo"] or env_repo or os.environ.get("GH_REPO") or None
+            found.append(close)
     return found
 
 
-def parse_close(args):
-    close = {"repo": None, "reason": None, "comment": "", "issue": None}
-    words = iter(args)
-    for word in words:
-        name, eq, value = word.partition("=")
-        if name in VALUED and name.startswith("--") and eq:
-            pass
-        elif word in VALUED:
-            name, value = word, next(words, "")
-        elif word[:2] in VALUED and not word.startswith("--"):
-            name, value = word[:2], word[2:]
-        else:
-            if not word.startswith("-") and close["issue"] is None:
-                close["issue"] = word
-            continue
-        if VALUED[name]:
-            close[VALUED[name]] = value
-    url = ISSUE_URL.match(close["issue"] or "")
-    if url and close["repo"] is None:
-        close["repo"] = url.group(1)
-    return close
+def close_args(args, global_values):
+    values, words = options(args, CLOSE_FLAGS)
+    issue = words[2] if len(words) > 2 else ""
+    url = ISSUE_URL.match(issue)
+    repo = (values.get("repo") or global_values.get("repo") or [None])[-1]
+    return {
+        "repo": repo or (url.group(1) if url else None),
+        "reason": (values.get("reason") or [""])[-1],
+        "comment": " ".join(values.get("comment", [])),
+    }
+
+
+def api_close(values, words):
+    fields = dict(f.partition("=")[::2] for f in values.get("field", []))
+    if "closeIssue" in " ".join(values.get("field", [])):
+        reason = "not planned" if "NOT_PLANNED" in " ".join(values["field"]) else ""
+        return {"repo": None, "reason": reason, "comment": ""}
+    path = ISSUE_PATH.match(words[0]) if words else None
+    if not path or fields.get("state", "").strip().lower() != "closed":
+        return None
+    owner, name = path.groups()
+    repo = None if "{" in owner + name else f"{owner}/{name}"
+    return {"repo": repo, "reason": fields.get("state_reason", ""), "comment": ""}
+
+
+def remaining(deadline):
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise Deny("trunk CI couldn't be checked in time; try again.")
+    return left
+
+
+def run(argv, cwd, deadline):
+    """(exit status, stdout, stderr) of ARGV, killed with its children at DEADLINE."""
+    child = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, start_new_session=True)
+    try:
+        out, err = child.communicate(timeout=remaining(deadline))
+    except subprocess.TimeoutExpired:
+        os.killpg(child.pid, signal.SIGKILL)
+        child.communicate()
+        raise Deny(f"`{' '.join(argv[1:3])}` didn't answer in time; trunk CI is unknown. Try again.") from None
+    return child.returncode, out, err
+
+
+def git(cwd, deadline, *args):
+    status, out, _ = run(["git", *args], cwd, deadline)
+    return out.strip() if status == 0 else None
 
 
 def gh_path():
@@ -82,78 +163,86 @@ def gh_path():
     for path in ("/opt/homebrew/bin/gh", "/usr/local/bin/gh"):
         if os.access(path, os.X_OK):
             return path
-    return None
+    raise Deny("`gh` is not installed or not on PATH, so trunk CI can't be checked.")
 
 
-def git(cwd, *args):
-    result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=10)
-    return result.stdout.strip() if result.returncode == 0 else None
-
-
-def landing_commit(cwd, comment):
+def landing_commit(cwd, comment, deadline):
     """The comment's first SHA on origin/trunk, else origin/trunk's head."""
     for word in SHA.findall(comment):
-        full = git(cwd, "rev-parse", "--verify", "--quiet", f"{word}^{{commit}}")
-        if full and git(cwd, "merge-base", "--is-ancestor", full, "origin/trunk") is not None:
+        full = git(cwd, deadline, "rev-parse", "--verify", "--quiet", f"{word}^{{commit}}")
+        if full and git(cwd, deadline, "merge-base", "--is-ancestor", full, "origin/trunk") is not None:
             return full, f"{full[:12]} (named in the comment)"
-    head = git(cwd, "rev-parse", "--verify", "--quiet", "origin/trunk^{commit}")
+    head = git(cwd, deadline, "rev-parse", "--verify", "--quiet", "origin/trunk^{commit}")
     if not head:
-        deny("origin/trunk is unknown in this checkout; run `git fetch origin` and try again.")
+        raise Deny("origin/trunk is unknown in this checkout; run `git fetch origin` and try again.")
     return head, f"origin/trunk head {head[:12]}"
 
 
-def check_green(close, cwd):
-    gh = gh_path()
-    if gh is None:
-        deny("`gh` is not installed or not on PATH, so trunk CI can't be checked.")
-    commit, label = landing_commit(cwd, close["comment"])
+def check_green(gh, repo, commit, label, cwd, deadline):
     argv = [gh, "run", "list", "--branch", "trunk", "--commit", commit, "--limit", "100",
             "--json", "status,conclusion,name"]
-    if close["repo"]:
-        argv += ["-R", close["repo"]]
+    if repo:
+        argv += ["-R", repo]
+    status, out, err = run(argv, cwd, deadline)
+    if status != 0:
+        detail = (err.strip().splitlines() or [f"exit {status}"])[-1]
+        raise Deny(f"`gh run list` failed ({detail}); trunk CI for {label} is unknown. "
+                   "Run `gh auth status` and try again.")
     try:
-        result = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=GH_TIMEOUT)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        deny(f"`gh run list` failed ({error}); trunk CI for {label} is unknown.")
-    if result.returncode != 0:
-        detail = (result.stderr.strip().splitlines() or [f"exit {result.returncode}"])[-1]
-        deny(f"`gh run list` failed ({detail}); trunk CI for {label} is unknown. "
-             "Run `gh auth status` and try again.")
-    try:
-        runs = json.loads(result.stdout)
+        runs = json.loads(out)
     except ValueError:
-        deny(f"`gh run list` printed no JSON; trunk CI for {label} is unknown.")
+        runs = None
+    if not isinstance(runs, list) or not all(isinstance(r, dict) for r in runs):
+        raise Deny(f"`gh run list` printed no list of runs; trunk CI for {label} is unknown.")
     if not runs:
-        deny(f"trunk has no workflow runs for {label} yet. Wait for CI, or name a pushed "
-             "trunk head in --comment.")
-    going = sorted(run.get("name", "?") for run in runs if run.get("status") != "completed")
+        raise Deny(f"trunk has no workflow runs for {label} yet. Wait for CI, or name a pushed "
+                   "trunk head in --comment.")
+    going = sorted(str(r.get("name", "?")) for r in runs if r.get("status") != "completed")
     if going:
-        deny(f"trunk CI for {label} is still running ({', '.join(going)}). "
-             "Close the issue after it finishes green.")
-    red = sorted(f"{run.get('name', '?')}: {run.get('conclusion') or 'none'}"
-                 for run in runs if run.get("conclusion") != "success")
+        raise Deny(f"trunk CI for {label} is still running ({', '.join(going)}). "
+                   "Close the issue after it finishes green.")
+    red = sorted(f"{r.get('name', '?')}: {r.get('conclusion') or 'none'}"
+                 for r in runs if r.get("conclusion") != "success")
     if red:
-        deny(f"trunk CI for {label} is not green ({'; '.join(red)}). Leave the issue open "
-             "until trunk CI passes, or close it with --reason \"not planned\" if it isn't fixed.")
+        raise Deny(f"trunk CI for {label} is not green ({'; '.join(red)}). Leave the issue open "
+                   "until trunk CI passes, or close it with --reason \"not planned\" if it isn't fixed.")
+
+
+def guard(raw):
+    try:
+        event = json.loads(raw)
+        command = event["tool_input"]["command"]
+        cwd = event.get("cwd") or os.getcwd()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        if CLOSE.search(raw):
+            raise Deny("the hook input is unreadable and may close an issue.") from None
+        return
+    if not isinstance(command, str) or not CLOSE.search(command):
+        return
+    deadline = time.monotonic() + min(DEADLINE_S, float(os.environ.get("ISSUE_CLOSE_GUARD_DEADLINE_S", DEADLINE_S)))
+    try:
+        found = closes(command)
+    except ValueError as error:
+        raise Deny(f"can't read the command ({error}); write the close as a plain command.") from None
+    checked = set()
+    for close in found:
+        if close["reason"].strip().lower().replace("_", " ") == "not planned":
+            continue
+        gh = gh_path()
+        commit, label = landing_commit(cwd, close["comment"], deadline)
+        if (close["repo"], commit) in checked:
+            continue
+        check_green(gh, close["repo"], commit, label, cwd, deadline)
+        checked.add((close["repo"], commit))
 
 
 def main():
     try:
-        event = json.load(sys.stdin)
-        command = event["tool_input"]["command"]
-    except (ValueError, KeyError, TypeError):
-        return
-    if not isinstance(command, str) or not CLOSE.search(command):
-        return
-    try:
-        found = closes(command)
-    except ValueError as error:
-        deny(f"can't read the command ({error}); write `gh issue close` as a plain command.")
-    cwd = event.get("cwd") or os.getcwd()
-    for close in found:
-        if (close["reason"] or "").strip().lower().replace("_", " ") == "not planned":
-            continue
-        check_green(close, cwd)
+        guard(sys.stdin.read())
+    except Deny as reason:
+        deny(str(reason))
+    except Exception as error:
+        deny(f"the guard failed ({type(error).__name__}: {error}), so the close is denied.")
 
 
 if __name__ == "__main__":
