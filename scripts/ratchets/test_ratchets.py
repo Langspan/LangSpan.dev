@@ -1947,6 +1947,100 @@ class StderrJsonRatchet(unittest.TestCase):
                  '    let record = json!({"a": 1});\n    send(record);\n    eprintln!("sent {}", s);\n    Ok(())\n}\n')
         self.assertEqual(ws.check(), ([], []))
 
+    def assert_each_flagged(self, planted):
+        for name, (text, line) in planted.items():
+            with self.subTest(name):
+                ws = Workspace(self)
+                ws.write("src/a.rs", text)
+                failures, _ = ws.check()
+                self.assertEqual(len(failures), 1, failures)
+                self.assertIn(f"src/a.rs:{line}:", failures[0])
+                self.assertIn("log_json", failures[0])
+
+    def assert_none_flagged(self, planted):
+        for name, text in planted.items():
+            with self.subTest(name):
+                ws = Workspace(self)
+                ws.write("src/a.rs", text)
+                self.assertEqual(ws.check(), ([], []))
+
+    def test_a_fully_qualified_write_to_a_stderr_handle_is_banned(self):
+        self.assert_each_flagged({
+            "std::io::Write::write_all": (
+                'fn log(v: &V) -> R {\n'
+                '    std::io::Write::write_all(&mut std::io::stderr(), serde_json::to_string(v)?.as_bytes())?;\n'
+                '    Ok(())\n}\n', 2),
+            "Write::write_all on a handle": (
+                'fn log(v: &V) -> R {\n    let mut handle = std::io::stderr().lock();\n'
+                '    Write::write_all(&mut handle, &serde_json::to_vec(v)?)?;\n    Ok(())\n}\n', 3),
+            "io::Write::write_all on a lock": (
+                'fn log() {\n    let _ = io::Write::write_all(\n        &mut io::stderr().lock(),\n'
+                '        json!({"a": 1}).to_string().as_bytes(),\n    );\n}\n', 2),
+        })
+        self.assert_none_flagged({
+            "plain text, as in src/cli/hook.rs": (
+                'fn wake(watched: W) {\n    let _ = std::io::Write::write_all(\n'
+                '        &mut std::io::stderr().lock(),\n        watched.stderr.as_bytes(),\n    );\n}\n'),
+            "JSON to a file": (
+                'fn save(p: &P, v: &V) -> R {\n    let mut file = File::create(p)?;\n'
+                '    Write::write_all(&mut file, &serde_json::to_vec(v)?)?;\n    Ok(())\n}\n'),
+        })
+
+    def test_renamed_and_glob_imports_and_two_step_bindings_are_caught(self):
+        self.assert_each_flagged({
+            "renamed import": (
+                'use serde_json::to_string as ser;\nfn log(v: &V) -> R {\n    eprintln!("{}", ser(v)?);\n'
+                '    Ok(())\n}\n', 3),
+            "renamed in a group": (
+                'use serde_json::{to_vec as bytes, Value};\nfn log(v: &V) -> R {\n'
+                '    std::io::stderr().write_all(&bytes(v)?)?;\n    Ok(())\n}\n', 3),
+            "glob import": (
+                'use serde_json::*;\nfn log(v: &V) -> R {\n    eprintln!("{}", to_string(v)?);\n    Ok(())\n}\n', 3),
+            "glob-imported Value": ('use serde_json::*;\nfn log(v: Value) {\n    eprintln!("{v}");\n}\n', 3),
+            "two-step binding": (
+                'fn log() {\n    let v = json!({"a": 1});\n    let s = v.to_string();\n    eprintln!("{s}");\n}\n', 4),
+            "two-step binding through format!": (
+                'fn log() {\n    let v = json!({"a": 1});\n    let s = format!("{v}");\n'
+                '    eprintln!("{}", s);\n}\n', 4),
+        })
+        self.assert_none_flagged({
+            "renamed import from another crate": (
+                'use crate::text::to_string as ser;\nfn log(v: &V) {\n    eprintln!("{}", ser(v));\n}\n'),
+            "renamed serde_json parser": (
+                'use serde_json::from_str as parse;\nfn log(s: &str) {\n'
+                '    eprintln!("{:?}", parse::<V>(s).err());\n}\n'),
+            "a number read from a JSON value": (
+                'fn log() {\n    let v = json!({"a": 1});\n    let n = v.as_object().map(|o| o.len());\n'
+                '    eprintln!("{n:?}");\n}\n'),
+        })
+
+    def test_json_names_are_scoped_to_their_function_and_value_to_serde_json(self):
+        self.assert_none_flagged({
+            "a name reused in another function": (
+                'fn a() {\n    let value = json!({"a": 1});\n    send(value);\n}\n'
+                'fn b(value: &str) {\n    eprintln!("{}", value);\n}\n'),
+            "Value from another crate beside a renamed serde_json Value": (
+                'use serde_json::{to_vec, Value as Json};\nuse toml::Value;\n'
+                'fn f(value: Value) {\n    eprintln!("{value}");\n}\n'),
+            "Value from another crate in another module": (
+                'mod a {\n    use serde_json::Value;\n    fn f(v: Value) -> V {\n        v\n    }\n}\n'
+                'mod b {\n    use toml::Value;\n    fn g(value: Value) {\n        eprintln!("{value}");\n    }\n}\n'),
+        })
+        self.assert_each_flagged({
+            "a renamed serde_json Value": (
+                'use serde_json::{to_vec, Value as Json};\nfn f(value: Json) {\n    eprintln!("{value}");\n}\n', 3),
+            "serde_json Value in this module": (
+                'mod a {\n    use toml::Value;\n    fn f(v: Value) -> V {\n        v\n    }\n}\n'
+                'mod b {\n    use serde_json::Value;\n    fn g(value: Value) {\n        eprintln!("{value}");\n    }\n}\n',
+                10),
+            "a binding in the same function": (
+                'fn a(value: &str) {\n    send(value);\n}\n'
+                'fn b() {\n    let value = json!({"a": 1});\n    eprintln!("{}", value);\n}\n', 6),
+            "a serde_json Value field": (
+                'struct S {\n    line: serde_json::Value,\n}\nimpl S {\n    fn log(&self) {\n'
+                '        eprintln!("{}", self.line);\n    }\n}\n', 6),
+        })
+
     def test_raw_eprintln_is_banned_in_a_file_that_logs_json_through_the_helper(self):
         ws = Workspace(self)
         ws.write("src/b.rs", 'fn ask() {\n    eprintln!("Enter y to apply.");\n}\n')
