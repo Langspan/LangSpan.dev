@@ -570,7 +570,6 @@ let lastSuccess = 0;
 let failure = '';
 let model = null;
 
-// ---- Small, safe DOM helpers ------------------------------------------
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -645,7 +644,6 @@ function chips(paths) {
   return node;
 }
 
-// ---- The model: rows, path columns and records, joined by identity --------
 function sessionLabel(row, rows) {
   if (!row.local) return str(row.machine) + ': ' + str(row.host) + ' ' + str(row.session);
   let label = str(row.host) + ' ' + str(row.session);
@@ -786,7 +784,6 @@ function cellMark(col, row) {
   return marks;
 }
 
-// ---- Records: the evidence the view carries, as recorded -----------------
 function recordKey(kind, parts) { return JSON.stringify([kind, ...parts.map(str)]); }
 function records(d, refusals) {
   const out = [];
@@ -865,7 +862,6 @@ function records(d, refusals) {
     .sort((a, b) => (a.age === null) - (b.age === null) || (a.age === null ? a.order - b.order : a.age - b.age));
 }
 
-// ---- Rendering ----------------------------------------------------------
 function kpi(iconName, label, value, bound, note, tone) {
   const valueNode = el('p', 'kpi-value' + (tone ? ' ' + tone : ''), value);
   if (bound) add(valueNode, el('span', 'bound', '+'));
@@ -1080,7 +1076,6 @@ function monthRefusals(m) {
   if (!m || typeof m !== 'object' || m.error || typeof m.line !== 'string') {
     return el('p', 't-warn', 'This month’s refusal count could not be read' + (m && typeof m.error === 'string' ? ': ' + m.error : '.'));
   }
-  // The daemon's own line: the count, its kinds and any truncation.
   return el('p', 'month-refusals', m.line + ', once per session, kind and files a day. ' + str(m.note));
 }
 
@@ -1363,7 +1358,6 @@ function render(arrived) {
   }
 }
 
-// ---- Status, theme and controls -------------------------------------------
 function setStatus(kind, text) {
   const pill = byId('status');
   pill.className = 'status-pill is-' + kind;
@@ -1416,7 +1410,6 @@ byId('path-text').addEventListener('input', (event) => { ui.pathText = event.tar
 renderLegend();
 renderDefinitions();
 
-// ---- Live: poll this origin's /api/state ------------------------------------
 async function refresh() {
   if (!token) {
     failure = 'auth';
@@ -1499,7 +1492,7 @@ function showView(which) {
   viewChoice = which;
   byId('view-live').setAttribute('aria-pressed', String(which === 'live'));
   byId('view-value').setAttribute('aria-pressed', String(which === 'value'));
-  if (which === 'replay' && byId('view-replay').hidden) which = 'live'; // not started with --replay
+  if (which === 'replay' && byId('view-replay').hidden) which = 'live';
   byId('live-view').hidden = which !== 'live';
   byId('value-view').hidden = which !== 'value';
   byId('view-moments').setAttribute('aria-pressed', String(which === 'moments'));
@@ -1565,18 +1558,15 @@ async function refreshLive() {
   empty.hidden = timing.cards.length > 0 && !failed;
   empty.textContent = failed ? 'The event feed could not be read: ' + failed + '. Trying again in 2 s.'
     : 'No recorded steps yet. Reads, edits and commands appear here as agents work.';
-  // Each lane names its branch, so the title bar only counts the agents.
   byId('live-agents').textContent = plural(timing.working.length, 'agent') + ' active';
   if (!viewChoice) showView(hashView());
   else if (viewChoice === 'moments') renderMoments();
 }
 
-// ---- Value view: /api/value through its model (issue #658) -----------------
 /*langspan:value-view*/
 startValue();
 /*langspan:moments-view*/
 
-// ---- Demo: the same renderer over fictional, labeled scenes -------------------
 function startDemo() {
 /*langspan:replay-view*/
 if (LIVE && token) startReplay();
