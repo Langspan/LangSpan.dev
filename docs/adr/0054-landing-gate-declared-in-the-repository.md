@@ -23,12 +23,15 @@ for an owner-directed revert through the same gate. Promotion pull
 requests require the full suite. The budget and measurements are in
 [ADR 0061](0061-land-gate-matches-ci-full-lane.md#presubmit-and-postsubmit).
 
-**Amendment (8 December 2026, owner decision).** A change that selects the
-wire contracts (`event_vectors` and `tolerant_responses`) gives that lane 120
-seconds and Tier 1 124, because rebuilding `langspan` for tests took 57 to
-75 seconds with every local build slot held. Every other change keeps 59
-seconds. `.langspan/land.json` allows 130 seconds. Moving the wire tests
-into `langspan-core` should bring the lane back under 60.
+**Amendment (9 December 2026).** The wire-contract lane runs `event_vectors`
+and `tolerant_responses` on `-p langspan-core` with a 55-second limit. Tier 1
+uses one 59-second budget for every change. `.langspan/land.json` sets
+`timeout_s` to 60. The move replaces the 8 December 2026 owner decision that
+raised the wire lane to 120 seconds, Tier 1 to 124 seconds and `timeout_s` to
+130 while those tests rebuilt `langspan` (57 to 75 seconds with every local
+build slot held). One cold build-and-run sample measured 35.1 seconds on
+`-p langspan` before the move and 15.0 seconds on `-p langspan-core` after
+the move.
 
 ## Context
 
