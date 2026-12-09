@@ -1,4 +1,4 @@
-// Lexing cases for test_ratchets.py. Not compiled.
+// Lexing cases for test_size_and_surface.py. Not compiled.
 //! A doc comment with a brace { and fn fake() {
 pub use crate::other::Thing;
 pub(crate) fn hidden() {}
