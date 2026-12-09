@@ -393,13 +393,33 @@ fn persisted(path: &Path) -> Persisted {
 struct CrashReach {
     points: Vec<FaultPoint>,
     reopened: bool,
-    killed: bool,
+    killed_with_wal_only_records: bool,
+}
+
+fn kill(root: &Path, path: &Path, step: u64, id: &str, reach: &mut CrashReach) -> PathBuf {
+    let killed = root.join(format!("killed-{step}"));
+    fs::create_dir(&killed).unwrap();
+    let main_only = killed.join("main-only.sqlite3");
+    fs::copy(path, &main_only).unwrap();
+    let in_main: i64 = reader(&main_only)
+        .query_row(
+            "SELECT count(*) FROM events
+             WHERE instr(event_json, 'workspace_registered') AND instr(event_json, ?1)",
+            [format!("\"{id}\"")],
+            |row| row.get(0),
+        )
+        .unwrap_or(0);
+    reach.killed_with_wal_only_records |= in_main == 0;
+    let copy = killed.join("state.sqlite3");
+    fs::copy(path, &copy).unwrap();
+    fs::copy(sidecar(path, "-wal"), sidecar(&copy, "-wal")).unwrap();
+    copy
 }
 
 fn run_crash_seed(seed: u64, reach: &mut CrashReach) {
     let mut rng = SplitMix64(seed);
     let directory = TempDir::new("crash", seed);
-    let path = directory.0.join("state.sqlite3");
+    let mut path = directory.0.join("state.sqlite3");
     if rng.below(2) == 0 {
         fs::copy(fixture(rng.pick(&FIXTURES)), &path).unwrap();
     }
@@ -440,11 +460,11 @@ fn run_crash_seed(seed: u64, reach: &mut CrashReach) {
                 crashed = false;
                 let id = format!("w{step}");
                 register(&mut store, &id);
-                registered.push(id);
                 if rng.below(2) == 0 {
-                    std::mem::forget(store);
-                    reach.killed = true;
+                    path = kill(&directory.0, &path, step, &id, reach);
                 }
+                registered.push(id);
+                drop(store);
             }
             Err(error) => {
                 let message = error.to_string();
@@ -452,18 +472,14 @@ fn run_crash_seed(seed: u64, reach: &mut CrashReach) {
                     !message.contains("unversioned database contains tables"),
                     "{context}: {message}"
                 );
-                if let Some(Injected(point)) = error.downcast_ref::<Injected>() {
-                    assert!(faults.hit.get(), "{context}");
-                    if !reach.points.contains(point) {
-                        reach.points.push(*point);
-                    }
-                    crashed = true;
-                } else {
-                    assert!(
-                        message.contains("last written by LangSpan"),
-                        "{context}: {message}"
-                    );
+                let Some(Injected(point)) = error.downcast_ref::<Injected>() else {
+                    panic!("{context}: {message}");
+                };
+                assert!(faults.hit.get(), "{context}");
+                if !reach.points.contains(point) {
+                    reach.points.push(*point);
                 }
+                crashed = true;
             }
         }
         let after = persisted(&path);
@@ -507,5 +523,8 @@ fn a_crash_midway_through_store_init_never_loses_or_lowers_anything() {
         );
     }
     assert!(reach.reopened, "no seed reopened after a crash");
-    assert!(reach.killed, "no seed killed an open store");
+    assert!(
+        reach.killed_with_wal_only_records,
+        "no seed killed a store with records only in -wal"
+    );
 }
