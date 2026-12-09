@@ -9,7 +9,7 @@
 use super::endpoint::{EndpointReader, EndpointWriter, Listener};
 use super::index_worker::{TRANSFER_WAIT, is_transfer};
 use super::subscriptions::{Hub, Open, QUEUE_FRAMES, Subscribe, resync_line};
-use super::unix::{Activity, Config, Job, error, unsupported_version};
+use super::unix::{Activity, Config, Job, error, relayed, unsupported_version};
 use super::websocket;
 use crate::protocol::{
     self, Capabilities, Link, MAX_FRAME_BYTES, PROTOCOL_VERSION, Request, SUBSCRIPTIONS,
@@ -563,7 +563,7 @@ fn refusal(bytes: &[u8], code: impl Into<String>, message: impl Into<String>) ->
         .and_then(serde_json::Value::as_str)
         .filter(|id| validate_request_id(id).is_ok())
         .unwrap_or_default();
-    let mut reply = error(id.into(), 0, code, message);
+    let mut reply = relayed(id.into(), 0, code.into(), message.into());
     reply.version = field("version")
         .and_then(serde_json::Value::as_u64)
         .and_then(|version| u16::try_from(version).ok())

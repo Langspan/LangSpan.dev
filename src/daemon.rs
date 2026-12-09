@@ -917,9 +917,7 @@ mod unix {
     pub(super) fn error(
         id: String,
         generation: u64,
-        // `impl Into<String>` only until the report worker's three string
-        // codes take `ErrorCode` too (#367, second slice).
-        code: impl Into<String>,
+        code: ErrorCode,
         message: impl Into<String>,
     ) -> Response {
         relayed(id, generation, code.into(), message.into())
