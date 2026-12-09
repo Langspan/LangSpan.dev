@@ -1,5 +1,6 @@
 use super::faults::{FaultPoint, Faults, Injected, NoFaults, StoreEnv};
 use super::*;
+use rusqlite::OpenFlags;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
@@ -13,6 +14,7 @@ const POINTS: [FaultPoint; 4] = [
     FaultPoint::BetweenWriters,
     FaultPoint::BeforeBoot,
 ];
+const PRE_FLOOR_FIXTURES: [&str; 4] = ["0.13.0", "0.16.2", "0.30.0", "0.52.0"];
 const FIXTURES: [&str; 3] = ["0.53.0", "0.54.0", "0.55.0"];
 
 struct SplitMix64(u64);
@@ -100,16 +102,29 @@ fn fixture(version: &str) -> PathBuf {
         .join(format!("tests/fixtures/store-{version}/alice.sqlite3"))
 }
 
+fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+fn file_bytes(path: &Path) -> [Option<Vec<u8>>; 3] {
+    ["", "-wal", "-shm"].map(|suffix| fs::read(sidecar(path, suffix)).ok())
+}
+
+fn reader(path: &Path) -> Connection {
+    Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap()
+}
+
 fn newest_writer(path: &Path) -> Option<String> {
-    let connection = chain::read_only(path).unwrap();
-    connection
+    reader(path)
         .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
         .optional()
         .unwrap_or(None)
 }
 
 fn event_rows(path: &Path) -> BTreeMap<i64, String> {
-    let connection = chain::read_only(path).unwrap();
+    let connection = reader(path);
     let mut statement = connection
         .prepare("SELECT seq, event_json FROM events")
         .unwrap();
@@ -118,6 +133,227 @@ fn event_rows(path: &Path) -> BTreeMap<i64, String> {
         .unwrap()
         .map(Result::unwrap)
         .collect()
+}
+
+fn assert_kept(before: &BTreeMap<i64, String>, path: &Path, context: &str) {
+    let after = event_rows(path);
+    for (seq, json) in before {
+        assert_eq!(after.get(seq), Some(json), "{context}: event {seq} lost");
+    }
+}
+
+#[derive(Clone, PartialEq)]
+enum Damage {
+    None,
+    DropDigest,
+    DropChainGaps,
+    Unreadable,
+}
+
+#[derive(Default)]
+struct WriterReach {
+    floor: bool,
+    unfinished: bool,
+    newer: bool,
+    wal_refused: bool,
+    wal_opened: bool,
+    opened: bool,
+}
+
+fn write_history(rng: &mut SplitMix64, work: &Path) -> (String, Option<String>, Damage) {
+    let (written, built) = if rng.below(2) == 0 {
+        let version = rng.pick(&[&PRE_FLOOR_FIXTURES[..], &FIXTURES[..]].concat());
+        fs::copy(fixture(version), work).unwrap();
+        (version.to_string(), false)
+    } else {
+        let version = rng.pick(&[
+            "0.52.9".into(),
+            "0.53.0".into(),
+            CURRENT.into(),
+            next_version(),
+        ]);
+        let mut store = open_as(work, &version, &NoFaults).unwrap();
+        for index in 0..=rng.below(3) {
+            register(&mut store, &format!("w{index}"));
+        }
+        (version, true)
+    };
+    let pre_floor = release(&written).unwrap() < MIN_COMPATIBLE_STORE;
+    let marker = if pre_floor && !built {
+        None
+    } else {
+        rng.pick(&[
+            None,
+            Some("0.52.9".into()),
+            Some("0.53.0".into()),
+            Some(CURRENT.into()),
+            Some(next_version()),
+            Some(next_version()),
+        ])
+    };
+    let damage = rng.pick(&[
+        Damage::None,
+        Damage::DropDigest,
+        Damage::DropChainGaps,
+        Damage::Unreadable,
+        Damage::Unreadable,
+    ]);
+    (written, marker, damage)
+}
+
+fn last_write(connection: &Connection, marker: &Option<String>, damage: &Damage) {
+    if let Some(marker) = marker {
+        connection
+            .execute("UPDATE newest_writer SET version = ?1", [marker])
+            .unwrap();
+    }
+    match damage {
+        Damage::None => {}
+        Damage::DropDigest => connection
+            .execute_batch("ALTER TABLE events DROP COLUMN digest")
+            .unwrap(),
+        Damage::DropChainGaps => connection.execute_batch("DROP TABLE chain_gaps").unwrap(),
+        Damage::Unreadable => {
+            connection
+                .execute(
+                    "INSERT INTO events (event_json, recorded_at_ms) VALUES (?1, 0)",
+                    [r#"{"type":"a_kind_from_a_newer_build"}"#],
+                )
+                .unwrap();
+        }
+    }
+}
+
+fn run_writer_seed(seed: u64, reach: &mut WriterReach) {
+    let mut rng = SplitMix64(seed);
+    let directory = TempDir::new("writer", seed);
+    let work = directory.0.join("work.sqlite3");
+    let path = directory.0.join("state.sqlite3");
+    let (written, marker, damage) = write_history(&mut rng, &work);
+    let wal_only = (marker.is_some() || damage != Damage::None) && rng.below(2) == 0;
+    {
+        let connection = Connection::open(&work).unwrap();
+        let mode: String = connection
+            .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+            .unwrap();
+        assert!(mode.eq_ignore_ascii_case("wal"), "seed {seed}");
+        if wal_only {
+            connection
+                .execute_batch("PRAGMA wal_autocheckpoint = 0")
+                .unwrap();
+        }
+        last_write(&connection, &marker, &damage);
+        if wal_only {
+            for suffix in ["", "-wal", "-shm"] {
+                fs::copy(sidecar(&work, suffix), sidecar(&path, suffix)).unwrap();
+            }
+        }
+    }
+    if !wal_only {
+        fs::copy(&work, &path).unwrap();
+    }
+    let events = event_rows(&work);
+    let recorded = marker.unwrap_or(written);
+    let context = format!("seed {seed}: writer {recorded}, wal_only {wal_only}");
+    let bytes = file_bytes(&path);
+    let result = Store::open(&path);
+    let release_of = |version: &str| release(version).unwrap();
+    let refusal = if release_of(&recorded) < MIN_COMPATIBLE_STORE {
+        reach.floor = true;
+        Some(format!("last written by LangSpan {recorded};"))
+    } else if matches!(damage, Damage::DropDigest | Damage::DropChainGaps) {
+        reach.unfinished = true;
+        Some(format!(
+            "last written by LangSpan {recorded} (upgrade to 0.53 did not finish)"
+        ))
+    } else {
+        None
+    };
+    if let Some(expected) = refusal {
+        let error = result.err().unwrap_or_else(|| panic!("{context}: opened"));
+        let error = error.to_string();
+        assert!(error.contains(&expected), "{context}: {error}");
+        assert!(error.contains("LangSpan >= 0.53.0"), "{context}: {error}");
+        let [main, wal, shm] = file_bytes(&path);
+        assert!(main == bytes[0], "{context}: refusal changed the main file");
+        assert!(
+            wal == bytes[1],
+            "{context}: refusal changed or created -wal"
+        );
+        assert_eq!(shm.is_some(), bytes[2].is_some(), "{context}: -shm");
+        reach.wal_refused |= wal_only;
+        return;
+    }
+    if damage == Damage::Unreadable {
+        let error = result
+            .err()
+            .unwrap_or_else(|| panic!("{context}: opened"))
+            .to_string();
+        if release_of(&recorded) > release_of(CURRENT) {
+            reach.newer = true;
+            for part in [
+                format!(
+                    "last written by LangSpan {recorded} and holds records this build ({CURRENT}) cannot read"
+                ),
+                format!("start LangSpan {recorded} or later"),
+            ] {
+                assert!(error.contains(&part), "{context}: {error}");
+            }
+        } else {
+            assert!(!error.contains("start LangSpan"), "{context}: {error}");
+        }
+        assert_eq!(
+            newest_writer(&path).as_deref(),
+            Some(recorded.as_str()),
+            "{context}"
+        );
+        assert_eq!(
+            event_rows(&path),
+            events,
+            "{context}: refusal changed events"
+        );
+        return;
+    }
+    let store = result.unwrap_or_else(|error| panic!("{context}: {error}"));
+    assert!(!store.state().workspaces().is_empty(), "{context}");
+    drop(store);
+    let newest = release_of(&recorded).max(release_of(CURRENT));
+    assert_eq!(
+        newest_writer(&path).and_then(|version| release(&version)),
+        Some(newest),
+        "{context}"
+    );
+    assert_kept(&events, &path, &context);
+    reach.opened = true;
+    reach.wal_opened |= wal_only;
+}
+
+#[test]
+fn the_store_refuses_a_pre_floor_or_unfinished_writer_without_writing() {
+    let mut reach = WriterReach::default();
+    for seed in 0..SEEDS {
+        run_writer_seed(seed, &mut reach);
+    }
+    let WriterReach {
+        floor,
+        unfinished,
+        newer,
+        wal_refused,
+        wal_opened,
+        opened,
+    } = reach;
+    assert!(floor, "no seed wrote a pre-floor store");
+    assert!(unfinished, "no seed left an unfinished upgrade");
+    assert!(newer, "no seed named a newer writer");
+    assert!(
+        wal_refused,
+        "no seed refused a store with records only in -wal"
+    );
+    assert!(
+        wal_opened,
+        "no seed opened a store with records only in -wal"
+    );
+    assert!(opened, "no seed opened a store");
 }
 
 struct Persisted {
@@ -134,7 +370,7 @@ fn persisted(path: &Path) -> Persisted {
             events: BTreeMap::new(),
         };
     }
-    let connection = chain::read_only(path).unwrap();
+    let connection = reader(path);
     let version: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();

@@ -419,12 +419,15 @@ pub(super) fn record_gaps(
 /// Recompute the chain of the store at `path`, read-only, and report the
 /// first row whose digest is missing or wrong.
 pub fn verify(path: &Path) -> StoreResult<Verdict> {
-    check(&read_only(path)?)
+    read_only(path, check)
 }
 
-/// The store at `path`, opened without write access, for a reader that
-/// runs beside the coordinator or without it.
-pub(super) fn read_only(path: &Path) -> StoreResult<Connection> {
+/// `read` on the store at `path`, opened without write access, for a reader
+/// that runs beside the coordinator or without it.
+pub(super) fn read_only<T>(
+    path: &Path,
+    read: impl Fn(&Connection) -> StoreResult<T>,
+) -> StoreResult<T> {
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => {
             return Err(format!(
@@ -442,9 +445,61 @@ pub(super) fn read_only(path: &Path) -> StoreResult<Connection> {
             .into());
         }
     }
+    read_untouched(path, read)
+}
+
+pub(super) fn read_untouched<T>(
+    path: &Path,
+    read: impl Fn(&Connection) -> StoreResult<T>,
+) -> StoreResult<T> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI;
+    if let Some(before) = unshared_main_file(path)
+        && let Some(uri) = immutable_uri(path)
+        && let Ok(connection) = Connection::open_with_flags(uri, flags)
+    {
+        let result = read(&connection);
+        drop(connection);
+        if unshared_main_file(path) == Some(before) {
+            return result;
+        }
+    }
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     connection.busy_timeout(Duration::from_millis(250))?;
-    Ok(connection)
+    read(&connection)
+}
+
+fn unshared_main_file(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let mut sidecar = path.as_os_str().to_owned();
+        sidecar.push(suffix);
+        if std::fs::symlink_metadata(sidecar).is_ok() {
+            return None;
+        }
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
+fn immutable_uri(path: &Path) -> Option<String> {
+    let text = path.to_str()?;
+    #[cfg(windows)]
+    let text = &text.replace('\\', "/");
+    if text.starts_with("//") {
+        return None;
+    }
+    let mut uri = String::from("file:");
+    if path.is_absolute() && !text.starts_with('/') {
+        uri.push('/');
+    }
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~:".contains(&byte) {
+            uri.push(char::from(byte));
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri.push_str("?immutable=1");
+    Some(uri)
 }
 
 fn check(connection: &Connection) -> StoreResult<Verdict> {
@@ -581,34 +636,53 @@ mod tests {
     }
 
     #[test]
+    fn verify_of_a_closed_store_creates_no_sidecar_even_on_an_odd_path() {
+        let dir = std::env::temp_dir().join(format!("ls chain %3F#?&{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.sqlite3");
+        drop(super::super::Store::open(&path).unwrap());
+        let sidecars =
+            || ["-wal", "-shm"].map(|suffix| dir.join(format!("state.sqlite3{suffix}")).exists());
+        assert_eq!(sidecars(), [false, false]);
+        assert!(verify(&path).unwrap().ok);
+        assert_eq!(sidecars(), [false, false]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn read_only_connection_rejects_writes_and_symlinks() {
         let dir = std::env::temp_dir().join(format!("ls-chain-ro-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("state.sqlite3");
         let store = super::super::Store::open(&path).unwrap();
-        let conn = read_only(&path).unwrap();
-        for sql in [
-            "INSERT INTO events(event_json) VALUES ('{\"type\":\"booted\",\"generation\":99}')",
-            "UPDATE events SET event_json = '{}'",
-            "DELETE FROM events",
-            "CREATE TABLE rogue (id INTEGER)",
-        ] {
-            let err = conn.execute(sql, []).unwrap_err();
-            assert_eq!(
-                err.sqlite_error_code(),
-                Some(rusqlite::ErrorCode::ReadOnly),
-                "expected SQLITE_READONLY for {sql}: {err}"
-            );
-        }
+        let check_writes = |conn: &Connection| {
+            for sql in [
+                "INSERT INTO events(event_json) VALUES ('{\"type\":\"booted\",\"generation\":99}')",
+                "UPDATE events SET event_json = '{}'",
+                "DELETE FROM events",
+                "CREATE TABLE rogue (id INTEGER)",
+            ] {
+                let err = conn.execute(sql, []).unwrap_err();
+                assert_eq!(
+                    err.sqlite_error_code(),
+                    Some(rusqlite::ErrorCode::ReadOnly),
+                    "expected SQLITE_READONLY for {sql}: {err}"
+                );
+            }
+            Ok(())
+        };
+        read_only(&path, check_writes).unwrap();
         #[cfg(unix)]
         {
             let link_path = dir.join("link.sqlite3");
             std::os::unix::fs::symlink(&path, &link_path).unwrap();
-            assert!(read_only(&link_path).is_err());
+            assert!(read_only(&link_path, |_| Ok(())).is_err());
             assert!(verify(&link_path).is_err());
         }
-        drop((conn, store));
+        drop(store);
+        read_only(&path, check_writes).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

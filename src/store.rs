@@ -9,9 +9,7 @@ use langspan_core::{
     ClockAnchor, Command, Event, LeaseStatus, Outcome, Route, State, TODAY_EVENTS, apply, decide,
     expiry_events, shrink_status,
 };
-use rusqlite::{
-    Connection, OpenFlags, OptionalExtension, TransactionBehavior, params, types::Value,
-};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params, types::Value};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -119,31 +117,32 @@ fn value_label(value: Value) -> String {
 }
 
 pub(crate) fn inspect_store_writers(path: &Path) -> StoreResult<Option<StoreWriters>> {
-    let connection = chain::read_only(path)?;
-    let newest = match check_existing_store(&connection, path) {
-        Ok(Some(newest)) => newest,
-        Ok(None) => return Ok(None),
-        Err(reason) => return Ok(Some(StoreWriters::Unsupported(reason.to_string()))),
-    };
-    let has_oldest = connection
-        .query_row(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'oldest_writer'",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()?
-        .is_some();
-    let oldest = if has_oldest {
-        connection
-            .query_row("SELECT version FROM oldest_writer", [], |row| {
-                row.get::<_, Value>(0)
-            })
+    chain::read_only(path, |connection| {
+        let newest = match check_existing_store(connection, path) {
+            Ok(Some(newest)) => newest,
+            Ok(None) => return Ok(None),
+            Err(reason) => return Ok(Some(StoreWriters::Unsupported(reason.to_string()))),
+        };
+        let has_oldest = connection
+            .query_row(
+                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'oldest_writer'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
             .optional()?
-            .map(value_label)
-    } else {
-        None
-    };
-    Ok(Some(StoreWriters::Compatible { oldest, newest }))
+            .is_some();
+        let oldest = if has_oldest {
+            connection
+                .query_row("SELECT version FROM oldest_writer", [], |row| {
+                    row.get::<_, Value>(0)
+                })
+                .optional()?
+                .map(value_label)
+        } else {
+            None
+        };
+        Ok(Some(StoreWriters::Compatible { oldest, newest }))
+    })
 }
 
 fn store_file_name(path: &Path) -> &str {
@@ -491,9 +490,7 @@ impl Store {
             build_version,
         } = env;
         if path.exists() {
-            let ro = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-            ro.busy_timeout(Duration::from_millis(250))?;
-            check_existing_store(&ro, path)?;
+            chain::read_untouched(path, |ro| check_existing_store(ro, path))?;
         }
 
         let mut connection = Connection::open(path)?;
