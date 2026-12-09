@@ -32,10 +32,14 @@ impl Gate {
             r#"#!/bin/sh
 printf '%s\n' "$*" >> "$FAKE_GH_LOG"
 if [ -n "${FAKE_GH_ERROR:-}" ]; then echo "$FAKE_GH_ERROR" >&2; exit 4; fi
-case "$*" in *macos-postmerge*)
-  if [ -n "${FAKE_MAC_ERROR:-}" ]; then echo "$FAKE_MAC_ERROR" >&2; exit 1; fi
-  printf '%s\n' "${FAKE_MAC_RUNS:-[]}"
-  exit 0 ;;
+case "$*" in
+  *macos-postmerge*)
+    if [ -n "${FAKE_MAC_ERROR:-}" ]; then echo "$FAKE_MAC_ERROR" >&2; exit 1; fi
+    printf '%s\n' "${FAKE_MAC_RUNS:-[]}"
+    exit 0 ;;
+  "api repos/"*"/actions/runs/"*"/artifacts"*)
+    printf '%s\n' "${FAKE_MAC_ARTIFACTS:-{\"artifacts\":[]\}}"
+    exit 0 ;;
 esac
 if [ "$1 $2" = "run list" ]; then
   if [ -n "${FAKE_RUNS_ERROR:-}" ]; then echo "$FAKE_RUNS_ERROR" >&2; exit 1; fi
@@ -43,6 +47,13 @@ if [ "$1 $2" = "run list" ]; then
   exit 0
 fi
 printf '%s\n' "$FAKE_ISSUES"
+"#,
+        );
+        support::write_prewarmed_executable(
+            root.join("bin/git"),
+            r#"#!/bin/sh
+if [ -n "${FAKE_GIT_OLD:-}" ] && [ "$1" = version ]; then echo "git version 2.39.5"; exit 0; fi
+exec /usr/bin/git "$@"
 "#,
         );
         fs::write(root.join("docs/a.md"), "a\n").unwrap();
@@ -120,6 +131,17 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
+fn report(red: &str, reporter: &str) -> String {
+    let checks = match reporter {
+        "macOS" => "macOS post-merge failure.".to_owned(),
+        _ => "Linux failure, frozen decisions success, TypeScript success, workflows success."
+            .to_owned(),
+    };
+    format!(
+        "Hold promotion at `{red}`. [Check run](https://github.com/acme/widgets/actions/runs/1)\n\n{checks}\n\n    failed test"
+    )
+}
+
 fn red(number: u64) -> Value {
     json!([{
         "number": number,
@@ -169,6 +191,8 @@ struct Red {
     runs: Value,
     issues: Value,
     mac: Value,
+    artifacts: Value,
+    env: Vec<(&'static str, String)>,
 }
 
 impl Red {
@@ -192,6 +216,8 @@ impl Red {
             runs,
             issues: red(7),
             mac: json!([]),
+            artifacts: json!({"artifacts": []}),
+            env: Vec::new(),
         }
     }
 
@@ -209,10 +235,26 @@ impl Red {
             self.issues.clone(),
             None,
             &[
-                ("FAKE_RUNS", self.runs.to_string()),
-                ("FAKE_MAC_RUNS", self.mac.to_string()),
-            ],
+                &[
+                    ("FAKE_RUNS", self.runs.to_string()),
+                    ("FAKE_MAC_RUNS", self.mac.to_string()),
+                    ("FAKE_MAC_ARTIFACTS", self.artifacts.to_string()),
+                ][..],
+                &self.env,
+            ]
+            .concat(),
         )
+    }
+
+    fn reported(&mut self, red: &str, reporter: &str) {
+        self.issues[0]["author"] = json!({"is_bot": true, "login": "app/github-actions"});
+        self.issues[0]["body"] = json!(report(red, reporter));
+        self.issues[0]["comments"] = json!([]);
+    }
+
+    fn comment(&mut self, login: &str, red: &str, reporter: &str) {
+        let comments = self.issues[0]["comments"].as_array_mut().unwrap();
+        comments.push(json!({"author": {"login": login}, "body": report(red, reporter)}));
     }
 
     fn revert(&self, target: &str, message: &str) -> String {
@@ -229,11 +271,17 @@ impl Red {
             run(&self.green, "success"),
             run(&self.old, "success")
         ]);
-        self.mac = json!([run(&self.broke, "failure"), run(&self.green, "success")]);
-        self.issues[0]["body"] = json!(format!(
-            "Hold promotion at `{}`. [Check run](https://github.com/acme/widgets/actions/runs/1)\n\nmacOS post-merge failure.",
-            self.broke
-        ));
+        let main_merge = "4152202457aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        self.mac = json!([
+            {"databaseId": 102, "headSha": main_merge, "status": "completed", "conclusion": "failure"},
+            {"databaseId": 101, "headSha": main_merge, "status": "completed", "conclusion": "success"},
+        ]);
+        self.artifacts = json!({"artifacts": [
+            {"name": "junit-macos-1", "workflow_run": {"id": 101, "head_sha": main_merge}},
+            {"name": format!("macos-postmerge-{}", self.green), "workflow_run": {"id": 101, "head_sha": main_merge}},
+        ]});
+        let broke = self.broke.clone();
+        self.reported(&broke, "macOS");
     }
 
     fn refused(&self, why: &str) {
@@ -479,15 +527,79 @@ fn tier1_reads_the_red_commit_from_the_issue_when_only_macos_failed() {
     fx.refused("before");
 
     fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
-    let (output, _) = fx.gate.run_with(
-        &fx.tip,
-        fx.issues.clone(),
-        None,
-        &[
-            ("FAKE_RUNS", fx.runs.to_string()),
-            ("FAKE_MAC_ERROR", "HTTP 502".to_owned()),
-        ],
-    );
+    fx.env = vec![("FAKE_MAC_ERROR", "HTTP 502".to_owned())];
+    let (output, _) = fx.land();
     assert!(!output.status.success(), "{output:?}");
     assert!(stderr(&output).contains("HTTP 502"), "{}", stderr(&output));
+}
+
+#[test]
+fn tier1_lets_a_revert_of_the_linux_red_commit_the_bot_reported_land() {
+    let mut fx = Red::new();
+    let broke = fx.broke.clone();
+    fx.reported(&broke, "Linux");
+    let revert = fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
+    let (output, _) = fx.land();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains(&format!(
+            "TRUNK-RED REPAIR: {} reverts {}",
+            &revert[..12],
+            &fx.broke[..12]
+        )),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn tier1_reads_later_red_commits_only_from_the_bots_comments() {
+    let mut fx = Red::new();
+    let broke = fx.broke.clone();
+    fx.reported(&broke, "Linux");
+    let later = fx.gate.write("docs/b.md", "broken too\n", "docs: break b");
+    fx.tip = later.clone();
+    let mut runs = fx.runs.as_array().unwrap().clone();
+    runs.insert(
+        0,
+        json!({"headSha": later, "status": "completed", "conclusion": "failure"}),
+    );
+    fx.runs = Value::Array(runs);
+
+    fx.comment("a-maintainer", &later, "Linux");
+    fx.revert(&later, &Red::revert_message(&later));
+    fx.refused("isn't at or before a red commit the bot reported");
+
+    fx.comment("github-actions", &later, "Linux");
+    fx.revert(&later, &Red::revert_message(&later));
+    let (output, _) = fx.land();
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn tier1_refuses_a_merge_commit_while_trunk_is_red() {
+    let fx = Red::new();
+    let root = &fx.gate.root;
+    support::git(root, &["checkout", "-qb", "repair"]);
+    fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
+    support::git(root, &["checkout", "-q", "-"]);
+    support::git(
+        root,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Merge repair\n\nFixes-trunk-red: #7",
+            "repair",
+        ],
+    );
+    fx.refused("plain revert commits");
+}
+
+#[test]
+fn tier1_names_the_git_it_needs_to_check_a_revert() {
+    let mut fx = Red::new();
+    fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
+    fx.env = vec![("FAKE_GIT_OLD", "1".to_owned())];
+    fx.refused("git 2.40+ needed to verify a revert");
 }

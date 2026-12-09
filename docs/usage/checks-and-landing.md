@@ -234,11 +234,29 @@ closes the issue, only reverts may land. Every commit in the landing must:
   on trunk;
 - hold exactly that commit reverted onto its parent, with no conflict, so
   it changes nothing else;
-- revert a commit that broke trunk. When the issue names the red commit
-  (`Hold promotion at SHA`, as both trunk-red reporters write it), that is
-  the red commit or an ancestor of it newer than its newest ancestor that
-  passed both the trunk runs and the macOS post-merge runs. When the issue
-  names none, it is a commit that landed after trunk's last green run.
+- revert a commit that broke trunk (see below).
+
+While the issue is open, a landing with a merge commit is refused: a
+trunk-red repair must be plain revert commits.
+
+Which commits broke trunk comes from the reports the `github-actions` bot
+wrote in the issue's body and comments (`Hold promotion at SHA`, then
+which checks failed); text people wrote there is ignored. A reverted
+commit qualifies when it is one of those red commits or comes before one,
+and came after the last commit that was green on the checks that failed:
+
+- for a Linux report, the newest trunk commit whose trunk runs all passed;
+- for a macOS report, the trunk commit the newest successful macOS
+  post-merge run tested (named in its `macos-postmerge-SHA` artifact,
+  since that workflow runs on `main`);
+- for a report that names neither, either one.
+
+When the issue has no bot report, the reverted commit must have landed
+after trunk's last green run. The gate fetches these with `gh` calls
+that run side by side inside the check's 10 s; a failed call refuses the
+landing. Checking a revert needs Git 2.40 or later (`git merge-tree
+--merge-base`); an older Git refuses it with that reason. If someone edits
+the bot's own issue body, the gate can't tell and reads the edited text.
 
 The message alone is never enough: the gate rebuilds the revert itself.
 Merge reverts (`git revert -m 1`) and reverts made with `revert.reference`

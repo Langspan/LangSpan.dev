@@ -259,30 +259,56 @@ def gh_executable():
                    "Install GitHub CLI, run `gh auth login`, and land again.")
 
 
-def open_trunk_red(repo, deadline):
-    argv = [gh_executable(), "issue", "list", "-R", repo, "--state", "open", "--label", "trunk-red",
-            "--limit", "20", "--json", "number,title,url,body"]
+BOTS = {"app/github-actions", "github-actions", "github-actions[bot]"}
+RED_REPORT = re.compile(r"Hold promotion at `([0-9a-f]{7,40})`")
+
+
+def gh_json(repo, deadline, argv, what):
+    """ARGV's JSON output, or TrunkRed naming WHAT when gh fails, is slow or prints something else."""
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=time_left(deadline))
+        result = subprocess.run([gh_executable(), *argv], capture_output=True, text=True,
+                                timeout=time_left(deadline))
     except subprocess.TimeoutExpired:
-        raise TrunkRed(f"gh didn't list {repo}'s trunk-red issues within the check's {TRUNK_RED_SECONDS}s. "
+        raise TrunkRed(f"gh didn't list {repo}'s {what} within the check's {TRUNK_RED_SECONDS}s. "
                        "Check the network and land again.") from None
     if result.returncode != 0:
         detail = (result.stderr.strip().splitlines() or [f"exit {result.returncode}"])[-1]
-        raise TrunkRed(f"gh couldn't list {repo}'s trunk-red issues ({detail}). "
+        raise TrunkRed(f"gh couldn't list {repo}'s {what} ({detail}). "
                        "Run `gh auth status`, fix what it reports, and land again.")
     try:
-        issues = json.loads(result.stdout)
-        return [(int(i["number"]), str(i["title"]), str(i["url"]), red_commit(str(i.get("body") or "")))
-                for i in issues]
-    except (ValueError, TypeError, KeyError):
+        return json.loads(result.stdout)
+    except ValueError:
+        raise TrunkRed(f"gh's list of {repo}'s {what} is unreadable; land again.") from None
+
+
+def red_reports(issue):
+    """(red commit, reporter) for each report github-actions wrote in ISSUE's body or comments.
+
+    check.yml and macos-postmerge.yml both write `Hold promotion at SHA`, then
+    "Linux ..." or "macOS post-merge ..."; text people wrote is ignored.
+    """
+    texts = [issue.get("body") or ""] if (issue.get("author") or {}).get("login") in BOTS else []
+    texts += [c.get("body") or "" for c in issue.get("comments") or []
+              if (c.get("author") or {}).get("login") in BOTS]
+    reports = []
+    for text in texts:
+        found = RED_REPORT.search(text)
+        if found:
+            reporter = ("macos" if "macOS post-merge" in text
+                        else "linux" if re.search(r"^Linux ", text, re.M) else None)
+            reports.append((found.group(1), reporter))
+    return reports
+
+
+def open_trunk_red(repo, deadline):
+    issues = gh_json(repo, deadline, ["issue", "list", "-R", repo, "--state", "open", "--label", "trunk-red",
+                                      "--limit", "20", "--json", "number,title,url,body,author,comments"],
+                     "trunk-red issues")
+    try:
+        return [{"number": int(i["number"]), "title": str(i["title"]), "url": str(i["url"]),
+                 "reds": red_reports(i)} for i in issues]
+    except (TypeError, KeyError, AttributeError):
         raise TrunkRed(f"gh's list of {repo}'s trunk-red issues is unreadable; land again.") from None
-
-
-def red_commit(body):
-    """The commit a trunk-red issue holds promotion at, as check.yml and macos-postmerge.yml write it."""
-    found = re.search(r"Hold promotion at `([0-9a-f]{7,40})`", body)
-    return found.group(1) if found else None
 
 
 def repaired(message):
@@ -324,62 +350,50 @@ def is_ancestor(deadline, older, newer):
     return git_out(deadline, "merge-base", "--is-ancestor", older, newer).returncode == 0
 
 
-def runs_by_commit(repo, deadline, *selector):
-    """{commit: [whether each run finished with success]} for REPO's runs SELECTOR picks, newest first."""
-    argv = [gh_executable(), "run", "list", "-R", repo, *selector, "--limit", "100",
-            "--json", "headSha,status,conclusion"]
-    what = " ".join(selector)
-    try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=time_left(deadline))
-    except subprocess.TimeoutExpired:
-        raise TrunkRed(f"gh didn't list {repo}'s runs ({what}) within the check's {TRUNK_RED_SECONDS}s.") from None
-    if result.returncode != 0:
-        detail = (result.stderr.strip().splitlines() or [f"exit {result.returncode}"])[-1]
-        raise TrunkRed(f"gh couldn't list {repo}'s runs ({what}: {detail}), so no revert can be checked. "
-                       "Run `gh auth status`, fix what it reports, and land again.")
-    runs = {}
-    try:
-        for run in json.loads(result.stdout):
-            ok = run["status"] == "completed" and run["conclusion"] == "success"
-            runs.setdefault(str(run["headSha"]), []).append(ok)
-    except (ValueError, TypeError, KeyError):
-        raise TrunkRed(f"gh's list of {repo}'s runs ({what}) is unreadable; land again.") from None
-    return runs
-
-
 def known(deadline, commit):
-    return git_out(deadline, "rev-parse", "--verify", "--quiet", commit + "^{commit}").returncode == 0
+    found = git_out(deadline, "rev-parse", "--verify", "--quiet", commit + "^{commit}")
+    return found.stdout.strip() if found.returncode == 0 else None
 
 
-def last_green(repo, deadline):
+def linux_floor(repo, deadline):
     """The newest trunk commit whose trunk workflow runs all finished with success."""
-    runs = runs_by_commit(repo, deadline, "--branch", "trunk")
-    green = next((sha for sha, oks in runs.items() if all(oks)), None)
+    runs = gh_json(repo, deadline, ["run", "list", "-R", repo, "--branch", "trunk", "--limit", "100",
+                                    "--json", "headSha,status,conclusion"], "trunk runs")
+    verdicts = {}
+    for run in runs:
+        ok = run["status"] == "completed" and run["conclusion"] == "success"
+        verdicts.setdefault(str(run["headSha"]), []).append(ok)
+    green = next((sha for sha, oks in verdicts.items() if all(oks)), None)
     if green is None or not known(deadline, green):
         raise TrunkRed(f"no green trunk run is known here among {repo}'s last 100 trunk runs, "
                        "so no revert can be checked. Fetch trunk and land again.")
-    return green
+    return known(deadline, green)
 
 
-def green_before(repo, red, deadline):
-    """The newest ancestor of RED green on every workflow that opens trunk-red issues.
+def macos_floor(repo, deadline):
+    """The trunk commit the newest successful macOS post-merge run tested.
 
-    check.yml's trunk runs and macos-postmerge.yml's runs both open them; a commit
-    counts only when it has runs of both and all of them passed.
+    That workflow runs on main, so its head is a main merge; the trunk commit it
+    tested is in its `macos-postmerge-SHA` artifact's name.
     """
-    linux = runs_by_commit(repo, deadline, "--branch", "trunk")
-    macos = runs_by_commit(repo, deadline, "--workflow", "macos-postmerge.yml")
-    floor = None
-    for sha in linux:
-        if not (all(linux[sha]) and macos.get(sha) and all(macos[sha])):
-            continue
-        if known(deadline, sha) and is_ancestor(deadline, sha, red) and (
-                floor is None or is_ancestor(deadline, floor, sha)):
-            floor = sha
-    if floor is None:
-        raise TrunkRed(f"no ancestor of the red commit {red[:12]} is known green on both trunk and macOS "
-                       "post-merge runs, so no revert can be checked. Fetch trunk and land again.")
-    return floor
+    runs = gh_json(repo, deadline, ["run", "list", "-R", repo, "--workflow", "macos-postmerge.yml", "--limit", "20",
+                                    "--json", "databaseId,status,conclusion"], "macOS post-merge runs")
+    passed = [run["databaseId"] for run in runs
+              if run["status"] == "completed" and run["conclusion"] == "success"]
+    for run_id in passed[:5]:
+        artifacts = gh_json(repo, deadline, ["api", f"repos/{repo}/actions/runs/{run_id}/artifacts"],
+                            f"macOS post-merge run {run_id}'s artifacts")
+        for artifact in artifacts["artifacts"]:
+            tested = re.fullmatch(r"macos-postmerge-([0-9a-f]{40})", str(artifact["name"]))
+            if tested and known(deadline, tested.group(1)):
+                return tested.group(1)
+    raise TrunkRed(f"no commit a successful macOS post-merge run of {repo} tested is known here, "
+                   "so no revert of a macOS failure can be checked. Fetch trunk and land again.")
+
+
+def git_version_at_least(deadline, wanted):
+    found = re.search(r"(\d+)\.(\d+)", git_out(deadline, "version").stdout)
+    return bool(found) and (int(found.group(1)), int(found.group(2))) >= wanted
 
 
 def exact_revert(deadline, commit, target):
@@ -392,66 +406,44 @@ def exact_revert(deadline, commit, target):
 
 
 def declared_repair(repo, issues, base, deadline):
-    """Let the landing through only if each commit is an exact revert of a red commit.
+    """Let the landing through only if each commit is an exact revert of a commit that broke trunk.
 
-    Each commit names an open trunk-red issue in a `Fixes-trunk-red: #N` line and
-    says `This reverts commit SHA.` for a commit on trunk. Its tree must be that
-    commit reverted onto its parent with no conflict, so it changes nothing else.
-    When the issue names the red commit (`Hold promotion at SHA`), the reverted
-    commit is that one or an ancestor of it newer than its newest ancestor green
-    on every workflow that opens trunk-red issues; otherwise it landed after
-    trunk's last green run. The message alone is never enough. Merge reverts
-    (`-m 1`, "reversing changes made to") and `revert.reference` messages don't
-    match and are refused.
+    Each commit names an open trunk-red issue in a `Fixes-trunk-red: #N` line, says
+    `This reverts commit X.` for a commit X on trunk, and holds exactly X reverted
+    onto its parent. X broke trunk when it is at or before a red commit the bot
+    reported in that issue and after the last commit green on that reporter's
+    runs: trunk runs for a Linux report, the commit a successful macOS post-merge
+    run tested for a macOS one, either for an unknown one. An issue with no bot
+    report keeps the trunk-runs rule alone. Merge commits, merge reverts and
+    `revert.reference` messages are refused. The message alone is never enough.
     """
-    numbers = {number for number, _, _, _ in issues}
-    reds = {number: red for number, _, _, red in issues if red}
-    log = git_out(deadline, "log", "--no-merges", "-z", "--format=%H %s%n%B", f"{base}..HEAD", "--")
+    open_issues = {issue["number"]: issue for issue in issues}
+    log = git_out(deadline, "log", "-z", "--format=%H %P%n%s%n%B", f"{base}..HEAD", "--")
     if log.returncode != 0:
         raise TrunkRed("git couldn't list the landing's commits.")
     entries = [entry for entry in log.stdout.split("\0") if entry.strip()]
-    floors, problems, accepted = {}, [], []
-    for entry in entries:
-        commit, _, subject = entry.split("\n", 1)[0].partition(" ")
-        named = repaired(entry) & numbers
-        reverted = REVERT.search(entry)
-        label = f"{commit[:12]} {subject}"
-        if not named:
-            problems.append(f"{label}: no `Fixes-trunk-red` line for an open trunk-red issue")
-            continue
-        if not reverted:
-            problems.append(f"{label}: isn't a git revert (no `This reverts commit SHA.` line)")
-            continue
-        target = reverted.group(1)
-        if not known(deadline, target) or not is_ancestor(deadline, target, base):
-            problems.append(f"{label}: reverts {target[:12]}, which is not on trunk")
-            continue
-        red = next((reds[n] for n in sorted(named) if n in reds), None)
-        if red is not None:
-            full = git_out(deadline, "rev-parse", "--verify", "--quiet", red + "^{commit}").stdout.strip()
-            if not full or not is_ancestor(deadline, full, base):
-                raise TrunkRed(f"the red commit {red} the issue names isn't on trunk here. Fetch trunk and land again.")
-            if full not in floors:
-                floors[full] = green_before(repo, full, deadline)
-            floor, why = floors[full], f"the red commit {full[:12]}'s newest green ancestor"
-            if not is_ancestor(deadline, target, full):
-                problems.append(f"{label}: reverts {target[:12]}, which landed after the red commit {full[:12]}")
-                continue
-        else:
-            if "trunk" not in floors:
-                floors["trunk"] = last_green(repo, deadline)
-            floor, why = floors["trunk"], "trunk's last green run"
-        if is_ancestor(deadline, target, floor):
-            problems.append(f"{label}: reverts {target[:12]}, which landed before {why} {floor[:12]}")
-            continue
-        if not exact_revert(deadline, commit, target):
-            problems.append(f"{label}: is not an exact revert of {target[:12]} (it changes more, less, or "
-                            "resolves a conflict)")
-            continue
-        accepted.append((commit, target, named))
+    wanted = [entry for entry in entries if repaired(entry) & set(open_issues) and REVERT.search(entry)]
+    workers = ThreadPoolExecutor(max_workers=2)
+    floors = {"linux": workers.submit(linux_floor, repo, deadline),
+              "macos": workers.submit(macos_floor, repo, deadline)} if wanted else {}
+    new_git = git_version_at_least(deadline, (2, 40)) if wanted else True
+    problems, accepted = [], []
+    try:
+        for entry in entries:
+            head, _, rest = entry.partition("\n")
+            commit, *parents = head.split()
+            subject = rest.split("\n", 1)[0]
+            label = f"{commit[:12]} {subject}"
+            problem = repair_problem(entry, commit, parents, base, open_issues, floors, new_git, deadline)
+            if isinstance(problem, str):
+                problems.append(f"{label}: {problem}")
+            else:
+                accepted.append((commit,) + problem)
+    finally:
+        workers.shutdown(wait=False, cancel_futures=True)
     if problems or not entries:
-        listed = "; ".join(f"#{n} {title} ({url})" for n, title, url, _ in issues)
-        first = issues[0][0]
+        listed = "; ".join(f"#{i['number']} {i['title']} ({i['url']})" for i in issues)
+        first = issues[0]["number"]
         raise OpenTrunkRed(
             f"trunk is red: {repo} has an open trunk-red issue: {listed}. Until the owner closes it, only a "
             f"revert (an exact `git revert`) of a commit that broke trunk may land, each commit with the line "
@@ -460,6 +452,46 @@ def declared_repair(repo, issues, base, deadline):
     for commit, target, named in accepted:
         print(f"land-gate: TRUNK-RED REPAIR: {commit[:12]} reverts {target[:12]} for "
               f"{', '.join(f'#{n}' for n in sorted(named))}", flush=True)
+
+
+def repair_problem(entry, commit, parents, base, open_issues, floors, new_git, deadline):
+    """Why ENTRY's commit can't land while trunk is red, or (reverted commit, issues) when it can."""
+    if len(parents) > 1:
+        return "is a merge; a trunk-red repair must be plain revert commits"
+    named = repaired(entry) & set(open_issues)
+    if not named:
+        return "no `Fixes-trunk-red` line for an open trunk-red issue"
+    reverted = REVERT.search(entry)
+    if not reverted:
+        return "isn't a git revert (no `This reverts commit SHA.` line)"
+    target = known(deadline, reverted.group(1))
+    if not target or not is_ancestor(deadline, target, base):
+        return f"reverts {reverted.group(1)[:12]}, which is not on trunk"
+    reports = [report for n in sorted(named) for report in open_issues[n]["reds"]]
+    if reports:
+        broke = False
+        for red, reporter in reports:
+            full = known(deadline, red)
+            if not full or not is_ancestor(deadline, full, base):
+                raise TrunkRed(f"the red commit {red} the bot reported isn't on trunk here. "
+                               "Fetch trunk and land again.")
+            if not is_ancestor(deadline, target, full):
+                continue
+            kinds = [reporter] if reporter else ["linux", "macos"]
+            if any(not is_ancestor(deadline, target, floors[kind].result()) for kind in kinds):
+                broke = True
+                break
+        if not broke:
+            if not any(is_ancestor(deadline, target, known(deadline, red)) for red, _ in reports):
+                return f"reverts {target[:12]}, which isn't at or before a red commit the bot reported"
+            return f"reverts {target[:12]}, which landed before the last green run of the failing checks"
+    elif is_ancestor(deadline, target, floors["linux"].result()):
+        return f"reverts {target[:12]}, which landed before trunk's last green run"
+    if not new_git:
+        return "git 2.40+ needed to verify a revert"
+    if not exact_revert(deadline, commit, target):
+        return f"is not an exact revert of {target[:12]} (it changes more, less, or resolves a conflict)"
+    return target, named
 
 
 def main():
