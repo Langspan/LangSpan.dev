@@ -101,26 +101,37 @@ print(json.dumps({k: env.get(k) for k in ("SDKROOT", "CPATH", "LIBRARY_PATH")}))
 }
 
 #[test]
-fn tier1_runs_cargo_without_the_sdk_paths_the_xcode_python_shim_adds() {
+fn tier1_removes_only_the_sdk_paths_the_xcode_python_shim_added() {
     let sdk = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk";
     let unset = json!({"SDKROOT": null, "CPATH": null, "LIBRARY_PATH": null});
+    let shim_like = [
+        ("SDKROOT", sdk),
+        ("CPATH", "/usr/local/include"),
+        ("LIBRARY_PATH", "/usr/local/lib"),
+    ];
+    let with_marker = |marker, given: &[(&'static str, &'static str)]| {
+        let mut env = vec![("LANGSPAN_CALLER_SDKROOT", marker)];
+        env.extend_from_slice(given);
+        env
+    };
     for (given, expected) in [
+        (with_marker("", &shim_like), unset.clone()),
         (
-            vec![
-                ("SDKROOT", sdk),
-                ("CPATH", "/usr/local/include"),
-                ("LIBRARY_PATH", "/usr/local/lib"),
-            ],
-            unset.clone(),
-        ),
-        (
-            vec![
-                ("SDKROOT", sdk),
-                ("CPATH", "/opt/include:/usr/local/include"),
-                ("LIBRARY_PATH", "/opt/lib:/usr/local/lib"),
-            ],
+            with_marker(
+                "",
+                &[
+                    ("SDKROOT", sdk),
+                    ("CPATH", "/opt/include:/usr/local/include"),
+                    ("LIBRARY_PATH", "/opt/lib:/usr/local/lib"),
+                ],
+            ),
             json!({"SDKROOT": null, "CPATH": "/opt/include", "LIBRARY_PATH": "/opt/lib"}),
         ),
+        (
+            with_marker("set", &shim_like),
+            json!({"SDKROOT": sdk, "CPATH": "/usr/local/include", "LIBRARY_PATH": "/usr/local/lib"}),
+        ),
+        (shim_like.to_vec(), unset.clone()),
         (
             vec![("SDKROOT", "/opt/sdk"), ("CPATH", "/opt/include")],
             json!({"SDKROOT": "/opt/sdk", "CPATH": "/opt/include", "LIBRARY_PATH": null}),
@@ -135,6 +146,83 @@ fn tier1_runs_cargo_without_the_sdk_paths_the_xcode_python_shim_adds() {
             json!({"SDKROOT": null, "CPATH": "/opt/include", "LIBRARY_PATH": null})
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_tier1_gate_gives_cargo_the_sdk_paths_its_caller_gave() {
+    let root = support::scratch_dir("ls-tier1-sdk");
+    let bin = root.join("bin");
+    fs::create_dir_all(root.join("scripts")).unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(&bin).unwrap();
+    for name in ["land-gate.sh", "land-tier1.py"] {
+        fs::copy(format!("scripts/{name}"), root.join("scripts").join(name)).unwrap();
+    }
+    for check in [
+        "gen-docs",
+        "doc-read-set",
+        "knowledge-check",
+        "fixed-sleeps",
+        "ratchets",
+        "content-check",
+        "model-refs",
+        "skill-size",
+    ] {
+        fs::write(root.join(format!("scripts/{check}.py")), "").unwrap();
+    }
+    support::write_prewarmed_executable(
+        bin.join("cargo"),
+        r#"#!/bin/sh
+if [ "$1" = metadata ]; then
+  printf '{"workspace_root":"%s","packages":[{"name":"fixture","manifest_path":"%s/Cargo.toml"}]}\n' "$PWD" "$PWD"
+  exit 0
+fi
+printf '%s %s %s %s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-unset}" >> "$CARGO_ENV_LOG"
+"#,
+    );
+    fs::write(root.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
+    support::git(&root, &["init", "-q"]);
+    support::git(&root, &["add", "."]);
+    support::git(&root, &["commit", "-qm", "fixture"]);
+    fs::write(root.join("src/lib.rs"), "pub fn b() {}\n").unwrap();
+    support::git(&root, &["commit", "-qam", "change rust"]);
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let log = root.join("cargo-env.log");
+    let homebrew = [
+        ("SDKROOT", "/opt/sdk"),
+        ("CPATH", "/usr/local/include"),
+        ("LIBRARY_PATH", "/usr/local/lib"),
+    ];
+    for (given, expected) in [
+        (&[][..], "unset unset unset"),
+        (&homebrew[..], "/opt/sdk /usr/local/include /usr/local/lib"),
+    ] {
+        let _ = fs::remove_file(&log);
+        let output = Command::new("sh")
+            .args(["scripts/land-gate.sh", "tier1"])
+            .current_dir(&root)
+            .env_clear()
+            .env("PATH", &path)
+            .env("HOME", &root)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("LANGSPAN_GATE_BASE", "HEAD^")
+            .env("CARGO_ENV_LOG", &log)
+            .envs(given.iter().copied())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let seen = fs::read_to_string(&log).unwrap();
+        let mut commands: Vec<_> = seen.lines().map(|l| l.split_once(' ').unwrap()).collect();
+        commands.sort();
+        assert_eq!(
+            commands,
+            [("check", expected), ("fmt", expected)],
+            "{given:?}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 fn gate_plan(paths: &[&str]) -> Value {
@@ -257,7 +345,10 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     assert_eq!(config["timeout_s"], 60);
     assert_eq!(config["quarantine"], ".langspan/quarantine.json");
     let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
-    assert!(gate.contains("tier1) exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"));
+    assert!(gate.contains(
+        "  tier1)\n    LANGSPAN_CALLER_SDKROOT=${SDKROOT+set}\n    export LANGSPAN_CALLER_SDKROOT\n    \
+         exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"
+    ));
     let plan = gate_plan(&["src/lib.rs", ".github/workflows/check.yml"]);
     let lanes = plan[2].as_array().unwrap();
     assert_eq!(lanes.len(), 4);

@@ -34,8 +34,12 @@ def without_xcode_shim_paths(env):
     When SDKROOT is unset the shim sets it and appends /usr/local/include to CPATH and
     /usr/local/lib to LIBRARY_PATH. Build scripts rerun when those change, so a cargo
     run here would rebuild what the caller's own cargo runs built, and back again.
+    land-gate.sh sets LANGSPAN_CALLER_SDKROOT to `set` when the caller set SDKROOT;
+    without it (an older land-gate.sh) those three values are taken as the shim's.
     """
     env = dict(env)
+    if env.pop("LANGSPAN_CALLER_SDKROOT", None) == "set":
+        return env
     cpath, libs = env.get("CPATH", "").split(":"), env.get("LIBRARY_PATH", "").split(":")
     if "SDKROOT" not in env or cpath[-1] != "/usr/local/include" or libs[-1] != "/usr/local/lib":
         return env
