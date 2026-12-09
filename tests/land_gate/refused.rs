@@ -22,15 +22,24 @@ fn owner_log(receipt: &Path) -> String {
 }
 
 fn signal(flag: &str, pids: &[String]) {
-    for pid in pids {
-        assert!(
-            Process::new("kill")
-                .args([flag, pid])
+    let failed: Vec<&String> = pids
+        .iter()
+        .filter(|pid| {
+            !Process::new("kill")
+                .args([flag, pid.as_str()])
                 .status()
-                .unwrap()
-                .success()
-        );
-    }
+                .is_ok_and(|status| status.success())
+        })
+        .collect();
+    assert!(failed.is_empty(), "kill {flag} failed for {failed:?}");
+}
+
+// R1 and R3 read Git's English refusal, so every child runs in the C locale.
+fn submit_in_c(w: &World, oid: &str, env: &[(&str, &Path)]) -> PathBuf {
+    let (c, unset) = (Path::new("C"), Path::new(""));
+    let mut all = vec![("LC_ALL", c), ("LANG", c), ("LANGUAGE", unset)];
+    all.extend_from_slice(env);
+    submit(w, oid, &all)
 }
 
 fn outside_commit(w: &World) -> String {
@@ -105,7 +114,7 @@ fn a_write_refused_as_stale_whose_turn_is_then_lost_lands_on_the_next_run_issue_
     let outside = outside_commit(&w);
     let oid = w.commit("Alice", "one", "1");
     move_the_remote_on_write(&w, 1);
-    let path = submit(&w, &oid, &[(TURN_TTL, Path::new("1000"))]);
+    let path = submit_in_c(&w, &oid, &[(TURN_TTL, Path::new("1000"))]);
     lose_the_turn_during_the_write(&w, std::slice::from_ref(&path));
     let r = terminal(&path);
     let log = owner_log(&path);
@@ -136,7 +145,7 @@ fn a_batch_refused_as_stale_clears_every_receipt_and_each_lands_after_the_turn_i
     let hold = w.base.join("release");
     let started = w.base.join("started");
     let first = w.commit("First", "first", "first");
-    let holder = submit(
+    let holder = submit_in_c(
         &w,
         &first,
         &[("LAND_HOLD", &hold), ("LANGSPAN_TEST_GATE_PATH", &started)],
@@ -147,7 +156,7 @@ fn a_batch_refused_as_stale_clears_every_receipt_and_each_lands_after_the_turn_i
     let mut batch = Vec::new();
     for (author, file) in [("Bob", "two"), ("Carol", "three")] {
         let oid = w.commit(author, file, file);
-        let path = submit(&w, &oid, &[(TURN_TTL, Path::new("1000"))]);
+        let path = submit_in_c(&w, &oid, &[(TURN_TTL, Path::new("1000"))]);
         support::wait_until("the submission to queue", Duration::from_secs(15), || {
             read(&path)["queued_ms"].is_number()
         });
@@ -188,7 +197,7 @@ fn a_failed_write_whose_candidate_reached_the_remote_is_recorded_landed_once() {
     let w = World::new();
     let oid = w.commit("Alice", "one", "1");
     support::write_executable(w.work().join(".git/hooks/pre-push"), SEND_AHEAD_THEN_FAIL);
-    let path = submit(&w, &oid, &[]);
+    let path = submit_in_c(&w, &oid, &[]);
     let r = terminal(&path);
     let log = owner_log(&path);
     assert_eq!(r["result"], "landed", "{r}\n{log}");

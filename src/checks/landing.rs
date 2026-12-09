@@ -1440,8 +1440,11 @@ fn attempt(
                     attempts: attempts.clone(),
                 });
             }
-            if !integrate::is_ancestor(root, &merged.commit, &now, Instant::now() + GIT_BUDGET)? {
-                if rejected_as_stale(&error) {
+            let on_remote =
+                integrate::is_ancestor(root, &merged.commit, &now, Instant::now() + GIT_BUDGET);
+            if !matches!(on_remote, Ok(true)) {
+                // Unknown ancestry retries as before #1385, keeping the pending write.
+                if on_remote.is_ok() && rejected_as_stale(&error) {
                     batch.refused(&error)?;
                 }
                 record(attempts, &tip, commit, AttemptResult::Moved {});
