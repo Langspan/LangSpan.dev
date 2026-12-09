@@ -68,6 +68,9 @@ class Interface(unittest.TestCase):
         )
         self.ws.write(ratchets.TEST_EXEC_MODES, "tests/tools.rs\t1\n")
         self.ws.write(ratchets.TEST_BIN_WRITES, "tests/tools.rs\t1\n")
+        self.ws.write(ratchets.STRING_ERRORS, "langspan\t2\n")
+        self.ws.write(ratchets.STR_IDS, "core\t2\n")
+        self.ws.write(ratchets.LIB_ALIASES, "# header\nuse b::gone;\tsrc/frozen.rs\n")
         self.ws.write("scripts/fixed-sleeps.tsv", "tests/tools.rs\t2\n")
 
         code, _, err = self.run_main("--tighten", "--all", "--root", self.ws.root)
@@ -85,6 +88,12 @@ class Interface(unittest.TestCase):
             self.assertEqual(f.read(), "src_top_level_modules\t2\nnamespace_rows\t2\n")
         with open(os.path.join(self.ws.root, ratchets.SCRIPTS_OWNERS), encoding="utf-8") as f:
             self.assertIn("ceiling\t3\n", f.read())
+        with open(os.path.join(self.ws.root, ratchets.STRING_ERRORS), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "langspan\t0\n")
+        with open(os.path.join(self.ws.root, ratchets.STR_IDS), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "core\t0\n")
+        with open(os.path.join(self.ws.root, ratchets.LIB_ALIASES), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# header\n")
         with open(os.path.join(self.ws.root, "scripts/fixed-sleeps.tsv"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "tests/tools.rs\t2\n")
 

@@ -36,17 +36,37 @@ class LibAliases(unittest.TestCase):
         self.ws.write(ratchets.LIB_ALIASES, "use b::inner;\tsrc/frozen.rs\n")
         self.ws.write("src/lib.rs", "mod a;\nmod b;\npub use b::inner;\n")
         self.ws.write("src/a.rs", "use crate::inner;\n")
-        failures = self.ws.check()[0]
-        self.assertEqual(len(failures), 2, failures)
-        self.assertIn("compatibility alias `pub use b::inner;` is disallowed", failures[0])
-        self.assertIn("allowlisted alias `use b::inner;` is no longer in src/lib.rs", failures[1])
-
-    def test_allowlist_is_shrink_only_and_rejects_pub_rows(self):
-        self.ws.write(ratchets.LIB_ALIASES, "use b::inner;\tsrc/frozen.rs\n")
-        self.ws.write("src/lib.rs", "mod a;\nmod b;\n")
-        failures = self.ws.check()[0]
+        failures, improvements = self.ws.check()
         self.assertEqual(len(failures), 1, failures)
-        self.assertIn("remove its row from the shrink-only allowlist", failures[0])
+        self.assertIn("compatibility alias `pub use b::inner;` is disallowed", failures[0])
+        self.assertEqual(len(improvements), 1, improvements)
+        self.assertIn("allowlisted alias `use b::inner;` is no longer in src/lib.rs", improvements[0])
+
+    def test_gone_alias_is_tightenable_and_tighten_removes_only_gone_rows(self):
+        self.ws.write("src/b.rs", "pub(crate) mod inner;\npub(crate) mod kept;\n")
+        self.ws.write("src/b/kept.rs", "")
+        self.ws.write(
+            ratchets.LIB_ALIASES,
+            "# keep header\nuse b::inner;\tsrc/frozen.rs\nuse b::kept;\tsrc/frozen.rs\n",
+        )
+        self.ws.write("src/lib.rs", "mod a;\nmod b;\nuse b::kept;\n")
+        self.ws.write("src/a.rs", "use crate::kept;\n")
+        failures, improvements = self.ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1, improvements)
+        self.assertIn("allowlisted alias `use b::inner;` is no longer in src/lib.rs", improvements[0])
+        self.assertIn(f"--tighten {ratchets.LIB_ALIASES}", improvements[0])
+
+        self.ws.tighten(ratchets.LIB_ALIASES)
+        with open(os.path.join(self.ws.root, ratchets.LIB_ALIASES), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# keep header\nuse b::kept;\tsrc/frozen.rs\n")
+        self.assertEqual(self.ws.check(), ([], []))
+
+        self.ws.write("src/lib.rs", "mod a;\nmod b;\nuse b::kept;\nuse b::inner;\n")
+        self.ws.write("src/a.rs", "use crate::{inner, kept};\n")
+        self.ws.tighten(ratchets.LIB_ALIASES)
+        with open(os.path.join(self.ws.root, ratchets.LIB_ALIASES), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# keep header\nuse b::kept;\tsrc/frozen.rs\n")
 
         self.ws.write(ratchets.LIB_ALIASES, "pub use b::inner;\tsrc/frozen.rs\n")
         with self.assertRaises(ratchets.RatchetError):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Architecture ratchets: file size, function length, module dependencies,
 public surface and unchecked indexing of the Rust workspace. See
-docs/development-process.md#ratchets.
+docs/engineering-standard.md#organic-engineering.
 
     python3 -I -B scripts/ratchets.py --check [ROOT]
     python3 -I -B scripts/ratchets.py --tighten (FILE... | --all) [--root ROOT]
@@ -26,7 +26,10 @@ src/<namespace>/<sub>/<file>.rs and an alias nothing uses. A crate's fn and clos
 may not outnumber its row `CRATE N` in scripts/ratchets/string-errors.tsv
 (no row allows none), and a crate's fn signatures with a `workspace_id: &str`
 or `session_id: &str` parameter its row in scripts/ratchets/str-ids.tsv (no
-row: not measured); lower a row by hand when the count shrinks. A crate's
+row: not measured); run `--tighten scripts/ratchets/string-errors.tsv` or
+`--tighten scripts/ratchets/str-ids.tsv` when a count shrinks. A removed
+compatibility alias listed in scripts/ratchets/lib-aliases.tsv reports
+`improved:` and `--tighten scripts/ratchets/lib-aliases.tsv` removes its row. A crate's
 production lint suppression attributes (`#[allow(...)]`, `#![allow(...)]`,
 `#[expect(...)]`, `#![expect(...)]`, plus `allow(...)`/`expect(...)` inside
 `#[cfg_attr(PRED, ...)]` or `#![cfg_attr(PRED, ...)]` for any predicate other
@@ -64,6 +67,18 @@ improvements = failures + ..., improvements + ...`; `RULE_ORDER` and
 (non-blank lines in tests/support/mod.rs). Rising above a ceiling or deleting a
 watched file fails `--check`; dropping below reports `improved:` and passes,
 and `--tighten scripts/ratchets/registries.tsv` lowers ceilings.
+
+Ratchet tables enforce upper bounds: counts below a ceiling report `improved:`
+and pass `--check`. `--tighten --all` lowers every baseline under
+scripts/ratchets/baseline/ and every tightenable table under scripts/ratchets/
+(`comments.tsv`, `lib-aliases.tsv`, `registries.tsv`, `restricted-apis.tsv`,
+`scripts-owners.tsv`, `src-top-level.tsv`, `stdout.tsv`, `str-ids.tsv`,
+`string-errors.tsv`, `suppressions.tsv`, `test-bin-writes.tsv`,
+`test-exec-modes.tsv`, `wall-clock.tsv`). Nightly,
+`.github/workflows/ratchet-tighten.yml` runs `--tighten --all` and
+`scripts/test-deadlines.py tests --tighten` (for `test-deadlines.tsv`) on
+`trunk` and opens or updates a pull request against `trunk`.
+`scripts/fixed-sleeps.tsv` stays manual.
 """
 import importlib.util
 import os

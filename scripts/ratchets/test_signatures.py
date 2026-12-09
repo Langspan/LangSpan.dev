@@ -59,6 +59,22 @@ class StringErrors(unittest.TestCase):
         with self.assertRaisesRegex(ratchets.RatchetError, "string-errors.tsv:1: expected"):
             self.ws.check()
 
+    def test_tighten_lowers_string_errors_and_never_raises(self):
+        self.ws.write("src/a.rs", "fn one() -> Result<(), String> { Ok(()) }\n")
+        self.ws.write(
+            "crates/core/src/lib.rs",
+            "fn one() -> Result<u8, String> { Ok(0) }\nfn two() -> Result<u8, String> { Ok(0) }\n",
+        )
+        self.ws.write(ratchets.STRING_ERRORS, "# header\nlangspan\t4\ncore\t1\n")
+        self.ws.tighten(ratchets.STRING_ERRORS)
+        with open(os.path.join(self.ws.root, ratchets.STRING_ERRORS), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# header\nlangspan\t1\ncore\t1\n")
+
+        self.ws.write("src/a.rs", "fn ok() {}\n")
+        self.ws.tighten(ratchets.STRING_ERRORS)
+        with open(os.path.join(self.ws.root, ratchets.STRING_ERRORS), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# header\nlangspan\t0\ncore\t1\n")
+
 
 class StrIds(unittest.TestCase):
     SOURCE = (
@@ -106,6 +122,14 @@ class StrIds(unittest.TestCase):
         self.ws.write(ratchets.STR_IDS, "core 3\n")
         with self.assertRaisesRegex(ratchets.RatchetError, "str-ids.tsv:1: expected"):
             self.ws.check()
+
+    def test_tighten_lowers_str_ids_and_never_raises(self):
+        self.ws.write("crates/core/src/lib.rs", "fn one(workspace_id: &str) {}\n")
+        self.ws.write("src/a.rs", "fn a(session_id: &str) {}\nfn b(workspace_id: &str) {}\n")
+        self.ws.write(ratchets.STR_IDS, "# header\ncore\t3\nlangspan\t1\n")
+        self.ws.tighten(ratchets.STR_IDS)
+        with open(os.path.join(self.ws.root, ratchets.STR_IDS), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# header\ncore\t1\nlangspan\t1\n")
 
 
 if __name__ == "__main__":
