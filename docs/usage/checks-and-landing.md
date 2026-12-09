@@ -248,10 +248,10 @@ venv an error (exit 2), and a parse engine that times out or fails then fails
 closed: `findings` gains a `parse_engine_incomplete` finding (in neither
 engine's verdict) and the run exits 1,
 so the change goes to review instead of passing on the text engine alone.
-Tier 1 must never pass `--require-parse`: its 1.5 s deadline and a cold cache
+Tier 1 must never pass `--require-parse`: its 3.0 s deadline and a cold cache
 would turn a large diff into a `parse_engine_incomplete` finding. Use it where
 the deadline is generous. `--deadline SECONDS` bounds the parse engine; Tier 1
-passes 1.5 s, and without the flag it is 60 s, because a CI run starts with a
+passes 3.0 s, and without the flag it is 60 s, because a CI run starts with a
 cold cache and a large diff must not time out at random under
 `--require-parse`.
 `diff --engine text|parse` runs one engine. The pull request workflow below
@@ -364,7 +364,7 @@ python3 -I -B scripts/test-integrity.py sample OUT.json --count 50 --rev origin/
 ```
 
 runs both over the last 50 first-parent commits that touch Rust, each with the
-gate's 1.5 s parse deadline, and writes each engine's counts, the union and
+gate's 3.0 s parse deadline, and writes each engine's counts, the union and
 the disagreements per commit and in total. A commit whose parse engine timed
 out or failed counts as incomplete, never as clean, and stays out of the
 `denominator` of `parse_flag_rate`. With `--labels FILE` (JSON

@@ -11,7 +11,7 @@ import time
 
 TOTAL = 59
 DISCOVERY = 3
-TEST_INTEGRITY_SECONDS = 2
+TEST_INTEGRITY_SECONDS = 3.5
 STEPS = (
     ("always", 2, "python3 -I -B scripts/gen-docs.py --check --root ."),
     ("always", 2, "python3 -I -B scripts/knowledge-check.py --check"),

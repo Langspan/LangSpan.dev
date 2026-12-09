@@ -65,12 +65,12 @@
       `disagreements` ({"type": "text_only" or "parse_only", "finding"},
       counted as multisets) and `renamed_tests`. --deadline SECONDS stops
       the parse engine in time to finish within SECONDS (default 60, for a
-      CI run that starts with a cold cache; Tier 1 passes 1.5).
+      CI run that starts with a cold cache; Tier 1 passes 3.0).
 
   test-integrity.py sample OUT [--count N] [--rev REV] [--deadline SECONDS] [--labels FILE]
       Run both engines over the last N (default 50) first-parent commits of
       REV (default origin/trunk) that touch Rust, each with the gate's parse
-      deadline (default 1.5 s), and write per-commit and total counts to OUT
+      deadline (default 3.0 s), and write per-commit and total counts to OUT
       as JSON: parse_verdict, text_verdict, union, text_only, parse_only and
       renamed_tests. Commits whose parse engine timed out or failed are
       counted in `parse_incomplete`, never as clean, and are left out of
@@ -1725,7 +1725,7 @@ def label_of(labels, commit):
     return next((v for k, v in labels.items() if commit.startswith(k)), None)
 
 
-def sample(out_path, count=50, rev="origin/trunk", deadline=1.5, labels=None):
+def sample(out_path, count=50, rev="origin/trunk", deadline=3.0, labels=None):
     """Run both engines over the last `count` first-parent commits of rev that touch Rust; write a JSON summary.
 
     Each commit gets the gate's parse deadline. A commit whose parse engine timed out or failed is counted
