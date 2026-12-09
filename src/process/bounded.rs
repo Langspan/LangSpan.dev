@@ -174,7 +174,7 @@ pub(crate) fn run_to_stderr(
 }
 
 /// Maximum time `stop` waits for a killed child to exit before returning.
-pub(crate) const STOP_WAIT: Duration = Duration::from_secs(1);
+const STOP_WAIT: Duration = Duration::from_secs(1);
 
 fn stop(child: Child, group: &super::group::ProcessGroup) -> io::Result<()> {
     stop_with(child, |child| {

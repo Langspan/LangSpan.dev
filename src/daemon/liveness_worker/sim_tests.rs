@@ -1,15 +1,19 @@
 use super::*;
-use crate::process::{LISTING_TIMEOUT, bounded::STOP_WAIT};
+use crate::process::LISTING_TIMEOUT;
 use crate::protocol::Request;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{
     Mutex,
     atomic::{AtomicU64, Ordering},
 };
+use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
 const SEEDS: u64 = 24;
 const QUEUE: usize = 16;
+const STOP_WAIT: Duration = Duration::from_secs(1);
+const HANG_GUARD: Duration = Duration::from_secs(10);
 
 struct SplitMix64(u64);
 
@@ -84,15 +88,28 @@ fn execute(store: &mut Store, id: &str, command: Command, at_ms: u64) {
     assert!(!matches!(execution.outcome, Outcome::Error { .. }), "{id}");
 }
 
-fn run_seed(seed: u64) {
+struct TempDir(PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Reach {
+    newer: bool,
+    refused: bool,
+}
+
+fn run_seed(seed: u64) -> Reach {
     let mut rng = SplitMix64(seed);
-    let directory = std::env::temp_dir().join(format!(
+    let directory = TempDir(std::env::temp_dir().join(format!(
         "langspan-liveness-sim-{seed}-{}",
         std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&directory);
-    std::fs::create_dir(&directory).unwrap();
-    let mut store = Store::open(&directory.join("store.sqlite")).unwrap();
+    )));
+    let _ = std::fs::remove_dir_all(&directory.0);
+    std::fs::create_dir(&directory.0).unwrap();
+    let mut store = Store::open(&directory.0.join("store.sqlite")).unwrap();
     let register = Command::WorkspaceRegister {
         workspace_id: "work".into(),
         root: "/work".into(),
@@ -129,7 +146,9 @@ fn run_seed(seed: u64) {
     let mut after = None;
     worker.poll_periodic(store.state(), &mut after);
     assert!(worker.periodic_pending, "seed {seed}: no periodic batch");
-    entered_rx.recv().unwrap();
+    entered_rx
+        .recv_timeout(HANG_GUARD)
+        .unwrap_or_else(|error| panic!("seed {seed}: periodic probe never started: {error}"));
 
     let newer_at = table.virtual_ms.load(Ordering::SeqCst);
     let mut newer = BTreeMap::new();
@@ -143,6 +162,7 @@ fn run_seed(seed: u64) {
     }
 
     let requests = 1 + rng.below(40) as usize;
+    let refusal: String = ErrorCode::CoordinationUnavailable.into();
     let (mut refused, mut answered, mut queued) = (0, 0, Vec::new());
     for index in 0..requests {
         let (reply, mut reply_rx) = oneshot::channel();
@@ -155,8 +175,18 @@ fn run_seed(seed: u64) {
         match worker.dispatch(&store, job) {
             Some((_, Some(_))) => answered += 1,
             Some((_, None)) => panic!("seed {seed}: request {index} not prepared"),
-            None if reply_rx.try_recv().is_ok() => refused += 1,
-            None => queued.push(reply_rx),
+            None => match reply_rx.try_recv() {
+                Ok(response) => {
+                    assert!(
+                        matches!(&response.outcome, Outcome::Error { code, .. } if *code == refusal),
+                        "seed {seed}: request {index} got {:?}",
+                        response.outcome
+                    );
+                    refused += 1;
+                }
+                Err(oneshot::error::TryRecvError::Empty) => queued.push(reply_rx),
+                Err(error) => panic!("seed {seed}: request {index} dropped: {error}"),
+            },
         }
     }
     assert_eq!(
@@ -168,7 +198,9 @@ fn run_seed(seed: u64) {
 
     drop(release);
     for _ in 0..queued.len() {
-        let job = owner_rx.recv().unwrap();
+        let job = owner_rx
+            .recv_timeout(HANG_GUARD)
+            .unwrap_or_else(|error| panic!("seed {seed}: queued request lost: {error}"));
         match worker.dispatch(&store, job) {
             Some((_, Some(_))) => answered += 1,
             _ => panic!("seed {seed}: probed request not answered"),
@@ -180,7 +212,12 @@ fn run_seed(seed: u64) {
         "seed {seed}: a request was neither answered nor refused"
     );
 
+    let deadline = Instant::now() + HANG_GUARD;
     while worker.periodic_pending {
+        assert!(
+            Instant::now() < deadline,
+            "seed {seed}: periodic batch lost"
+        );
         worker.drain_periodic(&mut store, table.virtual_ms.load(Ordering::SeqCst));
         std::thread::yield_now();
     }
@@ -196,14 +233,21 @@ fn run_seed(seed: u64) {
             None => assert_eq!(current.status, answers[&(1000 + index)], "seed {seed}"),
         }
     }
-    drop(worker);
-    drop(store);
-    let _ = std::fs::remove_dir_all(directory);
+    Reach {
+        newer: !newer.is_empty(),
+        refused: refused > 0,
+    }
 }
 
 #[test]
 fn slow_probe_never_stalls_owner_and_stale_batch_never_wins() {
-    for seed in 0..SEEDS {
-        run_seed(seed);
-    }
+    let reach: Vec<Reach> = (0..SEEDS).map(run_seed).collect();
+    assert!(
+        reach.iter().any(|seed| seed.newer),
+        "no seed raced newer evidence"
+    );
+    assert!(
+        reach.iter().any(|seed| seed.refused),
+        "no seed filled the queue"
+    );
 }
