@@ -100,6 +100,10 @@ pub struct MineReport {
     /// Another commit landed on the branch while this one was being made:
     /// this session's changes were planned again on top of it.
     pub moved: bool,
+    /// Journal entries a newer LangSpan wrote, skipped: their lines count as
+    /// no session's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) unread: Vec<String>,
 }
 
 impl MineReport {
@@ -192,6 +196,12 @@ impl MineReport {
             );
         }
         out.extend(self.index.iter().cloned());
+        if !self.unread.is_empty() {
+            out.push(format!(
+                "Skipped journal entries a newer LangSpan wrote, so their lines count as no session's: {}.",
+                self.unread.join(", ")
+            ));
+        }
         if let Some(why) = &self.reverts_unchecked {
             out.push(format!(
                 "The check for removed lines of other live sessions did not run ({why})."
@@ -1177,7 +1187,14 @@ pub fn commit_mine(
     no_operation_under_way(&git_dir)?;
     let mut head = current_head(&root, deadline)
         .map_err(|_| "this repository has no commit yet; make the first commit directly")?;
-    let entries = journal::entries(state_dir, &root);
+    let (entries, unread) = journal::entries_and_unread(state_dir, &root);
+    let unread: Vec<String> = unread
+        .into_iter()
+        .filter(|skipped| named.is_empty() || named.contains(&skipped.path))
+        .map(|skipped| format!("{} ({})", skipped.path, skipped.session_id))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     let mut moved = false;
     let (report, commit, taken) = loop {
         let files = changed_files(&root, &head, &named, deadline)?;
@@ -1199,6 +1216,7 @@ pub fn commit_mine(
             reverts_unchecked: None,
             index: None,
             moved,
+            unread: unread.clone(),
         };
         notify_writers(
             state_dir,

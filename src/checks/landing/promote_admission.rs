@@ -181,7 +181,17 @@ impl Policy {
             deadline,
             65536,
         )?;
-        let policy: Policy = serde_json::from_slice(&bytes)?;
+        Self::parse(base, &bytes)
+    }
+
+    fn parse(base: &str, bytes: &[u8]) -> Result<Policy, Error> {
+        let policy: Policy = serde_json::from_slice(bytes).map_err(|e| {
+            crate::text::or_newer(
+                Path::new(POLICY),
+                &e,
+                format!("{POLICY} at {base} is not valid: {e}"),
+            )
+        })?;
         if policy.jobs.is_empty()
             || policy.hosted_policy.is_empty()
             || policy.full.is_empty()
@@ -265,12 +275,7 @@ impl Admission<'_> {
         lock.try_lock()
             .map_err(|_| "another full verification holds the verifier")?;
         if let Some(record) = local::read_private(&dir.join(&key), 65536)? {
-            if serde_json::from_slice::<Value>(&record)? != identity {
-                return Err(
-                    "full verification record does not match this candidate and policy".into(),
-                );
-            }
-            return Ok(());
+            return saved(&dir.join(&key), &record, &identity);
         }
         let target = std::fs::canonicalize(&dir)?.join("cargo-target.noindex");
         local::private_directory(&target)?;
@@ -403,5 +408,61 @@ impl Admission<'_> {
                     .hub
                     .failed(&policy.workflow, &open.head_ref_oid, deadline)?,
         )
+    }
+}
+
+/// Whether the kept full verification record at `path` is `identity`.
+fn saved(path: &Path, record: &[u8], identity: &Value) -> Result<(), Error> {
+    let record: Value = serde_json::from_slice(record)?;
+    if let (Some(kept), Some(known)) = (record.as_object(), identity.as_object())
+        && let Some(unknown) = kept.keys().find(|key| !known.contains_key(*key))
+    {
+        return Err(crate::text::written_by_newer(path, unknown).into());
+    }
+    if record != *identity {
+        return Err("full verification record does not match this candidate and policy".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod newer_tests {
+    use super::*;
+
+    #[test]
+    fn a_policy_with_a_key_this_build_lacks_names_the_file_at_the_revision() {
+        let error = Policy::parse(
+            "abc123",
+            br#"{"workflow":"w.yml","jobs":["j"],"hosted_policy":["h"],"full":["f"],"platform":"macos","from_the_future":1}"#,
+        )
+        .err()
+        .unwrap()
+        .to_string();
+        assert!(
+            error.starts_with(
+                ".langspan/promotion.json at abc123 is not valid: unknown field `from_the_future`"
+            ) && error.ends_with(
+                "; if a newer LangSpan wrote it, upgrade, or move .langspan/promotion.json aside"
+            ),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_proof_record_with_keys_this_build_does_not_write_names_the_record() {
+        let path = Path::new("/state/promotion-proof/lsh1-full-0");
+        let identity = serde_json::json!({"version": 1, "result": "passed"});
+        let newer = br#"{"version": 1, "result": "passed", "from_the_future": 1}"#;
+        assert_eq!(
+            saved(path, newer, &identity).unwrap_err().to_string(),
+            "/state/promotion-proof/lsh1-full-0 was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move /state/promotion-proof/lsh1-full-0 aside"
+        );
+        assert!(saved(path, br#"{"version": 1, "result": "passed"}"#, &identity).is_ok());
+        assert_eq!(
+            saved(path, br#"{"version": 1, "result": "failed"}"#, &identity)
+                .unwrap_err()
+                .to_string(),
+            "full verification record does not match this candidate and policy"
+        );
     }
 }

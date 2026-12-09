@@ -115,10 +115,18 @@ pub(crate) fn base_fails_all(
     let dir = directory(state_dir);
     crate::fs::local::private_directory(&dir)?;
     let kept = dir.join(format!("{base}.json"));
-    let mut known: Known = crate::fs::local::private_file(&kept, false)
-        .ok()
-        .and_then(|file| serde_json::from_reader(file).ok())
-        .unwrap_or_default();
+    let mut known: Known = match crate::fs::local::private_file(&kept, false) {
+        Ok(file) => serde_json::from_reader(file).unwrap_or_else(|error| {
+            if let Some(name) = crate::text::unknown_name(&error) {
+                crate::text::log_line::log_json(&serde_json::json!({"level": "warn", "message": format!(
+                    "{} was written by a newer LangSpan (`{name}` is unknown to this build); the base is asked again",
+                    kept.display()
+                )}));
+            }
+            Known::default()
+        }),
+        Err(_) => Known::default(),
+    };
     let unasked: BTreeSet<String> = names.difference(&known.asked).cloned().collect();
     if !known.unnamed && !unasked.is_empty() {
         let only = dir.join(format!("{base}.only"));
@@ -292,5 +300,41 @@ mod tests {
             let path = file("bounds", text);
             assert_eq!(named(&path), None);
         }
+    }
+
+    #[test]
+    fn a_kept_base_result_from_a_newer_build_is_asked_again_with_one_warning() {
+        let state = std::env::temp_dir().join(format!("ls-baseline-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        crate::fs::local::private_directory(&directory(&state)).unwrap();
+        let kept = directory(&state).join("abc.json");
+        crate::fs::local::replace_private(
+            &directory(&state),
+            "abc.json",
+            br#"{"asked":[],"failing":[],"unnamed":false,"from_the_future":1}"#,
+        )
+        .unwrap();
+        let log = crate::fs::local::private_file(&state.join("log"), true).unwrap();
+        let _ = crate::text::log_line::logged();
+        assert!(
+            base_fails_all(
+                &state,
+                &state,
+                "abc",
+                &[],
+                Duration::from_secs(1),
+                &log,
+                &BTreeSet::new()
+            )
+            .unwrap()
+        );
+        let shown = kept.display().to_string();
+        assert_eq!(
+            crate::text::log_line::logged(),
+            [serde_json::json!({"level": "warn", "message": format!(
+                "{shown} was written by a newer LangSpan (`from_the_future` is unknown to this build); the base is asked again"
+            )})]
+        );
+        std::fs::remove_dir_all(state).unwrap();
     }
 }

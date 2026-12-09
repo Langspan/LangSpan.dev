@@ -35,13 +35,23 @@ pub(crate) struct Quarantine {
 }
 
 fn parse(path: &str, bytes: &[u8]) -> Result<Vec<Entry>, crate::Error> {
-    let file: File = serde_json::from_slice(bytes)
-        .map_err(|e| format!("{path} is not a valid quarantine file: {e}"))?;
+    let file: File = serde_json::from_slice(bytes).map_err(|e| {
+        crate::text::or_newer(
+            Path::new(path),
+            &e,
+            format!("{path} is not a valid quarantine file: {e}"),
+        )
+    })?;
     if file.version != 1 {
-        return Err(format!(
+        let message = format!(
             "{path} has version {}; this LangSpan reads version 1",
             file.version
-        )
+        );
+        return Err(if file.version > 1 {
+            format!("{message}; if a newer LangSpan wrote it, upgrade, or move {path} aside")
+        } else {
+            message
+        }
         .into());
     }
     if file.tests.len() > MAX_TESTS {
@@ -356,6 +366,31 @@ mod tests {
             )
             .unwrap(),
             [entry("t", 1, "2026-12-18")]
+        );
+    }
+
+    #[test]
+    fn a_quarantine_file_for_a_newer_build_says_so() {
+        let path = ".langspan/quarantine.json";
+        let error = parse(
+            path,
+            br#"{"version": 1, "tests": [], "from_the_future": 1}"#,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.starts_with(
+                ".langspan/quarantine.json is not a valid quarantine file: unknown field `from_the_future`"
+            ) && error.ends_with(
+                "; if a newer LangSpan wrote it, upgrade, or move .langspan/quarantine.json aside"
+            ),
+            "{error}"
+        );
+        assert_eq!(
+            parse(path, br#"{"version": 2, "tests": []}"#)
+                .unwrap_err()
+                .to_string(),
+            ".langspan/quarantine.json has version 2; this LangSpan reads version 1; if a newer LangSpan wrote it, upgrade, or move .langspan/quarantine.json aside"
         );
     }
 }

@@ -186,9 +186,32 @@ fn path_dir(directory: &Path, path: &str) -> PathBuf {
 
 /// One entry file, read within its bound and parsed.
 fn read_entry(path: &Path) -> Option<Entry> {
+    read_entry_or_unread(path).ok()
+}
+
+/// A journal entry a newer LangSpan wrote, skipped with a warning: the file
+/// it names and the session that wrote it, whose lines count as no
+/// session's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Unread {
+    pub(crate) path: String,
+    pub(crate) session_id: String,
+}
+
+/// One entry file; when it does not read, what a newer LangSpan's entry
+/// names, if it was one.
+fn read_entry_or_unread(path: &Path) -> Result<Entry, Option<Unread>> {
     #[cfg(test)]
     ENTRY_READS.with(|reads| reads.set(reads.get() + 1));
-    serde_json::from_slice(&read_private(path, ENTRY_LIMIT_BYTES)?).ok()
+    let bytes = read_private(path, ENTRY_LIMIT_BYTES).ok_or(None)?;
+    crate::text::read_or_skip(path, &bytes).ok_or_else(|| {
+        let raw: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+        crate::text::unknown_name(&serde_json::from_value::<Entry>(raw.clone()).err()?)?;
+        Some(Unread {
+            path: raw.get("path")?.as_str()?.to_owned(),
+            session_id: raw.get("session_id")?.as_str()?.to_owned(),
+        })
+    })
 }
 
 #[cfg(test)]
@@ -387,7 +410,7 @@ pub fn record(
         Origin::Edit { operation_id } => {
             let path = pre_dir(state_dir).join(operation_id);
             let kept: Option<Before> = read_private(&path, ENTRY_LIMIT_BYTES)
-                .and_then(|b| serde_json::from_slice(&b).ok());
+                .and_then(|b| crate::text::read_or_skip(&path, &b));
             let _ = fs::remove_file(path);
             (kept, (*operation_id).to_owned())
         }
@@ -751,6 +774,25 @@ fn prune(state_dir: &Path, directory: &Path) {
 /// Every entry kept for the physical workspace at `root`.
 pub fn entries(state_dir: &Path, root: &Path) -> Vec<Entry> {
     read_entries(workspace_listing(&workspace_dir(state_dir, root)))
+}
+
+/// Every entry kept for the physical workspace at `root`, and those a newer
+/// LangSpan wrote, which were skipped.
+pub(crate) fn entries_and_unread(state_dir: &Path, root: &Path) -> (Vec<Entry>, Vec<Unread>) {
+    let now = now_ms();
+    let mut entries = Vec::new();
+    let mut unread = Vec::new();
+    for (path, modified) in workspace_listing(&workspace_dir(state_dir, root)) {
+        if now.saturating_sub(modified) > WEEK_MS {
+            continue;
+        }
+        match read_entry_or_unread(&path) {
+            Ok(entry) => entries.push(entry),
+            Err(Some(skipped)) => unread.push(skipped),
+            Err(None) => {}
+        }
+    }
+    (entries, unread)
 }
 
 /// The entries kept for the physical workspace at `root`, newest first, read

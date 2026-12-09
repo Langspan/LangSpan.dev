@@ -9,7 +9,21 @@ pub(crate) fn write_json_line(out: &mut impl Write, value: &Value) -> io::Result
 }
 
 pub(crate) fn log_json(value: &Value) {
+    #[cfg(test)]
+    LOGGED.with(|logged| logged.borrow_mut().push(value.clone()));
     let _ = write_json_line(&mut io::stderr().lock(), value);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The records this thread logged, for tests of a warning.
+    static LOGGED: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The records this thread logged since the last call.
+#[cfg(test)]
+pub(crate) fn logged() -> Vec<Value> {
+    LOGGED.with(|logged| logged.take())
 }
 
 /// Writes `line`'s text and its newline to `out` in one write per line. A

@@ -109,7 +109,10 @@ fn lock(dir: &Path, name: &str) -> Result<File, Error> {
 fn read(dir: &Path) -> Result<Receipt, Error> {
     let bytes = local::read_private(&dir.join("receipt.json"), 4 * 1024 * 1024)?
         .ok_or("landing submission has no receipt")?;
-    Ok(serde_json::from_slice(&bytes)?)
+    let path = dir.join("receipt.json");
+    serde_json::from_slice(&bytes).map_err(|error| {
+        crate::text::newer_record(&path, &error).map_or_else(|| Error::from(error), Error::from)
+    })
 }
 
 fn save(dir: &Path, receipt: &Receipt) -> Result<(), Error> {
@@ -448,4 +451,29 @@ pub(super) fn settled(dir: &Path, landed: &Landed, log: &Path) -> Result<(), Err
             }
         }
     })
+}
+
+#[cfg(test)]
+mod newer_tests {
+    use super::*;
+
+    #[test]
+    fn a_receipt_with_a_command_this_build_lacks_names_the_file() {
+        let dir = std::env::temp_dir().join(format!("ls-receipt-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        local::replace_private(
+            &dir,
+            "receipt.json",
+            br#"{"push":{"id":"p","record":{"op":"from_the_future"},"promotion":null,"picked":[]}}"#,
+        )
+        .unwrap();
+        let shown = dir.join("receipt.json").display().to_string();
+        assert_eq!(
+            read(&dir).err().unwrap().to_string(),
+            format!(
+                "{shown} was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move {shown} aside"
+            )
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

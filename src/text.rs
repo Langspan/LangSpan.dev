@@ -53,6 +53,22 @@ pub(crate) fn written_by_newer(path: &Path, unknown: &str) -> String {
     )
 }
 
+/// `bytes` read from `path` as `T`, or `None`. When a newer LangSpan wrote
+/// a field or variant this build lacks, one warning line names the file and
+/// the unknown name: a hook skips such a record rather than stop.
+pub(crate) fn read_or_skip<T: serde::de::DeserializeOwned>(path: &Path, bytes: &[u8]) -> Option<T> {
+    serde_json::from_slice(bytes)
+        .map_err(|error| {
+            if let Some(name) = unknown_name(&error) {
+                log_line::log_json(&serde_json::json!({"level": "warn", "message": format!(
+                    "skipped {}: written by a newer LangSpan (`{name}` is unknown to this build)",
+                    path.display()
+                )}));
+            }
+        })
+        .ok()
+}
+
 /// Characters that can forge a line break or reorder what a reader sees.
 fn deceptive(c: char) -> bool {
     c.is_control()

@@ -141,6 +141,32 @@ impl Fixture {
         }
     }
 
+    /// The stderr of one hook run on `event`, which must succeed.
+    fn hook_stderr(&self, event: Value) -> String {
+        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["hook", "claude-code", "--state-dir"])
+            .arg(self.state())
+            .args(["--workspace", "work", "--root"])
+            .arg(self.work())
+            .args(["--budget-ms", "4000"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event.to_string().as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
+        stderr
+    }
+
     /// A whole Claude Code `Edit` of `file`: its pre hook, the edit as the
     /// host would make it, and its post hook.
     fn edit(&self, session: &str, call: &str, file: &str, old: &str, new: &str) {
@@ -3025,4 +3051,75 @@ fn the_guard_for_a_two_file_commit_stays_within_the_hook_budget_over_a_large_jou
         p95.as_millis()
     );
     assert!(p95 < Duration::from_millis(1500), "p95 {p95:?}: {times:?}");
+}
+
+/// Rewrites, in place, each JSON file under `dir` that `pick` selects, with
+/// `change`, as a newer build might have written it. Returns how many.
+fn rewrite_json(dir: &Path, pick: &dyn Fn(&Value) -> bool, change: &dyn Fn(&mut Value)) -> usize {
+    let mut changed = 0;
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            changed += rewrite_json(&path, pick, change);
+        } else if let Ok(mut value) = serde_json::from_slice::<Value>(&fs::read(&path).unwrap())
+            && pick(&value)
+        {
+            change(&mut value);
+            fs::write(&path, value.to_string()).unwrap();
+            changed += 1;
+        }
+    }
+    changed
+}
+
+#[test]
+fn commit_mine_names_a_file_whose_journal_entry_a_newer_build_wrote() {
+    let f = Fixture::new();
+    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let rewritten = rewrite_json(
+        &f.state().join("journal"),
+        &|entry| entry["path"] == "b.txt",
+        &|entry| entry["after"] = json!({"type": "from_the_future"}),
+    );
+    assert!(rewritten > 0, "no journal entry for b.txt");
+    let command = format!("{} b.txt", f.commit_mine_command("Alice: beta"));
+    let (_, ran) = f.bash_call(ALICE, "alice-1", &command);
+    let ran = ran.unwrap();
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&ran.stdout),
+        String::from_utf8_lossy(&ran.stderr),
+    );
+    assert!(
+        stdout.contains("Skipped journal entries a newer LangSpan wrote, so their lines count as no session's: b.txt (claude-code."),
+        "{stdout}{stderr}"
+    );
+    assert!(
+        stderr.contains("written by a newer LangSpan (`from_the_future` is unknown to this build)")
+            && stderr.contains("skipped "),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn a_shell_run_record_a_newer_build_wrote_is_skipped_with_a_warning() {
+    let f = Fixture::new();
+    let pre = f.bash(ALICE, "PreToolUse", "alice-1", "true");
+    assert!(!pre.coverage.starts_with("denied"), "{pre:?}");
+    let rewritten = rewrite_json(
+        &f.state().join("shell"),
+        &|record| record.get("before").is_some(),
+        &|record| record["before"] = json!({"FromTheFuture": 1}),
+    );
+    assert!(rewritten > 0, "no run record");
+    let stderr = f.hook_stderr(json!({
+        "session_id": ALICE, "cwd": f.work(), "hook_event_name": "PostToolUse",
+        "tool_name": "Bash", "tool_use_id": "alice-1",
+        "tool_input": {"command": "true", "description": "test command"},
+        "tool_response": {"stdout": "", "stderr": "", "interrupted": false},
+    }));
+    assert!(
+        stderr.contains("written by a newer LangSpan (`FromTheFuture` is unknown to this build)")
+            && stderr.contains(&f.state().join("shell").display().to_string()),
+        "{stderr}"
+    );
 }

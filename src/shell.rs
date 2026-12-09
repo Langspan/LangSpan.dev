@@ -302,7 +302,7 @@ fn write_record(path: &Path, record: &Record) -> Result<(), String> {
 /// well-formed.
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     let bytes = crate::fs::local::read_private(path, RECORD_LIMIT_BYTES).ok()??;
-    serde_json::from_slice(&bytes).ok()
+    crate::text::read_or_skip(path, &bytes)
 }
 
 /// Every record file in the directory, with its kind and modification time,
@@ -553,7 +553,7 @@ pub fn change_note(state_dir: &Path, root: &Path, path: &str) -> Option<ChangeNo
             .ok()?;
         (bytes.len() as u64 <= NOTE_LIMIT_BYTES).then_some(bytes)?
     };
-    let note: ChangeNote = serde_json::from_slice(&bytes).ok()?;
+    let note: ChangeNote = crate::text::read_or_skip(&file, &bytes)?;
     (now_ms().saturating_sub(note.at_ms) <= NOTE_LIFETIME_MS).then_some(note)
 }
 
