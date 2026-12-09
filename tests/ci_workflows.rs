@@ -4845,7 +4845,7 @@ printf '%s\n' "$json" | jq -r "$filter"
 
     let base = support::scratch_dir("ls-macos-resolve");
     fs::create_dir_all(base.join("bin")).unwrap();
-    support::write_executable(&base.join("bin/gh"), &fake_gh);
+    support::write_executable(base.join("bin/gh"), &fake_gh);
     let path = format!(
         "{}:{}",
         base.join("bin").display(),
