@@ -25,6 +25,13 @@ if [ -n "${FAKE_GH_HANG:-}" ]; then exec sleep 30; fi
 printf '%s\n' "$FAKE_RUNS"
 "#,
         );
+        support::write_prewarmed_executable(
+            root.join("bin/git"),
+            r#"#!/bin/sh
+if [ -n "${FAKE_GIT_LOG:-}" ]; then printf '%s\n' "$*" >> "$FAKE_GIT_LOG"; fi
+exec /usr/bin/git "$@"
+"#,
+        );
         let repo = root.join("repo");
         fs::create_dir(&repo).unwrap();
         support::git(&repo, &["init", "-q", "-b", "trunk"]);
@@ -428,4 +435,124 @@ fn one_repository_and_commit_is_checked_once() {
     );
     assert_eq!(stdout, "");
     assert_eq!(calls.len(), 1, "{calls:?}");
+}
+
+#[test]
+fn a_continued_line_keeps_its_flags_with_the_close() {
+    let f = Fixture::new();
+    let (stdout, calls) = f.run(
+        "gh issue close 5 \\\n  --reason \"not planned\"",
+        red_runs(),
+        None,
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty(), "{calls:?}");
+
+    let (stdout, calls) = f.run("gh issue close 5 \\\n  -R acme/widgets", red_runs(), None);
+    assert!(denial(&stdout).contains("Check: failure"));
+    assert!(calls[0].ends_with("-R acme/widgets"), "{calls:?}");
+
+    let command = format!("gh issue close 5 \\\n  --comment \"fixed in {}\"", f.landed);
+    let (stdout, calls) = f.run(&command, green(), None);
+    assert_eq!(stdout, "");
+    assert!(
+        calls[0].contains(&format!("--commit {} ", f.landed)),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn gh_api_sending_an_issue_a_json_body_is_a_completed_close() {
+    let f = Fixture::new();
+    for command in [
+        "gh api repos/acme/widgets/issues/5 -X PATCH --input - <<'EOF'\n{\"state\":\"closed\"}\nEOF",
+        "echo '{\"state\":\"closed\"}' | gh api repos/acme/widgets/issues/5 --method PATCH --input -",
+        "gh api repos/acme/widgets/issues/5 --input body.json",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert!(
+            calls[0].ends_with("-R acme/widgets"),
+            "{command}: {calls:?}"
+        );
+    }
+    for command in [
+        "gh api repos/acme/widgets/issues/5/comments --input body.json",
+        "gh api -X GET repos/acme/widgets/issues/5 --input body.json",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert_eq!(stdout, "", "{command}");
+        assert!(calls.is_empty(), "{command}: {calls:?}");
+    }
+}
+
+#[test]
+fn full_api_urls_placeholders_upper_case_states_and_hashes_are_read() {
+    let f = Fixture::new();
+    for (command, repo) in [
+        (
+            "gh api -X PATCH https://api.github.com/repos/acme/widgets/issues/5 -f state=closed",
+            Some("acme/widgets"),
+        ),
+        (
+            "gh api -X PATCH repos/acme/widgets/issues/5 -f state=CLOSED",
+            Some("acme/widgets"),
+        ),
+        (
+            "gh api -X PATCH repos/:owner/:repo/issues/5 -f state=closed",
+            None,
+        ),
+        (
+            "gh api graphql -f query='mutation { updateIssue(input: {id: \"I_1\", state: CLOSED}) { issue { id } } }'",
+            None,
+        ),
+        (
+            "GH api graphql -f query='mutation { CLOSEISSUE(input: {issueId: \"I_1\"}) { clientMutationId } }'",
+            None,
+        ),
+        (
+            "gh issue close 5 -c done#3 -R acme/widgets",
+            Some("acme/widgets"),
+        ),
+        (
+            "gh issue close 5 -c \"#12 covers it\" -R acme/widgets",
+            Some("acme/widgets"),
+        ),
+        ("gh issue close 5 # --reason \"not planned\"", None),
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+        match repo {
+            Some(repo) => assert!(
+                calls[0].ends_with(&format!("-R {repo}")),
+                "{command}: {calls:?}"
+            ),
+            None => assert!(!calls[0].contains("-R"), "{command}: {calls:?}"),
+        }
+    }
+}
+
+#[test]
+fn an_expired_deadline_starts_no_child() {
+    let f = Fixture::new();
+    let git_log = f.root.join("git.log");
+    let event = f
+        .event("gh issue close 12", &f.root.join("repo"))
+        .to_string();
+    let (stdout, calls) = f.run_raw(
+        &event,
+        &[
+            ("FAKE_RUNS", green().to_string()),
+            ("FAKE_GIT_LOG", git_log.display().to_string()),
+            ("ISSUE_CLOSE_GUARD_DEADLINE_S", "0".to_owned()),
+        ],
+    );
+    assert!(denial(&stdout).contains("in time"), "{stdout}");
+    assert!(calls.is_empty(), "{calls:?}");
+    support::holds_for(
+        "no git started past the deadline",
+        std::time::Duration::from_secs(1),
+        || !git_log.exists(),
+    );
 }

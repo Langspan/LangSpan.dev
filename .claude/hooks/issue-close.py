@@ -2,7 +2,9 @@
 
 Claude Code sends the Bash call as JSON on stdin. A command that closes no
 issue passes at once, with no output and no `gh` call. A close is
-`gh issue close` or `gh api` setting an issue's state to closed. One with
+`gh issue close`, a GraphQL closeIssue or updateIssue to CLOSED, or
+`gh api` on an issue with state=closed or a JSON body (`--input`), whose
+state can't be read. One with
 reason "not planned" always passes. Any other close names a commit: the first
 7-40 digit hex SHA in `--comment` that is on origin/trunk, else origin/trunk's
 head. Every workflow run on trunk for that commit must have finished with
@@ -22,18 +24,24 @@ import subprocess
 import sys
 import time
 
-CLOSE = re.compile(r"\bgh\b[\s\S]*close")
+GH = re.compile(r"\bgh\b", re.I)
+MAY_CLOSE = re.compile(r"close|\bapi\b", re.I)
 SHA = re.compile(r"\b[0-9a-fA-F]{7,40}\b")
 ISSUE_URL = re.compile(r"^https?://[^/]+/([^/]+/[^/]+)/issues/\d+")
-ISSUE_PATH = re.compile(r"^/?repos/([^/]+)/([^/]+)/issues/\d+/?$")
+ISSUE_PATH = re.compile(r"^(?:https?://[^/]+)?/?repos/([^/]+)/([^/]+)/issues/\d+/?$")
+GRAPHQL_CLOSE = re.compile(r"closeIssue|updateIssue[\s\S]*\bstate\s*:\s*CLOSED", re.I)
 PUNCTUATION = "();<>|&\n"
 CLOSE_FLAGS = {"-R": "repo", "--repo": "repo", "-r": "reason", "--reason": "reason",
                "-c": "comment", "--comment": "comment", "--duplicate-of": None}
 API_FLAGS = {"-X": "method", "--method": "method", "-f": "field", "-F": "field",
              "--field": "field", "--raw-field": "field", "-H": None, "--header": None,
-             "-q": None, "--jq": None, "-t": None, "--template": None, "--input": None,
+             "-q": None, "--jq": None, "-t": None, "--template": None, "--input": "input",
              "-p": None, "--preview": None, "--hostname": None, "--cache": None}
 DEADLINE_S = 20.0
+
+
+def may_close(text):
+    return bool(GH.search(text) and MAY_CLOSE.search(text))
 
 
 class Deny(Exception):
@@ -49,9 +57,36 @@ def deny(reason):
     sys.exit(0)
 
 
+def without_comments(command):
+    """COMMAND with line continuations joined and its unquoted `#` comments left out."""
+    out, quote, at = [], None, 0
+    while at < len(command):
+        char = command[at]
+        if char == "\\" and quote != "'" and command[at + 1:at + 2] == "\n":
+            out.append(" ")
+            at += 2
+            continue
+        if char == "\\" and quote != "'" and at + 1 < len(command):
+            out.append(command[at:at + 2])
+            at += 2
+            continue
+        if quote:
+            quote = None if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (not out or out[-1] in " \t\r" + PUNCTUATION):
+            end = command.find("\n", at)
+            at = len(command) if end < 0 else end
+            continue
+        out.append(char)
+        at += 1
+    return "".join(out)
+
+
 def segments(command):
     """COMMAND's simple commands, split at newlines and shell operators."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=PUNCTUATION)
+    lexer = shlex.shlex(without_comments(command), posix=True, punctuation_chars=PUNCTUATION)
+    lexer.commenters = ""
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     segment = []
@@ -89,7 +124,7 @@ def closes(command):
     """Each close in COMMAND as a dict of repo, reason and comment."""
     found = []
     for segment in segments(command):
-        at = next((i for i, word in enumerate(segment) if os.path.basename(word) == "gh"), None)
+        at = next((i for i, word in enumerate(segment) if os.path.basename(word).lower() == "gh"), None)
         if at is None:
             continue
         env_repo = next((w.split("=", 1)[1] for w in segment[:at] if w.startswith("GH_REPO=")), None)
@@ -120,14 +155,16 @@ def close_args(args, global_values):
 
 def api_close(values, words):
     fields = dict(f.partition("=")[::2] for f in values.get("field", []))
-    if "closeIssue" in " ".join(values.get("field", [])):
-        reason = "not planned" if "NOT_PLANNED" in " ".join(values["field"]) else ""
-        return {"repo": None, "reason": reason, "comment": ""}
+    text = " ".join(values.get("field", []))
+    if GRAPHQL_CLOSE.search(text):
+        return {"repo": None, "reason": "not planned" if "NOT_PLANNED" in text.upper() else "", "comment": ""}
     path = ISSUE_PATH.match(words[0]) if words else None
-    if not path or fields.get("state", "").strip().lower() != "closed":
+    method = (values.get("method") or ["POST"])[-1].upper()
+    closed = fields.get("state", "").strip().lower() == "closed"
+    if not path or method == "GET" or not (closed or values.get("input")):
         return None
     owner, name = path.groups()
-    repo = None if "{" in owner + name else f"{owner}/{name}"
+    repo = None if "{" in owner + name or ":" in owner + name else f"{owner}/{name}"
     return {"repo": repo, "reason": fields.get("state_reason", ""), "comment": ""}
 
 
@@ -140,6 +177,7 @@ def remaining(deadline):
 
 def run(argv, cwd, deadline):
     """(exit status, stdout, stderr) of ARGV, killed with its children at DEADLINE."""
+    remaining(deadline)
     child = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True, start_new_session=True)
     try:
@@ -214,10 +252,10 @@ def guard(raw):
         command = event["tool_input"]["command"]
         cwd = event.get("cwd") or os.getcwd()
     except (ValueError, KeyError, TypeError, AttributeError):
-        if CLOSE.search(raw):
+        if may_close(raw):
             raise Deny("the hook input is unreadable and may close an issue.") from None
         return
-    if not isinstance(command, str) or not CLOSE.search(command):
+    if not isinstance(command, str) or not may_close(command):
         return
     deadline = time.monotonic() + min(DEADLINE_S, float(os.environ.get("ISSUE_CLOSE_GUARD_DEADLINE_S", DEADLINE_S)))
     try:

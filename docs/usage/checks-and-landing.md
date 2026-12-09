@@ -431,8 +431,11 @@ or revert and closes the issue after the repaired postsubmit passes.
 Claude Code sessions in this repository can close an issue as completed only
 on green trunk CI. A `PreToolUse` hook in `.claude/settings.json` runs
 `.claude/hooks/issue-close.py` before each Bash call. It reads each command
-on each line and between shell operators. A close is `gh issue close`, or
-`gh api` setting `repos/OWNER/REPO/issues/N` to `state=closed`. A command
+on each line and between shell operators, with continued lines joined and
+`#` comments left out. A close is `gh issue close`; `gh api` on
+`repos/OWNER/REPO/issues/N` with `state=closed`, or with a JSON body
+(`--input`), whose state the hook can't read; or a GraphQL `closeIssue`, or
+`updateIssue` to `CLOSED`. A command
 that closes no issue passes at once, without a `gh` call, and a close with
 reason "not planned" always passes. For any other close the hook picks a
 commit: the first 7 to 40 digit hex ID in `--comment` that is on
