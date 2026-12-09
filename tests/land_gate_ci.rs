@@ -283,6 +283,16 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
     }
 }
 
+fn ratchets_and_content_lanes() -> [Value; 2] {
+    let script = |name: &str, flag: &str| {
+        json!(["python3", "-I", "-B", format!("scripts/{name}"), flag, "."])
+    };
+    [
+        json!([[20, script("ratchets.py", "--check")]]),
+        json!([[24, script("content-check.py", "--committed")]]),
+    ]
+}
+
 fn lane_seconds(lane: &Value) -> u64 {
     lane.as_array()
         .unwrap()
@@ -396,25 +406,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     ] {
         assert_eq!(commands[index], expected);
     }
-    for (lane, expected) in [
-        (
-            2,
-            json!(["python3", "-I", "-B", "scripts/ratchets.py", "--check", "."]),
-        ),
-        (
-            3,
-            json!([
-                "python3",
-                "-I",
-                "-B",
-                "scripts/content-check.py",
-                "--committed",
-                "."
-            ]),
-        ),
-    ] {
-        assert_eq!(lanes[lane][0][1], expected);
-    }
+    assert_eq!(lanes[2..], ratchets_and_content_lanes());
     assert_eq!(
         lanes[1][0][1],
         json!([
@@ -442,7 +434,10 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         assert!(plan[2][1].as_array().unwrap().is_empty());
         let checks = plan[2][0].as_array().unwrap();
         assert_eq!(checks.len(), 5);
-        assert_eq!(plan[2].as_array().unwrap().len(), 4);
+        assert_eq!(
+            plan[2].as_array().unwrap()[2..],
+            ratchets_and_content_lanes()
+        );
         assert!(checks.iter().all(|step| step[1][0] == "python3"));
         assert!(
             checks
