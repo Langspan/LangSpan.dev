@@ -112,9 +112,12 @@ import json
 import os
 import platform
 import re
+import shutil
 import signal
 import subprocess
 import sys
+import sysconfig
+import tempfile
 import time
 
 NEXTEST = re.compile(r"Summary \[[^\]]*\]\s+(\d+) tests? run: (.*)")
@@ -445,15 +448,48 @@ def reexec_into_venv(argv):
 
 def setup_problem():
     (low, high), found = WHEEL_PYTHONS, tuple(sys.version_info[:2])
-    if not low <= found <= high:
-        return (
-            f"Python {found[0]}.{found[1]} at {sys.executable} has no pinned parser wheel; "
-            f"run setup with Python {low[0]}.{low[1]} to {high[0]}.{high[1]}"
-        )
     machine = (sys.platform, platform.machine().lower())
-    if machine not in WHEEL_PLATFORMS:
-        return f"{machine[0]} {machine[1]} has no pinned parser wheel (macOS arm64 or Linux x86_64 only)"
-    return None
+    problem = None
+    if sys.implementation.name != "cpython":
+        problem = f"{sys.implementation.name} at {sys.executable} is not CPython"
+    elif not low <= found <= high:
+        problem = f"Python {found[0]}.{found[1]} at {sys.executable} is outside the pinned range"
+    elif sysconfig.get_config_var("Py_GIL_DISABLED"):
+        problem = f"Python {found[0]}.{found[1]} at {sys.executable} is a free-threaded build"
+    elif machine not in WHEEL_PLATFORMS:
+        problem = f"{machine[0]} {machine[1]} is not a pinned platform"
+    elif machine[0] == "linux" and platform.libc_ver()[0] != "glibc":
+        problem = "this Linux does not use glibc"
+    if problem is None:
+        return None
+    return (
+        f"{problem}; the pinned parser wheels cover CPython {low[0]}.{low[1]} to {high[0]}.{high[1]} "
+        "(not free-threaded) on macOS arm64 or Linux x86_64 with glibc"
+    )
+
+
+def install_venv(venv, requirements):
+    subprocess.run([sys.executable, "-I", "-m", "venv", venv], check=True)
+    python = venv_python(venv)
+    subprocess.run(
+        [python, "-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
+         "--only-binary=:all:", "--require-hashes", "-r", requirements],
+        check=True,
+    )
+    subprocess.run([python, "-I", "-c", "import tree_sitter, tree_sitter_rust"], check=True)
+
+
+def swap_in(staged, venv, scratch):
+    if not os.path.lexists(venv):
+        os.rename(staged, venv)
+        return
+    old = os.path.join(scratch, "old")
+    os.rename(venv, old)
+    try:
+        os.rename(staged, venv)
+    except OSError:
+        os.rename(old, venv)
+        raise
 
 
 def setup():
@@ -466,15 +502,18 @@ def setup():
         print(f"test-integrity: setup refused, venv not touched: {problem}", file=sys.stderr)
         return 2
     venv = venv_dir()
-    os.makedirs(os.path.dirname(venv), exist_ok=True)
-    subprocess.run([sys.executable, "-I", "-m", "venv", "--clear", venv], check=True)
-    python = venv_python(venv)
-    subprocess.run(
-        [python, "-I", "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
-         "--only-binary=:all:", "--require-hashes", "-r", requirements],
-        check=True,
-    )
-    subprocess.run([python, "-I", "-c", "import tree_sitter, tree_sitter_rust"], check=True)
+    parent = os.path.dirname(venv)
+    os.makedirs(parent, exist_ok=True)
+    scratch = tempfile.mkdtemp(prefix=f".{os.path.basename(venv)}-setup-", dir=parent)
+    try:
+        staged = os.path.join(scratch, "new")
+        install_venv(staged, requirements)
+        swap_in(staged, venv, scratch)
+    except (OSError, subprocess.CalledProcessError) as err:
+        print(f"test-integrity: setup failed, existing venv kept: {err}", file=sys.stderr)
+        return 1
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
     print(f"test-integrity: parse engine ready in {venv}")
     return 0
 

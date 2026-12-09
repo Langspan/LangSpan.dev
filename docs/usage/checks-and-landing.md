@@ -245,9 +245,11 @@ which installs the hash-pinned wheels in
 `scripts/ratchets/test-integrity-requirements.txt` into
 `langspan/test-integrity-venv` under the repository's Git common directory, so
 every worktree and gate checkout shares it. Run it with CPython 3.11 to 3.15
-on macOS arm64 or Linux x86_64, the only interpreters with a pinned wheel;
-any other is refused before the venv is touched, so an existing venv
-survives. The venv and its cache of `mod`
+(not free-threaded) on macOS arm64 or Linux x86_64 with glibc, the only
+interpreters with a pinned wheel; any other is refused before the venv is
+touched. Setup builds the new venv beside the old one and swaps it in only
+after the install and import check pass, so a failed setup leaves an
+existing venv as it was. The venv and its cache of `mod`
 declarations are trusted inputs, like `.git/hooks`;
 `LANGSPAN_TEST_INTEGRITY_VENV` overrides the location. Without the venv the
 text engine runs alone, and both the summary line and `engine_warning` say so.

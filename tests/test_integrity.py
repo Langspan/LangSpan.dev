@@ -5,10 +5,14 @@ import io
 import json
 import os
 from pathlib import Path
+import platform
 import runpy
+import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -906,36 +910,104 @@ class TestIntegrityDiffParseEngine(TestIntegrityDiff):
 
 
 class TestIntegritySetup(unittest.TestCase):
-    def test_setup_refuses_an_unsupported_interpreter_before_touching_the_venv(self):
-        setup = runpy.run_path(str(SCRIPT))["setup"]
-        real_run = subprocess.run
+    SUPPORTED = {"version": (3, 12, 1, "final", 0), "impl": "cpython", "gil_disabled": None,
+                 "platform": "darwin", "machine": "arm64", "libc": ("", "")}
 
-        def only_venv(cmd, *args, **kwargs):
-            if "venv" not in cmd:
+    def setUp(self):
+        self.setup = runpy.run_path(str(SCRIPT))["setup"]
+        self.real_run = subprocess.run
+        self._dir = tempfile.TemporaryDirectory(prefix="ls-ti-setup-")
+        self.addCleanup(self._dir.cleanup)
+        self.parent = Path(self._dir.name)
+        self.venv = self.parent / "venv"
+
+    def fresh_parent(self):
+        for entry in self.parent.iterdir():
+            shutil.rmtree(entry) if entry.is_dir() and not entry.is_symlink() else entry.unlink()
+
+    def working_venv(self):
+        self.venv.mkdir()
+        (self.venv / "sentinel.txt").write_bytes(b"working venv\n")
+
+    def assert_venv_untouched(self):
+        self.assertEqual(sorted(p.name for p in self.parent.iterdir()), ["venv"])
+        self.assertEqual(sorted(p.name for p in self.venv.iterdir()), ["sentinel.txt"])
+        self.assertEqual((self.venv / "sentinel.txt").read_bytes(), b"working venv\n")
+
+    def stub(self, fail=None):
+        def run(cmd, *args, **kwargs):
+            if "venv" in cmd:
+                return self.real_run(cmd, *args, **kwargs)
+            step = "pip" if "pip" in cmd else "import" if "-c" in cmd else None
+            if step is None:
                 raise RuntimeError(f"setup reached {cmd}")
-            return real_run(cmd, *args, **kwargs)
+            if step == fail:
+                raise subprocess.CalledProcessError(1, cmd)
+            return subprocess.CompletedProcess(cmd, 0)
+        return run
 
-        for version in ((3, 9, 6, "final", 0), (3, 10, 14, "final", 0), (3, 16, 0, "final", 0)):
-            with self.subTest(version=version[:2]), tempfile.TemporaryDirectory(prefix="ls-ti-setup-") as td:
-                venv = Path(td) / "venv"
-                sentinel = venv / "sentinel.txt"
-                venv.mkdir()
-                sentinel.write_bytes(b"working venv\n")
-                err = io.StringIO()
-                with mock.patch.dict(os.environ, {"LANGSPAN_TEST_INTEGRITY_VENV": str(venv)}), \
-                        mock.patch.object(sys, "version_info", version), \
-                        mock.patch.object(subprocess, "run", side_effect=only_venv), \
-                        contextlib.redirect_stderr(err):
-                    try:
-                        code = setup()
-                    except Exception as exc:
-                        code = exc
-                self.assertEqual(sorted(p.name for p in venv.iterdir()), ["sentinel.txt"])
-                self.assertEqual(sentinel.read_bytes(), b"working venv\n")
-                self.assertEqual(code, 2, err.getvalue())
-                self.assertIn(f"Python {version[0]}.{version[1]}", err.getvalue())
-                self.assertIn("3.11", err.getvalue())
+    def run_setup(self, run, **changes):
+        seams = {**self.SUPPORTED, **changes}
+        real_config = sysconfig.get_config_var
+        implementation = types.SimpleNamespace(**{**vars(sys.implementation), "name": seams["impl"]})
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"LANGSPAN_TEST_INTEGRITY_VENV": str(self.venv)}), \
+                mock.patch.object(sys, "version_info", seams["version"]), \
+                mock.patch.object(sys, "implementation", implementation), \
+                mock.patch.object(sys, "platform", seams["platform"]), \
+                mock.patch.object(platform, "machine", return_value=seams["machine"]), \
+                mock.patch.object(platform, "libc_ver", return_value=seams["libc"]), \
+                mock.patch.object(sysconfig, "get_config_var",
+                                  side_effect=lambda name: seams["gil_disabled"] if name == "Py_GIL_DISABLED"
+                                  else real_config(name)), \
+                mock.patch.object(subprocess, "run", side_effect=run), \
+                contextlib.redirect_stderr(err):
+            try:
+                return self.setup(), err.getvalue()
+            except Exception as exc:
+                return exc, err.getvalue()
 
+    def test_setup_refuses_an_interpreter_without_a_pinned_wheel_before_touching_the_venv(self):
+        cases = {
+            "python 3.9": ({"version": (3, 9, 6, "final", 0)}, "Python 3.9"),
+            "python 3.10": ({"version": (3, 10, 14, "final", 0)}, "Python 3.10"),
+            "python 3.16": ({"version": (3, 16, 0, "final", 0)}, "Python 3.16"),
+            "pypy": ({"impl": "pypy"}, "pypy"),
+            "free-threaded": ({"version": (3, 13, 1, "final", 0), "gil_disabled": 1}, "free-threaded"),
+            "linux aarch64": ({"platform": "linux", "machine": "aarch64", "libc": ("glibc", "2.39")}, "aarch64"),
+            "linux musl": ({"platform": "linux", "machine": "x86_64", "libc": ("", "")}, "glibc"),
+        }
+        for label, (changes, needle) in cases.items():
+            with self.subTest(label):
+                self.fresh_parent()
+                self.working_venv()
+                code, err = self.run_setup(self.stub(), **changes)
+                self.assert_venv_untouched()
+                self.assertEqual(code, 2, err)
+                self.assertIn(needle, err)
+                self.assertIn("3.11", err)
+
+    def test_a_failed_install_leaves_the_working_venv_and_no_staging_dir(self):
+        for fail in ("pip", "import"):
+            with self.subTest(fail):
+                self.fresh_parent()
+                self.working_venv()
+                code, err = self.run_setup(self.stub(fail=fail))
+                self.assert_venv_untouched()
+                self.assertEqual(code, 1, err)
+                self.assertIn("existing venv kept", err)
+
+    def test_a_successful_install_replaces_or_creates_the_venv(self):
+        for existing in (True, False):
+            with self.subTest(existing=existing):
+                self.fresh_parent()
+                if existing:
+                    self.working_venv()
+                code, err = self.run_setup(self.stub(), platform="linux", machine="x86_64", libc=("glibc", "2.39"))
+                self.assertEqual(code, 0, err)
+                self.assertEqual(sorted(p.name for p in self.parent.iterdir()), ["venv"])
+                self.assertTrue((self.venv / "pyvenv.cfg").is_file())
+                self.assertFalse((self.venv / "sentinel.txt").exists())
 
 if __name__ == "__main__":
     unittest.main()
