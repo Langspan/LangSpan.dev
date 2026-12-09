@@ -19,6 +19,12 @@ impl Fixture {
         support::write_prewarmed_executable(
             root.join("bin/gh"),
             r#"#!/bin/sh
+if [ "$1 $2" = "issue view" ]; then
+  printf '%s\n' "$*" >> "${FAKE_VIEW_LOG:-/dev/null}"
+  if [ -n "${FAKE_VIEW_ERROR:-}" ]; then echo "$FAKE_VIEW_ERROR" >&2; exit 1; fi
+  if [ -z "${FAKE_LABELS:-}" ]; then echo '{"labels":[]}'; else printf '%s\n' "$FAKE_LABELS"; fi
+  exit 0
+fi
 printf '%s\n' "$*" >> "$FAKE_GH_LOG"
 if [ -n "${FAKE_GH_ERROR:-}" ]; then echo "$FAKE_GH_ERROR" >&2; exit 1; fi
 if [ -n "${FAKE_GH_HANG:-}" ]; then exec sleep 30; fi
@@ -738,4 +744,98 @@ fn heredoc_prose_beside_a_command_that_closes_nothing_or_not_planned_passes() {
         calls[0].contains(&format!("--commit {} ", f.landed)),
         "{calls:?}"
     );
+}
+
+fn labeled_trunk_red() -> String {
+    json!({"labels": [{"name": "bug"}, {"name": "trunk-red"}]}).to_string()
+}
+
+#[test]
+fn closing_a_trunk_red_issue_needs_green_trunk_ci_whatever_the_reason() {
+    let f = Fixture::new();
+    let views = f.root.join("views.log");
+    for command in [
+        "gh issue close 7 --reason \"not planned\"",
+        "gh issue close 7 -R acme/widgets -r 'not planned'",
+        "gh api -X PATCH repos/acme/widgets/issues/7 -f state=closed -f state_reason=not_planned",
+    ] {
+        let event = f.event(command, &f.root.join("repo")).to_string();
+        let red_env = [
+            ("FAKE_RUNS", red_runs().to_string()),
+            ("FAKE_LABELS", labeled_trunk_red()),
+            ("FAKE_VIEW_LOG", views.display().to_string()),
+        ];
+        let (stdout, calls) = f.run_raw(&event, &red_env);
+        let reason = denial(&stdout);
+        assert!(
+            reason.contains("#7 is labeled trunk-red"),
+            "{command}: {reason}"
+        );
+        assert!(reason.contains("Check: failure"), "{command}: {reason}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+        let viewed = fs::read_to_string(&views).unwrap();
+        assert!(
+            viewed.lines().last().unwrap().starts_with("issue view 7 "),
+            "{viewed}"
+        );
+        if command.contains("acme/widgets") {
+            assert!(
+                viewed.lines().last().unwrap().ends_with("-R acme/widgets"),
+                "{viewed}"
+            );
+        }
+
+        let green_env = [
+            ("FAKE_RUNS", green().to_string()),
+            ("FAKE_LABELS", labeled_trunk_red()),
+        ];
+        let (stdout, calls) = f.run_raw(&event, &green_env);
+        assert_eq!(stdout, "", "{command}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+    }
+}
+
+#[test]
+fn a_not_planned_close_denies_when_the_labels_cannot_be_read_and_passes_without_trunk_red() {
+    let f = Fixture::new();
+    let event = f
+        .event(
+            "gh issue close 7 --reason 'not planned'",
+            &f.root.join("repo"),
+        )
+        .to_string();
+    let (stdout, calls) = f.run_raw(
+        &event,
+        &[
+            ("FAKE_RUNS", green().to_string()),
+            ("FAKE_VIEW_ERROR", "HTTP 401: Bad credentials".to_owned()),
+        ],
+    );
+    assert!(denial(&stdout).contains("HTTP 401"), "{stdout}");
+    assert!(calls.is_empty(), "{calls:?}");
+
+    let (stdout, calls) = f.run_raw(
+        &event,
+        &[
+            ("FAKE_RUNS", red_runs().to_string()),
+            (
+                "FAKE_LABELS",
+                json!({"labels": [{"name": "bug"}]}).to_string(),
+            ),
+        ],
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn a_not_planned_graphql_close_of_an_unknown_issue_needs_green_trunk_ci() {
+    let f = Fixture::new();
+    let (stdout, calls) = f.run(
+        "gh api graphql -f query='mutation { closeIssue(input: {issueId: \"I_1\", stateReason: NOT_PLANNED}) { issue { id } } }'",
+        red_runs(),
+        None,
+    );
+    assert!(denial(&stdout).contains("Check: failure"), "{stdout}");
+    assert_eq!(calls.len(), 1, "{calls:?}");
 }

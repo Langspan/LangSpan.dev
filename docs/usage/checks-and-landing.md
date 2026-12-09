@@ -451,8 +451,12 @@ unclosed quote, the hook denies it if `gh` appears outside that data. A close is
 read; or `gh api graphql` with `closeIssue`, `updateIssue` to `CLOSED`, a
 field set to `CLOSED`, or a query it can't read (`--input`, an `@file`
 field, or `$(...)` or backticks in a field). A command
-that closes no issue passes at once, without a `gh` call, and a close with
-reason "not planned" always passes. For any other close the hook picks a
+that closes no issue passes at once, without a `gh` call. A close with
+reason "not planned" passes unless the issue is labeled `trunk-red`, which
+the hook reads with one `gh issue view`, or the close names no issue number
+(a GraphQL close). Those need green trunk CI like any other close, so closing
+the red issue can't unblock the gate; a `gh issue view` failure denies the
+call. For any other close the hook picks a
 commit: the first 7 to 40 digit hex ID in `--comment` that is on
 `origin/trunk`, or else the head of `origin/trunk`. It lists that commit's
 workflow runs on `trunk` with `gh run list --branch trunk --commit SHA`, and

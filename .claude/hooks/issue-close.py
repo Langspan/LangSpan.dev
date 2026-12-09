@@ -4,8 +4,9 @@ Claude Code sends the Bash call as JSON on stdin. A command that closes no
 issue passes at once, with no output and no `gh` call. A close is
 `gh issue close`, a GraphQL closeIssue or updateIssue to CLOSED, or
 `gh api` on an issue with state=closed or a JSON body (`--input`), whose
-state can't be read. One with
-reason "not planned" always passes. Any other close names a commit: the first
+state can't be read. One with reason "not planned" passes unless the issue is
+labeled trunk-red (read with one `gh issue view`) or has no number here, so the
+red issue can't be closed to unblock the gate. Any other close names a commit: the first
 7-40 digit hex SHA in `--comment` that is on origin/trunk, else origin/trunk's
 head. Every workflow run on trunk for that commit must have finished with
 conclusion success. No runs, a run still going, a `gh` or `git` failure, a
@@ -30,8 +31,8 @@ SHELL_FED = re.compile(r"\b(?:ba|z|da|k|fi)?sh\b|\b(?:ssh|eval|source|xargs|pyth
                        r"|\$\{?SHELL\b")
 MAY_CLOSE = re.compile(r"close|\bapi\b", re.I)
 SHA = re.compile(r"\b[0-9a-fA-F]{7,40}\b")
-ISSUE_URL = re.compile(r"^https?://[^/]+/([^/]+/[^/]+)/issues/\d+")
-ISSUE_PATH = re.compile(r"^(?:https?://[^/]+)?/?repos/([^/]+)/([^/]+)/issues/\d+/?$")
+ISSUE_URL = re.compile(r"^https?://[^/]+/([^/]+/[^/]+)/issues/(\d+)")
+ISSUE_PATH = re.compile(r"^(?:https?://[^/]+)?/?repos/([^/]+)/([^/]+)/issues/(\d+)/?$")
 GRAPHQL_CLOSE = re.compile(r"closeIssue|updateIssue[\s\S]*\bstate\s*:\s*CLOSED", re.I)
 PUNCTUATION = "();<>|&\n"
 CLOSE_FLAGS = {"-R": "repo", "--repo": "repo", "-r": "reason", "--reason": "reason",
@@ -232,10 +233,12 @@ def close_args(args, global_values):
     issue = words[2] if len(words) > 2 else ""
     url = ISSUE_URL.match(issue)
     repo = (values.get("repo") or global_values.get("repo") or [None])[-1]
+    number = url.group(2) if url else issue.lstrip("#") if issue.lstrip("#").isdigit() else None
     return {
         "repo": repo or (url.group(1) if url else None),
         "reason": (values.get("reason") or [""])[-1],
         "comment": " ".join(values.get("comment", [])),
+        "issue": number,
     }
 
 
@@ -248,15 +251,16 @@ def api_close(values, words):
     if GRAPHQL_CLOSE.search(text) or graphql and (
             values.get("input") or query in unread or "mutation" in query.lower() and (
                 unread or any(v.strip().upper() == "CLOSED" for v in fields.values()))):
-        return {"repo": None, "reason": "not planned" if "NOT_PLANNED" in text.upper() else "", "comment": ""}
+        return {"repo": None, "reason": "not planned" if "NOT_PLANNED" in text.upper() else "", "comment": "",
+                "issue": None}
     path = ISSUE_PATH.match(words[0]) if words else None
     method = (values.get("method") or ["POST"])[-1].upper()
     closed = fields.get("state", "").strip().lower() == "closed"
     if not path or method == "GET" or not (closed or values.get("input")):
         return None
-    owner, name = path.groups()
+    owner, name, number = path.groups()
     repo = None if "{" in owner + name or ":" in owner + name else f"{owner}/{name}"
-    return {"repo": repo, "reason": fields.get("state_reason", ""), "comment": ""}
+    return {"repo": repo, "reason": fields.get("state_reason", ""), "comment": "", "issue": number}
 
 
 def remaining(deadline):
@@ -337,6 +341,25 @@ def check_green(gh, repo, commit, label, cwd, deadline):
                    "until trunk CI passes, or close it with --reason \"not planned\" if it isn't fixed.")
 
 
+def trunk_red(gh, close, cwd, deadline):
+    """Whether the issue CLOSE names carries the trunk-red label; an unknown issue counts as one."""
+    if close["issue"] is None:
+        return True
+    argv = [gh, "issue", "view", close["issue"], "--json", "labels"]
+    if close["repo"]:
+        argv += ["-R", close["repo"]]
+    status, out, err = run(argv, cwd, deadline)
+    if status != 0:
+        detail = (err.strip().splitlines() or [f"exit {status}"])[-1]
+        raise Deny(f"`gh issue view` failed ({detail}), so whether #{close['issue']} is labeled trunk-red "
+                   "is unknown. Run `gh auth status` and try again.")
+    try:
+        labels = {str(label["name"]) for label in json.loads(out)["labels"]}
+    except (ValueError, TypeError, KeyError):
+        raise Deny(f"`gh issue view` printed no labels for #{close['issue']}.") from None
+    return "trunk-red" in labels
+
+
 def guard(raw):
     try:
         event = json.loads(raw)
@@ -360,13 +383,23 @@ def guard(raw):
         raise Deny(f"can't read the command ({error}); write the close as a plain command.") from None
     checked = set()
     for close in found:
-        if close["reason"].strip().lower().replace("_", " ") == "not planned":
-            continue
         gh = gh_path()
+        red_issue = False
+        if close["reason"].strip().lower().replace("_", " ") == "not planned":
+            red_issue = trunk_red(gh, close, cwd, deadline)
+            if not red_issue:
+                continue
         commit, label = landing_commit(cwd, close["comment"], deadline)
         if (close["repo"], commit) in checked:
             continue
-        check_green(gh, close["repo"], commit, label, cwd, deadline)
+        try:
+            check_green(gh, close["repo"], commit, label, cwd, deadline)
+        except Deny as reason:
+            if not red_issue:
+                raise
+            which = (f"#{close['issue']} is labeled trunk-red" if close["issue"]
+                     else "this close names no issue number, so it may be the trunk-red issue")
+            raise Deny(f"{which}, and closing that for any reason needs green trunk CI: {reason}") from None
         checked.add((close["repo"], commit))
 
 
