@@ -1,4 +1,8 @@
-"""Unit tests for scripts/test-integrity.py diff and --json output."""
+"""Unit tests for scripts/test-integrity.py diff and --json output.
+
+TestIntegrityWithoutParser runs everywhere; TestIntegrityDiff needs the parse engine's venv
+(`python3 -I -B scripts/test-integrity.py setup`) and skips without it.
+"""
 
 import contextlib
 import io
@@ -39,8 +43,10 @@ VENV = parse_venv()
 NO_VENV = "no parse engine venv; run `python3 -I -B scripts/test-integrity.py setup`"
 
 
-class TestIntegrityDiff(unittest.TestCase):
-    engine = "text"
+class Fixture(unittest.TestCase):
+    """A repository with one Rust test, two test files, a golden file and a workflow."""
+
+    parser = False
 
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory(prefix="ls-test-integrity-")
@@ -50,8 +56,9 @@ class TestIntegrityDiff(unittest.TestCase):
             **os.environ,
             "GIT_CONFIG_GLOBAL": "/dev/null",
             "GIT_CONFIG_NOSYSTEM": "1",
-            "LANGSPAN_TEST_INTEGRITY_VENV": str(VENV if self.engine == "parse" else self.repo / "no-venv"),
+            "LANGSPAN_TEST_INTEGRITY_VENV": str(VENV if self.parser else self.repo / "no-venv"),
         }
+        self.env.pop("LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE", None)
         self.git("init", "-q", "-b", "trunk")
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.org")
@@ -80,161 +87,141 @@ class TestIntegrityDiff(unittest.TestCase):
         self.git("commit", "-qm", message)
         return self.git("rev-parse", "HEAD")
 
-    def run_integrity(self, *args):
+    def run_integrity(self, *args, env=None):
         return subprocess.run(
             [sys.executable, "-I", "-B", str(SCRIPT), *args],
             cwd=self.repo,
-            env=self.env,
+            env={**self.env, **(env or {})},
             capture_output=True,
             text=True,
             timeout=15,
         )
 
-    def test_clean_diff_writes_empty_json_and_exits_zero(self):
-        self.write("src/other.rs", "pub fn ok() -> usize { 1 }\n")
-        self.write("tests/golden/added.txt", "new golden\n")
-        head = self.commit("non-weakening addition")
-        out_json = self.repo / "findings.json"
+    @contextlib.contextmanager
+    def in_repo(self):
+        """Run in-process code in the fixture repository with the fixture's venv setting."""
+        old_cwd, old_venv = os.getcwd(), os.environ.get("LANGSPAN_TEST_INTEGRITY_VENV")
+        os.chdir(self.repo)
+        os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = self.env["LANGSPAN_TEST_INTEGRITY_VENV"]
+        try:
+            yield
+        finally:
+            os.chdir(old_cwd)
+            if old_venv is None:
+                os.environ.pop("LANGSPAN_TEST_INTEGRITY_VENV")
+            else:
+                os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = old_venv
 
-        plain = self.run_integrity("diff", "--base", self.base)
-        with_json = self.run_integrity(
-            "diff", "--base", self.base, "--json", str(out_json)
-        )
+    def tier1_record(self, base):
+        tier1 = runpy.run_path(str(TIER1))
+        with self.in_repo():
+            line = tier1["test_integrity_record"](base)
+        self.assertIsNotNone(line)
+        self.assertNotIn("\n", line)
+        return json.loads(line)
 
-        self.assertEqual(plain.returncode, 0, plain.stderr)
-        self.assertEqual(with_json.returncode, 0, with_json.stderr)
-        self.assertEqual(with_json.stdout, plain.stdout)
-        self.assertIn(
-            f"test-integrity: no test, assertion, golden file or test selection removed or weakened since {self.base[:10]}",
-            with_json.stdout,
-        )
-        data = json.loads(out_json.read_text(encoding="utf-8"))
-        if self.engine == "text":
-            warning = data.pop("engine_warning")
-            self.assertTrue(warning.startswith("parse engine unavailable: "), warning)
-            self.assertTrue(warning.endswith("; text engine only"), warning)
-        self.assertEqual(
-            data,
-            {"base": self.base, "head": head, "findings": []},
-        )
 
-    def test_flagged_diff_writes_structured_json_and_keeps_text_and_exit_one(self):
-        (self.repo / "tests/deleted.rs").unlink()
-        self.git("mv", "tests/renamed.rs", "tests/moved.rs")
-        self.write("tests/golden/sample.txt", "after\n")
-        self.write(".github/workflows/ci.yml", "name: Changed\n")
-        self.write(
-            "src/lib.rs",
-            "#[ignore = \"later\"]\nfn keeps_check() {\n}\n",
-        )
-        head = self.commit("flag every finding kind")
-        out_json = self.repo / "findings.json"
-
-        plain = self.run_integrity("diff", "--base", self.base)
-        with_json = self.run_integrity(
-            "diff", "--json", str(out_json), "--base", self.base
-        )
-
-        self.assertEqual(plain.returncode, 1, plain.stderr)
-        self.assertEqual(with_json.returncode, 1, with_json.stderr)
-        self.assertEqual(with_json.stdout, plain.stdout)
-
-        data = json.loads(out_json.read_text(encoding="utf-8"))
-        self.assertEqual(data["base"], self.base)
-        self.assertEqual(data["head"], head)
-        findings = data["findings"]
-        by_kind_path = {(item["kind"], item["path"]): item for item in findings}
-        self.assertEqual(
-            {item["kind"] for item in findings},
-            {
-                "deleted_test_file",
-                "renamed_test_file",
-                "changed_golden_file",
-                "changed_ci_or_selection",
-                "removed_test",
-                "removed_assertion",
-                "new_ignore_marker",
-            },
-        )
-        self.assertIn(("deleted_test_file", "tests/deleted.rs"), by_kind_path)
-        self.assertEqual(
-            by_kind_path[("renamed_test_file", "tests/renamed.rs")]["detail"],
-            "tests/renamed.rs -> tests/moved.rs",
-        )
-        self.assertIn(("changed_golden_file", "tests/golden/sample.txt"), by_kind_path)
-        self.assertIn(("changed_ci_or_selection", ".github/workflows/ci.yml"), by_kind_path)
-        self.assertEqual(
-            by_kind_path[("removed_test", "src/lib.rs")]["detail"], "#[test]"
-        )
-        self.assertEqual(
-            by_kind_path[("removed_assertion", "src/lib.rs")]["detail"],
-            "assert_eq!(1, 1);",
-        )
-        self.assertIn(
-            "#[ignore", by_kind_path[("new_ignore_marker", "src/lib.rs")]["detail"]
-        )
-
-        for item in findings:
-            self.assertEqual(set(item.keys()), {"kind", "path", "detail"})
-            self.assertTrue(item["detail"], f"empty detail for {item}")
+class TestIntegrityWithoutParser(Fixture):
+    """Cases that need no parser: argument errors, the missing-venv error, fence, approval, merge groups."""
 
     def test_invalid_diff_arguments_exit_two_without_traceback(self):
         for bad_args in [
             ("diff", "--json"),
             ("diff", "--base"),
             ("diff", "--unknown"),
+            ("diff", "--engine"),
+            ("diff", "--engine", "regex"),
         ]:
             with self.subTest(args=bad_args):
                 result = self.run_integrity(*bad_args)
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
 
-    def test_land_tier1_records_findings_as_one_non_blocking_json_line(self):
+    def test_a_missing_parser_is_an_error_that_names_the_setup_command(self):
+        self.write("src/lib.rs", "fn keeps_check() {}\n")
+        head = self.commit("remove test and assertion")
+        out_json = self.repo / "error.json"
+        runs = {
+            "plain": self.run_integrity("diff", "--base", self.base),
+            "json": self.run_integrity("diff", "--base", self.base, "--json", str(out_json)),
+            "require_parse": self.run_integrity("diff", "--base", self.base, "--require-parse"),
+            "env_require_parse": self.run_integrity(
+                "diff", "--base", self.base, env={"LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE": "1"}
+            ),
+            "deadline_0": self.run_integrity("diff", "--base", self.base, "--deadline", "0"),
+        }
+        for alias in ("parse", "auto", "both"):
+            runs[f"engine_{alias}"] = self.run_integrity("diff", "--base", self.base, "--engine", alias)
+        for label, res in runs.items():
+            with self.subTest(label):
+                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+                self.assertEqual(res.stdout, "")
+                self.assertIn("parse engine unavailable", res.stderr)
+                self.assertIn("python3 -I -B scripts/test-integrity.py setup", res.stderr)
+                self.assertNotIn("Traceback", res.stderr)
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        self.assertEqual((data["base"], data["head"], data["findings"]), (self.base, head, []))
+        self.assertIn("parse engine unavailable", data["error"])
+        self.assertIn("scripts/test-integrity.py setup", data["error"])
+
+    def test_the_retired_text_engine_is_refused(self):
+        self.write("src/lib.rs", "fn keeps_check() {}\n")
+        self.commit("remove test and assertion")
+        for args in (("--engine", "text"), ("--engine", "text", "--require-parse")):
+            with self.subTest(args=args):
+                res = self.run_integrity("diff", "--base", self.base, *args)
+                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+                self.assertEqual(res.stdout, "")
+                self.assertIn("the text engine was retired", res.stderr)
+                self.assertNotIn("Traceback", res.stderr)
+
+    def test_land_tier1_records_a_missing_parser_as_a_non_blocking_error(self):
         self.write(".github/workflows/ci.yml", "name: Changed\n")
-        head = self.commit("touch workflow")
-        tier1 = runpy.run_path(str(TIER1))
-        old_cwd = os.getcwd()
-        os.chdir(self.repo)
-        try:
-            line = tier1["test_integrity_record"](self.base)
-            err_line = tier1["test_integrity_record"]("refs/does-not-exist")
-        finally:
-            os.chdir(old_cwd)
-        self.assertIsNotNone(line)
-        self.assertNotIn("\n", line)
-        record = json.loads(line)
-        self.assertEqual(record["event"], "test-integrity")
-        self.assertEqual(record["base"], self.base)
-        self.assertEqual(record["head"], head)
-        self.assertEqual(len(record["findings"]), 1)
-        self.assertEqual(record["findings"][0]["kind"], "changed_ci_or_selection")
+        self.commit("touch workflow")
+        for base in (self.base, "refs/does-not-exist"):
+            with self.subTest(base=base):
+                record = self.tier1_record(base)
+                self.assertEqual(record["event"], "test-integrity")
+                self.assertIn("error", record)
+                self.assertNotIn("findings", record)
+        self.assertIn("parse engine unavailable", self.tier1_record(self.base)["error"])
 
-        err_record = json.loads(err_line)
-        self.assertEqual(err_record["event"], "test-integrity")
-        self.assertIn("error", err_record)
+    def test_land_tier1_never_requires_the_parse_engine(self):
+        source = TIER1.read_text(encoding="utf-8")
+        self.assertNotIn("--require-parse", source)
+        self.assertNotIn("--engine", source)
 
-    def test_gitattributes_binary_and_minus_diff_cannot_evade_removed_test_or_assertion(self):
-        for rel_attr, content in [
-            (".gitattributes", "*.rs binary\n"),
-            ("src/.gitattributes", "*.rs -diff\n"),
-        ]:
-            with self.subTest(attr=rel_attr, content=content.strip()):
-                self.git("reset", "--hard", self.base)
-                self.git("clean", "-fd")
-                self.write(rel_attr, content)
-                self.write("src/lib.rs", "fn keeps_check() {}\n")
-                self.commit(f"evade with {rel_attr}")
-                out_json = self.repo / "evasion.json"
+    def test_without_a_deadline_flag_the_parse_engine_gets_a_cold_ci_budget(self):
+        parse_diff_args = runpy.run_path(str(SCRIPT))["parse_diff_args"]
+        self.assertEqual(parse_diff_args(["--base", "x"])[3], 60.0)
+        self.assertEqual(parse_diff_args(["--base", "x", "--deadline", "1.5"])[3], 1.5)
 
-                result = self.run_integrity(
-                    "diff", "--base", self.base, "--json", str(out_json)
-                )
-                self.assertEqual(result.returncode, 1, result.stderr)
-                data = json.loads(out_json.read_text(encoding="utf-8"))
-                found = {(item["kind"], item["path"]) for item in data["findings"]}
-                self.assertIn(("changed_ci_or_selection", rel_attr), found)
-                self.assertIn(("removed_test", "src/lib.rs"), found)
-                self.assertIn(("removed_assertion", "src/lib.rs"), found)
+    def test_sample_without_the_parser_exits_two(self):
+        self.write("src/lib.rs", "#[test]\nfn keeps_check() {\n}\n")
+        self.commit("drop an assertion")
+        out = self.repo / "sample.json"
+        res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD")
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("parse engine unavailable", res.stderr)
+        self.assertFalse(out.exists())
+
+    def test_sample_labels_load_with_or_without_the_retired_third_column(self):
+        load_labels = runpy.run_path(str(SCRIPT))["load_labels"]
+        labels = self.repo / "labels.txt"
+        for content, expected in (
+            ("abc\tnoise\n# comment\ndef\tgenuine\tnoise\n", {"abc": "noise", "def": "genuine"}),
+            (json.dumps({"abc": "benign", "def": {"label": "noise", "text_only": "genuine"}}),
+             {"abc": "benign", "def": "noise"}),
+        ):
+            with self.subTest(content=content):
+                labels.write_text(content, encoding="utf-8")
+                self.assertEqual(load_labels(str(labels)), expected)
+        for bad in ("abc\tmaybe\n", "abc\n", json.dumps({"abc": {"text_only": "noise"}})):
+            with self.subTest(bad=bad):
+                labels.write_text(bad, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    load_labels(str(labels))
+
 
     def test_fence_escapes_backtick_runs_in_findings(self):
         plain = self.repo / "plain.txt"
@@ -439,387 +426,6 @@ class TestIntegrityDiff(unittest.TestCase):
                 }])
                 self.assertEqual(as_bot.returncode, 1)
 
-    def test_non_ascii_quoted_path_flags_removed_test_and_assertion(self):
-        rel = "tests/na\u00efve.rs"
-        self.write(rel, "#[test]\nfn unicode_case() {\n    assert!(true);\n}\n")
-        base_with_unicode = self.commit("add non-ascii test file")
-
-        self.write(rel, "fn unicode_case() {}\n")
-        self.commit("remove test and assertion in non-ascii file")
-        out_json = self.repo / "unicode-findings.json"
-
-        res = self.run_integrity(
-            "diff", "--base", base_with_unicode, "--json", str(out_json)
-        )
-        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-        data = json.loads(out_json.read_text(encoding="utf-8"))
-        found = {(item["kind"], item["path"]) for item in data["findings"]}
-        self.assertIn(("removed_test", rel), found)
-        self.assertIn(("removed_assertion", rel), found)
-
-        (self.repo / rel).unlink()
-        self.commit("delete non-ascii test file")
-        del_json = self.repo / "unicode-deleted.json"
-        res_del = self.run_integrity(
-            "diff", "--base", base_with_unicode, "--json", str(del_json)
-        )
-        self.assertEqual(res_del.returncode, 1, res_del.stdout + res_del.stderr)
-        del_data = json.loads(del_json.read_text(encoding="utf-8"))
-        del_found = {(item["kind"], item["path"]) for item in del_data["findings"]}
-        self.assertIn(("deleted_test_file", rel), del_found)
-
-    def test_local_diff_config_cannot_break_parsing(self):
-        configs = [
-            {"diff.noprefix": "true"},
-            {"diff.mnemonicPrefix": "true"},
-            {"color.diff": "always"},
-            {
-                "diff.noprefix": "true",
-                "diff.mnemonicPrefix": "true",
-                "color.diff": "always",
-            },
-        ]
-        self.write("src/lib.rs", "fn keeps_check() {}\n")
-        self.commit("remove test and assertion")
-        for cfg in configs:
-            with self.subTest(config=cfg):
-                for key in ("diff.noprefix", "diff.mnemonicPrefix", "color.diff"):
-                    subprocess.run(
-                        ["git", "config", "--unset-all", key],
-                        cwd=self.repo,
-                        env=self.env,
-                        capture_output=True,
-                        check=False,
-                    )
-                for key, val in cfg.items():
-                    self.git("config", key, val)
-                out_json = self.repo / "cfg-findings.json"
-                res = self.run_integrity(
-                    "diff", "--base", self.base, "--json", str(out_json)
-                )
-                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-                data = json.loads(out_json.read_text(encoding="utf-8"))
-                found = {(item["kind"], item["path"]) for item in data["findings"]}
-                self.assertIn(("removed_test", "src/lib.rs"), found)
-                self.assertIn(("removed_assertion", "src/lib.rs"), found)
-
-    def test_quoted_escapes_and_unknown_path_are_never_dropped(self):
-        mod = runpy.run_path(str(SCRIPT))
-        self.assertIn("parse_rust_diff", mod)
-        synthetic = "\n".join([
-            r'diff --git "a/tests/quote\"and\\slash.rs" "b/tests/quote\"and\\slash.rs"',
-            r'--- "a/tests/quote\"and\\slash.rs"',
-            r'+++ "b/tests/quote\"and\\slash.rs"',
-            "@@ -1,2 +1,0 @@",
-            "-#[test]",
-            "-assert!(ok);",
-            "diff --git unparseable-header",
-            "@@ -1 +1 @@",
-            "-assert_eq!(1, 2);",
-            "+#[ignore]",
-        ])
-        findings = list(mod["parse_rust_diff"](synthetic))
-        self.assertEqual(
-            [(kind, path) for kind, path, _ in findings],
-            [
-                ("removed_test", 'tests/quote"and\\slash.rs'),
-                ("removed_assertion", 'tests/quote"and\\slash.rs'),
-                ("removed_assertion", "<unknown>"),
-                ("new_ignore_marker", "<unknown>"),
-            ],
-        )
-
-    def test_quoted_path_with_space_and_quote_strips_header_tab_before_unquoting(self):
-        rel = 'tests/space "quoted".rs'
-        mod = runpy.run_path(str(SCRIPT))
-        with self.subTest("parse_header_path"):
-            self.assertEqual(
-                mod["parse_header_path"](r'"a/tests/space \"quoted\".rs"' + "\t", "a/"),
-                rel,
-            )
-            self.assertEqual(
-                mod["parse_header_path"](r'"b/tests/space \"quoted\".rs"' + "\t", "b/"),
-                rel,
-            )
-        with self.subTest("parse_rust_diff"):
-            synthetic = "\n".join([
-                r'diff --git "a/tests/space \"quoted\".rs" "b/tests/space \"quoted\".rs"',
-                r'--- "a/tests/space \"quoted\".rs"' + "\t",
-                r'+++ "b/tests/space \"quoted\".rs"' + "\t",
-                "@@ -1,2 +1,0 @@",
-                "-#[test]",
-                "-assert!(ok);",
-            ])
-            findings = list(mod["parse_rust_diff"](synthetic))
-            self.assertEqual(
-                [(kind, path) for kind, path, _ in findings],
-                [
-                    ("removed_test", rel),
-                    ("removed_assertion", rel),
-                ],
-            )
-
-        if os.name != "nt":
-            with self.subTest("git_diff_end_to_end"):
-                self.write(rel, "#[test]\nfn spaced() {\n    assert!(true);\n}\n")
-                base_with_quoted = self.commit("add spaced quoted test file")
-                self.write(rel, "fn spaced() {}\n")
-                self.commit("remove test and assertion in spaced quoted file")
-                out_json = self.repo / "quoted-space-findings.json"
-                res = self.run_integrity(
-                    "diff", "--base", base_with_quoted, "--json", str(out_json)
-                )
-                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-                self.assertIn(f"test-integrity: removed test in {rel}: #[test]", res.stdout)
-                self.assertIn(
-                    f"test-integrity: removed assertion in {rel}: assert!(true);",
-                    res.stdout,
-                )
-                data = json.loads(out_json.read_text(encoding="utf-8"))
-                found = {(item["kind"], item["path"]) for item in data["findings"]}
-                self.assertIn(("removed_test", rel), found)
-                self.assertIn(("removed_assertion", rel), found)
-
-    def test_the_engines_in_use_are_named_and_a_missing_parser_can_be_an_error(self):
-        self.write("src/lib.rs", "fn keeps_check() {}\n")
-        self.commit("remove test and assertion")
-        res = self.run_integrity("diff", "--base", self.base)
-        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-        self.assertIn("test-integrity: removed test in src/lib.rs: #[test]", res.stdout)
-        last = res.stdout.splitlines()[-1]
-        required = self.run_integrity("diff", "--base", self.base, "--require-parse")
-        env_required = subprocess.run(
-            [sys.executable, "-I", "-B", str(SCRIPT), "diff", "--base", self.base],
-            cwd=self.repo,
-            env={**self.env, "LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE": "1"},
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        if self.engine == "parse":
-            self.assertEqual(last, "test-integrity: engine: text+parse (the parse engine only adds findings)")
-            self.assertEqual(required.returncode, 1, required.stdout + required.stderr)
-            self.assertEqual(env_required.returncode, 1, env_required.stdout + env_required.stderr)
-        else:
-            self.assertTrue(last.startswith("test-integrity: engine: text (parse engine unavailable: "), last)
-            self.assertIn("scripts/test-integrity.py setup", last)
-            self.assertTrue(last.endswith("; text engine only)"), last)
-            forced = self.run_integrity("diff", "--base", self.base, "--engine", "parse")
-            for strict in (required, env_required, forced):
-                self.assertEqual(strict.returncode, 2, strict.stdout + strict.stderr)
-                self.assertIn("parse engine unavailable", strict.stderr)
-                self.assertEqual(strict.stdout, "")
-
-    def tier1_record(self, base):
-        tier1 = runpy.run_path(str(TIER1))
-        old_cwd, old_venv = os.getcwd(), os.environ.get("LANGSPAN_TEST_INTEGRITY_VENV")
-        os.chdir(self.repo)
-        os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = self.env["LANGSPAN_TEST_INTEGRITY_VENV"]
-        try:
-            return json.loads(tier1["test_integrity_record"](base))
-        finally:
-            os.chdir(old_cwd)
-            if old_venv is None:
-                os.environ.pop("LANGSPAN_TEST_INTEGRITY_VENV")
-            else:
-                os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = old_venv
-
-    def test_both_engines_are_recorded_and_the_verdict_is_their_union(self):
-        self.write(
-            "src/lib.rs",
-            "#[test]\nfn keeps_check() {\n    assert_eq!(1, 1);\n}\n"
-            'const FIXTURE: &str = r#"\n#[test]\nfn inner() {\n    assert!(a());\n}\n"#;\n',
-        )
-        base = self.commit("string fixture")
-        self.write(
-            "src/lib.rs",
-            "#[test]\nfn keeps_check() {\n    return;\n    assert_eq!(1, 1);\n}\n"
-            'const FIXTURE: &str = r#"\nfn inner() {}\n"#;\n',
-        )
-        self.commit("edit the string and return early")
-        out_json = self.repo / "both.json"
-        res = self.run_integrity("diff", "--base", base, "--engine", "both", "--json", str(out_json))
-        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-        data = json.loads(out_json.read_text(encoding="utf-8"))
-        text = data["text_verdict"]
-        self.assertEqual({item["kind"] for item in text}, {"removed_test", "removed_assertion"})
-        self.assertEqual(data["engine"], "text+parse" if self.engine == "parse" else "text")
-        if self.engine == "parse":
-            early = {"kind": "removed_assertion", "path": "src/lib.rs", "detail": "assert_eq!(1, 1);"}
-            self.assertEqual(data["parse_verdict"], [early])
-            self.assertEqual(data["findings"], text + [early])
-            self.assertEqual(
-                data["disagreements"],
-                [{"type": "text_only", "finding": item} for item in text]
-                + [{"type": "parse_only", "finding": early}],
-            )
-            self.assertNotIn("engine_warning", data)
-            self.assertIn("findings by engine: parse 1, text 2; text only 2, parse only 1", res.stdout)
-        else:
-            self.assertIsNone(data["parse_verdict"])
-            self.assertEqual(data["findings"], text)
-            self.assertEqual(data["disagreements"], [])
-            self.assertIn("text engine only", data["engine_warning"])
-
-        record = self.tier1_record(base)
-        for key in ("engine", "findings", "parse_verdict", "text_verdict", "disagreements"):
-            self.assertEqual(record[key], data[key], key)
-        self.assertEqual(record.get("engine_warning"), data.get("engine_warning"))
-
-    def test_a_parse_engine_past_its_deadline_keeps_the_text_result(self):
-        self.write("src/lib.rs", "fn keeps_check() {}\n")
-        self.commit("remove test and assertion")
-        out_json = self.repo / "late.json"
-        res = self.run_integrity(
-            "diff", "--base", self.base, "--engine", "both", "--deadline", "0", "--json", str(out_json)
-        )
-        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-        data = json.loads(out_json.read_text(encoding="utf-8"))
-        self.assertEqual(data["engine"], "text")
-        self.assertIsNone(data["parse_verdict"])
-        self.assertEqual(data["findings"], data["text_verdict"])
-        self.assertIn(("removed_test", "src/lib.rs"), {(f["kind"], f["path"]) for f in data["findings"]})
-        self.assertIn("parse engine timed out", data["engine_warning"])
-        self.assertIn("parse engine timed out", res.stdout.splitlines()[-1])
-
-    def run_in_process(self, *args, broken=False):
-        """Call diff() in this process with the parse engine raising when broken; return (rc, stdout, stderr)."""
-        mod = runpy.run_path(str(SCRIPT))
-        scope = mod["diff"].__globals__
-        if broken:
-            def explode(*_):
-                raise RuntimeError("parser exploded")
-            scope["parse_rust_findings"] = explode
-        old_cwd, old_venv = os.getcwd(), os.environ.get("LANGSPAN_TEST_INTEGRITY_VENV")
-        out, err = io.StringIO(), io.StringIO()
-        os.chdir(self.repo)
-        os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = self.env["LANGSPAN_TEST_INTEGRITY_VENV"]
-        try:
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                rc = scope["diff"](*args)
-        finally:
-            os.chdir(old_cwd)
-            if old_venv is None:
-                os.environ.pop("LANGSPAN_TEST_INTEGRITY_VENV")
-            else:
-                os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = old_venv
-        return rc, out.getvalue(), err.getvalue()
-
-    def test_a_required_parse_engine_that_does_not_finish_fails_closed(self):
-        self.write("src/other.rs", "pub fn ok() {}\n")
-        self.commit("clean change")
-        out_json = self.repo / "closed.json"
-        res = self.run_integrity(
-            "diff", "--base", self.base, "--engine", "both", "--deadline", "0", "--require-parse", "--json", str(out_json)
-        )
-        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-        data = json.loads(out_json.read_text(encoding="utf-8"))
-        self.assertEqual([f["kind"] for f in data["findings"]], ["parse_engine_incomplete"])
-        self.assertEqual(data["text_verdict"], [])
-        self.assertIsNone(data["parse_verdict"])
-        self.assertIn("failing closed", data["engine_warning"])
-        self.assertIn("test-integrity: parse engine incomplete: parse engine timed out", res.stdout)
-
-        relaxed = self.run_integrity("diff", "--base", self.base, "--deadline", "0")
-        self.assertEqual(relaxed.returncode, 0, relaxed.stdout + relaxed.stderr)
-        self.assertIn("text engine only", relaxed.stdout)
-
-        broken_json = self.repo / "broken.json"
-        rc, out, _ = self.run_in_process(self.base, str(broken_json), "auto", None, True, broken=True)
-        self.assertEqual(rc, 1, out)
-        self.assertIn("parse engine incomplete: parse engine failed: RuntimeError: parser exploded", out)
-        rc, out, _ = self.run_in_process(self.base, str(broken_json), "auto", None, False, broken=True)
-        self.assertEqual(rc, 0, out)
-        self.assertIn("parse engine failed: RuntimeError: parser exploded; text engine only", out)
-
-    def test_a_forced_parse_engine_error_exits_two_with_a_json_error(self):
-        out_json = self.repo / "error.json"
-        rc, out, err = self.run_in_process(self.base, str(out_json), "parse", broken=True)
-        self.assertEqual(rc, 2, out + err)
-        self.assertEqual(out, "")
-        self.assertIn("parse engine failed: RuntimeError: parser exploded", err)
-        data = json.loads(out_json.read_text(encoding="utf-8"))
-        self.assertEqual(data["findings"], [])
-        self.assertIn("parser exploded", data["error"])
-
-    def test_without_a_deadline_flag_the_parse_engine_gets_a_cold_ci_budget(self):
-        parse_diff_args = runpy.run_path(str(SCRIPT))["parse_diff_args"]
-        self.assertEqual(parse_diff_args(["--base", "x"])[3], 60.0)
-        self.assertEqual(parse_diff_args(["--base", "x", "--deadline", "1.5"])[3], 1.5)
-
-    def test_disagreements_count_repeated_findings(self):
-        only_in = runpy.run_path(str(SCRIPT))["only_in"]
-        same = ("removed assertion in a.rs: assert!(x);", "removed_assertion", "a.rs", "assert!(x);")
-        other = ("removed test in a.rs: #[test]", "removed_test", "a.rs", "#[test]")
-        self.assertEqual(only_in([same, same, other], [same]), [same, other])
-        self.assertEqual(only_in([same], [same, same]), [])
-
-    def test_the_text_engine_sees_ignore_inside_nested_cfg_attr(self):
-        self.write("src/lib.rs", "#[test]\n#[cfg_attr(all(), ignore)]\nfn keeps_check() {\n    assert_eq!(1, 1);\n}\n")
-        self.commit("ignore through cfg_attr")
-        res = self.run_integrity("diff", "--base", self.base, "--engine", "text")
-        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
-        self.assertIn("test-integrity: new ignore marker in src/lib.rs", res.stdout)
-
-    def test_sample_counts_incomplete_parse_runs_apart(self):
-        self.write("src/lib.rs", "#[test]\nfn keeps_check() {\n}\n")
-        self.commit("drop an assertion")
-        self.write("src/more.rs", "pub fn more() {}\n")
-        self.commit("add a file")
-        out = self.repo / "sample.json"
-        res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD")
-        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        data = json.loads(out.read_text(encoding="utf-8"))
-        self.assertEqual(data["commits"], 2)
-        rows = {row["subject"]: row for row in data["rows"]}
-        self.assertEqual(rows["drop an assertion"]["text_verdict"], 1)
-        self.assertEqual(rows["add a file"]["union"], 0)
-        if self.engine == "parse":
-            self.assertEqual((data["denominator"], data["parse_incomplete"]), (2, 0))
-            self.assertEqual(data["flagged"], {"parse_verdict": 1, "text_verdict": 1, "union": 1})
-            self.assertEqual(data["parse_flag_rate"], 0.5)
-        else:
-            self.assertEqual((data["denominator"], data["parse_incomplete"]), (0, 2))
-            self.assertIsNone(data["parse_flag_rate"])
-        late = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD", "--deadline", "0")
-        self.assertEqual(late.returncode, 0, late.stdout + late.stderr)
-        data = json.loads(out.read_text(encoding="utf-8"))
-        self.assertEqual((data["denominator"], data["parse_incomplete"]), (0, 2))
-        self.assertTrue(all(row["parse_verdict"] is None for row in data["rows"]))
-        self.assertIn("2 with the parse engine incomplete", late.stdout)
-
-    def test_sample_labels_give_the_noise_rate_and_the_commits_left_to_label(self):
-        self.write("src/lib.rs", "#[test]\nfn keeps_check() {\n}\n")
-        dropped = self.commit("drop an assertion")
-        self.write("src/more.rs", "pub fn more() {}\n")
-        self.commit("add a file")
-        out = self.repo / "sample.json"
-        res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD", "--deadline", "0")
-        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        data = json.loads(out.read_text(encoding="utf-8"))
-        self.assertEqual(data["unlabelled_flagged"], [])
-        self.assertEqual(data["criterion_4"], "not met")
-        if self.engine != "parse":
-            return
-        res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD")
-        data = json.loads(out.read_text(encoding="utf-8"))
-        self.assertEqual((data["raw_flag_rate"], data["noise_rate"]), (0.5, 0.0))
-        self.assertEqual(data["unlabelled_flagged"], [{"commit": dropped, "subject": "drop an assertion"}])
-        self.assertEqual(data["criterion_4"], "undetermined")
-        self.assertIn(f"test-integrity: needs a label (flagged): {dropped[:10]} drop an assertion", res.stdout)
-        for content, rate, verdict in ((f"{dropped[:8]}\tnoise\n", 0.5, "not met"),
-                                       (json.dumps({dropped: {"label": "genuine"}}), 0.0, "met")):
-            labels = self.repo / "labels.txt"
-            labels.write_text(content, encoding="utf-8")
-            res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD", "--labels", str(labels))
-            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-            data = json.loads(out.read_text(encoding="utf-8"))
-            self.assertEqual((data["noise_rate"], data["criterion_4"], data["unlabelled_flagged"]), (rate, verdict, []))
-        labels.write_text("abc\tmaybe\n", encoding="utf-8")
-        res = self.run_integrity("sample", str(out), "--labels", str(labels))
-        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
-        self.assertIn("cannot read the labels", res.stderr)
-
     def test_merge_group_pr_parses_queue_head_ref(self):
         for ref, expected in [
             ("refs/heads/gh-readonly-queue/main/pr-42-deadbeef1234", "42"),
@@ -904,10 +510,422 @@ class TestIntegrityDiff(unittest.TestCase):
 
 
 @unittest.skipIf(VENV is None, NO_VENV)
-class TestIntegrityDiffParseEngine(TestIntegrityDiff):
-    """Every diff case above again, on the parse engine."""
+class TestIntegrityDiff(Fixture):
+    """Diff cases on the parse engine."""
 
-    engine = "parse"
+    parser = True
+
+    def test_clean_diff_writes_empty_json_and_exits_zero(self):
+        self.write("src/other.rs", "pub fn ok() -> usize { 1 }\n")
+        self.write("tests/golden/added.txt", "new golden\n")
+        head = self.commit("non-weakening addition")
+        out_json = self.repo / "findings.json"
+
+        plain = self.run_integrity("diff", "--base", self.base)
+        with_json = self.run_integrity(
+            "diff", "--base", self.base, "--json", str(out_json)
+        )
+
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertEqual(with_json.returncode, 0, with_json.stderr)
+        self.assertEqual(with_json.stdout, plain.stdout)
+        self.assertIn(
+            f"test-integrity: no test, assertion, golden file or test selection removed or weakened since {self.base[:10]}",
+            with_json.stdout,
+        )
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        self.assertEqual(
+            data,
+            {"base": self.base, "head": head, "findings": [], "engine": "parse", "parse_verdict": [],
+             "renamed_tests": []},
+        )
+
+    def test_flagged_diff_writes_structured_json_and_keeps_text_and_exit_one(self):
+        (self.repo / "tests/deleted.rs").unlink()
+        self.git("mv", "tests/renamed.rs", "tests/moved.rs")
+        self.write("tests/golden/sample.txt", "after\n")
+        self.write(".github/workflows/ci.yml", "name: Changed\n")
+        self.write(
+            "src/lib.rs",
+            "#[ignore = \"later\"]\nfn keeps_check() {\n}\n",
+        )
+        head = self.commit("flag every finding kind")
+        out_json = self.repo / "findings.json"
+
+        plain = self.run_integrity("diff", "--base", self.base)
+        with_json = self.run_integrity(
+            "diff", "--json", str(out_json), "--base", self.base
+        )
+
+        self.assertEqual(plain.returncode, 1, plain.stderr)
+        self.assertEqual(with_json.returncode, 1, with_json.stderr)
+        self.assertEqual(with_json.stdout, plain.stdout)
+
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        self.assertEqual(data["base"], self.base)
+        self.assertEqual(data["head"], head)
+        self.assertEqual(data["engine"], "parse")
+        findings = data["findings"]
+        self.assertEqual(data["parse_verdict"], findings)
+        by_kind_path = {(item["kind"], item["path"]): item for item in findings}
+        self.assertEqual(
+            {item["kind"] for item in findings},
+            {
+                "deleted_test_file",
+                "renamed_test_file",
+                "changed_golden_file",
+                "changed_ci_or_selection",
+                "removed_test",
+                "removed_assertion",
+                "new_ignore_marker",
+            },
+        )
+        self.assertIn(("deleted_test_file", "tests/deleted.rs"), by_kind_path)
+        self.assertEqual(
+            by_kind_path[("renamed_test_file", "tests/renamed.rs")]["detail"],
+            "tests/renamed.rs -> tests/moved.rs",
+        )
+        self.assertIn(("changed_golden_file", "tests/golden/sample.txt"), by_kind_path)
+        self.assertIn(("changed_ci_or_selection", ".github/workflows/ci.yml"), by_kind_path)
+        self.assertEqual(
+            by_kind_path[("removed_test", "src/lib.rs")]["detail"], "#[test]"
+        )
+        self.assertEqual(
+            by_kind_path[("removed_assertion", "src/lib.rs")]["detail"],
+            "assert_eq!(1, 1);",
+        )
+        self.assertIn(
+            "#[ignore", by_kind_path[("new_ignore_marker", "src/lib.rs")]["detail"]
+        )
+
+        for item in findings:
+            self.assertEqual(set(item.keys()), {"kind", "path", "detail"})
+            self.assertTrue(item["detail"], f"empty detail for {item}")
+
+    def test_land_tier1_records_findings_as_one_non_blocking_json_line(self):
+        self.write(".github/workflows/ci.yml", "name: Changed\n")
+        head = self.commit("touch workflow")
+        record = self.tier1_record(self.base)
+        self.assertEqual(record["event"], "test-integrity")
+        self.assertEqual(record["base"], self.base)
+        self.assertEqual(record["head"], head)
+        self.assertEqual(len(record["findings"]), 1)
+        self.assertEqual(record["findings"][0]["kind"], "changed_ci_or_selection")
+        self.assertEqual(record["engine"], "parse")
+        self.assertEqual(record["parse_verdict"], record["findings"])
+        self.assertEqual(record["renamed_tests"], [])
+
+        err_record = self.tier1_record("refs/does-not-exist")
+        self.assertEqual(err_record["event"], "test-integrity")
+        self.assertIn("error", err_record)
+
+    def test_gitattributes_binary_and_minus_diff_cannot_evade_removed_test_or_assertion(self):
+        for rel_attr, content in [
+            (".gitattributes", "*.rs binary\n"),
+            ("src/.gitattributes", "*.rs -diff\n"),
+        ]:
+            with self.subTest(attr=rel_attr, content=content.strip()):
+                self.git("reset", "--hard", self.base)
+                self.git("clean", "-fd")
+                self.write(rel_attr, content)
+                self.write("src/lib.rs", "fn keeps_check() {}\n")
+                self.commit(f"evade with {rel_attr}")
+                out_json = self.repo / "evasion.json"
+
+                result = self.run_integrity(
+                    "diff", "--base", self.base, "--json", str(out_json)
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                data = json.loads(out_json.read_text(encoding="utf-8"))
+                found = {(item["kind"], item["path"]) for item in data["findings"]}
+                self.assertIn(("changed_ci_or_selection", rel_attr), found)
+                self.assertIn(("removed_test", "src/lib.rs"), found)
+                self.assertIn(("removed_assertion", "src/lib.rs"), found)
+
+    def test_non_ascii_quoted_path_flags_removed_test_and_assertion(self):
+        rel = "tests/na\u00efve.rs"
+        self.write(rel, "#[test]\nfn unicode_case() {\n    assert!(true);\n}\n")
+        base_with_unicode = self.commit("add non-ascii test file")
+
+        self.write(rel, "fn unicode_case() {}\n")
+        self.commit("remove test and assertion in non-ascii file")
+        out_json = self.repo / "unicode-findings.json"
+
+        res = self.run_integrity(
+            "diff", "--base", base_with_unicode, "--json", str(out_json)
+        )
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        found = {(item["kind"], item["path"]) for item in data["findings"]}
+        self.assertIn(("removed_test", rel), found)
+        self.assertIn(("removed_assertion", rel), found)
+
+        (self.repo / rel).unlink()
+        self.commit("delete non-ascii test file")
+        del_json = self.repo / "unicode-deleted.json"
+        res_del = self.run_integrity(
+            "diff", "--base", base_with_unicode, "--json", str(del_json)
+        )
+        self.assertEqual(res_del.returncode, 1, res_del.stdout + res_del.stderr)
+        del_data = json.loads(del_json.read_text(encoding="utf-8"))
+        del_found = {(item["kind"], item["path"]) for item in del_data["findings"]}
+        self.assertIn(("deleted_test_file", rel), del_found)
+
+    def test_local_diff_config_cannot_break_parsing(self):
+        configs = [
+            {"diff.noprefix": "true"},
+            {"diff.mnemonicPrefix": "true"},
+            {"color.diff": "always"},
+            {
+                "diff.noprefix": "true",
+                "diff.mnemonicPrefix": "true",
+                "color.diff": "always",
+            },
+        ]
+        self.write("src/lib.rs", "fn keeps_check() {}\n")
+        self.commit("remove test and assertion")
+        for cfg in configs:
+            with self.subTest(config=cfg):
+                for key in ("diff.noprefix", "diff.mnemonicPrefix", "color.diff"):
+                    subprocess.run(
+                        ["git", "config", "--unset-all", key],
+                        cwd=self.repo,
+                        env=self.env,
+                        capture_output=True,
+                        check=False,
+                    )
+                for key, val in cfg.items():
+                    self.git("config", key, val)
+                out_json = self.repo / "cfg-findings.json"
+                res = self.run_integrity(
+                    "diff", "--base", self.base, "--json", str(out_json)
+                )
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                data = json.loads(out_json.read_text(encoding="utf-8"))
+                found = {(item["kind"], item["path"]) for item in data["findings"]}
+                self.assertIn(("removed_test", "src/lib.rs"), found)
+                self.assertIn(("removed_assertion", "src/lib.rs"), found)
+
+    def test_quoted_paths_with_escapes_flag_removed_test_and_assertion(self):
+        if os.name == "nt":
+            self.skipTest("these file names are not valid on Windows")
+        for rel in ('tests/space "quoted".rs', 'tests/quote"and\\slash.rs'):
+            with self.subTest(rel=rel):
+                self.write(rel, "#[test]\nfn spaced() {\n    assert!(true);\n}\n")
+                base_with_quoted = self.commit(f"add {rel}")
+                self.write(rel, "fn spaced() {}\n")
+                self.commit(f"remove test and assertion in {rel}")
+                out_json = self.repo / "quoted-findings.json"
+                res = self.run_integrity(
+                    "diff", "--base", base_with_quoted, "--json", str(out_json)
+                )
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                self.assertIn(f"test-integrity: removed test in {rel}: #[test]", res.stdout)
+                self.assertIn(
+                    f"test-integrity: removed assertion in {rel}: assert!(true);",
+                    res.stdout,
+                )
+                data = json.loads(out_json.read_text(encoding="utf-8"))
+                found = {(item["kind"], item["path"]) for item in data["findings"]}
+                self.assertIn(("removed_test", rel), found)
+                self.assertIn(("removed_assertion", rel), found)
+
+    def test_the_engine_is_named_and_the_old_engine_flags_still_run_it(self):
+        self.write("src/lib.rs", "fn keeps_check() {}\n")
+        self.commit("remove test and assertion")
+        res = self.run_integrity("diff", "--base", self.base)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("test-integrity: removed test in src/lib.rs: #[test]", res.stdout)
+        self.assertEqual(res.stdout.splitlines()[-1], "test-integrity: engine: parse")
+        runs = {
+            "require_parse": self.run_integrity("diff", "--base", self.base, "--require-parse"),
+            "env_require_parse": self.run_integrity(
+                "diff", "--base", self.base, env={"LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE": "1"}
+            ),
+        }
+        for alias in ("parse", "auto", "both"):
+            runs[f"engine_{alias}"] = self.run_integrity("diff", "--base", self.base, "--engine", alias)
+        for label, other in runs.items():
+            with self.subTest(label):
+                self.assertEqual(other.returncode, 1, other.stdout + other.stderr)
+                self.assertEqual(other.stdout, res.stdout)
+
+    def test_a_parser_other_than_the_pinned_one_is_an_error(self):
+        self.write("src/lib.rs", "fn keeps_check() {}\n")
+        self.commit("remove test and assertion")
+        probe = (
+            "import runpy, sys\n"
+            "scope = runpy.run_path(sys.argv[1])['diff'].__globals__\n"
+            "scope['PINS']['tree-sitter'] = '0.0.1'\n"
+            "sys.exit(scope['diff'](sys.argv[2], sys.argv[3]))\n"
+        )
+        out_json = self.repo / "pinned.json"
+        res = subprocess.run(
+            [str(VENV / "bin" / "python"), "-I", "-B", "-c", probe, str(SCRIPT), self.base, str(out_json)],
+            cwd=self.repo, env=self.env, capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertEqual(res.stdout, "")
+        self.assertIn("tree-sitter 0.27.0 is installed, but 0.0.1 is pinned", res.stderr)
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        self.assertEqual(data["findings"], [])
+        self.assertIn("scripts/test-integrity.py setup", data["error"])
+
+    def test_the_parse_verdict_is_recorded_for_tier1(self):
+        self.write(
+            "src/lib.rs",
+            "#[test]\nfn keeps_check() {\n    assert_eq!(1, 1);\n}\n"
+            'const FIXTURE: &str = r#"\n#[test]\nfn inner() {\n    assert!(a());\n}\n"#;\n',
+        )
+        base = self.commit("string fixture")
+        self.write(
+            "src/lib.rs",
+            "#[test]\nfn keeps_check() {\n    return;\n    assert_eq!(1, 1);\n}\n"
+            'const FIXTURE: &str = r#"\nfn inner() {}\n"#;\n',
+        )
+        self.commit("edit the string and return early")
+        out_json = self.repo / "parse.json"
+        res = self.run_integrity("diff", "--base", base, "--json", str(out_json))
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        early = {"kind": "removed_assertion", "path": "src/lib.rs", "detail": "assert_eq!(1, 1);"}
+        self.assertEqual(data["engine"], "parse")
+        self.assertEqual(data["parse_verdict"], [early])
+        self.assertEqual(data["findings"], [early])
+        self.assertNotIn("engine_warning", data)
+
+        record = self.tier1_record(base)
+        for key in ("engine", "findings", "parse_verdict", "renamed_tests"):
+            self.assertEqual(record[key], data[key], key)
+        self.assertEqual(record.get("engine_warning"), data.get("engine_warning"))
+        self.assertNotIn("text_verdict", record)
+        self.assertNotIn("disagreements", record)
+
+    def test_a_parse_engine_past_its_deadline_keeps_the_file_level_findings(self):
+        self.write("src/lib.rs", "fn keeps_check() {}\n")
+        self.write(".github/workflows/ci.yml", "name: Changed\n")
+        self.commit("remove test and assertion, touch the workflow")
+        out_json = self.repo / "late.json"
+        res = self.run_integrity("diff", "--base", self.base, "--deadline", "0", "--json", str(out_json))
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        self.assertEqual(data["engine"], "parse")
+        self.assertIsNone(data["parse_verdict"])
+        self.assertEqual([(f["kind"], f["path"]) for f in data["findings"]],
+                         [("changed_ci_or_selection", ".github/workflows/ci.yml")])
+        self.assertIn("parse engine timed out", data["engine_warning"])
+        self.assertIn("file-level findings only", data["engine_warning"])
+        self.assertIn("parse engine timed out", res.stdout.splitlines()[-1])
+
+    def run_in_process(self, *args, broken=False):
+        """Call diff() in this process with the parse engine raising when broken; return (rc, stdout, stderr)."""
+        mod = runpy.run_path(str(SCRIPT))
+        scope = mod["diff"].__globals__
+        if broken:
+            def explode(*_):
+                raise RuntimeError("parser exploded")
+            scope["load_parser"] = lambda: None
+            scope["parse_rust_findings"] = explode
+        out, err = io.StringIO(), io.StringIO()
+        with self.in_repo(), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = scope["diff"](*args)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_a_required_parse_engine_that_does_not_finish_fails_closed(self):
+        self.write("src/other.rs", "pub fn ok() {}\n")
+        self.commit("clean change")
+        out_json = self.repo / "closed.json"
+        res = self.run_integrity(
+            "diff", "--base", self.base, "--deadline", "0", "--require-parse", "--json", str(out_json)
+        )
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        self.assertEqual([f["kind"] for f in data["findings"]], ["parse_engine_incomplete"])
+        self.assertIsNone(data["parse_verdict"])
+        self.assertIn("failing closed", data["engine_warning"])
+        self.assertIn("test-integrity: parse engine incomplete: parse engine timed out", res.stdout)
+        env_required = self.run_integrity(
+            "diff", "--base", self.base, "--deadline", "0", env={"LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE": "1"}
+        )
+        self.assertEqual(env_required.returncode, 1, env_required.stdout + env_required.stderr)
+        self.assertIn("parse engine incomplete", env_required.stdout)
+
+        relaxed = self.run_integrity("diff", "--base", self.base, "--deadline", "0")
+        self.assertEqual(relaxed.returncode, 0, relaxed.stdout + relaxed.stderr)
+        self.assertIn("file-level findings only", relaxed.stdout)
+
+        broken_json = self.repo / "broken.json"
+        rc, out, _ = self.run_in_process(self.base, str(broken_json), None, True, broken=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("parse engine incomplete: parse engine failed: RuntimeError: parser exploded", out)
+        rc, out, _ = self.run_in_process(self.base, str(broken_json), None, False, broken=True)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("parse engine failed: RuntimeError: parser exploded; file-level findings only", out)
+        data = json.loads(broken_json.read_text(encoding="utf-8"))
+        self.assertEqual((data["findings"], data["parse_verdict"]), ([], None))
+
+    def test_the_parse_engine_sees_ignore_inside_nested_cfg_attr(self):
+        self.write("src/lib.rs", "#[test]\n#[cfg_attr(all(), ignore)]\nfn keeps_check() {\n    assert_eq!(1, 1);\n}\n")
+        self.commit("ignore through cfg_attr")
+        res = self.run_integrity("diff", "--base", self.base)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("test-integrity: new ignore marker in src/lib.rs", res.stdout)
+
+    def test_sample_counts_incomplete_parse_runs_apart(self):
+        self.write("src/lib.rs", "#[test]\nfn keeps_check() {\n}\n")
+        self.commit("drop an assertion")
+        self.write("src/more.rs", "pub fn more() {}\n")
+        self.commit("add a file")
+        out = self.repo / "sample.json"
+        res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(data["commits"], 2)
+        rows = {row["subject"]: row for row in data["rows"]}
+        self.assertEqual(rows["drop an assertion"]["parse_verdict"], 1)
+        self.assertEqual(rows["add a file"]["parse_verdict"], 0)
+        self.assertEqual((data["denominator"], data["parse_incomplete"]), (2, 0))
+        self.assertEqual(data["flagged"], 1)
+        self.assertEqual(data["parse_flag_rate"], 0.5)
+        self.assertIn("parse flags 1", res.stdout)
+        late = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD", "--deadline", "0")
+        self.assertEqual(late.returncode, 0, late.stdout + late.stderr)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual((data["denominator"], data["parse_incomplete"]), (0, 2))
+        self.assertIsNone(data["parse_flag_rate"])
+        self.assertTrue(all(row["parse_verdict"] is None for row in data["rows"]))
+        self.assertIn("2 with the parse engine incomplete", late.stdout)
+
+    def test_sample_labels_give_the_noise_rate_and_the_commits_left_to_label(self):
+        self.write("src/lib.rs", "#[test]\nfn keeps_check() {\n}\n")
+        dropped = self.commit("drop an assertion")
+        self.write("src/more.rs", "pub fn more() {}\n")
+        self.commit("add a file")
+        out = self.repo / "sample.json"
+        res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD", "--deadline", "0")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(data["unlabelled_flagged"], [])
+        self.assertEqual(data["criterion_4"], "not met")
+        res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD")
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual((data["raw_flag_rate"], data["noise_rate"]), (0.5, 0.0))
+        self.assertEqual(data["unlabelled_flagged"], [{"commit": dropped, "subject": "drop an assertion"}])
+        self.assertEqual(data["criterion_4"], "undetermined")
+        self.assertIn(f"test-integrity: needs a label (flagged): {dropped[:10]} drop an assertion", res.stdout)
+        for content, rate, verdict in ((f"{dropped[:8]}\tnoise\n", 0.5, "not met"),
+                                       (f"{dropped[:8]}\tgenuine\tnoise\n", 0.0, "met"),
+                                       (json.dumps({dropped: {"label": "genuine"}}), 0.0, "met")):
+            labels = self.repo / "labels.txt"
+            labels.write_text(content, encoding="utf-8")
+            res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD", "--labels", str(labels))
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            data = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual((data["noise_rate"], data["criterion_4"], data["unlabelled_flagged"]), (rate, verdict, []))
+        labels.write_text("abc\tmaybe\n", encoding="utf-8")
+        res = self.run_integrity("sample", str(out), "--labels", str(labels))
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("cannot read the labels", res.stderr)
 
 
 class TestIntegritySetup(unittest.TestCase):

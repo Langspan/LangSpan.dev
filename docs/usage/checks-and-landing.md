@@ -286,19 +286,16 @@ that run the gate put a fake `gh` first on `PATH`.
 `scripts/land-precheck.py` leaves this check out, since it doesn't decide a
 landing.
 Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
-and appends one JSON line per run to the gate log. It reads Rust with two
-engines. The text engine matches changed diff lines. The parse engine reads
-the files with tree-sitter, so it tells a string or comment opened on an
-unchanged line, a moved test, and code that never compiles (under
-`cfg(any())`, or in a file no crate root reaches through `mod`) apart from a
-weakened test. During the side-by-side period the parse engine only adds
-findings: `findings` is the union of both engines, `parse_verdict` and
-`text_verdict` hold each engine's own findings, and `disagreements` lists
-every finding only one engine reported (`text_only` or `parse_only`). The
-text engine runs first, so a parse engine that runs out of time leaves the
-text result in the record with `engine_warning`.
+and appends one JSON line per run to the gate log. It reads Rust with its
+parse engine, which reads the files with tree-sitter, so it tells a string or
+comment opened on an unchanged line, a moved test, and code that never
+compiles (under `cfg(any())`, or in a file no crate root reaches through
+`mod`) apart from a weakened test. The record holds `findings`, `engine`
+(`parse`), `parse_verdict` and `renamed_tests`. A parse engine that runs out
+of time leaves only the file-level findings (deleted or renamed test files,
+golden files, CI and test selection) in the record, with `engine_warning`.
 
-The parse engine runs when its venv exists; create the venv once per clone with
+The parse engine needs its venv; create it once per clone with
 
 ```sh
 python3 -I -B scripts/test-integrity.py setup
@@ -315,21 +312,24 @@ after the install and import check pass, so a failed setup leaves an
 existing venv as it was; in the rare case that the old venv cannot be moved
 back, setup says where it kept it. The venv and its cache of `mod`
 declarations are trusted inputs, like `.git/hooks`;
-`LANGSPAN_TEST_INTEGRITY_VENV` overrides the location. Without the venv the
-text engine runs alone, and both the summary line and `engine_warning` say so.
-`--require-parse` (or `LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1`) makes a missing
-venv an error (exit 2), and a parse engine that times out or fails then fails
-closed: `findings` gains a `parse_engine_incomplete` finding (in neither
-engine's verdict) and the run exits 1,
-so the change goes to review instead of passing on the text engine alone.
+`LANGSPAN_TEST_INTEGRITY_VENV` overrides the location. Without the venv, or
+with parser versions other than the pinned ones, `diff` exits 2 and names the
+setup command; Tier 1 records that as an `error` without blocking.
+`--require-parse` (or `LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1`) makes a parse
+engine that times out or fails fail closed: `findings` gains a
+`parse_engine_incomplete` finding (not in `parse_verdict`) and the run exits
+1, so the change goes to review instead of passing on the file-level findings
+alone.
 Tier 1 must never pass `--require-parse`: its 3.0 s deadline and a cold cache
 would turn a large diff into a `parse_engine_incomplete` finding. Use it where
 the deadline is generous. `--deadline SECONDS` bounds the parse engine; Tier 1
 passes 3.0 s, and without the flag it is 60 s, because a CI run starts with a
 cold cache and a large diff must not time out at random under
 `--require-parse`.
-`diff --engine text|parse` runs one engine. The pull request workflow below
-still runs the text engine alone.
+The text engine, which matched changed diff lines, is retired; `--engine` is
+still accepted for one release (`parse`, `auto` and `both` run the parse
+engine, `text` exits 2). The pull request workflow below passes
+`--require-parse`.
 
 Besides removed tests and assertions, the parse engine keeps an assertion or a
 helper call only if it runs under no condition it lacked before. A new `if`,
@@ -408,14 +408,13 @@ one; an `if true` around one, or an `if`/`else` with one in every branch; or a
 `cfg` that cannot hold, and in a `#[test]` that also carries
 `#[cfg(not(test))]`.
 
-Known limits, shared by both engines unless noted:
+Known limits:
 
 - Data flow: an assertion kept word for word whose operands changed meaning
   (a value computed differently, a variable rebound earlier), or a condition
   that is false but not written as a literal (`if 1 == 2`).
 - Early exits: `?`, `loop {}`, `break`, `continue` or a `match` arm that
-  returns. The text engine also misses the diverging statements the parse
-  engine handles.
+  returns.
 - Panics in helpers or under conditions: a `panic!` or exit inside a called
   function, under an `if` that is not literally `true`, or written another way
   (an exit function imported under another path or a glob, a `use` split over
@@ -425,35 +424,33 @@ Known limits, shared by both engines unless noted:
   builds.
 - Selection by name outside `.config/nextest.toml` and the quarantine: a CLI
   `-E` filter in a script or workflow, `ci-test-times.tsv`, or a shard list.
-- Parse engine only: a loop whose header changed to iterate nothing (`0..0`),
-  since a loop counts by its pattern; a lazy iterator stored in a variable and
+- A loop whose header changed to iterate nothing (`0..0`), since a loop
+  counts by its pattern; a lazy iterator stored in a variable and
   consumed later, which counts as not run (and flags); an invoker on the list
   that skips its closure (`unwrap_or_else` on `Some`); a macro redefinition
   through a `use` spread over several lines; and dropped method calls, which
   are not tracked.
-- Parse engine only, extra flags (noise): the redefinition lookup reads the
-  whole repository, so a comment that says `as dbg` (or `as` before any listed
+- Extra flags (noise): the redefinition lookup reads the whole repository, so a comment that says `as dbg` (or `as` before any listed
   macro name) anywhere, or a `use` that imports a listed name into one file,
   makes that macro untrusted in every file; and a `return` inside a closure in
   a macro's arguments guards the statements after it.
 
-To measure the engines on history,
+To measure the parse engine on history,
 
 ```sh
 python3 -I -B scripts/test-integrity.py sample OUT.json --count 50 --rev origin/trunk
 ```
 
-runs both over the last 50 first-parent commits that touch Rust, each with the
-gate's 3.0 s parse deadline, and writes each engine's counts, the union and
-the disagreements per commit and in total. A commit whose parse engine timed
-out or failed counts as incomplete, never as clean, and stays out of the
-`denominator` of `parse_flag_rate`. With `--labels FILE` (JSON
-`{"COMMIT": "genuine|benign|noise"}` or TSV `COMMIT<TAB>LABEL[<TAB>TEXT_ONLY_LABEL]`)
+runs it over the last 50 first-parent commits that touch Rust, each with the
+gate's 3.0 s parse deadline, and writes its counts per commit and in total. A
+commit whose parse engine timed out or failed counts as incomplete, never as
+clean, and stays out of the `denominator` of `parse_flag_rate`. With
+`--labels FILE` (JSON `{"COMMIT": "genuine|benign|noise"}` or TSV
+`COMMIT<TAB>LABEL`; a third TSV column, the old text-only label, is ignored)
 it also reports the noise rate (noise-labeled flagged commits over the
-denominator) beside the raw flag rate, lists the flagged commits and the
-commits with text-only findings that still need a label, counts genuine
-text-only misses, and says whether criterion 4 is met: noise under 5%, no
-genuine text-only miss and nothing left unlabeled.
+denominator) beside the raw flag rate, lists the flagged commits that still
+need a label, and says whether criterion 4 is met: noise under 5% and nothing
+left unlabeled.
 
 On pull requests,
 `.github/workflows/test-integrity.yml` escalates flagged test, golden-file or

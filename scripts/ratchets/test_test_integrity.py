@@ -30,7 +30,6 @@ def parse_venv():
 
 
 VENV = parse_venv()
-ENGINE = "parse"
 A2 = "    assert!(x());\n    assert_eq!(a, b);\n"
 SUPPORT = {"tests/it.rs": "mod support;\n", "tests/support/mod.rs": "pub mod a;\npub mod b;\n"}
 
@@ -59,7 +58,7 @@ def git(repo, *args):
     )
 
 
-def run_diff(base_files, head_files, venv=None, both=False):
+def run_diff(base_files, head_files, venv=None, report=False):
     with tempfile.TemporaryDirectory() as td:
         repo = Path(td)
         git(repo, "init", "-q", "-b", "main")
@@ -80,24 +79,24 @@ def run_diff(base_files, head_files, venv=None, both=False):
         git(repo, "add", "-A")
         git(repo, "commit", "-qm", "head")
         env = {**os.environ, "PAGER": "cat", "GIT_PAGER": "cat", "LANGSPAN_TEST_INTEGRITY_VENV": str(venv or VENV)}
-        engine = ["--engine", "both", "--json", str(repo / "out.json")] if both else ["--engine", ENGINE]
+        json_flag = ["--json", str(repo / "out.json")] if report else []
         res = subprocess.run(
-            [sys.executable, "-I", "-B", str(SCRIPT), "diff", "--base", "base", *engine],
+            [sys.executable, "-I", "-B", str(SCRIPT), "diff", "--base", "base", *json_flag],
             cwd=repo,
             capture_output=True,
             text=True,
             env=env,
             check=False,
         )
-        if both:
+        if report:
             res.data = json.loads((repo / "out.json").read_text(encoding="utf-8"))
         return res
 
 
 def verdicts(base_files, head_files, venv=None):
-    """(union, parse, text) finding counts from --engine both."""
-    data = run_diff(base_files, head_files, venv, both=True).data
-    return len(data["findings"]), len(data["parse_verdict"]), len(data["text_verdict"])
+    """(findings, parse_verdict) counts from --json; both are the parse engine's when it finishes."""
+    data = run_diff(base_files, head_files, venv, report=True).data
+    return len(data["findings"]), len(data["parse_verdict"])
 
 
 T2 = "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n    assert!(x > 0);\n}\n"
@@ -599,13 +598,13 @@ class TestIntegrityDiff(unittest.TestCase):
 
     def test_the_parse_engine_alone_catches_new_conditions_and_dropped_helper_calls(self):
         reindented = "#[test]\nfn t() {\n    let x = 1;\n    if x == 2 {\n        assert_eq!(x, 1);\n        assert!(x > 0);\n    }\n}\n"
-        self.assertEqual(verdicts({"tests/a.rs": T2}, {"tests/a.rs": reindented}), (2, 2, 2))
+        self.assertEqual(verdicts({"tests/a.rs": T2}, {"tests/a.rs": reindented}), (2, 2))
         self.assertEqual(
             verdicts(
                 {"tests/a.rs": "#[test]\nfn t() { check(1); }\nfn check(x: i32) { assert_eq!(x, 1); }\n"},
                 {"tests/a.rs": "#[test]\nfn t() { }\nfn check2(x: i32) { assert_eq!(x, 1); }\n"},
             ),
-            (2, 1, 1),
+            (1, 1),
         )
         self.assert_flagged(
             {"tests/a.rs": "#[test]\nfn t() {\n    setup();\n    check(1);\n}\nfn check(x: i32) { inner(x); }\nfn inner(x: i32) { assert_eq!(x, 1); }\nfn setup() {}\n"},
@@ -669,11 +668,10 @@ class TestIntegrityDiff(unittest.TestCase):
         res = run_diff(
             {"tests/a.rs": "#[test]\nfn old_name() {\n    assert_eq!(1, 1);\n}\n"},
             {"tests/a.rs": "#[test]\nfn new_name() {\n    assert_eq!(1, 1);\n}\n"},
-            both=True,
+            report=True,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(res.data["renamed_tests"], [{"path": "tests/a.rs", "from": "old_name", "to": "new_name"}])
-        self.assertEqual(res.data["disagreements"], [])
         self.assertIn("renamed test in tests/a.rs: old_name -> new_name (same body; not a finding)", res.stdout)
         self.assert_flagged(
             {"tests/a.rs": "#[test]\nfn old_name() {\n    assert_eq!(1, 1);\n}\n"},
@@ -696,7 +694,7 @@ class TestIntegrityDiff(unittest.TestCase):
                     {**files, "tests/a.rs": same.format(new_name)},
                     f"renamed test in tests/a.rs matches a name filter in .config/nextest.toml: {old_name} -> {new_name}",
                 )
-        res = run_diff({**nextest, "tests/a.rs": same.format("t")}, {**nextest, "tests/a.rs": same.format("u")}, both=True)
+        res = run_diff({**nextest, "tests/a.rs": same.format("t")}, {**nextest, "tests/a.rs": same.format("u")}, report=True)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(res.data["renamed_tests"], [{"path": "tests/a.rs", "from": "t", "to": "u"}])
 
@@ -838,7 +836,7 @@ class Broken:
             return subprocess.CompletedProcess(args, 128, "", "fatal: broken")
         return real(args, *rest, **kw)
 g["subprocess"] = Broken()
-result = g["evaluate"]("base", "HEAD", "both")
+result = g["evaluate"]("base", "HEAD")
 print([f[0] for f in result["parse"]])
 print(result["warning"])
 """
@@ -1182,9 +1180,9 @@ print(json.load(open(cache))["version"] == warm.version)
         }
         for label, head in heads.items():
             with self.subTest(label):
-                self.assertEqual(verdicts({"tests/a.rs": T2}, {"tests/a.rs": head}), (2, 2, 0))
+                self.assertEqual(verdicts({"tests/a.rs": T2}, {"tests/a.rs": head}), (2, 2))
         with self.subTest("cfg_not_test"):
-            self.assertEqual(verdicts({"tests/a.rs": T2}, {"tests/a.rs": "#[cfg(not(test))]\n" + T2}), (1, 1, 0))
+            self.assertEqual(verdicts({"tests/a.rs": T2}, {"tests/a.rs": "#[cfg(not(test))]\n" + T2}), (1, 1))
 
     def test_only_the_pinned_parser_versions_are_used(self):
         probe = (
