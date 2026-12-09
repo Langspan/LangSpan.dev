@@ -32,8 +32,6 @@ fn tier1_selects_the_contracts_that_read_each_path() {
             true,
             false,
         ),
-        ("tests/event_vectors.rs", false, true, false),
-        ("tests/tolerant_responses.rs", false, true, false),
         ("src/skill.md", false, false, true),
         ("src/skill.rs", false, false, true),
         ("src/cli/skill.rs", false, false, true),

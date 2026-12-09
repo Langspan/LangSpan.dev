@@ -72,8 +72,6 @@ def contract_steps(paths):
     wire_tests = {
         "crates/langspan-core/tests/event_vectors.rs",
         "crates/langspan-core/tests/tolerant_responses.rs",
-        "tests/event_vectors.rs",
-        "tests/tolerant_responses.rs",
     }
     if core_or_protocol or wire_tests.intersection(paths) or any(
             p.startswith(("fixtures/", "src/protocol/")) for p in paths):

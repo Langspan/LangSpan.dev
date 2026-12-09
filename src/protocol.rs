@@ -16,73 +16,10 @@ pub(crate) use subscribe::{
 };
 
 pub use langspan_core::{
-    Capabilities, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION, PROTOCOL_VERSION_4,
+    CAPABILITIES, Capabilities, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION, PROTOCOL_VERSION_4,
     PROTOCOL_VERSION_5, PROTOCOL_VERSION_6, PROTOCOL_VERSION_7, PROTOCOL_VERSION_8,
     PROTOCOL_VERSION_9, PROTOCOL_VERSION_10, Request, Response,
 };
-
-pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
-    ("anchored_notes", Some(PROTOCOL_VERSION_9)),
-    ("briefing_memory", Some(PROTOCOL_VERSION_7)),
-    ("briefing_outcomes", None),
-    ("build_errors", None),
-    ("chained_events", None),
-    ("checkout_clock", None),
-    ("collision_resolve", None),
-    ("collisions", None),
-    ("composition_table", None),
-    ("confirmed_briefings", None),
-    ("delta_briefings", None),
-    ("git_trouble", None),
-    ("inflight_output", None),
-    ("inflight_partial", Some(PROTOCOL_VERSION_8)),
-    ("intent_contracts", None),
-    ("intent_frames", None),
-    ("intent_overlaps", None),
-    ("interface_calls", None),
-    ("interface_held", None),
-    ("interface_notices", Some(PROTOCOL_VERSION_5)),
-    ("landing_held", None),
-    ("landing_rewrites", Some(PROTOCOL_VERSION_6)),
-    ("message_paths", None),
-    ("notice_recipients", None),
-    ("observed_unadmitted", None),
-    ("opaque_events", None),
-    ("outline_reads", Some(PROTOCOL_VERSION_10)),
-    ("output_receipts", None),
-    ("place_told", None),
-    ("push_messages", None),
-    ("recap_since", None),
-    ("refusal_outcomes", Some(PROTOCOL_VERSION_5)),
-    ("refused_roots", None),
-    ("remote_messages", None),
-    ("rename_held", None),
-    ("rename_holds", None),
-    ("renames", Some(PROTOCOL_VERSION_4)),
-    ("reservations", None),
-    ("same_task", None),
-    ("sender_source", None),
-    ("session_limits", None),
-    ("session_resume", None),
-    ("standing_decisions", None),
-    ("subscriptions", None),
-    ("swarm_add", None),
-    ("swarm_end", None),
-    ("swarm_observations", None),
-    ("swarm_pane_watcher", None),
-    ("swarm_wait_source", None),
-    ("swarms", None),
-    ("symbol_findings", Some(PROTOCOL_VERSION_6)),
-    ("task_ledger", None),
-    ("tolerant_responses", None),
-    ("trails", Some(PROTOCOL_VERSION_4)),
-    ("unreadable_waits", None),
-    ("usage", None),
-    ("versioned_keys", None),
-    ("wake", None),
-    ("withheld_events", None),
-    ("worked_examples", None),
-];
 
 fn reads(granted: Capabilities, needs: Needs) -> bool {
     match needs {
@@ -1210,7 +1147,6 @@ mod tests {
                 "capabilities": Capabilities::OWN.names(),
             })
         );
-        assert_eq!(CAPABILITIES, langspan_core::CAPABILITIES);
         let omitted: Vec<String> = Capabilities::ALL
             .names()
             .into_iter()
