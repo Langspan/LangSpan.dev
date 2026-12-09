@@ -1,4 +1,4 @@
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 import json
 import os
 from pathlib import Path
@@ -223,11 +223,19 @@ class TrunkRed(ValueError):
     """The landing may not go: trunk is red, or GitHub couldn't say whether it is."""
 
 
-def github_repo():
+def time_left(deadline):
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TrunkRed(f"the trunk-red check took over {TRUNK_RED_SECONDS}s. Check the network and land again.")
+    return left
+
+
+def github_repo(deadline):
     """OWNER/REPO of the remote .langspan/land.json lands to (default origin)."""
     config = Path(__file__).resolve().parents[1] / ".langspan" / "land.json"
     remote = json.loads(config.read_text(encoding="utf-8")).get("remote", "origin") if config.is_file() else "origin"
-    result = subprocess.run(["git", "remote", "get-url", "--", remote], capture_output=True, text=True, timeout=5)
+    result = subprocess.run(["git", "remote", "get-url", "--", remote], capture_output=True, text=True,
+                            timeout=time_left(deadline))
     url = result.stdout.strip()
     found = re.search(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", url)
     if result.returncode != 0 or not found:
@@ -247,13 +255,13 @@ def gh_executable():
                    "Install GitHub CLI, run `gh auth login`, and land again.")
 
 
-def open_trunk_red(repo):
+def open_trunk_red(repo, deadline):
     argv = [gh_executable(), "issue", "list", "-R", repo, "--state", "open", "--label", "trunk-red",
             "--limit", "20", "--json", "number,title,url"]
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=TRUNK_RED_SECONDS - 1)
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=time_left(deadline))
     except subprocess.TimeoutExpired:
-        raise TrunkRed(f"gh took over {TRUNK_RED_SECONDS - 1}s to list {repo}'s trunk-red issues. "
+        raise TrunkRed(f"gh didn't list {repo}'s trunk-red issues within the check's {TRUNK_RED_SECONDS}s. "
                        "Check the network and land again.") from None
     if result.returncode != 0:
         detail = (result.stderr.strip().splitlines() or [f"exit {result.returncode}"])[-1]
@@ -275,25 +283,44 @@ def trunk_red_check(base):
     """Refuse the landing while REPO has an open trunk-red issue.
 
     A commit whose message has a `Fixes-trunk-red: #N` line for an open issue
-    repairs it; when every commit in the landing does, the landing goes.
+    repairs it; when every commit in the landing does, the landing goes. The
+    whole check, every git and gh call in it, has TRUNK_RED_SECONDS.
     """
     print(f"land-gate: trunk-red check (limit {TRUNK_RED_SECONDS}s)", flush=True)
     start = time.monotonic()
-    repo = github_repo()
-    issues = open_trunk_red(repo)
-    if issues:
-        numbers = {number for number, _, _ in issues}
-        log = subprocess.check_output(["git", "log", "--no-merges", "-z", "--format=%h %s%n%B",
-                                       f"{base}..HEAD", "--"], text=True, timeout=5)
-        unrelated = [entry.split("\n", 1)[0] for entry in log.split("\0")
-                     if entry.strip() and not repaired(entry) & numbers]
-        if unrelated:
-            listed = "; ".join(f"#{n} {title} ({url})" for n, title, url in issues)
-            raise TrunkRed(
-                f"trunk is red: {repo} has an open trunk-red issue: {listed}. Land only its repair, with a "
-                f"`Fixes-trunk-red: #{issues[0][0]}` line in each commit's message, or wait until the owner "
-                f"closes the issue. Commits without one: {'; '.join(unrelated)}")
+    deadline = start + TRUNK_RED_SECONDS
+    try:
+        repo = github_repo(deadline)
+        issues = open_trunk_red(repo, deadline)
+        if issues:
+            declared_repair(repo, issues, base, deadline)
+    except TrunkRed:
+        raise
+    except subprocess.TimeoutExpired:
+        raise TrunkRed(f"the trunk-red check took over {TRUNK_RED_SECONDS}s. Check the network and land again.") from None
+    except Exception as error:
+        raise TrunkRed(f"the trunk-red check failed ({type(error).__name__}: {error}).") from None
     print(f"land-gate: trunk-red check passed in {time.monotonic() - start:.2f}s", flush=True)
+
+
+def declared_repair(repo, issues, base, deadline):
+    numbers = {number for number, _, _ in issues}
+    log = subprocess.check_output(["git", "log", "--no-merges", "-z", "--format=%h %s%n%B",
+                                   f"{base}..HEAD", "--"], text=True, timeout=time_left(deadline))
+    entries = [entry for entry in log.split("\0") if entry.strip()]
+    unrelated = [entry.split("\n", 1)[0] for entry in entries if not repaired(entry) & numbers]
+    listed = "; ".join(f"#{n} {title} ({url})" for n, title, url in issues)
+    if unrelated or not entries:
+        first = issues[0][0]
+        raise TrunkRed(
+            f"trunk is red: {repo} has an open trunk-red issue: {listed}. Until the owner closes it, only a "
+            f"repair of #{first} may land. If this landing is that repair, add the line `Fixes-trunk-red: "
+            f"#{first}` to its commits' messages; add the line only to that repair's commits. Commits "
+            f"without one: {'; '.join(unrelated) or 'none'}")
+    for entry in entries:
+        named = ", ".join(f"#{n}" for n in sorted(repaired(entry) & numbers))
+        print(f"land-gate: TRUNK-RED REPAIR: landing while trunk-red {named} is open: "
+              f"{entry.split(chr(10), 1)[0]}", flush=True)
 
 
 def main():
@@ -316,8 +343,13 @@ def main():
     with ThreadPoolExecutor(max_workers=len(lanes) + 2) as workers:
         integrity = workers.submit(test_integrity_record, base)
         red = workers.submit(trunk_red_check, base)
+        running = [workers.submit(run_lane, lane) for lane in lanes]
         try:
-            list(workers.map(run_lane, lanes))
+            wait([red, *running], return_when=FIRST_EXCEPTION)
+            if red.done() and red.exception() is not None:
+                stop(f"refused: {red.exception()}")
+            for lane in running:
+                lane.result()
             red.result()
         finally:
             record = integrity.result()

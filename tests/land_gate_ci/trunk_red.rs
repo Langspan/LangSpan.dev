@@ -121,6 +121,11 @@ fn tier1_refuses_a_landing_while_a_trunk_red_issue_is_open() {
         "{error}"
     );
     assert!(error.contains("Fixes-trunk-red: #7"), "{error}");
+    assert!(error.contains("only a repair of #7 may land"), "{error}");
+    assert!(
+        error.contains("add the line only to that repair's commits"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -129,6 +134,12 @@ fn tier1_lets_only_a_declared_trunk_red_repair_land_while_trunk_is_red() {
     gate.commit("fix(ci): repair the red postsubmit\n\nFixes-trunk-red: #7");
     let (output, _) = gate.run("HEAD^", red(7), None);
     assert!(output.status.success(), "{output:?}");
+    let log = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        log.contains("land-gate: TRUNK-RED REPAIR: landing while trunk-red #7 is open"),
+        "{log}"
+    );
+    assert!(log.contains("fix(ci): repair the red postsubmit"), "{log}");
 
     let (output, _) = gate.run("HEAD^", red(8), None);
     assert!(
@@ -179,4 +190,29 @@ fn tier1_refuses_a_landing_whose_remote_is_not_on_github() {
     let error = stderr(&output);
     assert!(error.contains("/srv/git/widgets.git"), "{error}");
     assert!(error.contains("GitHub"), "{error}");
+}
+
+#[test]
+fn tier1_refuses_at_once_while_trunk_is_red_without_waiting_for_the_slow_lanes() {
+    let gate = Gate::new("https://github.com/acme/widgets.git");
+    fs::write(
+        gate.root.join("scripts/content-check.py"),
+        "import threading\nthreading.Event().wait(40)\n",
+    )
+    .unwrap();
+    support::git(&gate.root, &["commit", "-qam", "slow content check"]);
+    gate.commit("docs: more");
+    let started = std::time::Instant::now();
+    let (output, _) = gate.run("HEAD^", red(7), None);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        stderr(&output).contains("trunk is red"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
 }
