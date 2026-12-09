@@ -226,7 +226,7 @@ if [ "$there" != "$here" ]; then
 	fi
 	# shellcheck disable=SC2016 # the line is printed for the user to run
 	printf '       export PATH="$HOME/.local/bin:$PATH"\n'
-	# shellcheck disable=SC2016
+	# shellcheck disable=SC2016 # the line is printed for the user to run
 	printf '       echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.%src\n' "$(basename "${SHELL:-sh}")"
 	step=$((step + 1))
 fi
