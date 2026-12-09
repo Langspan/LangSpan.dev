@@ -4257,3 +4257,431 @@ fn decision_oracle_codeql_and_scorecard_cancel_only_superseded_pull_requests() {
         }
     }
 }
+
+#[test]
+fn ratchet_tighten_isolates_token_minting_and_pins_its_security_shape() {
+    let text = workflow("ratchet-tighten.yml");
+    let header = text
+        .split("\non:\n")
+        .next()
+        .expect("ratchet-tighten.yml has a header before `on:`");
+    assert!(
+        header.contains("environment secrets")
+            && header.contains("ratchet-tighten")
+            && header.contains("main")
+            && header.contains("trunk")
+            && header.contains("repository secrets"),
+        "workflow header must document the ratchet-tighten environment-secret requirement:\n{header}"
+    );
+    let on = text
+        .split("\non:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\npermissions:").next())
+        .expect("ratchet-tighten.yml has a top-level `on:` block");
+    let mut triggers: Vec<&str> = on
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("  ")
+                .filter(|rest| !rest.starts_with(' ') && rest.trim_end().ends_with(':'))
+                .map(|rest| rest.trim_end().trim_end_matches(':'))
+        })
+        .collect();
+    triggers.sort_unstable();
+    assert_eq!(triggers, vec!["schedule", "workflow_dispatch"]);
+    assert!(text.contains("\npermissions: {}\n"));
+
+    let tighten = job(&text, "tighten");
+    assert!(tighten.contains("      contents: read\n"), "{tighten}");
+    assert!(
+        !tighten.to_lowercase().contains("secrets."),
+        "tighten must not read any secret:\n{tighten}"
+    );
+    assert!(
+        !tighten.contains(": write"),
+        "tighten must not hold write permissions:\n{tighten}"
+    );
+    assert!(tighten.contains("persist-credentials: false"), "{tighten}");
+    assert!(tighten.contains("git diff --binary"), "{tighten}");
+    assert!(
+        tighten.contains("uses: actions/upload-artifact@"),
+        "{tighten}"
+    );
+
+    let open_pr = job(&text, "open-pr");
+    assert!(
+        open_pr.contains("\n    needs: tighten\n") || open_pr.contains("\n    needs: [tighten]\n"),
+        "{open_pr}"
+    );
+    assert!(
+        open_pr.contains("\n    environment: ratchet-tighten\n"),
+        "{open_pr}"
+    );
+    assert!(open_pr.contains("\n    permissions: {}\n"), "{open_pr}");
+    assert!(open_pr.contains("persist-credentials: false"), "{open_pr}");
+    assert!(
+        open_pr.contains("uses: actions/download-artifact@"),
+        "{open_pr}"
+    );
+    assert!(
+        open_pr.contains("uses: actions/create-github-app-token@"),
+        "{open_pr}"
+    );
+    assert!(open_pr.contains("git apply --index"), "{open_pr}");
+    assert!(
+        !open_pr.contains("diff --cached --name-only"),
+        "bypassable diff --cached --name-only check must be removed:\n{open_pr}"
+    );
+    assert!(
+        open_pr.contains("git -c core.quotepath=false diff --cached --no-renames --raw"),
+        "open-pr must inspect staged entries with --no-renames --raw:\n{open_pr}"
+    );
+    assert!(
+        open_pr.contains(":100644 100644 M") && open_pr.contains(":100644 000000 D"),
+        "open-pr must enforce plain-file modify or baseline delete mode/status:\n{open_pr}"
+    );
+    let binary_guard_pos = open_pr
+        .find("GIT binary patch")
+        .expect("open-pr must reject patches containing GIT binary patch");
+    let apply_pos = open_pr
+        .find("git apply --index")
+        .expect("open-pr must apply patch with git apply --index");
+    assert!(
+        binary_guard_pos < apply_pos,
+        "GIT binary patch check must run before git apply --index"
+    );
+    let verify_step = steps(&open_pr)
+        .into_iter()
+        .find(|step| step.contains("name: Verify and apply tighten patch"))
+        .expect("open-pr has a dedicated Verify and apply tighten patch step");
+    assert!(
+        !verify_step.contains("GH_TOKEN"),
+        "Verify and apply tighten patch step must not receive GH_TOKEN:\n{verify_step}"
+    );
+    for forbidden in ["python3", "python", "bash", "sh", "cargo"] {
+        assert!(
+            !open_pr.split_whitespace().any(|word| word == forbidden),
+            "open-pr must not run repository scripts ({forbidden}):\n{open_pr}"
+        );
+    }
+    for forbidden in ["./scripts/", ".py", ".sh"] {
+        assert!(
+            !open_pr.contains(forbidden),
+            "open-pr must not run repository scripts ({forbidden}):\n{open_pr}"
+        );
+    }
+
+    let push_lines: Vec<&str> = open_pr
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim_start();
+            !trimmed.starts_with("- name:")
+                && !trimmed.starts_with("name:")
+                && trimmed.split_whitespace().any(|word| word == "push")
+        })
+        .collect();
+    assert_eq!(
+        push_lines.len(),
+        1,
+        "expected one push in open-pr: {push_lines:?}"
+    );
+    assert!(
+        push_lines[0].contains("HEAD:refs/heads/bot/ratchet-tighten"),
+        "{push_lines:?}"
+    );
+    assert!(open_pr.contains("gh pr create"), "{open_pr}");
+    assert!(open_pr.contains("--base trunk"), "{open_pr}");
+    assert!(!open_pr.contains("--base main"), "{open_pr}");
+
+    let uses: Vec<&str> = text
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            trimmed
+                .strip_prefix("uses: ")
+                .or_else(|| trimmed.strip_prefix("- uses: "))
+        })
+        .collect();
+    assert!(
+        uses.len() >= 5,
+        "expected pinned actions in both jobs: {uses:?}"
+    );
+    for entry in uses {
+        let spec = entry.split('#').next().unwrap().trim();
+        let (_, sha) = spec
+            .split_once('@')
+            .unwrap_or_else(|| panic!("unpinned action: {entry}"));
+        assert!(
+            sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
+            "action not pinned to 40-char SHA: {entry}"
+        );
+    }
+}
+
+fn ratchet_tighten_verify_script() -> String {
+    let open_pr = job(&workflow("ratchet-tighten.yml"), "open-pr");
+    let step = steps(&open_pr)
+        .into_iter()
+        .find(|s| s.contains("name: Verify and apply tighten patch"))
+        .expect("ratchet-tighten.yml open-pr has a Verify and apply tighten patch step");
+    let script: String = step
+        .lines()
+        .skip_while(|line| *line != "        run: |")
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with("          "))
+        .map(|line| format!("{}\n", line.get(10..).unwrap_or("")))
+        .collect();
+    assert!(
+        script.contains("git apply --index") && script.contains("--no-renames --raw"),
+        "extracted verify script missing expected commands:\n{script}"
+    );
+    script
+}
+
+fn git_ok(repo: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .env("GIT_AUTHOR_NAME", "Test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "Test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .output()
+        .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn init_ratchet_scratch_repo(repo: &Path) {
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::create_dir_all(repo.join("scripts/ratchets/baseline/src")).unwrap();
+    fs::write(repo.join("src/lib.rs"), "pub fn alpha() {}\n").unwrap();
+    fs::write(repo.join("scripts/ratchets/comments.tsv"), "rs\t10\n").unwrap();
+    fs::write(repo.join("scripts/ratchets/namespaces.tsv"), "cli\tcli\n").unwrap();
+    fs::write(
+        repo.join("scripts/ratchets/baseline/src/lib.rs.tsv"),
+        "lines\t200\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("scripts/ratchets/baseline/src/old.rs.tsv"),
+        "lines\t160\n",
+    )
+    .unwrap();
+    git_ok(repo, &["init", "-b", "trunk"]);
+    git_ok(repo, &["add", "."]);
+    git_ok(repo, &["commit", "-m", "initial"]);
+}
+
+fn run_ratchet_verify_step(
+    script_path: &Path,
+    repo: &Path,
+    patch_path: &Path,
+    patch_bytes: &[u8],
+) -> std::process::Output {
+    git_ok(repo, &["checkout", "-f", "trunk"]);
+    git_ok(repo, &["reset", "--hard", "HEAD"]);
+    git_ok(repo, &["clean", "-fdx"]);
+    fs::write(patch_path, patch_bytes).unwrap();
+    Command::new("bash")
+        .args(["--noprofile", "--norc", "-eo", "pipefail"])
+        .arg(script_path)
+        .current_dir(repo)
+        .env("PATCH", patch_path)
+        .output()
+        .expect("bash runs ratchet-tighten verify step")
+}
+
+#[test]
+fn ratchet_tighten_open_pr_patch_guard_rejects_bypasses_and_accepts_tighten_patch() {
+    let script = ratchet_tighten_verify_script();
+    let dir = temp_dir("rt-guard");
+    let script_path = dir.join("verify.sh");
+    let patch_path = dir.join("ratchet-tighten.patch");
+    let repo = dir.join("repo");
+    fs::write(&script_path, script).unwrap();
+    init_ratchet_scratch_repo(&repo);
+
+    let capture_patch = |mutate: &dyn Fn(&Path)| -> Vec<u8> {
+        git_ok(&repo, &["checkout", "-f", "trunk"]);
+        git_ok(&repo, &["reset", "--hard", "HEAD"]);
+        git_ok(&repo, &["clean", "-fdx"]);
+        mutate(&repo);
+        let out = Command::new("git")
+            .args(["diff", "--cached", "--binary", "-M"])
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        out.stdout
+    };
+
+    let valid_patch = capture_patch(&|r| {
+        fs::write(r.join("scripts/ratchets/comments.tsv"), "rs\t9\n").unwrap();
+        fs::write(
+            r.join("scripts/ratchets/baseline/src/lib.rs.tsv"),
+            "lines\t190\n",
+        )
+        .unwrap();
+        git_ok(r, &["rm", "scripts/ratchets/baseline/src/old.rs.tsv"]);
+        git_ok(
+            r,
+            &[
+                "add",
+                "scripts/ratchets/comments.tsv",
+                "scripts/ratchets/baseline/src/lib.rs.tsv",
+            ],
+        );
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &valid_patch);
+    assert!(
+        out.status.success(),
+        "valid tighten patch should succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let staged = git_ok(
+        &repo,
+        &["diff", "--cached", "--no-renames", "--name-status"],
+    );
+    assert!(
+        staged.contains("M\tscripts/ratchets/comments.tsv"),
+        "{staged}"
+    );
+    assert!(
+        staged.contains("M\tscripts/ratchets/baseline/src/lib.rs.tsv"),
+        "{staged}"
+    );
+    assert!(
+        staged.contains("D\tscripts/ratchets/baseline/src/old.rs.tsv"),
+        "{staged}"
+    );
+
+    let rename_new_patch = capture_patch(&|r| {
+        git_ok(r, &["mv", "src/lib.rs", "scripts/ratchets/baseline/x.tsv"]);
+    });
+    assert!(
+        String::from_utf8_lossy(&rename_new_patch).contains("rename from src/lib.rs"),
+        "expected rename diff"
+    );
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &rename_new_patch);
+    assert!(
+        !out.status.success(),
+        "rename from src/lib.rs to scripts/ratchets/baseline/x.tsv must be rejected"
+    );
+
+    let rename_overwrite_patch = capture_patch(&|r| {
+        git_ok(
+            r,
+            &[
+                "mv",
+                "-f",
+                "src/lib.rs",
+                "scripts/ratchets/baseline/src/lib.rs.tsv",
+            ],
+        );
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &rename_overwrite_patch);
+    assert!(
+        !out.status.success(),
+        "rename overwriting an existing baseline file must be rejected"
+    );
+
+    let symlink_new_patch = capture_patch(&|r| {
+        std::os::unix::fs::symlink(
+            "../../../src/lib.rs",
+            r.join("scripts/ratchets/baseline/x.tsv"),
+        )
+        .unwrap();
+        git_ok(r, &["add", "scripts/ratchets/baseline/x.tsv"]);
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &symlink_new_patch);
+    assert!(
+        !out.status.success(),
+        "new symlink under scripts/ratchets/baseline/ must be rejected"
+    );
+
+    let symlink_replace_patch = capture_patch(&|r| {
+        fs::remove_file(r.join("scripts/ratchets/comments.tsv")).unwrap();
+        std::os::unix::fs::symlink("../../src/lib.rs", r.join("scripts/ratchets/comments.tsv"))
+            .unwrap();
+        git_ok(r, &["add", "scripts/ratchets/comments.tsv"]);
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &symlink_replace_patch);
+    assert!(
+        !out.status.success(),
+        "replacing an allowed table with a symlink must be rejected"
+    );
+
+    let binary_patch = capture_patch(&|r| {
+        fs::write(r.join("scripts/ratchets/comments.tsv"), b"\0\x01\x02\x03").unwrap();
+        git_ok(r, &["add", "scripts/ratchets/comments.tsv"]);
+    });
+    assert!(
+        String::from_utf8_lossy(&binary_patch).contains("GIT binary patch"),
+        "expected GIT binary patch"
+    );
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &binary_patch);
+    assert!(
+        !out.status.success(),
+        "binary patch must be rejected before apply"
+    );
+    let quiet = Command::new("git")
+        .args(["diff", "--cached", "--quiet"])
+        .current_dir(&repo)
+        .status()
+        .unwrap();
+    assert!(
+        quiet.success(),
+        "binary patch must be rejected before git apply stages anything"
+    );
+
+    let mode_change_patch = capture_patch(&|r| {
+        git_ok(
+            r,
+            &[
+                "update-index",
+                "--chmod=+x",
+                "scripts/ratchets/comments.tsv",
+            ],
+        );
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &mode_change_patch);
+    assert!(
+        !out.status.success(),
+        "mode change to 100755 on an allowed table must be rejected"
+    );
+
+    let add_baseline_patch = capture_patch(&|r| {
+        fs::write(r.join("scripts/ratchets/baseline/new.tsv"), "lines\t1\n").unwrap();
+        git_ok(r, &["add", "scripts/ratchets/baseline/new.tsv"]);
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &add_baseline_patch);
+    assert!(
+        !out.status.success(),
+        "adding a new file under scripts/ratchets/baseline/ must be rejected"
+    );
+
+    let delete_table_patch = capture_patch(&|r| {
+        git_ok(r, &["rm", "scripts/ratchets/comments.tsv"]);
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &delete_table_patch);
+    assert!(
+        !out.status.success(),
+        "deleting a non-baseline table must be rejected"
+    );
+
+    let disallowed_table_patch = capture_patch(&|r| {
+        fs::write(r.join("scripts/ratchets/namespaces.tsv"), "cli\tx\n").unwrap();
+        git_ok(r, &["add", "scripts/ratchets/namespaces.tsv"]);
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &disallowed_table_patch);
+    assert!(
+        !out.status.success(),
+        "modifying a disallowed table must be rejected"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

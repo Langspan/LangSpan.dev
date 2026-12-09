@@ -1,4 +1,15 @@
 name: Tighten ratchet ceilings
+# Nightly (`schedule`, which runs the default branch `main`'s copy of this
+# workflow) or on demand (`workflow_dispatch`, which can run any branch's copy),
+# `tighten` lowers ratchet ceilings on `trunk` with `contents: read` and no
+# secrets and uploads a patch artifact. `open-pr` verifies the patch without
+# running repository code, pushes `bot/ratchet-tighten` and opens or updates a
+# pull request against `trunk`.
+#
+# Configure `LANGSPAN_APP_ID` and `LANGSPAN_APP_KEY` as environment secrets of
+# the `ratchet-tighten` environment with deployment branches limited to `main`
+# and `trunk`. Do not store them as repository secrets: repository secrets
+# would let any writer read them from a pushed branch's workflow.
 on:
   schedule:
     - cron: '17 7 * * *'
@@ -15,6 +26,50 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      changed: ${{ steps.tighten.outputs.changed }}
+      head: ${{ steps.tighten.outputs.head }}
+    steps:
+      - name: Check out trunk
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: trunk
+          persist-credentials: false
+      - name: Tighten ratchet baselines and tables
+        id: tighten
+        run: |
+          set -euo pipefail
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          python3 -I -B scripts/ratchets.py --tighten --all
+          python3 -I -B scripts/test-deadlines.py tests --tighten
+          git diff --binary -- scripts/ratchets > "$RUNNER_TEMP/ratchet-tighten.patch"
+          if [ -s "$RUNNER_TEMP/ratchet-tighten.patch" ]; then
+            git diff --stat -- scripts/ratchets
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No ratchet baselines or tables can be tightened."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload tighten patch
+        if: steps.tighten.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ratchet-tighten
+          path: ${{ runner.temp }}/ratchet-tighten.patch
+          if-no-files-found: error
+          retention-days: 7
+
+  open-pr:
+    name: Open or update ratchet tighten pull request
+    needs: tighten
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.tighten.outputs.changed == 'true'
+    environment: ratchet-tighten
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      HEAD_SHA: ${{ needs.tighten.outputs.head }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - name: Check GitHub App credentials
         id: creds
@@ -23,31 +78,13 @@ jobs:
           APP_KEY: ${{ secrets.LANGSPAN_APP_KEY }}
         run: |
           if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
-            echo "::notice::Skipping nightly ratchet tighten: LANGSPAN_APP_ID and LANGSPAN_APP_KEY secrets are not configured."
+            echo "::notice::Skipping nightly ratchet tighten: LANGSPAN_APP_ID and LANGSPAN_APP_KEY environment secrets are not configured in the ratchet-tighten environment."
             echo "configured=false" >> "$GITHUB_OUTPUT"
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
-      - name: Check out trunk
-        if: steps.creds.outputs.configured == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: trunk
-          persist-credentials: false
-      - name: Tighten ratchet baselines and tables
-        if: steps.creds.outputs.configured == 'true'
-        id: tighten
-        run: |
-          python3 -I -B scripts/ratchets.py --tighten --all
-          python3 -I -B scripts/test-deadlines.py tests --tighten
-          if [ -n "$(git status --porcelain -- scripts/ratchets)" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::No ratchet baselines or tables can be tightened."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          fi
       - name: Mint GitHub App token
-        if: steps.creds.outputs.configured == 'true' && steps.tighten.outputs.changed == 'true'
+        if: steps.creds.outputs.configured == 'true'
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -57,15 +94,116 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Push branch and open or update pull request
-        if: steps.creds.outputs.configured == 'true' && steps.tighten.outputs.changed == 'true'
+      - name: Check out trunk
+        if: steps.creds.outputs.configured == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.HEAD_SHA }}
+          persist-credentials: false
+      - name: Download tighten patch
+        if: steps.creds.outputs.configured == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ratchet-tighten
+          path: ${{ runner.temp }}/ratchet-tighten
+      - name: Verify and apply tighten patch
+        if: steps.creds.outputs.configured == 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          GH_REPO: ${{ github.repository }}
+          PATCH: ${{ runner.temp }}/ratchet-tighten/ratchet-tighten.patch
         run: |
           set -euo pipefail
+          if [ ! -s "$PATCH" ]; then
+            echo "The tighten patch is missing or empty." >&2
+            exit 1
+          fi
+          if grep -Fq 'GIT binary patch' "$PATCH"; then
+            echo "the tighten patch contains a binary diff, which nightly ratchet tightening does not write" >&2
+            exit 1
+          fi
           git checkout -B bot/ratchet-tighten
-          git add -A -- scripts/ratchets
+          git apply --index "$PATCH"
+          if git diff --cached --quiet; then
+            echo "The tighten patch made no changes." >&2
+            exit 1
+          fi
+          tab=$'\t'
+          entry_count=0
+          while IFS= read -r line; do
+            entry_count=$((entry_count + 1))
+            case "$line" in
+              *"$tab"*"$tab"*)
+                echo "unexpected raw diff entry: $line" >&2
+                exit 1
+                ;;
+              *"$tab"*)
+                meta=${line%%"$tab"*}
+                path=${line#*"$tab"}
+                ;;
+              *)
+                echo "unexpected raw diff entry: $line" >&2
+                exit 1
+                ;;
+            esac
+            read -r old_mode new_mode _old_oid _new_oid status extra <<< "$meta"
+            if [ -n "${extra:-}" ]; then
+              echo "unexpected raw diff metadata: $meta" >&2
+              exit 1
+            fi
+            case "$path" in
+              *..*)
+                echo "the patch touches $path, which nightly ratchet tightening does not write" >&2
+                exit 1
+                ;;
+            esac
+            case "$old_mode $new_mode $status" in
+              ":100644 100644 M")
+                case "$path" in
+                  scripts/ratchets/baseline/*.tsv) ;;
+                  scripts/ratchets/comments.tsv \
+                  | scripts/ratchets/lib-aliases.tsv \
+                  | scripts/ratchets/registries.tsv \
+                  | scripts/ratchets/restricted-apis.tsv \
+                  | scripts/ratchets/scripts-owners.tsv \
+                  | scripts/ratchets/src-top-level.tsv \
+                  | scripts/ratchets/stdout.tsv \
+                  | scripts/ratchets/str-ids.tsv \
+                  | scripts/ratchets/string-errors.tsv \
+                  | scripts/ratchets/suppressions.tsv \
+                  | scripts/ratchets/test-bin-writes.tsv \
+                  | scripts/ratchets/test-deadlines.tsv \
+                  | scripts/ratchets/test-exec-modes.tsv \
+                  | scripts/ratchets/wall-clock.tsv) ;;
+                  *)
+                    echo "the patch modifies $path, which nightly ratchet tightening does not write" >&2
+                    exit 1
+                    ;;
+                esac
+                ;;
+              ":100644 000000 D")
+                case "$path" in
+                  scripts/ratchets/baseline/*.tsv) ;;
+                  *)
+                    echo "the patch deletes $path, which nightly ratchet tightening does not delete" >&2
+                    exit 1
+                    ;;
+                esac
+                ;;
+              *)
+                echo "the patch has disallowed change ($old_mode $new_mode $status) on $path" >&2
+                exit 1
+                ;;
+            esac
+          done < <(git -c core.quotepath=false diff --cached --no-renames --raw)
+          if [ "$entry_count" -eq 0 ]; then
+            echo "The tighten patch made no staged entries." >&2
+            exit 1
+          fi
+      - name: Commit, push branch and open or update pull request
+        if: steps.creds.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
           git -c user.name='langspan-bot[bot]' \
               -c user.email='langspan-bot[bot]@users.noreply.github.com' \
               commit -m 'chore(ratchets): tighten baselines to current counts'
@@ -89,5 +227,5 @@ jobs:
               --base trunk \
               --head bot/ratchet-tighten \
               --title 'chore(ratchets): tighten baselines to current counts' \
-              --body 'Automated nightly ratchet tightening from `scripts/ratchets.py --tighten --all` and `scripts/test-deadlines.py tests --tighten`.'
+              --body 'Automated nightly ratchet tightening to current counts.'
           fi
