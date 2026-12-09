@@ -865,6 +865,11 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let metadata: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let fast = profile(&read(".config/nextest.toml"), "ci-fast");
+    assert!(
+        fast.contains("package(langspan-core) | package(langspan-graph)"),
+        "{fast}"
+    );
     let mut langspan_tests = Vec::new();
     for package in metadata["packages"].as_array().unwrap() {
         let name = package["name"].as_str().unwrap();
@@ -875,7 +880,7 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
             let test = target["name"].as_str().unwrap();
             if name == "langspan" {
                 langspan_tests.push(test.to_owned());
-            } else {
+            } else if fast.contains(&format!("package({name})")) {
                 assert!(
                     built.contains(&test),
                     "the fast lane doesn't build {name}'s test {test}, so the ci-fast filter can't run it"
@@ -884,7 +889,6 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
         }
     }
 
-    let fast = profile(&read(".config/nextest.toml"), "ci-fast");
     let named: Vec<&str> = fast
         .split("binary_id(langspan::")
         .skip(1)

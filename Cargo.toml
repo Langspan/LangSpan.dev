@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/langspan-core", "crates/langspan-graph", "crates/langspan-windows"]
+members = ["crates/langspan-core", "crates/langspan-graph", "crates/langspan-models", "crates/langspan-windows"]
 resolver = "3"
 
 [workspace.package]
