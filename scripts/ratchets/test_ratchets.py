@@ -1752,6 +1752,24 @@ class Comments(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.counted("a.html", page), want)
 
+    def test_a_splice_marker_is_allowed_only_in_html_and_only_for_a_spliced_name(self):
+        cases = {
+            "a.js": ("/*langspan:live-model*/\n", [(1, "js")]),
+            "a.rs": ("/*langspan:anything*/\nfn f() {}\n", [(1, "rs")]),
+            "a.py": ("# langspan:x*/\n", [(1, "py")]),
+            "a.html": ("<script>\n/*langspan:not-a-part*/\n/*langspan:live-model*/\n</script>\n", [(2, "html")]),
+        }
+        for path, (text, want) in cases.items():
+            with self.subTest(path):
+                self.assertEqual(self.counted(path, text), want)
+
+    def test_the_splice_markers_are_the_ones_the_dashboard_splices(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(HERE)), "src", "dashboard.rs"), encoding="utf-8") as f:
+            source = f.read()
+        names = set(re.findall(r'part!\("([a-z-]+)"', source))
+        names |= set(re.findall(r'"/\*langspan:([a-z-]+)\*/"', source))
+        self.assertEqual(set(ratchets.SPLICE_MARKERS), names)
+
     def test_a_division_is_not_a_regex_literal(self):
         self.assertEqual(self.counted("a.js", "const h = w / 2; // half\nconst q = (a) / b / c;\n"),
                          [(1, "js")])

@@ -1975,12 +1975,18 @@ UNCOUNTED_PREFIXES = ("docs/evidence/",)
 COMMENT_FIX = (
     "LangSpan blocks comments (ADR 0064): say it in code instead: a clearer name, a type that "
     "makes the wrong state unrepresentable, a test that pins the behavior, or a check whose "
-    "failure says what to do. Allowed: // SAFETY:, // layer: markers, license headers, tool directives with a reason."
+    "failure says what to do. Allowed: // SAFETY:, // layer: markers, license headers, tool directives with a reason, "
+    "and the dashboard page's /*langspan:NAME*/ splice markers."
 )
+SPLICE_MARKERS = frozenset({
+    "demo-scenes", "live-model", "live-view", "live-view-css", "moments-model", "moments-view",
+    "moments-view-css", "replay-model", "replay-view", "replay-view-css", "value-model", "value-view",
+    "value-view-css",
+})
+_SPLICE_MARKER = re.compile(r"/\*langspan:([a-z][a-z-]*)\*/")
 _ALLOWED_COMMENT = re.compile(
     r"(?://|#|/\*)\s*(?:SPDX-License-Identifier:"
     r"|layer:\s*\S+\s*$"
-    r"|langspan:[a-z][a-z-]*\*/$"
     r"|INVARIANT:\s*\S"
     r"|eslint-disable(?:-next-line|-line)?\s.*?\s--\s*\S"
     r"|shellcheck\s+disable=\S+\s+#?\s*\S"
@@ -2143,6 +2149,9 @@ def comment_lines(path, src):
         else:
             safety = None
         if safety or (start == 0 and text.startswith("#!")) or _ALLOWED_COMMENT.match(text):
+            continue
+        marker = _SPLICE_MARKER.fullmatch(text) if kind == "html" else None
+        if marker and marker.group(1) in SPLICE_MARKERS:
             continue
         what = _rust_kind(text) if kind == "rs" else kind
         for line in range(first, first + text.count("\n") + 1):
