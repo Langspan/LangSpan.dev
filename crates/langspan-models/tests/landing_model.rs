@@ -18,9 +18,9 @@ const ATTEMPTS: u8 = MAX_LANDING_ATTEMPTS as u8;
 
 const ONE_WRITE: &str = "one write per remote generation";
 const LANDED_ON_REMOTE: &str = "landed only with the candidate on the remote";
-const ONE_HOLDER: &str = "one live holder";
+const ONE_HOLDER: &str = "a lander with a live keeper holds the core's turn";
 const KEPT_FOR_RECOVERY: &str = "a timed-out write keeps its pending write";
-const DEFINITE: &str = "every landing ends definitively";
+const DEFINITE: &str = "every landing without a timed-out write lands";
 const RECOVERED: &str = "recover_push decides a timed-out write";
 const SAFETY: [&str; 4] = [ONE_WRITE, LANDED_ON_REMOTE, ONE_HOLDER, KEPT_FOR_RECOVERY];
 
@@ -60,6 +60,7 @@ struct Lander {
     pending: Option<usize>,
     end: Option<End>,
     unknown_write: bool,
+    timed_out: bool,
 }
 
 impl Lander {
@@ -101,6 +102,13 @@ impl Hash for World {
         (self.ticks, &self.remote, &self.writes, &self.landers).hash(state);
         (self.keeper_exits, self.outside_writes, self.faults).hash(state);
         self.recovered_after_fault.hash(state);
+    }
+}
+
+fn queue_command() -> Command {
+    Command::TurnQueue {
+        workspace_id: WS.into(),
+        onto: ONTO.into(),
     }
 }
 
@@ -211,10 +219,7 @@ impl World {
         if let Some(why) = self.recover_push(i) {
             return format!("the last owner run fails; recover_push: {why}");
         }
-        let holder = match self.run(Command::TurnQueue {
-            workspace_id: WS.into(),
-            onto: ONTO.into(),
-        }) {
+        let holder = match self.run(queue_command()) {
             Outcome::TurnQueue { holder, .. } => holder.is_some(),
             other => panic!("the queue answered {other:?}"),
         };
@@ -320,6 +325,7 @@ impl Landing {
             Action::WriteTimeout(i, applied) => {
                 let base = w.landers[i].built?;
                 w.faults += 1;
+                w.landers[i].timed_out = true;
                 if applied {
                     w.remote.push(Writer::Lander(i));
                     w.writes.push((Writer::Lander(i), base));
@@ -386,6 +392,7 @@ impl Model for Landing {
             pending: None,
             end: None,
             unknown_write: false,
+            timed_out: false,
         };
         let mut world = World {
             core,
@@ -453,7 +460,14 @@ impl Model for Landing {
                 })
             }),
             Property::always(ONE_HOLDER, |_, w: &World| {
-                w.landers.iter().filter(|l| l.holding() && l.keeper).count() <= 1
+                let decision = decide(&w.core, &queue_command(), "m-check", w.now());
+                let Outcome::TurnQueue { holder, .. } = decision.outcome else {
+                    panic!("the queue answered {:?}", decision.outcome);
+                };
+                let holder = holder.map(|turn| turn.turn_id);
+                (0..w.landers.len())
+                    .filter(|i| w.landers[*i].holding() && w.landers[*i].keeper)
+                    .all(|i| holder.as_deref() == Some(w.ticket(i).as_str()))
             }),
             Property::always(KEPT_FOR_RECOVERY, |_, w: &World| {
                 w.landers
@@ -461,10 +475,9 @@ impl Model for Landing {
                     .all(|l| !l.unknown_write || l.pending.is_some())
             }),
             Property::eventually(DEFINITE, |_, w: &World| {
-                w.faults > 0
-                    || w.landers
-                        .iter()
-                        .all(|l| l.end.is_some_and(|end| end != End::PushUnknown))
+                w.landers
+                    .iter()
+                    .all(|l| l.timed_out || matches!(l.end, Some(End::Landed { .. })))
             }),
             Property::sometimes(RECOVERED, |_, w: &World| w.recovered_after_fault),
         ]
@@ -553,7 +566,7 @@ fn a_refused_landing_whose_turn_is_lost_ends_push_unknown_today_issue_1385() {
     run.assert_safe();
     let trace = run
         .trace(DEFINITE)
-        .expect("the checker finds #1385: a landing that ends push_unknown with no fault");
+        .expect("the checker finds #1385: a landing with no timed-out write that does not land");
     let at = |want: &dyn Fn(&str) -> bool| trace.iter().position(|(_, note)| want(note));
     let moved = at(&|n| n.contains("rejected (non-fast-forward): Moved")).expect("a Moved write");
     let who = &trace[moved].1[..1];
@@ -568,12 +581,6 @@ fn a_refused_landing_whose_turn_is_lost_ends_push_unknown_today_issue_1385() {
         moved < lost && Some(lost) < unknown,
         "Moved, then turn_lost, then push_unknown"
     );
-    assert!(
-        trace
-            .iter()
-            .all(|(a, _)| !matches!(a, Action::WriteTimeout(..))),
-        "no write timed out"
-    );
 }
 
 #[test]
@@ -581,7 +588,7 @@ fn clearing_the_pending_write_on_a_definite_rejection_ends_every_landing() {
     let run = check(model(true));
     run.assert_safe();
     if let Some(trace) = run.trace(DEFINITE) {
-        panic!("a landing ends push_unknown with no fault: {trace:?}");
+        panic!("a landing without a timed-out write does not land: {trace:?}");
     }
     assert!(
         run.trace(RECOVERED).is_some(),

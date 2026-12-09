@@ -27,9 +27,9 @@ Up to two landings (`LANGSPAN_MODEL_LANDERS`, 2 to 4) submit to one key. The def
 | --- | --- |
 | One write per remote generation: no two accepted writes share a base. | Safety |
 | A landing is reported landed only with its candidate on the remote. | Safety |
-| At most one landing holds the turn with a live keeper. | Safety |
+| A landing whose keeper is live is the core's turn holder. | Safety |
 | A write that timed out keeps its pending write until `recover_push` has settled it. | Safety |
-| Every landing ends landed or with a definite outcome other than `push_unknown`, unless a write timed out. | Liveness |
+| Every landing whose own write never timed out ends landed. | Liveness |
 | `recover_push` settles a write that timed out. | Reachability |
 
 ## Results
@@ -37,7 +37,18 @@ Up to two landings (`LANGSPAN_MODEL_LANDERS`, 2 to 4) submit to one key. The def
 | Model | Result (macOS arm64, debug build) |
 | --- | --- |
 | Today's code, two landings | The liveness property fails with issue #1385: B takes the turn and its keeper stops, A is granted the turn after it expires and lands, B's write is rejected (`Moved`), B's renewal fails with `turn_lost`, and the next owner run's `recover_push` ends B as `push_unknown`. Safety holds. 3,119 states, 1,474 distinct, in under 0.1 s. |
-| The fix, two landings | Clearing the pending write only on a non-fast-forward rejection: every property holds, and a timed-out write is still settled by `recover_push`. 74,679 states, 32,270 distinct, depth 28, in about 1 s. |
-| Three landings (`LANGSPAN_MODEL_LANDERS=3`) | Today's code: #1385 found, 17,342 distinct states in 0.7 s. The fix: every property holds, 626,572 distinct states in 25 s. |
+| The fix, two landings | Clearing the pending write only on a non-fast-forward rejection: every property holds, every landing whose own write never timed out lands, and a timed-out write is still settled by `recover_push`. 74,767 states, 32,490 distinct, depth 28, in about 1 s. |
+| Three landings (`LANGSPAN_MODEL_LANDERS=3`) | Today's code: #1385 found, 17,342 distinct states in 0.7 s. The fix: every property holds, 642,256 distinct states in 27 s. |
 
-Daemon restarts, gate failures, a refused write with the remote unmoved, promotion and the follower are outside these bounds.
+## Not modeled
+
+- Batching. `BatchRun.submissions` writes the pending write into every receipt of a batch (`src/checks/landing/submission_batch_run.rs:141-149`), and `batch::settle` (`src/checks/landing/batch.rs:337`) makes several runs under one turn. The model has one receipt per landing, so the real fix must clear the pending write in every receipt of the batch.
+- Daemon restarts. A restart clears every turn, which is a second route to #1385: the next renewal fails with `turn_lost` after a `Moved` write. The modeled fix covers it, because it clears the pending write at the rejection, whatever ends the turn afterwards.
+- A write that applies after the settling query saw the remote at the base. So the `RenewStart` branch for a change already on the remote (nothing to land) is unreachable here.
+- Gate failures, a refused write with the remote unmoved, promotion and the follower.
+
+## How the real fix must classify `Moved`
+
+The model's `Write` rejects only when the remote moved past the base. The Rust is looser: `push_candidate` treats any non-zero exit that isn't a transport error as a refusal (`src/checks/integrate/transport.rs:112-121`), and `attempt` calls it `Moved` whenever the remote tip differs from the base (`src/checks/landing.rs:1452`). So the fix should clear the pending write only when the refusal was a reported non-fast-forward or stale-ref rejection and the candidate is not an ancestor of the remote tip read afterwards (`!is_ancestor(candidate, now)`). Any other refusal must keep the pending write for `recover_push`.
+
+Counterexample traces are the path the breadth-first search last recorded for a property. They are deterministic with one thread, but stateright 0.31 does not promise they are the shortest.

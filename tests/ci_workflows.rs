@@ -828,6 +828,8 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
     }
 }
 
+const NOT_IN_FAST_LANE: &[&str] = &["langspan-models"];
+
 /// The fast lane builds only what the `ci-fast` filter can select: every
 /// library and binary, every test target of the two pure crates and each
 /// langspan test the filter names. The targets come from `cargo metadata`,
@@ -866,9 +868,17 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
     assert!(out.status.success(), "{out:?}");
     let metadata: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let fast = profile(&read(".config/nextest.toml"), "ci-fast");
-    assert!(
-        fast.contains("package(langspan-core) | package(langspan-graph)"),
-        "{fast}"
+    assert_eq!(fast.matches("package(").count(), 2, "{fast}");
+    for term in ["rdeps(", "all()", "kind(test)", "package(~", "package(/"] {
+        assert!(
+            !fast.contains(term),
+            "the ci-fast filter has {term}: {fast}"
+        );
+    }
+    assert_eq!(
+        fast.matches("binary_id(").count(),
+        fast.matches("binary_id(langspan::").count(),
+        "the ci-fast filter names another package's binary: {fast}"
     );
     let mut langspan_tests = Vec::new();
     for package in metadata["packages"].as_array().unwrap() {
@@ -880,7 +890,12 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
             let test = target["name"].as_str().unwrap();
             if name == "langspan" {
                 langspan_tests.push(test.to_owned());
-            } else if fast.contains(&format!("package({name})")) {
+            } else if NOT_IN_FAST_LANE.contains(&name) {
+                assert!(
+                    !fast.contains(name),
+                    "the ci-fast filter names {name}: build its tests in the fast lane and remove it from NOT_IN_FAST_LANE"
+                );
+            } else {
                 assert!(
                     built.contains(&test),
                     "the fast lane doesn't build {name}'s test {test}, so the ci-fast filter can't run it"
