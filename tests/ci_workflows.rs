@@ -1502,10 +1502,6 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
         !text.contains("Swatinem/rust-cache"),
         "the build cache has one owner"
     );
-    assert!(
-        !text.contains("mozilla-actions/sccache-action"),
-        "sccache must not introduce an unapproved third-party action"
-    );
     for (id, built) in [
         ("linux", ""),
         (
@@ -1641,29 +1637,34 @@ fn ci_downloads_cargo_nextest_checked_against_a_pinned_digest_for_each_platform(
 }
 
 #[test]
-fn ci_downloads_sccache_checked_against_a_pinned_digest_for_each_platform() {
-    let script = read("scripts/install-ci-tools.sh");
-    assert!(
-        script.contains("https://github.com/mozilla/sccache/releases/download/v$sccache"),
-        "the installer doesn't download sccache's upstream release"
-    );
-    for platform in ["  Linux-x86_64)\n", "  Darwin-arm64)\n"] {
-        let block = script
-            .split(platform)
-            .nth(1)
-            .and_then(|rest| rest.split(";;").next())
-            .unwrap_or_else(|| panic!("the installer has no {platform:?} case"));
-        let sha = block
-            .split("sccache_sha=")
-            .nth(1)
-            .and_then(|rest| rest.lines().next())
-            .unwrap_or_else(|| panic!("{platform:?} pins no sccache_sha"));
-        assert!(
-            sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
-            "{platform:?} sccache_sha {sha:?} isn't a SHA-256"
-        );
+fn ci_has_one_compile_cache_and_takes_debug_info_from_cargo_toml() {
+    for path in [
+        ".github/workflows/check.yml",
+        ".github/workflows/macos-postmerge.yml",
+        ".github/workflows/bench.yml",
+        "scripts/install-ci-tools.sh",
+    ] {
+        let text = read(path);
+        for word in ["sccache", "SCCACHE", "RUSTC_WRAPPER"] {
+            assert!(!text.contains(word), "{path} still names {word}");
+        }
     }
-    assert!(script.contains("\"$sccache_sha\""));
+    let check = workflow("check.yml");
+    assert!(
+        !check.contains("CARGO_PROFILE_DEV_DEBUG"),
+        "check.yml sets debug info in the environment"
+    );
+    let manifest = read("Cargo.toml");
+    let dev = manifest
+        .split("\n[profile.dev]\n")
+        .nth(1)
+        .map(|rest| rest.split("\n[").next().unwrap_or(rest))
+        .expect("Cargo.toml has no [profile.dev]; check.yml relies on it for line-tables-only debug info");
+    assert!(
+        dev.lines()
+            .any(|line| line.trim() == "debug = \"line-tables-only\""),
+        "Cargo.toml [profile.dev] must set debug = \"line-tables-only\": {dev}"
+    );
 }
 
 #[test]
@@ -1716,49 +1717,6 @@ fn check_yml_wires_test_selection_into_the_pull_request_lane_only() {
     assert!(!read("scripts/test-foreign-home.sh").contains("LANGSPAN_SELECT"));
 }
 
-#[test]
-fn sccache_uses_local_disk_with_trusted_ref_saves_and_stats_summary() {
-    let text = workflow("check.yml");
-    for id in ["linux", "macos"] {
-        let job = job(&text, id);
-        for part in [
-            "SCCACHE_PREFIX: sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
-            "SCCACHE_HASH: ${{ hashFiles('Cargo.lock') }}\n",
-            "echo \"sccache-prefix=$SCCACHE_PREFIX\"\n",
-            "echo \"sccache=$SCCACHE_PREFIX$SCCACHE_HASH-$(date -u +%Y%m%d)\"\n",
-            "path: ~/.cache/sccache\n",
-            "key: ${{ steps.keys.outputs.sccache }}\n",
-            "restore-keys: ${{ steps.keys.outputs.sccache-prefix }}\n",
-            "echo \"SCCACHE_DIR=$HOME/.cache/sccache\" >> \"$GITHUB_ENV\"\n",
-            "RUSTC_WRAPPER: sccache\n",
-            "sccache --show-stats\n",
-            "sccache --stop-server",
-            "if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.tools.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' }}\n",
-            "if: ${{ !cancelled() && steps.sccache-size.outputs.save == 'true' }}\n        uses: actions/cache/save@",
-        ] {
-            assert!(job.contains(part), "{id} lacks {part}");
-        }
-        let restore = steps(&job)
-            .into_iter()
-            .find(|step| step.contains("id: sccache-cache\n"))
-            .unwrap_or_else(|| panic!("{id} has no sccache-cache restore step"));
-        assert!(
-            restore.contains("if: steps.changes.outputs.code == 'true' && !inputs.cold\n"),
-            "{id} restores sccache on a cold run: {restore}"
-        );
-    }
-    let threat = read("docs/security/threat-model.md");
-    assert!(
-        threat.contains("refs/heads/trunk") && threat.contains("sccache"),
-        "threat-model.md must document trunk cache saves and sccache"
-    );
-    assert!(
-        threat.contains("the lockfile and the UTC day")
-            && !threat.contains("the toolchain and the commit SHA"),
-        "threat-model.md must name the sccache key's parts"
-    );
-}
-
 /// The steps of a job, each from its `- ` line to the next.
 fn steps(job: &str) -> Vec<String> {
     job.split("\n      - ")
@@ -1779,9 +1737,9 @@ fn a_cold_run_on_main_saves_under_keys_the_skipped_restores_did_not_name() {
         "a save reads a key from a restore that a cold run skips"
     );
     for (id, kinds) in [
-        ("linux", &["build", "audit", "sccache"][..]),
+        ("linux", &["build", "audit"][..]),
         ("linux-lint", &["build"][..]),
-        ("macos", &["build", "sccache"][..]),
+        ("macos", &["build"][..]),
     ] {
         let job = job(&text, id);
         let steps = steps(&job);
@@ -1824,9 +1782,9 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     let macos = job(&text, "macos");
     assert!(
         macos.contains(
-            "bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest sccache\n"
+            "bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest\n"
         ),
-        "macOS installs more than the test runner and sccache"
+        "macOS installs more than the test runner"
     );
     assert!(!macos.contains("cargo-audit"), "{macos}");
     assert!(macos.contains(

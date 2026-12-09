@@ -43,11 +43,9 @@ on:
 # (main-red also starts rerun-failed.yml).
 permissions: {}
 env:
-  # Line numbers in backtraces and no other debug info. Measured on an
-  # Apple M6 at two jobs: rebuilding the workspace's tests took 17.7 s
-  # instead of 21.2 s, and a clean target directory 1.4 GB instead of
-  # 1.6 GB (so a smaller cache). Local builds keep full debug info.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Debug info comes from Cargo.toml's [profile.dev] (line tables only), not
+  # from the environment, so CI, the landing gate and local builds share
+  # one profile and one set of fingerprints.
   # No incremental compilation data: a CI job builds each crate once, and
   # the build cache doesn't keep it. The cache action used before set this
   # itself.
@@ -99,7 +97,10 @@ env:
   # actions/cache versions an entry by this path list, so changing the list
   # empties the build cache for every branch until the change reaches main:
   # do it in a pull request of its own. Another tool gets its own cache
-  # step, as cargo-audit and sccache do.
+  # step, as cargo-audit does. This is the only compile cache: a compiler
+  # wrapper cache was removed, since it could cache none of the test
+  # harnesses and binaries that are most of a build's rustc calls (28 of
+  # 320 calls were cacheable).
   CACHE_PATHS: |
     ~/.cargo/registry/index
     ~/.cargo/registry/cache
@@ -107,8 +108,6 @@ env:
     target
     ~/.cache/langspan-ci-tools/cargo-nextest
   CACHE_LIMIT_MB: 2048
-  SCCACHE_CACHE_SIZE: 1G
-  SCCACHE_LIMIT_MB: 1536
 # One group per event and commit (per pull request for a pull request), so
 # the push to main never waits for, or replaces, the merge-queue run of the
 # same commit, nor the nightly run a push's. A newer push to a pull request
@@ -185,18 +184,12 @@ jobs:
           BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
           AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
           AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}
-          SCCACHE_PREFIX: sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
-          SCCACHE_HASH: ${{ hashFiles('Cargo.lock') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
             echo "build=$BUILD_PREFIX$BUILD_HASH"
             echo "audit-prefix=$AUDIT_PREFIX"
             echo "audit=$AUDIT_PREFIX$AUDIT_HASH"
-            echo "sccache-prefix=$SCCACHE_PREFIX"
-            # One sccache entry per job, lockfile and UTC day: a key per
-            # commit would save a new entry on every push and evict others.
-            echo "sccache=$SCCACHE_PREFIX$SCCACHE_HASH-$(date -u +%Y%m%d)"
           } >> "$GITHUB_OUTPUT"
       # Every run falls back to the latest trusted entry for the same toolchain
       # when none is under its exact key, so a lockfile change rebuilds only
@@ -212,17 +205,6 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
           restore-keys: ${{ steps.keys.outputs.build-prefix }}
-      # sccache keeps compiled Rust artifacts on local disk in its own cache
-      # entry, leaving CACHE_PATHS unchanged. Only pushes to trunk and main
-      # save; pull requests and merge groups restore only.
-      - name: Restore the sccache compile cache
-        id: sccache-cache
-        if: steps.changes.outputs.code == 'true' && !inputs.cold
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/sccache
-          key: ${{ steps.keys.outputs.sccache }}
-          restore-keys: ${{ steps.keys.outputs.sccache-prefix }}
       # cargo-audit is built, not downloaded, so it is cached too, in an
       # entry of its own that leaves CACHE_PATHS alone. The same rules: only
       # pushes to trunk and main save, and every run falls back to the latest
@@ -239,9 +221,8 @@ jobs:
         id: tools
         if: steps.changes.outputs.code == 'true'
         run: |
-          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-deny cargo-machete cargo-audit cargo-nextest sccache
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-deny cargo-machete cargo-audit cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-          echo "SCCACHE_DIR=$HOME/.cache/sccache" >> "$GITHUB_ENV"
       # No test sleeps a fixed 200 ms or more beyond the per-file counts in
       # scripts/fixed-sleeps.tsv, which only go down (issue #310). Every
       # lane, on Linux only: the check reads source, not the platform.
@@ -259,22 +240,9 @@ jobs:
           LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}
           LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}
           LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}
-          RUSTC_WRAPPER: sccache
           # Job linux-lint runs lint beside this job.
           LANGSPAN_CHECK_LINT: "false"
         run: sh scripts/check.sh
-      - name: Report sccache stats
-        if: always() && steps.changes.outputs.code == 'true'
-        run: |
-          if command -v sccache >/dev/null; then
-            {
-              echo "### sccache stats ($RUNNER_OS / $GITHUB_JOB)"
-              echo '```'
-              sccache --show-stats
-              echo '```'
-            } | tee -a "$GITHUB_STEP_SUMMARY"
-            sccache --stop-server || true
-          fi
       # The fast lane ran its tests here; the full lane's run in the shards.
       - name: Name the tests that passed only on retry
         if: always() && steps.changes.outputs.code == 'true' && (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
@@ -322,25 +290,6 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
-      - name: Check the sccache compile cache size
-        id: sccache-size
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.tools.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' }}
-        env:
-          CACHE_PATHS: ~/.cache/sccache
-          LIMIT_MB: ${{ env.SCCACHE_LIMIT_MB }}
-        run: |
-          if [ ! -d "$HOME/.cache/sccache" ] || [ -z "$(ls -A "$HOME/.cache/sccache")" ]; then
-            echo "sccache cache: directory is empty; saving nothing"
-            echo "save=false" >> "$GITHUB_OUTPUT"
-          else
-            bash scripts/ci-cache-size.sh
-          fi
-      - name: Save the sccache compile cache
-        if: ${{ !cancelled() && steps.sccache-size.outputs.save == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/sccache
-          key: ${{ steps.keys.outputs.sccache }}
       - name: Save cargo-audit
         if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -600,16 +549,10 @@ jobs:
         env:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
           BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
-          SCCACHE_PREFIX: sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
-          SCCACHE_HASH: ${{ hashFiles('Cargo.lock') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
             echo "build=$BUILD_PREFIX$BUILD_HASH"
-            echo "sccache-prefix=$SCCACHE_PREFIX"
-            # One sccache entry per job, lockfile and UTC day: a key per
-            # commit would save a new entry on every push and evict others.
-            echo "sccache=$SCCACHE_PREFIX$SCCACHE_HASH-$(date -u +%Y%m%d)"
           } >> "$GITHUB_OUTPUT"
       # The build cache as on Linux: macOS keeps entries of its own (the key
       # names the job and platform), every run falls back to the latest
@@ -622,24 +565,15 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
           restore-keys: ${{ steps.keys.outputs.build-prefix }}
-      - name: Restore the sccache compile cache
-        id: sccache-cache
-        if: steps.changes.outputs.code == 'true' && !inputs.cold
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/sccache
-          key: ${{ steps.keys.outputs.sccache }}
-          restore-keys: ${{ steps.keys.outputs.sccache-prefix }}
-      # Only the test runner and sccache: format, dependency policy, advisories,
+      # Only the test runner: format, dependency policy, advisories,
       # unused dependencies and the docs don't depend on the platform, so only
       # Linux runs them (LANGSPAN_CHECK_PORTABLE below).
       - name: Install the test runner
         id: tools
         if: steps.changes.outputs.code == 'true'
         run: |
-          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest sccache
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
-          echo "SCCACHE_DIR=$HOME/.cache/sccache" >> "$GITHUB_ENV"
       # Without the portable checks, which Linux runs; the name stays as on
       # Linux, which scripts/measure-ci.sh finds the step by.
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
@@ -647,21 +581,8 @@ jobs:
         env:
           LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
-          RUSTC_WRAPPER: sccache
           LANGSPAN_CHECK_PORTABLE: "false"
         run: sh scripts/check.sh
-      - name: Report sccache stats
-        if: always() && steps.changes.outputs.code == 'true'
-        run: |
-          if command -v sccache >/dev/null; then
-            {
-              echo "### sccache stats ($RUNNER_OS / $GITHUB_JOB)"
-              echo '```'
-              sccache --show-stats
-              echo '```'
-            } | tee -a "$GITHUB_STEP_SUMMARY"
-            sccache --stop-server || true
-          fi
       # As on Linux.
       - name: Put the test runner beside the test archive
         if: steps.changes.outputs.code == 'true'
@@ -690,25 +611,6 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
-      - name: Check the sccache compile cache size
-        id: sccache-size
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.tools.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' }}
-        env:
-          CACHE_PATHS: ~/.cache/sccache
-          LIMIT_MB: ${{ env.SCCACHE_LIMIT_MB }}
-        run: |
-          if [ ! -d "$HOME/.cache/sccache" ] || [ -z "$(ls -A "$HOME/.cache/sccache")" ]; then
-            echo "sccache cache: directory is empty; saving nothing"
-            echo "save=false" >> "$GITHUB_OUTPUT"
-          else
-            bash scripts/ci-cache-size.sh
-          fi
-      - name: Save the sccache compile cache
-        if: ${{ !cancelled() && steps.sccache-size.outputs.save == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/sccache
-          key: ${{ steps.keys.outputs.sccache }}
   # The macOS shards, as on Linux. Six matches Linux so strategy.job-total
   # and the time:K/N filter agree across platforms; macOS still gains the
   # larger measured cut (docs/evidence/ci/shards.md).
