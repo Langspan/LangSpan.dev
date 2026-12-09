@@ -35,8 +35,9 @@ multiple lints) may not outnumber its row `CRATE N` in
 scripts/ratchets/suppressions.tsv (no row allows none); run `--tighten
 scripts/ratchets/suppressions.tsv` to lower a row after removing suppressions.
 The crate rows count production code in `src/` and `crates/*/src/` only. Test
-code (`#[cfg(test)]` items and the test modules they load, and every `.rs` file
-under `tests/` and `benches/`, the crates' included, fixtures excepted) has one
+code (`#[cfg(test)]` items and the test modules they load, `cfg_attr(test, ...)`
+suppressions, and every `.rs` file under `tests/` and `benches/`, the crates'
+included, fixtures excepted) has one
 row of its own, `tests N`: test helpers may suppress lints like `dead_code`
 that production code must fix, but no more of them than today. The scanner is lexical, not a Rust
 parser; it is exact for rustfmt-formatted code.
@@ -304,8 +305,9 @@ _NOT_OPERAND = {
 }
 
 
-def _cfg_attr_suppression_offsets(s, open_paren):
-    """Byte offsets of production `allow`/`expect` attributes inside a `cfg_attr(...)`."""
+def _cfg_attr_suppression_offsets(s, open_paren, test_only=False):
+    """Byte offsets of production `allow`/`expect` attributes inside a `cfg_attr(...)`,
+    or with TEST_ONLY those of a `cfg_attr(test, ...)`."""
     depth, items, start = 0, [], open_paren + 1
     for j in range(open_paren, len(s)):
         c = s[j]
@@ -319,7 +321,7 @@ def _cfg_attr_suppression_offsets(s, open_paren):
         elif c == "," and depth == 1:
             items.append((start, j))
             start = j + 1
-    if len(items) < 2 or s[items[0][0] : items[0][1]].strip() == "test":
+    if len(items) < 2 or (s[items[0][0] : items[0][1]].strip() == "test") != test_only:
         return []
     offsets = []
     for a, b in items[1:]:
@@ -342,6 +344,12 @@ def _suppression_offsets(s):
         else:
             offsets.append(m.start())
     return offsets
+
+
+def _test_cfg_attr_offsets(s):
+    """Offsets of the `allow` and `expect` attributes inside each `cfg_attr(test, ...)` of S."""
+    return [off for m in _SUPPRESSION.finditer(s) if m.group(1) == "cfg_attr"
+            for off in _cfg_attr_suppression_offsets(s, m.end() - 1, test_only=True)]
 
 
 def _is_attribute_end(s, i):
@@ -526,9 +534,11 @@ class Source:
         return [self.text.count("\n", 0, off) + 1 for off in _suppression_offsets(self.text)]
 
     def test_suppression_lines(self):
-        """1-based line numbers of `allow` and `expect` attributes inside `#[cfg(test)]` items."""
+        """1-based line numbers of `allow` and `expect` attributes inside `#[cfg(test)]` items
+        or a `cfg_attr(test, ...)`."""
         lines = (self._line(off) for off in _suppression_offsets(self.stripped))
-        return [n + 1 for n in lines if n in self.excluded]
+        cfg_test = (self._line(off) for off in _test_cfg_attr_offsets(self.stripped))
+        return sorted([n + 1 for n in lines if n in self.excluded] + [n + 1 for n in cfg_test])
 
     def suppressions(self):
         """Production `allow` and `expect` attributes, including non-`test` `cfg_attr` forms."""

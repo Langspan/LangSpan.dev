@@ -1473,6 +1473,18 @@ class Suppressions(unittest.TestCase):
         self.assertIn("test code: 3 lint suppressions, cap 2, 1 more; new: tests/integration.rs:3", failures[0])
         self.assertNotIn("crate langspan", failures[0])
 
+    def test_a_cfg_attr_test_suppression_counts_as_test_code_not_production(self):
+        git(self.ws.root, "init", "-q")
+        git(self.ws.root, "add", "-A")
+        git(self.ws.root, "commit", "-q", "-m", "base")
+        self.ws.write("src/b.rs", "#[cfg_attr(test, allow(dead_code))]\nfn only_tests_call_it() {}\n")
+        self.ws.write("tests/integration.rs", "#[allow(dead_code)]\nfn helper() {}\n#[cfg_attr(test, expect(unused))]\nfn more() {}\n")
+        self.assertEqual(ratchets.Source("#[cfg_attr(test, allow(dead_code))]\nfn f() {}\n").suppressions(), 0)
+        failures, _ = self.ws.check()
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("test code: 4 lint suppressions, cap 2, 2 more; new: src/b.rs:1, tests/integration.rs:3", failures[0])
+        self.assertNotIn("crate langspan", failures[0])
+
     def test_test_modules_benches_and_crate_tests_count_and_fixtures_do_not(self):
         self.ws.write("src/b.rs", "#[cfg(test)]\nmod b_tests;\n")
         self.ws.write("src/b/b_tests.rs", "#[allow(dead_code)]\nfn h() {}\n")
@@ -1575,7 +1587,11 @@ class Suppressions(unittest.TestCase):
             "#[cfg_attr(not(test), derive(Debug))]\n"
             "struct S;\n",
         )
-        self.assertEqual(self.ws.check(), ([], []))
+        failures, improvements = self.ws.check()
+        self.assertEqual(improvements, [])
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("test code: 4 lint suppressions, cap 2, 2 more", failures[0])
+        self.assertNotIn("crate langspan", failures[0])
 
         cases = [
             ("#[cfg_attr(not(test), allow(dead_code))]\nfn f() {}\n", 1),
