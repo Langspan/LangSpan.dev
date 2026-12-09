@@ -12,7 +12,7 @@ per row:
 
 - docs/usage/mcp.md: the MCP tool table, from docs/tables/mcp-tools/<tool>.txt.
 - ADR 0037: the capability table, from docs/tables/capabilities/<name>.txt,
-  with "Since version" read from CAPABILITIES in src/protocol.rs.
+  with "Since version" read from CAPABILITIES in crates/langspan-core/src/protocol.rs.
 - docs/usage/retries-and-recovery.md: the event types each served release
   reads, from fixtures/event-types/<release>.txt (issue #411).
 - README.md: the benchmark result, from docs/tables/readme-result.txt with
@@ -46,7 +46,7 @@ RELEASES_DOC = "docs/usage/retries-and-recovery.md"
 TOOLS_DIR = "docs/tables/mcp-tools"
 CAPABILITIES_DIR = "docs/tables/capabilities"
 EVENT_TYPES_DIR = "fixtures/event-types"
-PROTOCOL = "src/protocol.rs"
+PROTOCOL = "crates/langspan-core/src/protocol.rs"
 README = "README.md"
 RESULT = "docs/tables/readme-result.txt"
 CLAIMS = "docs/claims.json"

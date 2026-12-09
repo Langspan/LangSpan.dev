@@ -213,6 +213,15 @@ Workflow changes also run actionlint.
 Rust changes run format and `cargo check --all-targets` for the changed
 packages, so a test that no longer compiles is refused too.
 Docs-only and scripts-only changes skip Cargo. A timeout refuses the push.
+Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
+and appends one JSON line per run to the gate log. On pull requests,
+`.github/workflows/test-integrity.yml` escalates flagged test, golden-file or
+CI-selection changes to human review. The `Test integrity` check fails until an
+`OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the
+current head commit. The check is not required on the `main` ruleset until
+after the burst proof. The workflow adds the
+`tier-2` label as a visible marker and never removes it automatically; the
+`tier-2` label must exist in the repository.
 Point `LANGSPAN_GATE_TARGET_DIR` at a persistent build directory outside
 the checkout to keep the build warm.
 
@@ -289,7 +298,15 @@ After repair, closure and full verification it resumes snapshot publication.
 On the qualified branch the follower enqueues the verified PR at its exact
 head. The PR and merge group must each pass `Trunk hold`. Other events
 publish `Queue admission inactive`, so a skipped push job on the same head
-leaves the PR's required check unambiguous. A restart reads the PR's queue
+leaves the PR's required check unambiguous.
+
+A promotion pull request fails `Trunk hold` until a green `macos-postmerge`
+run exists on its exact head SHA. To start one for that commit, run
+`gh workflow run macos-postmerge.yml -f sha=<head>`. After that run turns
+green, rerun the `Trunk hold` check. Until then, the promotion follower can
+report the failed required check.
+
+A restart reads the PR's queue
 entry. The watcher listens for enqueue events on the configured branch.
 Qualification verifies that each supported producer's enqueue starts a sweep.
 Scheduled reconciliation remains a fallback. The watcher removes in-flight

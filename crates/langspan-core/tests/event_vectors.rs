@@ -142,7 +142,7 @@ vectors! {
 
 #[test]
 fn every_event_variant_has_a_golden_vector_that_round_trips_byte_for_byte() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
     let mut named = BTreeSet::new();
     for &file in FIXTURES {
         assert!(named.insert(file.to_string()), "{file} is named twice");

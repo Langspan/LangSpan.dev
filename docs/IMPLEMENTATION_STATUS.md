@@ -50,9 +50,17 @@ the limits of four live members and 16 lifetime members. The native run also
 recorded the four-live refusal. [Attempt 5 evidence](evidence/swarm-detach/README.md#native-attempt-5-6-december-2026).
 
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
-Linux, and the whole suite on Linux and macOS, each in six shards, in the
-merge queue, on `main` and every night; the nightly run also builds and runs
-the release binary ([`scripts/check.sh`](../scripts/check.sh)).
+Linux, the full Linux suite in six shards in the merge queue and on `trunk`,
+and both Linux and macOS in six shards on promotion pull requests, on `main`
+and every night; the nightly run also builds and runs the release binary
+([`scripts/check.sh`](../scripts/check.sh)). `.github/workflows/macos-postmerge.yml`
+runs the six macOS shards after merge on `trunk` on a 30-minute schedule and
+on manual dispatch (with an optional `sha` input for an ancestor of
+`origin/trunk`). No separate soak job exists; this post-merge macOS full suite
+is the soak. Promotion on macOS is gated by the local full verifier
+(`scripts/verify-promotion.sh`), `Trunk hold` (`scripts/trunk-hold.py`)
+requiring a green `macos-postmerge` run on the promoted SHA, and the
+`trunk-red` hold opened or updated on failure.
 
 **Hosts.** Claude Code, Codex and Antigravity have each been verified on a
 real host (below). Cursor CLI is verified on cursor-agent 2026.12.01-2cce722

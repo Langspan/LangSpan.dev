@@ -1,0 +1,325 @@
+name: macOS post-merge
+# Full macOS suite against trunk on a 30-minute schedule and on demand.
+# On schedule, tests trunk HEAD and skips when trunk HEAD already has a
+# completed run. On workflow_dispatch with a `sha` input, validates that `sha`
+# is a 40-character ancestor of origin/trunk and runs the full macOS suite on
+# that commit. No separate soak job exists; this post-merge macOS full suite is
+# the soak. Promotion on macOS is gated by the local full verifier
+# (scripts/verify-promotion.sh), Trunk hold requiring a green macos-postmerge
+# run on the promoted SHA (scripts/trunk-hold.py), and the trunk-red hold
+# opened or updated here on failure.
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Optional 40-character trunk commit SHA to test (defaults to trunk HEAD)"
+        required: false
+        type: string
+permissions: {}
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_INCREMENTAL: 0
+  LANGSPAN_CHECK_LANE: build
+  LANGSPAN_CHECK_RELEASE: "false"
+  LANGSPAN_REQUIRE_TOOLS: "1"
+  NEXTEST_PROFILE: ci
+  NEXTEST_RETRIES: "2"
+  CACHE_PATHS: |
+    ~/.cargo/registry/index
+    ~/.cargo/registry/cache
+    ~/.cargo/git/db
+    target
+    ~/.cache/langspan-ci-tools/cargo-nextest
+concurrency:
+  group: macos-postmerge
+  cancel-in-progress: false
+jobs:
+  resolve:
+    name: Resolve trunk HEAD
+    if: github.repository == 'Langspan/LangSpan.dev' || vars.LANGSPAN_QUEUE_BRANCH != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      sha: ${{ steps.trunk.outputs.sha }}
+      run: ${{ steps.trunk.outputs.run }}
+    steps:
+      - name: Resolve trunk HEAD and skip if already tested
+        id: trunk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          if ! trunk_sha=$(gh api "repos/$GH_REPO/git/ref/heads/trunk" --jq '.object.sha' 2>/dev/null); then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${INPUT_SHA:-}" ]; then
+              echo "No trunk branch found in $GH_REPO; cannot validate requested SHA $INPUT_SHA." >&2
+              exit 1
+            fi
+            line="No trunk branch found in $GH_REPO; skipping."
+            echo "$line"
+            echo "$line" >> "$GITHUB_STEP_SUMMARY"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$trunk_sha" in
+            *[!0-9a-f]*) echo "Unexpected trunk SHA: $trunk_sha" >&2; exit 1 ;;
+          esac
+          if [ "${#trunk_sha}" -ne 40 ]; then
+            echo "Unexpected trunk SHA length: $trunk_sha" >&2
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${INPUT_SHA:-}" ]; then
+            case "$INPUT_SHA" in
+              *[!0-9a-f]*) echo "Invalid sha input (expected 40 lowercase hex chars): $INPUT_SHA" >&2; exit 1 ;;
+            esac
+            if [ "${#INPUT_SHA}" -ne 40 ]; then
+              echo "Invalid sha input length (expected 40 lowercase hex chars): $INPUT_SHA" >&2
+              exit 1
+            fi
+            compare=$(gh api "repos/$GH_REPO/compare/$INPUT_SHA...$trunk_sha" \
+              --jq '(.status == "identical" or .status == "ahead") and .behind_by == 0 and .merge_base_commit.sha == env.INPUT_SHA' \
+              2>/dev/null || echo "false")
+            if [ "$compare" != "true" ]; then
+              echo "Requested sha $INPUT_SHA is not an ancestor of origin/trunk ($trunk_sha)." >&2
+              exit 1
+            fi
+            sha="$INPUT_SHA"
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+            line="Running full macOS suite on requested trunk commit $sha."
+            echo "$line"
+            echo "$line" >> "$GITHUB_STEP_SUMMARY"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          sha="$trunk_sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            artifact="macos-postmerge-$sha"
+            run_ids=$(gh api "repos/$GH_REPO/actions/artifacts?name=$artifact&per_page=100" \
+              --jq '.artifacts[] | select(.expired == false and .workflow_run.id != null) | .workflow_run.id')
+            for id in $run_ids; do
+              match=$(gh api "repos/$GH_REPO/actions/runs/$id" \
+                --jq '
+                  .path == ".github/workflows/macos-postmerge.yml"
+                  and ((.head_repository.full_name // "") | ascii_downcase) == (env.GH_REPO | ascii_downcase)
+                  and .status == "completed"
+                  and (.conclusion == "success" or .conclusion == "failure")
+                ')
+              if [ "$match" = "true" ]; then
+                line="Trunk HEAD $sha already has completed run $id of macos-postmerge.yml; skipping."
+                echo "$line"
+                echo "$line" >> "$GITHUB_STEP_SUMMARY"
+                echo "run=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done
+          fi
+          line="Running full macOS suite on trunk HEAD $sha."
+          echo "$line"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+          echo "run=true" >> "$GITHUB_OUTPUT"
+  macos:
+    name: macOS build
+    needs: [resolve]
+    if: needs.resolve.outputs.run == 'true'
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustc --version
+      - name: Name the cache keys
+        id: keys
+        env:
+          BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
+          BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
+        run: |
+          {
+            echo "build-prefix=$BUILD_PREFIX"
+            echo "build=$BUILD_PREFIX$BUILD_HASH"
+          } >> "$GITHUB_OUTPUT"
+      # Main's entry from check.yml's macos build job, read only; only
+      # check.yml on main saves (docs/security/threat-model.md#ci-build-cache).
+      - name: Restore the build cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CACHE_PATHS }}
+          key: ${{ steps.keys.outputs.build }}
+          restore-keys: ${{ steps.keys.outputs.build-prefix }}
+      - name: Install the test runner
+        run: |
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
+          echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
+      - name: Check formatting, dependencies, lint, real integration tests and the demonstration
+        env:
+          LANGSPAN_BENCH_DRY_RUNS: skip
+          LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
+          LANGSPAN_CHECK_PORTABLE: "false"
+        run: sh scripts/check.sh
+      - name: Put the test runner beside the test archive
+        run: cp "$HOME/.cache/langspan-ci-tools/cargo-nextest" "$RUNNER_TEMP/cargo-nextest"
+      - name: Keep the test archive for the shards
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests-macos
+          path: |
+            ${{ runner.temp }}/tests.tar.zst
+            ${{ runner.temp }}/cargo-nextest
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  macos-tests:
+    name: macOS tests ${{ matrix.shard }}
+    needs: [resolve, macos]
+    if: needs.resolve.outputs.run == 'true'
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustc --version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tests-macos
+          path: ${{ runner.temp }}
+      - name: Put the test runner on PATH
+        run: |
+          chmod 0755 "$RUNNER_TEMP/cargo-nextest"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Install Go for the real go test check
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24"
+          cache: false
+      - name: Install pytest for the real pytest check
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pytest"
+          "$RUNNER_TEMP/pytest/bin/python3" -m pip install --disable-pip-version-check pytest==8.4.2
+          echo "$RUNNER_TEMP/pytest/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pytest/bin/python3" -m pytest --version
+          go version
+      - name: Install tmux for the real tmux adapter tests
+        run: |
+          command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux
+          tmux -V
+      - name: Run this shard of the tests
+        env:
+          LANGSPAN_CHECK_LANE: shard
+          LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
+          LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
+          LANGSPAN_BENCH_DRY_RUNS: skip
+        run: sh scripts/check.sh
+      - name: Name the tests that passed only on retry
+        if: always()
+        run: python3 -I -B scripts/flaky-tests.py "target/nextest/$NEXTEST_PROFILE/junit.xml"
+      - name: Keep the JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-macos-${{ matrix.shard }}
+          path: target/nextest/${{ env.NEXTEST_PROFILE }}/junit.xml
+          if-no-files-found: warn
+          retention-days: 14
+  macos-result:
+    name: macOS
+    needs: [resolve, macos, macos-tests]
+    if: always() && needs.resolve.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      failed: ${{ steps.result.outputs.failed }}
+      flaky: ${{ steps.result.outputs.flaky }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - if: needs.macos-tests.result != 'skipped'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: junit-macos-*
+          path: ${{ runner.temp }}/junit
+      - name: Pass only when the build and every shard passed
+        id: result
+        env:
+          EVENT: push
+          CODE: "true"
+          BUILD: ${{ needs.macos.result }}
+          TESTS: ${{ needs.macos-tests.result }}
+        run: bash scripts/ci-shard-results.sh "$RUNNER_TEMP/junit"
+      - name: Record the completed trunk commit
+        if: ${{ !cancelled() }}
+        env:
+          TRUNK_SHA: ${{ needs.resolve.outputs.sha }}
+        run: printf '%s\n' "$TRUNK_SHA" > "$RUNNER_TEMP/tested-sha.txt"
+      - name: Keep the completed trunk marker
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-postmerge-${{ needs.resolve.outputs.sha }}
+          path: ${{ runner.temp }}/tested-sha.txt
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+  trunk-red:
+    needs: [resolve, macos-result]
+    if: ${{ !cancelled() && needs.resolve.outputs.run == 'true' && needs.macos-result.result == 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: trunk-red
+      queue: max
+    steps:
+      - name: Report the failed trunk check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TRUNK_SHA: ${{ needs.resolve.outputs.sha }}
+          FAILED_TESTS: ${{ needs.macos-result.outputs.failed }}
+          MACOS: ${{ needs.macos-result.result }}
+        run: |
+          body="$RUNNER_TEMP/trunk-red.md"
+          {
+            printf 'Hold promotion at `%s`. [Check run](%s/%s/actions/runs/%s)\n\n' "$TRUNK_SHA" "$GITHUB_SERVER_URL" "$GH_REPO" "$GITHUB_RUN_ID"
+            printf 'macOS post-merge %s.\n\n' "$MACOS"
+            printf '%s\n' "${FAILED_TESTS:-No failed Rust test was recorded. See the failed job in the check run.}" | cut -c1-180 | sed 's/^/    /'
+          } > "$body"
+          issue=$(gh issue list --state open --label trunk-red --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body-file "$body"
+          else
+            gh label create trunk-red --force --color B60205 --description 'A trunk postsubmit check failed'
+            gh issue create --title 'Trunk postsubmit failed' --label trunk-red --body-file "$body"
+          fi

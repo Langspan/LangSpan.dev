@@ -1,6 +1,7 @@
 name: PR WIP limit
 # The work-in-progress limits of docs/development-process.md#work-in-progress,
-# checked on each pull request: at most 5 open, not counting release and
+# checked on each pull request: at most 5 open human pull requests, at most 40
+# open agent pull requests per author and 40 in total, not counting release and
 # promotion pull requests, and at most one open per hot component of the
 # module map (protocol, briefing, install, cli, graph). `scripts/trunk-hold.py
 # wip-limit` decides, from the base branch, so a pull request can't change the check
@@ -35,5 +36,5 @@ jobs:
             echo "The base branch's scripts/trunk-hold.py has no wip-limit yet; nothing to check."
             exit 0
           fi
-          gh pr list --state open --limit 200 --json number,headRefName,files > "$RUNNER_TEMP/open.json"
+          gh pr list --state open --limit 200 --json number,headRefName,author,files > "$RUNNER_TEMP/open.json"
           python3 -I -B scripts/trunk-hold.py wip-limit --pr "$PR" --open-json "$RUNNER_TEMP/open.json" | tee -a "$GITHUB_STEP_SUMMARY"

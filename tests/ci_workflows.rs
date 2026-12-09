@@ -124,7 +124,7 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
 
 #[test]
 fn required_check_workflows_run_on_merge_queue_commits() {
-    for name in ["check.yml", "content.yml"] {
+    for name in ["check.yml", "content.yml", "test-integrity.yml"] {
         let text = workflow(name);
         let on = text
             .split("\non:\n")
@@ -575,7 +575,7 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
             format!("\n    needs: [{needs}]\n"),
             // Not `!cancelled()`: a skipped required check counts as passed.
             match id {
-                "macos-result" => "\n    if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')\n".into(),
+                "macos-result" => "\n    if: always() && github.event_name != 'merge_group' && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')\n".into(),
                 _ => "\n    if: always()\n".into(),
             },
             format!("          BUILD: ${{{{ needs.{build}.result }}}}\n"),
@@ -787,16 +787,24 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
     ] {
         assert!(text.contains(line), "check.yml lacks {line}");
     }
-    for id in ["linux", "macos"] {
-        assert!(
-            job(&text, id).contains(
-                "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || github.event_name == 'merge_group' && 15 || 30 }}\n"
-            ),
-            "the {id} job has no time limit by lane"
-        );
-    }
+    assert!(
+        job(&text, "linux").contains(
+            "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || github.event_name == 'merge_group' && 15 || 30 }}\n"
+        ),
+        "the linux job has no time limit by lane"
+    );
     let macos = job(&text, "macos");
-    assert!(macos.contains("the full macOS run happens in the merge queue"));
+    assert!(
+        macos.contains(
+            "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || 30 }}\n"
+        ),
+        "the macos job must not keep an unreachable merge_group timeout branch"
+    );
+    assert!(!text.contains("macOS is optional in the merge queue"));
+    assert!(macos.contains(
+        "\n    if: github.event_name != 'merge_group' && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')\n"
+    ));
+    assert!(macos.contains("the full macOS run happens after merge on trunk"));
     for step in [
         "uses: actions/checkout@",
         "name: Decide what the change touches",
@@ -1462,11 +1470,15 @@ fn measured_shards_balance_the_recorded_times_on_both_platforms() {
 }
 
 #[test]
-fn pull_requests_read_the_build_cache_and_only_main_writes_it() {
+fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
     let text = workflow("check.yml");
     assert!(
         !text.contains("Swatinem/rust-cache"),
         "the build cache has one owner"
+    );
+    assert!(
+        !text.contains("mozilla-actions/sccache-action"),
+        "sccache must not introduce an unapproved third-party action"
     );
     for (id, built) in [
         ("linux", ""),
@@ -1501,8 +1513,8 @@ fn pull_requests_read_the_build_cache_and_only_main_writes_it() {
             "{id} restores the build cache on a cold run"
         );
         assert!(job.contains(
-            &format!("if: ${{{{ !cancelled() && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}}}\n        env:\n          LIMIT_MB: ${{{{ env.CACHE_LIMIT_MB }}}}\n        run: bash scripts/ci-cache-prune.sh{built}\n")
-        ), "{id} could save a cache off main, or not after a failed test");
+            &format!("if: ${{{{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}}}\n        env:\n          LIMIT_MB: ${{{{ env.CACHE_LIMIT_MB }}}}\n        run: bash scripts/ci-cache-prune.sh{built}\n")
+        ), "{id} could save a cache off trusted pushes, or not after a failed test");
         let save = job
             .split("uses: actions/cache/save@")
             .nth(1)
@@ -1565,8 +1577,8 @@ fn cargo_audit_has_its_own_cache_and_the_build_cache_paths_stay_put() {
         .nth(1)
         .expect("linux doesn't save cargo-audit");
     assert!(save.starts_with(
-        "        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}\n"
-    ), "cargo-audit could be saved off main, or not after a failed test");
+        "        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}\n"
+    ), "cargo-audit could be saved off trusted pushes, or not after a failed test");
     assert!(save.contains("key: ${{ steps.keys.outputs.audit }}"));
 }
 
@@ -1602,6 +1614,125 @@ fn ci_downloads_cargo_nextest_checked_against_a_pinned_digest_for_each_platform(
     );
 }
 
+#[test]
+fn ci_downloads_sccache_checked_against_a_pinned_digest_for_each_platform() {
+    let script = read("scripts/install-ci-tools.sh");
+    assert!(
+        script.contains("https://github.com/mozilla/sccache/releases/download/v$sccache"),
+        "the installer doesn't download sccache's upstream release"
+    );
+    for platform in ["  Linux-x86_64)\n", "  Darwin-arm64)\n"] {
+        let block = script
+            .split(platform)
+            .nth(1)
+            .and_then(|rest| rest.split(";;").next())
+            .unwrap_or_else(|| panic!("the installer has no {platform:?} case"));
+        let sha = block
+            .split("sccache_sha=")
+            .nth(1)
+            .and_then(|rest| rest.lines().next())
+            .unwrap_or_else(|| panic!("{platform:?} pins no sccache_sha"));
+        assert!(
+            sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
+            "{platform:?} sccache_sha {sha:?} isn't a SHA-256"
+        );
+    }
+    assert!(script.contains("\"$sccache_sha\""));
+}
+
+#[test]
+fn impacted_target_selector_passes_its_python_unit_and_parity_tests() {
+    let out = Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tests/ci_workflows",
+            "-p",
+            "test_*.py",
+        ])
+        .current_dir(root())
+        .output()
+        .expect("python3 runs selector unit tests");
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{report}");
+    assert!(!report.contains("Ran 0 tests"), "{report}");
+}
+
+#[test]
+fn check_yml_wires_test_selection_into_the_pull_request_lane_only() {
+    let text = workflow("check.yml");
+    let linux = job(&text, "linux");
+    for part in [
+        "LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}\n",
+        "LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}\n",
+        "LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}\n",
+    ] {
+        assert!(linux.contains(part), "linux lacks {part}");
+    }
+    assert!(
+        !job(&text, "linux-tests").contains("LANGSPAN_SELECT"),
+        "the full lane's shards must never narrow"
+    );
+    let check = read("scripts/check.sh");
+    assert!(
+        check.contains(
+            "if [ \"$lane\" = fast ] && [ \"${LANGSPAN_SELECT_MODE:-full}\" = selected ]"
+        )
+    );
+    assert!(!read("scripts/test-foreign-home.sh").contains("LANGSPAN_SELECT"));
+}
+
+#[test]
+fn sccache_uses_local_disk_with_trusted_ref_saves_and_stats_summary() {
+    let text = workflow("check.yml");
+    for id in ["linux", "macos"] {
+        let job = job(&text, id);
+        for part in [
+            "SCCACHE_PREFIX: sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
+            "SCCACHE_HASH: ${{ hashFiles('Cargo.lock') }}\n",
+            "echo \"sccache-prefix=$SCCACHE_PREFIX\"\n",
+            "echo \"sccache=$SCCACHE_PREFIX$SCCACHE_HASH-$(date -u +%Y%m%d)\"\n",
+            "path: ~/.cache/sccache\n",
+            "key: ${{ steps.keys.outputs.sccache }}\n",
+            "restore-keys: ${{ steps.keys.outputs.sccache-prefix }}\n",
+            "echo \"SCCACHE_DIR=$HOME/.cache/sccache\" >> \"$GITHUB_ENV\"\n",
+            "RUSTC_WRAPPER: sccache\n",
+            "sccache --show-stats\n",
+            "sccache --stop-server",
+            "if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.tools.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' }}\n",
+            "if: ${{ !cancelled() && steps.sccache-size.outputs.save == 'true' }}\n        uses: actions/cache/save@",
+        ] {
+            assert!(job.contains(part), "{id} lacks {part}");
+        }
+        let restore = steps(&job)
+            .into_iter()
+            .find(|step| step.contains("id: sccache-cache\n"))
+            .unwrap_or_else(|| panic!("{id} has no sccache-cache restore step"));
+        assert!(
+            restore.contains("if: steps.changes.outputs.code == 'true' && !inputs.cold\n"),
+            "{id} restores sccache on a cold run: {restore}"
+        );
+    }
+    let threat = read("docs/security/threat-model.md");
+    assert!(
+        threat.contains("refs/heads/trunk") && threat.contains("sccache"),
+        "threat-model.md must document trunk cache saves and sccache"
+    );
+    assert!(
+        threat.contains("the lockfile and the UTC day")
+            && !threat.contains("the toolchain and the commit SHA"),
+        "threat-model.md must name the sccache key's parts"
+    );
+}
+
 /// The steps of a job, each from its `- ` line to the next.
 fn steps(job: &str) -> Vec<String> {
     job.split("\n      - ")
@@ -1622,9 +1753,9 @@ fn a_cold_run_on_main_saves_under_keys_the_skipped_restores_did_not_name() {
         "a save reads a key from a restore that a cold run skips"
     );
     for (id, kinds) in [
-        ("linux", &["build", "audit"][..]),
+        ("linux", &["build", "audit", "sccache"][..]),
         ("linux-lint", &["build"][..]),
-        ("macos", &["build"][..]),
+        ("macos", &["build", "sccache"][..]),
     ] {
         let job = job(&text, id);
         let steps = steps(&job);
@@ -1667,9 +1798,9 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     let macos = job(&text, "macos");
     assert!(
         macos.contains(
-            "bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest\n"
+            "bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest sccache\n"
         ),
-        "macOS installs more than the test runner"
+        "macOS installs more than the test runner and sccache"
     );
     assert!(!macos.contains("cargo-audit"), "{macos}");
     assert!(macos.contains(
@@ -1825,10 +1956,24 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
 fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     let text = workflow("check.yml");
     assert!(text.contains(
-        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
+        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/trunk' && 'trunk') || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
     ));
     assert!(text.contains("\n  LANGSPAN_CHECK_RELEASE: ${{ github.event_name == 'schedule' }}\n"));
     assert!(workflow("release.yml").contains("cargo build"));
+    let concurrency = text
+        .split_once("\nconcurrency:\n")
+        .map(|(_, after)| {
+            after
+                .lines()
+                .take_while(|line| line.starts_with("  "))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .expect("check.yml has a top-level concurrency block");
+    assert!(
+        !concurrency.contains("queue:"),
+        "trunk pushes must keep GitHub's one-waiting-run queue so a newer push replaces an older waiting one: {concurrency}"
+    );
 }
 
 /// Issue #588 waited on a person marking the release's fixtures pull request
@@ -1855,6 +2000,14 @@ fn the_release_fixtures_pull_request_opens_ready_as_the_release_app() {
         "release-fixtures-pr gets a GITHUB_TOKEN scope"
     );
     assert!(pr.contains("permission-pull-requests: write"));
+    assert!(
+        open.contains("any new \\`NAMED_\\` list (compare it with the previous \\`NAMED_\\` list to see what it adds and drops; say why, with the issue)"),
+        "release-fixtures-pr body does not tell reviewers to compare against the previous NAMED_ list"
+    );
+    assert!(
+        !open.contains("its comment says what it adds and drops"),
+        "release-fixtures-pr body still references a removed NAMED_ list comment"
+    );
 }
 
 /// ADR 0058: four releases on 29 November turned main and trunk red until
@@ -4191,4 +4344,815 @@ fn the_wip_limit_runs_the_base_branch_script_on_each_pull_request_with_read_only
     assert!(limit.contains("python3 -I -B scripts/trunk-hold.py wip-limit --pr \"$PR\""));
     assert!(!text.contains("write #") && !text.contains(": write"));
     assert!(!text.contains("pull_request_target"));
+}
+
+#[test]
+fn decision_oracle_codeql_and_scorecard_cancel_only_superseded_pull_requests() {
+    for (file, expected_group, expected_cancel) in [
+        (
+            "decision-oracle.yml",
+            "decision-oracle-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}",
+            "${{ github.event_name == 'pull_request' }}",
+        ),
+        (
+            "codeql.yml",
+            "codeql-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}",
+            "${{ github.event_name == 'pull_request' }}",
+        ),
+        (
+            "scorecard.yml",
+            "scorecard-${{ github.event_name }}-${{ github.sha }}",
+            "false",
+        ),
+    ] {
+        let text = workflow(file);
+        let (_, after) = text
+            .split_once("\nconcurrency:\n")
+            .unwrap_or_else(|| panic!("{file} lacks top-level concurrency"));
+        let block: Vec<&str> = after
+            .lines()
+            .take_while(|line| line.starts_with("  "))
+            .collect();
+        let group = block
+            .iter()
+            .find_map(|line| line.strip_prefix("  group: "))
+            .unwrap_or_else(|| panic!("{file} concurrency lacks group"));
+        let cancel = block
+            .iter()
+            .find_map(|line| line.strip_prefix("  cancel-in-progress: "))
+            .unwrap_or_else(|| panic!("{file} concurrency lacks cancel-in-progress"));
+        assert_eq!(group, expected_group, "{file} concurrency group");
+        assert_eq!(cancel, expected_cancel, "{file} cancel-in-progress");
+        assert!(
+            group.contains("github.event_name")
+                && group.contains("github.sha")
+                && !group.contains("github.ref"),
+            "{file} group must separate push and merge_group runs: {group}"
+        );
+        let cancels_for = |event: &str| match cancel {
+            "false" => false,
+            "${{ github.event_name == 'pull_request' }}" => event == "pull_request",
+            other => panic!("unexpected cancel expression in {file}: {other}"),
+        };
+        assert_eq!(
+            cancels_for("pull_request"),
+            file != "scorecard.yml",
+            "{file} pull_request cancellation"
+        );
+        for event in [
+            "push",
+            "merge_group",
+            "schedule",
+            "workflow_call",
+            "branch_protection_rule",
+        ] {
+            assert!(!cancels_for(event), "{file} must not cancel {event} runs");
+        }
+    }
+}
+
+#[test]
+fn ratchet_tighten_isolates_token_minting_and_pins_its_security_shape() {
+    let text = workflow("ratchet-tighten.yml");
+    let header = text
+        .split("\non:\n")
+        .next()
+        .expect("ratchet-tighten.yml has a header before `on:`");
+    assert!(
+        header.contains("environment secrets")
+            && header.contains("ratchet-tighten")
+            && header.contains("main")
+            && header.contains("trunk")
+            && header.contains("repository secrets"),
+        "workflow header must document the ratchet-tighten environment-secret requirement:\n{header}"
+    );
+    let on = text
+        .split("\non:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\npermissions:").next())
+        .expect("ratchet-tighten.yml has a top-level `on:` block");
+    let mut triggers: Vec<&str> = on
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("  ")
+                .filter(|rest| !rest.starts_with(' ') && rest.trim_end().ends_with(':'))
+                .map(|rest| rest.trim_end().trim_end_matches(':'))
+        })
+        .collect();
+    triggers.sort_unstable();
+    assert_eq!(triggers, vec!["schedule", "workflow_dispatch"]);
+    assert!(text.contains("\npermissions: {}\n"));
+
+    let tighten = job(&text, "tighten");
+    assert!(tighten.contains("      contents: read\n"), "{tighten}");
+    assert!(
+        !tighten.to_lowercase().contains("secrets."),
+        "tighten must not read any secret:\n{tighten}"
+    );
+    assert!(
+        !tighten.contains(": write"),
+        "tighten must not hold write permissions:\n{tighten}"
+    );
+    assert!(tighten.contains("persist-credentials: false"), "{tighten}");
+    assert!(tighten.contains("git diff --binary"), "{tighten}");
+    assert!(
+        tighten.contains("uses: actions/upload-artifact@"),
+        "{tighten}"
+    );
+
+    let open_pr = job(&text, "open-pr");
+    assert!(
+        open_pr.contains("\n    needs: tighten\n") || open_pr.contains("\n    needs: [tighten]\n"),
+        "{open_pr}"
+    );
+    assert!(
+        open_pr.contains("\n    environment: ratchet-tighten\n"),
+        "{open_pr}"
+    );
+    assert!(open_pr.contains("\n    permissions: {}\n"), "{open_pr}");
+    assert!(open_pr.contains("persist-credentials: false"), "{open_pr}");
+    assert!(
+        open_pr.contains("uses: actions/download-artifact@"),
+        "{open_pr}"
+    );
+    assert!(
+        open_pr.contains("uses: actions/create-github-app-token@"),
+        "{open_pr}"
+    );
+    assert!(open_pr.contains("git apply --index"), "{open_pr}");
+    assert!(
+        !open_pr.contains("diff --cached --name-only"),
+        "bypassable diff --cached --name-only check must be removed:\n{open_pr}"
+    );
+    assert!(
+        open_pr.contains("git -c core.quotepath=false diff --cached --no-renames --raw"),
+        "open-pr must inspect staged entries with --no-renames --raw:\n{open_pr}"
+    );
+    assert!(
+        open_pr.contains(":100644 100644 M") && open_pr.contains(":100644 000000 D"),
+        "open-pr must enforce plain-file modify or baseline delete mode/status:\n{open_pr}"
+    );
+    let binary_guard_pos = open_pr
+        .find("GIT binary patch")
+        .expect("open-pr must reject patches containing GIT binary patch");
+    let apply_pos = open_pr
+        .find("git apply --index")
+        .expect("open-pr must apply patch with git apply --index");
+    assert!(
+        binary_guard_pos < apply_pos,
+        "GIT binary patch check must run before git apply --index"
+    );
+    let verify_step = steps(&open_pr)
+        .into_iter()
+        .find(|step| step.contains("name: Verify and apply tighten patch"))
+        .expect("open-pr has a dedicated Verify and apply tighten patch step");
+    assert!(
+        !verify_step.contains("GH_TOKEN"),
+        "Verify and apply tighten patch step must not receive GH_TOKEN:\n{verify_step}"
+    );
+    for forbidden in ["python3", "python", "bash", "sh", "cargo"] {
+        assert!(
+            !open_pr.split_whitespace().any(|word| word == forbidden),
+            "open-pr must not run repository scripts ({forbidden}):\n{open_pr}"
+        );
+    }
+    for forbidden in ["./scripts/", ".py", ".sh"] {
+        assert!(
+            !open_pr.contains(forbidden),
+            "open-pr must not run repository scripts ({forbidden}):\n{open_pr}"
+        );
+    }
+
+    let push_lines: Vec<&str> = open_pr
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim_start();
+            !trimmed.starts_with("- name:")
+                && !trimmed.starts_with("name:")
+                && trimmed.split_whitespace().any(|word| word == "push")
+        })
+        .collect();
+    assert_eq!(
+        push_lines.len(),
+        1,
+        "expected one push in open-pr: {push_lines:?}"
+    );
+    assert!(
+        push_lines[0].contains("HEAD:refs/heads/bot/ratchet-tighten"),
+        "{push_lines:?}"
+    );
+    assert!(open_pr.contains("gh pr create"), "{open_pr}");
+    assert!(open_pr.contains("--base trunk"), "{open_pr}");
+    assert!(!open_pr.contains("--base main"), "{open_pr}");
+
+    let uses: Vec<&str> = text
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            trimmed
+                .strip_prefix("uses: ")
+                .or_else(|| trimmed.strip_prefix("- uses: "))
+        })
+        .collect();
+    assert!(
+        uses.len() >= 5,
+        "expected pinned actions in both jobs: {uses:?}"
+    );
+    for entry in uses {
+        let spec = entry.split('#').next().unwrap().trim();
+        let (_, sha) = spec
+            .split_once('@')
+            .unwrap_or_else(|| panic!("unpinned action: {entry}"));
+        assert!(
+            sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
+            "action not pinned to 40-char SHA: {entry}"
+        );
+    }
+}
+
+fn ratchet_tighten_verify_script() -> String {
+    let open_pr = job(&workflow("ratchet-tighten.yml"), "open-pr");
+    let step = steps(&open_pr)
+        .into_iter()
+        .find(|s| s.contains("name: Verify and apply tighten patch"))
+        .expect("ratchet-tighten.yml open-pr has a Verify and apply tighten patch step");
+    let script: String = step
+        .lines()
+        .skip_while(|line| *line != "        run: |")
+        .skip(1)
+        .take_while(|line| line.is_empty() || line.starts_with("          "))
+        .map(|line| format!("{}\n", line.get(10..).unwrap_or("")))
+        .collect();
+    assert!(
+        script.contains("git apply --index") && script.contains("--no-renames --raw"),
+        "extracted verify script missing expected commands:\n{script}"
+    );
+    script
+}
+
+fn git_ok(repo: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .env("GIT_AUTHOR_NAME", "Test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "Test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .output()
+        .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn init_ratchet_scratch_repo(repo: &Path) {
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::create_dir_all(repo.join("scripts/ratchets/baseline/src")).unwrap();
+    fs::write(repo.join("src/lib.rs"), "pub fn alpha() {}\n").unwrap();
+    fs::write(repo.join("scripts/ratchets/comments.tsv"), "rs\t10\n").unwrap();
+    fs::write(repo.join("scripts/ratchets/namespaces.tsv"), "cli\tcli\n").unwrap();
+    fs::write(
+        repo.join("scripts/ratchets/baseline/src/lib.rs.tsv"),
+        "lines\t200\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("scripts/ratchets/baseline/src/old.rs.tsv"),
+        "lines\t160\n",
+    )
+    .unwrap();
+    git_ok(repo, &["init", "-b", "trunk"]);
+    git_ok(repo, &["add", "."]);
+    git_ok(repo, &["commit", "-m", "initial"]);
+}
+
+fn run_ratchet_verify_step(
+    script_path: &Path,
+    repo: &Path,
+    patch_path: &Path,
+    patch_bytes: &[u8],
+) -> std::process::Output {
+    git_ok(repo, &["checkout", "-f", "trunk"]);
+    git_ok(repo, &["reset", "--hard", "HEAD"]);
+    git_ok(repo, &["clean", "-fdx"]);
+    fs::write(patch_path, patch_bytes).unwrap();
+    Command::new("bash")
+        .args(["--noprofile", "--norc", "-eo", "pipefail"])
+        .arg(script_path)
+        .current_dir(repo)
+        .env("PATCH", patch_path)
+        .output()
+        .expect("bash runs ratchet-tighten verify step")
+}
+
+#[test]
+fn ratchet_tighten_open_pr_patch_guard_rejects_bypasses_and_accepts_tighten_patch() {
+    let script = ratchet_tighten_verify_script();
+    let dir = temp_dir("rt-guard");
+    let script_path = dir.join("verify.sh");
+    let patch_path = dir.join("ratchet-tighten.patch");
+    let repo = dir.join("repo");
+    fs::write(&script_path, script).unwrap();
+    init_ratchet_scratch_repo(&repo);
+
+    let capture_patch = |mutate: &dyn Fn(&Path)| -> Vec<u8> {
+        git_ok(&repo, &["checkout", "-f", "trunk"]);
+        git_ok(&repo, &["reset", "--hard", "HEAD"]);
+        git_ok(&repo, &["clean", "-fdx"]);
+        mutate(&repo);
+        let out = Command::new("git")
+            .args(["diff", "--cached", "--binary", "-M"])
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        out.stdout
+    };
+
+    let valid_patch = capture_patch(&|r| {
+        fs::write(r.join("scripts/ratchets/comments.tsv"), "rs\t9\n").unwrap();
+        fs::write(
+            r.join("scripts/ratchets/baseline/src/lib.rs.tsv"),
+            "lines\t190\n",
+        )
+        .unwrap();
+        git_ok(r, &["rm", "scripts/ratchets/baseline/src/old.rs.tsv"]);
+        git_ok(
+            r,
+            &[
+                "add",
+                "scripts/ratchets/comments.tsv",
+                "scripts/ratchets/baseline/src/lib.rs.tsv",
+            ],
+        );
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &valid_patch);
+    assert!(
+        out.status.success(),
+        "valid tighten patch should succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let staged = git_ok(
+        &repo,
+        &["diff", "--cached", "--no-renames", "--name-status"],
+    );
+    assert!(
+        staged.contains("M\tscripts/ratchets/comments.tsv"),
+        "{staged}"
+    );
+    assert!(
+        staged.contains("M\tscripts/ratchets/baseline/src/lib.rs.tsv"),
+        "{staged}"
+    );
+    assert!(
+        staged.contains("D\tscripts/ratchets/baseline/src/old.rs.tsv"),
+        "{staged}"
+    );
+
+    let rename_new_patch = capture_patch(&|r| {
+        git_ok(r, &["mv", "src/lib.rs", "scripts/ratchets/baseline/x.tsv"]);
+    });
+    assert!(
+        String::from_utf8_lossy(&rename_new_patch).contains("rename from src/lib.rs"),
+        "expected rename diff"
+    );
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &rename_new_patch);
+    assert!(
+        !out.status.success(),
+        "rename from src/lib.rs to scripts/ratchets/baseline/x.tsv must be rejected"
+    );
+
+    let rename_overwrite_patch = capture_patch(&|r| {
+        git_ok(
+            r,
+            &[
+                "mv",
+                "-f",
+                "src/lib.rs",
+                "scripts/ratchets/baseline/src/lib.rs.tsv",
+            ],
+        );
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &rename_overwrite_patch);
+    assert!(
+        !out.status.success(),
+        "rename overwriting an existing baseline file must be rejected"
+    );
+
+    let symlink_new_patch = capture_patch(&|r| {
+        std::os::unix::fs::symlink(
+            "../../../src/lib.rs",
+            r.join("scripts/ratchets/baseline/x.tsv"),
+        )
+        .unwrap();
+        git_ok(r, &["add", "scripts/ratchets/baseline/x.tsv"]);
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &symlink_new_patch);
+    assert!(
+        !out.status.success(),
+        "new symlink under scripts/ratchets/baseline/ must be rejected"
+    );
+
+    let symlink_replace_patch = capture_patch(&|r| {
+        fs::remove_file(r.join("scripts/ratchets/comments.tsv")).unwrap();
+        std::os::unix::fs::symlink("../../src/lib.rs", r.join("scripts/ratchets/comments.tsv"))
+            .unwrap();
+        git_ok(r, &["add", "scripts/ratchets/comments.tsv"]);
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &symlink_replace_patch);
+    assert!(
+        !out.status.success(),
+        "replacing an allowed table with a symlink must be rejected"
+    );
+
+    let binary_patch = capture_patch(&|r| {
+        fs::write(r.join("scripts/ratchets/comments.tsv"), b"\0\x01\x02\x03").unwrap();
+        git_ok(r, &["add", "scripts/ratchets/comments.tsv"]);
+    });
+    assert!(
+        String::from_utf8_lossy(&binary_patch).contains("GIT binary patch"),
+        "expected GIT binary patch"
+    );
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &binary_patch);
+    assert!(
+        !out.status.success(),
+        "binary patch must be rejected before apply"
+    );
+    let quiet = Command::new("git")
+        .args(["diff", "--cached", "--quiet"])
+        .current_dir(&repo)
+        .status()
+        .unwrap();
+    assert!(
+        quiet.success(),
+        "binary patch must be rejected before git apply stages anything"
+    );
+
+    let mode_change_patch = capture_patch(&|r| {
+        git_ok(
+            r,
+            &[
+                "update-index",
+                "--chmod=+x",
+                "scripts/ratchets/comments.tsv",
+            ],
+        );
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &mode_change_patch);
+    assert!(
+        !out.status.success(),
+        "mode change to 100755 on an allowed table must be rejected"
+    );
+
+    let add_baseline_patch = capture_patch(&|r| {
+        fs::write(r.join("scripts/ratchets/baseline/new.tsv"), "lines\t1\n").unwrap();
+        git_ok(r, &["add", "scripts/ratchets/baseline/new.tsv"]);
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &add_baseline_patch);
+    assert!(
+        !out.status.success(),
+        "adding a new file under scripts/ratchets/baseline/ must be rejected"
+    );
+
+    let delete_table_patch = capture_patch(&|r| {
+        git_ok(r, &["rm", "scripts/ratchets/comments.tsv"]);
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &delete_table_patch);
+    assert!(
+        !out.status.success(),
+        "deleting a non-baseline table must be rejected"
+    );
+
+    let disallowed_table_patch = capture_patch(&|r| {
+        fs::write(r.join("scripts/ratchets/namespaces.tsv"), "cli\tx\n").unwrap();
+        git_ok(r, &["add", "scripts/ratchets/namespaces.tsv"]);
+    });
+    let out = run_ratchet_verify_step(&script_path, &repo, &patch_path, &disallowed_table_patch);
+    assert!(
+        !out.status.success(),
+        "modifying a disallowed table must be rejected"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn macos_postmerge_runs_on_trunk_every_30_minutes_skips_tested_head_and_reports_trunk_red() {
+    let text = workflow("macos-postmerge.yml");
+    assert!(text.contains("\n  schedule:\n    - cron: \"7,37 * * * *\"\n"));
+    assert!(text.contains("\n  workflow_dispatch:\n    inputs:\n      sha:\n"));
+    assert!(text.contains("\npermissions: {}\n"));
+    assert!(
+        text.contains("\nconcurrency:\n  group: macos-postmerge\n  cancel-in-progress: false\n")
+    );
+    assert!(!text.contains("merge_group"));
+    assert!(!text.contains("actions/cache/save"));
+    let resolve = job(&text, "resolve");
+    assert!(resolve.contains("      actions: read\n      contents: read\n"));
+    assert!(resolve.contains("repos/$GH_REPO/git/ref/heads/trunk"));
+    assert!(resolve.contains("macos-postmerge-$sha"));
+    assert!(!resolve.contains("actions/checkout"));
+    let macos = job(&text, "macos");
+    assert!(macos.contains("ref: ${{ needs.resolve.outputs.sha }}"));
+    assert!(macos.contains("actions/cache/restore@"));
+    let shards = job(&text, "macos-tests");
+    assert!(shards.contains("shard: [1, 2, 3, 4, 5, 6]"));
+    assert!(shards.contains("ref: ${{ needs.resolve.outputs.sha }}"));
+    let result = job(&text, "macos-result");
+    assert!(result.contains("bash scripts/ci-shard-results.sh \"$RUNNER_TEMP/junit\""));
+    let marker = steps(&result)
+        .into_iter()
+        .find(|step| step.starts_with("- name: Keep the completed trunk marker\n"))
+        .expect("macos-result lacks Keep the completed trunk marker step");
+    assert!(marker.contains("name: macos-postmerge-${{ needs.resolve.outputs.sha }}"));
+    assert!(
+        marker
+            .lines()
+            .any(|line| line == "          overwrite: true"),
+        "Keep the completed trunk marker must set overwrite: true so rerunning a failed run can turn it green:\n{marker}"
+    );
+    let red = job(&text, "trunk-red");
+    assert!(red.contains("needs: [resolve, macos-result]"));
+    assert!(red.contains("!cancelled() && needs.resolve.outputs.run == 'true' && needs.macos-result.result == 'failure'"));
+    assert!(red.contains("      issues: write\n"));
+    assert!(red.contains("    concurrency:\n      group: trunk-red\n      queue: max\n"));
+    assert!(red.contains("gh issue list --state open --label trunk-red"));
+    assert!(red.contains("gh issue create --title 'Trunk postsubmit failed' --label trunk-red"));
+    assert!(!red.contains("actions/checkout"));
+
+    let windows = workflow("windows.yml");
+    assert!(windows.contains("\n  push:\n    branches: [main, trunk]\n"));
+    let windows_code: String = windows
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!windows_code.contains("trunk-red"));
+    assert!(!windows_code.contains("issues: write"));
+}
+
+#[test]
+fn no_workflow_passes_jq_arg_to_gh() {
+    let dir = root().join(".github/workflows");
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|s| s.to_str()) != Some("yml") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        for (line_no, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
+            if let Some((_, after_jq)) = line.split_once("--jq") {
+                for bad in ["--arg", "--argjson", "--slurpfile"] {
+                    assert!(
+                        !after_jq.split_whitespace().any(|tok| tok == bad),
+                        "{}:{} passes `{bad}` after `--jq`, which `gh` rejects",
+                        path.display(),
+                        line_no + 1
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn macos_postmerge_resolve_runs_against_fake_gh_and_validates_dispatch_sha() {
+    if Command::new("jq").arg("--version").output().is_err() {
+        assert!(
+            std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_none(),
+            "jq is required"
+        );
+        return;
+    }
+    let text = workflow("macos-postmerge.yml");
+    let resolve = job(&text, "resolve");
+    let (_, after_run) = resolve
+        .split_once("        run: |\n")
+        .expect("resolve job lacks run block");
+    let script: String = after_run
+        .lines()
+        .map(|line| line.strip_prefix("          ").unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let trunk_sha = "1".repeat(40);
+    let ancestor_sha = "2".repeat(40);
+    let diverged_sha = "3".repeat(40);
+    let fake_gh = format!(
+        r#"#!/bin/sh
+set -eu
+[ "$1" = api ] || {{ echo "stub gh: only api" >&2; exit 2; }}
+shift
+filter= url=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --jq) filter=$2; shift ;;
+    -*) echo "stub gh: unknown flag $1" >&2; exit 1 ;;
+    *)
+      if [ -n "$url" ]; then
+        echo "accepts 1 arg(s), received more" >&2
+        exit 1
+      fi
+      url=$1 ;;
+  esac
+  shift
+done
+case "$url" in
+  "repos/Langspan/LangSpan.dev/git/ref/heads/trunk")
+    json='{{"object":{{"sha":"{trunk_sha}"}}}}' ;;
+  "repos/Langspan/LangSpan.dev/actions/artifacts?name=macos-postmerge-{trunk_sha}"*)
+    if [ "${{FAKE_TESTED:-no}}" = "yes" ]; then
+      json='{{"artifacts":[{{"expired":false,"workflow_run":{{"id":77}}}}]}}'
+    else
+      json='{{"artifacts":[]}}'
+    fi ;;
+  "repos/Langspan/LangSpan.dev/actions/runs/77")
+    json='{{"path":".github/workflows/macos-postmerge.yml","head_repository":{{"full_name":"langspan/langspan.dev"}},"status":"completed","conclusion":"success"}}' ;;
+  "repos/Langspan/LangSpan.dev/compare/{ancestor_sha}...{trunk_sha}")
+    json='{{"status":"ahead","behind_by":0,"merge_base_commit":{{"sha":"{ancestor_sha}"}}}}' ;;
+  "repos/Langspan/LangSpan.dev/compare/{trunk_sha}...{trunk_sha}")
+    json='{{"status":"identical","behind_by":0,"merge_base_commit":{{"sha":"{trunk_sha}"}}}}' ;;
+  "repos/Langspan/LangSpan.dev/compare/{diverged_sha}...{trunk_sha}")
+    json='{{"status":"diverged","behind_by":1,"merge_base_commit":{{"sha":"0000000000000000000000000000000000000000"}}}}' ;;
+  *)
+    echo "stub gh: 404 $url" >&2
+    exit 1 ;;
+esac
+printf '%s\n' "$json" | jq -r "$filter"
+"#
+    );
+
+    let base = support::scratch_dir("ls-macos-resolve");
+    fs::create_dir_all(base.join("bin")).unwrap();
+    support::write_executable(base.join("bin/gh"), &fake_gh);
+    let path = format!(
+        "{}:{}",
+        base.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+
+    let run_resolve = |case: &str, event: &str, input_sha: &str, tested: &str| {
+        let out_file = base.join(format!("{case}.out"));
+        let sum_file = base.join(format!("{case}.sum"));
+        let _ = fs::remove_file(&out_file);
+        let _ = fs::remove_file(&sum_file);
+        let out = Command::new("bash")
+            .args(["-c", &script])
+            .env("PATH", &path)
+            .env("GH_REPO", "Langspan/LangSpan.dev")
+            .env("GH_TOKEN", "dummy")
+            .env("EVENT_NAME", event)
+            .env("INPUT_SHA", input_sha)
+            .env("FAKE_TESTED", tested)
+            .env("GITHUB_OUTPUT", &out_file)
+            .env("GITHUB_STEP_SUMMARY", &sum_file)
+            .output()
+            .unwrap();
+        let outputs = fs::read_to_string(&out_file).unwrap_or_default();
+        (out, outputs)
+    };
+
+    let (out, outputs) = run_resolve("sched-untested", "schedule", "", "no");
+    assert!(out.status.success(), "{out:?}");
+    assert!(outputs.contains(&format!("sha={trunk_sha}\n")), "{outputs}");
+    assert!(outputs.contains("run=true\n"), "{outputs}");
+
+    let (out, outputs) = run_resolve("sched-tested", "schedule", "", "yes");
+    assert!(out.status.success(), "{out:?}");
+    assert!(outputs.contains(&format!("sha={trunk_sha}\n")), "{outputs}");
+    assert!(outputs.contains("run=false\n"), "{outputs}");
+
+    let (out, outputs) = run_resolve(
+        "dispatch-ancestor",
+        "workflow_dispatch",
+        &ancestor_sha,
+        "yes",
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert!(
+        outputs.contains(&format!("sha={ancestor_sha}\n")),
+        "{outputs}"
+    );
+    assert!(outputs.contains("run=true\n"), "{outputs}");
+
+    for (name, bad_sha) in [
+        ("short", "1234567"),
+        ("uppercase", &"A".repeat(40)),
+        ("non-hex", &"g".repeat(40)),
+        ("diverged", &diverged_sha),
+        ("missing", &"9".repeat(40)),
+    ] {
+        let (out, _) = run_resolve(name, "workflow_dispatch", bad_sha, "no");
+        assert!(
+            !out.status.success(),
+            "workflow_dispatch must reject {name} ({bad_sha}): {out:?}"
+        );
+    }
+
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privilege_jobs() {
+    let text = workflow("test-integrity.yml");
+    let on = text
+        .split("\non:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\npermissions:").next())
+        .expect("test-integrity.yml has a top-level `on:` block");
+    assert!(
+        on.contains("  pull_request:\n    types: [opened, reopened, synchronize]\n"),
+        "{on}"
+    );
+    assert!(
+        on.contains("  pull_request_review:\n    types: [submitted, dismissed]\n"),
+        "{on}"
+    );
+    assert!(
+        on.lines().any(|line| line.trim_end() == "  merge_group:"),
+        "{on}"
+    );
+    assert!(text.contains("\npermissions: {}\n"));
+    assert!(!text.contains("pull_request_target"));
+
+    let check = job(&text, "test-integrity");
+    assert!(check.contains("\n    name: Test integrity\n"), "{check}");
+    assert!(check.contains("      contents: read"), "{check}");
+    assert!(check.contains("      pull-requests: read"), "{check}");
+    assert!(
+        !check.contains(": write"),
+        "check job must stay read-only:\n{check}"
+    );
+    assert!(check.contains("approval"), "{check}");
+    assert!(
+        check.contains("merge-group-pr \"$MERGE_GROUP_HEAD_REF\" --base"),
+        "merge_group check must validate single-PR group:\n{check}"
+    );
+    assert!(check.contains("fence"), "{check}");
+
+    let label = job(&text, "label");
+    assert!(
+        !label.contains("actions/checkout"),
+        "label job must not check out PR code:\n{label}"
+    );
+    let label_perms = label
+        .split("\n    permissions:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n    steps:").next())
+        .expect("label job declares permissions");
+    let perm_lines: Vec<&str> = label_perms
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    assert_eq!(perm_lines, vec!["pull-requests: write"]);
+    assert!(
+        label.contains("github.event.pull_request.head.repo.full_name != github.repository"),
+        "label job must skip forks:\n{label}"
+    );
+    assert!(
+        label.contains("github.actor == 'dependabot[bot]'"),
+        "label job must skip dependabot:\n{label}"
+    );
+    assert!(
+        label.contains("HTTP 403"),
+        "label job must tolerate HTTP 403:\n{label}"
+    );
+    assert!(
+        label.contains("HTTP 422"),
+        "label job must tolerate HTTP 422:\n{label}"
+    );
+    assert!(
+        !label.contains("DELETE"),
+        "label job must never remove tier-2:\n{label}"
+    );
+
+    let mut action_refs = 0;
+    for line in text.lines() {
+        if let Some(after) = line
+            .trim()
+            .strip_prefix("uses: ")
+            .or_else(|| line.trim().strip_prefix("- uses: "))
+        {
+            let reference = after.split_whitespace().next().unwrap_or("");
+            let (_, sha) = reference
+                .split_once('@')
+                .unwrap_or_else(|| panic!("unpinned action: {reference}"));
+            assert!(
+                sha.len() == 40 && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                "action not pinned to 40-char hex SHA: {reference}"
+            );
+            action_refs += 1;
+        }
+    }
+    assert!(
+        action_refs >= 2,
+        "expected pinned actions in test-integrity.yml"
+    );
 }

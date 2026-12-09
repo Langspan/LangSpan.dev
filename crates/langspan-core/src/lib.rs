@@ -37,6 +37,7 @@ mod observation;
 mod outcome;
 mod plan;
 mod policy;
+mod protocol;
 mod push;
 pub use push::{Delivery, PushReason};
 mod ledger;
@@ -148,6 +149,11 @@ pub use plan::{
 pub use policy::{
     DEFAULT_WAIT_MS, MAX_UNSETTLED, MAX_WAIT_MS, Policy, PolicyCase, PolicyRow, SettledOutcome,
     UnsettledRefusal, WaitResult,
+};
+pub use protocol::{
+    CAPABILITIES, Capabilities, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION, PROTOCOL_VERSION_4,
+    PROTOCOL_VERSION_5, PROTOCOL_VERSION_6, PROTOCOL_VERSION_7, PROTOCOL_VERSION_8,
+    PROTOCOL_VERSION_9, PROTOCOL_VERSION_10, Request, Response,
 };
 pub use rank::{
     Dependent, QUALIFIER_BYTES, RANK_CANDIDATES, RankInputs, RankReason, is_qualifier,

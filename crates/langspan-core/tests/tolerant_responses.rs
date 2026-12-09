@@ -3,7 +3,7 @@
 //! carries, which stay strict (ADR 0015). Pure parsing of the committed
 //! vectors: no daemon, socket or repository.
 
-use langspan::protocol::{CAPABILITIES, Request, Response};
+use langspan_core::{CAPABILITIES, Request, Response};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -160,7 +160,7 @@ fn with_an_unknown_field(
     kinds: &[&str],
     reads: impl Fn(Value) -> Result<(), String>,
 ) -> (BTreeSet<String>, BTreeSet<String>) {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
     let (mut rejected, mut accepted) = (BTreeSet::new(), BTreeSet::new());
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
@@ -315,7 +315,7 @@ fn documented_unversioned_rows(markdown: &str) -> Vec<Vec<String>> {
 
 #[test]
 fn response_fields_added_without_a_new_version_have_a_retries_and_recovery_row() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let doc = std::fs::read_to_string(root.join("docs/usage/retries-and-recovery.md")).unwrap();
     let rows = documented_unversioned_rows(&doc);
     assert!(
@@ -376,6 +376,6 @@ fn response_fields_added_without_a_new_version_have_a_retries_and_recovery_row()
     assert!(
         stale.is_empty(),
         "now documented or gone from fixtures/capabilities; remove from \
-         UNDOCUMENTED_RESPONSE_FIELDS in tests/tolerant_responses.rs: {stale:#?}"
+         UNDOCUMENTED_RESPONSE_FIELDS in crates/langspan-core/tests/tolerant_responses.rs: {stale:#?}"
     );
 }

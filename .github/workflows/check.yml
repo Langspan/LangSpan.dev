@@ -62,14 +62,16 @@ env:
   # The lanes (docs/development-process.md#which-tests-run-when). A pull
   # request runs the fast lane on Linux: format, dependency policy, lint
   # and the tests nextest's `ci-fast` profile selects; the macOS check
-  # passes at once there. A merge-queue commit, main, the nightly run and a
-  # manual run take the full lane on both: every test (`ci` profile) and
-  # the demonstration. The merge queue is the gate, so nothing reaches main
-  # without the full lane. The full lane builds once per platform (the
-  # `build` lane: every check but the tests, which it archives) and runs the
-  # archived tests in parallel shards (the `shard` lane, jobs linux-tests
-  # and macos-tests); the required checks Linux and macOS pass only when the
-  # build and every shard passed (scripts/ci-shard-results.sh).
+  # passes at once there. A merge-queue commit and trunk push run the full
+  # lane on Linux; macOS runs after merge on trunk in macos-postmerge.yml.
+  # Promotion pull requests, main, the nightly run and a manual run take the
+  # full lane on both: every test (`ci` profile) and the demonstration. The
+  # merge queue is the gate, so nothing reaches main without the Linux full
+  # lane and promotion verification. The full lane builds once per platform
+  # (the `build` lane: every check but the tests, which it archives) and runs
+  # the archived tests in parallel shards (the `shard` lane, jobs linux-tests
+  # and macos-tests); the checks Linux and macOS pass only when the build and
+  # every shard passed (scripts/ci-shard-results.sh).
   # A pull request from this repository's `promote/` snapshot branch
   # (`langspan promote` with "snapshot" in .langspan/land.json, issue #877)
   # takes trunk to main: it runs the full lane, as a merge-queue commit does,
@@ -89,15 +91,15 @@ env:
   NEXTEST_PROFILE: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 'ci-fast' || 'ci' }}
   NEXTEST_RETRIES: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && '0' || '2' }}
   # The build cache: the crates registry, the compiled dependencies in
-  # target/ (main prunes the workspace's own crates before saving) and the
-  # cargo-nextest binary. Each job restores it; only main saves it
-  # (docs/security/threat-model.md#ci-build-cache). The key names the
-  # runner's OS and architecture, the job, the toolchain, the lockfile and
-  # the tool versions; bump `v1` in it to drop every entry.
+  # target/ (pushes to trunk and main prune the workspace's own crates before
+  # saving) and the cargo-nextest binary. Each job restores it; only pushes to
+  # trunk and main save it (docs/security/threat-model.md#ci-build-cache). The
+  # key names the runner's OS and architecture, the job, the toolchain, the
+  # lockfile and the tool versions; bump `v1` in it to drop every entry.
   # actions/cache versions an entry by this path list, so changing the list
   # empties the build cache for every branch until the change reaches main:
   # do it in a pull request of its own. Another tool gets its own cache
-  # step, as cargo-audit does.
+  # step, as cargo-audit and sccache do.
   CACHE_PATHS: |
     ~/.cargo/registry/index
     ~/.cargo/registry/cache
@@ -105,12 +107,15 @@ env:
     target
     ~/.cache/langspan-ci-tools/cargo-nextest
   CACHE_LIMIT_MB: 2048
+  SCCACHE_CACHE_SIZE: 1G
+  SCCACHE_LIMIT_MB: 1536
 # One group per event and commit (per pull request for a pull request), so
 # the push to main never waits for, or replaces, the merge-queue run of the
-# same commit, nor the nightly run a push's. Only a newer push to a pull
-# request cancels its older run; every commit on main keeps its own result.
+# same commit, nor the nightly run a push's. A newer push to a pull request
+# cancels its older run. Pushes to trunk share one group: one runs, and only
+# the newest waits, so a burst of landings costs two full runs, not one each.
 concurrency:
-  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/trunk' && 'trunk') || github.sha }}
   cancel-in-progress: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}
 # The names of the jobs linux-result and macos-result, `Linux` and `macOS`,
 # are the check names a ruleset requires: keep them stable. The build and
@@ -171,8 +176,7 @@ jobs:
           rustc --version
       # The cache keys, named apart from the restores: a cold manual run
       # skips those, and a skipped step has no outputs, so the saves below
-      # read their keys from here. A cold run on main therefore still saves
-      # an entry main lacks.
+      # read their keys from here. Only pushes to trunk and main save.
       - name: Name the cache keys
         id: keys
         if: steps.changes.outputs.code == 'true'
@@ -181,19 +185,25 @@ jobs:
           BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
           AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
           AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}
+          SCCACHE_PREFIX: sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
+          SCCACHE_HASH: ${{ hashFiles('Cargo.lock') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
             echo "build=$BUILD_PREFIX$BUILD_HASH"
             echo "audit-prefix=$AUDIT_PREFIX"
             echo "audit=$AUDIT_PREFIX$AUDIT_HASH"
+            echo "sccache-prefix=$SCCACHE_PREFIX"
+            # One sccache entry per job, lockfile and UTC day: a key per
+            # commit would save a new entry on every push and evict others.
+            echo "sccache=$SCCACHE_PREFIX$SCCACHE_HASH-$(date -u +%Y%m%d)"
           } >> "$GITHUB_OUTPUT"
-      # Every run falls back to main's latest entry for the same toolchain
+      # Every run falls back to the latest trusted entry for the same toolchain
       # when none is under its exact key, so a lockfile change rebuilds only
-      # the crates it changed; main too, which then saves the result under
-      # the new key. Every entry is main's own (only main saves), so a
-      # fallback brings in nothing else (docs/security/threat-model.md#ci-build-cache).
-      # A cold manual run restores nothing.
+      # the crates it changed. Only pushes to trunk and main save, so a
+      # fallback brings in nothing from pull requests or merge groups
+      # (docs/security/threat-model.md#ci-build-cache). A cold manual run
+      # restores nothing.
       - name: Restore the build cache
         id: cache
         if: steps.changes.outputs.code == 'true' && !inputs.cold
@@ -202,9 +212,21 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
           restore-keys: ${{ steps.keys.outputs.build-prefix }}
+      # sccache keeps compiled Rust artifacts on local disk in its own cache
+      # entry, leaving CACHE_PATHS unchanged. Only pushes to trunk and main
+      # save; pull requests and merge groups restore only.
+      - name: Restore the sccache compile cache
+        id: sccache-cache
+        if: steps.changes.outputs.code == 'true' && !inputs.cold
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sccache
+          key: ${{ steps.keys.outputs.sccache }}
+          restore-keys: ${{ steps.keys.outputs.sccache-prefix }}
       # cargo-audit is built, not downloaded, so it is cached too, in an
       # entry of its own that leaves CACHE_PATHS alone. The same rules: only
-      # main saves, and every run falls back to main's latest entry.
+      # pushes to trunk and main save, and every run falls back to the latest
+      # trusted entry.
       - name: Restore cargo-audit
         id: audit-cache
         if: steps.changes.outputs.code == 'true' && !inputs.cold
@@ -217,8 +239,9 @@ jobs:
         id: tools
         if: steps.changes.outputs.code == 'true'
         run: |
-          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools"
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-deny cargo-machete cargo-audit cargo-nextest sccache
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
+          echo "SCCACHE_DIR=$HOME/.cache/sccache" >> "$GITHUB_ENV"
       # No test sleeps a fixed 200 ms or more beyond the per-file counts in
       # scripts/fixed-sleeps.tsv, which only go down (issue #310). Every
       # lane, on Linux only: the check reads source, not the platform.
@@ -233,9 +256,25 @@ jobs:
           LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_ADVISORY_DRY_RUN: ${{ inputs.advisory_dry_run && '1' || '' }}
+          LANGSPAN_SELECT_MODE: ${{ steps.changes.outputs.select_mode }}
+          LANGSPAN_SELECT_TARGETS: ${{ steps.changes.outputs.select_targets }}
+          LANGSPAN_SELECT_FILTER: ${{ steps.changes.outputs.select_filter }}
+          RUSTC_WRAPPER: sccache
           # Job linux-lint runs lint beside this job.
           LANGSPAN_CHECK_LINT: "false"
         run: sh scripts/check.sh
+      - name: Report sccache stats
+        if: always() && steps.changes.outputs.code == 'true'
+        run: |
+          if command -v sccache >/dev/null; then
+            {
+              echo "### sccache stats ($RUNNER_OS / $GITHUB_JOB)"
+              echo '```'
+              sccache --show-stats
+              echo '```'
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+            sccache --stop-server || true
+          fi
       # The fast lane ran its tests here; the full lane's run in the shards.
       - name: Name the tests that passed only on retry
         if: always() && steps.changes.outputs.code == 'true' && (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
@@ -265,16 +304,16 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-      # After a run on main that found no entry under its key, whether its
-      # checks passed or failed: drop what the next run rebuilds anyway
-      # (the workspace's own crates, the release build, test reports), then
-      # save if within the limit. A failed test leaves main's own build
-      # output, which is what the entry holds. Not after a cancelled or
-      # timed-out run, or one whose checks never built the tests: its
-      # target directory may be partial, and an entry is never replaced.
+      # After a push to trunk or main that found no entry under its key,
+      # whether its checks passed or failed: drop what the next run rebuilds
+      # anyway (the workspace's own crates, the release build, test reports),
+      # then save if within the limit. A failed test leaves the branch's own
+      # build output, which is what the entry holds. Not after a cancelled or
+      # timed-out run, or one whose checks never built the tests: its target
+      # directory may be partial, and an entry is never replaced.
       - name: Prune the build cache and check its size
         id: size
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
         env:
           LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
         run: bash scripts/ci-cache-prune.sh
@@ -283,8 +322,27 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
+      - name: Check the sccache compile cache size
+        id: sccache-size
+        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.tools.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' }}
+        env:
+          CACHE_PATHS: ~/.cache/sccache
+          LIMIT_MB: ${{ env.SCCACHE_LIMIT_MB }}
+        run: |
+          if [ ! -d "$HOME/.cache/sccache" ] || [ -z "$(ls -A "$HOME/.cache/sccache")" ]; then
+            echo "sccache cache: directory is empty; saving nothing"
+            echo "save=false" >> "$GITHUB_OUTPUT"
+          else
+            bash scripts/ci-cache-size.sh
+          fi
+      - name: Save the sccache compile cache
+        if: ${{ !cancelled() && steps.sccache-size.outputs.save == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sccache
+          key: ${{ steps.keys.outputs.sccache }}
       - name: Save cargo-audit
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/langspan-ci-tools/cargo-audit
@@ -348,7 +406,7 @@ jobs:
       # shows this run linted is langspan-core's lint output.
       - name: Prune the build cache and check its size
         id: size
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
         env:
           LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
         run: bash scripts/ci-cache-prune.sh 'debug/build/langspan-core/*/out/liblangspan_core-*.rmeta'
@@ -492,16 +550,18 @@ jobs:
   # the same way.
   #
   # On a pull request the job passes at once on a standard Linux runner and
-  # says why: the check reports in seconds, no macOS runner is
-  # started, and the full macOS run happens on the merge-queue commit. It
-  # passes rather than skips, so it reports a result either way, and so
-  # does macos-result after it. In the full lane it builds and archives the
-  # tests as Linux does, and macos-tests runs them in shards.
+  # says why: the check reports in seconds, no macOS runner is started, and
+  # the full macOS run happens after merge on trunk (macos-postmerge.yml), on
+  # promotion pull requests, and on main (skipped in the merge queue and on
+  # trunk pushes here). It passes rather than skips on ordinary pull requests,
+  # so it reports a result either way, and so does macos-result after it. In
+  # the full lane it builds and archives the tests as Linux does, and
+  # macos-tests runs them in shards.
   macos:
-    if: github.event_name != 'push' || github.ref != 'refs/heads/trunk'
+    if: github.event_name != 'merge_group' && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')
     name: macOS build
     runs-on: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}
-    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || github.event_name == 'merge_group' && 15 || 30 }}
+    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || 30 }}
     permissions:
       contents: read
     outputs:
@@ -510,7 +570,7 @@ jobs:
       - name: Pass a pull request at once
         if: (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository))
         run: |
-          line="Pull request: the full macOS run happens in the merge queue, on the commit that would merge."
+          line="Pull request: the full macOS run happens after merge on trunk (macos-postmerge.yml), on promotion pull requests, and on main."
           echo "$line"
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
       - if: ${{ !(github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}
@@ -540,14 +600,20 @@ jobs:
         env:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
           BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
+          SCCACHE_PREFIX: sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
+          SCCACHE_HASH: ${{ hashFiles('Cargo.lock') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
             echo "build=$BUILD_PREFIX$BUILD_HASH"
+            echo "sccache-prefix=$SCCACHE_PREFIX"
+            # One sccache entry per job, lockfile and UTC day: a key per
+            # commit would save a new entry on every push and evict others.
+            echo "sccache=$SCCACHE_PREFIX$SCCACHE_HASH-$(date -u +%Y%m%d)"
           } >> "$GITHUB_OUTPUT"
       # The build cache as on Linux: macOS keeps entries of its own (the key
-      # names the job and platform), every run falls back to main's latest,
-      # and only main saves them.
+      # names the job and platform), every run falls back to the latest
+      # trusted entry, and only pushes to trunk and main save them.
       - name: Restore the build cache
         id: cache
         if: steps.changes.outputs.code == 'true' && !inputs.cold
@@ -556,14 +622,24 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
           restore-keys: ${{ steps.keys.outputs.build-prefix }}
-      # Only the test runner: format, dependency policy, advisories, unused
-      # dependencies and the docs don't depend on the platform, so only
+      - name: Restore the sccache compile cache
+        id: sccache-cache
+        if: steps.changes.outputs.code == 'true' && !inputs.cold
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sccache
+          key: ${{ steps.keys.outputs.sccache }}
+          restore-keys: ${{ steps.keys.outputs.sccache-prefix }}
+      # Only the test runner and sccache: format, dependency policy, advisories,
+      # unused dependencies and the docs don't depend on the platform, so only
       # Linux runs them (LANGSPAN_CHECK_PORTABLE below).
       - name: Install the test runner
+        id: tools
         if: steps.changes.outputs.code == 'true'
         run: |
-          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest sccache
           echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
+          echo "SCCACHE_DIR=$HOME/.cache/sccache" >> "$GITHUB_ENV"
       # Without the portable checks, which Linux runs; the name stays as on
       # Linux, which scripts/measure-ci.sh finds the step by.
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
@@ -571,8 +647,21 @@ jobs:
         env:
           LANGSPAN_BENCH_DRY_RUNS: skip
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
+          RUSTC_WRAPPER: sccache
           LANGSPAN_CHECK_PORTABLE: "false"
         run: sh scripts/check.sh
+      - name: Report sccache stats
+        if: always() && steps.changes.outputs.code == 'true'
+        run: |
+          if command -v sccache >/dev/null; then
+            {
+              echo "### sccache stats ($RUNNER_OS / $GITHUB_JOB)"
+              echo '```'
+              sccache --show-stats
+              echo '```'
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+            sccache --stop-server || true
+          fi
       # As on Linux.
       - name: Put the test runner beside the test archive
         if: steps.changes.outputs.code == 'true'
@@ -588,11 +677,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-      # As on Linux: after a run on main that passed or failed, not one
-      # cancelled or timed out.
+      # As on Linux: after a push to trunk or main that passed or failed, not
+      # one cancelled or timed out.
       - name: Prune the build cache and check its size
         id: size
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
         env:
           LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
         run: bash scripts/ci-cache-prune.sh
@@ -601,6 +690,25 @@ jobs:
         with:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
+      - name: Check the sccache compile cache size
+        id: sccache-size
+        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.tools.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' }}
+        env:
+          CACHE_PATHS: ~/.cache/sccache
+          LIMIT_MB: ${{ env.SCCACHE_LIMIT_MB }}
+        run: |
+          if [ ! -d "$HOME/.cache/sccache" ] || [ -z "$(ls -A "$HOME/.cache/sccache")" ]; then
+            echo "sccache cache: directory is empty; saving nothing"
+            echo "save=false" >> "$GITHUB_OUTPUT"
+          else
+            bash scripts/ci-cache-size.sh
+          fi
+      - name: Save the sccache compile cache
+        if: ${{ !cancelled() && steps.sccache-size.outputs.save == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sccache
+          key: ${{ steps.keys.outputs.sccache }}
   # The macOS shards, as on Linux. Six matches Linux so strategy.job-total
   # and the time:K/N filter agree across platforms; macOS still gains the
   # larger measured cut (docs/evidence/ci/shards.md).
@@ -672,7 +780,7 @@ jobs:
   macos-result:
     name: macOS
     needs: [macos, macos-tests]
-    if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')
+    if: always() && github.event_name != 'merge_group' && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -775,16 +883,17 @@ jobs:
             # the report.
             gh issue create --title "$TITLE" --body "$body"
           fi
-  # macOS is optional in the merge queue (owner decision on #487), so a
-  # macOS failure can reach main; a Linux one can too, as a flaky test or a
-  # change the queue didn't see. After every push to main, for each
-  # platform, scripts/ci-main-red.py opens the issue "main-red: <platform>
-  # checks failing on main" when that platform's check failed or was
-  # cancelled, or comments on it while it is open, and closes it with the
-  # green run's link once the check passes. Nothing is reverted. When every
-  # test passed and each failing job failed on GitHub's runner or services
-  # (an artifact upload timeout, a cache error, a lost runner), the first
-  # attempt opens no issue: it starts rerun-failed.yml, which reruns the
+  # macOS runs after merge on trunk (macos-postmerge.yml) and on promotion
+  # pull requests rather than in the merge queue, so a macOS failure can
+  # still reach main if a non-promotion change breaks it; a Linux one can
+  # too, as a flaky test or a change the queue didn't see. After every push
+  # to main, for each platform, scripts/ci-main-red.py opens the issue
+  # "main-red: <platform> checks failing on main" when that platform's check
+  # failed or was cancelled, or comments on it while it is open, and closes
+  # it with the green run's link once the check passes. Nothing is reverted.
+  # When every test passed and each failing job failed on GitHub's runner or
+  # services (an artifact upload timeout, a cache error, a lost runner), the
+  # first attempt opens no issue: it starts rerun-failed.yml, which reruns the
   # failed jobs once after this run ends, and the rerun reports again. The
   # token writes issues and starts that workflow (actions: write); it reads
   # the run's jobs, logs and JUnit reports and the commits since the last

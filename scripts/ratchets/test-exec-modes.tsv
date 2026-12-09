@@ -1,0 +1,6 @@
+# Shrink-only: hand-made executable modes in tests/** outside tests/support (#1377); use support::write_prewarmed_executable.
+tests/catch_up.rs	1
+tests/ci_workflows.rs	1
+tests/commit_guard.rs	2
+tests/coordinator_lifetime.rs	1
+tests/user_install.rs	1

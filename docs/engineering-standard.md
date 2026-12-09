@@ -31,10 +31,10 @@ The owner adopted Lauren Tan's recommendations ([SRC-017](engineering/sources.md
 | --- | --- | --- |
 | Inverted pyramid | Invest in the codebase and static checks before text or orchestration. | Convention: a change that adds a rule to a doc or skill names the stronger layer it considered and why it can't hold the rule. |
 | Codebase as the prompt | Agents copy what they find. Block new instances of a bad pattern, then shrink the old ones. | `scripts/ratchets.py`, run by `tests/ratchets.rs`, and `scripts/fixed-sleeps.py`. |
-| Restricted APIs | Allow a hazardous API only inside the one abstraction that handles it. | `tests/ratchets.rs` runs the bans in `scripts/ratchets.py`. |
+| Restricted APIs | Allow a hazardous API only inside the one abstraction that handles it. | `tests/ratchets.rs` runs the bans under `scripts/ratchets/rules/` through `scripts/ratchets.py`. |
 | Structural boundaries | Folder structure states ownership; dependency rules state layering. | `crates/langspan-core/tests/architecture.rs` and the module-dependency ratchet in `scripts/ratchets.py`. |
-| Timers as a symptom | A sleep added to make something work hides an ordering conflict; wait on an observable event. | `scripts/fixed-sleeps.py` and the sleep ratchet in `scripts/ratchets.py`. |
-| Code over comments | Put the information in a name, type, test or diagnostic ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)). | The comment ratchet in `scripts/ratchets.py`, run by `tests/ratchets.rs`. |
+| Timers as a symptom | A sleep added to make something work hides an ordering conflict; wait on an observable event. | `scripts/fixed-sleeps.py` and the sleep ratchet, `scripts/ratchets/rules/restricted_apis.py`, run by `scripts/ratchets.py`. |
+| Code over comments | Put the information in a name, type, test or diagnostic ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)). | The comment ratchet, `scripts/ratchets/rules/comments.py`, run by `tests/ratchets.rs`. |
 | Actionable diagnostics | A check's failure says what broke, where, and how to fix the cause. | Convention: no tool judges a message; a reviewer runs each new check on a violation and reads it. |
 | Review by evidence | Review recordings, charts, model results and test counts, not prose. | Convention: no check reads an artifact. |
 | Runtime verification | Run the change with the tools a person debugs with. | `tests/tmux.rs` and `scripts/dashboard-browser-check.mjs`. |
@@ -81,7 +81,7 @@ Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story
 | Differential testing | Replay identical inputs against baseline and candidate; explain each difference. | `crates/langspan-core/tests/decision_golden.rs`. |
 | Property-based testing | Generate inputs for a stated invariant; keep the seed and minimized case. | `tests/parser_properties.rs`. |
 | Mutation testing | Inject a wrong decision and confirm the intended assertion fails. | Convention: a reviewer checks the mutant is meaningful. |
-| Test integrity | Never weaken or suppress a check to turn it green. | Convention: a reviewer checks disputed assertion changes. |
+| Test integrity | Never weaken or suppress a check to turn it green. | `scripts/test-integrity.py` and `.github/workflows/test-integrity.yml` escalate flagged changes to human review and record the findings. The `Test integrity` check fails until an `OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the current head commit (not required on the `main` ruleset until after the burst proof). The workflow adds the `tier-2` label when it exists in the repository and never removes it automatically. |
 | Oracle independence | Two agreeing implementations can share a defect. | Convention: a reviewer finds an observation outside shared code. |
 | Continuous regression detection | Compare successive candidates with retained baselines. | `tests/store_invariants.rs` for storage. |
 | Disposable implementations | Discard a candidate that misses its criteria after the budget. | Convention: a reviewer weighs complexity against the budget. |

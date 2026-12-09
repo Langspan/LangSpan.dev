@@ -7,12 +7,13 @@ name: Windows
 # its reason. The crates and the named-pipe test that pass on Windows must
 # pass; the rest of the workspace's tests run for their report until #837
 # lists them all as passing or gated.
-# Not a required check: the main ruleset lists only Linux, Workflows and
-# Content (.github/desired-settings.json). No merge_group trigger, so the
-# queue never waits on it. Promote reads that ruleset, so a red Windows run
-# does not hold trunk→main either. Keep the full workspace report below as
-# signal until #837 gates or greens every test; do not promote it to a gate
-# without a faster smoke job first (~30 m on PRs today).
+# Not a required check: the main ruleset does not list Windows
+# (.github/desired-settings.json). No merge_group trigger, so the queue never
+# waits on it, and post-merge trunk runs are signal only (no trunk-red, not a
+# gate). Promote reads that ruleset, so a red Windows run does not hold
+# trunk→main either. Keep the full workspace report below as signal until #837
+# gates or greens every test; do not promote it to a gate without a faster
+# smoke job first (~30 m on PRs today).
 on:
   pull_request:
     paths:
@@ -25,7 +26,7 @@ on:
       - "rust-toolchain.toml"
       - ".github/workflows/windows.yml"
   push:
-    branches: [main]
+    branches: [main, trunk]
   workflow_dispatch:
 permissions: {}
 env:

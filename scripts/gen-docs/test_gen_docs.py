@@ -98,7 +98,7 @@ class Workspace:
         self.dir = tempfile.TemporaryDirectory()
         test.addCleanup(self.dir.cleanup)
         self.root = self.dir.name
-        self.write("src/protocol.rs", PROTOCOL)
+        self.write(gen_docs.PROTOCOL, PROTOCOL)
         self.write("docs/tables/mcp-tools/langspan_status.txt", "Inspect\n")
         self.write("docs/tables/mcp-tools/langspan_admit.txt", "Request a set\n")
         self.write("docs/tables/capabilities/anchored_notes.txt", "a note's `anchor`\n")
@@ -362,9 +362,9 @@ class TwoPullRequests(unittest.TestCase):
         name order, then the generator."""
         self.ws.write(f"docs/tables/mcp-tools/{tool}.txt", f"{tool} text\n")
         self.ws.write(f"docs/tables/capabilities/{capability}.txt", "fields\n")
-        lines = self.ws.read("src/protocol.rs").splitlines(keepends=True)
+        lines = self.ws.read(gen_docs.PROTOCOL).splitlines(keepends=True)
         rows = sorted([*lines[1:-1], f'    ("{capability}", None),\n'])
-        self.ws.write("src/protocol.rs", "".join([lines[0], *rows, lines[-1]]))
+        self.ws.write(gen_docs.PROTOCOL, "".join([lines[0], *rows, lines[-1]]))
         self.assertEqual(self.ws.run()[0], 0)
 
     def test_two_branches_adding_items_merge_cleanly(self):
@@ -373,7 +373,7 @@ class TwoPullRequests(unittest.TestCase):
         self.ws = Workspace(self)
         self.ws.write("docs/tables/mcp-tools/langspan_map.txt", "Map\n")
         self.ws.write("docs/tables/capabilities/renames.txt", "r\n")
-        self.ws.write("src/protocol.rs", PROTOCOL.replace("];", '    ("renames", None),\n];'))
+        self.ws.write(gen_docs.PROTOCOL, PROTOCOL.replace("];", '    ("renames", None),\n];'))
         self.assertEqual(self.ws.run()[0], 0)
         self.ok("init", "-q", "-b", "main")
         self.ok("add", "-A")

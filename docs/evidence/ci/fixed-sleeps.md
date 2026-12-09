@@ -9,7 +9,7 @@ taken under load from them as well; each figure is one sample.
 
 ## What changed
 
-Each sleep became one of the waits in `tests/support/mod.rs`, by what the
+Each sleep became one of the waits in `tests/support/waits.rs`, by what the
 test needs:
 
 - **A positive condition follows:** `wait_for` or `wait_until` on it. The

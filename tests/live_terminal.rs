@@ -79,6 +79,14 @@ fn exercise_terminal_with_daemon(mode: &str) {
 
 fn exercise_terminal(mode: &str) {
     let state = support::scratch_dir("ls-live-hangup");
+    if mode == "picker-quit" {
+        for host in ["claude", "codex"] {
+            support::write_prewarmed_executable(
+                state.join(host),
+                "#!/bin/sh\n[ \"$1\" = --version ] || exit 1\necho $$ > \"$PROBE_PID\"\nexec /bin/sleep 120\n",
+            );
+        }
+    }
     let out = Command::new("python3")
         .args(["-I", "-B", "-c", include_str!("live_terminal/hangup.py")])
         .arg(mode)

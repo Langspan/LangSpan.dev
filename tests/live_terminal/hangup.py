@@ -66,9 +66,7 @@ if picker:
     (state / "tmux").symlink_to(Path(tmux).resolve())
     marker = state / "probe-pid"
     for host in ("claude", "codex"):
-        fake = state / host
-        fake.write_text('#!/bin/sh\n[ "$1" = --version ] || exit 1\necho $$ > "$PROBE_PID"\nexec /bin/sleep 120\n')
-        fake.chmod(0o700)
+        assert os.access(state / host, os.X_OK), f"the test writes the pre-warmed fake {host}"
     env.update(PATH=f"{state}:/usr/bin:/bin", PROBE_PID=str(marker))
 def set_ctty():
     os.setsid()

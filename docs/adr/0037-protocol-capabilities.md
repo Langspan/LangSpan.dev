@@ -28,8 +28,8 @@ redefined, or a capability withdrawn. It stays 10. Versions 3 to 10 are
 frozen shapes: each keeps exactly the fields it had.
 
 **A new wire field adds a named capability.** `CAPABILITIES` in
-`src/protocol.rs` is one const array, one line per capability, in name
-order. The table below is generated: each row's fields are
+`crates/langspan-core/src/protocol.rs` is one const array, one line per
+capability, in name order. The table below is generated: each row's fields are
 `docs/tables/capabilities/<name>.txt`, and its "since" is read from
 `CAPABILITIES` (`python3 scripts/gen-docs.py`).
 

@@ -19,6 +19,12 @@ and prints a nextest filterset for one shard.
   balance [--platform P] --shards N
                                 Print each shard's expected seconds, from the
                                 times file alone.
+  select --event E [--root DIR] (--from A --to B | --paths-file F | PATH...)
+                                Print which tests a change needs. Only a pull
+                                request that touches test targets alone
+                                narrows: to those targets, every target that
+                                reads the test tree, and ratchets. Anything
+                                else runs the full suite.
 
 A unit is one test the times file names, or the rest of a binary's tests.
 Units go longest first to the shard that would then finish first; ties go
@@ -40,6 +46,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -66,6 +73,48 @@ HEADER = """\
 # several runs gets its mean):
 #   python3 -I -B scripts/ci-shards.py record --platform linux run-*/junit-linux-*/junit.xml
 """
+
+SELECTABLE_EVENTS = frozenset({"pull_request"})
+FALLBACK_EXACT = frozenset(
+    {
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "build.rs",
+        "deny.toml",
+        "release-please-config.json",
+        ".release-please-manifest.json",
+    }
+)
+FALLBACK_BASENAMES = frozenset({"Cargo.toml", "Cargo.lock", "build.rs"})
+FALLBACK_PREFIXES = (
+    ".cargo/",
+    ".config/",
+    ".github/",
+    "scripts/",
+    ".langspan/",
+    "crates/langspan-core/",
+    "crates/langspan-graph/src/",
+    "crates/langspan-windows/",
+    "src/",
+    "tests/support/",
+    "tests/common/",
+    "tests/fixtures/",
+    "tests/golden/",
+    "tests/live/",
+    "crates/langspan-graph/tests/support/",
+    "crates/langspan-graph/tests/common/",
+    "fixtures/",
+    "benchmarks/",
+    "clients/",
+    "packaging/",
+    "fuzz/",
+)
+READS_TESTS = re.compile(r'tests/|"tests"|ls-files|read_dir|WalkDir|walkdir')
+ROOT_TEST_FILE = re.compile(r"^tests/([A-Za-z0-9_]+)\.rs$")
+ROOT_TEST_SUBMODULE = re.compile(r"^tests/([A-Za-z0-9_]+)/.+\.rs$")
+GRAPH_TEST_FILE = re.compile(r"^crates/langspan-graph/tests/([A-Za-z0-9_]+)\.rs$")
+CONTROL_CHARS = re.compile(r"[\r\n\t\x00-\x1f\x7f`]+")
 
 
 class Refused(Exception):
@@ -221,6 +270,168 @@ def shard_spec(text):
     return int(match.group(1)), int(match.group(2))
 
 
+def sanitize_reason(text):
+    return CONTROL_CHARS.sub(" ", text).strip()[:240]
+
+
+def full_selection(reason):
+    return {
+        "mode": "full",
+        "targets": [],
+        "cargo_args": [],
+        "filter": "",
+        "reason": sanitize_reason(reason),
+    }
+
+
+def normalize_relpath(raw):
+    path = raw.strip()
+    while path.startswith("./"):
+        path = path[2:]
+    if not path or path.startswith("/") or "\\" in path or CONTROL_CHARS.search(path):
+        return None
+    if ".." in path.split("/"):
+        return None
+    return path
+
+
+def readers_of_tests(root):
+    """Return the root test targets whose source (or own submodules) may read
+    test files or walk the repository: a deliberate superset."""
+    readers = set()
+    tests_dir = os.path.join(root, "tests")
+    for entry in sorted(os.listdir(tests_dir)):
+        match = ROOT_TEST_FILE.fullmatch(f"tests/{entry}")
+        if not match:
+            continue
+        name = match.group(1)
+        sources = [os.path.join(tests_dir, entry)]
+        sub = os.path.join(tests_dir, name)
+        for dirpath, _, files in os.walk(sub):
+            sources.extend(os.path.join(dirpath, f) for f in files if f.endswith(".rs"))
+        for source in sources:
+            with open(source, encoding="utf-8", errors="replace") as handle:
+                if READS_TESTS.search(handle.read()):
+                    readers.add(("langspan", name))
+                    break
+    return readers
+
+
+def select_paths(event, paths, root=None):
+    """Return impacted target selection for a diff path list with strict PR/MQ parity.
+
+    Only a pull request may narrow, and only for a diff that touches test
+    targets alone: it runs those targets, every target that reads the test
+    tree (readers_of_tests) and ratchets. A merge group, push, schedule or
+    manual run, a diff with any other path (Markdown included), a deleted or
+    unmapped path, or a missing root runs the full suite.
+    """
+    if event not in SELECTABLE_EVENTS:
+        label = sanitize_reason(event or "unknown")
+        return full_selection(f"full: event '{label}' always runs the full suite")
+    if not paths:
+        return full_selection("full: no changed paths resolved; falling back to the full suite")
+    if root is None:
+        return full_selection("full: no repository root to find the targets that read tests")
+
+    selected = set()
+    for raw in paths:
+        path = normalize_relpath(raw)
+        if path is None:
+            return full_selection(f"full: invalid or unsafe path '{sanitize_reason(raw)}' requires the full suite")
+        if (
+            path in FALLBACK_EXACT
+            or os.path.basename(path) in FALLBACK_BASENAMES
+            or path.startswith(FALLBACK_PREFIXES)
+        ):
+            return full_selection(f"full: fallback path '{path}' requires the full suite")
+
+        root_test = ROOT_TEST_FILE.fullmatch(path)
+        if root_test:
+            name = root_test.group(1)
+            if name == "mod" or not os.path.isfile(os.path.join(root, path)):
+                return full_selection(f"full: test path '{path}' cannot be mapped safely; falling back to the full suite")
+            selected.add(("langspan", name))
+            selected.add(("langspan", "ratchets"))
+            continue
+
+        root_sub = ROOT_TEST_SUBMODULE.fullmatch(path)
+        if root_sub:
+            name = root_sub.group(1)
+            if not (
+                os.path.isfile(os.path.join(root, f"tests/{name}.rs"))
+                and os.path.isfile(os.path.join(root, path))
+            ):
+                return full_selection(f"full: test submodule '{path}' has no parent test target; falling back to the full suite")
+            selected.add(("langspan", name))
+            selected.add(("langspan", "ratchets"))
+            continue
+
+        graph_test = GRAPH_TEST_FILE.fullmatch(path)
+        if graph_test:
+            name = graph_test.group(1)
+            if name == "mod" or not os.path.isfile(os.path.join(root, path)):
+                return full_selection(f"full: graph test path '{path}' cannot be mapped safely; falling back to the full suite")
+            selected.add(("langspan-graph", name))
+            selected.add(("langspan", "ratchets"))
+            continue
+
+        return full_selection(f"full: unmapped path '{path}' requires the full suite")
+
+    if not selected:
+        return full_selection("full: no targets mapped; falling back to the full suite")
+    try:
+        selected |= readers_of_tests(root)
+    except OSError:
+        return full_selection("full: could not read the test tree; falling back to the full suite")
+
+    ordered = sorted(selected)
+    binary_ids = [checked(f"{pkg}::{target}", "binary id") for pkg, target in ordered]
+    test_names = sorted({checked(target, "test target") for _, target in ordered})
+    cargo_args = ["--bin", "langspan"]
+    for name in test_names:
+        cargo_args.extend(["--test", name])
+    filter_expr = " | ".join(f"binary_id(={bid})" for bid in binary_ids)
+    reason = sanitize_reason(f"selected {len(binary_ids)} target(s) for a test-only diff, readers of the test tree included")
+    return {
+        "mode": "selected",
+        "targets": binary_ids,
+        "cargo_args": cargo_args,
+        "filter": filter_expr,
+        "reason": reason,
+    }
+
+
+def select_cmd(args):
+    root = args.root
+    if args.from_rev is not None or args.to_rev is not None:
+        if not args.from_rev or not args.to_rev:
+            return full_selection("full: incomplete git diff range; falling back to the full suite")
+        try:
+            proc = subprocess.run(
+                ["git", "--no-optional-locks", "diff", "--no-renames", "--name-only", args.from_rev, args.to_rev],
+                cwd=root or ".",
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            paths = [line for line in proc.stdout.splitlines() if line.strip()]
+        except (OSError, subprocess.CalledProcessError):
+            return full_selection("full: git diff failed; falling back to the full suite")
+    elif args.paths_file is not None:
+        try:
+            if args.paths_file == "-":
+                text = sys.stdin.read(MAX_LIST_BYTES)
+            else:
+                text = read_bounded(args.paths_file, MAX_LIST_BYTES).decode("utf-8")
+            paths = [line for line in text.splitlines() if line.strip()]
+        except (OSError, UnicodeDecodeError, Refused):
+            return full_selection("full: could not read changed paths; falling back to the full suite")
+    else:
+        paths = [p for p in args.paths if p.strip()]
+    return select_paths(args.event, paths, root=root)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--times", default=TIMES)
@@ -238,6 +449,14 @@ def main():
     sub.choices["assign"].add_argument("list")
     sub.choices["balance"].add_argument("--shards", type=int, required=True)
     sub.add_parser("count").add_argument("list")
+    sel = sub.add_parser("select")
+    sel.add_argument("--event", required=True)
+    sel.add_argument("--root", default=None)
+    sel.add_argument("--from", dest="from_rev", default=None)
+    sel.add_argument("--to", dest="to_rev", default=None)
+    sel.add_argument("--paths-file", default=None)
+    sel.add_argument("--format", choices=("json", "github"), default="json")
+    sel.add_argument("paths", nargs="*")
     args = parser.parse_args()
     if getattr(args, "threads", 0) is None:
         args.threads = THREADS[args.platform]
@@ -246,6 +465,15 @@ def main():
             record(args)
         elif args.command == "count":
             print(sum(len(names) for names in listed(args.list).values()))
+        elif args.command == "select":
+            result = select_cmd(args)
+            if args.format == "github":
+                print(f"select_mode={result['mode']}")
+                print(f"select_targets={' '.join(result['cargo_args'])}")
+                print(f"select_filter={result['filter']}")
+                print(f"select_reason={result['reason']}")
+            else:
+                print(json.dumps(result, sort_keys=True))
         elif args.command == "assign":
             shard, shards = shard_spec(args.shard)
             tests = listed(args.list)

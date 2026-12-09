@@ -90,11 +90,11 @@ No wire-only mirror type is added: those core types simply no longer carry
   stored. A response holding one of them with a field this build lacks still
   fails to read.
 
-Tests (`tests/tolerant_responses.rs`): every response vector, with a field
-added to each of its objects in turn, still reads, except at the places its
-list of stored objects names; a type made strict or tolerant without
-changing that list fails it. Every request and event vector rejects a field
-added at any level.
+Tests (`crates/langspan-core/tests/tolerant_responses.rs`): every response
+vector, with a field added to each of its objects in turn, still reads, except
+at the places its list of stored objects names; a type made strict or tolerant
+without changing that list fails it. Every request and event vector rejects a
+field added at any level.
 
 When an addition needs what:
 

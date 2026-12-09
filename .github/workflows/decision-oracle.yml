@@ -3,6 +3,9 @@ on:
   workflow_call:
   pull_request:
   merge_group:
+concurrency:
+  group: decision-oracle-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:

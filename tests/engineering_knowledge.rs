@@ -237,6 +237,12 @@ fn a_test_run_that_ran_nothing_is_not_green() {
 }
 
 #[test]
+fn test_integrity_diff_reports_findings_and_json() {
+    let (ok, report) = python(&["tests/test_integrity.py"]);
+    assert!(ok, "{report}");
+}
+
+#[test]
 fn the_experiment_ledger_keeps_rejected_trials() {
     let dir = support::scratch_dir("ls-ledger");
     fs::create_dir_all(&dir).unwrap();

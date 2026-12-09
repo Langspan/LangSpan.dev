@@ -18,8 +18,8 @@ export const MAX_FRAME_BYTES = 65_536;
 
 /**
  * The capabilities this client names, so the coordinator grants each one it
- * knows. Pinned to `src/protocol.rs` and `fixtures/capabilities/answer.json`
- * by the tests.
+ * knows. Pinned to `crates/langspan-core/src/protocol.rs` and
+ * `fixtures/capabilities/answer.json` by the tests.
  */
 export const CAPABILITIES = [
   "anchored_notes",

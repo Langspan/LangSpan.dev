@@ -177,6 +177,17 @@ def github():
     if args[0] == "api" and args[1].endswith("/actions/runs/43"):
         return dict(id=43, event="merge_group", head_sha=ref("group"), run_attempt=1,
                     path=".github/workflows/check.yml",head_repository={"full_name":"acme/shop"})
+    if args[0] == "api" and "/actions/artifacts?name=macos-postmerge-" in args[1]:
+        sha = args[1].split("name=macos-postmerge-")[1].split("&")[0]
+        return {"total_count": 1, "artifacts": [{
+            "name": f"macos-postmerge-{sha}",
+            "expired": False,
+            "workflow_run": {"id": 45},
+        }]}
+    if args[0] == "api" and args[1].endswith("/actions/runs/45"):
+        return dict(id=45, event="schedule", head_branch="main", status="completed",
+                    conclusion="success", path=".github/workflows/macos-postmerge.yml",
+                    head_repository={"full_name": "acme/shop"})
     if args[:2] == ["issue", "list"]:
         return read("issues")
     if args[:2] == ["pr", "list"]:

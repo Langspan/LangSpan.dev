@@ -1,9 +1,9 @@
 """Check Rust tests under DIR for raw sleeps and short (< 5 s) wait/poll ceilings.
 
-Usage: python3 -I -B scripts/test-deadlines.py DIR [--allowlist PATH]
+Usage: python3 -I -B scripts/test-deadlines.py DIR [--allowlist PATH] [--tighten]
 
 Raw sleeps and short hardcoded wait/poll ceilings flake under load. Wait on
-the real signal with the shared helpers in tests/support/mod.rs using a ceiling
+the real signal with the shared helpers in tests/support/waits.rs using a ceiling
 of at least 5 s, or mark a deliberate short-timeout test with
 `// INVARIANT: <reason>` on the same line or the line above.
 """
@@ -244,19 +244,51 @@ def scan(root):
 def parse_args(argv):
     args = argv[1:]
     allowlist_path = DEFAULT_ALLOWLIST
+    tighten = False
     if "--allowlist" in args:
         at = args.index("--allowlist")
         if at + 1 >= len(args):
-            raise SystemExit("usage: test-deadlines.py DIR [--allowlist PATH]")
+            raise SystemExit("usage: test-deadlines.py DIR [--allowlist PATH] [--tighten]")
         allowlist_path = args[at + 1]
         del args[at : at + 2]
+    if "--tighten" in args:
+        args.remove("--tighten")
+        tighten = True
     if len(args) != 1:
-        raise SystemExit("usage: test-deadlines.py DIR [--allowlist PATH]")
-    return os.path.normpath(args[0]), allowlist_path
+        raise SystemExit("usage: test-deadlines.py DIR [--allowlist PATH] [--tighten]")
+    return os.path.normpath(args[0]), allowlist_path, tighten
+
+
+def tighten_allowlist(root, allowlist_path):
+    if not os.path.exists(allowlist_path):
+        return
+    load_allowlist(allowlist_path)
+    found = scan(root)
+    prefix = root.replace(os.sep, "/").rstrip("/") + "/"
+    with open(allowlist_path, encoding="utf-8") as listing:
+        raw = listing.read()
+    out = []
+    for line in raw.splitlines():
+        if not line or line.startswith("#"):
+            out.append(line)
+            continue
+        raw_path, raw_count = line.split("\t")
+        norm = os.path.normpath(raw_path).replace(os.sep, "/")
+        if not norm.startswith(prefix):
+            out.append(line)
+            continue
+        new_count = min(int(raw_count), len(found.get(norm, [])))
+        if new_count > 0:
+            out.append(f"{raw_path}\t{new_count}")
+    with open(allowlist_path, "w", encoding="utf-8") as listing:
+        listing.write("".join(row + "\n" for row in out))
 
 
 def main(argv):
-    root, allowlist_path = parse_args(argv)
+    root, allowlist_path, tighten = parse_args(argv)
+    if tighten:
+        tighten_allowlist(root, allowlist_path)
+        return 0
     found = scan(root)
     prefix = root.replace(os.sep, "/").rstrip("/") + "/"
     allowed = {
@@ -264,7 +296,7 @@ def main(argv):
         for path, count in load_allowlist(allowlist_path).items()
         if os.path.normpath(path).replace(os.sep, "/").startswith(prefix)
     }
-    errors = []
+    errors, improvements = [], []
     for path in sorted(set(found) | set(allowed)):
         hits = found.get(path, [])
         ceiling = allowed.get(path, 0)
@@ -277,15 +309,12 @@ def main(argv):
             for line, kind, detail in hits:
                 errors.append(format_violation(path, line, kind, detail))
         elif len(hits) < ceiling:
-            fix = (
-                "remove its line"
-                if not hits
-                else f"lower its count to {len(hits)}"
+            improvements.append(
+                f"{path}: {len(hits)} test-deadline violation(s), ceiling {ceiling}; "
+                f"run `python3 -I -B scripts/test-deadlines.py {root} --tighten`"
             )
-            errors.append(
-                f"{path}: {len(hits)} test-deadline violation(s), fewer than the {ceiling} "
-                f"{os.path.basename(allowlist_path)} allows; {fix} there"
-            )
+    for line in improvements:
+        print(f"improved: {line}")
     if errors:
         for line in errors:
             print(line, file=sys.stderr)

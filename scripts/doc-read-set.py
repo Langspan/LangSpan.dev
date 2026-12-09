@@ -8,7 +8,7 @@ import sys
 GENERATED = (
     "README.md", "docs/claims.json", "docs/feature-map.json", "docs/feature-map.md",
     "docs/tables/readme-result.txt", "docs/usage/mcp.md", "docs/usage/retries-and-recovery.md",
-    "docs/adr/0037-protocol-capabilities.md", "src/protocol.rs", "scripts/gen-docs.py",
+    "docs/adr/0037-protocol-capabilities.md", "crates/langspan-core/src/protocol.rs", "scripts/gen-docs.py",
     "docs/evidence/k1-private-decision/results.md", "docs/evidence/k1-shared-checkout-n10/results.md",
     "docs/tables/mcp-tools", "docs/tables/capabilities", "fixtures/event-types",
 )
@@ -32,6 +32,7 @@ REQUIRED = {
     ),
     "langspan::engineering_knowledge": (
         "scripts/knowledge-check.py", "scripts/test-integrity.py", "scripts/experiment-ledger.py",
+        "scripts/land-tier1.py", "tests/test_integrity.py",
         "benchmarks/skills/cases.json",
         "benchmarks/skills/test_run.py", "benchmarks/skills/run.py", "benchmarks/skills/summary.py",
         "benchmarks/skills/outcomes", "benchmarks/skills/outcomes/test_fixtures.py", "benchmarks/skills/outcomes/fixtures.py",

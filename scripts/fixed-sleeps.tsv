@@ -1,5 +1,5 @@
 # The fixed sleeps of 200 ms or more each test file may still hold
 # (scripts/fixed-sleeps.py, issue #310). A file not listed may hold none,
 # and none is listed: every such sleep is now a wait on a condition. Add no
-# line; wait with tests/support/mod.rs instead.
+# line; wait with tests/support/waits.rs instead.
 # path	count

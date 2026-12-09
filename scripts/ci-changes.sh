@@ -57,7 +57,7 @@ elif [ "$EVENT" = push ] && [ "$(git rev-parse HEAD^1)" = "$BEFORE" ]; then
   from=HEAD^1
 fi
 if [ -n "$from" ]; then
-  changed=$(git diff --name-only "$from" "$to")
+  changed=$(git diff --no-renames --name-only "$from" "$to")
   if [ "$EVENT" = pull_request ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '\.md$' | grep -q . \
       && ! printf '%s\n' "$changed" | grep -Eq "$KNOWLEDGE_PATHS"; then
     code=false
@@ -70,7 +70,64 @@ if [ -n "$from" ]; then
     dry_runs=skip
   fi
 fi
+
+here=$(cd "$(dirname "$0")" && pwd)
+select_mode=full
+select_targets=
+select_filter=
+select_reason="full: conservative fallback to full suite"
+if [ -n "$from" ]; then
+  if sel_out=$(python3 -I -B "$here/ci-shards.py" select --event "$EVENT" --root . --format github --paths-file - <<< "$changed"); then
+    while IFS='=' read -r k v; do
+      case "$k" in
+        select_mode) select_mode=$v ;;
+        select_targets) select_targets=$v ;;
+        select_filter) select_filter=$v ;;
+        select_reason) select_reason=$v ;;
+      esac
+    done <<< "$sel_out"
+  else
+    select_mode=full
+    select_targets=
+    select_filter=
+    select_reason="full: selector exited non-zero; conservative fallback to full suite"
+  fi
+else
+  if sel_out=$(python3 -I -B "$here/ci-shards.py" select --event "$EVENT" --root . --format github); then
+    while IFS='=' read -r k v; do
+      case "$k" in
+        select_mode) select_mode=$v ;;
+        select_targets) select_targets=$v ;;
+        select_filter) select_filter=$v ;;
+        select_reason) select_reason=$v ;;
+      esac
+    done <<< "$sel_out"
+  fi
+fi
+if [ "$select_mode" != selected ] && [ "$select_mode" != full ]; then
+  select_mode=full
+  select_targets=
+  select_filter=
+  select_reason="full: unrecognized selector mode; conservative fallback to full suite"
+fi
+
 echo "code=$code" >> "$GITHUB_OUTPUT"
 echo "dry_runs=$dry_runs" >> "$GITHUB_OUTPUT"
+echo "select_mode=$select_mode" >> "$GITHUB_OUTPUT"
+echo "select_targets=$select_targets" >> "$GITHUB_OUTPUT"
+echo "select_filter=$select_filter" >> "$GITHUB_OUTPUT"
+echo "select_reason=$select_reason" >> "$GITHUB_OUTPUT"
 echo "touches code: $code"
 echo "benchmark dry runs: $dry_runs"
+echo "test selection: $select_mode ($select_reason)"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  {
+    echo "### Test selection"
+    echo "- Event: \`$EVENT\`"
+    echo "- Mode: \`$select_mode\`"
+    echo "- Reason: $select_reason"
+    if [ "$select_mode" = selected ] && [ -n "$select_targets" ]; then
+      echo "- Cargo targets: \`$select_targets\`"
+    fi
+  } >> "$GITHUB_STEP_SUMMARY"
+fi

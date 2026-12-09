@@ -5,12 +5,13 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 
 TOTAL = 59
-WIRE_TOTAL = 124
 DISCOVERY = 3
+TEST_INTEGRITY_SECONDS = 2
 STEPS = (
     ("always", 2, "python3 -I -B scripts/gen-docs.py --check --root ."),
     ("always", 2, "python3 -I -B scripts/knowledge-check.py --check"),
@@ -25,7 +26,7 @@ STEPS = (
 CARGO_CHECK = (55, "cargo check --locked --all-targets")
 
 
-def changed_paths():
+def resolve_base():
     base = os.environ.get("LANGSPAN_GATE_BASE")
     refs = [base] if base else subprocess.check_output([
         "git", "for-each-ref", "--sort=refname", "--format=%(refname)",
@@ -33,8 +34,14 @@ def changed_paths():
     ]).splitlines()
     if not refs:
         raise ValueError("fetch origin/trunk before running tier1")
+    return os.fsdecode(refs[0])
+
+
+def changed_paths(base=None):
+    if base is None:
+        base = resolve_base()
     diff = subprocess.check_output([
-        "git", "diff", "--no-renames", "--name-only", "-z", refs[0], "HEAD", "--",
+        "git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--",
     ])
     return [os.fsdecode(path) for path in diff.split(b"\0") if path]
 
@@ -69,15 +76,18 @@ def contract_steps(paths):
             p.startswith("clients/typescript/") for p in paths):
         yield 3, ["node", "--test", "clients/typescript/test/rust-source.test.ts"]
 
-    nextest = ["cargo", "nextest", "run", "--locked", "-p", "langspan"]
-    wire_tests = {"tests/event_vectors.rs", "tests/tolerant_responses.rs"}
+    nextest = ["cargo", "nextest", "run", "--locked", "-p"]
+    wire_tests = {
+        "crates/langspan-core/tests/event_vectors.rs",
+        "crates/langspan-core/tests/tolerant_responses.rs",
+    }
     if core_or_protocol or wire_tests.intersection(paths) or any(
             p.startswith(("fixtures/", "src/protocol/")) for p in paths):
-        yield 120, nextest + ["--test", "event_vectors", "--test", "tolerant_responses"]
+        yield 55, nextest + ["langspan-core", "--test", "event_vectors", "--test", "tolerant_responses"]
     if {"src/skill.md", "src/skill.rs", "src/cli/skill.rs", "src/hosts/vendor.rs"}.intersection(paths):
         skill = "cli::skill" if Path("src/cli/skill.rs").is_file() else "skill"
         name = f"{skill}::tests::every_form_of_the_always_loaded_skill_is_at_most_3500_bytes"
-        yield 55, nextest + ["--lib", "-E", f"test(={name})"]
+        yield 55, nextest + ["langspan", "--lib", "-E", f"test(={name})"]
 
 
 def plan(paths):
@@ -99,14 +109,6 @@ def plan(paths):
     seconds, cmd = CARGO_CHECK
     cargo = [(seconds, cmd.split() + package_args(rust))] if rust else []
     return [static, cargo] + [[step] for step in contract_steps(paths)]
-
-
-def wire(lane):
-    return any("tolerant_responses" in args for _, args in lane)
-
-
-def budget(lanes):
-    return WIRE_TOTAL if any(map(wire, lanes)) else TOTAL
 
 
 def stop(message):
@@ -139,20 +141,61 @@ def run_lane(steps):
         print(f"land-gate: {step} passed in {time.monotonic() - start:.2f}s", flush=True)
 
 
+def test_integrity_record(base):
+    script = Path(__file__).with_name("test-integrity.py")
+    if not script.is_file():
+        return None
+    try:
+        with tempfile.TemporaryDirectory(prefix="ls-tier1-integrity-") as tmpdir:
+            out_path = Path(tmpdir) / "findings.json"
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", str(script), "diff", "--base", base, "--json", str(out_path)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=TEST_INTEGRITY_SECONDS,
+                check=False,
+            )
+            if result.returncode in (0, 1) and out_path.is_file():
+                data = json.loads(out_path.read_text(encoding="utf-8"))
+                record = {
+                    "event": "test-integrity",
+                    "base": data["base"],
+                    "head": data["head"],
+                    "findings": data["findings"],
+                }
+            else:
+                detail = (result.stderr or "").strip().splitlines()
+                record = {
+                    "event": "test-integrity",
+                    "base": base,
+                    "error": detail[0] if detail else f"exit {result.returncode}",
+                }
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        record = {"event": "test-integrity", "base": base, "error": str(error)}
+    return json.dumps(record, separators=(",", ":"))
+
+
 def main():
     if os.getpgrp() != os.getpid():
         os.setpgid(0, 0)
     start = time.monotonic()
     signal.signal(signal.SIGALRM, lambda *_: stop("path selection timed out"))
     signal.alarm(DISCOVERY)
-    lanes = plan(changed_paths())
-    if any(DISCOVERY + sum(seconds for seconds, _ in lane) > (WIRE_TOTAL if wire(lane) else TOTAL)
-           for lane in lanes):
+    base = resolve_base()
+    lanes = plan(changed_paths(base))
+    if any(DISCOVERY + sum(seconds for seconds, _ in lane) > TOTAL for lane in lanes):
         raise ValueError("declared tier1 lanes exceed the landing budget")
     signal.signal(signal.SIGALRM, lambda *_: stop("tier1 timed out"))
-    signal.setitimer(signal.ITIMER_REAL, budget(lanes) - (time.monotonic() - start))
-    with ThreadPoolExecutor(max_workers=len(lanes)) as workers:
-        list(workers.map(run_lane, lanes))
+    signal.setitimer(signal.ITIMER_REAL, TOTAL - (time.monotonic() - start))
+    with ThreadPoolExecutor(max_workers=len(lanes) + 1) as workers:
+        integrity = workers.submit(test_integrity_record, base)
+        try:
+            list(workers.map(run_lane, lanes))
+        finally:
+            record = integrity.result()
+            if record is not None:
+                print(record, flush=True)
     print("land-gate: passed", flush=True)
 
 
