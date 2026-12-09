@@ -25,9 +25,8 @@ import sys
 import time
 
 GH = re.compile(r"\bgh\b", re.I)
-GH_COMMAND = re.compile(r"(?:^|[\n;&|(`])\s*(?:\S+=\S*\s+)*(?:(?:env|sudo|command|exec|time|nohup)\s+)*"
-                        r"(?:\S*/)?gh(?:\s|$)", re.I)
 HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+SHELL_FED = re.compile(r"\b(?:ba|z|da|k|fi)?sh\b|\b(?:ssh|eval|source|xargs|python3?|perl|ruby|node)\b")
 MAY_CLOSE = re.compile(r"close|\bapi\b", re.I)
 SHA = re.compile(r"\b[0-9a-fA-F]{7,40}\b")
 ISSUE_URL = re.compile(r"^https?://[^/]+/([^/]+/[^/]+)/issues/\d+")
@@ -62,12 +61,19 @@ def deny(reason):
 
 
 def without_heredocs(command):
-    """COMMAND without its here-documents' bodies, which are data, not commands."""
+    """COMMAND without its here-documents' bodies, which are data, not commands.
+
+    Only for deciding to skip a command or to deny one that can't be parsed: a
+    body inside `$(cat <<EOF ...)` is an argument, so the parse reads the full text.
+    A body fed to a shell (or one that might be) is kept: it is commands.
+    """
     lines, out, at = command.split("\n"), [], 0
     while at < len(lines):
         line = lines[at]
         out.append(line)
         at += 1
+        if SHELL_FED.search(line):
+            continue
         for strip_tabs, _, delimiter in HEREDOC.findall(line):
             end = next((i for i in range(at, len(lines))
                         if (lines[i].lstrip("\t") if strip_tabs else lines[i]) == delimiter), None)
@@ -104,7 +110,7 @@ def without_comments(command):
 
 def segments(command):
     """COMMAND's simple commands, split at newlines and shell operators."""
-    lexer = shlex.shlex(without_comments(without_heredocs(command)), posix=True, punctuation_chars=PUNCTUATION)
+    lexer = shlex.shlex(without_comments(command), posix=True, punctuation_chars=PUNCTUATION)
     lexer.commenters = ""
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -178,7 +184,7 @@ def api_close(values, words):
     graphql = words[:1] == ["graphql"]
     if GRAPHQL_CLOSE.search(text) or graphql and (
             values.get("input") or any(v.startswith("@") or v.strip().upper() == "CLOSED"
-                                       for v in fields.values())):
+                                       or "$(" in v or "`" in v for v in fields.values())):
         return {"repo": None, "reason": "not planned" if "NOT_PLANNED" in text.upper() else "", "comment": ""}
     path = ISSUE_PATH.match(words[0]) if words else None
     method = (values.get("method") or ["POST"])[-1].upper()
@@ -277,13 +283,13 @@ def guard(raw):
         if may_close(raw):
             raise Deny("the hook input is unreadable and may close an issue.") from None
         return
-    if not isinstance(command, str) or not may_close(command):
+    if not isinstance(command, str) or not may_close(without_heredocs(command)):
         return
     deadline = time.monotonic() + min(DEADLINE_S, float(os.environ.get("ISSUE_CLOSE_GUARD_DEADLINE_S", DEADLINE_S)))
     try:
         found = closes(command)
     except ValueError as error:
-        if not GH_COMMAND.search(without_heredocs(command)):
+        if not GH.search(without_heredocs(command)):
             return
         raise Deny(f"can't read the command ({error}); write the close as a plain command.") from None
     checked = set()

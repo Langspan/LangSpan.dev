@@ -620,7 +620,6 @@ fn heredoc_bodies_and_unparsed_text_that_runs_no_gh_pass() {
     for command in [
         "cat <<'EOF' > notes.md\nWe can't use gh api to close issues here.\nEOF",
         "cat <<-EOF\n\tDon't run gh issue close yet.\n\tEOF\necho done",
-        "echo don't run gh api here",
     ] {
         let (stdout, calls) = f.run(command, red_runs(), None);
         assert_eq!(stdout, "", "{command}");
@@ -629,6 +628,71 @@ fn heredoc_bodies_and_unparsed_text_that_runs_no_gh_pass() {
     for command in [
         "cat <<'EOF' > notes.md\nWe can't use gh api here.\nEOF\ngh issue close 5",
         "gh api repos/acme/widgets/issues/5 -f state=closed -f note='oops",
+        "echo don't run gh api here",
+    ] {
+        let (stdout, _) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("issue-close guard"), "{command}");
+    }
+}
+
+#[test]
+fn a_heredoc_inside_a_command_substitution_is_part_of_the_argument() {
+    let f = Fixture::new();
+    for command in [
+        "gh api graphql -f query=\"$(cat <<'EOF'\nmutation { closeIssue(input: {issueId: \"I_1\"}) { issue { id } } }\nEOF\n)\"",
+        "gh api graphql -f query=\"$(cat <<'EOF'\nmutation { updateIssue(input: {id: \"I_1\", state: CLOSED}) { issue { id } } }\nEOF\n)\"",
+        "gh api graphql -f query=\"$(cat m.graphql)\"",
+        "gh api graphql -f query=`cat m.graphql`",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+    }
+    let command = format!(
+        "gh issue close 5 --comment \"$(cat <<'EOF'\nFixed in {} on trunk.\nEOF\n)\"",
+        &f.landed[..12]
+    );
+    let (stdout, calls) = f.run(&command, green(), None);
+    assert_eq!(stdout, "");
+    assert!(
+        calls[0].contains(&format!("--commit {} ", f.landed)),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn an_unreadable_command_naming_gh_outside_heredoc_data_is_denied() {
+    let f = Fixture::new();
+    for prefix in [
+        "sudo -u bot gh issue close 5",
+        "timeout 30 gh issue close 5",
+        "nice gh issue close 5",
+        "echo 5 | xargs gh issue close",
+        "( gh issue close 5 )",
+        "{ gh issue close 5; }",
+        "! gh issue close 5",
+        "if true; then gh issue close 5; fi",
+        "for i in 5; do gh issue close $i; done",
+        "GH_REPO=acme/widgets gh issue close 5",
+        "/opt/homebrew/bin/gh issue close 5",
+    ] {
+        let command = format!("{prefix}\necho \"oops");
+        let (stdout, calls) = f.run(&command, green(), None);
+        assert!(
+            denial(&stdout).contains("can't read the command"),
+            "{command}"
+        );
+        assert!(calls.is_empty(), "{command}: {calls:?}");
+    }
+}
+
+#[test]
+fn a_heredoc_fed_to_a_shell_is_read_as_commands() {
+    let f = Fixture::new();
+    for command in [
+        "bash <<'EOF'\ngh issue close 5\nEOF",
+        "sh <<EOF\ngh issue close 5 -c 'done'\nEOF",
+        "ssh host <<'EOF'\necho don't\ngh issue close 5\nEOF",
     ] {
         let (stdout, _) = f.run(command, red_runs(), None);
         assert!(denial(&stdout).contains("issue-close guard"), "{command}");

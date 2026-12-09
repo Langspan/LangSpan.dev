@@ -432,12 +432,16 @@ Claude Code sessions in this repository can close an issue as completed only
 on green trunk CI. A `PreToolUse` hook in `.claude/settings.json` runs
 `.claude/hooks/issue-close.py` before each Bash call. It reads each command
 on each line and between shell operators, with continued lines joined and
-`#` comments and here-document bodies left out. A close is
+`#` comments left out. It reads a here-document's body as part of the
+command, so a body in `"$(cat <<'EOF' ... EOF)"` is an argument and a body
+fed to a shell such as `bash` is commands. When a command doesn't parse,
+such as one with an unclosed quote, the hook denies it if `gh` appears outside
+the bodies of here-documents that aren't fed to a shell. A close is
 `gh issue close`; `gh api` on `repos/OWNER/REPO/issues/N` with
 `state=closed`, or with a JSON body (`--input`), whose state the hook can't
 read; or `gh api graphql` with `closeIssue`, `updateIssue` to `CLOSED`, a
-field set to `CLOSED`, or a query it can't read (`--input` or an `@file`
-field). A command
+field set to `CLOSED`, or a query it can't read (`--input`, an `@file`
+field, or `$(...)` or backticks in a field). A command
 that closes no issue passes at once, without a `gh` call, and a close with
 reason "not planned" always passes. For any other close the hook picks a
 commit: the first 7 to 40 digit hex ID in `--comment` that is on
