@@ -961,7 +961,8 @@ class RustModel:
             then, cond = node.child_by_field_name("consequence"), node.child_by_field_name("condition")
             if then is not None and cond is not None and self.nodes(then, "return_expression") and not self.inside_closure(then):
                 return (("unless", self.norm(cond, src)),)
-        if any(r.parent is not None and r.parent.type == "token_tree" for r in self.nodes(statement, "return")):
+        if b"return" in src[statement.start_byte:statement.end_byte] and any(
+                r.parent is not None and r.parent.type == "token_tree" for r in self.nodes(statement, "return")):
             return (("macro-return", self.norm(statement, src)),)
         if node.type == "let_declaration":
             alt = node.child_by_field_name("alternative")
