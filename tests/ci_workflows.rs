@@ -3393,6 +3393,127 @@ fn coverage_runs_nightly_reports_a_drop_and_is_not_a_required_check() {
 }
 
 #[test]
+fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
+    let text = workflow("dst-nightly.yml");
+    let on = text
+        .split("\non:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\npermissions:").next())
+        .expect("dst-nightly.yml has a top-level `on:` block");
+    assert!(
+        on.contains("  schedule:\n    - cron: \"41 4 * * *\"\n"),
+        "{on}"
+    );
+    assert!(on.contains("  workflow_dispatch:\n"), "{on}");
+    let paths = on
+        .split("  pull_request:\n    paths:\n")
+        .nth(1)
+        .expect("the pull request trigger is path-filtered");
+    for path in [
+        "crates/langspan-models/**",
+        "src/checks/landing/**",
+        "src/checks/landing.rs",
+    ] {
+        assert!(paths.contains(&format!("      - {path}\n")), "{paths}");
+    }
+    assert!(
+        !on.contains("merge_group") && !on.contains("  push:"),
+        "{on}"
+    );
+    assert!(text.contains("\npermissions: {}\n"));
+
+    let build = job(&text, "build");
+    assert!(
+        build.contains("if: github.event_name != 'pull_request'\n"),
+        "{build}"
+    );
+    assert!(
+        build.contains("cargo nextest archive --locked -p langspan --lib --archive-file"),
+        "{build}"
+    );
+    assert!(
+        !build.contains("actions/cache/save@"),
+        "only check.yml saves the build cache"
+    );
+
+    let sims = job(&text, "sims");
+    assert!(sims.contains("needs: [build]\n"), "{sims}");
+    assert!(
+        sims.contains("        shard: [1, 2, 3, 4, 5, 6]\n"),
+        "{sims}"
+    );
+    for part in [
+        "SEEDS: ${{ inputs.seeds || '100000' }}\n",
+        "SHARDS: ${{ strategy.job-total }}\n",
+        "[[ \"$SEEDS\" =~ ^[1-9][0-9]{0,8}$ ]]",
+        "LANGSPAN_DST_SEED_START=$start LANGSPAN_DST_SEEDS=$count \\\n",
+        "--profile dst\n",
+    ] {
+        assert!(sims.contains(part), "sims lacks {part}");
+    }
+    assert!(
+        !sims.contains("NEXTEST_RETRIES"),
+        "a failing seed must not retry"
+    );
+
+    let models = job(&text, "models");
+    assert!(
+        models.contains("cargo nextest run --locked -p langspan-models"),
+        "{models}"
+    );
+    assert!(
+        models.contains(
+            "LANGSPAN_MODEL_LANDERS: ${{ github.event_name == 'pull_request' && '2' || '3' }}\n"
+        ),
+        "{models}"
+    );
+
+    let report = job(&text, "nightly-report");
+    assert!(
+        report.contains("needs: [build, sims, models]\n"),
+        "{report}"
+    );
+    assert!(
+        report.contains("if: github.event_name == 'schedule' && failure()\n"),
+        "{report}"
+    );
+    assert!(!report.contains("actions/checkout"), "{report}");
+    assert!(report.contains("      issues: write\n"), "{report}");
+
+    let config = read(".config/nextest.toml");
+    let dst = profile(&config, "dst");
+    assert!(dst.contains("inherits = \"ci\""), "{dst}");
+    assert!(
+        dst.contains("default-filter = \"package(=langspan) & kind(lib) & test(/(^|::)(owner_)?sim_tests::/)\""),
+        "{dst}"
+    );
+    for (path, test) in [
+        (
+            "src/store/sim_tests.rs",
+            "fn the_store_refuses_a_pre_floor_or_unfinished_writer_without_writing()",
+        ),
+        (
+            "src/store/sim_tests.rs",
+            "fn a_crash_midway_through_store_init_never_loses_or_lowers_anything()",
+        ),
+        (
+            "src/daemon/unix/owner_sim_tests.rs",
+            "fn owner_steps_never_block_on_probes_and_stop_for_the_logged_reason()",
+        ),
+        (
+            "src/daemon/liveness_worker/sim_tests.rs",
+            "fn slow_probe_never_stalls_owner_and_stale_batch_never_wins()",
+        ),
+    ] {
+        let source = read(path);
+        assert!(
+            source.contains(test) && source.contains("run_dst_seeds("),
+            "{path} lacks {test}"
+        );
+    }
+}
+
+#[test]
 fn fuzzing_runs_nightly_only_and_files_one_bug_issue_with_the_crash_artifact() {
     let text = workflow("fuzz.yml");
     assert!(

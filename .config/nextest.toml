@@ -86,3 +86,13 @@ default-filter = """
 | binary_id(langspan::cli_golden) | binary_id(langspan::cli_transcript))
 - test(/(^|::)slow_/)
 """
+
+# The nightly DST matrix (.github/workflows/dst-nightly.yml): only the
+# lib's deterministic simulations, each on one shard's range of up to
+# 16,667 seeds, which takes minutes rather than the 3 the default profile
+# allows. A failing seed is deterministic: the workflow sets no
+# NEXTEST_RETRIES, so nothing retries it.
+[profile.dst]
+inherits = "ci"
+default-filter = "package(=langspan) & kind(lib) & test(/(^|::)(owner_)?sim_tests::/)"
+slow-timeout = { period = "300s", terminate-after = 18 }

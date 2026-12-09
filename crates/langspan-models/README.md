@@ -4,6 +4,10 @@
 
 Up to two landings (`LANGSPAN_MODEL_LANDERS`, 2 to 4) submit to one key. The default search explores every reachable state. It is bounded by three clock ticks, one keeper that stops renewing, one outside write and one write timeout. The model follows the code with the #1385 fix; `before_fix` restores the earlier behavior for the documented counterexample.
 
+## Where it runs
+
+The full lane builds and runs it with two landings. `.github/workflows/dst-nightly.yml` runs it with three every night on main, and with two on a pull request that changes the landing code or this crate, since the pull request fast lane never builds this crate. The same workflow runs the seeded simulations at 100,000 seeds each, in six shards (`LANGSPAN_DST_SEED_START`, `LANGSPAN_DST_SEEDS`).
+
 ## Rust transitions with the #1385 fix
 
 | Model action | Implementation |
