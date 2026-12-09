@@ -124,7 +124,7 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
 
 #[test]
 fn required_check_workflows_run_on_merge_queue_commits() {
-    for name in ["check.yml", "content.yml"] {
+    for name in ["check.yml", "content.yml", "test-integrity.yml"] {
         let text = workflow(name);
         let on = text
             .split("\non:\n")
@@ -4911,4 +4911,103 @@ printf '%s\n' "$json" | jq -r "$filter"
     }
 
     fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privilege_jobs() {
+    let text = workflow("test-integrity.yml");
+    let on = text
+        .split("\non:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\npermissions:").next())
+        .expect("test-integrity.yml has a top-level `on:` block");
+    assert!(
+        on.contains("  pull_request:\n    types: [opened, reopened, synchronize]\n"),
+        "{on}"
+    );
+    assert!(
+        on.contains("  pull_request_review:\n    types: [submitted, dismissed]\n"),
+        "{on}"
+    );
+    assert!(
+        on.lines().any(|line| line.trim_end() == "  merge_group:"),
+        "{on}"
+    );
+    assert!(text.contains("\npermissions: {}\n"));
+    assert!(!text.contains("pull_request_target"));
+
+    let check = job(&text, "test-integrity");
+    assert!(check.contains("\n    name: Test integrity\n"), "{check}");
+    assert!(check.contains("      contents: read"), "{check}");
+    assert!(check.contains("      pull-requests: read"), "{check}");
+    assert!(
+        !check.contains(": write"),
+        "check job must stay read-only:\n{check}"
+    );
+    assert!(check.contains("approval"), "{check}");
+    assert!(
+        check.contains("merge-group-pr \"$MERGE_GROUP_HEAD_REF\" --base"),
+        "merge_group check must validate single-PR group:\n{check}"
+    );
+    assert!(check.contains("fence"), "{check}");
+
+    let label = job(&text, "label");
+    assert!(
+        !label.contains("actions/checkout"),
+        "label job must not check out PR code:\n{label}"
+    );
+    let label_perms = label
+        .split("\n    permissions:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n    steps:").next())
+        .expect("label job declares permissions");
+    let perm_lines: Vec<&str> = label_perms
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    assert_eq!(perm_lines, vec!["pull-requests: write"]);
+    assert!(
+        label.contains("github.event.pull_request.head.repo.full_name != github.repository"),
+        "label job must skip forks:\n{label}"
+    );
+    assert!(
+        label.contains("github.actor == 'dependabot[bot]'"),
+        "label job must skip dependabot:\n{label}"
+    );
+    assert!(
+        label.contains("HTTP 403"),
+        "label job must tolerate HTTP 403:\n{label}"
+    );
+    assert!(
+        label.contains("HTTP 422"),
+        "label job must tolerate HTTP 422:\n{label}"
+    );
+    assert!(
+        !label.contains("DELETE"),
+        "label job must never remove tier-2:\n{label}"
+    );
+
+    let mut action_refs = 0;
+    for line in text.lines() {
+        if let Some(after) = line
+            .trim()
+            .strip_prefix("uses: ")
+            .or_else(|| line.trim().strip_prefix("- uses: "))
+        {
+            let reference = after.split_whitespace().next().unwrap_or("");
+            let (_, sha) = reference
+                .split_once('@')
+                .unwrap_or_else(|| panic!("unpinned action: {reference}"));
+            assert!(
+                sha.len() == 40 && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                "action not pinned to 40-char hex SHA: {reference}"
+            );
+            action_refs += 1;
+        }
+    }
+    assert!(
+        action_refs >= 2,
+        "expected pinned actions in test-integrity.yml"
+    );
 }

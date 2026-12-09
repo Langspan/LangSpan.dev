@@ -1,0 +1,636 @@
+"""Unit tests for scripts/test-integrity.py diff and --json output."""
+
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = REPO_ROOT / "scripts" / "test-integrity.py"
+TIER1 = REPO_ROOT / "scripts" / "land-tier1.py"
+
+
+class TestIntegrityDiff(unittest.TestCase):
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory(prefix="ls-test-integrity-")
+        self.addCleanup(self._dir.cleanup)
+        self.repo = Path(self._dir.name)
+        self.env = {
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+        self.git("init", "-q", "-b", "trunk")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.org")
+        self.write(
+            "src/lib.rs",
+            "#[test]\nfn keeps_check() {\n    assert_eq!(1, 1);\n}\n",
+        )
+        self.write("tests/deleted.rs", "#[test]\nfn gone() {}\n")
+        self.write("tests/renamed.rs", "#[test]\nfn moved() {}\n")
+        self.write("tests/golden/sample.txt", "before\n")
+        self.write(".github/workflows/ci.yml", "name: CI\n")
+        self.base = self.commit("base")
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", *args], cwd=self.repo, env=self.env, text=True, timeout=15
+        ).strip()
+
+    def write(self, rel, text):
+        path = self.repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def run_integrity(self, *args):
+        return subprocess.run(
+            [sys.executable, "-I", "-B", str(SCRIPT), *args],
+            cwd=self.repo,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+
+    def test_clean_diff_writes_empty_json_and_exits_zero(self):
+        self.write("src/other.rs", "pub fn ok() -> usize { 1 }\n")
+        self.write("tests/golden/added.txt", "new golden\n")
+        head = self.commit("non-weakening addition")
+        out_json = self.repo / "findings.json"
+
+        plain = self.run_integrity("diff", "--base", self.base)
+        with_json = self.run_integrity(
+            "diff", "--base", self.base, "--json", str(out_json)
+        )
+
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        self.assertEqual(with_json.returncode, 0, with_json.stderr)
+        self.assertEqual(with_json.stdout, plain.stdout)
+        self.assertIn(
+            f"test-integrity: no test, assertion, golden file or test selection removed or weakened since {self.base[:10]}",
+            with_json.stdout,
+        )
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        self.assertEqual(
+            data,
+            {"base": self.base, "head": head, "findings": []},
+        )
+
+    def test_flagged_diff_writes_structured_json_and_keeps_text_and_exit_one(self):
+        (self.repo / "tests/deleted.rs").unlink()
+        self.git("mv", "tests/renamed.rs", "tests/moved.rs")
+        self.write("tests/golden/sample.txt", "after\n")
+        self.write(".github/workflows/ci.yml", "name: Changed\n")
+        self.write(
+            "src/lib.rs",
+            "#[ignore = \"later\"]\nfn keeps_check() {\n}\n",
+        )
+        head = self.commit("flag every finding kind")
+        out_json = self.repo / "findings.json"
+
+        plain = self.run_integrity("diff", "--base", self.base)
+        with_json = self.run_integrity(
+            "diff", "--json", str(out_json), "--base", self.base
+        )
+
+        self.assertEqual(plain.returncode, 1, plain.stderr)
+        self.assertEqual(with_json.returncode, 1, with_json.stderr)
+        self.assertEqual(with_json.stdout, plain.stdout)
+
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        self.assertEqual(data["base"], self.base)
+        self.assertEqual(data["head"], head)
+        findings = data["findings"]
+        by_kind_path = {(item["kind"], item["path"]): item for item in findings}
+        self.assertEqual(
+            {item["kind"] for item in findings},
+            {
+                "deleted_test_file",
+                "renamed_test_file",
+                "changed_golden_file",
+                "changed_ci_or_selection",
+                "removed_test",
+                "removed_assertion",
+                "new_ignore_marker",
+            },
+        )
+        self.assertIn(("deleted_test_file", "tests/deleted.rs"), by_kind_path)
+        self.assertEqual(
+            by_kind_path[("renamed_test_file", "tests/renamed.rs")]["detail"],
+            "tests/renamed.rs -> tests/moved.rs",
+        )
+        self.assertIn(("changed_golden_file", "tests/golden/sample.txt"), by_kind_path)
+        self.assertIn(("changed_ci_or_selection", ".github/workflows/ci.yml"), by_kind_path)
+        self.assertEqual(
+            by_kind_path[("removed_test", "src/lib.rs")]["detail"], "#[test]"
+        )
+        self.assertEqual(
+            by_kind_path[("removed_assertion", "src/lib.rs")]["detail"],
+            "assert_eq!(1, 1);",
+        )
+        self.assertIn(
+            "#[ignore", by_kind_path[("new_ignore_marker", "src/lib.rs")]["detail"]
+        )
+
+        for item in findings:
+            self.assertEqual(set(item.keys()), {"kind", "path", "detail"})
+            self.assertTrue(item["detail"], f"empty detail for {item}")
+
+    def test_invalid_diff_arguments_exit_two_without_traceback(self):
+        for bad_args in [
+            ("diff", "--json"),
+            ("diff", "--base"),
+            ("diff", "--unknown"),
+        ]:
+            with self.subTest(args=bad_args):
+                result = self.run_integrity(*bad_args)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_land_tier1_records_findings_as_one_non_blocking_json_line(self):
+        self.write(".github/workflows/ci.yml", "name: Changed\n")
+        head = self.commit("touch workflow")
+        tier1 = runpy.run_path(str(TIER1))
+        old_cwd = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            line = tier1["test_integrity_record"](self.base)
+            err_line = tier1["test_integrity_record"]("refs/does-not-exist")
+        finally:
+            os.chdir(old_cwd)
+        self.assertIsNotNone(line)
+        self.assertNotIn("\n", line)
+        record = json.loads(line)
+        self.assertEqual(record["event"], "test-integrity")
+        self.assertEqual(record["base"], self.base)
+        self.assertEqual(record["head"], head)
+        self.assertEqual(len(record["findings"]), 1)
+        self.assertEqual(record["findings"][0]["kind"], "changed_ci_or_selection")
+
+        err_record = json.loads(err_line)
+        self.assertEqual(err_record["event"], "test-integrity")
+        self.assertIn("error", err_record)
+
+    def test_gitattributes_binary_and_minus_diff_cannot_evade_removed_test_or_assertion(self):
+        for rel_attr, content in [
+            (".gitattributes", "*.rs binary\n"),
+            ("src/.gitattributes", "*.rs -diff\n"),
+        ]:
+            with self.subTest(attr=rel_attr, content=content.strip()):
+                self.git("reset", "--hard", self.base)
+                self.git("clean", "-fd")
+                self.write(rel_attr, content)
+                self.write("src/lib.rs", "fn keeps_check() {}\n")
+                self.commit(f"evade with {rel_attr}")
+                out_json = self.repo / "evasion.json"
+
+                result = self.run_integrity(
+                    "diff", "--base", self.base, "--json", str(out_json)
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                data = json.loads(out_json.read_text(encoding="utf-8"))
+                found = {(item["kind"], item["path"]) for item in data["findings"]}
+                self.assertIn(("changed_ci_or_selection", rel_attr), found)
+                self.assertIn(("removed_test", "src/lib.rs"), found)
+                self.assertIn(("removed_assertion", "src/lib.rs"), found)
+
+    def test_fence_escapes_backtick_runs_in_findings(self):
+        plain = self.repo / "plain.txt"
+        plain.write_text("test-integrity: removed test in src/lib.rs: #[test]\n", encoding="utf-8")
+        res_plain = self.run_integrity("fence", str(plain))
+        self.assertEqual(res_plain.returncode, 0, res_plain.stderr)
+        self.assertTrue(res_plain.stdout.startswith("```text\n"), res_plain.stdout)
+        self.assertTrue(res_plain.stdout.endswith("\n```\n"), res_plain.stdout)
+        self.assertIn("#[test]", res_plain.stdout)
+
+        tricky = self.repo / "tricky.txt"
+        body = (
+            'test-integrity: removed assertion in src/lib.rs: assert_eq!(s, "```");\n'
+            'test-integrity: removed assertion in src/lib.rs: assert_eq!(t, "````");\n'
+        )
+        tricky.write_text(body, encoding="utf-8")
+        res_tricky = self.run_integrity("fence", str(tricky))
+        self.assertEqual(res_tricky.returncode, 0, res_tricky.stderr)
+        lines = res_tricky.stdout.splitlines()
+        self.assertEqual(lines[0], "`````text", res_tricky.stdout)
+        self.assertEqual(lines[-1], "`````", res_tricky.stdout)
+        self.assertEqual("\n".join(lines[1:-1]) + "\n", body)
+
+    def test_approval_requires_human_non_author_approved_review_on_current_head(self):
+        head = "a" * 40
+        other = "b" * 40
+        reviews_file = self.repo / "reviews.json"
+
+        def check(reviews):
+            reviews_file.write_text(json.dumps(reviews), encoding="utf-8")
+            return self.run_integrity(
+                "approval",
+                "--head-sha",
+                head,
+                "--author",
+                "alice",
+                "--reviews-json",
+                str(reviews_file),
+            )
+
+        self.assertEqual(check([]).returncode, 1)
+        self.assertEqual(
+            check([{
+                "state": "APPROVED",
+                "commit_id": head,
+                "author_association": "OWNER",
+                "user": {"login": "bot-reviewer", "type": "Bot"},
+            }]).returncode,
+            1,
+        )
+        self.assertEqual(
+            check([{
+                "state": "APPROVED",
+                "commit_id": head,
+                "author_association": "OWNER",
+                "user": {"login": "Alice", "type": "User"},
+            }]).returncode,
+            1,
+        )
+        self.assertEqual(
+            check([{
+                "state": "APPROVED",
+                "commit_id": other,
+                "author_association": "COLLABORATOR",
+                "user": {"login": "bob", "type": "User"},
+            }]).returncode,
+            1,
+        )
+        self.assertEqual(
+            check([{
+                "state": "DISMISSED",
+                "commit_id": head,
+                "author_association": "COLLABORATOR",
+                "user": {"login": "bob", "type": "User"},
+            }]).returncode,
+            1,
+        )
+        self.assertEqual(
+            check([
+                {
+                    "state": "APPROVED",
+                    "commit_id": head,
+                    "author_association": "COLLABORATOR",
+                    "user": {"login": "bob", "type": "User"},
+                },
+                {
+                    "state": "CHANGES_REQUESTED",
+                    "commit_id": head,
+                    "author_association": "COLLABORATOR",
+                    "user": {"login": "bob", "type": "User"},
+                },
+            ]).returncode,
+            1,
+        )
+
+        ok = check([
+            {
+                "state": "APPROVED",
+                "commit_id": head,
+                "author_association": "COLLABORATOR",
+                "user": {"login": "bob", "type": "User"},
+            },
+            {
+                "state": "COMMENTED",
+                "commit_id": head,
+                "author_association": "COLLABORATOR",
+                "user": {"login": "bob", "type": "User"},
+            },
+        ])
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("bob", ok.stdout)
+
+        reapproved = check([
+            {
+                "state": "DISMISSED",
+                "commit_id": head,
+                "author_association": "MEMBER",
+                "user": {"login": "bob", "type": "User"},
+            },
+            {
+                "state": "APPROVED",
+                "commit_id": head,
+                "author_association": "MEMBER",
+                "user": {"login": "bob", "type": "User"},
+            },
+        ])
+        self.assertEqual(reapproved.returncode, 0, reapproved.stderr)
+
+        paginated = check([
+            [{
+                "state": "COMMENTED",
+                "commit_id": head,
+                "author_association": "OWNER",
+                "user": {"login": "carol", "type": "User"},
+            }],
+            [{
+                "state": "APPROVED",
+                "commit_id": head,
+                "author_association": "OWNER",
+                "user": {"login": "dave", "type": "User"},
+            }],
+        ])
+        self.assertEqual(paginated.returncode, 0, paginated.stderr)
+        self.assertIn("dave", paginated.stdout)
+
+        bad = self.run_integrity("approval", "--head-sha", head)
+        self.assertEqual(bad.returncode, 2)
+        self.assertNotIn("Traceback", bad.stderr)
+
+    def test_approval_requires_collaborator_author_association(self):
+        head = "c" * 40
+        reviews_file = self.repo / "assoc-reviews.json"
+
+        def check(reviews):
+            reviews_file.write_text(json.dumps(reviews), encoding="utf-8")
+            return self.run_integrity(
+                "approval",
+                "--head-sha",
+                head,
+                "--author",
+                "alice",
+                "--reviews-json",
+                str(reviews_file),
+            )
+
+        for rejected in ("NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "", None):
+            with self.subTest(rejected=rejected):
+                review = {
+                    "state": "APPROVED",
+                    "commit_id": head,
+                    "user": {"login": "outsider", "type": "User"},
+                }
+                if rejected is not None:
+                    review["author_association"] = rejected
+                res = check([review])
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+
+        for accepted in ("COLLABORATOR", "MEMBER", "OWNER"):
+            with self.subTest(accepted=accepted):
+                res = check([{
+                    "state": "APPROVED",
+                    "commit_id": head,
+                    "author_association": accepted,
+                    "user": {"login": "reviewer", "type": "User"},
+                }])
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn("reviewer", res.stdout)
+
+                as_author = check([{
+                    "state": "APPROVED",
+                    "commit_id": head,
+                    "author_association": accepted,
+                    "user": {"login": "alice", "type": "User"},
+                }])
+                self.assertEqual(as_author.returncode, 1)
+
+                as_bot = check([{
+                    "state": "APPROVED",
+                    "commit_id": head,
+                    "author_association": accepted,
+                    "user": {"login": "helper[bot]", "type": "User"},
+                }])
+                self.assertEqual(as_bot.returncode, 1)
+
+    def test_non_ascii_quoted_path_flags_removed_test_and_assertion(self):
+        rel = "tests/na\u00efve.rs"
+        self.write(rel, "#[test]\nfn unicode_case() {\n    assert!(true);\n}\n")
+        base_with_unicode = self.commit("add non-ascii test file")
+
+        self.write(rel, "fn unicode_case() {}\n")
+        self.commit("remove test and assertion in non-ascii file")
+        out_json = self.repo / "unicode-findings.json"
+
+        res = self.run_integrity(
+            "diff", "--base", base_with_unicode, "--json", str(out_json)
+        )
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        data = json.loads(out_json.read_text(encoding="utf-8"))
+        found = {(item["kind"], item["path"]) for item in data["findings"]}
+        self.assertIn(("removed_test", rel), found)
+        self.assertIn(("removed_assertion", rel), found)
+
+        (self.repo / rel).unlink()
+        self.commit("delete non-ascii test file")
+        del_json = self.repo / "unicode-deleted.json"
+        res_del = self.run_integrity(
+            "diff", "--base", base_with_unicode, "--json", str(del_json)
+        )
+        self.assertEqual(res_del.returncode, 1, res_del.stdout + res_del.stderr)
+        del_data = json.loads(del_json.read_text(encoding="utf-8"))
+        del_found = {(item["kind"], item["path"]) for item in del_data["findings"]}
+        self.assertIn(("deleted_test_file", rel), del_found)
+
+    def test_local_diff_config_cannot_break_parsing(self):
+        configs = [
+            {"diff.noprefix": "true"},
+            {"diff.mnemonicPrefix": "true"},
+            {"color.diff": "always"},
+            {
+                "diff.noprefix": "true",
+                "diff.mnemonicPrefix": "true",
+                "color.diff": "always",
+            },
+        ]
+        self.write("src/lib.rs", "fn keeps_check() {}\n")
+        self.commit("remove test and assertion")
+        for cfg in configs:
+            with self.subTest(config=cfg):
+                for key in ("diff.noprefix", "diff.mnemonicPrefix", "color.diff"):
+                    subprocess.run(
+                        ["git", "config", "--unset-all", key],
+                        cwd=self.repo,
+                        env=self.env,
+                        capture_output=True,
+                        check=False,
+                    )
+                for key, val in cfg.items():
+                    self.git("config", key, val)
+                out_json = self.repo / "cfg-findings.json"
+                res = self.run_integrity(
+                    "diff", "--base", self.base, "--json", str(out_json)
+                )
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                data = json.loads(out_json.read_text(encoding="utf-8"))
+                found = {(item["kind"], item["path"]) for item in data["findings"]}
+                self.assertIn(("removed_test", "src/lib.rs"), found)
+                self.assertIn(("removed_assertion", "src/lib.rs"), found)
+
+    def test_quoted_escapes_and_unknown_path_are_never_dropped(self):
+        mod = runpy.run_path(str(SCRIPT))
+        self.assertIn("parse_rust_diff", mod)
+        synthetic = "\n".join([
+            r'diff --git "a/tests/quote\"and\\slash.rs" "b/tests/quote\"and\\slash.rs"',
+            r'--- "a/tests/quote\"and\\slash.rs"',
+            r'+++ "b/tests/quote\"and\\slash.rs"',
+            "@@ -1,2 +1,0 @@",
+            "-#[test]",
+            "-assert!(ok);",
+            "diff --git unparseable-header",
+            "@@ -1 +1 @@",
+            "-assert_eq!(1, 2);",
+            "+#[ignore]",
+        ])
+        findings = list(mod["parse_rust_diff"](synthetic))
+        self.assertEqual(
+            [(kind, path) for kind, path, _ in findings],
+            [
+                ("removed_test", 'tests/quote"and\\slash.rs'),
+                ("removed_assertion", 'tests/quote"and\\slash.rs'),
+                ("removed_assertion", "<unknown>"),
+                ("new_ignore_marker", "<unknown>"),
+            ],
+        )
+
+    def test_quoted_path_with_space_and_quote_strips_header_tab_before_unquoting(self):
+        rel = 'tests/space "quoted".rs'
+        mod = runpy.run_path(str(SCRIPT))
+        with self.subTest("parse_header_path"):
+            self.assertEqual(
+                mod["parse_header_path"](r'"a/tests/space \"quoted\".rs"' + "\t", "a/"),
+                rel,
+            )
+            self.assertEqual(
+                mod["parse_header_path"](r'"b/tests/space \"quoted\".rs"' + "\t", "b/"),
+                rel,
+            )
+        with self.subTest("parse_rust_diff"):
+            synthetic = "\n".join([
+                r'diff --git "a/tests/space \"quoted\".rs" "b/tests/space \"quoted\".rs"',
+                r'--- "a/tests/space \"quoted\".rs"' + "\t",
+                r'+++ "b/tests/space \"quoted\".rs"' + "\t",
+                "@@ -1,2 +1,0 @@",
+                "-#[test]",
+                "-assert!(ok);",
+            ])
+            findings = list(mod["parse_rust_diff"](synthetic))
+            self.assertEqual(
+                [(kind, path) for kind, path, _ in findings],
+                [
+                    ("removed_test", rel),
+                    ("removed_assertion", rel),
+                ],
+            )
+
+        if os.name != "nt":
+            with self.subTest("git_diff_end_to_end"):
+                self.write(rel, "#[test]\nfn spaced() {\n    assert!(true);\n}\n")
+                base_with_quoted = self.commit("add spaced quoted test file")
+                self.write(rel, "fn spaced() {}\n")
+                self.commit("remove test and assertion in spaced quoted file")
+                out_json = self.repo / "quoted-space-findings.json"
+                res = self.run_integrity(
+                    "diff", "--base", base_with_quoted, "--json", str(out_json)
+                )
+                self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                self.assertIn(f"test-integrity: removed test in {rel}: #[test]", res.stdout)
+                self.assertIn(
+                    f"test-integrity: removed assertion in {rel}: assert!(true);",
+                    res.stdout,
+                )
+                data = json.loads(out_json.read_text(encoding="utf-8"))
+                found = {(item["kind"], item["path"]) for item in data["findings"]}
+                self.assertIn(("removed_test", rel), found)
+                self.assertIn(("removed_assertion", rel), found)
+
+    def test_merge_group_pr_parses_queue_head_ref(self):
+        for ref, expected in [
+            ("refs/heads/gh-readonly-queue/main/pr-42-deadbeef1234", "42"),
+            ("gh-readonly-queue/release/1.0/pr-999-0123456789abcdef", "999"),
+        ]:
+            with self.subTest(ref=ref):
+                res = self.run_integrity("merge-group-pr", ref)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.strip(), expected)
+
+        for bad_ref in [
+            "refs/heads/main",
+            "refs/heads/gh-readonly-queue/main/not-a-pr",
+            "",
+        ]:
+            with self.subTest(bad_ref=bad_ref):
+                res = self.run_integrity("merge-group-pr", bad_ref)
+                self.assertEqual(res.returncode, 1)
+
+    def test_merge_group_pr_rejects_multi_pr_group(self):
+        self.write("src/pr1.rs", "pub fn one() {}\n")
+        one_pr = self.commit("pr 42")
+        self.write("src/pr2.rs", "pub fn two() {}\n")
+        two_prs = self.commit("pr 43")
+
+        ok = self.run_integrity(
+            "merge-group-pr",
+            "refs/heads/gh-readonly-queue/main/pr-42-deadbeef1234",
+            "--base",
+            self.base,
+            "--head",
+            one_pr,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(ok.stdout.strip(), "42")
+
+        multi = self.run_integrity(
+            "merge-group-pr",
+            "refs/heads/gh-readonly-queue/main/pr-43-deadbeef1234",
+            "--base",
+            self.base,
+            "--head",
+            two_prs,
+        )
+        self.assertEqual(multi.returncode, 1, multi.stdout + multi.stderr)
+        self.assertIn("2", multi.stderr)
+        self.assertIn("single-PR", multi.stderr)
+
+        empty = self.run_integrity(
+            "merge-group-pr",
+            "refs/heads/gh-readonly-queue/main/pr-42-deadbeef1234",
+            "--base",
+            self.base,
+            "--head",
+            self.base,
+        )
+        self.assertEqual(empty.returncode, 1, empty.stdout + empty.stderr)
+
+        self.git("checkout", "-qb", "feature", self.base)
+        self.write("src/f1.rs", "pub fn a() {}\n")
+        self.commit("feature commit 1")
+        self.write("src/f2.rs", "pub fn b() {}\n")
+        self.commit("feature commit 2")
+        self.git("checkout", "-q", self.base)
+        self.git("merge", "--no-ff", "-qm", "Merge PR #44", "feature")
+        single_pr_merge_commit = self.git("rev-parse", "HEAD")
+
+        merged_ok = self.run_integrity(
+            "merge-group-pr",
+            "refs/heads/gh-readonly-queue/main/pr-44-deadbeef1234",
+            "--base",
+            self.base,
+            "--head",
+            single_pr_merge_commit,
+        )
+        self.assertEqual(merged_ok.returncode, 0, merged_ok.stderr)
+        self.assertEqual(merged_ok.stdout.strip(), "44")
+
+        bad = self.run_integrity("merge-group-pr", "refs/heads/gh-readonly-queue/main/pr-42-deadbeef1234", "--base")
+        self.assertEqual(bad.returncode, 2)
+        self.assertNotIn("Traceback", bad.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

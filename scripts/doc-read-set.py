@@ -32,6 +32,7 @@ REQUIRED = {
     ),
     "langspan::engineering_knowledge": (
         "scripts/knowledge-check.py", "scripts/test-integrity.py", "scripts/experiment-ledger.py",
+        "scripts/land-tier1.py", "tests/test_integrity.py",
         "benchmarks/skills/cases.json",
         "benchmarks/skills/test_run.py", "benchmarks/skills/run.py", "benchmarks/skills/summary.py",
         "benchmarks/skills/outcomes", "benchmarks/skills/outcomes/test_fixtures.py", "benchmarks/skills/outcomes/fixtures.py",
