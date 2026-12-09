@@ -502,21 +502,6 @@ pub(crate) fn ask(
     Ok(response)
 }
 
-// Issue #1385: Git's own report that the write was refused as stale, from
-// the end of its output that `push_candidate` keeps; never the server's lines.
-fn rejected_as_stale(refusal: &str) -> bool {
-    let Some((_, said)) = refusal.rsplit_once("Git reported: ") else {
-        return false;
-    };
-    said.split(" | ").any(|line| {
-        line.starts_with("hint: Updates were rejected because")
-            || (line.starts_with("! [rejected]")
-                && ["(non-fast-forward)", "(fetch first)", "(stale info)"]
-                    .iter()
-                    .any(|why| line.ends_with(why)))
-    })
-}
-
 fn coordinator_error(code: &str, message: &str) -> crate::Error {
     let cause = format!("{code}: {message}");
     if code == ErrorCode::TurnLost.as_str() || code == ErrorCode::CoordinationUnavailable.as_str() {
@@ -1381,7 +1366,7 @@ fn attempt(
             &merged.commit,
             Instant::now() + push_budget(),
         ) {
-            Ok(refusal) => refusal,
+            Ok(refusal) => refusal.map(|r| (r.stale(), r.cause)),
             Err(error) => match integrate::remote_branch_tip(
                 root,
                 &target.remote,
@@ -1425,7 +1410,7 @@ fn attempt(
                 }
             },
         };
-        if let Some(error) = refusal {
+        if let Some((stale, error)) = refusal {
             let now = integrate::remote_tip(
                 root,
                 &target.remote,
@@ -1444,7 +1429,7 @@ fn attempt(
                 integrate::is_ancestor(root, &merged.commit, &now, Instant::now() + GIT_BUDGET);
             if !matches!(on_remote, Ok(true)) {
                 // Unknown ancestry retries as before #1385, keeping the pending write.
-                if on_remote.is_ok() && rejected_as_stale(&error) {
+                if on_remote.is_ok() && stale {
                     batch.refused(&error)?;
                 }
                 record(attempts, &tip, commit, AttemptResult::Moved {});
@@ -1480,36 +1465,4 @@ fn attempt(
     Ok(Landed::GaveUp {
         attempts: attempts.clone(),
     })
-}
-
-#[cfg(test)]
-mod stale_refusal_tests {
-    use super::rejected_as_stale;
-
-    fn refusal(said: &str) -> String {
-        format!("push to \"origin\" failed (exit status: 1). Git reported: {said}")
-    }
-
-    #[test]
-    fn only_gits_own_stale_rejection_counts() {
-        let non_ff = "! [rejected] abc -> trunk (non-fast-forward) | error: failed to push some refs to 'hub' | hint: See the 'Note about fast-forwards' in 'git push --help' for details.";
-        let fetch_first = "hint: Updates were rejected because the remote contains work that you do not | hint: have locally. | hint: See the 'Note about fast-forwards' in 'git push --help' for details.";
-        assert!(rejected_as_stale(&refusal(non_ff)));
-        assert!(rejected_as_stale(&refusal(fetch_first)));
-        assert!(rejected_as_stale(&refusal(
-            "! [rejected] abc -> trunk (stale info)"
-        )));
-        for not_stale in [
-            "remote: ! [rejected] abc -> trunk (fetch first) | error: failed to push some refs to 'hub'",
-            "remote: hint: Updates were rejected because the remote contains work",
-            "! [remote rejected] abc -> trunk (pre-receive hook declined) | error: failed to push some refs to 'hub'",
-            "error: failed to push some refs to 'hub'",
-            "fatal: the remote end hung up unexpectedly",
-        ] {
-            assert!(!rejected_as_stale(&refusal(not_stale)), "{not_stale}");
-        }
-        assert!(!rejected_as_stale(
-            "! [rejected] abc -> trunk (non-fast-forward)"
-        ));
-    }
 }

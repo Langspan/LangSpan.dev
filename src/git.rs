@@ -274,6 +274,22 @@ pub(crate) fn network_output(
         .map(|(status, output, errors)| (status, output, said(&errors)))
 }
 
+pub(crate) fn network_output_in_c(
+    cwd: &Path,
+    args: &[&str],
+    deadline: Instant,
+    limit: usize,
+) -> Result<(std::process::ExitStatus, Vec<u8>, String), GitError> {
+    let mut env = network_env(cwd, deadline)?;
+    env.extend([
+        ("LC_ALL", "C".as_ref()),
+        ("LANG", "C".as_ref()),
+        ("LANGUAGE", "".as_ref()),
+    ]);
+    run(cwd, args, &env, deadline, limit)
+        .map(|(status, output, errors)| (status, output, said(&errors)))
+}
+
 /// One network Git command: no credential prompt, SSH in batch mode unless
 /// the owner chose their own command.
 fn network_run(

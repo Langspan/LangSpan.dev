@@ -1,5 +1,7 @@
 use super::*;
 
+mod written;
+
 const MOVE_THEN_RECEIVE: &str = r#"#!/bin/sh
 echo receive >> .git/receives
 if test "$(wc -l < .git/receives)" -eq "$MOVE_ON"; then
