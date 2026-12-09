@@ -181,7 +181,7 @@ pub fn scan_with_limits(
     #[cfg(not(unix))]
     {
         let _ = (root, limits);
-        Err("Git observer currently requires Unix".into())
+        Err("Git observer requires Unix".into())
     }
     #[cfg(unix)]
     {
