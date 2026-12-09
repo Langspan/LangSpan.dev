@@ -7,6 +7,7 @@
 
 * **store:** Stores last written before 0.53.0 (or with an unfinished 0.53 upgrade) are refused on open and in doctor; stop the daemon and move state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside.
 * **store:** stores last written before 0.53.0 are refused and must be moved aside
+* **store:** Move aside only `state.sqlite3`, `state.sqlite3-wal` and `state.sqlite3-shm`. Never move the whole state directory. 0.55.0 still reads the other files in it, including `config.json`, `graph.sqlite3`, the landing queue (`land-queue/`), recipes and WebSocket client tokens.
 
 ### Features
 
