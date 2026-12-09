@@ -159,29 +159,6 @@ pub(crate) fn read_private(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, c
     Ok(Some(bytes))
 }
 
-/// The one-line refusal for a state file at `path` that `error` failed to
-/// read because it names a field or variant this build lacks: what a newer
-/// LangSpan writes before a rollback (ADR 0038). `None` for any other error.
-pub(crate) fn newer_record(path: &Path, error: &serde_json::Error) -> Option<String> {
-    let message = error.to_string();
-    let unknown = ["unknown field `", "unknown variant `"]
-        .into_iter()
-        .find_map(|prefix| message.strip_prefix(prefix))?;
-    Some(written_by_newer(
-        path,
-        unknown.split('`').next().unwrap_or_default(),
-    ))
-}
-
-/// The one-line refusal for a state file at `path` that holds `unknown`, a
-/// field, variant or version only a newer LangSpan writes.
-pub(crate) fn written_by_newer(path: &Path, unknown: &str) -> String {
-    format!(
-        "{0} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {0} aside",
-        path.display()
-    )
-}
-
 /// Replaces `directory/name` whole with `bytes`, owner-only, so a reader
 /// never sees half of it.
 #[cfg(any(unix, windows))]

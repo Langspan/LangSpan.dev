@@ -47,9 +47,14 @@ pub(super) fn original(
     member: &str,
 ) -> Result<Option<ProcessIdentity>, crate::Error> {
     let file = record_path(state, swarm, pane, member);
-    Ok(crate::fs::local::read_private(&file, 256)?
-        .map(|bytes| serde_json::from_slice(&bytes))
-        .transpose()?)
+    crate::fs::local::read_private(&file, 256)?
+        .map(|bytes| {
+            serde_json::from_slice(&bytes).map_err(|error| {
+                crate::text::newer_record(&file, &error)
+                    .map_or_else(|| crate::Error::from(error), crate::Error::from)
+            })
+        })
+        .transpose()
 }
 
 pub(super) fn leads_group(pid: u32, timeout: Duration) -> bool {
@@ -230,4 +235,31 @@ pub(super) fn close_control(
         Err(error) => return Err(error.into()),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pane_record_from_a_newer_build_is_refused_naming_the_file() {
+        let state =
+            std::env::temp_dir().join(format!("ls-swarm-pane-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        let path = record_path(&state, "s", "p", "m");
+        crate::fs::local::replace_private(
+            path.parent().unwrap(),
+            path.file_name().unwrap().to_str().unwrap(),
+            br#"{"pid":1,"start_token":"t","from_the_future":1}"#,
+        )
+        .unwrap();
+        let (shown, unknown) = (path.display().to_string(), "from_the_future");
+        assert_eq!(
+            original(&state, "s", "p", "m").unwrap_err().to_string(),
+            format!(
+                "{shown} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {shown} aside"
+            )
+        );
+        std::fs::remove_dir_all(state).unwrap();
+    }
 }

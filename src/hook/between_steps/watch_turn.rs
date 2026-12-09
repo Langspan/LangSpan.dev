@@ -60,8 +60,14 @@ pub(crate) fn instance() -> String {
 }
 
 fn boundary(dir: &Path) -> Result<Option<Boundary>, Error> {
-    local::read_private(&dir.join("turn"), 128)?
-        .map(|bytes| serde_json::from_slice(&bytes).map_err(Into::into))
+    let path = dir.join("turn");
+    local::read_private(&path, 128)?
+        .map(|bytes| {
+            serde_json::from_slice(&bytes).map_err(|error| {
+                crate::text::newer_record(&path, &error)
+                    .map_or_else(|| Error::from(error), Error::from)
+            })
+        })
         .transpose()
 }
 
@@ -127,5 +133,26 @@ impl WatchTurn {
             self.mark = current;
         }
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_mark_from_a_newer_build_is_refused_naming_the_file() {
+        let state = std::env::temp_dir().join(format!("ls-turn-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        let dir = directory(&state, "host").unwrap();
+        local::replace_private(&dir, "turn", br#"{"FromTheFuture":"x"}"#).unwrap();
+        let (shown, unknown) = (dir.join("turn").display().to_string(), "FromTheFuture");
+        assert_eq!(
+            boundary(&dir).err().unwrap().to_string(),
+            format!(
+                "{shown} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {shown} aside"
+            )
+        );
+        std::fs::remove_dir_all(state).unwrap();
     }
 }

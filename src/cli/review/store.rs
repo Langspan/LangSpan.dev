@@ -172,11 +172,18 @@ pub(super) fn load(
         return Ok(None);
     };
     let store: ReviewStore = serde_json::from_slice(&bytes).map_err(|error| {
-        format!(
-            "cannot read review store {}: {error}; repair or remove the corrupt file",
-            path.display()
-        )
+        crate::text::newer_record(&path, &error).unwrap_or_else(|| {
+            format!(
+                "cannot read review store {}: {error}; repair or remove the corrupt file",
+                path.display()
+            )
+        })
     })?;
+    if store.version > STORE_VERSION {
+        return Err(
+            crate::text::written_by_newer(&path, &format!("version {}", store.version)).into(),
+        );
+    }
     if store.version != STORE_VERSION {
         return Err(format!(
             "review store {} has unsupported version {}; expected {STORE_VERSION}",
@@ -518,5 +525,33 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&state_dir);
+    }
+
+    #[test]
+    fn a_review_store_from_a_newer_build_is_refused_naming_the_file() {
+        let state_dir = scratch_state("newer");
+        let repo_common = state_dir.join("repo.git");
+        let (dir, name) = store_location(&state_dir, &repo_common);
+        let shown = dir.join(&name).display().to_string();
+        for (bytes, unknown) in [
+            (
+                &br#"{"version":1,"repo_common_dir":"r","next_concern_num":1,"from_the_future":1}"#
+                    [..],
+                "from_the_future",
+            ),
+            (
+                &br#"{"version":2,"repo_common_dir":"r","next_concern_num":1}"#[..],
+                "version 2",
+            ),
+        ] {
+            replace_private(&dir, &name, bytes).unwrap();
+            assert_eq!(
+                load(&state_dir, &repo_common).unwrap_err().to_string(),
+                format!(
+                    "{shown} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {shown} aside"
+                )
+            );
+        }
+        std::fs::remove_dir_all(state_dir).unwrap();
     }
 }

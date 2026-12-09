@@ -29,8 +29,20 @@ impl File {
     }
 
     pub(crate) fn parse(bytes: &[u8]) -> Result<Self, crate::Error> {
-        let file: Self = serde_json::from_slice(bytes)
-            .map_err(|e| format!("{CONFIG_PATH} is not valid: {e}"))?;
+        let file: Self = serde_json::from_slice(bytes).map_err(|e| {
+            crate::text::or_newer(
+                Path::new(CONFIG_PATH),
+                &e,
+                format!("{CONFIG_PATH} is not valid: {e}"),
+            )
+        })?;
+        if file.version > 1 {
+            return Err(crate::text::written_by_newer(
+                Path::new(CONFIG_PATH),
+                &format!("version {}", file.version),
+            )
+            .into());
+        }
         if file.version != 1 {
             return Err(format!(
                 "{CONFIG_PATH} has version {}; this LangSpan reads version 1",
@@ -61,5 +73,30 @@ impl File {
             .into());
         }
         Self::parse(&bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_landing_config_for_a_newer_build_is_refused_naming_the_file() {
+        let field = br#"{"version":1,"onto":"main","gate":["true"],"from_the_future":1}"#;
+        let error = File::parse(field).err().unwrap().to_string();
+        assert!(
+            error.starts_with(".langspan/land.json is not valid: unknown field `from_the_future`")
+                && error.ends_with(
+                    "; if a newer LangSpan wrote it, upgrade, or move .langspan/land.json aside"
+                ),
+            "{error}"
+        );
+        assert_eq!(
+            File::parse(br#"{"version":2,"onto":"main","gate":["true"]}"#)
+                .err()
+                .unwrap()
+                .to_string(),
+            ".langspan/land.json was written by a newer LangSpan (`version 2` is unknown to this build); upgrade, or move .langspan/land.json aside"
+        );
     }
 }

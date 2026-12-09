@@ -467,7 +467,7 @@ pub fn records(state_dir: &Path) -> Result<Vec<Started>, Error> {
                 continue;
             }
             Err(e) => {
-                return Err(local::newer_record(&path, &e)
+                return Err(crate::text::newer_record(&path, &e)
                     .unwrap_or_else(|| {
                         format!("{}: a line is not a start record: {e}", path.display())
                     })

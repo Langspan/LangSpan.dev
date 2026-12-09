@@ -142,7 +142,15 @@ mod unix {
                     if bytes.len() > 8192 {
                         return Err("config.json exceeds 8 KiB".into());
                     }
-                    serde_json::from_slice(&bytes)?
+                    serde_json::from_slice(&bytes).map_err(|error| {
+                        crate::text::unknown_name(&error).map_or_else(
+                            || crate::Error::from(error),
+                            |key| {
+                                let shown = path.display();
+                                format!("{shown} has `{key}`, a key this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `{key}` from {shown}").into()
+                            },
+                        )
+                    })?
                 }
                 Err(error)
                     if error
@@ -1490,4 +1498,23 @@ pub use unix::run;
 /// (issue #883). A file that cannot be read or breaks a limit is an error.
 pub fn dispatch_granted(state_dir: &std::path::Path) -> Result<bool, crate::Error> {
     unix::Config::read(state_dir).map(|config| config.dispatch)
+}
+
+#[cfg(all(test, unix))]
+mod config_tests {
+    #[test]
+    fn a_config_key_for_a_newer_build_is_refused_naming_the_file_and_key() {
+        let state = std::env::temp_dir().join(format!("ls-config-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        crate::fs::local::replace_private(&state, "config.json", br#"{"from_the_future":1}"#)
+            .unwrap();
+        let shown = state.join("config.json").display().to_string();
+        assert_eq!(
+            super::dispatch_granted(&state).unwrap_err().to_string(),
+            format!(
+                "{shown} has `from_the_future`, a key this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from {shown}"
+            )
+        );
+        std::fs::remove_dir_all(state).unwrap();
+    }
 }

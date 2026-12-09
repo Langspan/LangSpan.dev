@@ -87,8 +87,13 @@ pub(crate) fn class(kind: Option<&str>) -> Option<&'static str> {
 
 /// Parse and check the policy file's bytes.
 pub(crate) fn parse(bytes: &[u8]) -> Result<Policy, Error> {
-    let file: File =
-        serde_json::from_slice(bytes).map_err(|e| format!("{PATH} is not valid: {e}"))?;
+    let file: File = serde_json::from_slice(bytes).map_err(|e| {
+        crate::text::or_newer(
+            std::path::Path::new(PATH),
+            &e,
+            format!("{PATH} is not valid: {e}"),
+        )
+    })?;
     let per_area = match (file.version, file.wip) {
         (1, None) => Ok(None),
         (1, Some(_)) => Err(format!(
@@ -209,5 +214,19 @@ mod tests {
                 "{bad}: {error}"
             );
         }
+    }
+
+    #[test]
+    fn a_policy_for_a_newer_build_is_refused_naming_the_file() {
+        let text = r#"{"version": 1, "mix": {"feature": 70, "bug": 20, "enabler": 10}, "from_the_future": 1}"#;
+        let error = parse(text.as_bytes()).unwrap_err().to_string();
+        assert!(
+            error.starts_with(
+                ".langspan/work-mix.json is not valid: unknown field `from_the_future`"
+            ) && error.ends_with(
+                "; if a newer LangSpan wrote it, upgrade, or move .langspan/work-mix.json aside"
+            ),
+            "{error}"
+        );
     }
 }

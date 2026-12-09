@@ -55,7 +55,12 @@ fn path(state: &Path, swarm: &str, session: &str) -> PathBuf {
 
 fn read(path: &Path) -> Result<Call, crate::Error> {
     Ok(local::read_private(path, 256)?
-        .map(|bytes| serde_json::from_slice(&bytes))
+        .map(|bytes| {
+            serde_json::from_slice(&bytes).map_err(|error| {
+                crate::text::newer_record(path, &error)
+                    .map_or_else(|| crate::Error::from(error), crate::Error::from)
+            })
+        })
         .transpose()?
         .unwrap_or_default())
 }
@@ -78,4 +83,31 @@ pub(crate) fn record(
     call.update(event);
     local::replace_file(&path, &serde_json::to_vec(&call)?, false)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_from_a_newer_build_is_refused_naming_the_file() {
+        let state =
+            std::env::temp_dir().join(format!("ls-swarm-call-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        let file = path(&state, "s", "session");
+        local::replace_private(
+            &directory(&state),
+            file.file_name().unwrap().to_str().unwrap(),
+            br#"{"step":null,"phase":"FromTheFuture"}"#,
+        )
+        .unwrap();
+        let (shown, unknown) = (file.display().to_string(), "FromTheFuture");
+        assert_eq!(
+            open(&state, "s", "session").unwrap_err().to_string(),
+            format!(
+                "{shown} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {shown} aside"
+            )
+        );
+        std::fs::remove_dir_all(state).unwrap();
+    }
 }

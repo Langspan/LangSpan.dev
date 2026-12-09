@@ -173,7 +173,7 @@ fn classify<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, Option<Unr
                 path.display()
             )));
         }
-        crate::fs::local::newer_record(path, &error).map(Unread::Newer)
+        crate::text::newer_record(path, &error).map(Unread::Newer)
     })
 }
 

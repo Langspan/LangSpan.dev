@@ -34,7 +34,7 @@ pub(super) fn read_receipts(state_dir: &Path, job_id: &str) -> Result<ReceiptFil
         return Ok(ReceiptFile::empty(job_id));
     };
     let parsed: ReceiptFile = serde_json::from_slice(&bytes).map_err(|e| {
-        local::newer_record(&path, &e).unwrap_or_else(|| {
+        crate::text::newer_record(&path, &e).unwrap_or_else(|| {
             format!(
                 "corrupt worker-commit receipt store {}: {e}",
                 path.display()
@@ -42,7 +42,9 @@ pub(super) fn read_receipts(state_dir: &Path, job_id: &str) -> Result<ReceiptFil
         })
     })?;
     if parsed.version > RECEIPT_VERSION {
-        return Err(local::written_by_newer(&path, &format!("version {}", parsed.version)).into());
+        return Err(
+            crate::text::written_by_newer(&path, &format!("version {}", parsed.version)).into(),
+        );
     }
     if parsed.version != RECEIPT_VERSION || parsed.job_id != job_id {
         return Err(format!(

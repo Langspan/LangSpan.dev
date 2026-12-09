@@ -376,7 +376,7 @@ fn load_state(state_dir: &Path, repository: &str, onto: &str) -> Result<RepairSt
                 "promotion repair state at {} was written by LangSpan before 0.52.0; move it aside",
                 path.display()
             )
-        } else if let Some(newer) = local::newer_record(&path, &error) {
+        } else if let Some(newer) = crate::text::newer_record(&path, &error) {
             newer
         } else {
             format!(

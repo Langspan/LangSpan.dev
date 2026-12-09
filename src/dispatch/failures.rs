@@ -140,7 +140,7 @@ impl History {
             return Ok(Self::default());
         };
         serde_json::from_slice(&bytes).map_err(|error| {
-            local::newer_record(&path, &error).map_or_else(|| error.into(), Error::from)
+            crate::text::newer_record(&path, &error).map_or_else(|| error.into(), Error::from)
         })
     }
 

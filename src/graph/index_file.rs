@@ -73,13 +73,20 @@ pub enum Skip {
 }
 
 pub fn parse_header(line: &[u8], schema: i64) -> Result<Header, String> {
-    let header: Header = serde_json::from_slice(line)
-        .map_err(|error| format!("the first line is not an index export header: {error}"))?;
+    let header: Header = serde_json::from_slice(line).map_err(|error| {
+        crate::text::unknown_name(&error).map_or_else(
+            || format!("the first line is not an index export header: {error}"),
+            |name| newer_export(&name),
+        )
+    })?;
     if header.format != FORMAT {
         return Err(format!(
             "the header's format is {:?}, not {FORMAT:?}",
             truncate(&header.format)
         ));
+    }
+    if header.schema > schema {
+        return Err(newer_export(&format!("schema {}", header.schema)));
     }
     if header.schema != schema {
         return Err(format!(
@@ -93,6 +100,12 @@ pub fn parse_header(line: &[u8], schema: i64) -> Result<Header, String> {
         return Err("the header's workspace_root is not a plain name".into());
     }
     Ok(header)
+}
+
+fn newer_export(unknown: &str) -> String {
+    format!(
+        "the export was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or export it again with this build"
+    )
 }
 
 pub fn parse_record(line: &[u8]) -> Result<FileRecord, Skip> {
@@ -395,5 +408,27 @@ mod tests {
             }
             let _ = parse_header(&bytes, 4);
         }
+    }
+
+    #[test]
+    fn a_header_from_a_newer_build_says_so() {
+        let mut newer = serde_json::to_value(Header {
+            format: FORMAT.into(),
+            schema: 4,
+            workspace_root: "app".into(),
+            created_at: 1,
+        })
+        .unwrap();
+        newer["from_the_future"] = 1.into();
+        assert_eq!(
+            parse_header(&serde_json::to_vec(&newer).unwrap(), 4).unwrap_err(),
+            "the export was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or export it again with this build"
+        );
+        newer.as_object_mut().unwrap().remove("from_the_future");
+        newer["schema"] = 5.into();
+        assert_eq!(
+            parse_header(&serde_json::to_vec(&newer).unwrap(), 4).unwrap_err(),
+            "the export was written by a newer LangSpan (`schema 5` is unknown to this build); upgrade, or export it again with this build"
+        );
     }
 }

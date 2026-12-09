@@ -111,7 +111,7 @@ pub(super) fn load_job_commits(state_dir: &Path, job_id: &str) -> Result<Vec<Str
         return Ok(Vec::new());
     };
     let mut record: JobRecord = serde_json::from_slice(&bytes).map_err(|error| {
-        local::newer_record(&path, &error).map_or_else(|| Error::from(error), Error::from)
+        crate::text::newer_record(&path, &error).map_or_else(|| Error::from(error), Error::from)
     })?;
     if record.job.job_id != job_id {
         return Err(format!("worker-commit record has a different job ID than {job_id}").into());

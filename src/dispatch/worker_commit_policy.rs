@@ -222,7 +222,7 @@ fn check_policy_file_metadata(path: &Path) -> Result<bool, Error> {
 
 fn parse_policy(path: &Path, bytes: &[u8]) -> Result<PolicyFile, Error> {
     let policy: PolicyFile = serde_json::from_slice(bytes).map_err(|error| {
-        local::newer_record(path, &error).unwrap_or_else(|| {
+        crate::text::newer_record(path, &error).unwrap_or_else(|| {
             format!(
                 "{} is not a valid worker-commit policy: {error}",
                 path.display()
@@ -230,7 +230,9 @@ fn parse_policy(path: &Path, bytes: &[u8]) -> Result<PolicyFile, Error> {
         })
     })?;
     if policy.version > POLICY_VERSION {
-        return Err(local::written_by_newer(path, &format!("version {}", policy.version)).into());
+        return Err(
+            crate::text::written_by_newer(path, &format!("version {}", policy.version)).into(),
+        );
     }
     if policy.version != POLICY_VERSION {
         return Err(format!(

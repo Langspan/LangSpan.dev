@@ -51,8 +51,20 @@ impl Item {
 
 /// Parse and check the ranking file's bytes.
 pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Item>, Error> {
-    let file: File =
-        serde_json::from_slice(bytes).map_err(|e| format!("{PATH} is not valid: {e}"))?;
+    let file: File = serde_json::from_slice(bytes).map_err(|e| {
+        crate::text::or_newer(
+            std::path::Path::new(PATH),
+            &e,
+            format!("{PATH} is not valid: {e}"),
+        )
+    })?;
+    if file.version > 1 {
+        return Err(crate::text::written_by_newer(
+            std::path::Path::new(PATH),
+            &format!("version {}", file.version),
+        )
+        .into());
+    }
     if file.version != 1 {
         return Err(format!(
             "{PATH} has version {}; this LangSpan reads version 1",
@@ -223,6 +235,26 @@ mod tests {
         assert_eq!(
             (&failed["state"], &failed["error"]),
             (&json!("failed"), &json!("cannot read"))
+        );
+    }
+
+    #[test]
+    fn a_ranking_for_a_newer_build_is_refused_naming_the_file() {
+        let error = parse(br#"{"version":1,"ranked":[],"from_the_future":1}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.starts_with(".langspan/wsjf.json is not valid: unknown field `from_the_future`")
+                && error.ends_with(
+                    "; if a newer LangSpan wrote it, upgrade, or move .langspan/wsjf.json aside"
+                ),
+            "{error}"
+        );
+        assert_eq!(
+            parse(br#"{"version":2,"ranked":[]}"#)
+                .unwrap_err()
+                .to_string(),
+            ".langspan/wsjf.json was written by a newer LangSpan (`version 2` is unknown to this build); upgrade, or move .langspan/wsjf.json aside"
         );
     }
 }

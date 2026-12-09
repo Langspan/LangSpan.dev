@@ -24,9 +24,14 @@ fn digest(token: &str) -> String {
 
 impl Clients {
     pub(crate) fn read(state_dir: &Path) -> Result<Self, crate::Error> {
-        match local::read_private(&state_dir.join(FILE), MAX_FILE_BYTES)? {
+        let path = state_dir.join(FILE);
+        match local::read_private(&path, MAX_FILE_BYTES)? {
             Some(bytes) => serde_json::from_slice(&bytes).map_err(|e| {
-                format!("{FILE} in {} does not read: {e}", state_dir.display()).into()
+                crate::text::newer_record(&path, &e)
+                    .unwrap_or_else(|| {
+                        format!("{FILE} in {} does not read: {e}", state_dir.display())
+                    })
+                    .into()
             }),
             None => Ok(Self::default()),
         }
@@ -126,6 +131,21 @@ mod tests {
         assert!(!Clients::read(&dir).unwrap().admits(&again));
         assert!(!revoke_token(&dir, "web").unwrap());
         assert!(issue_token(&dir, "a b").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_client_file_from_a_newer_build_is_refused_naming_the_file() {
+        let dir = std::env::temp_dir().join(format!("ls-ws-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        local::replace_private(&dir, FILE, br#"{"clients":{},"from_the_future":1}"#).unwrap();
+        let (shown, unknown) = (dir.join(FILE).display().to_string(), "from_the_future");
+        assert_eq!(
+            Clients::read(&dir).unwrap_err().to_string(),
+            format!(
+                "{shown} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {shown} aside"
+            )
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

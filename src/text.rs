@@ -8,9 +8,50 @@ pub(crate) mod source_tokens;
 
 pub use bounded_line::{BoundedLine, read_bounded_line};
 pub use log_line::write_log_line;
+use std::path::Path;
 
 pub const CONTEXT_BYTES: usize = 2400;
 pub(crate) const SUMMARY_LIMIT: usize = 200;
+
+/// The field, variant or key `error` names when it failed on one this build
+/// lacks, as a newer LangSpan may write; `None` for any other error.
+pub(crate) fn unknown_name(error: &serde_json::Error) -> Option<String> {
+    let message = error.to_string();
+    let unknown = ["unknown field `", "unknown variant `"]
+        .into_iter()
+        .find_map(|prefix| message.strip_prefix(prefix))?;
+    Some(unknown.split('`').next().unwrap_or_default().to_owned())
+}
+
+/// The one-line refusal for a state file at `path` that `error` failed to
+/// read because it names a field or variant this build lacks: what a newer
+/// LangSpan writes before a rollback (ADR 0038). `None` for any other error.
+pub(crate) fn newer_record(path: &Path, error: &serde_json::Error) -> Option<String> {
+    unknown_name(error).map(|name| written_by_newer(path, &name))
+}
+
+/// `message` about the hand-edited file at `path` that `error` failed to
+/// read, with the advice for a newer LangSpan's file added when `error`
+/// names a field or variant this build lacks, which may also be a typo.
+pub(crate) fn or_newer(path: &Path, error: &serde_json::Error, message: String) -> String {
+    if unknown_name(error).is_some() {
+        format!(
+            "{message}; if a newer LangSpan wrote it, upgrade, or move {} aside",
+            path.display()
+        )
+    } else {
+        message
+    }
+}
+
+/// The one-line refusal for a state file at `path` that holds `unknown`, a
+/// field, variant or version only a newer LangSpan writes.
+pub(crate) fn written_by_newer(path: &Path, unknown: &str) -> String {
+    format!(
+        "{0} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {0} aside",
+        path.display()
+    )
+}
 
 /// Characters that can forge a line break or reorder what a reader sees.
 fn deceptive(c: char) -> bool {

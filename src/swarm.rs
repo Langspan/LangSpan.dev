@@ -21,7 +21,6 @@ const CHOICE_LIMIT: u64 = 4096;
 
 /// The lead and the other members the start screen last used.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Choice {
     pub lead: String,
     pub with: Vec<String>,
@@ -277,6 +276,44 @@ mod unix {
         tmux: Option<String>,
         window_id: String,
         control_pane: String,
+    }
+
+    /// The launch record at `path`, when one was kept.
+    fn read_launch(path: &Path) -> Result<Option<LaunchRecord>, crate::Error> {
+        crate::fs::local::read_private(path, LAUNCH_LIMIT)?
+            .map(|bytes| {
+                serde_json::from_slice(&bytes).map_err(|error| {
+                    crate::text::newer_record(path, &error)
+                        .map_or_else(|| crate::Error::from(error), crate::Error::from)
+                })
+            })
+            .transpose()
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_launch_record_from_a_newer_build_is_refused_naming_the_file() {
+        let state = std::env::temp_dir().join(format!("ls-launch-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        crate::fs::local::replace_private(
+            &state,
+            LAUNCH_FILE,
+            br#"{"tmux":null,"window_id":"@1","control_pane":"%1","from_the_future":1}"#,
+        )
+        .unwrap();
+        let (shown, unknown) = (
+            state.join(LAUNCH_FILE).display().to_string(),
+            "from_the_future",
+        );
+        assert_eq!(
+            read_launch(&state.join(LAUNCH_FILE))
+                .unwrap_err()
+                .to_string(),
+            format!(
+                "{shown} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or move {shown} aside"
+            )
+        );
+        std::fs::remove_dir_all(state).unwrap();
     }
 
     /// Open a swarm: one control pane and one interactive pane per member.
@@ -849,12 +886,7 @@ mod unix {
         let record: Option<LaunchRecord> = if swarm.terminal.is_some() {
             None
         } else {
-            crate::fs::local::read_private(
-                &swarm_dir(state_dir).join(&swarm_id).join(LAUNCH_FILE),
-                LAUNCH_LIMIT,
-            )?
-            .map(|bytes| serde_json::from_slice(&bytes))
-            .transpose()?
+            read_launch(&swarm_dir(state_dir).join(&swarm_id).join(LAUNCH_FILE))?
         };
         let mut stopped = Stopped {
             swarm_id: swarm_id.clone(),
@@ -942,12 +974,8 @@ mod unix {
                 window_id: terminal.window_id.clone(),
             });
         }
-        let record: LaunchRecord = crate::fs::local::read_private(
-            &swarm_dir(state_dir).join(swarm_id).join(LAUNCH_FILE),
-            LAUNCH_LIMIT,
-        )?
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .ok_or("The swarm's launch record is missing.")?;
+        let record = read_launch(&swarm_dir(state_dir).join(swarm_id).join(LAUNCH_FILE))?
+            .ok_or("The swarm's launch record is missing.")?;
         Ok(Control {
             tmux: server(state_dir, &Env::current(), Some(&record), &swarm)?,
             swarm_id: swarm_id.to_owned(),
@@ -1225,6 +1253,20 @@ mod tests {
         };
         save_choice(&dir, &choice).unwrap();
         assert_eq!(load_choice(&dir), Some(choice));
+        crate::fs::local::replace_private(
+            &dir.join("swarm"),
+            CHOICE_FILE,
+            br#"{"lead":"codex","with":["codex"],"from_the_future":1}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            load_choice(&dir),
+            Some(Choice {
+                lead: "codex".into(),
+                with: vec!["codex".into()],
+            }),
+            "a newer build's key is ignored"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
