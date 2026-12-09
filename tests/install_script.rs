@@ -72,9 +72,9 @@ impl Fixture {
             "#!/bin/sh\necho earlier\n",
         );
         let served = fixture.base.join("release");
-        write_executable(
-            &fixture.base.join("stubs/curl"),
-            &format!(
+        support::write_prewarmed_executable(
+            fixture.base.join("stubs/curl"),
+            format!(
                 r#"#!/bin/sh
 proto= out= url=
 while [ "$#" -gt 0 ]; do
@@ -100,8 +100,8 @@ cat "$file" > "$out"
                 served = served.display()
             ),
         );
-        write_executable(
-            &fixture.base.join("stubs/gh"),
+        support::write_prewarmed_executable(
+            fixture.base.join("stubs/gh"),
             r#"#!/bin/sh
 echo "$*" >> "$HOME/../gh.log"
 mode=$(cat "$HOME/../gh-mode" 2>/dev/null || echo signed-out)
@@ -120,8 +120,8 @@ case "$1 $mode" in
 esac
 "#,
         );
-        write_executable(
-            &fixture.base.join("stubs/uname"),
+        support::write_prewarmed_executable(
+            fixture.base.join("stubs/uname"),
             "#!/bin/sh\ncase \"$1\" in -s) echo \"$FAKE_OS\" ;; -m) echo \"$FAKE_ARCH\" ;; esac\n",
         );
         fixture
