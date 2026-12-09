@@ -485,7 +485,7 @@ CONSUMERS = frozenset({
     "all", "find", "find_map", "position", "max", "min", "max_by", "min_by", "max_by_key", "min_by_key",
     "reduce", "partition", "unzip",
 })
-SUMMARY = ("name", "mod", "test", "method", "cfgs", "asserts", "calls")
+SUMMARY = ("name", "mod", "test", "method", "cfgs", "asserts", "calls", "receiver", "params")
 CRATE_DIR = re.compile(r"(?:.*?/)?(?:src|tests|benches|examples)/")
 TARGET_DIR = re.compile(r"(?:^|/)(src|tests|benches|examples)/")
 DEAD_CONDITIONS = frozenset({"false", "!true"})
@@ -833,14 +833,24 @@ class RustModel:
             return self.text(field, src) if field is not None else ""
         return re.split(r"::", self.text(callee, src))[-1].strip()
 
+    def signature(self, call, src):
+        """`.name/N` for a method call with N arguments, `name/N` for a path call."""
+        callee = call.child_by_field_name("function")
+        if callee is not None and callee.type == "generic_function":
+            callee = callee.child_by_field_name("function")
+        args = call.child_by_field_name("arguments")
+        dot = "." if callee is not None and callee.type == "field_expression" else ""
+        return f"{dot}{self.callee_name(call, src)}/{len(args.named_children) if args is not None else 0}"
+
     def runs(self, call, src):
-        """The names a call relies on to run the closures or functions passed to it: a known invoker, or a lazy
-        adapter and what consumes it later in the same chain (`for` for a `for` loop); () if it may not run."""
+        """The signatures (see signature) a call relies on to run the closures or functions passed to it: a known
+        invoker, or a lazy adapter and what consumes it later in the same chain (`for` for a `for` loop); ()
+        if it may not run."""
         if call.type != "call_expression":
             return ()
         name = self.callee_name(call, src)
         if name in INVOKERS:
-            return (name,)
+            return (self.signature(call, src),)
         if name not in LAZY:
             return ()
         node = call
@@ -855,14 +865,15 @@ class RustModel:
                 if up is None or up.type != "call_expression":
                     return ()
                 if self.callee_name(up, src) in CONSUMERS:
-                    return (name, self.callee_name(up, src))
+                    return (self.signature(call, src), self.signature(up, src))
                 node = up
                 continue
             if parent.type == "for_expression":
-                return (name, "for") if parent.child_by_field_name("value") == node else ()
+                return (self.signature(call, src), "for") if parent.child_by_field_name("value") == node else ()
             if parent.type == "arguments" and parent.parent is not None:
                 consumer = self.callee_name(parent.parent, src)
-                return (name, consumer) if consumer in CONSUMERS | {"extend"} else ()
+                return ((self.signature(call, src), self.signature(parent.parent, src))
+                        if consumer in CONSUMERS | {"extend"} else ())
             return ()
 
     def early_return(self, statement, src):
@@ -920,6 +931,7 @@ class RustModel:
             asserts, calls, local = self.scan(body, src, side, bound) if body is not None else ([], [], set())
             out.append({
                 "file": path, "mod": mod, "name": name, "test": test is not None, "cfgs": cfgs, "method": method,
+                "receiver": params is not None and any(c.type == "self_parameter" for c in params.named_children),
                 "params": [self.param_name(c, src) for c in params.named_children if c.type == "parameter"]
                 if params is not None else [], "locals": sorted(set(local) | self.mutable_params(params, src)),
                 "impl": impl,
@@ -1290,7 +1302,7 @@ def parse_rust_findings(since, head=None):
         base_defs = Defs(model, since, old, base_on, base_side, files)
         invokers = {name for f in old + new for _, _, guards, *_ in f["asserts"] + f["calls"]
                     for g in guards if g[0] == "runs" for name in g[1:]} - {"for"}
-        user = defined_names((since, head), invokers, base_defs.scopes)
+        user = defined_signatures(model, (since, head), invokers, base_defs.scopes)
         base_defs.user = invokers if user is None else user
         for f in old + new:
             settle(f, base_defs.user)
@@ -1300,7 +1312,8 @@ def parse_rust_findings(since, head=None):
     notes = [f"helper lookup failed for {', '.join(sorted(base_defs.failed))}; dropped calls to them are flagged"
              ] if base_defs.failed else []
     if user is None:
-        notes.append("invoker lookup failed; closures passed to " + ", ".join(sorted(invokers)) + " count as not run")
+        shown = sorted({sig.lstrip(".").rsplit("/", 1)[0] for sig in invokers})
+        notes.append("invoker lookup failed; closures passed to " + ", ".join(shown) + " count as not run")
     return out, base_files - base_on, renamed, notes
 
 
@@ -1447,19 +1460,25 @@ def settle(f, user):
     f["calls"] = [(n, line, fix(guards), *rest) for n, line, guards, *rest in f["calls"]]
 
 
-def defined_names(revs, names, scopes):
-    """Those of names some `fn` in the crate directories (scopes) defines at any of revs; None if a lookup fails."""
+def defined_signatures(model, revs, signatures, scopes):
+    """Those of the call signatures (`.name/N`, `name/N`) a function of the crate directories (scopes) can
+    answer at any of revs: a method with a receiver and N other parameters answers `.name/N` and
+    `name/N+1`, a function without one answers `name/N`. None if a lookup fails."""
     found = set()
+    names = {sig.lstrip(".").rsplit("/", 1)[0] for sig in signatures}
     if not names or not scopes:
         return found
     pattern = "fn[[:space:]]+(" + "|".join(sorted(names)) + ")([^A-Za-z0-9_]|$)"
     for rev in revs:
-        result = subprocess.run(["git", "--no-optional-locks", "grep", "-h", "-o", "-E", pattern, rev, "--", *scopes],
+        result = subprocess.run(["git", "--no-optional-locks", "grep", "-l", "-E", pattern, rev, "--", *scopes],
                                 capture_output=True, text=True, check=False)
         if result.returncode not in (0, 1):
             return None
-        found.update(re.sub(r"^fn\s+|[^A-Za-z0-9_]$", "", line) for line in result.stdout.splitlines())
-    return found & set(names)
+        paths = sorted({line.split(":", 1)[1] for line in result.stdout.splitlines() if ":" in line})
+        for f in model.summaries(rev, [p for p in paths if p.endswith(".rs")]):
+            arity = len(f["params"])
+            found.update([f".{f['name']}/{arity}", f"{f['name']}/{arity + 1}"] if f["receiver"] else [f"{f['name']}/{arity}"])
+    return found & set(signatures)
 
 
 def substitute(words, env):

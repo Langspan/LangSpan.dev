@@ -951,6 +951,9 @@ print(result["warning"])
                 self.assert_flagged(base, {"tests/a.rs": "#[test]\nfn t() {\n    " + call + "\n}\n" + noop},
                                     "removed assertion in tests/a.rs: assert_eq!(x, 1);")
         self.assert_clean(base, {"tests/a.rs": "#[test]\nfn t() {\n    [1].into_iter().for_each(|x| assert_eq!(x, 1));\n}\n"})
+        other_arity = "struct Query;\nimpl Query {\n    fn map(&self, _a: i32, _b: i32) {}\n}\nfn collect(_a: i32) {}\n"
+        self.assert_clean(base, {"tests/a.rs": "#[test]\nfn t() {\n    let _all: Vec<()> = [1].into_iter().map(|x| assert_eq!(x, 1)).collect();\n}\n"
+                                 + other_arity})
 
     def test_a_moved_assertion_is_matched_to_the_callee_its_path_names(self):
         mods = ("mod a {\n    pub fn check(_x: i32) {}\n}\nmod b {\n    pub fn check(x: i32) {\n        assert_eq!(x, 1);\n    }\n}\n"

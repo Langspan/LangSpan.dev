@@ -270,9 +270,11 @@ known invoker: `for_each`, `try_for_each`, `fold`, `try_fold`, `any`, `all`,
 `repeat_with`, `successors`) counts only when the same chain ends in a consumer
 (`collect`, `count`, `sum`, `product`, `last`, `nth`, an eager invoker, `max`,
 `min`, `unzip`), is passed to `extend` or a consumer, or is what a `for` loop
-iterates. These names are trusted only when no `fn` of the same name is defined in
-the crate directories of the changed files at the base or head (looked up with
-`git grep`); a crate's own `for_each` or `and_then` may never call its closure,
+iterates. These names are trusted only when no function in the crate directories
+of the changed files, at the base or head, could be the one called: one of the
+same name taking `self` and as many other arguments, for a method call, or as
+many arguments in all, for a path call (looked up with `git grep` and parsed,
+cached by blob). A crate's own `for_each` or `and_then` may never call its closure,
 so a closure passed to it is a condition, as is every closure when the lookup
 fails (`engine_warning` says so). Anything else is a condition.
 
