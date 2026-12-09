@@ -88,7 +88,7 @@ jobs:
             ~/.cargo/git/db
             target
             ~/.cache/langspan-ci-tools/cargo-nextest
-          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.platform }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.platform }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.platform }}-${{ hashFiles('rust-toolchain.toml') }}-
       - name: Install the test runner
         if: steps.run.outcome == 'success'

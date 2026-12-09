@@ -146,7 +146,7 @@ jobs:
         id: keys
         env:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
-          BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
+          BUILD_HASH: ${{ hashFiles('Cargo.lock') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"

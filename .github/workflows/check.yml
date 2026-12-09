@@ -181,7 +181,7 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         env:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
-          BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
+          BUILD_HASH: ${{ hashFiles('Cargo.lock') }}
           AUDIT_PREFIX: cargo-audit-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
           AUDIT_HASH: ${{ hashFiles('scripts/install-ci-tools.sh') }}
         run: |
@@ -337,7 +337,7 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         env:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
-          BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
+          BUILD_HASH: ${{ hashFiles('Cargo.lock') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
@@ -553,7 +553,7 @@ jobs:
         if: steps.changes.outputs.code == 'true'
         env:
           BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-
-          BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
+          BUILD_HASH: ${{ hashFiles('Cargo.lock') }}
         run: |
           {
             echo "build-prefix=$BUILD_PREFIX"
