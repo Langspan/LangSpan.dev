@@ -1959,7 +1959,13 @@ fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     assert!(workflow("release.yml").contains("cargo build"));
     let concurrency = text
         .split_once("\nconcurrency:\n")
-        .map(|(_, after)| after.lines().take(2).collect::<Vec<_>>().join("\n"))
+        .map(|(_, after)| {
+            after
+                .lines()
+                .take_while(|line| line.starts_with("  "))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
         .expect("check.yml has a top-level concurrency block");
     assert!(
         !concurrency.contains("queue:"),
