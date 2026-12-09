@@ -4192,3 +4192,68 @@ fn the_wip_limit_runs_the_base_branch_script_on_each_pull_request_with_read_only
     assert!(!text.contains("write #") && !text.contains(": write"));
     assert!(!text.contains("pull_request_target"));
 }
+
+#[test]
+fn decision_oracle_codeql_and_scorecard_cancel_only_superseded_pull_requests() {
+    for (file, expected_group, expected_cancel) in [
+        (
+            "decision-oracle.yml",
+            "decision-oracle-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}",
+            "${{ github.event_name == 'pull_request' }}",
+        ),
+        (
+            "codeql.yml",
+            "codeql-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}",
+            "${{ github.event_name == 'pull_request' }}",
+        ),
+        (
+            "scorecard.yml",
+            "scorecard-${{ github.event_name }}-${{ github.sha }}",
+            "false",
+        ),
+    ] {
+        let text = workflow(file);
+        let (_, after) = text
+            .split_once("\nconcurrency:\n")
+            .unwrap_or_else(|| panic!("{file} lacks top-level concurrency"));
+        let block: Vec<&str> = after
+            .lines()
+            .take_while(|line| line.starts_with("  "))
+            .collect();
+        let group = block
+            .iter()
+            .find_map(|line| line.strip_prefix("  group: "))
+            .unwrap_or_else(|| panic!("{file} concurrency lacks group"));
+        let cancel = block
+            .iter()
+            .find_map(|line| line.strip_prefix("  cancel-in-progress: "))
+            .unwrap_or_else(|| panic!("{file} concurrency lacks cancel-in-progress"));
+        assert_eq!(group, expected_group, "{file} concurrency group");
+        assert_eq!(cancel, expected_cancel, "{file} cancel-in-progress");
+        assert!(
+            group.contains("github.event_name")
+                && group.contains("github.sha")
+                && !group.contains("github.ref"),
+            "{file} group must separate push and merge_group runs: {group}"
+        );
+        let cancels_for = |event: &str| match cancel {
+            "false" => false,
+            "${{ github.event_name == 'pull_request' }}" => event == "pull_request",
+            other => panic!("unexpected cancel expression in {file}: {other}"),
+        };
+        assert_eq!(
+            cancels_for("pull_request"),
+            file != "scorecard.yml",
+            "{file} pull_request cancellation"
+        );
+        for event in [
+            "push",
+            "merge_group",
+            "schedule",
+            "workflow_call",
+            "branch_protection_rule",
+        ] {
+            assert!(!cancels_for(event), "{file} must not cancel {event} runs");
+        }
+    }
+}
