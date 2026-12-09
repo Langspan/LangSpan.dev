@@ -1,0 +1,82 @@
+"""Unit tests of scripts/ratchets.py CLI interface and shell script usage.
+
+    python3 -I -B scripts/ratchets/test_interface.py
+"""
+import contextlib
+import io
+import os
+import subprocess
+import sys
+import unittest
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+from ratchet_testlib import HERE, Workspace, fn, ratchets  # noqa: E402 imported after the sys.path insert above
+
+
+class Interface(unittest.TestCase):
+    def setUp(self):
+        self.ws = Workspace(self)
+
+    def run_main(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ratchets.main(["ratchets.py", *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_exit_status_says_whether_the_check_passed(self):
+        self.assertEqual(self.run_main("--check", self.ws.root)[0], 0)
+        self.ws.write("src/a.rs", fn("long", 151))
+        code, out, _ = self.run_main("--check", self.ws.root)
+        self.assertEqual(code, 1)
+        self.assertIn("FAILED: src/a.rs: fn long", out)
+        self.assertIn("ratchets: 2 failed", out)
+
+    def test_a_malformed_baseline_names_the_file_and_line(self):
+        self.ws.write("scripts/ratchets/baseline/src/lib.rs.tsv", "lines\t10\nlines 12\n")
+        code, _, err = self.run_main("--check", self.ws.root)
+        self.assertEqual(code, 2)
+        self.assertIn("scripts/ratchets/baseline/src/lib.rs.tsv:2: expected", err)
+
+    def test_usage_errors(self):
+        self.assertEqual(self.run_main()[0], 2)
+        self.assertEqual(self.run_main("--tighten")[0], 2)
+        code, _, err = self.run_main("--record", "src/nope.rs", "--root", self.ws.root)
+        self.assertEqual(code, 2)
+        self.assertIn("src/nope.rs: not a measured source file", err)
+
+
+class ShellScriptUsageTests(unittest.TestCase):
+    REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
+    SCRIPTS = (
+        ("sh", "packaging/homebrew/render-formula.sh", "VERSION SHA256SUMS"),
+        ("bash", "scripts/capture-codex.sh", "CODEX_HOME"),
+        ("bash", "scripts/capture-cursor.sh", "--trust"),
+        ("bash", "scripts/coverage.sh", "coverage.sh"),
+        ("bash", "scripts/golden-stores.sh", "RELEASE_REF"),
+        ("sh", "scripts/homebrew-formula.sh", "SHA256SUMS"),
+        ("sh", "scripts/install.sh", "LANGSPAN_NO_SETUP"),
+        ("bash", "scripts/measure-ci.sh", "--since"),
+        ("bash", "scripts/release-fixtures.sh", "--check"),
+        ("sh", "scripts/test-foreign-home.sh", "LANGSPAN_TEST_STAGE"),
+    )
+
+    def test_shell_scripts_print_usage_on_help(self):
+        for shell, rel, needle in self.SCRIPTS:
+            script = os.path.join(self.REPO, rel)
+            for flag in ("-h", "--help"):
+                with self.subTest(script=rel, flag=flag):
+                    done = subprocess.run([shell, script, flag], capture_output=True, text=True, timeout=10)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertIn(needle, done.stdout)
+
+    def test_render_formula_validates_argument_count(self):
+        script = os.path.join(self.REPO, "packaging/homebrew/render-formula.sh")
+        done = subprocess.run(["sh", script], capture_output=True, text=True, timeout=10)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("VERSION SHA256SUMS", done.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
