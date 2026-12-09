@@ -216,7 +216,9 @@ It also checks that each rendered task skill fits in 4,096 bytes.
 Workflow changes also run actionlint.
 Rust changes run format and `cargo check --all-targets` for the changed
 packages, so a test that no longer compiles is refused too.
-Docs-only and scripts-only changes skip Cargo. A timeout refuses the push.
+Docs-only and scripts-only changes skip Cargo. The checks run in parallel
+lanes: ratchets, the content check, format with the other small checks, and
+Cargo. A timeout refuses the push.
 Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
 and appends one JSON line per run to the gate log. It reads Rust with two
 engines. The text engine matches changed diff lines. The parse engine reads

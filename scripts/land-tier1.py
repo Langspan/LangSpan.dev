@@ -18,10 +18,12 @@ STEPS = (
     ("always", 2, "python3 -I -B scripts/fixed-sleeps.py tests"),
     ("workflows", 2, "actionlint -shellcheck="),
     ("rust", 9, "cargo fmt --all --check"),
-    ("always", 20, "python3 -I -B scripts/ratchets.py --check ."),
-    ("always", 15, "python3 -I -B scripts/content-check.py --committed ."),
     ("always", 2, "python3 -I -B scripts/model-refs.py"),
     ("always", 2, "python3 -I -B scripts/skill-size.py"),
+)
+SOLO_STEPS = (
+    ("always", 20, "python3 -I -B scripts/ratchets.py --check ."),
+    ("always", 24, "python3 -I -B scripts/content-check.py --committed ."),
 )
 CARGO_CHECK = (55, "cargo check --locked --all-targets")
 
@@ -93,22 +95,24 @@ def contract_steps(paths):
 def plan(paths):
     rust = [path for path in paths if rust_input(path)]
     workflows = any(p.startswith(".github/workflows/") or p == ".github/actionlint.yaml" for p in paths)
-    static = []
-    for scope, seconds, cmd in STEPS:
-        if (scope == "rust" and not rust) or (scope == "workflows" and not workflows):
-            continue
-        args = cmd.split()
-        if args[0] == "python3":
-            if sys.platform == "darwin" and args[3] == "scripts/gen-docs.py":
-                args[3:] = ["scripts/doc-read-set.py", "--generated-docs"]
-            args[3] = str(Path(__file__).with_name(Path(args[3]).name))
-        if args[0] == "actionlint":
-            args += sorted(str(p) for p in Path(".github/workflows").glob("*.yml")
-                           if not p.name.endswith(".lock.yml"))
-        static.append((seconds, args))
+    def selected(steps):
+        for scope, seconds, cmd in steps:
+            if (scope == "rust" and not rust) or (scope == "workflows" and not workflows):
+                continue
+            args = cmd.split()
+            if args[0] == "python3":
+                if sys.platform == "darwin" and args[3] == "scripts/gen-docs.py":
+                    args[3:] = ["scripts/doc-read-set.py", "--generated-docs"]
+                args[3] = str(Path(__file__).with_name(Path(args[3]).name))
+            if args[0] == "actionlint":
+                args += sorted(str(p) for p in Path(".github/workflows").glob("*.yml")
+                               if not p.name.endswith(".lock.yml"))
+            yield seconds, args
+
     seconds, cmd = CARGO_CHECK
     cargo = [(seconds, cmd.split() + package_args(rust))] if rust else []
-    return [static, cargo] + [[step] for step in contract_steps(paths)]
+    solo = [[step] for step in selected(SOLO_STEPS)]
+    return [list(selected(STEPS)), cargo] + solo + [[step] for step in contract_steps(paths)]
 
 
 def stop(message):

@@ -201,8 +201,10 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     assert!(gate.contains("tier1) exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"));
     let plan = gate_plan(&["src/lib.rs", ".github/workflows/check.yml"]);
     let lanes = plan[2].as_array().unwrap();
-    assert_eq!(lanes.len(), 2);
-    assert_eq!(lanes[1].as_array().unwrap().len(), 1);
+    assert_eq!(lanes.len(), 4);
+    for lane in &lanes[1..] {
+        assert_eq!(lane.as_array().unwrap().len(), 1);
+    }
     for lane in lanes {
         let mut total = plan[0].as_u64().unwrap();
         for step in lane.as_array().unwrap() {
@@ -225,7 +227,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
                 .join(" ")
         })
         .collect();
-    assert_eq!(commands.len(), 9);
+    assert_eq!(commands.len(), 7);
     assert!(commands[3].starts_with("actionlint -shellcheck= "));
     for (index, expected) in [
         (
@@ -239,12 +241,29 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
         (1, "python3 -I -B scripts/knowledge-check.py --check"),
         (2, "python3 -I -B scripts/fixed-sleeps.py tests"),
         (4, "cargo fmt --all --check"),
-        (5, "python3 -I -B scripts/ratchets.py --check ."),
-        (6, "python3 -I -B scripts/content-check.py --committed ."),
-        (7, "python3 -I -B scripts/model-refs.py"),
-        (8, "python3 -I -B scripts/skill-size.py"),
+        (5, "python3 -I -B scripts/model-refs.py"),
+        (6, "python3 -I -B scripts/skill-size.py"),
     ] {
         assert_eq!(commands[index], expected);
+    }
+    for (lane, expected) in [
+        (
+            2,
+            json!(["python3", "-I", "-B", "scripts/ratchets.py", "--check", "."]),
+        ),
+        (
+            3,
+            json!([
+                "python3",
+                "-I",
+                "-B",
+                "scripts/content-check.py",
+                "--committed",
+                "."
+            ]),
+        ),
+    ] {
+        assert_eq!(lanes[lane][0][1], expected);
     }
     assert_eq!(
         lanes[1][0][1],
@@ -272,7 +291,8 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         let plan = gate_plan(paths);
         assert!(plan[2][1].as_array().unwrap().is_empty());
         let checks = plan[2][0].as_array().unwrap();
-        assert_eq!(checks.len(), 7);
+        assert_eq!(checks.len(), 5);
+        assert_eq!(plan[2].as_array().unwrap().len(), 4);
         assert!(checks.iter().all(|step| step[1][0] == "python3"));
         assert!(
             checks
