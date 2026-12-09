@@ -4,7 +4,7 @@ Usage: python3 -I -B scripts/fixed-sleeps.py DIR
 
 A test that sleeps a fixed time and then asserts is too short on a loaded
 runner, which fails the run, and wasted time on a fast one (issue #310).
-Wait on the condition instead, with the helpers in tests/support/mod.rs.
+Wait on the condition instead, with the helpers in tests/support/waits.rs.
 
 A call `sleep(...)` counts unless its argument is a literal
 `Duration::from_millis`, `from_micros` or `from_nanos` under 200 ms, such as
@@ -116,7 +116,7 @@ def main(argv):
             problems.append(
                 f"{path}: {len(lines)} fixed sleep(s) of {LIMIT_MS} ms or more "
                 f"(lines {at}), {ceiling} allowed; wait on the condition with "
-                "tests/support/mod.rs instead"
+                "tests/support/waits.rs instead"
             )
         elif len(lines) < ceiling:
             fix = "remove its line" if not lines else f"lower its count to {len(lines)}"
