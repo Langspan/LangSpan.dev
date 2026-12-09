@@ -27,7 +27,7 @@ A pull request is done when its tests were written first and pass, the docs and 
 
 ## Review
 
-A P0 or P1 finding blocks the merge. After two rounds, move the remaining P2 findings to one "Review follow-ups from #N" issue, and work that issue in the debt slot. A pull request that changes a committed state snapshot says which snapshot changed and why.
+A P0 or P1 finding blocks the merge. After two rounds, move the remaining P2 findings to one "Review follow-ups from #N" issue, and work that issue in the debt slot. A pull request that changes a committed state snapshot says which snapshot changed and why. When `scripts/test-integrity.py diff` flags a change to tests, golden files or CI selection, [`.github/workflows/test-integrity.yml`](../.github/workflows/test-integrity.yml) escalates the pull request to human review (the `Test integrity` check and the `tier-2` label) and uploads the findings JSON artifact. The `Test integrity` check fails until an `OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the current head commit. The check is not required on the `main` ruleset until after the burst proof. The workflow adds the `tier-2` label as a visible marker and never removes it automatically; the `tier-2` label must exist in the repository.
 
 ## Integration
 

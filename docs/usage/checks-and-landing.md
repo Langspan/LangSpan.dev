@@ -213,6 +213,15 @@ Workflow changes also run actionlint.
 Rust changes run format and `cargo check --all-targets` for the changed
 packages, so a test that no longer compiles is refused too.
 Docs-only and scripts-only changes skip Cargo. A timeout refuses the push.
+Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
+and appends one JSON line per run to the gate log. On pull requests,
+`.github/workflows/test-integrity.yml` escalates flagged test, golden-file or
+CI-selection changes to human review. The `Test integrity` check fails until an
+`OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the
+current head commit. The check is not required on the `main` ruleset until
+after the burst proof. The workflow adds the
+`tier-2` label as a visible marker and never removes it automatically; the
+`tier-2` label must exist in the repository.
 Point `LANGSPAN_GATE_TARGET_DIR` at a persistent build directory outside
 the checkout to keep the build warm.
 
