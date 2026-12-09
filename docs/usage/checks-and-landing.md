@@ -248,8 +248,20 @@ and came after the last commit that was green on the checks that failed:
 - for a Linux report, the newest trunk commit whose trunk runs all passed;
 - for a macOS report, the trunk commit the newest successful macOS
   post-merge run tested (named in its `macos-postmerge-SHA` artifact,
-  since that workflow runs on `main`);
+  since that workflow runs on `main`). A scheduled run that finds trunk's
+  head already tested passes without that artifact, so the gate reads up
+  to the 30 newest successful runs and skips those without one;
 - for a report that names neither, either one.
+
+A report counts as macOS only when one of its lines starts with
+`macOS post-merge `, and as Linux when one starts with `Linux `; a failed
+test's name elsewhere in the report doesn't change that.
+
+If none of those 30 runs tested a trunk commit your clone knows, the
+gate can't check a revert of a macOS failure and refuses it. Fetch trunk
+first. If that doesn't help, dispatch `macos-postmerge.yml` with
+`sha=` set to a trunk commit known to be green (`gh workflow run
+macos-postmerge.yml -f sha=SHA`), wait for it to pass, then land again.
 
 When the issue has no bot report, the reverted commit must have landed
 after trunk's last green run. The gate fetches these with `gh` calls

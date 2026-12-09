@@ -15,6 +15,7 @@ TOTAL = 59
 DISCOVERY = 3
 TEST_INTEGRITY_SECONDS = 3.5
 TRUNK_RED_SECONDS = 10
+MACOS_LOOKBACK = 30
 STEPS = (
     ("always", 2, "python3 -I -B scripts/gen-docs.py --check --root ."),
     ("always", 2, "python3 -I -B scripts/knowledge-check.py --check"),
@@ -294,7 +295,7 @@ def red_reports(issue):
     for text in texts:
         found = RED_REPORT.search(text)
         if found:
-            reporter = ("macos" if "macOS post-merge" in text
+            reporter = ("macos" if re.search(r"^macOS post-merge ", text, re.M)
                         else "linux" if re.search(r"^Linux ", text, re.M) else None)
             reports.append((found.group(1), reporter))
     return reports
@@ -374,21 +375,32 @@ def macos_floor(repo, deadline):
     """The trunk commit the newest successful macOS post-merge run tested.
 
     That workflow runs on main, so its head is a main merge; the trunk commit it
-    tested is in its `macos-postmerge-SHA` artifact's name.
+    tested is in its `macos-postmerge-SHA` artifact's name. A scheduled run that
+    found trunk's head already tested succeeds without that artifact, so up to
+    MACOS_LOOKBACK successful runs are read, their artifacts fetched in parallel,
+    and runs without one are skipped.
     """
-    runs = gh_json(repo, deadline, ["run", "list", "-R", repo, "--workflow", "macos-postmerge.yml", "--limit", "20",
+    runs = gh_json(repo, deadline, ["run", "list", "-R", repo, "--workflow", "macos-postmerge.yml",
+                                    "--status", "success", "--limit", str(MACOS_LOOKBACK),
                                     "--json", "databaseId,status,conclusion"], "macOS post-merge runs")
     passed = [run["databaseId"] for run in runs
-              if run["status"] == "completed" and run["conclusion"] == "success"]
-    for run_id in passed[:5]:
-        artifacts = gh_json(repo, deadline, ["api", f"repos/{repo}/actions/runs/{run_id}/artifacts"],
-                            f"macOS post-merge run {run_id}'s artifacts")
-        for artifact in artifacts["artifacts"]:
-            tested = re.fullmatch(r"macos-postmerge-([0-9a-f]{40})", str(artifact["name"]))
-            if tested and known(deadline, tested.group(1)):
-                return tested.group(1)
-    raise TrunkRed(f"no commit a successful macOS post-merge run of {repo} tested is known here, "
-                   "so no revert of a macOS failure can be checked. Fetch trunk and land again.")
+              if run["status"] == "completed" and run["conclusion"] == "success"][:MACOS_LOOKBACK]
+    workers = ThreadPoolExecutor(max_workers=8)
+    try:
+        fetches = [workers.submit(gh_json, repo, deadline, ["api", f"repos/{repo}/actions/runs/{run_id}/artifacts"],
+                                  f"macOS post-merge run {run_id}'s artifacts") for run_id in passed]
+        for fetch in fetches:
+            for artifact in fetch.result()["artifacts"]:
+                tested = re.fullmatch(r"macos-postmerge-([0-9a-f]{40})", str(artifact["name"]))
+                if tested and known(deadline, tested.group(1)):
+                    return tested.group(1)
+    finally:
+        workers.shutdown(wait=False, cancel_futures=True)
+    raise TrunkRed(f"none of the newest {MACOS_LOOKBACK} successful macOS post-merge runs of {repo} tested a "
+                   "trunk commit known here, so no revert of a macOS failure can be checked. Fetch trunk; if "
+                   "that doesn't help, dispatch macos-postmerge.yml with sha=<a known-green trunk commit> "
+                   f"(`gh workflow run macos-postmerge.yml -R {repo} -f sha=SHA`), wait for it to pass, "
+                   "then land again.")
 
 
 def git_version_at_least(deadline, wanted):

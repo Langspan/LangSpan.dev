@@ -38,6 +38,8 @@ case "$*" in
     printf '%s\n' "${FAKE_MAC_RUNS:-[]}"
     exit 0 ;;
   "api repos/"*"/actions/runs/"*"/artifacts"*)
+    id=${2%/artifacts}; id=${id##*/}
+    if [ -f "$FAKE_MAC_ARTIFACTS_DIR/$id.json" ]; then cat "$FAKE_MAC_ARTIFACTS_DIR/$id.json"; exit 0; fi
     printf '%s\n' "${FAKE_MAC_ARTIFACTS:-{\"artifacts\":[]\}}"
     exit 0 ;;
 esac
@@ -111,6 +113,10 @@ exec /usr/bin/git "$@"
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("LANGSPAN_GATE_BASE", base)
             .env("FAKE_GH_LOG", &log)
+            .env(
+                "FAKE_MAC_ARTIFACTS_DIR",
+                self.root.join(".git/fake-artifacts"),
+            )
             .env("FAKE_ISSUES", issues.to_string())
             .env("FAKE_GH_ERROR", gh_error.unwrap_or(""))
             .envs(env.iter().map(|(k, v)| (k, v)))
@@ -282,6 +288,29 @@ impl Red {
         ]});
         let broke = self.broke.clone();
         self.reported(&broke, "macOS");
+    }
+
+    fn mac_lookback(&mut self, without: u64, tested: bool) {
+        self.macos_only_red();
+        let main_merge = "4152202457aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let dir = self.gate.root.join(".git/fake-artifacts");
+        fs::create_dir_all(&dir).unwrap();
+        let mut mac = vec![
+            json!({"databaseId": 300, "headSha": main_merge, "status": "completed", "conclusion": "failure"}),
+        ];
+        for id in (201..=200 + without).rev() {
+            mac.push(json!({"databaseId": id, "headSha": main_merge, "status": "completed", "conclusion": "success"}));
+        }
+        mac.push(json!({"databaseId": 200, "headSha": main_merge, "status": "completed", "conclusion": "success"}));
+        self.mac = json!(mac);
+        self.artifacts = json!({"artifacts": [{"name": "junit-macos-1"}, {"name": "tests-macos"}]});
+        if tested {
+            let artifacts = json!({"artifacts": [
+                {"name": "junit-macos-1"},
+                {"name": format!("macos-postmerge-{}", self.green)},
+            ]});
+            fs::write(dir.join("200.json"), artifacts.to_string()).unwrap();
+        }
     }
 
     fn refused(&self, why: &str) {
@@ -602,4 +631,72 @@ fn tier1_names_the_git_it_needs_to_check_a_revert() {
     fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
     fx.env = vec![("FAKE_GIT_OLD", "1".to_owned())];
     fx.refused("git 2.40+ needed to verify a revert");
+}
+
+#[test]
+fn tier1_looks_past_successful_macos_runs_that_tested_no_commit() {
+    let mut fx = Red::new();
+    fx.mac_lookback(6, true);
+    let revert = fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
+    let (output, calls) = fx.land();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains(&format!(
+            "TRUNK-RED REPAIR: {} reverts {} for #7",
+            &revert[..12],
+            &fx.broke[..12]
+        )),
+        "{output:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.contains("actions/runs/200/artifacts")),
+        "{calls:?}"
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|call| call.contains("actions/runs/300/artifacts")),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn tier1_tells_the_owner_to_dispatch_a_macos_run_when_none_tested_a_commit() {
+    let mut fx = Red::new();
+    fx.mac_lookback(6, false);
+    fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
+    let (output, _) = fx.land();
+    assert!(!output.status.success(), "{output:?}");
+    let error = stderr(&output);
+    assert!(
+        error.contains("dispatch macos-postmerge.yml with sha=<a known-green trunk commit>"),
+        "{error}"
+    );
+    assert!(error.contains("then land again"), "{error}");
+}
+
+#[test]
+fn tier1_keeps_a_linux_report_linux_when_a_failed_test_names_macos_post_merge() {
+    let mut fx = Red::new();
+    let broke = fx.broke.clone();
+    fx.reported(&broke, "Linux");
+    let body = format!(
+        "{}\n    macOS post-merge summary parser test",
+        fx.issues[0]["body"].as_str().unwrap()
+    );
+    fx.issues[0]["body"] = json!(body);
+    fx.env = vec![("FAKE_MAC_ERROR", "HTTP 502".to_owned())];
+    let revert = fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
+    let (output, _) = fx.land();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains(&format!(
+            "TRUNK-RED REPAIR: {} reverts {}",
+            &revert[..12],
+            &fx.broke[..12]
+        )),
+        "{output:?}"
+    );
 }
