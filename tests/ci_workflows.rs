@@ -5336,6 +5336,7 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
 fn run_choose_checker_step_over_base(
     base: Option<&str>,
     requirements: bool,
+    unfetched_base: bool,
 ) -> (bool, String, String, String) {
     let text = workflow("test-integrity.yml");
     let check = job(&text, "test-integrity");
@@ -5384,7 +5385,14 @@ fn run_choose_checker_step_over_base(
         .arg("-c")
         .arg(&script)
         .current_dir(&repo.0)
-        .env("BASE_SHA", &base_sha)
+        .env(
+            "BASE_SHA",
+            if unfetched_base {
+                "0123456789abcdef0123456789abcdef01234567"
+            } else {
+                &base_sha
+            },
+        )
         .env("RUNNER_TEMP", &temp)
         .env("GITHUB_OUTPUT", &output)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -5405,14 +5413,14 @@ fn run_choose_checker_step_over_base(
 #[test]
 fn test_integrity_never_judges_a_pull_request_with_its_own_checker_when_the_base_has_one() {
     let new = "base parse checker --json author_association --require-parse\n";
-    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(Some(new), true);
+    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(Some(new), true, false);
     assert!(
         ok && mode == "mode=parse" && chosen == new,
         "{mode} {chosen} {log}"
     );
 
     let old = "base union checker --json --src-prefix=a/ author_association\n";
-    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(Some(old), false);
+    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(Some(old), false, false);
     assert!(
         ok && mode == "mode=legacy" && chosen == old,
         "{mode} {chosen} {log}"
@@ -5423,7 +5431,7 @@ fn test_integrity_never_judges_a_pull_request_with_its_own_checker_when_the_base
     );
 
     let unusable = "a checker with none of the options\n";
-    let (ok, mode, _, log) = run_choose_checker_step_over_base(Some(unusable), false);
+    let (ok, mode, _, log) = run_choose_checker_step_over_base(Some(unusable), false, false);
     assert!(!ok && mode.is_empty(), "{mode} {log}");
     assert!(
         log.contains("::error title=Test integrity checker unusable::"),
@@ -5431,7 +5439,14 @@ fn test_integrity_never_judges_a_pull_request_with_its_own_checker_when_the_base
     );
     assert!(!log.contains("own copy runs"), "{log}");
 
-    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(None, false);
+    let (ok, mode, _, log) = run_choose_checker_step_over_base(None, false, true);
+    assert!(!ok && mode.is_empty(), "{mode} {log}");
+    assert!(
+        log.contains("::error title=Test integrity base missing::"),
+        "{log}"
+    );
+
+    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(None, false, false);
     assert!(
         ok && mode == "mode=parse" && chosen.starts_with("the pull request's own copy"),
         "{mode} {log}"
