@@ -4265,7 +4265,6 @@ const NAMED_0_54: &[&str] = &[
     "worked_examples",
 ];
 
-/// 0.55.0 adds `swarm_wait_source` (written by `write_the_release_row`).
 const NAMED_0_55: &[&str] = &[
     "anchored_notes",
     "briefing_memory",
@@ -4857,7 +4856,7 @@ fn with_release_row(source: &str, build: &Build) -> Result<String, String> {
                  tests/protocol.rs by hand, with a list of the capabilities it names"
             ));
         }
-        let list = named_list(version, &build.named, previous);
+        let list = named_list(version, &build.named);
         (list, format!("Some({ident}),"))
     };
     let row = format!(
@@ -4888,38 +4887,17 @@ fn named_ident(version: &str) -> String {
     format!("NAMED_{}", short.replace('.', "_"))
 }
 
-/// `version`'s `NAMED_` list of `names`, sorted, with a doc comment saying
-/// what it adds to and drops from `previous`, the newest row's.
-fn named_list(version: &str, names: &[String], previous: &[&str]) -> String {
+/// `version`'s `NAMED_` list of `names`, sorted, with no comment line so
+/// releases do not grow the comment ratchet.
+fn named_list(version: &str, names: &[String]) -> String {
     let mut names = names.to_vec();
     names.sort_unstable();
-    let quoted = |names: Vec<&str>| {
-        let quoted: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
-        quoted.join(", ")
-    };
-    let added = names
-        .iter()
-        .map(String::as_str)
-        .filter(|name| !previous.contains(name));
-    let dropped = previous
-        .iter()
-        .copied()
-        .filter(|name| !names.iter().any(|ours| ours == name));
-    let changes: Vec<String> = [
-        ("adds", quoted(added.collect())),
-        ("drops", quoted(dropped.collect())),
-    ]
-    .into_iter()
-    .filter(|(_, names)| !names.is_empty())
-    .map(|(verb, names)| format!("{verb} {names}"))
-    .collect();
     let entries: String = names
         .iter()
         .map(|name| format!("    {name:?},\n"))
         .collect();
     format!(
-        "/// {version} {} (written by `write_the_release_row`).\nconst {}: &[&str] = &[\n{entries}];\n\n",
-        changes.join(" and "),
+        "const {}: &[&str] = &[\n{entries}];\n\n",
         named_ident(version)
     )
 }
@@ -4988,13 +4966,13 @@ fn a_release_on_another_protocol_gets_a_row_with_it() {
 }
 
 /// Issue #662 (0.10.0 in #621, 0.12.0 in #665): a release whose requests
-/// name other capabilities gets its own `NAMED_` list, sorted and saying
-/// what it adds and drops, before `RELEASES`, and a row naming it.
+/// name other capabilities gets its own sorted `NAMED_` list without a
+/// comment line, before `RELEASES`, and a row naming it.
 #[test]
 fn a_release_that_names_other_capabilities_gets_its_own_list() {
     let source = include_str!("protocol.rs");
     let mut build = newest_build("99.0.0");
-    let dropped = build.named.remove(0);
+    build.named.remove(0);
     build.named.insert(0, "zz_new".into());
     build.named.push("a_new".into());
     let written = with_release_row(source, &build).unwrap();
@@ -5004,10 +4982,7 @@ fn a_release_that_names_other_capabilities_gets_its_own_list() {
         .iter()
         .map(|name| format!("    {name:?},\n"))
         .collect();
-    let list = format!(
-        "/// 99.0.0 adds `a_new`, `zz_new` and drops `{dropped}` (written by \
-         `write_the_release_row`).\nconst NAMED_99_0: &[&str] = &[\n{entries}];\n\n"
-    );
+    let list = format!("const NAMED_99_0: &[&str] = &[\n{entries}];\n\n");
     let doc = "/// Each release, the protocol version it speaks";
     assert!(written.contains(&format!("{list}{doc}")), "{written}");
     let same = with_release_row(source, &newest_build("99.0.0")).unwrap();
@@ -5050,15 +5025,15 @@ fn a_patch_release_list_takes_its_own_name_and_never_a_taken_one() {
 #[test]
 fn a_generated_list_is_formatted_like_the_hand_written_ones() {
     let names: Vec<String> = NAMED_0_12.iter().map(|name| (*name).to_string()).collect();
-    let list = named_list("0.12.0", &names, NAMED_0_10);
-    let body = list.split_once("const ").unwrap().1;
+    let list = named_list("0.12.0", &names);
     assert!(
-        list.starts_with("/// 0.12.0 adds `reservations` ("),
+        list.starts_with("const NAMED_0_12: &[&str] = &[\n"),
         "{list}"
     );
+    assert!(!list.contains("///"), "{list}");
     assert!(
-        include_str!("protocol.rs").contains(&format!("\nconst {}", body.trim_end())),
-        "{body}"
+        include_str!("protocol.rs").contains(&format!("\n{}", list.trim_end())),
+        "{list}"
     );
 }
 
