@@ -12,8 +12,10 @@ pub(crate) fn log_json(value: &Value) {
     let _ = write_json_line(&mut io::stderr().lock(), value);
 }
 
-/// Writes `line`'s text and a newline to `out` in one `write_all`, so no
-/// reader sees part of it. The binary's one way to log: a `serde_json::Value`
+/// Writes `line`'s text and its newline to `out` in one write per line. A
+/// reader gets the line whole when `out` is a file opened in append mode, or a
+/// pipe and the line is no longer than its atomic-write size (512 bytes on
+/// macOS, 4096 on Linux). The binary's one way to log: a `serde_json::Value`
 /// record, which displays as compact JSON, or a person's plain text.
 pub fn write_log_line(out: &mut impl Write, line: &dyn Display) -> io::Result<()> {
     let mut text = line.to_string();
@@ -103,6 +105,14 @@ mod tests {
     use super::recorder::{SharedRecorder, WriteRecorder};
     use super::{write_json_line, write_log_line};
     use serde_json::json;
+
+    struct RemovedOnDrop(std::path::PathBuf);
+
+    impl Drop for RemovedOnDrop {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
 
     #[test]
     fn write_json_line_writes_each_record_and_its_newline_in_one_write() {
@@ -208,12 +218,13 @@ mod tests {
     fn records_appended_to_one_file_by_many_threads_read_back_whole() {
         const THREADS: usize = 8;
         const RECORDS: usize = 200;
-        let path =
-            std::env::temp_dir().join(format!("ls-log-line-append-{}.log", std::process::id()));
-        let _ = std::fs::remove_file(&path);
+        let log_file = RemovedOnDrop(
+            std::env::temp_dir().join(format!("ls-log-line-append-{}.log", std::process::id())),
+        );
+        let path = &log_file.0;
+        let _ = std::fs::remove_file(path);
         std::thread::scope(|scope| {
             for thread in 0..THREADS {
-                let path = &path;
                 scope.spawn(move || {
                     let mut file = std::fs::OpenOptions::new()
                         .create(true)
@@ -233,8 +244,7 @@ mod tests {
                 });
             }
         });
-        let log = std::fs::read(&path).unwrap();
-        std::fs::remove_file(&path).unwrap();
+        let log = std::fs::read(path).unwrap();
         assert!(log.ends_with(b"\n"));
         let mut next = [0usize; THREADS];
         for line in log.split(|b| *b == b'\n').filter(|line| !line.is_empty()) {
