@@ -307,24 +307,100 @@ def trunk_red_check(base):
     print(f"land-gate: trunk-red check passed in {time.monotonic() - start:.2f}s", flush=True)
 
 
+REVERT = re.compile(r"^This reverts commit ([0-9a-f]{40})\.", re.M)
+
+
+def git_out(deadline, *args):
+    return subprocess.run(["git", *args], capture_output=True, text=True, timeout=time_left(deadline))
+
+
+def is_ancestor(deadline, older, newer):
+    return git_out(deadline, "merge-base", "--is-ancestor", older, newer).returncode == 0
+
+
+def touched(deadline, commit):
+    names = git_out(deadline, "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "-z", commit)
+    if names.returncode != 0:
+        raise TrunkRed(f"git couldn't list the files {commit[:12]} touches.")
+    return {name for name in names.stdout.split("\0") if name}
+
+
+def last_green(repo, deadline):
+    """The newest trunk commit whose trunk workflow runs all finished with success."""
+    argv = [gh_executable(), "run", "list", "-R", repo, "--branch", "trunk", "--limit", "100",
+            "--json", "headSha,status,conclusion"]
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=time_left(deadline))
+    except subprocess.TimeoutExpired:
+        raise TrunkRed(f"gh didn't list {repo}'s trunk runs within the check's {TRUNK_RED_SECONDS}s.") from None
+    if result.returncode != 0:
+        detail = (result.stderr.strip().splitlines() or [f"exit {result.returncode}"])[-1]
+        raise TrunkRed(f"gh couldn't list {repo}'s trunk runs ({detail}), so no revert can be checked. "
+                       "Run `gh auth status`, fix what it reports, and land again.")
+    try:
+        runs = [(str(r["headSha"]), r["status"] == "completed" and r["conclusion"] == "success")
+                for r in json.loads(result.stdout)]
+    except (ValueError, TypeError, KeyError):
+        raise TrunkRed(f"gh's list of {repo}'s trunk runs is unreadable; land again.") from None
+    order = list(dict.fromkeys(sha for sha, _ in runs))
+    green = next((sha for sha in order if all(ok for s, ok in runs if s == sha)), None)
+    if green is None or git_out(deadline, "rev-parse", "--verify", "--quiet", green + "^{commit}").returncode:
+        raise TrunkRed(f"no green trunk run is known here among {repo}'s last 100 trunk runs, "
+                       "so no revert can be checked. Fetch trunk and land again.")
+    return green
+
+
 def declared_repair(repo, issues, base, deadline):
+    """Let the landing through only if each commit is a trailered revert of a commit since green.
+
+    Each commit names an open trunk-red issue in a `Fixes-trunk-red: #N` line, is a
+    `git revert` of a commit on trunk that landed after trunk's last green run, and
+    touches no file that commit didn't. The message alone is never enough.
+    """
     numbers = {number for number, _, _ in issues}
-    log = subprocess.check_output(["git", "log", "--no-merges", "-z", "--format=%h %s%n%B",
-                                   f"{base}..HEAD", "--"], text=True, timeout=time_left(deadline))
-    entries = [entry for entry in log.split("\0") if entry.strip()]
-    unrelated = [entry.split("\n", 1)[0] for entry in entries if not repaired(entry) & numbers]
-    listed = "; ".join(f"#{n} {title} ({url})" for n, title, url in issues)
-    if unrelated or not entries:
+    log = git_out(deadline, "log", "--no-merges", "-z", "--format=%H %s%n%B", f"{base}..HEAD", "--")
+    if log.returncode != 0:
+        raise TrunkRed("git couldn't list the landing's commits.")
+    entries = [entry for entry in log.stdout.split("\0") if entry.strip()]
+    green, problems, accepted = None, [], []
+    for entry in entries:
+        commit, _, subject = entry.split("\n", 1)[0].partition(" ")
+        named = repaired(entry) & numbers
+        reverted = REVERT.search(entry)
+        label = f"{commit[:12]} {subject}"
+        if not named:
+            problems.append(f"{label}: no `Fixes-trunk-red` line for an open trunk-red issue")
+            continue
+        if not reverted:
+            problems.append(f"{label}: isn't a git revert (no `This reverts commit SHA.` line)")
+            continue
+        target = reverted.group(1)
+        resolved = git_out(deadline, "rev-parse", "--verify", "--quiet", target + "^{commit}")
+        if resolved.returncode != 0 or not is_ancestor(deadline, target, base):
+            problems.append(f"{label}: reverts {target[:12]}, which is not on trunk")
+            continue
+        green = green or last_green(repo, deadline)
+        if is_ancestor(deadline, target, green):
+            problems.append(f"{label}: reverts {target[:12]}, which landed before trunk's last green run "
+                            f"{green[:12]}")
+            continue
+        extra = sorted(touched(deadline, commit) - touched(deadline, target))
+        if extra:
+            problems.append(f"{label}: touches files {target[:12]} didn't: {', '.join(extra)}")
+            continue
+        accepted.append((commit, target, named))
+    if problems or not entries:
+        listed = "; ".join(f"#{n} {title} ({url})" for n, title, url in issues)
         first = issues[0][0]
         raise OpenTrunkRed(
             f"trunk is red: {repo} has an open trunk-red issue: {listed}. Until the owner closes it, only a "
-            f"repair of #{first} may land. If this landing is that repair, add the line `Fixes-trunk-red: "
-            f"#{first}` to its commits' messages; add the line only to that repair's commits. Commits "
-            f"without one: {'; '.join(unrelated) or 'none'}")
-    for entry in entries:
-        named = ", ".join(f"#{n}" for n in sorted(repaired(entry) & numbers))
-        print(f"land-gate: TRUNK-RED REPAIR: landing while trunk-red {named} is open: "
-              f"{entry.split(chr(10), 1)[0]}", flush=True)
+            f"revert (`git revert`) of a commit that landed after trunk's last green run may land, each "
+            f"commit with the line `Fixes-trunk-red: #{first}` and touching only files the reverted commit "
+            f"touched. A repair that isn't such a revert needs the owner's explicit approval. Refused "
+            f"commits: {'; '.join(problems) or 'none (the landing is empty)'}")
+    for commit, target, named in accepted:
+        print(f"land-gate: TRUNK-RED REPAIR: {commit[:12]} reverts {target[:12]} for "
+              f"{', '.join(f'#{n}' for n in sorted(named))}", flush=True)
 
 
 def main():

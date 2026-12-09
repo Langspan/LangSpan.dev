@@ -227,12 +227,20 @@ labeled `trunk-red`. It reads the repository from the URL of the remote that
 `.langspan/land.json` names (`origin` by default) and asks `gh issue list`.
 The check runs beside the other lanes and has 10 s in all, so it adds no time
 to a passing gate, and an open issue stops the gate at once. Until the owner
-closes the issue, only a repair of it may land: each commit in that repair
-carries a line `Fixes-trunk-red: #N` with the issue's number. Add the line
-only to a real repair's commits. The refusal names the issue and the commits
-without the line, and the gate log marks each repair commit it lets through
-with `TRUNK-RED REPAIR`. The gate doesn't comment on the issue, since a
-comment would add a GitHub call that can fail on the landing path. When `gh`
+closes the issue, only reverts may land. Every commit in the landing must:
+
+- carry a line `Fixes-trunk-red: #N` naming an open `trunk-red` issue;
+- be a `git revert`, with its `This reverts commit SHA.` line, of a commit
+  on trunk that landed after trunk's last green run (the newest trunk commit
+  whose workflow runs all passed, read with `gh run list --branch trunk`);
+- touch only files the reverted commit touched.
+
+The message alone is never enough: the gate checks the reverted commit
+itself. A repair that isn't such a revert needs the owner's explicit
+approval. The refusal names the issue and each refused commit with its
+reason, and the gate log marks each revert it lets through with
+`TRUNK-RED REPAIR: COMMIT reverts SHA for #N`. The gate doesn't comment on
+the issue, since a comment would add a GitHub call that can fail on the landing path. When `gh`
 is missing, isn't signed in, runs out of time or fails, or the remote isn't
 on GitHub, Tier 1 refuses the landing too and says why; run `gh auth status`,
 fix what it reports and land again. No setting turns the check off. Tests

@@ -32,6 +32,11 @@ impl Gate {
             r#"#!/bin/sh
 printf '%s\n' "$*" >> "$FAKE_GH_LOG"
 if [ -n "${FAKE_GH_ERROR:-}" ]; then echo "$FAKE_GH_ERROR" >&2; exit 4; fi
+if [ "$1 $2" = "run list" ]; then
+  if [ -n "${FAKE_RUNS_ERROR:-}" ]; then echo "$FAKE_RUNS_ERROR" >&2; exit 1; fi
+  printf '%s\n' "$FAKE_RUNS"
+  exit 0
+fi
 printf '%s\n' "$FAKE_ISSUES"
 "#,
         );
@@ -52,6 +57,29 @@ printf '%s\n' "$FAKE_ISSUES"
     }
 
     fn run(&self, base: &str, issues: Value, gh_error: Option<&str>) -> (Output, Vec<String>) {
+        self.run_with(base, issues, gh_error, &[])
+    }
+
+    fn write(&self, path: &str, text: &str, message: &str) -> String {
+        fs::write(self.root.join(path), text).unwrap();
+        support::git(&self.root, &["add", path]);
+        support::git(&self.root, &["commit", "-qm", message]);
+        self.head()
+    }
+
+    fn head(&self) -> String {
+        support::git(&self.root, &["rev-parse", "HEAD"])
+            .trim()
+            .to_owned()
+    }
+
+    fn run_with(
+        &self,
+        base: &str,
+        issues: Value,
+        gh_error: Option<&str>,
+        env: &[(&str, String)],
+    ) -> (Output, Vec<String>) {
         let log = self.root.join("gh.log");
         let _ = fs::remove_file(&log);
         let output = Command::new("sh")
@@ -69,6 +97,7 @@ printf '%s\n' "$FAKE_ISSUES"
             .env("FAKE_GH_LOG", &log)
             .env("FAKE_ISSUES", issues.to_string())
             .env("FAKE_GH_ERROR", gh_error.unwrap_or(""))
+            .envs(env.iter().map(|(k, v)| (k, v)))
             .output()
             .unwrap();
         let calls = fs::read_to_string(&log).unwrap_or_default();
@@ -121,44 +150,170 @@ fn tier1_refuses_a_landing_while_a_trunk_red_issue_is_open() {
         "{error}"
     );
     assert!(error.contains("Fixes-trunk-red: #7"), "{error}");
-    assert!(error.contains("only a repair of #7 may land"), "{error}");
+    assert!(error.contains("only a revert"), "{error}");
+    assert!(error.contains("owner's explicit approval"), "{error}");
+    assert!(error.contains("docs: more"), "{error}");
+}
+
+struct Red {
+    gate: Gate,
+    old: String,
+    broke: String,
+    tip: String,
+    runs: Value,
+}
+
+impl Red {
+    fn new() -> Self {
+        let gate = Gate::new("https://github.com/acme/widgets");
+        let old = gate.write("docs/old.md", "old\n", "docs: old");
+        let green = gate.write("docs/green.md", "green\n", "docs: green");
+        let broke = gate.write("docs/a.md", "broken\n", "docs: break a");
+        let tip = gate.head();
+        let runs = json!([
+            {"headSha": broke, "status": "completed", "conclusion": "failure"},
+            {"headSha": green, "status": "completed", "conclusion": "success"},
+            {"headSha": old, "status": "completed", "conclusion": "success"},
+        ]);
+        Red {
+            gate,
+            old,
+            broke,
+            tip,
+            runs,
+        }
+    }
+
+    fn reset(&self) {
+        support::git(&self.gate.root, &["reset", "-q", "--hard", &self.tip]);
+    }
+
+    fn revert_message(sha: &str) -> String {
+        format!("Revert a commit\n\nThis reverts commit {sha}.\n\nFixes-trunk-red: #7")
+    }
+
+    fn land(&self) -> (Output, Vec<String>) {
+        self.gate.run_with(
+            &self.tip,
+            red(7),
+            None,
+            &[("FAKE_RUNS", self.runs.to_string())],
+        )
+    }
+
+    fn refused(&self, why: &str) {
+        let (output, _) = self.land();
+        assert!(!output.status.success(), "{why}: {output:?}");
+        let error = stderr(&output);
+        assert!(
+            error.contains("owner's explicit approval"),
+            "{why}: {error}"
+        );
+        assert!(error.contains(why), "{why}: {error}");
+        self.reset();
+    }
+}
+
+#[test]
+fn tier1_lets_a_trailered_revert_of_a_commit_after_the_last_green_run_land_while_trunk_is_red() {
+    let fx = Red::new();
+    let root = &fx.gate.root;
+    support::git(root, &["revert", "--no-commit", &fx.broke]);
+    support::git(root, &["commit", "-qm", &Red::revert_message(&fx.broke)]);
+    let revert = fx.gate.head();
+    let (output, calls) = fx.land();
+    assert!(output.status.success(), "{output:?}");
+    let log = String::from_utf8_lossy(&output.stdout);
     assert!(
-        error.contains("add the line only to that repair's commits"),
-        "{error}"
+        log.contains(&format!(
+            "land-gate: TRUNK-RED REPAIR: {} reverts {} for #7",
+            &revert[..12],
+            &fx.broke[..12]
+        )),
+        "{log}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.starts_with("run list -R acme/widgets --branch trunk ")),
+        "{calls:?}"
     );
 }
 
 #[test]
-fn tier1_lets_only_a_declared_trunk_red_repair_land_while_trunk_is_red() {
-    let gate = Gate::new("https://github.com/acme/widgets");
-    gate.commit("fix(ci): repair the red postsubmit\n\nFixes-trunk-red: #7");
-    let (output, _) = gate.run("HEAD^", red(7), None);
-    assert!(output.status.success(), "{output:?}");
-    let log = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        log.contains("land-gate: TRUNK-RED REPAIR: landing while trunk-red #7 is open"),
-        "{log}"
-    );
-    assert!(log.contains("fix(ci): repair the red postsubmit"), "{log}");
+fn tier1_refuses_a_trunk_red_repair_that_is_not_a_real_revert_of_a_commit_since_green() {
+    let fx = Red::new();
+    let root = &fx.gate.root;
 
-    let (output, _) = gate.run("HEAD^", red(8), None);
-    assert!(
-        !output.status.success(),
-        "a repair of #7 landed while #8 was open"
+    fx.gate.write(
+        "docs/a.md",
+        "fixed by hand\n",
+        "fix(docs): repair a\n\nFixes-trunk-red: #7",
     );
-    assert!(stderr(&output).contains("#8"), "{}", stderr(&output));
+    fx.refused("isn't a git revert");
 
-    gate.commit("docs: unrelated");
-    let (output, _) = gate.run("HEAD~2", red(7), None);
-    assert!(
-        !output.status.success(),
-        "an unrelated commit rode along with the repair"
+    fx.gate
+        .write("docs/old.md", "older\n", &Red::revert_message(&fx.old));
+    fx.refused("before trunk's last green run");
+
+    support::git(root, &["revert", "--no-commit", &fx.broke]);
+    fs::write(root.join("docs/extra.md"), "extra\n").unwrap();
+    support::git(root, &["add", "docs/extra.md"]);
+    support::git(root, &["commit", "-qm", &Red::revert_message(&fx.broke)]);
+    fx.refused("docs/extra.md");
+
+    support::git(root, &["checkout", "-qb", "side", &fx.old]);
+    let side = fx.gate.write("docs/a.md", "side\n", "docs: side");
+    support::git(root, &["checkout", "-q", "-"]);
+    fx.reset();
+    fx.gate
+        .write("docs/a.md", "a\n", &Red::revert_message(&side));
+    fx.refused("not on trunk");
+
+    let unknown = "0123456789abcdef0123456789abcdef01234567";
+    fx.gate
+        .write("docs/a.md", "a\n", &Red::revert_message(unknown));
+    fx.refused("not on trunk");
+
+    support::git(root, &["revert", "--no-commit", &fx.broke]);
+    support::git(
+        root,
+        &[
+            "commit",
+            "-qm",
+            &format!("Revert a commit\n\nThis reverts commit {}.", fx.broke),
+        ],
     );
-    assert!(
-        stderr(&output).contains("docs: unrelated"),
-        "{}",
-        stderr(&output)
+    fx.refused("Fixes-trunk-red");
+}
+
+#[test]
+fn tier1_refuses_a_trunk_red_revert_when_it_cannot_read_the_trunk_runs() {
+    let fx = Red::new();
+    let root = &fx.gate.root;
+    support::git(root, &["revert", "--no-commit", &fx.broke]);
+    support::git(root, &["commit", "-qm", &Red::revert_message(&fx.broke)]);
+    let (output, _) = fx.gate.run_with(
+        &fx.tip,
+        red(7),
+        None,
+        &[("FAKE_RUNS_ERROR", "HTTP 502: Bad Gateway".to_owned())],
     );
+    assert!(!output.status.success(), "{output:?}");
+    assert!(stderr(&output).contains("HTTP 502"), "{}", stderr(&output));
+
+    let (output, _) = fx.gate.run_with(
+        &fx.tip,
+        red(7),
+        None,
+        &[(
+            "FAKE_RUNS",
+            json!([{"headSha": fx.broke, "status": "completed", "conclusion": "failure"}])
+                .to_string(),
+        )],
+    );
+    assert!(!output.status.success(), "{output:?}");
+    assert!(stderr(&output).contains("green"), "{}", stderr(&output));
 }
 
 #[test]
