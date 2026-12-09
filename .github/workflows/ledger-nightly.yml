@@ -1,6 +1,8 @@
 name: Nightly ledger
 # The revert and flake ledger (plan items 4 and C): over the last day of
-# trunk, the commits landed, reverts of commits landed within 7 days, tests
+# trunk, the commits landed, reverts of commits landed within 7 days, owner
+# fix-ups of commits landed within 7 days (a commit whose message has a
+# `Fixes-landed: <SHA>` trailer naming the landed commit it fixes), tests
 # that passed only on a retry (nextest TRY 2 or later), runs that passed on
 # a rerun of the same commit (CI or GitHub infra, kept apart from reverts)
 # and trunk-red issues opened. It reports to the job summary and keeps the

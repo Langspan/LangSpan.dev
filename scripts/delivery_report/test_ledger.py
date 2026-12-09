@@ -89,6 +89,20 @@ class Ledger(unittest.TestCase):
         self.assertEqual(data["infra_reruns"], [{"run": 7, "sha": "a" * 40, "passed_on_attempt": 2}])
         self.assertEqual(data["trunk_red"], [{"number": 1391, "state": "CLOSED"}])
 
+    def test_counts_owner_fix_ups_by_their_trailer_within_a_week_of_the_landing(self):
+        old = self.commit("feat: old", "2026-12-01T00:00:00Z")
+        recent = self.commit("feat: recent", "2026-12-08T12:00:00Z")
+        self.commit(f"fix: recent's edge\n\nFixes-landed: {recent}", "2026-12-09T01:00:00Z")
+        self.commit(f"fix: old's edge\n\nFixes-landed: {old[:12]}", "2026-12-09T02:00:00Z")
+        self.commit(f"docs: mention it\n\nSee Fixes-landed: {recent} in prose", "2026-12-09T03:00:00Z")
+        out = self.root / "ledger.json"
+        self.assertEqual(self.run_ledger("--since", "2026-12-09T00:00:00Z", "--until", "2026-12-10T00:00:00Z",
+                                         "--out", str(out)), 0)
+        data = json.loads(out.read_text())
+        self.assertEqual([(r["fixed"], r["within_7d"]) for r in data["fixups"]],
+                         [(old[:12], False), (recent, True)])
+        self.assertEqual((data["fixups_within_7d"], data["reverts_within_7d"], data["revert_rate"]), (1, 0, 0.0))
+
     def test_an_empty_window_has_no_rate_and_an_unreadable_input_exits_two(self):
         self.commit("feat: before", "2026-12-01T00:00:00Z")
         out = self.root / "ledger.json"

@@ -9,6 +9,9 @@ with `gh` (this script makes no network call):
   reverts     commits in the window whose message says "This reverts commit SHA";
               within_7d when SHA was committed at most 7 days before its revert
   revert_rate reverts within 7 days over landed (null when nothing landed)
+  fixups      owner fix-ups: commits in the window with a `Fixes-landed: SHA` trailer
+              line, for a fix of a landed commit that is not a `git revert`;
+              within_7d when SHA was committed at most 7 days before the fix
   flaky       tests a nextest JUnit report under DIR records as failing a try
               and then passing (<flakyFailure>, no <failure>): TRY 2 or later
   infra_reruns trunk runs in FILE (`gh api .../runs` pages) that passed on a
@@ -29,6 +32,7 @@ import sys
 import xml.etree.ElementTree as ElementTree
 
 REVERTS = re.compile(r"This reverts commit ([0-9a-f]{7,40})")
+FIXES_LANDED = re.compile(r"^Fixes-landed:[ \t]*([0-9a-f]{7,40})[ \t]*$", re.MULTILINE)
 WEEK = 7 * 24 * 3600
 MAX_REPORT_BYTES = 64 * 1024 * 1024
 
@@ -61,14 +65,22 @@ def committed_at(sha):
         return None
 
 
-def reverts(landed, stamp_of=committed_at):
+def follow_ups(landed, pattern, field, stamp_of=committed_at):
     out = []
     for sha, stamp, message in landed:
-        for target in REVERTS.findall(message):
+        for target in pattern.findall(message):
             then = stamp_of(target)
-            out.append({"commit": sha, "reverted": target,
+            out.append({"commit": sha, field: target,
                         "within_7d": then is not None and 0 <= stamp - then <= WEEK})
     return out
+
+
+def reverts(landed, stamp_of=committed_at):
+    return follow_ups(landed, REVERTS, "reverted", stamp_of)
+
+
+def fixups(landed, stamp_of=committed_at):
+    return follow_ups(landed, FIXES_LANDED, "fixed", stamp_of)
 
 
 def flaky(directory):
@@ -104,13 +116,14 @@ def trunk_red(issues, since, until):
             for issue in issues if since <= when(issue["createdAt"]) < until]
 
 
-def ledger(since, until, landed, revert_rows, reports, flaky_rows, reruns, red):
+def ledger(since, until, landed, revert_rows, reports, flaky_rows, reruns, red, fixup_rows=()):
     within = sum(1 for row in revert_rows if row["within_7d"])
     return {
         "since": since.isoformat(), "until": until.isoformat(),
         "landed": len(landed),
         "reverts": revert_rows, "reverts_within_7d": within,
         "revert_rate": round(within / len(landed), 4) if landed else None,
+        "fixups": list(fixup_rows), "fixups_within_7d": sum(1 for row in fixup_rows if row["within_7d"]),
         "junit_reports": reports, "flaky": flaky_rows,
         "infra_reruns": reruns, "trunk_red": red,
     }
@@ -121,13 +134,17 @@ def markdown(data):
     lines = [
         f"### Revert and flake ledger, {data['since']} to {data['until']}",
         "",
-        "| landed | reverts within 7 days | revert rate | flaky retries | JUnit reports | infra reruns | trunk-red opened |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
-        f"| {data['landed']} | {data['reverts_within_7d']} | {rate} | {len(data['flaky'])} | "
+        "| landed | reverts within 7 days | revert rate | owner fix-ups within 7 days | flaky retries | JUnit reports "
+        "| infra reruns | trunk-red opened |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        f"| {data['landed']} | {data['reverts_within_7d']} | {rate} | {data['fixups_within_7d']} | {len(data['flaky'])} | "
         f"{data['junit_reports']} | {len(data['infra_reruns'])} | {len(data['trunk_red'])} |",
     ]
     for row in data["reverts"]:
         lines.append(f"- revert `{row['commit'][:10]}` of `{row['reverted'][:10]}`"
+                     + ("" if row["within_7d"] else " (landed over 7 days earlier, or unknown)"))
+    for row in data["fixups"]:
+        lines.append(f"- fix-up `{row['commit'][:10]}` of `{row['fixed'][:10]}`"
                      + ("" if row["within_7d"] else " (landed over 7 days earlier, or unknown)"))
     for row in data["flaky"]:
         lines.append(f"- flaky: `{row['test']}` ({row['report']})")
@@ -154,7 +171,7 @@ def main(argv):
         pages = json.load(open(args.runs, encoding="utf-8")) if args.runs else []
         issues = json.load(open(args.issues, encoding="utf-8")) if args.issues else []
         data = ledger(since, until, landed, reverts(landed), reports, flaky_rows,
-                      infra_reruns(pages, since, until), trunk_red(issues, since, until))
+                      infra_reruns(pages, since, until), trunk_red(issues, since, until), fixups(landed))
     except (OSError, ValueError, KeyError, ElementTree.ParseError, subprocess.CalledProcessError) as error:
         print(f"ledger: cannot read the inputs: {error}", file=sys.stderr)
         return 2
