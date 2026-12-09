@@ -123,6 +123,31 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
 }
 
 #[test]
+fn hosted_policy_holds_the_agent_guard_hooks_as_literal_paths_that_exist() {
+    let policy: serde_json::Value =
+        serde_json::from_str(&read(".langspan/promotion.json")).unwrap();
+    let paths: Vec<&str> = policy["hosted_policy"]
+        .as_array()
+        .expect("hosted_policy is a list")
+        .iter()
+        .map(|path| path.as_str().expect("each hosted path is a string"))
+        .collect();
+    for guard in [".claude/settings.json", ".claude/hooks"] {
+        assert!(paths.contains(&guard), "hosted_policy lacks {guard}");
+    }
+    for path in paths {
+        assert!(
+            !path.contains(['*', '?', '[']) && !path.ends_with('/'),
+            "{path}: trunk-hold.py and promotion admission compare hosted paths with --literal-pathspecs, so name a file or directory, not a glob"
+        );
+        assert!(
+            root().join(path).exists(),
+            "{path} is hosted policy but missing, so every merge group and promotion would be refused"
+        );
+    }
+}
+
+#[test]
 fn required_check_workflows_run_on_merge_queue_commits() {
     for name in ["check.yml", "content.yml", "test-integrity.yml"] {
         let text = workflow(name);
