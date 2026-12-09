@@ -23,15 +23,20 @@ for an owner-directed revert through the same gate. Promotion pull
 requests require the full suite. The budget and measurements are in
 [ADR 0061](0061-land-gate-matches-ci-full-lane.md#presubmit-and-postsubmit).
 
-**Amendment (9 December 2026).** The wire-contract lane runs `event_vectors`
-and `tolerant_responses` on `-p langspan-core` with a 55-second limit. Tier 1
-uses one 59-second budget for every change. `.langspan/land.json` sets
-`timeout_s` to 60. The move replaces the 8 December 2026 owner decision that
-raised the wire lane to 120 seconds, Tier 1 to 124 seconds and `timeout_s` to
-130 while those tests rebuilt `langspan` (57 to 75 seconds with every local
-build slot held). One cold build-and-run sample measured 35.1 seconds on
-`-p langspan` before the move and 15.0 seconds on `-p langspan-core` after
-the move.
+**Amendment (9 December 2026).** The `event_vectors` and `tolerant_responses`
+tests and the wire types moved into `langspan-core`. The wire-contract lane
+runs those tests on `-p langspan-core` with a 55-second limit. Tier 1 uses one
+59-second budget for every change. `.langspan/land.json` sets `timeout_s` to
+60. This amendment supersedes the 8 December 2026 owner decision that raised
+the wire lane to 120 seconds, Tier 1 to 124 seconds and `timeout_s` to 130
+while those tests rebuilt `langspan` (57 to 75 seconds with every local build
+slot held). Measured on a MacBook with a fresh empty Cargo target directory
+and no other build running (one sample each): building and running the wire
+tests cold took 35.1 seconds on `-p langspan` before the move and 15.0 seconds
+on `-p langspan-core` after the move. On the same machine (one sample each),
+the Tier 1 gate took 37.1 seconds cold and 15.6 seconds warm. The wire lane
+took 37.0 seconds in that cold run because it waited on the build lock held
+by `cargo check`.
 
 ## Context
 

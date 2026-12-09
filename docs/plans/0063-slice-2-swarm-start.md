@@ -335,7 +335,7 @@ Waves:
 
 - `crates/langspan-core/src/wake.rs` (the pattern to follow for `swarm.rs`; also `command.rs`, `event.rs` and `sessions.rs` next to it)
 - `src/hook/lifecycle.rs` (`attach_wake`, `SessionStart` and the `Stop` and `PostToolBatch` paths; `src/hook/workspace.rs` holds the workspace resolver)
-- `src/protocol.rs` (the `CAPABILITIES` table) and `tests/command_vectors.rs`
+- `crates/langspan-core/src/protocol.rs` (the `CAPABILITIES` table) and `tests/command_vectors.rs`
 - `src/cli/live.rs` (the interface slice 2 extends; also `src/cli/live/term.rs` and `src/cli/setup/native.rs::interactive`)
 - `src/dispatch/host.rs` (the existing fixed host command lines and bounded runner) and `src/cli/run/option_table.rs`
 
