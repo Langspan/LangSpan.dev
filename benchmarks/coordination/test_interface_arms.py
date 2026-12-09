@@ -19,12 +19,12 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import cost_report  # noqa: E402
-import driver  # noqa: E402
-import interface_arms  # noqa: E402
-import matrix  # noqa: E402
-import runner  # noqa: E402
-import tasks  # noqa: E402
+import cost_report  # noqa: E402 imported after the sys.path insert above
+import driver  # noqa: E402 imported after the sys.path insert above
+import interface_arms  # noqa: E402 imported after the sys.path insert above
+import matrix  # noqa: E402 imported after the sys.path insert above
+import runner  # noqa: E402 imported after the sys.path insert above
+import tasks  # noqa: E402 imported after the sys.path insert above
 
 
 def git(*args, cwd):

@@ -33,7 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import driver  # noqa: E402
+import driver  # noqa: E402 imported after the sys.path insert above
 
 VERSION = 1
 ARMS = ("shared", "langspan_shared")

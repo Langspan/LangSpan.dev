@@ -34,15 +34,15 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import backlog  # noqa: E402
-import codex_agent  # noqa: E402
-import interface_arms  # noqa: E402
-import runner  # noqa: E402
-import shared_checkout  # noqa: E402
-import stale_callers as stale  # noqa: E402
-import tasks as families  # noqa: E402
-import two_machines  # noqa: E402
-import variants  # noqa: E402
+import backlog  # noqa: E402 imported after the sys.path insert above
+import codex_agent  # noqa: E402 imported after the sys.path insert above
+import interface_arms  # noqa: E402 imported after the sys.path insert above
+import runner  # noqa: E402 imported after the sys.path insert above
+import shared_checkout  # noqa: E402 imported after the sys.path insert above
+import stale_callers as stale  # noqa: E402 imported after the sys.path insert above
+import tasks as families  # noqa: E402 imported after the sys.path insert above
+import two_machines  # noqa: E402 imported after the sys.path insert above
+import variants  # noqa: E402 imported after the sys.path insert above
 
 ARMS = ("worktrees", "awareness_only", "langspan")
 SHARED_ARMS = ("shared", "langspan_shared")
@@ -528,7 +528,7 @@ def land_tools(plan):
     the LangSpan arm's sessions that land by pushing."""
     if plan.get("arm") not in LANGSPAN_ARMS or not lands_by_pushing(plan) or not plan.get("langspan"):
         return ()
-    quote = lambda text: "'%s'" % str(text).replace("'", "'\\''")  # noqa: E731
+    quote = lambda text: "'%s'" % str(text).replace("'", "'\\''")  # noqa: E731 a one-line shell quoter
     return ("Bash(%s --state-dir %s land:*)" % (quote(plan["langspan"]), quote(plan["state_dir"])),
             "Bash(langspan land:*)")
 

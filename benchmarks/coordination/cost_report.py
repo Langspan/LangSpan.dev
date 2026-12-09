@@ -33,9 +33,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import driver  # noqa: E402
-import matrix  # noqa: E402
-import runner  # noqa: E402
+import driver  # noqa: E402 imported after the sys.path insert above
+import matrix  # noqa: E402 imported after the sys.path insert above
+import runner  # noqa: E402 imported after the sys.path insert above
 
 COSTS_SCHEMA_VERSION = 1
 TOKEN_ORDER = ("input", "cache_read", "cache_creation", "output")

@@ -14,7 +14,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-import ratchets  # noqa: E402
+import ratchets  # noqa: E402 imported after the sys.path insert above
 
 
 def fn(name, body_lines, vis="pub "):

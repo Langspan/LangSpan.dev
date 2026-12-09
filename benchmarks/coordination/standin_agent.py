@@ -62,9 +62,9 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import interface_arms  # noqa: E402
-import shared_checkout  # noqa: E402
-import tasks  # noqa: E402
+import interface_arms  # noqa: E402 imported after the sys.path insert above
+import shared_checkout  # noqa: E402 imported after the sys.path insert above
+import tasks  # noqa: E402 imported after the sys.path insert above
 
 HOOK_SECONDS = 30
 # How long a hook's process group has to end after SIGTERM, before SIGKILL.

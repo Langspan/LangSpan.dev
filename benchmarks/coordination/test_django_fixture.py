@@ -10,10 +10,10 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import django_fixture  # noqa: E402
-import django_grader  # noqa: E402
-import driver  # noqa: E402
-import interface_arms  # noqa: E402
+import django_fixture  # noqa: E402 imported after the sys.path insert above
+import django_grader  # noqa: E402 imported after the sys.path insert above
+import driver  # noqa: E402 imported after the sys.path insert above
+import interface_arms  # noqa: E402 imported after the sys.path insert above
 
 SYMBOL = "django.utils.text.phone2numeric"
 TARGET = "utils_tests.test_text"

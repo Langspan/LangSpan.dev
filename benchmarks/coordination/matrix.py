@@ -31,9 +31,9 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import driver  # noqa: E402
-import runner  # noqa: E402
-import tasks as families  # noqa: E402
+import driver  # noqa: E402 imported after the sys.path insert above
+import runner  # noqa: E402 imported after the sys.path insert above
+import tasks as families  # noqa: E402 imported after the sys.path insert above
 
 TRIAL_SECONDS = 4 * 3600
 Z95 = 1.959963984540054

@@ -29,10 +29,10 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import django_evidence as evidence  # noqa: E402
-import django_experiment as exp  # noqa: E402
-import driver  # noqa: E402
-import test_django_fixture  # noqa: E402
+import django_evidence as evidence  # noqa: E402 imported after the sys.path insert above
+import django_experiment as exp  # noqa: E402 imported after the sys.path insert above
+import driver  # noqa: E402 imported after the sys.path insert above
+import test_django_fixture  # noqa: E402 imported after the sys.path insert above
 
 
 class PublicEvidenceTests(unittest.TestCase):

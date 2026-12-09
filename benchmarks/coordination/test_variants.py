@@ -16,10 +16,10 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
-import driver  # noqa: E402
-import matrix  # noqa: E402
-import tasks  # noqa: E402
-import variants  # noqa: E402
+import driver  # noqa: E402 imported after the sys.path insert above
+import matrix  # noqa: E402 imported after the sys.path insert above
+import tasks  # noqa: E402 imported after the sys.path insert above
+import variants  # noqa: E402 imported after the sys.path insert above
 
 
 FULL_BRIEFING = "\n".join([

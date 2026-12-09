@@ -38,7 +38,7 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import driver  # noqa: E402
+import driver  # noqa: E402 imported after the sys.path insert above
 
 ARMS = ("langspan_refuse", "langspan_wait")
 AGENTS = ("standin", "claude")

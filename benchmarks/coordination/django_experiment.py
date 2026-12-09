@@ -39,11 +39,11 @@ REPO_ROOT = HERE.parents[1]
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-import django_fixture  # noqa: E402
-import django_grader  # noqa: E402
-import driver  # noqa: E402
-import interface_arms  # noqa: E402
-import runner  # noqa: E402
+import django_fixture  # noqa: E402 imported after the sys.path insert above
+import django_grader  # noqa: E402 imported after the sys.path insert above
+import driver  # noqa: E402 imported after the sys.path insert above
+import interface_arms  # noqa: E402 imported after the sys.path insert above
+import runner  # noqa: E402 imported after the sys.path insert above
 
 EXPECTED_CLAUDE_VERSION = "2.1.332"
 SCHEMA_VERSION = 1
