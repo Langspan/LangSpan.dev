@@ -224,15 +224,19 @@ gate and your own Cargo runs reuse one another's build in a shared target
 directory.
 Tier 1 refuses a landing while the repository it lands to has an open issue
 labeled `trunk-red`. It reads the repository from the URL of the remote that
-`.langspan/land.json` names (`origin` by default) and asks `gh issue list`,
-in a lane of its own with a 10 s limit, so the check adds no time to the
-gate. Only a repair lands while trunk is red: every commit in the landing
-needs a line `Fixes-trunk-red: #N` in its message, with an open `trunk-red`
-issue's number. The refusal names the issue and the commits without that
-line. When `gh` is missing, isn't signed in, times out or fails, or the
-remote isn't on GitHub, Tier 1 refuses the landing too and says why; run
-`gh auth status`, fix what it reports and land again. No setting turns the
-check off. Tests that run the gate put a fake `gh` first on `PATH`.
+`.langspan/land.json` names (`origin` by default) and asks `gh issue list`.
+The check runs beside the other lanes and has 10 s in all, so it adds no time
+to a passing gate, and a refusal stops the gate at once. Until the owner
+closes the issue, only a repair of it may land: each commit in that repair
+carries a line `Fixes-trunk-red: #N` with the issue's number. Add the line
+only to a real repair's commits. The refusal names the issue and the commits
+without the line, and the gate log marks each repair commit it lets through
+with `TRUNK-RED REPAIR`. The gate doesn't comment on the issue, since a
+comment would add a GitHub call that can fail on the landing path. When `gh`
+is missing, isn't signed in, runs out of time or fails, or the remote isn't
+on GitHub, Tier 1 refuses the landing too and says why; run `gh auth status`,
+fix what it reports and land again. No setting turns the check off. Tests
+that run the gate put a fake `gh` first on `PATH`.
 `scripts/land-precheck.py` leaves this check out, since it doesn't decide a
 landing.
 Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
@@ -426,20 +430,24 @@ or revert and closes the issue after the repaired postsubmit passes.
 
 Claude Code sessions in this repository can close an issue as completed only
 on green trunk CI. A `PreToolUse` hook in `.claude/settings.json` runs
-`.claude/hooks/issue-close.py` before each Bash call. A command without
-`gh issue close` passes at once, without a `gh` call, and
-`--reason "not planned"` always passes. For any other close the hook picks a
+`.claude/hooks/issue-close.py` before each Bash call. It reads each command
+on each line and between shell operators. A close is `gh issue close`, or
+`gh api` setting `repos/OWNER/REPO/issues/N` to `state=closed`. A command
+that closes no issue passes at once, without a `gh` call, and a close with
+reason "not planned" always passes. For any other close the hook picks a
 commit: the first 7 to 40 digit hex ID in `--comment` that is on
 `origin/trunk`, or else the head of `origin/trunk`. It lists that commit's
 workflow runs on `trunk` with `gh run list --branch trunk --commit SHA`, and
 denies the call, with the reason, unless every run finished with conclusion
-`success`. No runs, a run still in progress, a `gh` failure or an unknown
-`origin/trunk` deny it as well. Only the head of each update to `trunk` gets
-runs, so name that head in the comment, or leave the ID out to use the head
-of `origin/trunk`. The hook reads `-R`/`--repo`, an issue given as a URL,
-`--reason`/`-r` and `--comment`/`-c`. It checks only the Bash tool's
-commands: `close_issue` in `.langspan/land.json` runs from `langspan land`
-and doesn't pass through it.
+`success`. No runs, a run still in progress, a `gh` failure, an unknown
+`origin/trunk`, an error in the hook or a check that takes over 20 s deny it
+as well, because Claude Code runs a call whose hook fails or times out. Only
+the head of each update to `trunk` gets runs, so name that head in the
+comment, or leave the ID out to use the head of `origin/trunk`. The hook
+takes the repository from `-R`/`--repo` (before or after `issue close`), an
+issue URL, the API path or a `GH_REPO=` prefix. It checks only the Bash
+tool's commands: `close_issue` in `.langspan/land.json` runs from
+`langspan land` and doesn't pass through it.
 
 Repositories opt into promotion checks with `.langspan/promotion.json`,
 alongside the version 1 landing configuration. It identifies the push workflow,
