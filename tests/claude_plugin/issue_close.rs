@@ -158,7 +158,7 @@ fn the_repository_settings_run_the_issue_close_guard_before_every_bash_call() {
 }
 
 #[test]
-fn closing_as_not_planned_passes_without_asking_github() {
+fn closing_as_not_planned_reads_only_the_labels_and_passes_without_trunk_red() {
     let f = Fixture::new();
     for command in [
         r#"gh issue close 12 --reason "not planned""#,

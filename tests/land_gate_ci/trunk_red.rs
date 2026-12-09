@@ -32,6 +32,11 @@ impl Gate {
             r#"#!/bin/sh
 printf '%s\n' "$*" >> "$FAKE_GH_LOG"
 if [ -n "${FAKE_GH_ERROR:-}" ]; then echo "$FAKE_GH_ERROR" >&2; exit 4; fi
+case "$*" in *macos-postmerge*)
+  if [ -n "${FAKE_MAC_ERROR:-}" ]; then echo "$FAKE_MAC_ERROR" >&2; exit 1; fi
+  printf '%s\n' "${FAKE_MAC_RUNS:-[]}"
+  exit 0 ;;
+esac
 if [ "$1 $2" = "run list" ]; then
   if [ -n "${FAKE_RUNS_ERROR:-}" ]; then echo "$FAKE_RUNS_ERROR" >&2; exit 1; fi
   printf '%s\n' "$FAKE_RUNS"
@@ -158,9 +163,12 @@ fn tier1_refuses_a_landing_while_a_trunk_red_issue_is_open() {
 struct Red {
     gate: Gate,
     old: String,
+    green: String,
     broke: String,
     tip: String,
     runs: Value,
+    issues: Value,
+    mac: Value,
 }
 
 impl Red {
@@ -178,9 +186,12 @@ impl Red {
         Red {
             gate,
             old,
+            green,
             broke,
             tip,
             runs,
+            issues: red(7),
+            mac: json!([]),
         }
     }
 
@@ -195,10 +206,34 @@ impl Red {
     fn land(&self) -> (Output, Vec<String>) {
         self.gate.run_with(
             &self.tip,
-            red(7),
+            self.issues.clone(),
             None,
-            &[("FAKE_RUNS", self.runs.to_string())],
+            &[
+                ("FAKE_RUNS", self.runs.to_string()),
+                ("FAKE_MAC_RUNS", self.mac.to_string()),
+            ],
         )
+    }
+
+    fn revert(&self, target: &str, message: &str) -> String {
+        let root = &self.gate.root;
+        support::git(root, &["revert", "--no-commit", target]);
+        support::git(root, &["commit", "-qm", message]);
+        self.gate.head()
+    }
+
+    fn macos_only_red(&mut self) {
+        let run = |sha: &str, conclusion: &str| json!({"headSha": sha, "status": "completed", "conclusion": conclusion});
+        self.runs = json!([
+            run(&self.broke, "success"),
+            run(&self.green, "success"),
+            run(&self.old, "success")
+        ]);
+        self.mac = json!([run(&self.broke, "failure"), run(&self.green, "success")]);
+        self.issues[0]["body"] = json!(format!(
+            "Hold promotion at `{}`. [Check run](https://github.com/acme/widgets/actions/runs/1)\n\nmacOS post-merge failure.",
+            self.broke
+        ));
     }
 
     fn refused(&self, why: &str) {
@@ -260,7 +295,26 @@ fn tier1_refuses_a_trunk_red_repair_that_is_not_a_real_revert_of_a_commit_since_
     fs::write(root.join("docs/extra.md"), "extra\n").unwrap();
     support::git(root, &["add", "docs/extra.md"]);
     support::git(root, &["commit", "-qm", &Red::revert_message(&fx.broke)]);
-    fx.refused("docs/extra.md");
+    fx.refused("not an exact revert");
+
+    fx.gate.write(
+        "docs/a.md",
+        "fixed by hand\n",
+        &Red::revert_message(&fx.broke),
+    );
+    fx.refused("not an exact revert");
+
+    support::git(root, &["rm", "-q", "docs/a.md"]);
+    support::git(root, &["commit", "-qm", &Red::revert_message(&fx.broke)]);
+    fx.refused("not an exact revert");
+
+    fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
+    fx.gate.write(
+        "docs/b.md",
+        "rides along\n",
+        "docs: ride along\n\nFixes-trunk-red: #7",
+    );
+    fx.refused("docs: ride along");
 
     support::git(root, &["checkout", "-qb", "side", &fx.old]);
     let side = fx.gate.write("docs/a.md", "side\n", "docs: side");
@@ -370,4 +424,70 @@ fn tier1_refuses_at_once_while_trunk_is_red_without_waiting_for_the_slow_lanes()
         "{:?}",
         started.elapsed()
     );
+}
+
+#[test]
+fn tier1_refuses_a_revert_whose_trailer_names_an_issue_that_is_not_open() {
+    let mut fx = Red::new();
+    fx.issues = red(8);
+    fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
+    let (output, _) = fx.land();
+    assert!(!output.status.success(), "{output:?}");
+    let error = stderr(&output);
+    assert!(error.contains("#8"), "{error}");
+    assert!(
+        error.contains("no `Fixes-trunk-red` line for an open"),
+        "{error}"
+    );
+}
+
+#[test]
+fn tier1_refuses_a_revert_conflict_resolved_by_hand() {
+    let mut fx = Red::new();
+    fx.gate
+        .write("docs/a.md", "broken and edited\n", "docs: edit a again");
+    fx.tip = fx.gate.head();
+    fx.gate
+        .write("docs/a.md", "a\n", &Red::revert_message(&fx.broke));
+    fx.refused("not an exact revert");
+}
+
+#[test]
+fn tier1_reads_the_red_commit_from_the_issue_when_only_macos_failed() {
+    let mut fx = Red::new();
+    fx.macos_only_red();
+    let revert = fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
+    let (output, calls) = fx.land();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains(&format!(
+            "TRUNK-RED REPAIR: {} reverts {} for #7",
+            &revert[..12],
+            &fx.broke[..12]
+        )),
+        "{output:?}"
+    );
+    assert!(
+        calls
+            .iter()
+            .any(|call| call.contains("--workflow macos-postmerge.yml")),
+        "{calls:?}"
+    );
+    fx.reset();
+
+    fx.revert(&fx.old, &Red::revert_message(&fx.old));
+    fx.refused("before");
+
+    fx.revert(&fx.broke, &Red::revert_message(&fx.broke));
+    let (output, _) = fx.gate.run_with(
+        &fx.tip,
+        fx.issues.clone(),
+        None,
+        &[
+            ("FAKE_RUNS", fx.runs.to_string()),
+            ("FAKE_MAC_ERROR", "HTTP 502".to_owned()),
+        ],
+    );
+    assert!(!output.status.success(), "{output:?}");
+    assert!(stderr(&output).contains("HTTP 502"), "{}", stderr(&output));
 }

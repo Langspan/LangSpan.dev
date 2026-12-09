@@ -230,17 +230,25 @@ to a passing gate, and an open issue stops the gate at once. Until the owner
 closes the issue, only reverts may land. Every commit in the landing must:
 
 - carry a line `Fixes-trunk-red: #N` naming an open `trunk-red` issue;
-- be a `git revert`, with its `This reverts commit SHA.` line, of a commit
-  on trunk that landed after trunk's last green run (the newest trunk commit
-  whose workflow runs all passed, read with `gh run list --branch trunk`);
-- touch only files the reverted commit touched.
+- say `This reverts commit SHA.`, as `git revert` writes it, for a commit
+  on trunk;
+- hold exactly that commit reverted onto its parent, with no conflict, so
+  it changes nothing else;
+- revert a commit that broke trunk. When the issue names the red commit
+  (`Hold promotion at SHA`, as both trunk-red reporters write it), that is
+  the red commit or an ancestor of it newer than its newest ancestor that
+  passed both the trunk runs and the macOS post-merge runs. When the issue
+  names none, it is a commit that landed after trunk's last green run.
 
-The message alone is never enough: the gate checks the reverted commit
-itself. A repair that isn't such a revert needs the owner's explicit
+The message alone is never enough: the gate rebuilds the revert itself.
+Merge reverts (`git revert -m 1`) and reverts made with `revert.reference`
+write other messages and are refused. A repair that isn't such a revert
+needs the owner's explicit
 approval. The refusal names the issue and each refused commit with its
 reason, and the gate log marks each revert it lets through with
 `TRUNK-RED REPAIR: COMMIT reverts SHA for #N`. The gate doesn't comment on
-the issue, since a comment would add a GitHub call that can fail on the landing path. When `gh`
+the issue, since a comment would add a GitHub call that can fail on the
+landing path. When `gh`
 is missing, isn't signed in, runs out of time or fails, or the remote isn't
 on GitHub, Tier 1 refuses the landing too and says why; run `gh auth status`,
 fix what it reports and land again. No setting turns the check off. Tests
