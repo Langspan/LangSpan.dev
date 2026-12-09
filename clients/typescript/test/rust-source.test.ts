@@ -97,12 +97,13 @@ test("the error codes are the ones ErrorCode writes", () => {
 });
 
 test("the version, frame limit and capabilities are the coordinator's", () => {
+  const coreProtocol = read("crates/langspan-core/src/protocol.rs");
   const protocol = read("src/protocol.rs");
-  const current = /^pub const PROTOCOL_VERSION: u16 = PROTOCOL_VERSION_(\d+);$/m.exec(protocol);
+  const current = /^pub const PROTOCOL_VERSION: u16 = PROTOCOL_VERSION_(\d+);$/m.exec(coreProtocol);
   assert.equal(PROTOCOL_VERSION, Number(current?.[1]));
   const frame = /^pub const MAX_FRAME_BYTES: usize = ([\d_]+);$/m.exec(protocol)?.[1]?.replaceAll("_", "");
   assert.equal(MAX_FRAME_BYTES, Number(frame));
-  const start = protocol.indexOf("pub const CAPABILITIES");
-  const table = protocol.slice(start, protocol.indexOf("];", start));
+  const start = coreProtocol.indexOf("pub const CAPABILITIES");
+  const table = coreProtocol.slice(start, coreProtocol.indexOf("];", start));
   assert.deepEqual([...CAPABILITIES], [...table.matchAll(/^ {4}\("(\w+)", /gm)].map((m) => m[1]));
 });

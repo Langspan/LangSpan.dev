@@ -28,6 +28,7 @@ BranchObservation
 BranchTip
 Briefing
 BriefingStats
+CAPABILITIES
 CHECKOUT_RUN_GRACE_MS
 CLAUDE_CODE_HOST
 CODEX_HOST
@@ -48,6 +49,7 @@ CallBreak
 CallCount
 CallSite
 Callers
+Capabilities
 ChangeKind
 ChangeRow
 ChangedPath
@@ -318,6 +320,7 @@ NoteRow
 NoticeRecipient
 NoticeRow
 NoticeVia
+OLDEST_PROTOCOL_VERSION
 OTHER_HOST
 Observation
 ObservedFile
@@ -335,6 +338,14 @@ PENDING
 PRESENCE_PATHS
 PRESENCE_WINDOW_MS
 PROMOTION_CHECK
+PROTOCOL_VERSION
+PROTOCOL_VERSION_10
+PROTOCOL_VERSION_4
+PROTOCOL_VERSION_5
+PROTOCOL_VERSION_6
+PROTOCOL_VERSION_7
+PROTOCOL_VERSION_8
+PROTOCOL_VERSION_9
 PUBLICATION_BYTES
 PartKind
 PartialFile
@@ -426,7 +437,9 @@ ReportHost
 ReportKnown
 ReportQuery
 ReportSession
+Request
 Reservation
+Response
 RetractedMessage
 Reversal
 ReversalKind

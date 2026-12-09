@@ -5,7 +5,7 @@ use langspan_core::Event as E;
 use langspan_core::{
     Command, ContextUse, Event, Outcome, RecordedEvent, SessionActivity, StatusRecord,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader, Read};
@@ -15,36 +15,12 @@ pub(crate) use subscribe::{
     Frame, ResyncReason, SUBSCRIPTIONS, SubscribeCommand, SubscribeRequest, encode_frame,
 };
 
-/// The version changes only for a breaking change: a field removed or
-/// redefined, or a capability withdrawn. A new wire field adds a line to
-/// `CAPABILITIES` instead (ADR 0037). Versions 3 to 10 are frozen shapes,
-/// each mapped to its capability set by that table.
-pub const PROTOCOL_VERSION: u16 = PROTOCOL_VERSION_10;
-/// Roadmap A11's version, which added the outline reads.
-pub const PROTOCOL_VERSION_10: u16 = 10;
-/// Roadmap E1's version, answered in its own shape.
-pub const PROTOCOL_VERSION_9: u16 = 9;
-/// Issue #262's version, answered in its own shape.
-pub const PROTOCOL_VERSION_8: u16 = 8;
-/// Issue #222's version, answered in its own shape.
-pub const PROTOCOL_VERSION_7: u16 = 7;
-/// Roadmap F5's version, answered in its own shape.
-pub const PROTOCOL_VERSION_6: u16 = 6;
-/// The version of roadmap H9 and issue #214, answered in its own shape.
-pub const PROTOCOL_VERSION_5: u16 = 5;
-/// Roadmap D7's version, answered in its own shape.
-pub const PROTOCOL_VERSION_4: u16 = 4;
-/// The earliest version the daemon still answers, in that version's shape
-/// (`encode_for`), so that a client of an earlier build keeps working after
-/// the daemon is upgraded.
-pub const OLDEST_PROTOCOL_VERSION: u16 = 3;
+pub use langspan_core::{
+    Capabilities, OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION, PROTOCOL_VERSION_4,
+    PROTOCOL_VERSION_5, PROTOCOL_VERSION_6, PROTOCOL_VERSION_7, PROTOCOL_VERSION_8,
+    PROTOCOL_VERSION_9, PROTOCOL_VERSION_10, Request, Response,
+};
 
-/// Every capability this build knows, one line each in name order, with the
-/// first version whose clients have it without naming it (ADR 0037). A
-/// capability added from now on has `None`: only a client that names it
-/// gets it. The ADR's table lists the fields each one gates and the item
-/// that added it. No line carries a trailing comment: rustfmt aligns those
-/// across lines, so a new one would touch its neighbors.
 pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("anchored_notes", Some(PROTOCOL_VERSION_9)),
     ("briefing_memory", Some(PROTOCOL_VERSION_7)),
@@ -108,75 +84,10 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("worked_examples", None),
 ];
 
-const _: () = assert!(CAPABILITIES.len() <= 64, "Capabilities is a 64-bit set");
-
-/// `chained_events`' bit: its place in `CAPABILITIES`, which a test checks.
-const CHAINED_EVENTS: u64 = 1 << 4;
-
-/// A set of capabilities from `CAPABILITIES`: what a request is granted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Capabilities(u64);
-
-impl Capabilities {
-    /// Every capability this build knows.
-    pub const ALL: Self = Self(u64::MAX >> (64 - CAPABILITIES.len()));
-
-    /// What this build's own requests name (`Request::new`): all but
-    /// `chained_events`, whose links only a client that checks the log's
-    /// chain reads, and which make each event page hold fewer events.
-    pub(crate) const OWN: Self = Self(Self::ALL.0 & !CHAINED_EVENTS);
-
-    /// Whether a client granted this set reads every field: it lacks at most
-    /// `chained_events`, which only adds the links of a page's events.
-    pub(crate) fn reads_every_field(self) -> bool {
-        self.0 | CHAINED_EVENTS == Self::ALL.0
-    }
-
-    /// What a request of `version` that names `named` is granted: the named
-    /// capabilities this build knows, or its version's when it names none.
-    /// Names this build does not know are ignored.
-    pub fn negotiate(version: u16, named: Option<&[String]>) -> Self {
-        let mut granted = 0;
-        for (bit, (name, since)) in CAPABILITIES.iter().enumerate() {
-            let has = match named {
-                Some(named) => named.iter().any(|asked| asked == name),
-                None => since.is_some_and(|since| version >= since),
-            };
-            if has {
-                granted |= 1 << bit;
-            }
-        }
-        Self(granted)
-    }
-
-    /// Whether `name`, a capability of `CAPABILITIES`, is granted.
-    pub fn has(self, name: &str) -> bool {
-        let bit = CAPABILITIES.iter().position(|(known, _)| *known == name);
-        debug_assert!(bit.is_some(), "{name} is not in CAPABILITIES");
-        bit.is_some_and(|bit| self.0 & (1 << bit) != 0)
-    }
-
-    /// Whether a client granted this set reads what `needs` names. One of
-    /// version V that names none holds exactly the capabilities whose
-    /// "since" is at most V, and each version from 4 to 10 added one, so
-    /// holding all of them is holding version V or later.
-    fn reads(self, needs: Needs) -> bool {
-        match needs {
-            Needs::Version(version) => {
-                let of = Self::negotiate(version, None).0;
-                self.0 & of == of
-            }
-            Needs::Capability(name) => self.has(name),
-        }
-    }
-
-    /// The granted names, in the table's order.
-    pub fn names(self) -> Vec<String> {
-        CAPABILITIES
-            .iter()
-            .filter(|(name, _)| self.has(name))
-            .map(|(name, _)| (*name).to_string())
-            .collect()
+fn reads(granted: Capabilities, needs: Needs) -> bool {
+    match needs {
+        Needs::Version(version) => granted.reads_version(version),
+        Needs::Capability(name) => granted.has(name),
     }
 }
 
@@ -449,7 +360,7 @@ fn without_unread_events(granted: Capabilities, outcome: &mut Outcome) -> usize 
 /// Whether a client granted `granted` reads `event`'s type: the store pages
 /// by it, so that events left out of a reply do not fill the page.
 pub(crate) fn reads_event(granted: Capabilities, event: &Event) -> bool {
-    granted.has("opaque_events") || granted.reads(event_needs(event))
+    granted.has("opaque_events") || reads(granted, event_needs(event))
 }
 
 /// `record`'s JSON as a client of `version` that names no capabilities
@@ -1258,72 +1169,6 @@ fn without_renames(value: &mut Value) {
 }
 pub const MAX_FRAME_BYTES: usize = 65_536;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct Request {
-    pub version: u16,
-    pub request_id: String,
-    pub command: Command,
-    /// The capabilities the client reads (ADR 0037). A client of version 3
-    /// to 10 from before the handshake names none and is granted its
-    /// version's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capabilities: Option<Vec<String>>,
-}
-
-impl Request {
-    /// A request at the current protocol version, naming every capability
-    /// this build reads but `chained_events` (`Capabilities::OWN`). Build
-    /// every request through this, so a new field is added here and not at
-    /// each call site.
-    pub fn new(request_id: impl Into<String>, command: Command) -> Self {
-        Self {
-            version: PROTOCOL_VERSION,
-            request_id: request_id.into(),
-            command,
-            capabilities: Some(Capabilities::OWN.names()),
-        }
-    }
-
-    /// The same request at another protocol version, as a client of that
-    /// version from before capabilities would send it: naming none.
-    #[must_use]
-    pub fn with_version(mut self, version: u16) -> Self {
-        self.version = version;
-        self.capabilities = None;
-        self
-    }
-}
-
-/// An answer. On the wire, the answer to a request that named a
-/// capability the daemon does not know also carries `capabilities`, the
-/// names granted (`encode_with`); the client reads it before the response.
-/// A client ignores the fields it does not know in a response, its outcome
-/// and the objects only responses carry (`tolerant_responses`, ADR 0015).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct Response {
-    pub version: u16,
-    pub request_id: String,
-    pub replayed: bool,
-    pub generation: u64,
-    pub lease_valid: Option<bool>,
-    pub outcome: Outcome,
-}
-
-impl Response {
-    /// The same response carrying another outcome: an answer cut to fit.
-    pub fn with_outcome(&self, outcome: Outcome) -> Self {
-        Self {
-            version: self.version,
-            request_id: self.request_id.clone(),
-            replayed: self.replayed,
-            generation: self.generation,
-            lease_valid: self.lease_valid,
-            outcome,
-        }
-    }
-}
-
 pub fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>, crate::Error> {
     let mut bytes = serde_json::to_vec(value)?;
     if bytes.len() >= MAX_FRAME_BYTES {
@@ -1365,10 +1210,13 @@ mod tests {
                 "capabilities": Capabilities::OWN.names(),
             })
         );
-        assert_eq!(
-            Capabilities(Capabilities::ALL.0 ^ Capabilities::OWN.0).names(),
-            ["chained_events"]
-        );
+        assert_eq!(CAPABILITIES, langspan_core::CAPABILITIES);
+        let omitted: Vec<String> = Capabilities::ALL
+            .names()
+            .into_iter()
+            .filter(|name| !Capabilities::OWN.has(name))
+            .collect();
+        assert_eq!(omitted, ["chained_events"]);
         assert!(Capabilities::OWN.reads_every_field() && Capabilities::ALL.reads_every_field());
         let older = request.with_version(3);
         assert_eq!(older.version, 3);

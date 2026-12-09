@@ -1,18 +1,7 @@
-//! Issue #332: the current client ignores a field it does not know at every
-//! level of a response, except in the objects the store or a request also
-//! carries, which stay strict (ADR 0015). Pure parsing of the committed
-//! vectors: no daemon, socket or repository.
-
 use langspan::protocol::{CAPABILITIES, Request, Response};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-/// Places in the response vectors that still reject an unknown field, as
-/// `fixture pointer` with each array index written `N`. Each is an object an
-/// event or the derived state also carries (a lease, a session, a check
-/// record, an interface change, a message's recipient, a recorded event and
-/// the like), which the store replays; it stays strict until those readers
-/// are tolerant.
 const STRICT: &[&str] = &[
     "admitted-outcome-v10.json /outcome/lease",
     "adopted-outcome-v10.json /outcome/adoption",
@@ -134,7 +123,6 @@ const STRICT: &[&str] = &[
     "write-check-outcome-v10.json /outcome/check/paths/N/unread_lines/N/lines/N",
 ];
 
-/// Every object in `value`, as JSON pointers.
 fn objects(value: &Value, at: String, out: &mut Vec<String>) {
     match value {
         Value::Object(map) => {
@@ -153,9 +141,6 @@ fn objects(value: &Value, at: String, out: &mut Vec<String>) {
     }
 }
 
-/// For each vector whose name contains one of `kinds`: checks that `reads`
-/// accepts it as committed, then adds a field to each of its objects in turn.
-/// Returns the places where `reads` rejected that and where it accepted it.
 fn with_an_unknown_field(
     kinds: &[&str],
     reads: impl Fn(Value) -> Result<(), String>,
@@ -220,8 +205,6 @@ fn every_response_object_ignores_a_field_it_does_not_know_unless_stored() {
     );
 }
 
-/// Requests, which the daemon reads, and events, which the store replays,
-/// reject an unknown field at every level.
 #[test]
 fn requests_and_events_reject_a_field_they_do_not_know_at_every_level() {
     let (requests, accepted) = with_an_unknown_field(&["-command-v", "-request-v"], |wire| {

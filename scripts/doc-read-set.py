@@ -8,7 +8,7 @@ import sys
 GENERATED = (
     "README.md", "docs/claims.json", "docs/feature-map.json", "docs/feature-map.md",
     "docs/tables/readme-result.txt", "docs/usage/mcp.md", "docs/usage/retries-and-recovery.md",
-    "docs/adr/0037-protocol-capabilities.md", "src/protocol.rs", "scripts/gen-docs.py",
+    "docs/adr/0037-protocol-capabilities.md", "crates/langspan-core/src/protocol.rs", "scripts/gen-docs.py",
     "docs/evidence/k1-private-decision/results.md", "docs/evidence/k1-shared-checkout-n10/results.md",
     "docs/tables/mcp-tools", "docs/tables/capabilities", "fixtures/event-types",
 )

@@ -3278,7 +3278,7 @@ fn a_check_is_recorded_without_findings_by_a_daemon_without_them() {
 /// name order, and Git merges the two additions without a conflict.
 #[test]
 fn two_new_capabilities_are_added_on_lines_of_their_own() {
-    let source = include_str!("../src/protocol.rs");
+    let source = include_str!("../crates/langspan-core/src/protocol.rs");
     let start = source.find("pub const CAPABILITIES").expect("the table");
     let body: Vec<String> = source[start..]
         .lines()
