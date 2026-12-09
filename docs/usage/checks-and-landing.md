@@ -248,24 +248,43 @@ venv an error (exit 2), and a parse engine that times out or fails then fails
 closed: `findings` gains a `parse_engine_incomplete` finding (in neither
 engine's verdict) and the run exits 1,
 so the change goes to review instead of passing on the text engine alone.
+`--deadline SECONDS` bounds the parse engine; Tier 1 passes 1.5 s, and without
+the flag it is 60 s, because a CI run starts with a cold cache and a large diff
+must not time out at random under `--require-parse`.
 `diff --engine text|parse` runs one engine. The pull request workflow below
 still runs the text engine alone.
 
 Besides removed tests and assertions, the parse engine keeps an assertion or a
 helper call only if it runs under no condition it lacked before. A new `if`,
-`else`, `match` arm or loop around it flags, as does a closure nobody visibly
-calls or an earlier `if c { return; }` or `let ... else { return }`; a
-reformatted or removed condition is fine, and a closure bound to a name the
-test calls, called in place, or passed to a function counts as called. A test
-that stops calling a helper that asserts flags, including a helper in an
+`else`, `match` arm or loop around it flags, as does a closure not known to run
+or an earlier `if c { return; }` or `let ... else { return }`; a reformatted or
+removed condition is fine. A closure, or a function passed by name, runs when
+it is called in place, bound to a name the function then calls, or passed to a
+known invoker: `for_each`, `try_for_each`, `fold`, `try_fold`, `any`, `all`,
+`find`, `find_map`, `position`, `rposition`, `retain`, `retain_mut`, the
+`sort_by`/`sort_unstable_by` and `max_by`/`min_by` families, `reduce`,
+`partition`, `unwrap_or_else`, `map_or_else`, `map_or`, `or_else`, `and_then`,
+`get_or_insert_with`, `or_insert_with(_key)`, `spawn`, `scope` and
+`catch_unwind`. A lazy adapter (`map`, `filter`, `filter_map`, `flat_map`,
+`inspect`, `take_while`, `skip_while`, `map_while`, `scan`, `from_fn`,
+`repeat_with`, `successors`) counts only when the same chain ends in a consumer
+(`collect`, `count`, `sum`, `product`, `last`, `nth`, an eager invoker, `max`,
+`min`, `unzip`), is passed to `extend` or a consumer, or is what a `for` loop
+iterates. Anything else is a condition.
+
+A test that stops calling a helper that asserts flags, including a helper in an
 unchanged file of the same crate directory (looked up with `git grep` only for
-the dropped names and cached by blob), unless the helper's assertions moved
-into the test under the call's conditions; a local variable of the helper's
-name does not keep the call. An assertion that moved into a function the test
-calls (defined in a changed file) is kept, and so is one that only gained the
-same tokens as a new argument of a function whose parameter count grew by
-that many, at every such assertion: the macro and the rest of the checked
-expression are unchanged, so it still checks the same result of the same call.
+the dropped names and cached by blob; if the lookup fails, the dropped call
+flags and `engine_warning` says so), unless the helper's assertions moved into
+the test under the call's conditions; a local variable of the helper's name
+does not keep the call. An assertion that moved into a function the test now
+calls (a call, to a function defined in a changed file) is kept only when each
+parameter the moved assertion uses is passed the expression the test's
+assertion had in its place, and the assertion uses no local of that function:
+`assert_eq!(x, 1)` moved into `check(x)` is kept, into `check(1)` it flags. An
+edited assertion always flags, even one that only gained an argument when a
+function's signature grew: in a 50-commit sample, excusing that changed no
+commit's verdict, while an inserted tolerance or mode can loosen the check.
 
 A `cfg` newly gating a test or its module that does not always hold flags
 (`new_cfg_gate`, such as `feature = "x"`, a platform, or a name `build.rs`
@@ -273,8 +292,9 @@ declares). A test renamed with an unchanged body is listed under
 `renamed_tests` and is not a finding, unless a `::`-suffix of its full nextest
 name (module path from the file, then the inline modules) matches a
 `test(...)` filter in `.config/nextest.toml` (such as the `slow_` prefix the
-fast lane skips) or a test the quarantine named in `.langspan/land.json`
-lists, at the base or head, or either file cannot be read: then it is a
+fast lane skips) or an entry of the quarantine named in `.langspan/land.json`
+(its full test name, in the same test binary when the file tells which), at
+the base or head, or either file cannot be read: then it is a
 `renamed_into_filter` finding. Other selection by name (a script's own
 pattern, say) is not covered. It ignores assertions after a `return;` in the
 same block, inside a nested `fn`, under `if false` or `if !true`, under a
@@ -283,10 +303,11 @@ same block, inside a nested `fn`, under `if false` or `if !true`, under a
 
 Known limits: a condition that is false but not written as a literal
 (`if 1 == 2`); a loop whose header changed to iterate nothing (`0..0`), since
-a loop counts by its pattern; a closure passed to a function that never calls
-it, unless the function only stores or drops it (`drop`, `new`, `Some`,
-inserting it into a collection); a quiet early exit through `?`, `break`,
-`continue` or a `match` arm; and dropped method calls, which are not tracked.
+a loop counts by its pattern; a lazy iterator stored in a variable and
+consumed later, which counts as not run (and flags); an invoker on the list
+that skips its closure (`unwrap_or_else` on `Some`); a quiet early exit through
+`?`, `break`, `continue` or a `match` arm; and dropped method calls, which are
+not tracked.
 
 To measure the engines on history,
 

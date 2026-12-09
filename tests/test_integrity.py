@@ -736,6 +736,11 @@ class TestIntegrityDiff(unittest.TestCase):
         self.assertEqual(data["findings"], [])
         self.assertIn("parser exploded", data["error"])
 
+    def test_without_a_deadline_flag_the_parse_engine_gets_a_cold_ci_budget(self):
+        parse_diff_args = runpy.run_path(str(SCRIPT))["parse_diff_args"]
+        self.assertEqual(parse_diff_args(["--base", "x"])[3], 60.0)
+        self.assertEqual(parse_diff_args(["--base", "x", "--deadline", "1.5"])[3], 1.5)
+
     def test_disagreements_count_repeated_findings(self):
         only_in = runpy.run_path(str(SCRIPT))["only_in"]
         same = ("removed assertion in a.rs: assert!(x);", "removed_assertion", "a.rs", "assert!(x);")

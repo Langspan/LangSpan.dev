@@ -28,18 +28,20 @@
       the merge base an undeclared cfg name may hold; in the working tree it
       does not. An assertion or helper call counts as kept only under no
       condition it lacked before: a new `if`, `else`, `match` arm or loop,
-      a closure nobody visibly calls, or an earlier `if c { return; }` or
+      a closure not known to run, or an earlier `if c { return; }` or
       `let ... else { return }` flags it. A test that stops calling a helper
       that asserts (in any file of its crate directory) flags, unless the
       helper's assertions moved into the test under the call's conditions;
-      an assertion that moved into a function the test calls, or that only
-      gained the same argument wherever the widened function is called, does
-      not. A cfg newly gating a test that does not always hold flags
+      an assertion moved into a function the test now calls does not, when
+      each parameter it uses is passed the expression it had in the test.
+      A cfg newly gating a test that does not always hold flags
       (`new_cfg_gate`). A test renamed with an unchanged body is listed as
       renamed, not as a finding, unless a `::`-suffix of its full nextest
-      name matches a `test(...)` filter in .config/nextest.toml or a test
-      the landing quarantine lists, at the base or head, or either file
-      cannot be read (`renamed_into_filter`).
+      name matches a `test(...)` filter in .config/nextest.toml or an
+      entry of the landing quarantine (its full name, in its binary), at
+      the base or head, or either file cannot be read
+      (`renamed_into_filter`). If the helper lookup's `git grep` fails, the
+      dropped calls it was for are flagged and `engine_warning` says so.
 
       --engine auto (default) lists the union of both, so the parse engine
       only adds findings; without its venv the text engine runs alone,
@@ -53,7 +55,8 @@
       `text_verdict` (each engine's findings, null when it did not run),
       `disagreements` ({"type": "text_only" or "parse_only", "finding"},
       counted as multisets) and `renamed_tests`. --deadline SECONDS stops
-      the parse engine in time to finish within SECONDS.
+      the parse engine in time to finish within SECONDS (default 60, for a
+      CI run that starts with a cold cache; Tier 1 passes 1.5).
 
   test-integrity.py sample OUT [--count N] [--rev REV] [--deadline SECONDS] [--labels FILE]
       Run both engines over the last N (default 50) first-parent commits of
@@ -463,11 +466,25 @@ MANIFEST_PATH = re.compile(r'^\s*path\s*=\s*"([^"]+\.rs)"', re.M)
 DECLARED_CFG = re.compile(r"""['"]cfg\(\s*([A-Za-z_][A-Za-z0-9_]*)|rustc-(?:check-)?cfg=(?:cfg\()?([A-Za-z_][A-Za-z0-9_]*)""")
 PATH_ARG = re.compile(r'\bpath\s*=\s*"([^"]+)"')
 MOD_WORD = re.compile(rb"\bmod\b")
-KEEPS_CLOSURE = frozenset({"drop", "forget", "new", "from", "Some", "Ok", "Err", "push", "push_back", "insert",
-                           "send", "set", "replace", "store"})
-SUMMARY = ("name", "mod", "test", "method", "cfgs", "asserts", "calls", "arity")
-CRATE_DIR = re.compile(r"(?:.*/)?(?:src|tests|benches|examples)/")
+INVOKERS = frozenset({
+    "for_each", "try_for_each", "fold", "try_fold", "any", "all", "find", "find_map", "position", "rposition",
+    "retain", "retain_mut", "sort_by", "sort_by_key", "sort_unstable_by", "sort_unstable_by_key", "max_by",
+    "max_by_key", "min_by", "min_by_key", "reduce", "partition", "unwrap_or_else", "map_or_else", "map_or",
+    "or_else", "and_then", "get_or_insert_with", "or_insert_with", "or_insert_with_key", "spawn", "scope",
+    "catch_unwind",
+})
+LAZY = frozenset({"map", "filter", "filter_map", "flat_map", "inspect", "take_while", "skip_while", "map_while",
+                  "scan", "from_fn", "repeat_with", "successors"})
+CONSUMERS = frozenset({
+    "collect", "count", "sum", "product", "last", "nth", "for_each", "try_for_each", "fold", "try_fold", "any",
+    "all", "find", "find_map", "position", "max", "min", "max_by", "min_by", "max_by_key", "min_by_key",
+    "reduce", "partition", "unzip",
+})
+SUMMARY = ("name", "mod", "test", "method", "cfgs", "asserts", "calls")
+CRATE_DIR = re.compile(r"(?:.*?/)?(?:src|tests|benches|examples)/")
+TARGET_DIR = re.compile(r"(?:^|/)(src|tests|benches|examples)/")
 DEAD_CONDITIONS = frozenset({"false", "!true"})
+DEFAULT_DEADLINE = 60.0
 
 
 def cfg_value(expr, known, strict, test=False):
@@ -628,12 +645,13 @@ class RustModel:
         return test, ignore, panic
 
     def scan(self, node, src, side, bound=()):
-        """Live assertions [(text, line, guards)] and calls [(name, line, guards)] under node.
+        """Live assertions [(text, line, guards)], calls [(name, line, guards, argument texts or None for a
+        function passed by name)] and the names bound in the body (locals, patterns, parameters).
 
         guards are the conditions an assertion or call runs under: ("if", condition), ("else", condition),
         ("match", value, pattern), a loop header, a closure nobody visibly calls, or a condition after which
         the block returned early ("unless" / "let-else"). Calls are calls of free functions and functions
-        passed by name as arguments (`.map(check)`), not locals of that name.
+        passed by name to a known invoker (`.for_each(check)`), not locals of that name.
         """
         found, calls = [], []
         invoked = {self.text(c.child_by_field_name("function"), src) for c in self.nodes(node, "call_expression")
@@ -703,13 +721,15 @@ class RustModel:
                 continue
             if kind == "call_expression":
                 callee = self.free_function(cur.child_by_field_name("function"), src)
+                args = cur.child_by_field_name("arguments")
                 if callee is not None:
-                    calls.append((self.text(callee, src), self.line(cur, src), guards))
-            if kind == "arguments":
+                    calls.append((self.text(callee, src), self.line(cur, src), guards,
+                                  tuple(self.norm(a, src) for a in args.named_children) if args is not None else (), False))
+            if kind == "arguments" and cur.parent is not None and self.runs(cur.parent, src):
                 for c in cur.named_children:
                     named = self.free_function(c, src)
                     if named is not None:
-                        calls.append((self.text(named, src), self.line(c, src), guards) + (("ref",) if named == c else ()))
+                        calls.append((self.text(named, src), self.line(c, src), guards, None, named == c))
             if kind == "macro_invocation":
                 name = self.macro_name(cur, src)
                 tree = next((c for c in cur.children if c.type == "token_tree"), None)
@@ -723,8 +743,15 @@ class RustModel:
                         found.append((self.text(kids[i], src) + " " + self.norm(kids[i + 2], src),
                                       self.line(kids[i], src), guards))
             stack.extend((c, guards) for c in cur.children)
-        calls = [c[:3] for c in calls if len(c) == 3 or c[0] not in bound]
-        return found, calls
+        calls = [c[:4] for c in calls if not c[4] or c[0] not in bound]
+        return found, calls, bound
+
+    def param_name(self, param, src):
+        """A parameter's name when its pattern is a plain identifier, else None."""
+        pattern = param.child_by_field_name("pattern")
+        if pattern is not None and pattern.type == "mut_pattern" and pattern.named_children:
+            pattern = pattern.named_children[0]
+        return self.text(pattern, src) if pattern is not None and pattern.type == "identifier" else None
 
     def free_function(self, callee, src):
         """The name node of a free function path (`f`, `m::f`, `f::<T>`), else None."""
@@ -747,8 +774,8 @@ class RustModel:
         return out
 
     def closure_guard(self, closure, src, invoked):
-        """() for a closure called in place, bound to a name the function calls, or passed to a function
-        (assumed to call it) other than one that only stores or drops it; else a guard naming its use."""
+        """() for a closure called in place, bound to a name the function calls, or passed to a known invoker
+        (INVOKERS, or a LAZY adapter whose chain ends in a CONSUMER or a `for` loop); else a guard naming its use."""
         parent = closure.parent
         while parent is not None and parent.type == "parenthesized_expression":
             closure, parent = parent, parent.parent
@@ -761,10 +788,51 @@ class RustModel:
             if pattern is not None and pattern.type == "identifier" and self.text(pattern, src) in invoked:
                 return ()
         if parent.type == "arguments" and parent.parent is not None:
-            callee = parent.parent.child_by_field_name("function")
-            name = re.split(r"::|\.", self.text(callee, src) if callee is not None else "")[-1]
-            return (("closure", name),) if name in KEEPS_CLOSURE else ()
+            return () if self.runs(parent.parent, src) else (("closure", self.callee_name(parent.parent, src)),)
         return (("closure", ""),)
+
+    def callee_name(self, call, src):
+        """The last path segment or method name a call expression calls."""
+        callee = call.child_by_field_name("function")
+        if callee is not None and callee.type == "generic_function":
+            callee = callee.child_by_field_name("function")
+        if callee is None:
+            return ""
+        if callee.type == "field_expression":
+            field = callee.child_by_field_name("field")
+            return self.text(field, src) if field is not None else ""
+        return re.split(r"::", self.text(callee, src))[-1].strip()
+
+    def runs(self, call, src):
+        """Whether a call runs the closures or functions passed to it: a known invoker, or a lazy adapter
+        consumed later in the same chain or by a `for` loop."""
+        if call.type != "call_expression":
+            return False
+        name = self.callee_name(call, src)
+        if name in INVOKERS:
+            return True
+        if name not in LAZY:
+            return False
+        node = call
+        while True:
+            parent = node.parent
+            if parent is None:
+                return False
+            if parent.type == "field_expression":
+                up = parent.parent
+                if up is not None and up.type == "generic_function":
+                    up = up.parent
+                if up is None or up.type != "call_expression":
+                    return False
+                if self.callee_name(up, src) in CONSUMERS:
+                    return True
+                node = up
+                continue
+            if parent.type == "for_expression":
+                return parent.child_by_field_name("value") == node
+            if parent.type == "arguments" and parent.parent is not None:
+                return self.callee_name(parent.parent, src) in CONSUMERS | {"extend"}
+            return False
 
     def early_return(self, statement, src):
         """The guard a statement adds to the statements after it when it can return quietly: `if c { return; }`
@@ -813,15 +881,16 @@ class RustModel:
         tree = self.parser.parse(src)
         out = []
 
-        def add(name, mod, cfgs, attrs, body, at, method=False):
+        def add(name, mod, cfgs, attrs, body, at, method=False, impl=""):
             test, ignore, panic = self.classify(attrs)
             cfgs = [re.sub(r"\s+", "", c) for c in cfgs + self.cfgs(attrs)]
             params = at.child_by_field_name("parameters") if at.type == "function_item" else None
             bound = [self.text(n, src) for n in self.nodes(params, "identifier")] if params is not None else []
-            asserts, calls = self.scan(body, src, side, bound) if body is not None else ([], [])
+            asserts, calls, local = self.scan(body, src, side, bound) if body is not None else ([], [], set())
             out.append({
                 "file": path, "mod": mod, "name": name, "test": test is not None, "cfgs": cfgs, "method": method,
-                "arity": len([c for c in params.named_children if c.type != "attribute_item"]) if params is not None else 0,
+                "params": [self.param_name(c, src) for c in params.named_children if c.type == "parameter"]
+                if params is not None else [], "locals": sorted(set(local) - set(bound)), "impl": impl,
                 "on": compiled and side.state(cfgs, test is not None) is not False,
                 "ignore": self.line(ignore, src) if ignore is not None else None,
                 "panic": (panic[0], self.line(panic[1], src)) if panic else None,
@@ -829,7 +898,7 @@ class RustModel:
                 "line": self.line(test if test is not None else at, src),
             })
 
-        def walk(container, mod, cfgs, method=False):
+        def walk(container, mod, cfgs, method=False, impl=""):
             cfgs = cfgs + self.inner_cfgs(container, src)
             consts = []
             for c in container.named_children:
@@ -839,9 +908,10 @@ class RustModel:
                 elif c.type == "mod_item" and body is not None:
                     walk(body, mod + "::" + self.text(c.child_by_field_name("name"), src), cfgs + self.cfgs(self.attrs(c, src)))
                 elif c.type in ("impl_item", "trait_item") and body is not None:
-                    walk(body, mod, cfgs + self.cfgs(self.attrs(c, src)), True)
+                    owner = c.child_by_field_name("type" if c.type == "impl_item" else "name")
+                    walk(body, mod, cfgs + self.cfgs(self.attrs(c, src)), True, self.norm(owner, src) if owner else "")
                 elif c.type == "function_item":
-                    add(self.text(c.child_by_field_name("name"), src), mod, cfgs, self.attrs(c, src), body, c, method)
+                    add(self.text(c.child_by_field_name("name"), src), mod, cfgs, self.attrs(c, src), body, c, method, impl)
                 elif c.type == "macro_invocation" and self.macro_name(c, src) == "proptest":
                     self.proptest(c, src, mod, cfgs, add)
             for c in consts:
@@ -911,8 +981,9 @@ class RustModel:
             self.used.add(key)
             for row in self.mods[key]:
                 f = dict(zip(SUMMARY, row), file=path)
-                for k in ("asserts", "calls"):
-                    f[k] = [(name, line, tuple(tuple(g) for g in guards)) for name, line, guards in f[k]]
+                f["asserts"] = [(t, line, tuple(tuple(g) for g in guards)) for t, line, guards in f["asserts"]]
+                f["calls"] = [(n, line, tuple(tuple(g) for g in guards), tuple(a) if a is not None else None)
+                              for n, line, guards, a in f["calls"]]
                 out.append(f)
         return out
 
@@ -1038,7 +1109,7 @@ class Defs:
     def __init__(self, model, rev, functions, compiled, side, changed):
         self.model, self.rev, self.compiled, self.side, self.changed = model, rev, compiled, side, set(changed)
         self.scopes = sorted({m.group(0) for m in map(CRATE_DIR.match, changed) if m})
-        self.by_name, self.searched = {}, set()
+        self.by_name, self.searched, self.failed = {}, set(), set()
         for f in functions:
             self.keep(f, f["on"])
 
@@ -1052,9 +1123,12 @@ class Defs:
         if not names or not self.scopes:
             return
         pattern = "fn[[:space:]]+(" + "|".join(sorted(names)) + ")([^A-Za-z0-9_]|$)"
-        listed = subprocess.run(["git", "--no-optional-locks", "grep", "-l", "-E", pattern, self.rev, "--", *self.scopes],
-                                capture_output=True, text=True, check=False).stdout
-        paths = sorted({line.split(":", 1)[1] for line in listed.splitlines() if ":" in line} - self.changed)
+        result = subprocess.run(["git", "--no-optional-locks", "grep", "-l", "-E", pattern, self.rev, "--", *self.scopes],
+                                capture_output=True, text=True, check=False)
+        if result.returncode not in (0, 1):
+            self.failed |= names
+            return
+        paths = sorted({line.split(":", 1)[1] for line in result.stdout.splitlines() if ":" in line} - self.changed)
         for f in self.model.summaries(self.rev, [p for p in paths if p.endswith(".rs") and p in self.compiled]):
             if f["name"] in names:
                 self.keep(f, self.side.state(f["cfgs"]) is not False)
@@ -1067,7 +1141,7 @@ class Defs:
             for name in frontier:
                 graph[name] = self.by_name.get(name, [])
             frontier = {c for name in frontier for f in graph[name] if not f["asserts"]
-                        for c, _, _ in f["calls"]} - set(graph)
+                        for c, *_ in f["calls"]} - set(graph)
             if not frontier:
                 break
         found = {name for name, fs in graph.items() if any(f["asserts"] for f in fs)}
@@ -1075,7 +1149,7 @@ class Defs:
         while grew:
             grew = False
             for name, fs in graph.items():
-                if name not in found and any(c in found for f in fs for c, _, _ in f["calls"]):
+                if name not in found and any(c in found for f in fs for c, *_ in f["calls"]):
                     found.add(name)
                     grew = True
         return found & set(names)
@@ -1094,7 +1168,7 @@ def name_filters(rev):
         config = tomllib.loads(found[NEXTEST_CONFIG].decode("utf-8")) if NEXTEST_CONFIG in found else {}
         land = json.loads(found[LAND_CONFIG]) if LAND_CONFIG in found else {}
         listed = blobs(rev, [land["quarantine"]]).get(land["quarantine"]) if land.get("quarantine") else None
-        quarantined = [entry["test"].split()[-1] for entry in json.loads(listed)["tests"]] if listed else []
+        quarantined = [entry["test"].split(None, 1) for entry in json.loads(listed)["tests"]] if listed else []
     except Exception:
         return None
     expressions, stack = [], [config]
@@ -1105,7 +1179,7 @@ def name_filters(rev):
             stack += [v for k, v in node.items() if not (k in ("filter", "default-filter") and isinstance(v, str))]
         elif isinstance(node, list):
             stack += node
-    matchers = [lambda name, want=test: name == want for test in quarantined]
+    matchers = [lambda name, path, entry=entry: quarantine_match(entry, name, path) for entry in quarantined]
     for expression in expressions:
         for found in re.finditer(r"\btest\(", expression):
             rest = expression[found.end():]
@@ -1115,70 +1189,52 @@ def name_filters(rev):
             body = rest[:end].strip()
             try:
                 if body.startswith("/"):
-                    matchers.append(re.compile(body[1:-1]).search)
+                    matchers.append(lambda name, path, found=re.compile(body[1:-1]).search: bool(found(name)))
                 elif body.startswith("="):
-                    matchers.append(lambda name, want=body[1:]: name == want)
+                    matchers.append(lambda name, path, want=body[1:]: name == want)
                 elif body.startswith("#"):
-                    matchers.append(lambda name, glob=body[1:]: fnmatch.fnmatchcase(name, glob))
+                    matchers.append(lambda name, path, glob=body[1:]: fnmatch.fnmatchcase(name, glob))
                 else:
-                    matchers.append(lambda name, part=body.lstrip("~"): part in name)
+                    matchers.append(lambda name, path, part=body.lstrip("~"): part in name)
             except re.error:
                 return None
     return matchers
 
 
 def test_names(path, mod, name):
-    """Every `::`-suffix of the name nextest gives test `name` in module `mod` of file path: the module path
-    under src/ (crate-relative), or under tests/, benches/ or examples/ (binary-relative, with the binary's
-    own directory kept, which only adds suffixes)."""
-    found = CRATE_DIR.match(path)
-    parts = (path[found.end():] if found else path)[:-3].split("/")
-    while parts and parts[-1] in ("lib", "main", "mod"):
-        parts.pop()
-    parts += [p for p in mod.split("::") if p] + [name]
-    return ["::".join(parts[i:]) for i in range(len(parts))]
+    """Every `::`-suffix of the names nextest could give test `name` in module `mod` of file path: the module
+    path after each src/, tests/, benches/ or examples/ directory in the path (crate-relative under src/,
+    binary-relative under the others, with the binary's own directory kept), then the inline modules."""
+    names = set()
+    starts = [m.end() for m in TARGET_DIR.finditer(path)] or [0]
+    for start in starts:
+        parts = path[start:-3].split("/")
+        while parts and parts[-1] in ("lib", "main", "mod"):
+            parts.pop()
+        parts += [p for p in mod.split("::") if p] + [name]
+        names.update("::".join(parts[i:]) for i in range(len(parts)))
+    return sorted(names)
+
+
+def quarantine_match(entry, name, path):
+    """Whether a quarantine entry (`BINARY-ID NAME`, or a bare NAME) can name the test: its name equals one of
+    the test's possible names and its binary is the file's test binary, or that binary cannot be told."""
+    binary, listed = (entry if len(entry) == 2 else (None, entry[0]))
+    if listed != name:
+        return False
+    found = re.search(r"(?:^|/)(?:tests|benches|examples)/([^/]+?)(?:\.rs)?(?:/|$)", path)
+    return binary is None or found is None or re.split(r"::|/", binary)[-1] == found.group(1)
 
 
 def filtered(matchers, path, mod, name):
     """Whether a name filter could select or skip the test (always, if the filters are unreadable)."""
-    return matchers is None or any(match(n) for match in matchers for n in test_names(path, mod, name))
-
-
-def insertion(old, new):
-    """(callee, inserted tokens) when assertion new is old with tokens inserted into one call's arguments
-    (a whole argument: after `(` or `,` and ending in `,`, or starting with `,` before `)`); else None."""
-    a, b = old.split(" "), new.split(" ")
-    k = len(b) - len(a)
-    if k <= 0 or a[0] != b[0]:
-        return None
-    i = next((x for x in range(len(a)) if a[x] != b[x]), len(a))
-    inserted = b[i:i + k]
-    if b[i + k:] != a[i:] or i < 2 or set(inserted) & {"|", "||", "{", "}", "!"}:
-        return None
-    depth = 0
-    for t in inserted:
-        depth += (t in "([") - (t in ")]")
-        if depth < 0:
-            return None
-    if depth or not ((b[i - 1] in ("(", ",") and inserted[-1] == ",") or (inserted[0] == "," and b[i + k] == ")")):
-        return None
-    x, depth = i - 1, 0
-    while x > 1 and not (b[x] == "(" and depth == 0):
-        depth += (b[x] in ")]") - (b[x] in "([")
-        x -= 1
-    if x <= 1 or not re.fullmatch(r"[A-Za-z_]\w*", b[x - 1]):
-        return None
-    depth, commas = 0, 0
-    for t in inserted:
-        depth += (t in "([") - (t in ")]")
-        commas += t == "," and depth == 0
-    return b[x - 1], " ".join(inserted), commas
+    return matchers is None or any(match(n, path) for match in matchers for n in test_names(path, mod, name))
 
 
 def parse_rust_findings(since, head=None):
     """Compare Rust functions at the merge base and head (default: the working tree).
 
-    Returns (findings, uncompiled base files, renamed tests as (file, old name, new name)).
+    Returns (findings, uncompiled base files, renamed tests as (file, old name, new name), warnings).
     """
     model = RustModel(os.path.join(venv_dir(), "mods-cache.json"))
     head = head or worktree_rev()
@@ -1192,10 +1248,13 @@ def parse_rust_findings(since, head=None):
         files = sorted(set(changed) | {p for p in (base_on ^ head_on) if p in head_files})
         old = [f for path, src in blobs(since, files).items() for f in model.functions(path, src, path in base_on, base_side)]
         new = [f for path, src in blobs(head, files).items() for f in model.functions(path, src, path in head_on, head_side)]
-        out, renamed = compare(old, new, since, head, head_side, Defs(model, since, old, base_on, base_side, files))
+        base_defs = Defs(model, since, old, base_on, base_side, files)
+        out, renamed = compare(old, new, since, head, head_side, base_defs)
     finally:
         model.save()
-    return out, base_files - base_on, renamed
+    notes = [f"helper lookup failed for {', '.join(sorted(base_defs.failed))}; dropped calls to them are flagged"
+             ] if base_defs.failed else []
+    return out, base_files - base_on, renamed, notes
 
 
 def compare(old, new, since, head, head_side, base_defs):
@@ -1230,7 +1289,7 @@ def compare(old, new, since, head, head_side, base_defs):
         if g["on"] and not g["test"] and not g["method"]:
             head_defs.setdefault(g["name"], []).append(g)
     added = collections.Counter(a for g in left if g["on"] for a, _, _ in g["asserts"])
-    dropped, inserted = [], {}
+    dropped = []
     for f, g in pairs:
         if not f["on"]:
             continue
@@ -1257,18 +1316,12 @@ def compare(old, new, since, head, head_side, base_defs):
             else:
                 remaining.remove(kept)
         for assertion, line, guards in unmatched:
-            if moved_into_callee(assertion, set(guards), g["calls"], head_defs, 3):
+            if moved_into_callee(assertion.split(" "), set(guards), g["calls"], head_defs, 3, frozenset(), {}):
                 continue
-            edit = next((e for e in ((r, insertion(assertion, r[0])) for r in remaining
-                                     if set(r[2]) <= set(guards)) if e[1]), None)
-            if edit is None:
-                out.append(finding("removed_assertion", f["file"], line))
-            else:
-                remaining.remove(edit[0])
-                inserted.setdefault(edit[1][0], []).append((f["file"], line, edit[1][1:]))
+            out.append(finding("removed_assertion", f["file"], line))
         added.update(a for a, _, _ in remaining)
         head_calls = list(g["calls"])
-        for name, line, guards in f["calls"] if f["test"] else []:
+        for name, line, guards, _ in f["calls"] if f["test"] else []:
             target = renames.get(name, name)
             kept = next((c for c in head_calls if c[0] == target and set(c[2]) <= set(guards)), None)
             if kept is None:
@@ -1286,30 +1339,43 @@ def compare(old, new, since, head, head_side, base_defs):
                     out.append(finding("removed_assertion", f["file"], line))
     helpers = base_defs.bearing({name for _, name, _, _, _ in dropped})
     for path, name, line, guards, extras in dropped:
-        if name in helpers and not any(inlined(d["asserts"], guards, extras) for d in base_defs.by_name.get(name, [])):
+        if name in base_defs.failed or name in helpers and not any(
+                inlined(d["asserts"], guards, extras) for d in base_defs.by_name.get(name, [])):
             out.append(finding("removed_assertion", path, line))
-    for callee, edits in inserted.items():
-        tokens = {e[2][0] for e in edits}
-        widened = any(g["arity"] - f["arity"] == edits[0][2][1] for f in old if f["name"] == callee and not f["test"]
-                      for g in new if g["name"] == callee and not g["test"])
-        if len(tokens) != 1 or not widened:
-            out += [finding("removed_assertion", path, line) for path, line, _ in edits]
     return out, renamed
 
 
-def moved_into_callee(assertion, guards, calls, defs, depth, outer=frozenset()):
-    """Whether a function the head calls (defined in a changed file), or one it calls in turn, runs the
-    assertion under no condition beyond guards, counting the conditions of the calls on the way."""
-    for name, _, call_guards in calls:
+def moved_into_callee(tokens, guards, calls, defs, depth, outer, env):
+    """Whether a function the head calls (a call expression, to a function defined in a changed file), or one
+    it calls in turn, runs the assertion (tokens) under no condition beyond guards, counting the conditions
+    of the calls on the way, with each parameter it uses bound at the call to the expression the base
+    assertion has in its place. An assertion that uses a local of the callee is never matched."""
+    for name, _, call_guards, args in calls:
         here = outer | set(call_guards)
-        if not here <= guards:
+        if args is None or not here <= guards:
             continue
         for d in defs.get(name, []):
-            if any(text == assertion and here | set(inner) <= guards for text, _, inner in d["asserts"]):
-                return True
-            if depth > 1 and moved_into_callee(assertion, guards, d["calls"], defs, depth - 1, here):
+            if len(d["params"]) != len(args):
+                continue
+            bound = {p: substitute(a.split(" "), env) for p, a in zip(d["params"], args) if p}
+            for text, _, inner in d["asserts"]:
+                words = text.split(" ")
+                if here | set(inner) <= guards and not set(words) & set(d["locals"]) and substitute(words, bound) == tokens:
+                    return True
+            if depth > 1 and moved_into_callee(tokens, guards, d["calls"], defs, depth - 1, here, bound):
                 return True
     return False
+
+
+def substitute(words, env):
+    """words with each identifier bound in env replaced by its tokens (not after `.` or `::`)."""
+    out = []
+    for i, w in enumerate(words):
+        if w in env and (i == 0 or words[i - 1] not in (".", "::")):
+            out += env[w]
+        else:
+            out.append(w)
+    return out
 
 
 def inlined(asserts, guards, extras):
@@ -1377,12 +1443,12 @@ def evaluate(since, head=None, engine="both", deadline=None, require_parse=False
     files = file_findings(since, *extra)
     text = None if engine == "parse" else files + text_rust_findings(since, *extra)
     parse = warning = None
-    renamed = []
+    renamed, notes = [], []
     hard = engine == "parse" or require_parse
     if engine != "text":
         try:
             with time_limit(None if deadline is None else deadline - (time.monotonic() - start) - DEADLINE_MARGIN):
-                rust, uncompiled, renamed = parse_rust_findings(since, head)
+                rust, uncompiled, renamed, notes = parse_rust_findings(since, head)
             parse = [f for f in files if not (f[1] in ("deleted_test_file", "renamed_test_file")
                                               and f[2] in uncompiled)] + rust
         except EngineUnavailable as problem:
@@ -1401,6 +1467,8 @@ def evaluate(since, head=None, engine="both", deadline=None, require_parse=False
         warning += "; failing closed because the parse engine is required"
     elif warning:
         warning += "; text engine only"
+    if notes:
+        warning = "; ".join(([warning] if warning else []) + notes)
     disagreements = [] if parse is None or text is None else (
         [("text_only", f) for f in only_in(text, parse)] + [("parse_only", f) for f in only_in(parse, text)])
     if engine == "parse":
@@ -1640,7 +1708,7 @@ def parse_diff_args(args):
     base = "origin/main"
     json_path = None
     engine = "auto"
-    deadline = None
+    deadline = DEFAULT_DEADLINE
     require_parse = os.environ.get("LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE") == "1"
     index = 0
     while index < len(args):
