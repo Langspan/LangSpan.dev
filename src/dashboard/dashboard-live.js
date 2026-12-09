@@ -7,12 +7,13 @@
 var LangSpanLive = (function () {
   // Every adapter's file-changing tools; tests/live_view.rs checks this
   // against the adapters' own lists.
-  const EDIT_TOOLS = new Set([
-    "Edit", "Write", "MultiEdit", "NotebookEdit",
-    "apply_patch",
-    "Delete",
-    "edit_file", "write_file", "write_to_file", "replace_file_content", "multi_replace_file_content",
-  ]);
+  const EDIT_TOOLS_BY_HOST = {
+    "claude-code": ["Edit", "Write", "MultiEdit", "NotebookEdit"],
+    codex: ["apply_patch"],
+    cursor: ["Write", "Delete"],
+    antigravity: ["edit_file", "write_file", "write_to_file", "replace_file_content", "multi_replace_file_content"],
+  };
+  const EDIT_TOOLS = new Set(Object.values(EDIT_TOOLS_BY_HOST).flat());
   // The hero's `group_edits_within_s` and `idle_after_s`.
   const MERGE_MS = 20 * 1000;
   const IDLE_MS = 30 * 1000;

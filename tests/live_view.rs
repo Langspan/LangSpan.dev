@@ -13,21 +13,36 @@ use std::process::Command;
 #[test]
 fn the_live_view_names_every_adapters_edit_tools() {
     let source = include_str!("../src/dashboard/dashboard-live.js");
-    let start = source.find("const EDIT_TOOLS = new Set([").unwrap();
-    let list = &source[start..start + source[start..].find("]);").unwrap()];
-    let cursor = langspan::hook::cursor::ADMITTED_TOOLS
+    let start = source.find("const EDIT_TOOLS_BY_HOST = {").unwrap();
+    let table = &source[start..start + source[start..].find("};").unwrap()];
+    let row = |host: &str| {
+        let key = if host.contains('-') {
+            format!("\"{host}\": [")
+        } else {
+            format!("{host}: [")
+        };
+        let at = table
+            .find(&key)
+            .unwrap_or_else(|| panic!("EDIT_TOOLS_BY_HOST has no {host} row"));
+        &table[at..at + table[at..].find(']').unwrap()]
+    };
+    let cursor: Vec<&str> = langspan::hook::cursor::ADMITTED_TOOLS
         .into_iter()
-        .filter(|t| *t != langspan::hook::cursor::SHELL_TOOL);
-    let tools = langspan::hook::claude_code::SUPPORTED_TOOLS
-        .into_iter()
-        .chain(langspan::hook::antigravity::EDIT_TOOLS)
-        .chain(cursor)
-        .chain(["apply_patch"]);
-    for tool in tools {
-        assert!(
-            list.contains(&format!("\"{tool}\"")),
-            "src/dashboard/dashboard-live.js EDIT_TOOLS lacks {tool}; add it so its edits draw as edits"
-        );
+        .filter(|t| *t != langspan::hook::cursor::SHELL_TOOL)
+        .collect();
+    let hosts: [(&str, &[&str]); 4] = [
+        ("claude-code", &langspan::hook::claude_code::SUPPORTED_TOOLS),
+        ("codex", &["apply_patch"]),
+        ("cursor", &cursor),
+        ("antigravity", &langspan::hook::antigravity::EDIT_TOOLS),
+    ];
+    for (host, tools) in hosts {
+        for tool in tools {
+            assert!(
+                row(host).contains(&format!("\"{tool}\"")),
+                "src/dashboard/dashboard-live.js EDIT_TOOLS_BY_HOST[{host}] lacks {tool}; add it so its edits draw as edits"
+            );
+        }
     }
 }
 
