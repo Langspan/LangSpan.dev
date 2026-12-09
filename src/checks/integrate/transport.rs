@@ -158,9 +158,9 @@ pub(crate) fn push_candidate(
     Ok(Some(Refusal { cause, status }))
 }
 
-// Only Git's own `[rejected]` reasons are local Git text: `[remote rejected]` carries the
-// server's words and a pre-push hook's output joins this stream, so any count of
-// `flag TAB from:to TAB summary` lines for the destination but one is Other.
+// Only Git's `[rejected]` reasons are its own text; a hook's fake line or any second line for
+// the destination makes it Other. With --quiet a succeeding push URL prints no line, so a mixed
+// multi-URL write is judged by the ancestry check against the fetch URL's tip.
 fn write_status(out: &[u8], destination: &str) -> Option<(WriteStatus, String)> {
     let text = String::from_utf8_lossy(out);
     let lines: Vec<(&str, &str)> = text
@@ -241,10 +241,15 @@ mod write_status_tests {
     #[test]
     fn more_than_one_status_line_for_the_destination_is_other() {
         let stale = "!\tHEAD:refs/heads/trunk\t[rejected] (fetch first)\n";
-        let forward = " \tHEAD:refs/heads/trunk\t0e1f2a3..4b5c6d7\n";
         let declined = "!\tHEAD:refs/heads/trunk\t[remote rejected] (pre-receive hook declined)\n";
+        let stale_then_quiet_success =
+            format!("To ../hub2.git\n{stale}Done\nTo ../hub.git\nDone\n");
+        assert_eq!(
+            write_status(stale_then_quiet_success.as_bytes(), "refs/heads/trunk")
+                .map(|(status, _)| status),
+            Some(WriteStatus::Stale)
+        );
         for out in [
-            format!("To ../hub2.git\n{stale}Done\nTo ../hub.git\n{forward}Done\n"),
             format!("To ../hub.git\n{stale}{declined}Done\n"),
             format!("{stale}To ../hub.git\n{declined}Done\n"),
         ] {
