@@ -1,0 +1,64 @@
+name: Nightly ledger
+# The revert and flake ledger (plan items 4 and C): over the last day of
+# trunk, the commits landed, reverts of commits landed within 7 days, tests
+# that passed only on a retry (nextest TRY 2 or later), runs that passed on
+# a rerun of the same commit (CI or GitHub infra, kept apart from reverts)
+# and trunk-red issues opened. It reports to the job summary and keeps the
+# JSON as an artifact for 90 days. It never fails a check or blocks a
+# landing; a failure here means only that the ledger could not be read.
+on:
+  schedule:
+    - cron: "5 6 * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: ledger-nightly
+  cancel-in-progress: false
+jobs:
+  ledger:
+    name: Revert and flake ledger
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: trunk
+          persist-credentials: false
+          fetch-depth: 0
+      # Each trunk push run of check.yml in the window, and the JUnit report
+      # of each Linux shard it kept (14 days). gh reads with the job's
+      # read-only token; the script itself makes no network call.
+      - name: Fetch the day's trunk runs, their JUnit reports and trunk-red issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          echo "SINCE=$since" >> "$GITHUB_ENV"
+          gh api --method GET "repos/$GH_REPO/actions/workflows/check.yml/runs" \
+            -f branch=trunk -f event=push -f "created=>=$since" -f per_page=100 \
+            --paginate --slurp > "$RUNNER_TEMP/runs.json"
+          mkdir -p "$RUNNER_TEMP/junit"
+          for id in $(jq -r '.[].workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | .id' "$RUNNER_TEMP/runs.json"); do
+            gh run download "$id" --pattern 'junit-linux-*' --dir "$RUNNER_TEMP/junit/$id" || echo "run $id kept no JUnit report"
+          done
+          gh issue list --state all --label trunk-red --search "created:>=$since" --limit 100 \
+            --json number,state,createdAt > "$RUNNER_TEMP/issues.json"
+      - name: Count the ledger
+        run: |
+          python3 -I -B scripts/delivery_report/ledger.py --since "$SINCE" --rev HEAD \
+            --runs "$RUNNER_TEMP/runs.json" --junit "$RUNNER_TEMP/junit" \
+            --issues "$RUNNER_TEMP/issues.json" --out "$RUNNER_TEMP/ledger.json" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the ledger
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ledger-${{ github.run_id }}
+          path: ${{ runner.temp }}/ledger.json
+          if-no-files-found: error
+          retention-days: 90
