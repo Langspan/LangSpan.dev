@@ -354,11 +354,11 @@ the disagreements per commit and in total. A commit whose parse engine timed
 out or failed counts as incomplete, never as clean, and stays out of the
 `denominator` of `parse_flag_rate`. With `--labels FILE` (JSON
 `{"COMMIT": "genuine|benign|noise"}` or TSV `COMMIT<TAB>LABEL[<TAB>TEXT_ONLY_LABEL]`)
-it also reports the noise rate (noise-labelled flagged commits over the
+it also reports the noise rate (noise-labeled flagged commits over the
 denominator) beside the raw flag rate, lists the flagged commits and the
 commits with text-only findings that still need a label, counts genuine
 text-only misses, and says whether criterion 4 is met: noise under 5%, no
-genuine text-only miss and nothing left unlabelled.
+genuine text-only miss and nothing left unlabeled.
 
 On pull requests,
 `.github/workflows/test-integrity.yml` escalates flagged test, golden-file or
