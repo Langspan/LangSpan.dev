@@ -24,9 +24,40 @@ class WallClockRatchet(unittest.TestCase):
         ws.write(ratchets.WALL_CLOCK, "src/a.rs\t1\n")
         self.assertEqual(ws.check(), ([], []))
         ws.write("src/a.rs", "#[cfg(test)]\nmod tests { fn t() { let _ = SystemTime::now(); } }\n")
-        failures, _ = ws.check()
-        self.assertEqual(len(failures), 1, failures)
-        self.assertIn("remove the row", failures[0])
+        failures, improvements = ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1, improvements)
+        self.assertIn(ratchets.WALL_CLOCK, improvements[0])
+        self.assertIn("src/a.rs", improvements[0])
+
+    def test_wall_clock_lower_count_prints_improved_and_tightens(self):
+        import contextlib
+        import io
+
+        ws = Workspace(self)
+        ws.write("src/a.rs", "fn d() { let _ = SystemTime::now(); }\n")
+        ws.write("src/b.rs", "fn clean() {}\n")
+        ws.write(ratchets.WALL_CLOCK, "# wall clock\nsrc/a.rs\t2\nsrc/b.rs\t1\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ratchets.main(["ratchets.py", "--check", ws.root])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("improved: ", out.getvalue())
+        self.assertIn("src/a.rs", out.getvalue())
+        self.assertIn("src/b.rs", out.getvalue())
+
+        ws.write("src/a.rs", "fn d() { let _ = (SystemTime::now(), SystemTime::now(), SystemTime::now()); }\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ratchets.main(["ratchets.py", "--check", ws.root]), 1)
+        ws.tighten(ratchets.WALL_CLOCK)
+        with open(os.path.join(ws.root, ratchets.WALL_CLOCK), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# wall clock\nsrc/a.rs\t2\n")
+
+        ws.write("src/a.rs", "fn d() { let _ = SystemTime::now(); }\n")
+        ws.tighten(ratchets.WALL_CLOCK)
+        with open(os.path.join(ws.root, ratchets.WALL_CLOCK), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# wall clock\nsrc/a.rs\t1\n")
+        self.assertEqual(ws.check(), ([], []))
 
 
 class StdoutRatchet(unittest.TestCase):
@@ -42,9 +73,39 @@ class StdoutRatchet(unittest.TestCase):
         ws.write(ratchets.STDOUT_ALLOWLIST, "src/a.rs\t1\n")
         self.assertEqual(ws.check(), ([], []))
         ws.write("src/a.rs", 'fn log() { eprintln!("stderr"); }\n')
-        failures, _ = ws.check()
-        self.assertEqual(len(failures), 1, failures)
-        self.assertIn("remove the row", failures[0])
+        failures, improvements = ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1, improvements)
+        self.assertIn(ratchets.STDOUT_ALLOWLIST, improvements[0])
+        self.assertIn("src/a.rs", improvements[0])
+
+    def test_stdout_lower_count_prints_improved_and_tightens(self):
+        import contextlib
+        import io
+
+        ws = Workspace(self)
+        ws.write("src/a.rs", 'fn log() { println!("one"); }\n')
+        ws.write("src/b.rs", 'fn ok() { eprintln!("err"); }\n')
+        ws.write(ratchets.STDOUT_ALLOWLIST, "src/a.rs\t2\nsrc/b.rs\t1\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ratchets.main(["ratchets.py", "--check", ws.root])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("improved: ", out.getvalue())
+        self.assertIn("src/a.rs", out.getvalue())
+        self.assertIn("src/b.rs", out.getvalue())
+
+        ws.tighten(ratchets.STDOUT_ALLOWLIST)
+        with open(os.path.join(ws.root, ratchets.STDOUT_ALLOWLIST), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "src/a.rs\t1\n")
+        self.assertEqual(ws.check(), ([], []))
+
+        ws.write("src/a.rs", 'fn log() { println!("one"); println!("two"); }\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ratchets.main(["ratchets.py", "--check", ws.root]), 1)
+        ws.tighten(ratchets.STDOUT_ALLOWLIST)
+        with open(os.path.join(ws.root, ratchets.STDOUT_ALLOWLIST), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "src/a.rs\t1\n")
 
 
 class StderrJsonRatchet(unittest.TestCase):

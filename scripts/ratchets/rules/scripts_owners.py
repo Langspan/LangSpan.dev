@@ -66,19 +66,24 @@ def load_scripts_owners(root):
     return ceiling, rows
 
 
-def scripts_owners_failures(root):
-    """Enforce scripts/ ownership rows, consumer references and shrink-only entry ceiling."""
-    loaded = load_scripts_owners(root)
-    if loaded is None:
-        return []
-    ceiling, rows = loaded
+def _scripts_entries(root):
     scripts_dir = os.path.join(root, "scripts")
     entries = {}
     if os.path.isdir(scripts_dir):
         for entry in sorted(os.listdir(scripts_dir)):
             if not entry.startswith(".") and entry != "__pycache__":
                 entries[f"scripts/{entry}"] = entry
-    failures = []
+    return entries
+
+
+def _scripts_owners_check(root):
+    """(failures, improvements) for scripts/ ownership rows, consumer references and entry ceiling."""
+    loaded = load_scripts_owners(root)
+    if loaded is None:
+        return [], []
+    ceiling, rows = loaded
+    entries = _scripts_entries(root)
+    failures, improvements = [], []
     count = len(entries)
     if count > ceiling:
         failures.append(
@@ -86,9 +91,9 @@ def scripts_owners_failures(root):
             "existing script or retire one before adding to scripts/"
         )
     elif count < ceiling:
-        failures.append(
-            f"{SCRIPTS_OWNERS}: scripts/ has {count} entries, fewer than the {ceiling} "
-            f"allowed; lower ceiling to {count}"
+        improvements.append(
+            f"{SCRIPTS_OWNERS}: scripts/ has {count} entries, ceiling {ceiling}; "
+            f"run `python3 -I -B scripts/ratchets.py --tighten {SCRIPTS_OWNERS}`"
         )
     for path in sorted(set(entries) - set(rows)):
         failures.append(
@@ -125,8 +130,32 @@ def scripts_owners_failures(root):
                 f"{path}: consumer {consumer} does not mention {name}; "
                 f"point {SCRIPTS_OWNERS} to the file that runs it or delete the unused script"
             )
-    return failures
+    return failures, improvements
+
+
+def scripts_owners_failures(root):
+    return _scripts_owners_check(root)[0]
+
+
+def tighten_scripts_owners(root):
+    """Lower the ceiling row of SCRIPTS_OWNERS to the current scripts/ entry count, never raising it."""
+    loaded = load_scripts_owners(root)
+    if loaded is None:
+        raise RatchetError(f"{SCRIPTS_OWNERS}: file not found")
+    ceiling, _ = loaded
+    new = min(ceiling, len(_scripts_entries(root)))
+    table = os.path.join(root, SCRIPTS_OWNERS)
+    with open(table, encoding="utf-8") as f:
+        rows = f.read().split("\n")
+    for at, row in enumerate(rows):
+        if row.strip() and not row.startswith("#") and row.split("\t")[0] == "ceiling":
+            rows[at] = f"ceiling\t{new}"
+    with open(table, "w", encoding="utf-8") as f:
+        f.write("\n".join(rows))
+
+
+TIGHTEN = {SCRIPTS_OWNERS: tighten_scripts_owners}
 
 
 def run(ws, root):
-    return scripts_owners_failures(root), []
+    return _scripts_owners_check(root)

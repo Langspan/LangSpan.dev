@@ -1,0 +1,93 @@
+name: Tighten ratchet ceilings
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: ratchet-tighten
+  cancel-in-progress: false
+jobs:
+  tighten:
+    name: Tighten ratchet ceilings
+    if: github.repository == 'Langspan/LangSpan.dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check GitHub App credentials
+        id: creds
+        env:
+          APP_ID: ${{ secrets.LANGSPAN_APP_ID }}
+          APP_KEY: ${{ secrets.LANGSPAN_APP_KEY }}
+        run: |
+          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
+            echo "::notice::Skipping nightly ratchet tighten: LANGSPAN_APP_ID and LANGSPAN_APP_KEY secrets are not configured."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check out trunk
+        if: steps.creds.outputs.configured == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: trunk
+          persist-credentials: false
+      - name: Tighten ratchet baselines and tables
+        if: steps.creds.outputs.configured == 'true'
+        id: tighten
+        run: |
+          python3 -I -B scripts/ratchets.py --tighten --all
+          python3 -I -B scripts/test-deadlines.py tests --tighten
+          if [ -n "$(git status --porcelain -- scripts/ratchets)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No ratchet baselines or tables can be tightened."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Mint GitHub App token
+        if: steps.creds.outputs.configured == 'true' && steps.tighten.outputs.changed == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.LANGSPAN_APP_ID }}
+          private-key: ${{ secrets.LANGSPAN_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Push branch and open or update pull request
+        if: steps.creds.outputs.configured == 'true' && steps.tighten.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git checkout -B bot/ratchet-tighten
+          git add -A -- scripts/ratchets
+          git -c user.name='langspan-bot[bot]' \
+              -c user.email='langspan-bot[bot]@users.noreply.github.com' \
+              commit -m 'chore(ratchets): tighten baselines to current counts'
+          AUTH_HEADER="Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          export AUTH_HEADER
+          existing=$(gh pr list --base trunk --head bot/ratchet-tighten --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ] && git --config-env=http.https://github.com/.extraheader=AUTH_HEADER \
+              fetch --depth=1 origin refs/heads/bot/ratchet-tighten:refs/remotes/origin/bot/ratchet-tighten 2>/dev/null; then
+            if [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'origin/bot/ratchet-tighten^{tree}')" ] && \
+               [ "$(git rev-parse 'HEAD^')" = "$(git show -s --format=%P origin/bot/ratchet-tighten)" ]; then
+              echo "Pull request #$existing on bot/ratchet-tighten is already up to date."
+              exit 0
+            fi
+          fi
+          git --config-env=http.https://github.com/.extraheader=AUTH_HEADER \
+              push --force origin HEAD:refs/heads/bot/ratchet-tighten
+          if [ -n "$existing" ]; then
+            echo "Updated open pull request #$existing on bot/ratchet-tighten."
+          else
+            gh pr create \
+              --base trunk \
+              --head bot/ratchet-tighten \
+              --title 'chore(ratchets): tighten baselines to current counts' \
+              --body 'Automated nightly ratchet tightening from `scripts/ratchets.py --tighten --all` and `scripts/test-deadlines.py tests --tighten`.'
+          fi

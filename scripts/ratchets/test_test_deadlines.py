@@ -24,7 +24,7 @@ class TestDeadlinesLint(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def run_lint(self):
+    def run_lint(self, *extra):
         return subprocess.run(
             [
                 sys.executable,
@@ -34,6 +34,7 @@ class TestDeadlinesLint(unittest.TestCase):
                 "tests",
                 "--allowlist",
                 str(self.allowlist),
+                *extra,
             ],
             cwd=self.root,
             capture_output=True,
@@ -175,9 +176,39 @@ class TestDeadlinesLint(unittest.TestCase):
 
         self.write("tests/legacy.rs", "fn a() {}\n")
         shrunk = self.run_lint()
-        self.assertEqual(shrunk.returncode, 1)
-        self.assertIn("fewer than the 1", shrunk.stderr)
-        self.assertIn("remove its line", shrunk.stderr)
+        self.assertEqual(shrunk.returncode, 0, shrunk.stderr)
+        self.assertIn("improved: tests/legacy.rs: 0 test-deadline violation(s), ceiling 1", shrunk.stdout)
+
+    def test_tighten_lowers_and_removes_rows_without_raising(self):
+        self.write(
+            "tests/a.rs",
+            "fn a() {\n    std::thread::sleep(Duration::from_millis(10));\n}\n",
+        )
+        self.write("tests/b.rs", "fn b() {}\n")
+        self.write(
+            "tests/c.rs",
+            "fn c() {\n"
+            "    std::thread::sleep(Duration::from_millis(10));\n"
+            "    std::thread::sleep(Duration::from_millis(20));\n"
+            "}\n",
+        )
+        self.allowlist.write_text(
+            "# header\n"
+            "other/outside.rs\t3\n"
+            "tests/a.rs\t3\n"
+            "tests/b.rs\t2\n"
+            "tests/c.rs\t1\n",
+            encoding="utf-8",
+        )
+        res = self.run_lint("--tighten")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(
+            self.allowlist.read_text(encoding="utf-8"),
+            "# header\n"
+            "other/outside.rs\t3\n"
+            "tests/a.rs\t1\n"
+            "tests/c.rs\t1\n",
+        )
 
 
 if __name__ == "__main__":

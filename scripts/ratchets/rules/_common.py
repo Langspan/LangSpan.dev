@@ -6,7 +6,6 @@ LAYERS = ("utility", "infrastructure", "application", "interface")
 LAYER_MARK = re.compile(r"^//\s*layer:\s*(\S*)\s*$", re.M)
 NAMESPACES = "scripts/ratchets/namespaces.tsv"
 ARCHITECTURE = "docs/architecture.md"
-SRC_TOP_LEVEL = "scripts/ratchets/src-top-level.tsv"
 STRING_ERRORS = "scripts/ratchets/string-errors.tsv"
 ROLES = ("adapter", "feature", "module")
 ROLE_MARK = re.compile(r"^//\s*role:\s*(\S*)\s*$", re.M)
@@ -616,16 +615,11 @@ class Workspace:
                     out.setdefault(a, {})[b] = reason
         return out
 
-    def layout(self):
-        """Failures of the layout: depth, top-level files and unused aliases."""
-        failures, tops = [], {}
-        host_counts = load_crate_rows(self.root, "scripts/ratchets/hook-identities.tsv")
-        patch_counts = load_crate_rows(self.root, "scripts/ratchets/patch-directives.tsv")
+    def src_top_levels(self):
+        """{name: path} for each top-level module file or directory under src/, excluding lib and main."""
+        tops = {}
         for path in self.paths:
             parts = path.split("/")
-            if len(parts) > MAX_DEPTH + 1:
-                failures.append(f"{path}: deeper than src/<namespace>/<sub>/<file>.rs; "
-                                f"move it up into {'/'.join(parts[:MAX_DEPTH])}/")
             name = parts[1][:-3] if len(parts) == 2 else parts[1]
             if name not in ("lib", "main"):
                 tops.setdefault(name, self.module_root(name) or path)
@@ -634,7 +628,19 @@ class Workspace:
             for entry in sorted(os.listdir(src_dir)):
                 if not entry.startswith(".") and os.path.isdir(os.path.join(src_dir, entry)):
                     tops.setdefault(entry, f"src/{entry}")
-        failures += src_top_level_failures(self, tops)
+        return tops
+
+    def layout(self):
+        """Failures of the layout: depth, top-level files and unused aliases."""
+        failures = []
+        host_counts = load_crate_rows(self.root, "scripts/ratchets/hook-identities.tsv")
+        patch_counts = load_crate_rows(self.root, "scripts/ratchets/patch-directives.tsv")
+        for path in self.paths:
+            parts = path.split("/")
+            if len(parts) > MAX_DEPTH + 1:
+                failures.append(f"{path}: deeper than src/<namespace>/<sub>/<file>.rs; "
+                                f"move it up into {'/'.join(parts[:MAX_DEPTH])}/")
+        tops = self.src_top_levels()
         if self.ns:
             for name in sorted(set(tops) - set(self.ns.layer)):
                 failures.append(
@@ -926,8 +932,7 @@ def _is_owner(path, owners):
     return any(path.startswith(o) if o.endswith("/") else path == o for o in owners)
 
 
-def _pattern_ratchet_failures(ws, pattern, owners, table, label, fix):
-    rows = load_crate_rows(ws.root, table) if table else {}
+def _pattern_uses(ws, pattern, owners):
     uses = {}
     for path, source in ws.sources.items():
         if _is_owner(path, owners):
@@ -936,7 +941,13 @@ def _pattern_ratchet_failures(ws, pattern, owners, table, label, fix):
         lines = [source.text.count("\n", 0, at) + 1 for at in starts]
         if lines:
             uses[path] = lines
-    failures = []
+    return uses
+
+
+def _pattern_ratchet_check(ws, pattern, owners, table, label, fix):
+    rows = load_crate_rows(ws.root, table) if table else {}
+    uses = _pattern_uses(ws, pattern, owners)
+    failures, improvements = [], []
     for path in sorted(uses.keys() | rows.keys()):
         lines = uses.get(path, [])
         allowed = rows.get(path, 0)
@@ -946,72 +957,42 @@ def _pattern_ratchet_failures(ws, pattern, owners, table, label, fix):
                       if table else f"forbidden {label}")
             failures.append(f"{sites}: {detail}. {fix}")
         elif len(lines) < allowed:
-            action = f"lower the count to {len(lines)}" if lines else "remove the row (0 uses)"
-            failures.append(f"{table}: {path} has fewer {label} uses ({len(lines)} < {allowed}); {action}")
-    return failures
-
-
-SRC_TOP_LEVEL_KEYS = ("src_top_level_modules", "namespace_rows")
-
-
-def load_src_top_level_caps(root):
-    """{key: ceiling} from SRC_TOP_LEVEL, or None when the workspace has no ceiling file."""
-    path = os.path.join(root, SRC_TOP_LEVEL)
-    if not os.path.isfile(path):
-        return None
-    caps = {}
-    with open(path, encoding="utf-8") as f:
-        for number, line in enumerate(f, 1):
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#"):
-                continue
-            fields = line.rstrip("\n").split("\t")
-            at = f"{SRC_TOP_LEVEL}:{number}"
-            if len(fields) != 2 or fields[0] not in SRC_TOP_LEVEL_KEYS or not fields[1].isdigit():
-                raise RatchetError(
-                    f"{at}: expected `({'|'.join(SRC_TOP_LEVEL_KEYS)})\\tN`, tab-separated; got {line.rstrip()!r}"
-                )
-            if fields[0] in caps:
-                raise RatchetError(f"{at}: duplicate ceiling key {fields[0]!r}")
-            caps[fields[0]] = int(fields[1])
-    missing = [key for key in SRC_TOP_LEVEL_KEYS if key not in caps]
-    if missing:
-        raise RatchetError(f"{SRC_TOP_LEVEL}: missing required ceiling key(s): {', '.join(missing)}")
-    return caps
-
-
-def src_top_level_failures(ws, tops):
-    """Enforce shrink-only ceilings on src/ top-level modules and namespaces.tsv namespace rows."""
-    caps = load_src_top_level_caps(ws.root)
-    if caps is None:
-        return []
-    failures = []
-    mod_count = len(tops)
-    mod_cap = caps["src_top_level_modules"]
-    if mod_count > mod_cap:
-        failures.append(
-            f"src/ has {mod_count} top-level modules, {mod_cap} allowed; put the new module "
-            f"under its owning namespace ({ARCHITECTURE}), don't add a top-level one"
-        )
-    elif mod_count < mod_cap:
-        failures.append(
-            f"{SRC_TOP_LEVEL}: src/ has {mod_count} top-level modules, fewer than the {mod_cap} "
-            f"allowed; lower src_top_level_modules to {mod_count}"
-        )
-    if ws.ns is not None:
-        ns_count = len(ws.ns.layer)
-        ns_cap = caps["namespace_rows"]
-        if ns_count > ns_cap:
-            failures.append(
-                f"{NAMESPACES}: {ns_count} namespace rows, {ns_cap} allowed; put the new module "
-                f"under its owning namespace ({ARCHITECTURE}), don't add a top-level one"
+            improvements.append(
+                f"{table}: {path} has {len(lines)} {label} uses, allowlist {allowed}; "
+                f"run `python3 -I -B scripts/ratchets.py --tighten {table}`"
             )
-        elif ns_count < ns_cap:
-            failures.append(
-                f"{SRC_TOP_LEVEL}: {NAMESPACES} has {ns_count} namespace rows, fewer than the "
-                f"{ns_cap} allowed; lower namespace_rows to {ns_count}"
-            )
-    return failures
+    return failures, improvements
+
+
+def _pattern_ratchet_failures(ws, pattern, owners, table, label, fix):
+    return _pattern_ratchet_check(ws, pattern, owners, table, label, fix)[0]
+
+
+def _tighten_two_col_table(root, table, counts):
+    """Lower each `PATH\\tN` row of TABLE to its measured count, dropping 0-use rows and never raising."""
+    full = os.path.join(root, table)
+    if not os.path.isfile(full):
+        raise RatchetError(f"{table}: file not found")
+    load_crate_rows(root, table)
+    with open(full, encoding="utf-8") as f:
+        raw = f.read()
+    out = []
+    for line in raw.splitlines():
+        if not line.strip() or line.startswith("#"):
+            out.append(line)
+            continue
+        path, cap = line.split("\t")
+        new = min(int(cap), counts.get(path, 0))
+        if new > 0:
+            out.append(f"{path}\t{new}")
+    with open(full, "w", encoding="utf-8") as f:
+        f.write("".join(row + "\n" for row in out))
+
+
+def _tighten_pattern_table(root, pattern, owners, table):
+    ws = Workspace(root)
+    counts = {path: len(lines) for path, lines in _pattern_uses(ws, pattern, owners).items()}
+    _tighten_two_col_table(root, table, counts)
 
 
 UNCOUNTED_DIRS = {"fixtures", "corpus", "vendor", "node_modules"}

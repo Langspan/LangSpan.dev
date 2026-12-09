@@ -4,7 +4,7 @@ public surface and unchecked indexing of the Rust workspace. See
 docs/development-process.md#ratchets.
 
     python3 -I -B scripts/ratchets.py --check [ROOT]
-    python3 -I -B scripts/ratchets.py --tighten FILE... [--root ROOT]
+    python3 -I -B scripts/ratchets.py --tighten (FILE... | --all) [--root ROOT]
     python3 -I -B scripts/ratchets.py --record FILE... [--root ROOT]
 
 Each measured file may have a baseline, scripts/ratchets/baseline/<file>.tsv,
@@ -88,6 +88,7 @@ COUNTS = {
 _RULES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ratchets", "rules")
 _RULE_PKG = f"_ratchet_rules_{id(globals())}"
 RULE_ORDER = (
+    "src_top_level",
     "lib_aliases",
     "scripts_owners",
     "restricted_apis",
@@ -306,14 +307,7 @@ def check(root):
     return failures, improvements
 
 
-def tighten(root, path):
-    """Lower PATH's baseline to its current numbers, never raising one."""
-    for rule in _RULES:
-        fn = getattr(rule, "TIGHTEN", {}).get(path)
-        if fn is not None:
-            fn(root)
-            return
-    ws, baselines = Workspace(root), load_baselines(root)
+def _tighten_baseline(root, path, ws, baselines):
     b = baselines.get(path)
     if path not in ws.sources:
         save_baseline(root, path, Baseline())
@@ -340,6 +334,28 @@ def tighten(root, path):
     debt = ws.debt().get(module, {}) if module else {}
     b.edges = {r for r in b.edges if ws.resolve(r.split("::"), use=False) in debt}
     save_baseline(root, path, b)
+
+
+def tighten(root, path):
+    """Lower PATH's baseline to its current numbers, never raising one."""
+    for rule in _RULES:
+        fn = getattr(rule, "TIGHTEN", {}).get(path)
+        if fn is not None:
+            fn(root)
+            return
+    ws, baselines = Workspace(root), load_baselines(root)
+    _tighten_baseline(root, path, ws, baselines)
+
+
+def tighten_all(root):
+    """Lower every baseline and tighten-able table to current counts, never raising one."""
+    for rule in _RULES:
+        for path, fn in getattr(rule, "TIGHTEN", {}).items():
+            if os.path.isfile(os.path.join(root, path)):
+                fn(root)
+    ws, baselines = Workspace(root), load_baselines(root)
+    for path in sorted(baselines):
+        _tighten_baseline(root, path, ws, baselines)
 
 
 def record(root, path):
@@ -393,6 +409,12 @@ def main(argv):
         if not args:
             print(f"{argv[1]} needs at least one FILE", file=sys.stderr)
             return 2
+        if "--all" in args:
+            if argv[1] != "--tighten" or args != ["--all"]:
+                print(f"usage:\n{USAGE}", file=sys.stderr)
+                return 2
+            tighten_all(root)
+            return 0
         for path in args:
             (tighten if argv[1] == "--tighten" else record)(root, path.replace(os.sep, "/"))
         return 0

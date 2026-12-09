@@ -2,7 +2,7 @@ from bisect import bisect_right
 import os
 import re
 
-from ._common import RatchetError, _GIT_MARK
+from ._common import RatchetError, Workspace, _GIT_MARK
 
 RESTRICTED_COUNTS = "scripts/ratchets/restricted-apis.tsv"
 HARD_BANS = {"sql", "git"}
@@ -100,8 +100,7 @@ def load_restricted_counts(root):
     return rows
 
 
-def restricted_failures(ws):
-    rows = load_restricted_counts(ws.root)
+def _restricted_uses(ws):
     uses = {}
     for path, source in ws.sources.items():
         for api, lines in restricted_lines(source).items():
@@ -110,7 +109,13 @@ def restricted_failures(ws):
                 path.startswith(p) for p in exceptions if p.endswith("/")
             ):
                 uses[api, path] = lines
-    failures = []
+    return uses
+
+
+def _restricted_check(ws):
+    rows = load_restricted_counts(ws.root)
+    uses = _restricted_uses(ws)
+    failures, improvements = [], []
     for api, path in sorted(uses.keys() | rows.keys()):
         lines = uses.get((api, path), [])
         allowed, at = rows.get((api, path), (0, None))
@@ -121,10 +126,41 @@ def restricted_failures(ws):
                     else f"{api} count {len(lines)} exceeds baseline {allowed}")
             failures.append(f"{sites}: {rule}. {fix.capitalize()} (ORG-003)")
         elif len(lines) < allowed:
-            action = f"lower the count to {len(lines)}" if lines else "remove the row (0 uses)"
-            failures.append(f"{at}: {path} has fewer direct {api} uses. {action}")
-    return failures
+            improvements.append(
+                f"{at}: {path} has {len(lines)} direct {api} uses, baseline {allowed}; "
+                f"run `python3 -I -B scripts/ratchets.py --tighten {RESTRICTED_COUNTS}`"
+            )
+    return failures, improvements
+
+
+def restricted_failures(ws):
+    return _restricted_check(ws)[0]
+
+
+def tighten_restricted_apis(root):
+    """Lower each row of RESTRICTED_COUNTS to its measured count, dropping 0-use rows and never raising."""
+    table = os.path.join(root, RESTRICTED_COUNTS)
+    if not os.path.isfile(table):
+        raise RatchetError(f"{RESTRICTED_COUNTS}: file not found")
+    load_restricted_counts(root)
+    uses = _restricted_uses(Workspace(root))
+    with open(table, encoding="utf-8") as f:
+        raw = f.read()
+    out = []
+    for line in raw.splitlines():
+        if not line.strip() or line.startswith("#"):
+            out.append(line)
+            continue
+        api, path, count = line.split("\t")
+        new = min(int(count), len(uses.get((api, path), ())))
+        if new > 0:
+            out.append(f"{api}\t{path}\t{new}")
+    with open(table, "w", encoding="utf-8") as f:
+        f.write("".join(row + "\n" for row in out))
+
+
+TIGHTEN = {RESTRICTED_COUNTS: tighten_restricted_apis}
 
 
 def run(ws, root):
-    return restricted_failures(ws), []
+    return _restricted_check(ws)

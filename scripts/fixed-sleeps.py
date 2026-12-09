@@ -13,8 +13,8 @@ can't read as short (a constant, a sum, `from_secs`) counts.
 
 scripts/fixed-sleeps.tsv is the allowlist: a path and the number of fixed
 sleeps it may still hold. A file not listed may hold none. The check fails
-when a file holds more than its count, and also when it holds fewer, so the
-list only shrinks: lower the count, or remove the line at zero.
+when a file holds more than its count; when it holds fewer it prints an
+`improved:` line and passes so the allowlist can be lowered by hand.
 """
 
 import os
@@ -107,7 +107,7 @@ def main(argv):
         for path, count in allowlist().items()
         if os.path.normpath(path).startswith(root + os.sep)
     }
-    problems = []
+    problems, improvements = [], []
     for path in sorted(set(found) | set(allowed)):
         lines = found.get(path, [])
         ceiling = allowed.get(path, 0)
@@ -120,11 +120,13 @@ def main(argv):
             )
         elif len(lines) < ceiling:
             fix = "remove its line" if not lines else f"lower its count to {len(lines)}"
-            problems.append(
-                f"{path}: {len(lines)} fixed sleep(s), fewer than the {ceiling} "
-                f"scripts/fixed-sleeps.tsv allows; {fix} there"
+            improvements.append(
+                f"{path}: {len(lines)} fixed sleep(s), ceiling {ceiling}; "
+                f"{fix} in scripts/fixed-sleeps.tsv by hand"
             )
     total = sum(len(lines) for lines in found.values())
+    for line in improvements:
+        print(f"improved: {line}")
     for problem in problems:
         print(f"fixed-sleeps.py: {problem}", file=sys.stderr)
     if problems:

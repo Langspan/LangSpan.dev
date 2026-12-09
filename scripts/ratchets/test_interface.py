@@ -44,9 +44,54 @@ class Interface(unittest.TestCase):
     def test_usage_errors(self):
         self.assertEqual(self.run_main()[0], 2)
         self.assertEqual(self.run_main("--tighten")[0], 2)
+        self.assertEqual(self.run_main("--tighten", "--all", "src/a.rs")[0], 2)
+        self.assertEqual(self.run_main("--record", "--all")[0], 2)
         code, _, err = self.run_main("--record", "src/nope.rs", "--root", self.ws.root)
         self.assertEqual(code, 2)
         self.assertIn("src/nope.rs: not a measured source file", err)
+
+    def test_tighten_all_lowers_tables_and_never_writes_fixed_sleeps(self):
+        self.ws.write("src/a.rs", "fn a() {}\n")
+        self.ws.write("src/b.rs", "fn b() {}\n")
+        self.ws.write(ratchets.WALL_CLOCK, "src/a.rs\t1\n")
+        self.ws.write(ratchets.STDOUT_ALLOWLIST, "src/a.rs\t1\n")
+        self.ws.write(ratchets.RESTRICTED_COUNTS, "process\tsrc/a.rs\t1\n")
+        self.ws.write(ratchets.SRC_TOP_LEVEL, "src_top_level_modules\t3\nnamespace_rows\t3\n")
+        self.ws.write(ratchets.NAMESPACES, "namespace\ta\tutility\nnamespace\tb\tutility\n")
+        self.ws.write("scripts/a.py", "")
+        self.ws.write(".github/workflows/ci.yml", "scripts/a.py\n")
+        self.ws.write("tests/tools.rs", "scripts/ratchets\n")
+        self.ws.write(
+            ratchets.SCRIPTS_OWNERS,
+            "ceiling\t5\nscripts/a.py\tchecks\t.github/workflows/ci.yml\n"
+            "scripts/ratchets\tchecks\ttests/tools.rs\n",
+        )
+        self.ws.write(ratchets.TEST_EXEC_MODES, "tests/tools.rs\t1\n")
+        self.ws.write(ratchets.TEST_BIN_WRITES, "tests/tools.rs\t1\n")
+        self.ws.write("scripts/fixed-sleeps.tsv", "tests/tools.rs\t2\n")
+
+        code, _, err = self.run_main("--tighten", "--all", "--root", self.ws.root)
+        self.assertEqual(code, 0, err)
+        for empty_table in (
+            ratchets.WALL_CLOCK,
+            ratchets.STDOUT_ALLOWLIST,
+            ratchets.RESTRICTED_COUNTS,
+            ratchets.TEST_EXEC_MODES,
+            ratchets.TEST_BIN_WRITES,
+        ):
+            with open(os.path.join(self.ws.root, empty_table), encoding="utf-8") as f:
+                self.assertEqual(f.read(), "", empty_table)
+        with open(os.path.join(self.ws.root, ratchets.SRC_TOP_LEVEL), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "src_top_level_modules\t2\nnamespace_rows\t2\n")
+        with open(os.path.join(self.ws.root, ratchets.SCRIPTS_OWNERS), encoding="utf-8") as f:
+            self.assertIn("ceiling\t3\n", f.read())
+        with open(os.path.join(self.ws.root, "scripts/fixed-sleeps.tsv"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "tests/tools.rs\t2\n")
+
+        code, _, err = self.run_main("--tighten", "scripts/fixed-sleeps.tsv", "--root", self.ws.root)
+        self.assertEqual(code, 0, err)
+        with open(os.path.join(self.ws.root, "scripts/fixed-sleeps.tsv"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "tests/tools.rs\t2\n")
 
     def test_a_missing_rule_module_fails_check(self):
         scratch = tempfile.TemporaryDirectory()

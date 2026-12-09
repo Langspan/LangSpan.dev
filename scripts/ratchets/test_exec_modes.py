@@ -100,10 +100,43 @@ class TestExecutableWrites(unittest.TestCase):
         self.assertIn("tests/data.rs:3:", failures[1])
 
         self.ws.write("tests/data.rs", "fn f() {}\n")
-        failures = self.ws.check()[0]
-        self.assertEqual(len(failures), 1, failures)
-        self.assertIn("remove the row", failures[0])
+        failures, improvements = self.ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1, improvements)
+        self.assertIn(ratchets.TEST_BIN_WRITES, improvements[0])
+        self.assertIn("tests/data.rs", improvements[0])
 
+    def test_bin_write_lower_count_prints_improved_and_tightens(self):
+        import contextlib
+        import io
+
+        self.ws.write(ratchets.TEST_BIN_WRITES, "tests/a.rs\t2\ntests/b.rs\t1\n")
+        self.ws.write(
+            "tests/a.rs",
+            'fn f(base: &Path) {\n    fs::write(base.join("bin/open.json"), "{}").unwrap();\n}\n',
+        )
+        self.ws.write("tests/b.rs", "fn f() {}\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ratchets.main(["ratchets.py", "--check", self.ws.root])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("improved: scripts/ratchets/test-bin-writes.tsv:", out.getvalue())
+
+        self.ws.tighten(ratchets.TEST_BIN_WRITES)
+        with open(os.path.join(self.ws.root, ratchets.TEST_BIN_WRITES), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "tests/a.rs\t1\n")
+        self.assertEqual(self.ws.check(), ([], []))
+
+        self.ws.write(
+            "tests/a.rs",
+            'fn f(base: &Path) {\n'
+            '    fs::write(base.join("bin/a.json"), "{}").unwrap();\n'
+            '    fs::write(base.join("bin/b.json"), "{}").unwrap();\n'
+            '}\n',
+        )
+        self.ws.tighten(ratchets.TEST_BIN_WRITES)
+        with open(os.path.join(self.ws.root, ratchets.TEST_BIN_WRITES), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "tests/a.rs\t1\n")
 
     def test_hand_made_executable_modes_need_the_prewarm_helper_and_shrink_only(self):
         self.ws.write(
@@ -144,9 +177,39 @@ class TestExecutableWrites(unittest.TestCase):
         self.assertEqual(self.ws.check()[0], [])
 
         self.ws.write("tests/raw.rs", "fn f() {}\n")
-        failures = self.ws.check()[0]
-        self.assertEqual(len(failures), 1, failures)
-        self.assertIn(f"{ratchets.TEST_EXEC_MODES}: tests/raw.rs has 0 hand-made executables, allowlist 4; remove the row", failures[0])
+        failures, improvements = self.ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1, improvements)
+        self.assertIn(f"{ratchets.TEST_EXEC_MODES}: tests/raw.rs has 0 hand-made executables, allowlist 4", improvements[0])
+
+    def test_raw_exec_modes_lower_count_prints_improved_and_tightens(self):
+        import contextlib
+        import io
+
+        self.ws.write(ratchets.TEST_EXEC_MODES, "# exec modes\ntests/a.rs\t2\ntests/b.rs\t1\n")
+        self.ws.write(
+            "tests/a.rs",
+            'fn f(o: &mut OpenOptions) { o.mode(0o755); }\n',
+        )
+        self.ws.write("tests/b.rs", "fn f() {}\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ratchets.main(["ratchets.py", "--check", self.ws.root])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("improved: scripts/ratchets/test-exec-modes.tsv:", out.getvalue())
+
+        self.ws.tighten(ratchets.TEST_EXEC_MODES)
+        with open(os.path.join(self.ws.root, ratchets.TEST_EXEC_MODES), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# exec modes\ntests/a.rs\t1\n")
+        self.assertEqual(self.ws.check(), ([], []))
+
+        self.ws.write(
+            "tests/a.rs",
+            'fn f(o: &mut OpenOptions) { o.mode(0o755); o.mode(0o711); }\n',
+        )
+        self.ws.tighten(ratchets.TEST_EXEC_MODES)
+        with open(os.path.join(self.ws.root, ratchets.TEST_EXEC_MODES), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# exec modes\ntests/a.rs\t1\n")
 
     def test_test_bin_writes_table_keeps_only_existing_test_paths_for_base_gate(self):
         repo = os.path.abspath(os.path.join(HERE, "..", ".."))

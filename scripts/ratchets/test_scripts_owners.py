@@ -171,18 +171,42 @@ class ScriptsOwnersRatchet(unittest.TestCase):
         self.ws.remove("scripts/a.py")
         self.ws.write(
             ratchets.SCRIPTS_OWNERS,
+            "# scripts/ ownership\n"
             "ceiling\t4\n"
             "scripts/manual_only.sh\thook\tmanual\tdocs/run.md\n"
             "scripts/ratchets\tchecks\ttests/tools.rs\n"
             "scripts/tools\tcli\ttests/tools.rs\n",
         )
-        self.assertEqual(
-            self.ws.check()[0],
-            [
-                "scripts/ratchets/scripts-owners.tsv: scripts/ has 3 entries, fewer than the "
-                "4 allowed; lower ceiling to 3",
-            ],
-        )
+        failures, improvements = self.ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1, improvements)
+        self.assertIn("scripts/ratchets/scripts-owners.tsv: scripts/ has 3 entries", improvements[0])
+
+        import contextlib
+        import io
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ratchets.main(["ratchets.py", "--check", self.ws.root])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("improved: scripts/ratchets/scripts-owners.tsv:", out.getvalue())
+
+        self.ws.tighten(ratchets.SCRIPTS_OWNERS)
+        with open(os.path.join(self.ws.root, ratchets.SCRIPTS_OWNERS), encoding="utf-8") as f:
+            self.assertEqual(
+                f.read(),
+                "# scripts/ ownership\n"
+                "ceiling\t3\n"
+                "scripts/manual_only.sh\thook\tmanual\tdocs/run.md\n"
+                "scripts/ratchets\tchecks\ttests/tools.rs\n"
+                "scripts/tools\tcli\ttests/tools.rs\n",
+            )
+        self.assertEqual(self.ws.check(), ([], []))
+
+        self.ws.write("scripts/extra.py", "")
+        self.ws.tighten(ratchets.SCRIPTS_OWNERS)
+        with open(os.path.join(self.ws.root, ratchets.SCRIPTS_OWNERS), encoding="utf-8") as f:
+            self.assertIn("ceiling\t3\n", f.read())
 
     def test_malformed_scripts_owners_raises_ratchet_error(self):
         for body in (

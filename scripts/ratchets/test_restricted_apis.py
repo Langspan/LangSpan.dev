@@ -49,15 +49,49 @@ class RestrictedApis(unittest.TestCase):
             return
         self.assertEqual(ws.check(), ([], []))
         ws.write(path, "")
-        failures, _ = ws.check()
-        self.assertEqual(len(failures), 1)
-        self.assertIn(f"{self.table}:1", failures[0])
-        self.assertIn(path, failures[0])
-        self.assertIn("0", failures[0])
+        failures, improvements = ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 1)
+        self.assertIn(f"{self.table}:1", improvements[0])
+        self.assertIn(path, improvements[0])
+        self.assertIn("0", improvements[0])
         ws.remove(path)
-        self.assertEqual(ws.check()[0], failures)
+        self.assertEqual(ws.check(), ([], improvements))
         ws.write(self.table, "")
         self.assertEqual(ws.check(), ([], []))
+
+    def test_lower_count_prints_improved_and_tighten_lowers_or_removes_rows(self):
+        import contextlib
+        import io
+
+        ws = Workspace(self)
+        ws.write("src/a.rs", 'fn run() {\n    Command::new("one");\n}\n')
+        ws.write("src/b.rs", "fn clean() {}\n")
+        ws.write("src/c.rs", 'fn grew() {\n    Command::new("a");\n    Command::new("b");\n}\n')
+        ws.write(
+            self.table,
+            "process\tsrc/a.rs\t2\nprocess\tsrc/b.rs\t1\nprocess\tsrc/c.rs\t1\n",
+        )
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ratchets.main(["ratchets.py", "--check", ws.root])
+        self.assertEqual(code, 1)
+        self.assertIn("improved: ", out.getvalue())
+        self.assertIn("src/a.rs", out.getvalue())
+        self.assertIn("src/b.rs", out.getvalue())
+        self.assertIn("FAILED: src/c.rs:2, src/c.rs:3: process count 2 exceeds baseline 1", out.getvalue())
+
+        ws.write("src/c.rs", 'fn ok() {\n    Command::new("a");\n}\n')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ratchets.main(["ratchets.py", "--check", ws.root])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("improved: ", out.getvalue())
+
+        ws.write("src/c.rs", 'fn grew() {\n    Command::new("a");\n    Command::new("b");\n}\n')
+        ws.tighten(self.table)
+        with open(os.path.join(ws.root, self.table), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "process\tsrc/a.rs\t1\nprocess\tsrc/c.rs\t1\n")
 
     def test_git(self):
         self.check_api("git", 'std::process::Command::new(\n        /* program */ r#"git"#,\n    )',

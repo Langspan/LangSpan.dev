@@ -52,20 +52,40 @@ class SrcTopLevelRatchet(unittest.TestCase):
             ],
         )
 
-    def test_shrinking_below_ceiling_fails_and_asks_to_lower_it(self):
+    def test_shrinking_below_ceiling_reports_improved_and_tightens(self):
+        import contextlib
+        import io
+
         self.ws.remove("src/b.rs")
         self.ws.write("src/lib.rs", "mod a;\n")
         self.ws.write(ratchets.NAMESPACES, "namespace\ta\tutility\n")
-        failures = self.ws.check()[0]
-        self.assertEqual(
-            failures,
-            [
-                "scripts/ratchets/src-top-level.tsv: src/ has 1 top-level modules, fewer than "
-                "the 2 allowed; lower src_top_level_modules to 1",
-                "scripts/ratchets/src-top-level.tsv: scripts/ratchets/namespaces.tsv has 1 "
-                "namespace rows, fewer than the 2 allowed; lower namespace_rows to 1",
-            ],
+        self.ws.write(
+            ratchets.SRC_TOP_LEVEL,
+            "# keep comment\nsrc_top_level_modules\t2\nnamespace_rows\t2\n",
         )
+        failures, improvements = self.ws.check()
+        self.assertEqual(failures, [])
+        self.assertEqual(len(improvements), 2, improvements)
+        self.assertIn("top-level modules", improvements[0])
+        self.assertIn("namespace rows", improvements[1])
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ratchets.main(["ratchets.py", "--check", self.ws.root])
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("improved: scripts/ratchets/src-top-level.tsv:", out.getvalue())
+
+        self.ws.tighten(ratchets.SRC_TOP_LEVEL)
+        with open(os.path.join(self.ws.root, ratchets.SRC_TOP_LEVEL), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# keep comment\nsrc_top_level_modules\t1\nnamespace_rows\t1\n")
+        self.assertEqual(self.ws.check(), ([], []))
+
+        self.ws.write("src/b.rs", "")
+        self.ws.write("src/lib.rs", "mod a;\nmod b;\n")
+        self.ws.write(ratchets.NAMESPACES, "namespace\ta\tutility\nnamespace\tb\tutility\n")
+        self.ws.tighten(ratchets.SRC_TOP_LEVEL)
+        with open(os.path.join(self.ws.root, ratchets.SRC_TOP_LEVEL), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# keep comment\nsrc_top_level_modules\t1\nnamespace_rows\t1\n")
 
     def test_malformed_or_incomplete_ceiling_file_raises_ratchet_error(self):
         for body in (

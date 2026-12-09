@@ -2,7 +2,7 @@ from bisect import bisect_right
 import os
 import re
 
-from ._common import load_crate_rows, strip
+from ._common import _tighten_two_col_table, load_crate_rows, strip
 
 TEST_BIN_WRITES = "scripts/ratchets/test-bin-writes.tsv"
 TEST_EXEC_MODES = "scripts/ratchets/test-exec-modes.tsv"
@@ -88,24 +88,35 @@ def _scan_raw_exec_modes(raw):
     return sorted(lines)
 
 
-def test_raw_exec_mode_failures(root):
-    """tests/**: each file's hand-made executables against its shrink-only
-    row of TEST_EXEC_MODES (no row allows none)."""
+def _iter_test_rs(root):
     tests_dir = os.path.join(root, "tests")
     if not os.path.isdir(tests_dir):
-        return []
-    allowed = load_crate_rows(root, TEST_EXEC_MODES)
-    found = {}
+        return
     for here, subdirs, files in os.walk(tests_dir):
         subdirs[:] = sorted(d for d in subdirs if not (here == tests_dir and d in ("support", "fixtures")))
         for f in sorted(files):
             if f.endswith(".rs"):
                 full = os.path.join(here, f)
-                with open(full, encoding="utf-8") as fh:
-                    lines = _scan_raw_exec_modes(fh.read())
-                if lines:
-                    found[os.path.relpath(full, root).replace(os.sep, "/")] = lines
-    failures = []
+                yield full, os.path.relpath(full, root).replace(os.sep, "/")
+
+
+def _scan_dir_raw_exec_modes(root):
+    found = {}
+    for full, path in _iter_test_rs(root):
+        with open(full, encoding="utf-8") as fh:
+            lines = _scan_raw_exec_modes(fh.read())
+        if lines:
+            found[path] = lines
+    return found
+
+
+def _test_raw_exec_mode_check(root):
+    """tests/**: (failures, improvements) for hand-made executables against TEST_EXEC_MODES."""
+    if not os.path.isdir(os.path.join(root, "tests")):
+        return [], []
+    allowed = load_crate_rows(root, TEST_EXEC_MODES)
+    found = _scan_dir_raw_exec_modes(root)
+    failures, improvements = [], []
     for path in sorted(found.keys() | allowed.keys()):
         lines, cap = found.get(path, []), allowed.get(path, 0)
         if len(lines) > cap:
@@ -116,34 +127,40 @@ def test_raw_exec_mode_failures(root):
                 for line in lines
             ]
         elif len(lines) < cap:
-            action = f"lower the count to {len(lines)}" if lines else "remove the row"
-            failures.append(f"{TEST_EXEC_MODES}: {path} has {len(lines)} hand-made "
-                            f"executables, allowlist {cap}; {action}")
-    return failures
+            improvements.append(
+                f"{TEST_EXEC_MODES}: {path} has {len(lines)} hand-made executables, allowlist {cap}; "
+                f"run `python3 -I -B scripts/ratchets.py --tighten {TEST_EXEC_MODES}`"
+            )
+    return failures, improvements
 
 
-def test_executable_write_failures(root):
-    tests_dir = os.path.join(root, "tests")
-    if not os.path.isdir(tests_dir):
-        return []
+def test_raw_exec_mode_failures(root):
+    return _test_raw_exec_mode_check(root)[0]
+
+
+def _scan_dir_executable_writes(root):
+    hard_by_file, bin_by_file = [], {}
+    for full, path in _iter_test_rs(root):
+        with open(full, encoding="utf-8") as fh:
+            hard_hits, bin_hits = _scan_test_executable_writes(fh.read())
+        for line, call in hard_hits:
+            hard_by_file.append((path, line, call))
+        if bin_hits:
+            bin_by_file[path] = bin_hits
+    return hard_by_file, bin_by_file
+
+
+def _test_executable_write_check(root):
+    if not os.path.isdir(os.path.join(root, "tests")):
+        return [], []
     allowed = load_crate_rows(root, TEST_BIN_WRITES)
-    failures, bin_hits_by_file = [], {}
-    for here, subdirs, files in os.walk(tests_dir):
-        subdirs[:] = sorted(d for d in subdirs if not (here == tests_dir and d in ("support", "fixtures")))
-        for f in sorted(files):
-            if not f.endswith(".rs"):
-                continue
-            full = os.path.join(here, f)
-            path = os.path.relpath(full, root).replace(os.sep, "/")
-            with open(full, encoding="utf-8") as fh:
-                hard_hits, bin_hits = _scan_test_executable_writes(fh.read())
-            for line, call in hard_hits:
-                failures.append(
-                    f"{path}:{line}: writes a fixture executable with {call}, "
-                    "which follows a symlink to the real tool; use support::write_executable(path, body)"
-                )
-            if bin_hits:
-                bin_hits_by_file[path] = bin_hits
+    hard_hits, bin_hits_by_file = _scan_dir_executable_writes(root)
+    failures, improvements = [], []
+    for path, line, call in hard_hits:
+        failures.append(
+            f"{path}:{line}: writes a fixture executable with {call}, "
+            "which follows a symlink to the real tool; use support::write_executable(path, body)"
+        )
     for path in sorted(bin_hits_by_file.keys() | allowed.keys()):
         hits = bin_hits_by_file.get(path, [])
         cap = allowed.get(path, 0)
@@ -154,10 +171,35 @@ def test_executable_write_failures(root):
                     "which follows a symlink to the real tool; use support::write_executable(path, body)"
                 )
         elif len(hits) < cap:
-            action = f"lower the count to {len(hits)}" if hits else "remove the row"
-            failures.append(f"{TEST_BIN_WRITES}: {path} has {len(hits)} bin/ writes, allowlist {cap}; {action}")
-    return failures
+            improvements.append(
+                f"{TEST_BIN_WRITES}: {path} has {len(hits)} bin/ writes, allowlist {cap}; "
+                f"run `python3 -I -B scripts/ratchets.py --tighten {TEST_BIN_WRITES}`"
+            )
+    return failures, improvements
+
+
+def test_executable_write_failures(root):
+    return _test_executable_write_check(root)[0]
+
+
+def tighten_test_exec_modes(root):
+    counts = {path: len(lines) for path, lines in _scan_dir_raw_exec_modes(root).items()}
+    _tighten_two_col_table(root, TEST_EXEC_MODES, counts)
+
+
+def tighten_test_bin_writes(root):
+    _, bin_hits_by_file = _scan_dir_executable_writes(root)
+    counts = {path: len(hits) for path, hits in bin_hits_by_file.items()}
+    _tighten_two_col_table(root, TEST_BIN_WRITES, counts)
+
+
+TIGHTEN = {
+    TEST_EXEC_MODES: tighten_test_exec_modes,
+    TEST_BIN_WRITES: tighten_test_bin_writes,
+}
 
 
 def run(ws, root):
-    return test_executable_write_failures(root) + test_raw_exec_mode_failures(root), []
+    bin_f, bin_i = _test_executable_write_check(root)
+    exec_f, exec_i = _test_raw_exec_mode_check(root)
+    return bin_f + exec_f, bin_i + exec_i
