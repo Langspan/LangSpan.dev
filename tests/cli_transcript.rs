@@ -22,9 +22,8 @@ use std::{
 
 /// A coordinator, its state directory and a repository, all under one
 /// short directory of the test's own (a Unix socket path must fit).
-/// Unix only: the transcript tests wait for the Git observer and source-graph
-/// scan (`wait_for_scan`), and `observer::scan_with_limits` currently requires
-/// Unix (issue #962).
+/// Unix only: the transcript tests wait for the Git observer's source-graph
+/// scan (`wait_for_scan`), which runs on Unix only.
 #[cfg(unix)]
 struct Transcript {
     swarm: Option<String>,
@@ -396,8 +395,7 @@ fn string<'a>(value: &'a Value, path: &[&str]) -> &'a str {
 
 /// Workspaces and sessions, admission, observation, messages and notes,
 /// and the projections (issue #324).
-// Unix only: waits for the Git observer and source-graph scan (`wait_for_scan`),
-// and `observer::scan_with_limits` currently requires Unix (issue #962).
+// Unix only: it waits for the Git observer's source-graph scan, which runs on Unix only.
 #[cfg(unix)]
 #[test]
 fn transcript_of_the_coordination_commands() {
@@ -752,8 +750,7 @@ fn transcript_of_the_coordination_commands() {
 
 /// Graph queries, checks and landing turns, interface notices, the scan's
 /// and hosts' observations, remote awareness and the dashboard (issue #325).
-// Unix only: waits for the Git observer and source-graph scan (`wait_for_scan`),
-// and `observer::scan_with_limits` currently requires Unix (issue #962).
+// Unix only: it waits for the Git observer's source-graph scan, which runs on Unix only.
 #[cfg(unix)]
 #[test]
 fn transcript_of_the_remaining_outcomes() {

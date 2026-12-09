@@ -631,7 +631,7 @@ mod review_regressions {
         );
     }
 
-    #[cfg(unix)] // Unix only: the working-tree observer uses openat until #875.
+    #[cfg(unix)] // The working-tree observer reads through openat, which only Unix has.
     #[test]
     fn files_the_scan_did_not_read_and_other_languages_come_from_a_real_scan() {
         let (dir, mut index) = setup("scan");
