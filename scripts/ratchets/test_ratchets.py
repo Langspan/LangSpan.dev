@@ -1774,17 +1774,34 @@ class Comments(unittest.TestCase):
             "a.rs": ("/*langspan:anything*/\nfn f() {}\n", [(1, "rs")]),
             "a.py": ("# langspan:x*/\n", [(1, "py")]),
             "a.html": ("<script>\n/*langspan:not-a-part*/\n/*langspan:live-model*/\n</script>\n", [(2, "html")]),
+            "b.html": ("<script>\n/*x /*langspan:live-model*/\n</script>\n", [(2, "html")]),
         }
         for path, (text, want) in cases.items():
             with self.subTest(path):
                 self.assertEqual(self.counted(path, text), want)
 
+    def test_a_spliced_name_with_digits_is_a_marker(self):
+        page = "<script>\n/*langspan:view2*/\n/*langspan:view3*/\n</script>\n"
+        original = ratchets.SPLICE_MARKERS
+        ratchets.SPLICE_MARKERS = original | {"view2"}
+        try:
+            self.assertEqual(self.counted("a.html", page), [(3, "html")])
+        finally:
+            ratchets.SPLICE_MARKERS = original
+
+    @staticmethod
+    def spliced_names(source):
+        names = set(re.findall(r'part!\(\s*"([a-z0-9-]+)"', source))
+        return names | set(re.findall(r'"/\*langspan:([a-z0-9-]+)\*/"', source))
+
+    def test_the_splice_names_are_read_from_wrapped_calls_and_names_with_digits(self):
+        source = 'part!("live-model", "a.js"),\n    part!(\n        "view2",\n        "b.js",\n    ),\nconst M: &str = "/*langspan:demo-3*/";\n'
+        self.assertEqual(self.spliced_names(source), {"live-model", "view2", "demo-3"})
+
     def test_the_splice_markers_are_the_ones_the_dashboard_splices(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(HERE)), "src", "dashboard.rs"), encoding="utf-8") as f:
             source = f.read()
-        names = set(re.findall(r'part!\("([a-z-]+)"', source))
-        names |= set(re.findall(r'"/\*langspan:([a-z-]+)\*/"', source))
-        self.assertEqual(set(ratchets.SPLICE_MARKERS), names)
+        self.assertEqual(set(ratchets.SPLICE_MARKERS), self.spliced_names(source))
 
     def test_a_division_is_not_a_regex_literal(self):
         self.assertEqual(self.counted("a.js", "const h = w / 2; // half\nconst q = (a) / b / c;\n"),

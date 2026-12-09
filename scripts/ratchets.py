@@ -1993,7 +1993,7 @@ SPLICE_MARKERS = frozenset({
     "moments-view-css", "replay-model", "replay-view", "replay-view-css", "value-model", "value-view",
     "value-view-css",
 })
-_SPLICE_MARKER = re.compile(r"/\*langspan:([a-z][a-z-]*)\*/")
+_SPLICE_MARKER = re.compile(r"/\*langspan:([a-z0-9][a-z0-9-]*)\*/")
 _ALLOWED_COMMENT = re.compile(
     r"(?://|#|/\*)\s*(?:SPDX-License-Identifier:"
     r"|layer:\s*\S+\s*$"
