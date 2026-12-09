@@ -1393,7 +1393,17 @@ fn stores_written_by_earlier_releases_still_open() {
                 assert!(before > 0);
                 drop(store);
                 assert_eq!(newest_writer(&database), env!("CARGO_PKG_VERSION"));
-                assert_eq!(oldest_writer(&database), "unknown, before 0.55");
+                let expected_oldest = if release_tuple < (0, 55, 0) {
+                    "unknown, before 0.55"
+                } else {
+                    version_str
+                };
+                assert_eq!(
+                    oldest_writer(&database),
+                    expected_oldest,
+                    "{}",
+                    file.display()
+                );
                 opened += 1;
             } else {
                 let before_bytes = fs::read(database.path()).unwrap();
