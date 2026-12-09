@@ -1674,11 +1674,21 @@ fn ci_has_one_compile_cache_and_takes_debug_info_from_cargo_toml() {
             assert!(!text.contains(word), "{path} still names {word}");
         }
     }
-    let check = workflow("check.yml");
-    assert!(
-        !check.contains("CARGO_PROFILE_DEV_DEBUG"),
-        "check.yml sets debug info in the environment"
-    );
+    let mut workflows = 0;
+    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|ext| ext == "yml" || ext == "yaml") {
+            workflows += 1;
+            assert!(
+                !fs::read_to_string(&path)
+                    .unwrap()
+                    .contains("CARGO_PROFILE_DEV_DEBUG"),
+                "{} sets debug info in the environment",
+                path.display()
+            );
+        }
+    }
+    assert!(workflows > 10, "found only {workflows} workflows");
     let manifest = read("Cargo.toml");
     let dev = manifest
         .split("\n[profile.dev]\n")

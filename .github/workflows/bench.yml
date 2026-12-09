@@ -22,8 +22,6 @@ on:
 # and only issues.
 permissions: {}
 env:
-  # As in check.yml, so the build cache restored below matches.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_INCREMENTAL: 0
   # No retry on a pull request, so a flaky dry run shows; two elsewhere.
   NEXTEST_RETRIES: ${{ github.event_name == 'pull_request' && '0' || '2' }}
