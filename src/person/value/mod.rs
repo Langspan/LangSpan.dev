@@ -427,6 +427,7 @@ mod tests {
                 per_area: Some(1),
             })),
             ranking: ranking::parse(
+                "main",
                 br#"{"version": 1, "ranked": [{"issue": 15, "value": 5, "time": 3, "risk": 1, "size": 2},
                 {"issue": 12, "value": 13, "time": 8, "risk": 8, "size": 5},
                 {"issue": 404, "value": 21, "time": 21, "risk": 21, "size": 1}]}"#,

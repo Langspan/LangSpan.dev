@@ -86,14 +86,9 @@ pub(crate) fn class(kind: Option<&str>) -> Option<&'static str> {
 }
 
 /// Parse and check the policy file's bytes.
-pub(crate) fn parse(bytes: &[u8]) -> Result<Policy, Error> {
-    let file: File = serde_json::from_slice(bytes).map_err(|e| {
-        crate::text::or_newer(
-            std::path::Path::new(PATH),
-            &e,
-            format!("{PATH} is not valid: {e}"),
-        )
-    })?;
+pub(crate) fn parse(branch: &str, bytes: &[u8]) -> Result<Policy, Error> {
+    let file: File = serde_json::from_slice(bytes)
+        .map_err(|e| crate::text::or_newer_at(branch, &e, format!("{PATH} is not valid: {e}")))?;
     let per_area = match (file.version, file.wip) {
         (1, None) => Ok(None),
         (1, Some(_)) => Err(format!(
@@ -132,7 +127,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Policy, Error> {
 /// has no policy file.
 pub(crate) fn read(root: &Path, branch: &str, deadline: Instant) -> Result<Option<Policy>, Error> {
     blob(root, branch, PATH, LIMIT, deadline)?
-        .map(|bytes| parse(&bytes))
+        .map(|bytes| parse(branch, &bytes))
         .transpose()
 }
 
@@ -162,16 +157,16 @@ mod tests {
 
     #[test]
     fn a_policy_adds_up_to_100_with_known_keys_and_a_bounded_wip_limit() {
-        let ours = parse(include_bytes!("../../.langspan/work-mix.json")).unwrap();
+        let ours = parse("main", include_bytes!("../../.langspan/work-mix.json")).unwrap();
         assert_eq!(ours.mix.iter().sum::<u64>(), 100);
         assert_eq!(ours.per_area, Some(1), "this repository's limit");
         let ok = br#"{"version": 1, "mix": {"feature": 70, "bug": 20, "enabler": 10}}"#;
-        assert_eq!(parse(ok).unwrap(), policy([70, 20, 10], None));
+        assert_eq!(parse("main", ok).unwrap(), policy([70, 20, 10], None));
         let mix = r#""mix": {"feature": 70, "bug": 20, "enabler": 10}"#;
         for per_area in [1, MAX_PER_AREA] {
             let v2 = format!(r#"{{"version": 2, {mix}, "wip": {{"per_area": {per_area}}}}}"#);
             let want = policy([70, 20, 10], Some(per_area));
-            assert_eq!(parse(v2.as_bytes()).unwrap(), want);
+            assert_eq!(parse("main", v2.as_bytes()).unwrap(), want);
         }
         let wip = |version: u64, wip: &str| format!(r#"{{"version": {version}, {mix}{wip}}}"#);
         let cases = [
@@ -208,7 +203,7 @@ mod tests {
             ),
         ];
         for (bad, said) in &cases {
-            let error = parse(bad.as_bytes()).unwrap_err().to_string();
+            let error = parse("main", bad.as_bytes()).unwrap_err().to_string();
             assert!(
                 error.starts_with(PATH) && error.contains(said),
                 "{bad}: {error}"
@@ -219,13 +214,11 @@ mod tests {
     #[test]
     fn a_policy_for_a_newer_build_is_refused_naming_the_file() {
         let text = r#"{"version": 1, "mix": {"feature": 70, "bug": 20, "enabler": 10}, "from_the_future": 1}"#;
-        let error = parse(text.as_bytes()).unwrap_err().to_string();
+        let error = parse("main", text.as_bytes()).unwrap_err().to_string();
         assert!(
             error.starts_with(
                 ".langspan/work-mix.json is not valid: unknown field `from_the_future`"
-            ) && error.ends_with(
-                "; if a newer LangSpan wrote it, upgrade, or move .langspan/work-mix.json aside"
-            ),
+            ) && error.ends_with("; if a newer LangSpan wrote it, upgrade, or change it at main"),
             "{error}"
         );
     }

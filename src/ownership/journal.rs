@@ -192,7 +192,7 @@ fn read_entry(path: &Path) -> Option<Entry> {
 /// A journal entry a newer LangSpan wrote, skipped with a warning: the file
 /// it names and the session that wrote it, whose lines count as no
 /// session's.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub(crate) struct Unread {
     pub(crate) path: String,
     pub(crate) session_id: String,

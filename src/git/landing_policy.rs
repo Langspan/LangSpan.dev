@@ -29,18 +29,25 @@ impl File {
     }
 
     pub(crate) fn parse(bytes: &[u8]) -> Result<Self, crate::Error> {
+        Self::parse_at(bytes, None)
+    }
+
+    /// The file's `bytes`, read from Git at `revision` when one is given.
+    pub(crate) fn parse_at(bytes: &[u8], revision: Option<&str>) -> Result<Self, crate::Error> {
+        let path = Path::new(CONFIG_PATH);
         let file: Self = serde_json::from_slice(bytes).map_err(|e| {
-            crate::text::or_newer(
-                Path::new(CONFIG_PATH),
-                &e,
-                format!("{CONFIG_PATH} is not valid: {e}"),
-            )
+            let message = format!("{CONFIG_PATH} is not valid: {e}");
+            match revision {
+                Some(revision) => crate::text::or_newer_at(revision, &e, message),
+                None => crate::text::or_newer(path, &e, message),
+            }
         })?;
         if file.version > 1 {
-            return Err(crate::text::written_by_newer(
-                Path::new(CONFIG_PATH),
-                &format!("version {}", file.version),
-            )
+            let unknown = format!("version {}", file.version);
+            return Err(match revision {
+                Some(revision) => crate::text::written_by_newer_at(path, revision, &unknown),
+                None => crate::text::written_by_newer(path, &unknown),
+            }
             .into());
         }
         if file.version != 1 {
@@ -72,7 +79,7 @@ impl File {
             )
             .into());
         }
-        Self::parse(&bytes)
+        Self::parse_at(&bytes, Some(revision))
     }
 }
 
@@ -83,12 +90,31 @@ mod tests {
     #[test]
     fn a_landing_config_for_a_newer_build_is_refused_naming_the_file() {
         let field = br#"{"version":1,"onto":"main","gate":["true"],"from_the_future":1}"#;
-        let error = File::parse(field).err().unwrap().to_string();
+        let error = File::parse_at(field, Some("abc123"))
+            .err()
+            .unwrap()
+            .to_string();
         assert!(
             error.starts_with(".langspan/land.json is not valid: unknown field `from_the_future`")
-                && error.ends_with(
-                    "; if a newer LangSpan wrote it, upgrade, or move .langspan/land.json aside"
-                ),
+                && error
+                    .ends_with("; if a newer LangSpan wrote it, upgrade, or change it at abc123"),
+            "{error}"
+        );
+        assert_eq!(
+            File::parse_at(
+                br#"{"version":2,"onto":"main","gate":["true"]}"#,
+                Some("abc123")
+            )
+            .err()
+            .unwrap()
+            .to_string(),
+            ".langspan/land.json at abc123 was written by a newer LangSpan (`version 2` is unknown to this build); upgrade, or change it at abc123"
+        );
+        let error = File::parse(field).err().unwrap().to_string();
+        assert!(
+            error.ends_with(
+                "; if a newer LangSpan wrote it, upgrade, or move .langspan/land.json aside"
+            ),
             "{error}"
         );
         assert_eq!(

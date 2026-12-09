@@ -186,11 +186,7 @@ impl Policy {
 
     fn parse(base: &str, bytes: &[u8]) -> Result<Policy, Error> {
         let policy: Policy = serde_json::from_slice(bytes).map_err(|e| {
-            crate::text::or_newer(
-                Path::new(POLICY),
-                &e,
-                format!("{POLICY} at {base} is not valid: {e}"),
-            )
+            crate::text::or_newer_at(base, &e, format!("{POLICY} at {base} is not valid: {e}"))
         })?;
         if policy.jobs.is_empty()
             || policy.hosted_policy.is_empty()
@@ -417,7 +413,8 @@ fn saved(path: &Path, record: &[u8], identity: &Value) -> Result<(), Error> {
     if let (Some(kept), Some(known)) = (record.as_object(), identity.as_object())
         && let Some(unknown) = kept.keys().find(|key| !known.contains_key(*key))
     {
-        return Err(crate::text::written_by_newer(path, unknown).into());
+        let shown = path.display();
+        return Err(format!("{shown} has `{unknown}`, a key this build doesn't write (a newer LangSpan, or an edited record); upgrade, or move {shown} aside").into());
     }
     if record != *identity {
         return Err("full verification record does not match this candidate and policy".into());
@@ -441,9 +438,7 @@ mod newer_tests {
         assert!(
             error.starts_with(
                 ".langspan/promotion.json at abc123 is not valid: unknown field `from_the_future`"
-            ) && error.ends_with(
-                "; if a newer LangSpan wrote it, upgrade, or move .langspan/promotion.json aside"
-            ),
+            ) && error.ends_with("; if a newer LangSpan wrote it, upgrade, or change it at abc123"),
             "{error}"
         );
     }
@@ -455,7 +450,7 @@ mod newer_tests {
         let newer = br#"{"version": 1, "result": "passed", "from_the_future": 1}"#;
         assert_eq!(
             saved(path, newer, &identity).unwrap_err().to_string(),
-            "/state/promotion-proof/lsh1-full-0 was written by a newer LangSpan (`from_the_future` is unknown to this build); upgrade, or move /state/promotion-proof/lsh1-full-0 aside"
+            "/state/promotion-proof/lsh1-full-0 has `from_the_future`, a key this build doesn't write (a newer LangSpan, or an edited record); upgrade, or move /state/promotion-proof/lsh1-full-0 aside"
         );
         assert!(saved(path, br#"{"version": 1, "result": "passed"}"#, &identity).is_ok());
         assert_eq!(

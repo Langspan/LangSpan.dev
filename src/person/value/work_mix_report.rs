@@ -96,7 +96,7 @@ mod tests {
         assert_eq!(none["mix"], ok["mix"], "the default is 70/20/10");
         let detail = none["detail"].as_str().unwrap();
         let example = detail.split_once("such as ").unwrap().1;
-        assert!(parse(example.as_bytes()).is_ok(), "{detail}");
+        assert!(parse("main", example.as_bytes()).is_ok(), "{detail}");
         let failed = section(&Err("cannot read".into()), "trunk");
         assert_eq!(
             (&failed["state"], &failed["error"]),

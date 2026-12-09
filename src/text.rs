@@ -53,6 +53,24 @@ pub(crate) fn written_by_newer(path: &Path, unknown: &str) -> String {
     )
 }
 
+/// [`or_newer`] for a repository file read from Git at `revision`, which a
+/// person changes there rather than moves aside.
+pub(crate) fn or_newer_at(revision: &str, error: &serde_json::Error, message: String) -> String {
+    if unknown_name(error).is_some() {
+        format!("{message}; if a newer LangSpan wrote it, upgrade, or change it at {revision}")
+    } else {
+        message
+    }
+}
+
+/// [`written_by_newer`] for a repository file read from Git at `revision`.
+pub(crate) fn written_by_newer_at(path: &Path, revision: &str, unknown: &str) -> String {
+    format!(
+        "{} at {revision} was written by a newer LangSpan (`{unknown}` is unknown to this build); upgrade, or change it at {revision}",
+        path.display()
+    )
+}
+
 /// `bytes` read from `path` as `T`, or `None`. When a newer LangSpan wrote
 /// a field or variant this build lacks, one warning line names the file and
 /// the unknown name: a hook skips such a record rather than stop.

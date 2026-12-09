@@ -147,7 +147,7 @@ mod unix {
                             || crate::Error::from(error),
                             |key| {
                                 let shown = path.display();
-                                format!("{shown} has `{key}`, a key this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `{key}` from {shown}").into()
+                                format!("{shown} has `{key}`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `{key}` from {shown}").into()
                             },
                         )
                     })?
@@ -1512,7 +1512,7 @@ mod config_tests {
         assert_eq!(
             super::dispatch_granted(&state).unwrap_err().to_string(),
             format!(
-                "{shown} has `from_the_future`, a key this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from {shown}"
+                "{shown} has `from_the_future`, a key or value this build doesn't know: a newer LangSpan may have written it; upgrade, or remove `from_the_future` from {shown}"
             )
         );
         std::fs::remove_dir_all(state).unwrap();

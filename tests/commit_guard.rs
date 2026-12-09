@@ -3123,3 +3123,44 @@ fn a_shell_run_record_a_newer_build_wrote_is_skipped_with_a_warning() {
         "{stderr}"
     );
 }
+
+#[test]
+fn commit_mine_json_lists_skipped_entries_only_for_the_named_paths() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-1", "a.txt", "alpha", "alpha, by Alice");
+    f.edit(BOB, "bob-1", "b.txt", "beta", "beta, by Bob");
+    let rewritten = rewrite_json(
+        &f.state().join("journal"),
+        &|entry| entry["path"] == "b.txt",
+        &|entry| entry["after"] = json!({"type": "from_the_future"}),
+    );
+    assert!(rewritten > 0, "no journal entry for b.txt");
+    let commit = |paths: &[&str]| -> Value {
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .arg("--state-dir")
+            .arg(f.state())
+            .args(["commit", "--mine", "--json", "--session"])
+            .arg(format!("claude-code.{ALICE}"))
+            .arg("--root")
+            .arg(f.work())
+            .args(["-m", "named"])
+            .args(paths)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap();
+        let text = said(&output);
+        assert!(output.status.success(), "{text}");
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{text}"))
+    };
+    let only_a = commit(&["a.txt"]);
+    assert_eq!(only_a["paths"], json!(["a.txt"]), "{only_a}");
+    assert!(only_a.get("unread").is_none(), "{only_a}");
+    let b = commit(&["b.txt"]);
+    assert_eq!(
+        b["unread"],
+        json!([{"path": "b.txt", "session_id": format!("claude-code.{BOB}")}]),
+        "{b}"
+    );
+}

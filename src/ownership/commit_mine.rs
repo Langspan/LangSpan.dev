@@ -103,7 +103,7 @@ pub struct MineReport {
     /// Journal entries a newer LangSpan wrote, skipped: their lines count as
     /// no session's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub(crate) unread: Vec<String>,
+    pub(crate) unread: Vec<journal::Unread>,
 }
 
 impl MineReport {
@@ -199,7 +199,11 @@ impl MineReport {
         if !self.unread.is_empty() {
             out.push(format!(
                 "Skipped journal entries a newer LangSpan wrote, so their lines count as no session's: {}.",
-                self.unread.join(", ")
+                self.unread
+                    .iter()
+                    .map(|skipped| format!("{} ({})", skipped.path, skipped.session_id))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         if let Some(why) = &self.reverts_unchecked {
@@ -1188,10 +1192,9 @@ pub fn commit_mine(
     let mut head = current_head(&root, deadline)
         .map_err(|_| "this repository has no commit yet; make the first commit directly")?;
     let (entries, unread) = journal::entries_and_unread(state_dir, &root);
-    let unread: Vec<String> = unread
+    let unread: Vec<journal::Unread> = unread
         .into_iter()
         .filter(|skipped| named.is_empty() || named.contains(&skipped.path))
-        .map(|skipped| format!("{} ({})", skipped.path, skipped.session_id))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();

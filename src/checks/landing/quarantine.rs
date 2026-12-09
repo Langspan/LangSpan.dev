@@ -34,21 +34,21 @@ pub(crate) struct Quarantine {
     pub(crate) left_out: Vec<String>,
 }
 
-fn parse(path: &str, bytes: &[u8]) -> Result<Vec<Entry>, crate::Error> {
+fn parse(path: &str, revision: &str, bytes: &[u8]) -> Result<Vec<Entry>, crate::Error> {
     let file: File = serde_json::from_slice(bytes).map_err(|e| {
-        crate::text::or_newer(
-            Path::new(path),
+        crate::text::or_newer_at(
+            revision,
             &e,
             format!("{path} is not a valid quarantine file: {e}"),
         )
     })?;
     if file.version != 1 {
         let message = format!(
-            "{path} has version {}; this LangSpan reads version 1",
+            "{path} at {revision} has version {}; this LangSpan reads version 1",
             file.version
         );
         return Err(if file.version > 1 {
-            format!("{message}; if a newer LangSpan wrote it, upgrade, or move {path} aside")
+            format!("{message}; if a newer LangSpan wrote it, upgrade, or change it at {revision}")
         } else {
             message
         }
@@ -198,7 +198,7 @@ pub(crate) fn read(root: &Path, base: &str, candidate: &str) -> Result<Quarantin
         return Ok(Quarantine::default());
     };
     let landings_copy = file_at(root, candidate, &path)?;
-    let entries = match parse(&path, &bytes) {
+    let entries = match parse(&path, base, &bytes) {
         Ok(entries) => entries,
         Err(problem) if landings_copy.as_deref() == Some(bytes.as_slice()) => {
             return Ok(Quarantine {
@@ -209,7 +209,7 @@ pub(crate) fn read(root: &Path, base: &str, candidate: &str) -> Result<Quarantin
         Err(_) => return Ok(Quarantine::default()),
     };
     let still_listed: BTreeSet<String> = landings_copy
-        .and_then(|bytes| parse(&path, &bytes).ok())
+        .and_then(|bytes| parse(&path, candidate, &bytes).ok())
         .unwrap_or_default()
         .into_iter()
         .map(|entry| entry.test)
@@ -352,16 +352,17 @@ mod tests {
 
     #[test]
     fn a_file_of_another_version_unknown_keys_or_too_many_tests_is_refused() {
-        assert!(parse("q", br#"{"version": 2, "tests": []}"#).is_err());
-        assert!(parse("q", br#"{"version": 1, "tests": [{"test": "t", "issue": 1, "expires": "2026-12-18", "why": "x"}]}"#).is_err());
+        assert!(parse("q", "main", br#"{"version": 2, "tests": []}"#).is_err());
+        assert!(parse("q", "main", br#"{"version": 1, "tests": [{"test": "t", "issue": 1, "expires": "2026-12-18", "why": "x"}]}"#).is_err());
         let many: Vec<String> = (0..=MAX_TESTS)
             .map(|n| format!(r#"{{"test": "t{n}", "issue": 1, "expires": "2026-12-18"}}"#))
             .collect();
         let text = format!(r#"{{"version": 1, "tests": [{}]}}"#, many.join(","));
-        assert!(parse("q", text.as_bytes()).is_err());
+        assert!(parse("q", "main", text.as_bytes()).is_err());
         assert_eq!(
             parse(
                 "q",
+                "main",
                 br#"{"version": 1, "tests": [{"test": "t", "issue": 1, "expires": "2026-12-18"}]}"#
             )
             .unwrap(),
@@ -374,6 +375,7 @@ mod tests {
         let path = ".langspan/quarantine.json";
         let error = parse(
             path,
+            "main",
             br#"{"version": 1, "tests": [], "from_the_future": 1}"#,
         )
         .unwrap_err()
@@ -382,15 +384,15 @@ mod tests {
             error.starts_with(
                 ".langspan/quarantine.json is not a valid quarantine file: unknown field `from_the_future`"
             ) && error.ends_with(
-                "; if a newer LangSpan wrote it, upgrade, or move .langspan/quarantine.json aside"
+                "; if a newer LangSpan wrote it, upgrade, or change it at main"
             ),
             "{error}"
         );
         assert_eq!(
-            parse(path, br#"{"version": 2, "tests": []}"#)
+            parse(path, "main", br#"{"version": 2, "tests": []}"#)
                 .unwrap_err()
                 .to_string(),
-            ".langspan/quarantine.json has version 2; this LangSpan reads version 1; if a newer LangSpan wrote it, upgrade, or move .langspan/quarantine.json aside"
+            ".langspan/quarantine.json at main has version 2; this LangSpan reads version 1; if a newer LangSpan wrote it, upgrade, or change it at main"
         );
     }
 }
