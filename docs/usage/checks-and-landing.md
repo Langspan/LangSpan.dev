@@ -218,7 +218,10 @@ Rust changes run format and `cargo check --all-targets` for the changed
 packages, so a test that no longer compiles is refused too.
 Docs-only and scripts-only changes skip Cargo. The checks run in parallel
 lanes: ratchets, the content check, format with the other small checks, and
-Cargo. A timeout refuses the push.
+Cargo. A timeout refuses the push. On macOS, Tier 1 runs Cargo without the
+`SDKROOT`, `CPATH` and `LIBRARY_PATH` that `/usr/bin/python3` adds, so the
+gate and your own Cargo runs reuse one another's build in a shared target
+directory.
 Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
 and appends one JSON line per run to the gate log. It reads Rust with two
 engines. The text engine matches changed diff lines. The parse engine reads

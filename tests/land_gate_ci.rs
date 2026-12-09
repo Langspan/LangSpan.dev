@@ -78,6 +78,65 @@ fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
     );
 }
 
+fn caller_env(python: &str, env: &[(&str, &str)]) -> Value {
+    let output = Command::new(python)
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            r#"
+import json, os, runpy
+gate = runpy.run_path("scripts/land-tier1.py")
+env = gate["without_xcode_shim_paths"](os.environ)
+print(json.dumps({k: env.get(k) for k in ("SDKROOT", "CPATH", "LIBRARY_PATH")}))
+"#,
+        ])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn tier1_runs_cargo_without_the_sdk_paths_the_xcode_python_shim_adds() {
+    let sdk = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk";
+    let unset = json!({"SDKROOT": null, "CPATH": null, "LIBRARY_PATH": null});
+    for (given, expected) in [
+        (
+            vec![
+                ("SDKROOT", sdk),
+                ("CPATH", "/usr/local/include"),
+                ("LIBRARY_PATH", "/usr/local/lib"),
+            ],
+            unset.clone(),
+        ),
+        (
+            vec![
+                ("SDKROOT", sdk),
+                ("CPATH", "/opt/include:/usr/local/include"),
+                ("LIBRARY_PATH", "/opt/lib:/usr/local/lib"),
+            ],
+            json!({"SDKROOT": null, "CPATH": "/opt/include", "LIBRARY_PATH": "/opt/lib"}),
+        ),
+        (
+            vec![("SDKROOT", "/opt/sdk"), ("CPATH", "/opt/include")],
+            json!({"SDKROOT": "/opt/sdk", "CPATH": "/opt/include", "LIBRARY_PATH": null}),
+        ),
+    ] {
+        assert_eq!(caller_env("python3", &given), expected, "{given:?}");
+    }
+    if cfg!(target_os = "macos") && fs::metadata("/usr/bin/python3").is_ok() {
+        assert_eq!(caller_env("/usr/bin/python3", &[]), unset);
+        assert_eq!(
+            caller_env("/usr/bin/python3", &[("CPATH", "/opt/include")]),
+            json!({"SDKROOT": null, "CPATH": "/opt/include", "LIBRARY_PATH": null})
+        );
+    }
+}
+
 fn gate_plan(paths: &[&str]) -> Value {
     let output = Command::new("python3")
         .args([

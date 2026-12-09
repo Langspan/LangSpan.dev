@@ -28,6 +28,26 @@ SOLO_STEPS = (
 CARGO_CHECK = (55, "cargo check --locked --all-targets")
 
 
+def without_xcode_shim_paths(env):
+    """The environment the caller gave, before macOS's /usr/bin/python3 shim added to it.
+
+    When SDKROOT is unset the shim sets it and appends /usr/local/include to CPATH and
+    /usr/local/lib to LIBRARY_PATH. Build scripts rerun when those change, so a cargo
+    run here would rebuild what the caller's own cargo runs built, and back again.
+    """
+    env = dict(env)
+    cpath, libs = env.get("CPATH", "").split(":"), env.get("LIBRARY_PATH", "").split(":")
+    if "SDKROOT" not in env or cpath[-1] != "/usr/local/include" or libs[-1] != "/usr/local/lib":
+        return env
+    del env["SDKROOT"]
+    for name, parts in (("CPATH", cpath), ("LIBRARY_PATH", libs)):
+        if len(parts) > 1:
+            env[name] = ":".join(parts[:-1])
+        else:
+            del env[name]
+    return env
+
+
 def resolve_base():
     base = os.environ.get("LANGSPAN_GATE_BASE")
     refs = [base] if base else subprocess.check_output([
@@ -186,6 +206,10 @@ def test_integrity_record(base):
 def main():
     if os.getpgrp() != os.getpid():
         os.setpgid(0, 0)
+    if sys.platform == "darwin":
+        caller = without_xcode_shim_paths(os.environ)
+        os.environ.clear()
+        os.environ.update(caller)
     start = time.monotonic()
     signal.signal(signal.SIGALRM, lambda *_: stop("path selection timed out"))
     signal.alarm(DISCOVERY)
