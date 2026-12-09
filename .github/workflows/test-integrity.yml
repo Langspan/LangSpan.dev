@@ -31,10 +31,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # The checker and its pinned parser requirements come from the base
-      # commit, so a pull request cannot weaken the check that judges it. A
-      # base too old for --require-parse falls back to this commit's copy.
+      # The checker comes from the base commit, so a pull request cannot
+      # weaken the check that judges it. A base whose checker has the parse
+      # engine (--require-parse) runs it with its pinned requirements; a base
+      # whose checker predates it runs that checker as it is, with no venv
+      # and no --require-parse; a base checker with neither fails closed.
+      # Only a base with no checker at all uses this commit's copy.
       - name: Choose the checker
+        id: checker
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
@@ -44,20 +48,30 @@ jobs:
           mkdir -p "$dir/ratchets"
           checker="$dir/test-integrity.py"
           requirements="$dir/ratchets/test-integrity-requirements.txt"
-          if git show "$BASE_SHA:scripts/test-integrity.py" > "$checker" 2>/dev/null \
-            && git show "$BASE_SHA:scripts/ratchets/test-integrity-requirements.txt" > "$requirements" 2>/dev/null \
-            && grep -q -- '--json' "$checker" \
-            && grep -q -- 'author_association' "$checker" \
-            && grep -q -- '--require-parse' "$checker"; then
-            echo "checker: scripts/test-integrity.py at the base, $BASE_SHA"
+          has() { grep -q -- "$1" "$checker"; }
+          if git show "$BASE_SHA:scripts/test-integrity.py" > "$checker" 2>/dev/null; then
+            if has '--json' && has 'author_association' && has '--require-parse' \
+              && git show "$BASE_SHA:scripts/ratchets/test-integrity-requirements.txt" > "$requirements" 2>/dev/null; then
+              mode=parse
+              echo "checker: scripts/test-integrity.py at the base, $BASE_SHA, on the parse engine"
+            elif has '--json' && has '--src-prefix=a/' && has 'author_association'; then
+              mode=legacy
+              echo "::warning title=Test integrity on the base's older checker::the base $BASE_SHA predates the parse engine, so its own checker runs without --require-parse"
+            else
+              echo "::error title=Test integrity checker unusable::the base $BASE_SHA has a scripts/test-integrity.py this workflow cannot run; refusing to use the pull request's own copy"
+              exit 1
+            fi
           else
             cp scripts/test-integrity.py "$checker"
             cp scripts/ratchets/test-integrity-requirements.txt "$requirements"
-            echo "checker: scripts/test-integrity.py at this commit (the base's lacks a needed option)"
+            mode=parse
+            echo "::warning title=Test integrity on this commit's checker::the base $BASE_SHA has no scripts/test-integrity.py, so this commit's copy runs"
           fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
       # The parse engine's venv: hash-pinned wheels only, no source builds.
       # Without it the diff below exits 2 and the check fails.
       - name: Install the parse engine
+        if: steps.checker.outputs.mode == 'parse'
         env:
           LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
         run: python3 -I -B "$RUNNER_TEMP/test-integrity/test-integrity.py" setup
@@ -68,6 +82,7 @@ jobs:
         name: Check test integrity diff
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          MODE: ${{ steps.checker.outputs.mode }}
           LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
         run: |
           set -euo pipefail
@@ -76,7 +91,10 @@ jobs:
           out="$RUNNER_TEMP/test-integrity-findings.json"
           text="$RUNNER_TEMP/test-integrity-findings.txt"
           set +e
-          python3 -I -B "$checker" diff --base "$BASE_SHA" --require-parse --json "$out" > "$text"
+          strict=--require-parse
+          if [ "$MODE" = legacy ]; then strict=; fi
+          # shellcheck disable=SC2086 # $strict is one flag or none
+          python3 -I -B "$checker" diff --base "$BASE_SHA" $strict --json "$out" > "$text"
           rc=$?
           set -e
           cat "$text"

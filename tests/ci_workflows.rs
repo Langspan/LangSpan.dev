@@ -5280,7 +5280,8 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
     for part in [
         "git show \"$BASE_SHA:scripts/test-integrity.py\" > \"$checker\"",
         "git show \"$BASE_SHA:scripts/ratchets/test-integrity-requirements.txt\" > \"$requirements\"",
-        "grep -q -- '--require-parse' \"$checker\"",
+        "has '--require-parse'",
+        "echo \"mode=$mode\" >> \"$GITHUB_OUTPUT\"",
     ] {
         assert!(steps[choose].contains(part), "{}", steps[choose]);
     }
@@ -5300,20 +5301,27 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
         );
     }
     assert!(
-        steps[diff].contains("diff --base \"$BASE_SHA\" --require-parse --json \"$out\""),
+        steps[setup].contains("if: steps.checker.outputs.mode == 'parse'\n"),
         "{}",
-        steps[diff]
+        steps[setup]
     );
+    for part in [
+        "MODE: ${{ steps.checker.outputs.mode }}\n",
+        "strict=--require-parse\n",
+        "if [ \"$MODE\" = legacy ]; then strict=; fi\n",
+        "diff --base \"$BASE_SHA\" $strict --json \"$out\"",
+    ] {
+        assert!(steps[diff].contains(part), "{}", steps[diff]);
+    }
     assert!(
         steps[diff]
             .contains("if [ \"$rc\" -ne 0 ] && [ \"$rc\" -ne 1 ]; then\n            exit \"$rc\"")
     );
     let script = read("scripts/test-integrity.py");
-    for marker in steps[choose].split("grep -q -- '").skip(1) {
-        let marker = marker.split('\'').next().unwrap_or_default();
+    for marker in ["--json", "author_association", "--require-parse"] {
         assert!(
-            script.contains(marker),
-            "the checker no longer contains {marker:?}, so CI would judge every pull request with its own copy"
+            steps[choose].contains(&format!("has '{marker}'")) && script.contains(marker),
+            "the checker no longer contains {marker:?}, so CI would refuse every pull request's base"
         );
     }
     let requirements = read("scripts/ratchets/test-integrity-requirements.txt");
@@ -5322,6 +5330,115 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
     assert!(
         !tier1.contains("require-parse") && !tier1.contains("REQUIRE_PARSE"),
         "Tier 1 passes --require-parse"
+    );
+}
+
+fn run_choose_checker_step_over_base(
+    base: Option<&str>,
+    requirements: bool,
+) -> (bool, String, String, String) {
+    let text = workflow("test-integrity.yml");
+    let check = job(&text, "test-integrity");
+    let step = steps(&check)
+        .into_iter()
+        .find(|step| step.contains("name: Choose the checker\n"))
+        .expect("test-integrity chooses its checker");
+    let script: String = step
+        .split_once("        run: |\n")
+        .expect("the step runs a script")
+        .1
+        .lines()
+        .map(|line| line.strip_prefix("          ").unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let repo = Repo::new();
+    if let Some(body) = base {
+        fs::create_dir_all(repo.0.join("scripts/ratchets")).unwrap();
+        fs::write(repo.0.join("scripts/test-integrity.py"), body).unwrap();
+        if requirements {
+            fs::write(
+                repo.0
+                    .join("scripts/ratchets/test-integrity-requirements.txt"),
+                "pinned at the base\n",
+            )
+            .unwrap();
+        }
+    }
+    let base_sha = repo.commit("README");
+    fs::create_dir_all(repo.0.join("scripts/ratchets")).unwrap();
+    fs::write(
+        repo.0.join("scripts/test-integrity.py"),
+        "the pull request's own copy --require-parse --json author_association\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.0
+            .join("scripts/ratchets/test-integrity-requirements.txt"),
+        "pull request\n",
+    )
+    .unwrap();
+    let temp = repo.0.join("runner-temp");
+    fs::create_dir_all(&temp).unwrap();
+    let output = temp.join("output");
+    let out = Command::new("bash")
+        .arg("-c")
+        .arg(&script)
+        .current_dir(&repo.0)
+        .env("BASE_SHA", &base_sha)
+        .env("RUNNER_TEMP", &temp)
+        .env("GITHUB_OUTPUT", &output)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    let mode = fs::read_to_string(&output).unwrap_or_default();
+    let chosen =
+        fs::read_to_string(temp.join("test-integrity/test-integrity.py")).unwrap_or_default();
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.success(), mode.trim().to_owned(), chosen, log)
+}
+
+#[test]
+fn test_integrity_never_judges_a_pull_request_with_its_own_checker_when_the_base_has_one() {
+    let new = "base parse checker --json author_association --require-parse\n";
+    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(Some(new), true);
+    assert!(
+        ok && mode == "mode=parse" && chosen == new,
+        "{mode} {chosen} {log}"
+    );
+
+    let old = "base union checker --json --src-prefix=a/ author_association\n";
+    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(Some(old), false);
+    assert!(
+        ok && mode == "mode=legacy" && chosen == old,
+        "{mode} {chosen} {log}"
+    );
+    assert!(
+        log.contains("::warning title=Test integrity on the base's older checker::"),
+        "{log}"
+    );
+
+    let unusable = "a checker with none of the options\n";
+    let (ok, mode, _, log) = run_choose_checker_step_over_base(Some(unusable), false);
+    assert!(!ok && mode.is_empty(), "{mode} {log}");
+    assert!(
+        log.contains("::error title=Test integrity checker unusable::"),
+        "{log}"
+    );
+    assert!(!log.contains("own copy runs"), "{log}");
+
+    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(None, false);
+    assert!(
+        ok && mode == "mode=parse" && chosen.starts_with("the pull request's own copy"),
+        "{mode} {log}"
+    );
+    assert!(
+        log.contains("::warning title=Test integrity on this commit's checker::"),
+        "{log}"
     );
 }
 
