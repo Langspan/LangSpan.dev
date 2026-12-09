@@ -344,7 +344,8 @@ Known limits, shared by both engines unless noted:
   engine handles.
 - Panics in helpers or under conditions: a `panic!` or exit inside a called
   function, under an `if` that is not literally `true`, or written another way
-  (an exit function imported under another path, a `use` split over lines).
+  (an exit function imported under another path or a glob, a `use` split over
+  lines, a `match` whose every arm panics, a constant that is `true`).
 - Runtime gates: a test that returns early on `cfg!(feature = ...)`, an
   environment variable or a skip flag, and features or targets CI never
   builds.
@@ -356,6 +357,11 @@ Known limits, shared by both engines unless noted:
   that skips its closure (`unwrap_or_else` on `Some`); a macro redefinition
   through a `use` spread over several lines; and dropped method calls, which
   are not tracked.
+- Parse engine only, extra flags (noise): the redefinition lookup reads the
+  whole repository, so a comment that says `as dbg` (or `as` before any listed
+  macro name) anywhere, or a `use` that imports a listed name into one file,
+  makes that macro untrusted in every file; and a `return` inside a closure in
+  a macro's arguments guards the statements after it.
 
 To measure the engines on history,
 
