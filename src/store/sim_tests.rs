@@ -156,6 +156,7 @@ struct WriterReach {
     unfinished: bool,
     newer: bool,
     wal_refused: bool,
+    wal_without_shm_refused: bool,
     wal_opened: bool,
     opened: bool,
 }
@@ -231,6 +232,7 @@ fn run_writer_seed(seed: u64, reach: &mut WriterReach) {
     let path = directory.0.join("state.sqlite3");
     let (written, marker, damage) = write_history(&mut rng, &work);
     let wal_only = (marker.is_some() || damage != Damage::None) && rng.below(2) == 0;
+    let without_shm = wal_only && rng.below(2) == 0;
     {
         let connection = Connection::open(&work).unwrap();
         let mode: String = connection
@@ -244,7 +246,12 @@ fn run_writer_seed(seed: u64, reach: &mut WriterReach) {
         }
         last_write(&connection, &marker, &damage);
         if wal_only {
-            for suffix in ["", "-wal", "-shm"] {
+            let copied: &[&str] = if without_shm {
+                &["", "-wal"]
+            } else {
+                &["", "-wal", "-shm"]
+            };
+            for suffix in copied {
                 fs::copy(sidecar(&work, suffix), sidecar(&path, suffix)).unwrap();
             }
         }
@@ -254,7 +261,8 @@ fn run_writer_seed(seed: u64, reach: &mut WriterReach) {
     }
     let events = event_rows(&work);
     let recorded = marker.unwrap_or(written);
-    let context = format!("seed {seed}: writer {recorded}, wal_only {wal_only}");
+    let context =
+        format!("seed {seed}: writer {recorded}, wal_only {wal_only}, without_shm {without_shm}");
     let bytes = file_bytes(&path);
     let result = Store::open(&path);
     let release_of = |version: &str| release(version).unwrap();
@@ -280,8 +288,11 @@ fn run_writer_seed(seed: u64, reach: &mut WriterReach) {
             wal == bytes[1],
             "{context}: refusal changed or created -wal"
         );
-        assert_eq!(shm.is_some(), bytes[2].is_some(), "{context}: -shm");
+        if bytes[1].is_none() || bytes[2].is_some() {
+            assert_eq!(shm.is_some(), bytes[2].is_some(), "{context}: -shm");
+        }
         reach.wal_refused |= wal_only;
+        reach.wal_without_shm_refused |= without_shm;
         return;
     }
     if damage == Damage::Unreadable {
@@ -339,6 +350,7 @@ fn the_store_refuses_a_pre_floor_or_unfinished_writer_without_writing() {
         unfinished,
         newer,
         wal_refused,
+        wal_without_shm_refused,
         wal_opened,
         opened,
     } = reach;
@@ -348,6 +360,10 @@ fn the_store_refuses_a_pre_floor_or_unfinished_writer_without_writing() {
     assert!(
         wal_refused,
         "no seed refused a store with records only in -wal"
+    );
+    assert!(
+        wal_without_shm_refused,
+        "no seed refused a store with records only in -wal and no -shm"
     );
     assert!(
         wal_opened,
@@ -370,7 +386,15 @@ fn persisted(path: &Path) -> Persisted {
             events: BTreeMap::new(),
         };
     }
-    let connection = reader(path);
+    let probe = path.with_file_name("probe.sqlite3");
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = fs::remove_file(sidecar(&probe, suffix));
+    }
+    fs::copy(path, &probe).unwrap();
+    if sidecar(path, "-wal").exists() {
+        fs::copy(sidecar(path, "-wal"), sidecar(&probe, "-wal")).unwrap();
+    }
+    let connection = reader(&probe);
     let version: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
@@ -384,8 +408,8 @@ fn persisted(path: &Path) -> Persisted {
     let (state, _) = Store::recover(&connection).unwrap();
     Persisted {
         generation: state.generation(),
-        newest: newest_writer(path).and_then(|version| release(&version)),
-        events: event_rows(path),
+        newest: newest_writer(&probe).and_then(|version| release(&version)),
+        events: event_rows(&probe),
     }
 }
 

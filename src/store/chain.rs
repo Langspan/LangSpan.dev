@@ -468,7 +468,14 @@ pub(super) fn read_untouched<T>(
     read(&connection)
 }
 
-fn unshared_main_file(path: &Path) -> Option<(u64, std::time::SystemTime)> {
+#[derive(PartialEq)]
+struct MainFile {
+    len: u64,
+    modified: std::time::SystemTime,
+    identity: [i64; 4],
+}
+
+fn unshared_main_file(path: &Path) -> Option<MainFile> {
     for suffix in ["-wal", "-shm", "-journal"] {
         let mut sidecar = path.as_os_str().to_owned();
         sidecar.push(suffix);
@@ -476,8 +483,31 @@ fn unshared_main_file(path: &Path) -> Option<(u64, std::time::SystemTime)> {
             return None;
         }
     }
-    let meta = std::fs::metadata(path).ok()?;
-    Some((meta.len(), meta.modified().ok()?))
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    Some(MainFile {
+        len: meta.len(),
+        modified: meta.modified().ok()?,
+        identity: file_identity(&meta),
+    })
+}
+
+#[cfg(unix)]
+fn file_identity(meta: &std::fs::Metadata) -> [i64; 4] {
+    use std::os::unix::fs::MetadataExt;
+    [
+        i64::from_ne_bytes(meta.dev().to_ne_bytes()),
+        i64::from_ne_bytes(meta.ino().to_ne_bytes()),
+        meta.ctime(),
+        meta.ctime_nsec(),
+    ]
+}
+
+#[cfg(not(unix))]
+fn file_identity(_: &std::fs::Metadata) -> [i64; 4] {
+    [0; 4]
 }
 
 fn immutable_uri(path: &Path) -> Option<String> {
@@ -637,7 +667,7 @@ mod tests {
 
     #[test]
     fn verify_of_a_closed_store_creates_no_sidecar_even_on_an_odd_path() {
-        let dir = std::env::temp_dir().join(format!("ls chain %3F#?&{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ls chain %3F#&{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("state.sqlite3");
@@ -679,9 +709,11 @@ mod tests {
             let link_path = dir.join("link.sqlite3");
             std::os::unix::fs::symlink(&path, &link_path).unwrap();
             assert!(read_only(&link_path, |_| Ok(())).is_err());
+            assert!(unshared_main_file(&link_path).is_none());
             assert!(verify(&link_path).is_err());
         }
         drop(store);
+        assert!(unshared_main_file(&path).is_some());
         read_only(&path, check_writes).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
