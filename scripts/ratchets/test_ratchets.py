@@ -2006,13 +2006,27 @@ class TestExecutableWrites(unittest.TestCase):
         )
         self.assertIn("support::write_prewarmed_executable(path, body)", failures[0])
 
-        self.ws.write(ratchets.TEST_BIN_WRITES, "exec-mode:tests/raw.rs\t4\n")
+        self.ws.write(ratchets.TEST_EXEC_MODES, "tests/raw.rs\t4\n")
         self.assertEqual(self.ws.check()[0], [])
 
         self.ws.write("tests/raw.rs", "fn f() {}\n")
         failures = self.ws.check()[0]
         self.assertEqual(len(failures), 1, failures)
-        self.assertIn("exec-mode:tests/raw.rs has 0 hand-made executables, allowlist 4; remove the row", failures[0])
+        self.assertIn(f"{ratchets.TEST_EXEC_MODES}: tests/raw.rs has 0 hand-made executables, allowlist 4; remove the row", failures[0])
+
+    def test_test_bin_writes_table_keeps_only_existing_test_paths_for_base_gate(self):
+        repo = os.path.abspath(os.path.join(HERE, "..", ".."))
+        self.assertNotEqual(ratchets.TEST_BIN_WRITES, ratchets.TEST_EXEC_MODES)
+        for table in (ratchets.TEST_BIN_WRITES, ratchets.TEST_EXEC_MODES):
+            rows = ratchets.load_crate_rows(repo, table)
+            for path in rows:
+                self.assertTrue(
+                    os.path.isfile(os.path.join(repo, path)),
+                    f"{table} row {path!r} must name a real test file so "
+                    "origin/trunk's land-gate ratchets.py accepts it",
+                )
+        self.assertEqual(ratchets.test_executable_write_failures(repo), [])
+        self.assertEqual(ratchets.test_raw_exec_mode_failures(repo), [])
 
 
 class WallClockRatchet(unittest.TestCase):

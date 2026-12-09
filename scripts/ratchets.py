@@ -76,6 +76,7 @@ LIB_ALIASES = "scripts/ratchets/lib-aliases.tsv"
 SRC_TOP_LEVEL = "scripts/ratchets/src-top-level.tsv"
 SCRIPTS_OWNERS = "scripts/ratchets/scripts-owners.tsv"
 TEST_BIN_WRITES = "scripts/ratchets/test-bin-writes.tsv"
+TEST_EXEC_MODES = "scripts/ratchets/test-exec-modes.tsv"
 WALL_CLOCK = "scripts/ratchets/wall-clock.tsv"
 WALL_CLOCK_OWNERS = ("src/store.rs",)
 _WALL_CLOCK = re.compile(r"\bSystemTime\s*::\s*now\s*\(")
@@ -1864,7 +1865,6 @@ _EXEC_MODE = re.compile(r"\b0o7[0-7]{2}\b")
 _BIN_PATH_LITERAL = re.compile(r'"[^"]*(?:bin/|tools/)')
 _MODE_CALL = re.compile(r"\.\s*mode\s*\(")
 _CHMOD_EXEC = re.compile(r"\bchmod\s+(?:-\w+\s+)*(?:[ugoa]*\+[rwst]*x|0?7(?!00\b)[0-7]{2}\b)")
-EXEC_MODE_ROW = "exec-mode:"
 
 
 def _call_span(code, open_paren):
@@ -1941,12 +1941,11 @@ def _scan_raw_exec_modes(raw):
 
 def test_raw_exec_mode_failures(root):
     """tests/**: each file's hand-made executables against its shrink-only
-    `exec-mode:PATH N` row of TEST_BIN_WRITES (no row allows none)."""
+    row of TEST_EXEC_MODES (no row allows none)."""
     tests_dir = os.path.join(root, "tests")
     if not os.path.isdir(tests_dir):
         return []
-    allowed = {k[len(EXEC_MODE_ROW):]: v for k, v in load_crate_rows(root, TEST_BIN_WRITES).items()
-               if k.startswith(EXEC_MODE_ROW)}
+    allowed = load_crate_rows(root, TEST_EXEC_MODES)
     found = {}
     for here, subdirs, files in os.walk(tests_dir):
         subdirs[:] = sorted(d for d in subdirs if not (here == tests_dir and d in ("support", "fixtures")))
@@ -1969,7 +1968,7 @@ def test_raw_exec_mode_failures(root):
             ]
         elif len(lines) < cap:
             action = f"lower the count to {len(lines)}" if lines else "remove the row"
-            failures.append(f"{TEST_BIN_WRITES}: {EXEC_MODE_ROW}{path} has {len(lines)} hand-made "
+            failures.append(f"{TEST_EXEC_MODES}: {path} has {len(lines)} hand-made "
                             f"executables, allowlist {cap}; {action}")
     return failures
 
@@ -1978,7 +1977,7 @@ def test_executable_write_failures(root):
     tests_dir = os.path.join(root, "tests")
     if not os.path.isdir(tests_dir):
         return []
-    allowed = {k: v for k, v in load_crate_rows(root, TEST_BIN_WRITES).items() if not k.startswith(EXEC_MODE_ROW)}
+    allowed = load_crate_rows(root, TEST_BIN_WRITES)
     failures, bin_hits_by_file = [], {}
     for here, subdirs, files in os.walk(tests_dir):
         subdirs[:] = sorted(d for d in subdirs if not (here == tests_dir and d in ("support", "fixtures")))
