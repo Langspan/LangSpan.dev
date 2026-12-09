@@ -209,3 +209,56 @@ fn a_failed_write_whose_candidate_reached_the_remote_is_recorded_landed_once() {
     let landed = git(&w.hub(), &["rev-list", "--count", "trunk"]);
     assert_eq!(landed.trim(), "2", "landed once");
 }
+
+const ANCESTRY_FAILS_ONCE_AFTER_THE_WRITE: &str = r#"#!/bin/sh
+case " $* " in
+*" merge-base --is-ancestor "*)
+    if test -f "$WORK/.git/receives" && mkdir "$WORK/.git/ancestry-failed" 2>/dev/null; then
+        exit 128
+    fi
+    ;;
+esac
+exec "$REAL_GIT" "$@"
+"#;
+
+#[test]
+fn a_stale_refusal_whose_ancestry_check_fails_retries_and_keeps_the_pending_write() {
+    let w = World::new();
+    let outside = outside_commit(&w);
+    let oid = w.commit("Alice", "one", "1");
+    move_the_remote_on_write(&w, 1);
+    fs::write(w.work().join(".git/release"), "").unwrap();
+    let real = Process::new("sh")
+        .args(["-c", "command -v git"])
+        .output()
+        .unwrap();
+    let bin = w.base.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    support::write_executable(
+        bin.join("git"),
+        ANCESTRY_FAILS_ONCE_AFTER_THE_WRITE
+            .replace("$WORK", &w.work().display().to_string())
+            .replace("$REAL_GIT", String::from_utf8(real.stdout).unwrap().trim()),
+    );
+    let path = PathBuf::from(format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    ));
+    let receipt = submit_in_c(&w, &oid, &[("PATH", &path)]);
+    let r = terminal(&receipt);
+    let log = owner_log(&receipt);
+    assert!(w.work().join(".git/ancestry-failed").is_dir(), "{log}");
+    assert_eq!(r["result"], "landed", "{r}\n{log}");
+    assert!(!log.contains("refused the write as stale"), "{log}");
+    let receives = fs::read_to_string(w.work().join(".git/receives")).unwrap();
+    assert_eq!(receives.lines().count(), 2, "one refused write, one retry");
+    let landed = git(&w.hub(), &["rev-list", "--count", "trunk"]);
+    assert_eq!(
+        landed.trim(),
+        "3",
+        "the base, the outside commit and one landing"
+    );
+    assert_eq!(git(&w.hub(), &["rev-parse", "trunk~1"]).trim(), outside);
+    assert_eq!(w.hub_file("one").as_deref(), Some("1"));
+}
