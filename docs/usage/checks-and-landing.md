@@ -222,6 +222,19 @@ Cargo. A timeout refuses the push. On macOS, Tier 1 runs Cargo without the
 `SDKROOT`, `CPATH` and `LIBRARY_PATH` that `/usr/bin/python3` adds, so the
 gate and your own Cargo runs reuse one another's build in a shared target
 directory.
+Tier 1 refuses a landing while the repository it lands to has an open issue
+labeled `trunk-red`. It reads the repository from the URL of the remote that
+`.langspan/land.json` names (`origin` by default) and asks `gh issue list`,
+in a lane of its own with a 10 s limit, so the check adds no time to the
+gate. Only a repair lands while trunk is red: every commit in the landing
+needs a line `Fixes-trunk-red: #N` in its message, with an open `trunk-red`
+issue's number. The refusal names the issue and the commits without that
+line. When `gh` is missing, isn't signed in, times out or fails, or the
+remote isn't on GitHub, Tier 1 refuses the landing too and says why; run
+`gh auth status`, fix what it reports and land again. No setting turns the
+check off. Tests that run the gate put a fake `gh` first on `PATH`.
+`scripts/land-precheck.py` leaves this check out, since it doesn't decide a
+landing.
 Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
 and appends one JSON line per run to the gate log. It reads Rust with two
 engines. The text engine matches changed diff lines. The parse engine reads
@@ -410,6 +423,23 @@ directory contains the candidate. The check record names both trees.
 Every push to `trunk` starts the full Linux lane on GitHub. A failed run
 opens or updates one issue labeled `trunk-red`. The owner chooses a repair
 or revert and closes the issue after the repaired postsubmit passes.
+
+Claude Code sessions in this repository can close an issue as completed only
+on green trunk CI. A `PreToolUse` hook in `.claude/settings.json` runs
+`.claude/hooks/issue-close.py` before each Bash call. A command without
+`gh issue close` passes at once, without a `gh` call, and
+`--reason "not planned"` always passes. For any other close the hook picks a
+commit: the first 7 to 40 digit hex ID in `--comment` that is on
+`origin/trunk`, or else the head of `origin/trunk`. It lists that commit's
+workflow runs on `trunk` with `gh run list --branch trunk --commit SHA`, and
+denies the call, with the reason, unless every run finished with conclusion
+`success`. No runs, a run still in progress, a `gh` failure or an unknown
+`origin/trunk` deny it as well. Only the head of each update to `trunk` gets
+runs, so name that head in the comment, or leave the ID out to use the head
+of `origin/trunk`. The hook reads `-R`/`--repo`, an issue given as a URL,
+`--reason`/`-r` and `--comment`/`-c`. It checks only the Bash tool's
+commands: `close_issue` in `.langspan/land.json` runs from `langspan land`
+and doesn't pass through it.
 
 Repositories opt into promotion checks with `.langspan/promotion.json`,
 alongside the version 1 landing configuration. It identifies the push workflow,
