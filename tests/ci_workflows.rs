@@ -1677,7 +1677,10 @@ fn ci_has_one_compile_cache_and_takes_debug_info_from_cargo_toml() {
     let mut workflows = 0;
     for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
         let path = entry.unwrap().path();
-        if path.extension().is_some_and(|ext| ext == "yml" || ext == "yaml") {
+        if path
+            .extension()
+            .is_some_and(|ext| ext == "yml" || ext == "yaml")
+        {
             workflows += 1;
             assert!(
                 !fs::read_to_string(&path)
@@ -2165,7 +2168,9 @@ fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_loc
         let lines: Vec<&str> = text
             .lines()
             .map(str::trim)
-            .filter(|line| line.starts_with("BUILD_HASH: ") || line.starts_with(&format!("key: {prefix}")))
+            .filter(|line| {
+                line.starts_with("BUILD_HASH: ") || line.starts_with(&format!("key: {prefix}"))
+            })
             .collect();
         assert_eq!(lines.len(), keys, "{name}: {lines:?}");
         for line in lines {
