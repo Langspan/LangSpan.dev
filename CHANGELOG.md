@@ -1,5 +1,78 @@
 # Changelog
 
+## [0.55.0](https://github.com/Langspan/LangSpan.dev/compare/v0.54.0...v0.55.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **store:** Stores last written before 0.53.0 (or with an unfinished 0.53 upgrade) are refused on open and in doctor; stop the daemon and move state.sqlite3 (and state.sqlite3-wal, state.sqlite3-shm if present) aside.
+* **store:** stores last written before 0.53.0 are refused and must be moved aside
+* **store:** Move aside only `state.sqlite3`, `state.sqlite3-wal` and `state.sqlite3-shm`. Never move the whole state directory. 0.55.0 still reads the other files in it, including `config.json`, `graph.sqlite3`, the landing queue (`land-queue/`), recipes and WebSocket client tokens.
+
+### Features
+
+* **checks:** enforce Convention or existing check file on principle rows ([9344ee8](https://github.com/Langspan/LangSpan.dev/commit/9344ee80caaf4cdc89cc0e824f29d2212237b331))
+* connect agy call observations to the pane watcher ([ad1d4aa](https://github.com/Langspan/LangSpan.dev/commit/ad1d4aa46e8b559c670fa07380442c278fcee2fe)), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* flag inferred permission waits in swarm panes ([d84ef54](https://github.com/Langspan/LangSpan.dev/commit/d84ef544376fa00c094bad954e024fbcd94bbf50)), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **ratchets:** cap lint suppressions in test code at today's count ([8fcb666](https://github.com/Langspan/LangSpan.dev/commit/8fcb6669cb35d00470c2e45e3da979819d3e6275)), Refs [#1162](https://github.com/Langspan/LangSpan.dev/issues/1162)
+* **ratchets:** catch JSON reaching stderr by any route ([01b9f89](https://github.com/Langspan/LangSpan.dev/commit/01b9f89189320a32073513ebf43af01f4a244865)), Fixes [#1382](https://github.com/Langspan/LangSpan.dev/issues/1382)
+* **ratchets:** count cfg_attr(test, ...) suppressions as test code ([e00ea5e](https://github.com/Langspan/LangSpan.dev/commit/e00ea5e897ed01c49eacc2d733fd3d47dc17a7be)), Refs [#1162](https://github.com/Langspan/LangSpan.dev/issues/1162)
+* **ratchets:** count comments in an HTML page's inline scripts ([0cad460](https://github.com/Langspan/LangSpan.dev/commit/0cad460a83dcca1aeb8fe0d7e3b68884c1f6cb3d)), Refs [#1162](https://github.com/Langspan/LangSpan.dev/issues/1162)
+* **store:** enforce 0.53.0 store floor and record oldest_writer ([12259b0](https://github.com/Langspan/LangSpan.dev/commit/12259b0fddffd64ec5ad4445f641555f4e9e912d))
+* **swarm:** offer Antigravity as a member or lead at start ([622e462](https://github.com/Langspan/LangSpan.dev/commit/622e462c75ff61e9335c100d91bc51f2857098fa)), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **text:** add one shared single-write JSON log line helper ([7c49bca](https://github.com/Langspan/LangSpan.dev/commit/7c49bca8f63294a1233af596c06956a16d52c163)), Refs [#1382](https://github.com/Langspan/LangSpan.dev/issues/1382)
+
+
+### Bug fixes
+
+* **antigravity:** check project coverage before deferring user hooks ([49dab28](https://github.com/Langspan/LangSpan.dev/commit/49dab2858fb9669d12b6b4014646336f50601a3b)), Refs [#1339](https://github.com/Langspan/LangSpan.dev/issues/1339), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **antigravity:** give workspace hooks a distinct group ([4c62f13](https://github.com/Langspan/LangSpan.dev/commit/4c62f130dfb2d56f192c4f5fef07a868d76bf80a)), Refs [#1339](https://github.com/Langspan/LangSpan.dev/issues/1339), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **antigravity:** open allowed shell calls for wait inference ([8f2cb76](https://github.com/Langspan/LangSpan.dev/commit/8f2cb767166c261b5bdfc68c961c88a0c3f6630b)), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **antigravity:** refuse unverifiable user hook commands ([fccbcd2](https://github.com/Langspan/LangSpan.dev/commit/fccbcd253262e0f869e125286584532840725f72)), Refs [#1339](https://github.com/Langspan/LangSpan.dev/issues/1339), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **antigravity:** verify user hooks before starting a swarm ([f8de8fd](https://github.com/Langspan/LangSpan.dev/commit/f8de8fd818c6bf8a8a3c9ac7015eb19595406bb0)), Refs [#1339](https://github.com/Langspan/LangSpan.dev/issues/1339), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **capture:** attach the recorder to the workspace group ([0ea4c54](https://github.com/Langspan/LangSpan.dev/commit/0ea4c54e0a773e1cda53b66d6b004f0c14fec926)), Refs [#1339](https://github.com/Langspan/LangSpan.dev/issues/1339), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **ci:** skip trunk-red only when the run itself is cancelled ([e744e81](https://github.com/Langspan/LangSpan.dev/commit/e744e81bd07bb5fcb1d67381c9246179b2c4238d)), Fixes [#1369](https://github.com/Langspan/LangSpan.dev/issues/1369)
+* **daemon:** guard liveness worker against stale evidence and cursor skip ([157988a](https://github.com/Langspan/LangSpan.dev/commit/157988a45a609625e970ca2deaf892c9a2e6cc0f)), Refs [#1378](https://github.com/Langspan/LangSpan.dev/issues/1378)
+* **daemon:** keep owner responsive and answer before client timeout ([183c398](https://github.com/Langspan/LangSpan.dev/commit/183c39881a8c264135ed797298aff6781ce480ca)), Refs [#1378](https://github.com/Langspan/LangSpan.dev/issues/1378)
+* **dashboard:** recognize the inferred wait source ([2126d30](https://github.com/Langspan/LangSpan.dev/commit/2126d305e3a8d7971c643e352a376c240066074a)), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **deps:** take serde 1.0.230 after 1.0.229 was yanked ([607c199](https://github.com/Langspan/LangSpan.dev/commit/607c19949dc01d0a5a524dcdb3076f43cbb4a8af)), Fixes [#1383](https://github.com/Langspan/LangSpan.dev/issues/1383)
+* **dispatch:** skip a start line from before 0.29 instead of refusing the file ([f690c72](https://github.com/Langspan/LangSpan.dev/commit/f690c720bf238c7b2002052f62192ac0a15bc330))
+* **fs:** rate-limit ENOTCONN peer_refused warnings ([dfffa46](https://github.com/Langspan/LangSpan.dev/commit/dfffa460dc75bb866c97f4b99f25451fc3f244c4)), Refs [#1378](https://github.com/Langspan/LangSpan.dev/issues/1378)
+* **graph:** keep index_file::MAX_LINE_BYTES public for the fuzz target ([e709725](https://github.com/Langspan/LangSpan.dev/commit/e70972581c1e9fe5a5aa53956b95bcd401e225fc)), Refs [#1382](https://github.com/Langspan/LangSpan.dev/issues/1382)
+* **hook:** drain stdin before refusing the Gemini CLI hook ([ad14041](https://github.com/Langspan/LangSpan.dev/commit/ad14041e965497ab8c32b73b8fcc6b6e2fe59f3c))
+* **install:** keep pipe-to-sh text out of scripts/install.sh usage heredoc ([3ea8e00](https://github.com/Langspan/LangSpan.dev/commit/3ea8e00a4d1b0816b1b2deb59ef74d8fbf97294b))
+* **landing:** remove a waiting batch entry from before 0.52.0 ([9ae5fdc](https://github.com/Langspan/LangSpan.dev/commit/9ae5fdc9a0c953e058f8f941d6d001c7a86f4df4))
+* **log_line:** state when a line arrives whole and clean up on panic ([2f79a4e](https://github.com/Langspan/LangSpan.dev/commit/2f79a4e3861555be36fa993c3ccdba016b671cbb)), Refs [#1382](https://github.com/Langspan/LangSpan.dev/issues/1382)
+* **log:** write every JSON stderr record through text::log_line ([afeb8f8](https://github.com/Langspan/LangSpan.dev/commit/afeb8f88d4e84cd482f4d8f86cc3070df37a80e3)), Refs [#1382](https://github.com/Langspan/LangSpan.dev/issues/1382)
+* **observer:** drop "currently" from the non-Unix observer error ([7e66582](https://github.com/Langspan/LangSpan.dev/commit/7e66582b51370134aa8e454569b26b85572df218)), Refs [#1162](https://github.com/Langspan/LangSpan.dev/issues/1162), Refs [#875](https://github.com/Langspan/LangSpan.dev/issues/875), Refs [#962](https://github.com/Langspan/LangSpan.dev/issues/962)
+* **process:** bound child wait in bounded::stop ([5585380](https://github.com/Langspan/LangSpan.dev/commit/55853804dd28b0a2fcd76143cbc803eeaf1a4459)), Refs [#1378](https://github.com/Langspan/LangSpan.dev/issues/1378)
+* **process:** reap timed-out children on a detached thread in bounded::stop ([a746b5e](https://github.com/Langspan/LangSpan.dev/commit/a746b5eea32744452037a5ea0eae3937e70dbe35)), Refs [#1378](https://github.com/Langspan/LangSpan.dev/issues/1378)
+* **promote:** give post-proof steps fresh named deadlines ([84145df](https://github.com/Langspan/LangSpan.dev/commit/84145dfbc16ce0d927b1401f7c76bf472bc48e26)), Fixes [#1364](https://github.com/Langspan/LangSpan.dev/issues/1364)
+* **ratchets:** allow only the dashboard's own splice markers, and only in html ([917bb35](https://github.com/Langspan/LangSpan.dev/commit/917bb35e285dc68b7f22b8df1d187335d339f5fe)), Refs [#1162](https://github.com/Langspan/LangSpan.dev/issues/1162)
+* **ratchets:** allow the dashboard's splice markers and read script elements exactly ([75a3f01](https://github.com/Langspan/LangSpan.dev/commit/75a3f018c98a7c28e5a8f6bcb2c752f3cb76fe96)), Refs [#1162](https://github.com/Langspan/LangSpan.dev/issues/1162)
+* **ratchets:** follow crate and module aliases of serde_json ([ea49f3a](https://github.com/Langspan/LangSpan.dev/commit/ea49f3a2f4aa54e70b52af67f001060d9eaef69a)), Refs [#1382](https://github.com/Langspan/LangSpan.dev/issues/1382)
+* **ratchets:** sharpen the stderr-JSON lint's routes and scopes ([d903aa1](https://github.com/Langspan/LangSpan.dev/commit/d903aa1087618f7bc0c6cb22f83ab99b493c5694)), Refs [#1382](https://github.com/Langspan/LangSpan.dev/issues/1382)
+* **remote:** write worker JSON logs atomically and wait on full lines ([80108df](https://github.com/Langspan/LangSpan.dev/commit/80108df5cd903d5ef92b9ff146165703505b427b))
+* **state:** advise changing repository files at their revision ([21e7980](https://github.com/Langspan/LangSpan.dev/commit/21e7980d3a96afb2a544e84730e124096029c4c2)), Refs [#333](https://github.com/Langspan/LangSpan.dev/issues/333)
+* **state:** name newer-build records in landing and hook state ([592e8ed](https://github.com/Langspan/LangSpan.dev/commit/592e8ed31c4727a1065790610bd376a1ded6765b)), Refs [#333](https://github.com/Langspan/LangSpan.dev/issues/333)
+* **state:** refuse landing and dispatch files a newer build wrote, naming the file ([80e279f](https://github.com/Langspan/LangSpan.dev/commit/80e279fff703da49222ad44a95f7db09bf04fa50)), Refs [#333](https://github.com/Langspan/LangSpan.dev/issues/333)
+* **state:** refuse review, swarm, client and config files a newer build wrote ([bb559bb](https://github.com/Langspan/LangSpan.dev/commit/bb559bbd1714add3ecc5f9f3579ea6c0360e8037)), Refs [#333](https://github.com/Langspan/LangSpan.dev/issues/333)
+* **store:** align newer-build refusal to move only store files aside ([4626d9d](https://github.com/Langspan/LangSpan.dev/commit/4626d9d90cd36c076d1e53ac19d7a4ace22423e0))
+* **store:** check 0.53.0 floor read-only and make fresh create atomic ([9bdfd85](https://github.com/Langspan/LangSpan.dev/commit/9bdfd85c6feb4e686bd3abe5bad7a1c3122fa3fc))
+* **swarm:** bind an agy member at its first invocation ([590e106](https://github.com/Langspan/LangSpan.dev/commit/590e106fe516bf9617ed3b79d4173afa70cf2744)), Fixes [#1347](https://github.com/Langspan/LangSpan.dev/issues/1347), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **swarm:** create the call directory without unwrap ([8cfcac3](https://github.com/Langspan/LangSpan.dev/commit/8cfcac3c0e4b1b6baedfc3d85878d02f7829058c)), Refs [#1347](https://github.com/Langspan/LangSpan.dev/issues/1347), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **swarm:** deliver a message to an agy member's reserved ID ([d43b7be](https://github.com/Langspan/LangSpan.dev/commit/d43b7bebb448e97ec39b2bbf43e7c546bf73da1c)), Refs [#1347](https://github.com/Langspan/LangSpan.dev/issues/1347), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **swarm:** keep stopping when a pane-closed report is refused ([c1a14d2](https://github.com/Langspan/LangSpan.dev/commit/c1a14d2ea749845feec8cdb500bcc65b065b6fc0)), Refs [#1354](https://github.com/Langspan/LangSpan.dev/issues/1354), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **swarm:** record the exit of each member whose pane swarm stop closes ([dc43e0d](https://github.com/Langspan/LangSpan.dev/commit/dc43e0d2f71e8a0c6a27ce7573e6069964dc3391)), Fixes [#1354](https://github.com/Langspan/LangSpan.dev/issues/1354), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **swarm:** restore crate visibility for wait sources ([0112913](https://github.com/Langspan/LangSpan.dev/commit/01129134c965aff736bb64af9e34a47733ee076b)), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **swarm:** restore typed wait sources across clients ([be97ea5](https://github.com/Langspan/LangSpan.dev/commit/be97ea55adde477ca4e897f4d1df9c956dba3763)), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **swarm:** tell the lead of an agy join only when a worker joins ([1d25dfe](https://github.com/Langspan/LangSpan.dev/commit/1d25dfed6ac0433366da8e183cf343cb3fd120dd)), Refs [#1347](https://github.com/Langspan/LangSpan.dev/issues/1347), Refs [#1152](https://github.com/Langspan/LangSpan.dev/issues/1152)
+* **tests:** import langspan::ipc::client after the alias removal ([03062ce](https://github.com/Langspan/LangSpan.dev/commit/03062cee11ca637b25d3642828f15e8cce877194))
+* **tests:** restore the codex fixture's host lookup and tighten test deadlines ([b1d2f9c](https://github.com/Langspan/LangSpan.dev/commit/b1d2f9c5f6ed6dafcee0a5a88ea4361ff184be68))
+* **tests:** set LANGSPAN_AUTOSTART=off in swarm launch and control fixtures ([7f5e34b](https://github.com/Langspan/LangSpan.dev/commit/7f5e34b53a899f18920489929855985cda34d805))
+* **test:** warm daemon and bound debug hook budget under load ([4ec232d](https://github.com/Langspan/LangSpan.dev/commit/4ec232d8009c5d81a06d45244a5fe4ef92efcdf5))
+* **typescript:** state that the client does not support Windows ([2dd72a8](https://github.com/Langspan/LangSpan.dev/commit/2dd72a83e71f86f19a68ee537bf639f456d659c2)), Refs [#1162](https://github.com/Langspan/LangSpan.dev/issues/1162)
+
 ## [0.54.0](https://github.com/Langspan/LangSpan.dev/compare/v0.53.1...v0.54.0) (2026-12-08)
 
 
