@@ -10,7 +10,8 @@ RUN_STATIC_LANE = """
 import runpy, subprocess, sys
 gate = runpy.run_path(sys.argv[1])
 try:
-    static, *_ = gate["plan"](gate["changed_paths"]())
+    static, _cargo, *rest = gate["plan"](gate["changed_paths"]())
+    static += [step for lane in rest for step in lane if step[1][0] not in ("cargo", "node")]
     gate["run_lane"](static)
 except (OSError, ValueError, subprocess.CalledProcessError) as error:
     sys.exit(f"land-precheck: {error}")
