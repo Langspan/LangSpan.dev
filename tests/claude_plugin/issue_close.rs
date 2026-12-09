@@ -698,3 +698,44 @@ fn a_heredoc_fed_to_a_shell_is_read_as_commands() {
         assert!(denial(&stdout).contains("issue-close guard"), "{command}");
     }
 }
+
+#[test]
+fn apostrophes_in_heredoc_prose_cannot_hide_a_close_between_heredocs() {
+    let f = Fixture::new();
+    for command in [
+        "gh issue comment 5 --body-file - <<'EOF'\nI can't reproduce this on trunk.\nEOF\ngh issue close 5\ngh issue comment 6 --body-file - <<'EOF'\nWon't fix: out of scope.\nEOF",
+        "gh issue comment 5 --body \"$(cat <<'EOF'\nDidn't reproduce.\nEOF\n)\"\ngh issue close 5\ngh issue comment 6 --body \"$(cat <<'EOF'\nWon't fix.\nEOF\n)\"",
+        "cat <<'EOF' \\\n  | bash\ngh issue close 5\nEOF",
+        "\"$SHELL\" -s <<'EOF'\ngh issue close 5\nEOF",
+        "cat <<EOF > notes.md\nclosed: $(gh issue close 5)\nEOF",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+    }
+}
+
+#[test]
+fn heredoc_prose_beside_a_command_that_closes_nothing_or_not_planned_passes() {
+    let f = Fixture::new();
+    for command in [
+        "gh issue comment 5 --body-file - <<'EOF'\nCan't reproduce; closing.\nEOF\ngh issue close 5 -r \"not planned\"",
+        "gh pr create --title \"Close leaked fds\" --body-file - <<'EOF'\nIt's fixed.\nEOF",
+        "gh pr create --title \"Close stale sockets\" --body \"$(cat <<'EOF'\nAdds a \"grace period.\nEOF\n)\"",
+        "gh api graphql -f query='query($o:String!){ repository(owner:$o,name:\"r\"){ id } }' -f o=\"$(gh repo view --json owner -q .owner.login)\"",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert_eq!(stdout, "", "{command}");
+        assert!(calls.is_empty(), "{command}: {calls:?}");
+    }
+    let command = format!(
+        "gh issue close 5 --comment \"$(cat <<'EOF'\nFixed in {}; it's on trunk.\nEOF\n)\"",
+        &f.landed[..10]
+    );
+    let (stdout, calls) = f.run(&command, green(), None);
+    assert_eq!(stdout, "");
+    assert!(
+        calls[0].contains(&format!("--commit {} ", f.landed)),
+        "{calls:?}"
+    );
+}

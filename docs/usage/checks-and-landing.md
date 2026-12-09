@@ -432,11 +432,12 @@ Claude Code sessions in this repository can close an issue as completed only
 on green trunk CI. A `PreToolUse` hook in `.claude/settings.json` runs
 `.claude/hooks/issue-close.py` before each Bash call. It reads each command
 on each line and between shell operators, with continued lines joined and
-`#` comments left out. It reads a here-document's body as part of the
-command, so a body in `"$(cat <<'EOF' ... EOF)"` is an argument and a body
-fed to a shell such as `bash` is commands. When a command doesn't parse,
-such as one with an unclosed quote, the hook denies it if `gh` appears outside
-the bodies of here-documents that aren't fed to a shell. A close is
+`#` comments left out. A here-document's body inside `"$(cat <<'EOF' ...
+EOF)"` is part of that argument. A body fed to a shell such as `bash`, or an
+unquoted delimiter's body holding `$(` or a backtick, is read as commands.
+Any other body is data and is left out, so apostrophes in prose can't pair
+quotes across bodies. When a command doesn't parse, such as one with an
+unclosed quote, the hook denies it if `gh` appears outside that data. A close is
 `gh issue close`; `gh api` on `repos/OWNER/REPO/issues/N` with
 `state=closed`, or with a JSON body (`--input`), whose state the hook can't
 read; or `gh api graphql` with `closeIssue`, `updateIssue` to `CLOSED`, a
@@ -458,8 +459,10 @@ issue URL, the API path or a `GH_REPO=` prefix. It checks only the Bash
 tool's commands: `close_issue` in `.langspan/land.json` runs from
 `langspan land` and doesn't pass through it.
 The hook guards against slips, not evasion. It doesn't read commands run
-through `bash -c`, `eval` or backticks, or words split by quotes, such as
-`"g"h` or `clo""se`.
+through `bash -c`, `eval` or backticks, words split by quotes, such as
+`"g"h` or `clo""se`, a script written from a here-document and run later
+(`cat > fix.sh <<'EOF' ... EOF`, then `sh fix.sh`), or a here-document fed
+to a shell it doesn't name, such as `"$CMD" -s <<'EOF'`.
 
 Repositories opt into promotion checks with `.langspan/promotion.json`,
 alongside the version 1 landing configuration. It identifies the push workflow,

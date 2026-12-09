@@ -25,8 +25,9 @@ import sys
 import time
 
 GH = re.compile(r"\bgh\b", re.I)
-HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
-SHELL_FED = re.compile(r"\b(?:ba|z|da|k|fi)?sh\b|\b(?:ssh|eval|source|xargs|python3?|perl|ruby|node)\b")
+HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|\\?([A-Za-z0-9_.-]+))")
+SHELL_FED = re.compile(r"\b(?:ba|z|da|k|fi)?sh\b|\b(?:ssh|eval|source|xargs|python3?|perl|ruby|node)\b"
+                       r"|\$\{?SHELL\b")
 MAY_CLOSE = re.compile(r"close|\bapi\b", re.I)
 SHA = re.compile(r"\b[0-9a-fA-F]{7,40}\b")
 ISSUE_URL = re.compile(r"^https?://[^/]+/([^/]+/[^/]+)/issues/\d+")
@@ -60,27 +61,87 @@ def deny(reason):
     sys.exit(0)
 
 
-def without_heredocs(command):
-    """COMMAND without its here-documents' bodies, which are data, not commands.
+def resolve_heredocs(command):
+    """COMMAND with each here-document body resolved, for every later step.
 
-    Only for deciding to skip a command or to deny one that can't be parsed: a
-    body inside `$(cat <<EOF ...)` is an argument, so the parse reads the full text.
-    A body fed to a shell (or one that might be) is kept: it is commands.
+    A body that is part of a `$(...)` argument stays, escaped for the quotes
+    around it, so its text is still the argument's. A body fed to a shell
+    stays as commands, and so does an unquoted delimiter's body that holds `$(`
+    or a backtick, since the shell runs those. Any other body is data and is left out, so prose with
+    apostrophes can't pair quotes across bodies and hide what lies between.
     """
-    lines, out, at = command.split("\n"), [], 0
-    while at < len(lines):
-        line = lines[at]
-        out.append(line)
-        at += 1
-        if SHELL_FED.search(line):
+    out, stack, pending, line_start, at = [], [[None, 0, ""]], [], 0, 0
+    while at < len(command):
+        char, ctx = command[at], stack[-1]
+        if ctx[0] == "'":
+            ctx[0] = None if char == "'" else ctx[0]
+        elif char == "\\" and at + 1 < len(command):
+            out.append(command[at:at + 2])
+            at += 2
             continue
-        for strip_tabs, _, delimiter in HEREDOC.findall(line):
-            end = next((i for i in range(at, len(lines))
-                        if (lines[i].lstrip("\t") if strip_tabs else lines[i]) == delimiter), None)
-            if end is None:
-                break
-            at = end + 1
-    return "\n".join(out)
+        elif char == "\n":
+            out.append(char)
+            at += 1
+            if pending:
+                at = heredoc_bodies(command, at, pending, command[line_start:at], out)
+                pending = []
+            line_start = at
+            continue
+        elif command.startswith("$(", at):
+            stack.append([None, 0, ")"])
+            out.append("$(")
+            at += 2
+            continue
+        elif char == "`":
+            if ctx[2] == "`":
+                stack.pop()
+            else:
+                stack.append([None, 0, "`"])
+        elif ctx[0] == '"':
+            ctx[0] = None if char == '"' else ctx[0]
+        elif char in "'\"":
+            ctx[0] = char
+        elif char == "(" and ctx[2] == ")":
+            ctx[1] += 1
+        elif char == ")" and ctx[2] == ")":
+            if ctx[1]:
+                ctx[1] -= 1
+            else:
+                stack.pop()
+        elif command.startswith("<<", at) and not command.startswith("<<<", at):
+            found = HEREDOC.match(command, at)
+            if found:
+                delimiter = next(g for g in found.groups()[1:] if g is not None)
+                outer = stack[-2][0] if len(stack) > 1 else None
+                expands = found.group(4) is not None and "\\" not in found.group(0)
+                pending.append((found.group(1) == "-", delimiter, len(stack) > 1, outer, expands))
+                out.append(found.group(0))
+                at = found.end()
+                continue
+        out.append(char)
+        at += 1
+    return "".join(out)
+
+
+def heredoc_bodies(command, at, pending, line, out):
+    """Resolve the bodies PENDING's heredocs read from AT on; return where the text goes on."""
+    for strip_tabs, delimiter, in_substitution, outer, expands in pending:
+        lines = command[at:].split("\n")
+        end = next((i for i, text in enumerate(lines)
+                    if (text.lstrip("\t") if strip_tabs else text) == delimiter), None)
+        body = "\n".join(lines[:end or 0])
+        if end is None or (SHELL_FED.search(line) or expands and ("$(" in body or "`" in body)) \
+                and not in_substitution:
+            return at
+        after = at + len(body) + (1 if end else 0) + len(lines[end]) + 1
+        if in_substitution:
+            if outer == '"':
+                body = body.replace("\\", "\\\\").replace('"', '\\"')
+            else:
+                body = re.sub(r"([\\'\"])", r"\\\1", body).replace("\n", " ")
+            out.append(body + ("\n" if end else "") + lines[end] + "\n")
+        at = min(after, len(command))
+    return at
 
 
 def without_comments(command):
@@ -182,9 +243,11 @@ def api_close(values, words):
     fields = dict(f.partition("=")[::2] for f in values.get("field", []))
     text = " ".join(values.get("field", []))
     graphql = words[:1] == ["graphql"]
+    query = fields.get("query", "")
+    unread = [v for v in fields.values() if v.startswith("@") or "$(" in v or "`" in v]
     if GRAPHQL_CLOSE.search(text) or graphql and (
-            values.get("input") or any(v.startswith("@") or v.strip().upper() == "CLOSED"
-                                       or "$(" in v or "`" in v for v in fields.values())):
+            values.get("input") or query in unread or "mutation" in query.lower() and (
+                unread or any(v.strip().upper() == "CLOSED" for v in fields.values()))):
         return {"repo": None, "reason": "not planned" if "NOT_PLANNED" in text.upper() else "", "comment": ""}
     path = ISSUE_PATH.match(words[0]) if words else None
     method = (values.get("method") or ["POST"])[-1].upper()
@@ -283,13 +346,16 @@ def guard(raw):
         if may_close(raw):
             raise Deny("the hook input is unreadable and may close an issue.") from None
         return
-    if not isinstance(command, str) or not may_close(without_heredocs(command)):
+    if not isinstance(command, str):
+        return
+    command = resolve_heredocs(command)
+    if not may_close(command):
         return
     deadline = time.monotonic() + min(DEADLINE_S, float(os.environ.get("ISSUE_CLOSE_GUARD_DEADLINE_S", DEADLINE_S)))
     try:
         found = closes(command)
     except ValueError as error:
-        if not GH.search(without_heredocs(command)):
+        if not GH.search(command):
             return
         raise Deny(f"can't read the command ({error}); write the close as a plain command.") from None
     checked = set()
