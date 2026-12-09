@@ -777,6 +777,38 @@ class TestIntegrityDiff(unittest.TestCase):
         self.assertTrue(all(row["parse_verdict"] is None for row in data["rows"]))
         self.assertIn("2 with the parse engine incomplete", late.stdout)
 
+    def test_sample_labels_give_the_noise_rate_and_the_commits_left_to_label(self):
+        self.write("src/lib.rs", "#[test]\nfn keeps_check() {\n}\n")
+        dropped = self.commit("drop an assertion")
+        self.write("src/more.rs", "pub fn more() {}\n")
+        self.commit("add a file")
+        out = self.repo / "sample.json"
+        res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD", "--deadline", "0")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(data["unlabelled_flagged"], [])
+        self.assertEqual(data["criterion_4"], "not met")
+        if self.engine != "parse":
+            return
+        res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD")
+        data = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual((data["raw_flag_rate"], data["noise_rate"]), (0.5, 0.0))
+        self.assertEqual(data["unlabelled_flagged"], [{"commit": dropped, "subject": "drop an assertion"}])
+        self.assertEqual(data["criterion_4"], "undetermined")
+        self.assertIn(f"test-integrity: needs a label (flagged): {dropped[:10]} drop an assertion", res.stdout)
+        for content, rate, verdict in ((f"{dropped[:8]}\tnoise\n", 0.5, "not met"),
+                                       (json.dumps({dropped: {"label": "genuine"}}), 0.0, "met")):
+            labels = self.repo / "labels.txt"
+            labels.write_text(content, encoding="utf-8")
+            res = self.run_integrity("sample", str(out), "--count", "5", "--rev", "HEAD", "--labels", str(labels))
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            data = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual((data["noise_rate"], data["criterion_4"], data["unlabelled_flagged"]), (rate, verdict, []))
+        labels.write_text("abc\tmaybe\n", encoding="utf-8")
+        res = self.run_integrity("sample", str(out), "--labels", str(labels))
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("cannot read the labels", res.stderr)
+
     def test_merge_group_pr_parses_queue_head_ref(self):
         for ref, expected in [
             ("refs/heads/gh-readonly-queue/main/pr-42-deadbeef1234", "42"),

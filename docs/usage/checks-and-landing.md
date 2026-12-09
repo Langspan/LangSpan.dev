@@ -251,22 +251,42 @@ so the change goes to review instead of passing on the text engine alone.
 `diff --engine text|parse` runs one engine. The pull request workflow below
 still runs the text engine alone.
 
-Besides removed tests and assertions, the parse engine flags an assertion that
-moved under a new `if`, `else` or `match` arm (a reformatted or removed
-condition is fine); a test that stops calling a helper that asserts, unless the
-helper's assertions moved into the test; and a `cfg` newly gating a test or its
-module that does not always hold (`new_cfg_gate`, such as `feature = "x"`, a
-platform, or a name `build.rs` declares). A test renamed with an unchanged body
-is listed under `renamed_tests` and is not a finding, unless the old or new name
-matches a `test(...)` filter in `.config/nextest.toml` (such as the `slow_`
-prefix the fast lane skips) at the base or head, or that file cannot be read:
-then it is a `renamed_into_filter` finding. It ignores assertions
-after a `return;` in the same block, inside a nested `fn`, under `if false` or
-`if !true`, under a `cfg` that cannot hold, and in a `#[test]` that also
-carries `#[cfg(not(test))]`. Known limits: a condition that is false but not
-written as a literal (`if 1 == 2`), an assertion in a closure nobody calls, a
-`return` inside a branch, a dropped call to a helper in an unchanged file, and
-method calls.
+Besides removed tests and assertions, the parse engine keeps an assertion or a
+helper call only if it runs under no condition it lacked before. A new `if`,
+`else`, `match` arm or loop around it flags, as does a closure nobody visibly
+calls or an earlier `if c { return; }` or `let ... else { return }`; a
+reformatted or removed condition is fine, and a closure bound to a name the
+test calls, called in place, or passed to a function counts as called. A test
+that stops calling a helper that asserts flags, including a helper in an
+unchanged file of the same crate directory (looked up with `git grep` only for
+the dropped names and cached by blob), unless the helper's assertions moved
+into the test under the call's conditions; a local variable of the helper's
+name does not keep the call. An assertion that moved into a function the test
+calls (defined in a changed file) is kept, and so is one that only gained the
+same tokens as a new argument of a function whose parameter count grew by
+that many, at every such assertion: the macro and the rest of the checked
+expression are unchanged, so it still checks the same result of the same call.
+
+A `cfg` newly gating a test or its module that does not always hold flags
+(`new_cfg_gate`, such as `feature = "x"`, a platform, or a name `build.rs`
+declares). A test renamed with an unchanged body is listed under
+`renamed_tests` and is not a finding, unless a `::`-suffix of its full nextest
+name (module path from the file, then the inline modules) matches a
+`test(...)` filter in `.config/nextest.toml` (such as the `slow_` prefix the
+fast lane skips) or a test the quarantine named in `.langspan/land.json`
+lists, at the base or head, or either file cannot be read: then it is a
+`renamed_into_filter` finding. Other selection by name (a script's own
+pattern, say) is not covered. It ignores assertions after a `return;` in the
+same block, inside a nested `fn`, under `if false` or `if !true`, under a
+`cfg` that cannot hold, and in a `#[test]` that also carries
+`#[cfg(not(test))]`.
+
+Known limits: a condition that is false but not written as a literal
+(`if 1 == 2`); a loop whose header changed to iterate nothing (`0..0`), since
+a loop counts by its pattern; a closure passed to a function that never calls
+it, unless the function only stores or drops it (`drop`, `new`, `Some`,
+inserting it into a collection); a quiet early exit through `?`, `break`,
+`continue` or a `match` arm; and dropped method calls, which are not tracked.
 
 To measure the engines on history,
 
@@ -278,7 +298,13 @@ runs both over the last 50 first-parent commits that touch Rust, each with the
 gate's 1.5 s parse deadline, and writes each engine's counts, the union and
 the disagreements per commit and in total. A commit whose parse engine timed
 out or failed counts as incomplete, never as clean, and stays out of the
-`denominator` of `parse_flag_rate`.
+`denominator` of `parse_flag_rate`. With `--labels FILE` (JSON
+`{"COMMIT": "genuine|benign|noise"}` or TSV `COMMIT<TAB>LABEL[<TAB>TEXT_ONLY_LABEL]`)
+it also reports the noise rate (noise-labelled flagged commits over the
+denominator) beside the raw flag rate, lists the flagged commits and the
+commits with text-only findings that still need a label, counts genuine
+text-only misses, and says whether criterion 4 is met: noise under 5%, no
+genuine text-only miss and nothing left unlabelled.
 
 On pull requests,
 `.github/workflows/test-integrity.yml` escalates flagged test, golden-file or

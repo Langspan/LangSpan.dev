@@ -700,6 +700,102 @@ class TestIntegrityDiff(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(res.data["renamed_tests"], [{"path": "tests/a.rs", "from": "t", "to": "u"}])
 
+    def test_a_rename_matching_a_module_qualified_name_filter_or_the_quarantine_is_a_finding(self):
+        in_mod = "mod tests {{\n    #[test]\n    fn {}() {{\n        assert_eq!(1, 1);\n    }}\n}}\n"
+        for label, path, expression in (
+            ("exact", "tests/a.rs", "test(=tests::old_name)"),
+            ("glob", "tests/a.rs", "test(#tests::old_*)"),
+            ("anchored_regex", "tests/a.rs", "test(/^tests::old_/)"),
+            ("crate_path", "src/daemon.rs", "test(=daemon::tests::old_name)"),
+        ):
+            with self.subTest(label):
+                files = {".config/nextest.toml": f'[profile.ci]\ndefault-filter = "{expression}"\n',
+                         "src/lib.rs": "mod daemon;\n"}
+                self.assert_flagged(
+                    {**files, path: in_mod.format("old_name")},
+                    {**files, path: in_mod.format("new_name")},
+                    "renamed test in " + path + " matches a name filter in .config/nextest.toml: old_name -> new_name",
+                )
+        land = {".langspan/land.json": '{"quarantine": ".langspan/quarantine.json"}'}
+        for label, listed, flagged in (("listed", "tests::old_name", True), ("unlisted", "tests::other", False)):
+            with self.subTest(label):
+                files = {**land, ".langspan/quarantine.json":
+                         '{"version": 1, "tests": [{"test": "p::a ' + listed + '", "issue": 1, "expires": "2026-12-31"}]}'}
+                base, head = {**files, "tests/a.rs": in_mod.format("old_name")}, {**files, "tests/a.rs": in_mod.format("new_name")}
+                if flagged:
+                    self.assert_flagged(base, head, "renamed test in tests/a.rs matches a name filter")
+                else:
+                    self.assert_clean(base, head)
+
+    def test_a_dropped_call_to_a_helper_in_an_untouched_file_is_caught(self):
+        support = {"tests/support/mod.rs": "pub fn check(x: i32) {\n    inner(x);\n}\nfn inner(x: i32) {\n    assert_eq!(x, 1);\n}\n"}
+        base = {**support, "tests/a.rs": "mod support;\n#[test]\nfn t() {\n    support::check(1);\n}\n"}
+        self.assert_flagged(base, {**support, "tests/a.rs": "mod support;\n#[test]\nfn t() {\n}\n"},
+                            "removed assertion in tests/a.rs: support::check(1);")
+        self.assert_clean(base, {**support, "tests/a.rs": "mod support;\n#[test]\nfn t() {\n    [1].into_iter().for_each(support::check);\n    let _ = 2;\n}\n"})
+
+    def test_a_dropped_call_is_kept_only_by_a_call_or_a_function_passed_by_name(self):
+        helper = "fn check(x: i32) {\n    assert_eq!(x, 1);\n}\n"
+        base = {"tests/a.rs": "#[test]\nfn t() {\n    check(1);\n}\n" + helper}
+        for label, body, flagged in (
+            ("local_of_the_same_name", "    let check = 1;\n    drop(check);\n", True),
+            ("uncalled_closure", "    let _later = || check(1);\n", True),
+            ("called_closure", "    let now = || check(1);\n    now();\n", False),
+            ("passed_by_name", "    [1].into_iter().for_each(check);\n", False),
+        ):
+            with self.subTest(label):
+                head = {"tests/a.rs": "#[test]\nfn t() {\n" + body + "}\n" + helper}
+                if flagged:
+                    self.assert_flagged(base, head, "removed assertion in tests/a.rs: check(1);")
+                else:
+                    self.assert_clean(base, head)
+
+    def test_assertions_moved_into_loops_closures_or_after_a_quiet_return_flag(self):
+        base = "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"
+        for label, head, flagged in (
+            ("empty_loop", "#[test]\nfn t() {\n    let x = 1;\n    for _ in 0..0 {\n        assert_eq!(x, 1);\n    }\n}\n", True),
+            ("uncalled_closure", "#[test]\nfn t() {\n    let x = 1;\n    let _never = || {\n        assert_eq!(x, 1);\n    };\n}\n", True),
+            ("early_return", "#[test]\nfn t() {\n    let x = 1;\n    if x > 0 {\n        return;\n    }\n    assert_eq!(x, 1);\n}\n", True),
+            ("let_else_return", "#[test]\nfn t() {\n    let Some(x) = Some(1) else { return };\n    assert_eq!(x, 1);\n}\n", True),
+            ("called_closure", "#[test]\nfn t() {\n    let x = 1;\n    let check = || assert_eq!(x, 1);\n    check();\n}\n", False),
+            ("closure_passed_to_a_call", "#[test]\nfn t() {\n    let x = 1;\n    std::thread::scope(|_| assert_eq!(x, 1));\n}\n", False),
+            ("let_else_panic", "#[test]\nfn t() {\n    let Some(x) = Some(1) else { panic!(\"none\") };\n    assert_eq!(x, 1);\n}\n", False),
+        ):
+            with self.subTest(label):
+                if flagged:
+                    self.assert_flagged({"tests/a.rs": base}, {"tests/a.rs": head}, "removed assertion in tests/a.rs: assert_eq!(x, 1);")
+                else:
+                    self.assert_clean({"tests/a.rs": base}, {"tests/a.rs": head})
+
+    def test_an_inlined_helper_assertion_must_run_under_the_call_conditions(self):
+        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    check(x);\n}\nfn check(x: i32) {\n    assert_eq!(x, 1);\n}\n"}
+        self.assert_flagged(
+            base,
+            {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    if x == 2 {\n        assert_eq!(x, 1);\n    }\n}\nfn check(x: i32) {\n    assert_eq!(x, 1);\n}\n"},
+            "removed assertion in tests/a.rs: check(x);",
+        )
+
+    def test_an_assertion_moved_into_a_function_the_test_now_calls_is_clean(self):
+        base = {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n}\n"}
+        self.assert_clean(base, {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    check(x);\n}\nfn check(x: i32) {\n    assert_eq!(x, 1);\n}\n"})
+        self.assert_flagged(
+            base,
+            {"tests/a.rs": "#[test]\nfn t() {\n    let x = 1;\n    check(x, false);\n}\nfn check(x: i32, on: bool) {\n    if on {\n        assert_eq!(x, 1);\n    }\n}\n"},
+            "removed assertion in tests/a.rs: assert_eq!(x, 1);",
+        )
+
+    def test_one_argument_added_to_a_widened_function_at_every_assertion_is_clean(self):
+        def files(signature, first, second):
+            return {"src/lib.rs": f"pub fn parse({signature}) -> usize {{\n    a.len()\n}}\n"
+                    "#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn t() {\n"
+                    f"        assert_eq!(parse({first}), 1);\n        assert_eq!(parse({second}), 1);\n    }}\n}}\n"}
+        base = files("a: &str", '"a"', '"b"')
+        self.assert_clean(base, files("strict: bool, a: &str", 'true, "a"', 'true, "b"'))
+        self.assert_flagged(base, files("strict: bool, a: &str", 'true, "a"', 'false, "b"'),
+                            "removed assertion in src/lib.rs: assert_eq!(parse(\"b\"), 1);")
+        self.assert_flagged(base, files("a: &str", 'true, "a"', 'true, "b"'),
+                            "removed assertion in src/lib.rs: assert_eq!(parse(\"a\"), 1);")
+
     def test_the_mod_cache_survives_timeouts_and_alarms(self):
         driver = """
 import json, os, runpy, signal, subprocess, sys
