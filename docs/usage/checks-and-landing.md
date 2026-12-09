@@ -226,7 +226,7 @@ Tier 1 refuses a landing while the repository it lands to has an open issue
 labeled `trunk-red`. It reads the repository from the URL of the remote that
 `.langspan/land.json` names (`origin` by default) and asks `gh issue list`.
 The check runs beside the other lanes and has 10 s in all, so it adds no time
-to a passing gate, and a refusal stops the gate at once. Until the owner
+to a passing gate, and an open issue stops the gate at once. Until the owner
 closes the issue, only a repair of it may land: each commit in that repair
 carries a line `Fixes-trunk-red: #N` with the issue's number. Add the line
 only to a real repair's commits. The refusal names the issue and the commits

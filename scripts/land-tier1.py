@@ -223,6 +223,10 @@ class TrunkRed(ValueError):
     """The landing may not go: trunk is red, or GitHub couldn't say whether it is."""
 
 
+class OpenTrunkRed(TrunkRed):
+    """Trunk is red: a verdict no other lane can change, so the gate stops at once."""
+
+
 def time_left(deadline):
     left = deadline - time.monotonic()
     if left <= 0:
@@ -312,7 +316,7 @@ def declared_repair(repo, issues, base, deadline):
     listed = "; ".join(f"#{n} {title} ({url})" for n, title, url in issues)
     if unrelated or not entries:
         first = issues[0][0]
-        raise TrunkRed(
+        raise OpenTrunkRed(
             f"trunk is red: {repo} has an open trunk-red issue: {listed}. Until the owner closes it, only a "
             f"repair of #{first} may land. If this landing is that repair, add the line `Fixes-trunk-red: "
             f"#{first}` to its commits' messages; add the line only to that repair's commits. Commits "
@@ -346,7 +350,7 @@ def main():
         running = [workers.submit(run_lane, lane) for lane in lanes]
         try:
             wait([red, *running], return_when=FIRST_EXCEPTION)
-            if red.done() and red.exception() is not None:
+            if red.done() and isinstance(red.exception(), OpenTrunkRed):
                 stop(f"refused: {red.exception()}")
             for lane in running:
                 lane.result()
