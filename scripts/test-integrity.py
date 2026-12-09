@@ -110,6 +110,7 @@ import functools
 import hashlib
 import json
 import os
+import platform
 import re
 import signal
 import subprocess
@@ -398,6 +399,8 @@ class ParseTimeout(Exception):
 
 
 PINS = {"tree-sitter": "0.27.0", "tree-sitter-rust": "0.24.2"}
+WHEEL_PYTHONS = ((3, 11), (3, 15))
+WHEEL_PLATFORMS = {("darwin", "arm64"), ("linux", "x86_64")}
 
 
 def venv_dir():
@@ -440,12 +443,29 @@ def reexec_into_venv(argv):
             return
 
 
+def setup_problem():
+    (low, high), found = WHEEL_PYTHONS, tuple(sys.version_info[:2])
+    if not low <= found <= high:
+        return (
+            f"Python {found[0]}.{found[1]} at {sys.executable} has no pinned parser wheel; "
+            f"run setup with Python {low[0]}.{low[1]} to {high[0]}.{high[1]}"
+        )
+    machine = (sys.platform, platform.machine().lower())
+    if machine not in WHEEL_PLATFORMS:
+        return f"{machine[0]} {machine[1]} has no pinned parser wheel (macOS arm64 or Linux x86_64 only)"
+    return None
+
+
 def setup():
-    venv = venv_dir()
     requirements = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ratchets", "test-integrity-requirements.txt")
     if not os.path.isfile(requirements):
         print(f"test-integrity: missing {requirements}", file=sys.stderr)
         return 2
+    problem = setup_problem()
+    if problem:
+        print(f"test-integrity: setup refused, venv not touched: {problem}", file=sys.stderr)
+        return 2
+    venv = venv_dir()
     os.makedirs(os.path.dirname(venv), exist_ok=True)
     subprocess.run([sys.executable, "-I", "-m", "venv", "--clear", venv], check=True)
     python = venv_python(venv)

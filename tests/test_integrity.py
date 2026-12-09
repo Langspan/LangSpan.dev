@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -902,6 +903,38 @@ class TestIntegrityDiffParseEngine(TestIntegrityDiff):
     """Every diff case above again, on the parse engine."""
 
     engine = "parse"
+
+
+class TestIntegritySetup(unittest.TestCase):
+    def test_setup_refuses_an_unsupported_interpreter_before_touching_the_venv(self):
+        setup = runpy.run_path(str(SCRIPT))["setup"]
+        real_run = subprocess.run
+
+        def only_venv(cmd, *args, **kwargs):
+            if "venv" not in cmd:
+                raise RuntimeError(f"setup reached {cmd}")
+            return real_run(cmd, *args, **kwargs)
+
+        for version in ((3, 9, 6, "final", 0), (3, 10, 14, "final", 0), (3, 16, 0, "final", 0)):
+            with self.subTest(version=version[:2]), tempfile.TemporaryDirectory(prefix="ls-ti-setup-") as td:
+                venv = Path(td) / "venv"
+                sentinel = venv / "sentinel.txt"
+                venv.mkdir()
+                sentinel.write_bytes(b"working venv\n")
+                err = io.StringIO()
+                with mock.patch.dict(os.environ, {"LANGSPAN_TEST_INTEGRITY_VENV": str(venv)}), \
+                        mock.patch.object(sys, "version_info", version), \
+                        mock.patch.object(subprocess, "run", side_effect=only_venv), \
+                        contextlib.redirect_stderr(err):
+                    try:
+                        code = setup()
+                    except Exception as exc:
+                        code = exc
+                self.assertEqual(sorted(p.name for p in venv.iterdir()), ["sentinel.txt"])
+                self.assertEqual(sentinel.read_bytes(), b"working venv\n")
+                self.assertEqual(code, 2, err.getvalue())
+                self.assertIn(f"Python {version[0]}.{version[1]}", err.getvalue())
+                self.assertIn("3.11", err.getvalue())
 
 
 if __name__ == "__main__":
