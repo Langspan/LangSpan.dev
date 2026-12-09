@@ -131,6 +131,10 @@ fn tier1_removes_only_the_sdk_paths_the_xcode_python_shim_added() {
             with_marker("set", &shim_like),
             json!({"SDKROOT": sdk, "CPATH": "/usr/local/include", "LIBRARY_PATH": "/usr/local/lib"}),
         ),
+        (
+            with_marker("empty", &shim_like),
+            json!({"SDKROOT": "", "CPATH": null, "LIBRARY_PATH": null}),
+        ),
         (shim_like.to_vec(), unset.clone()),
         (
             vec![("SDKROOT", "/opt/sdk"), ("CPATH", "/opt/include")],
@@ -178,7 +182,7 @@ if [ "$1" = metadata ]; then
   printf '{"workspace_root":"%s","packages":[{"name":"fixture","manifest_path":"%s/Cargo.toml"}]}\n' "$PWD" "$PWD"
   exit 0
 fi
-printf '%s %s %s %s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-unset}" >> "$CARGO_ENV_LOG"
+printf '%s|%s|%s|%s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-unset}" >> "$CARGO_ENV_LOG"
 "#,
     );
     fs::write(root.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
@@ -195,8 +199,9 @@ printf '%s %s %s %s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-
         ("LIBRARY_PATH", "/usr/local/lib"),
     ];
     for (given, expected) in [
-        (&[][..], "unset unset unset"),
-        (&homebrew[..], "/opt/sdk /usr/local/include /usr/local/lib"),
+        (&[][..], "unset|unset|unset"),
+        (&[("SDKROOT", "")][..], "|unset|unset"),
+        (&homebrew[..], "/opt/sdk|/usr/local/include|/usr/local/lib"),
     ] {
         let _ = fs::remove_file(&log);
         let output = Command::new("sh")
@@ -214,7 +219,7 @@ printf '%s %s %s %s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-
             .unwrap();
         assert!(output.status.success(), "{output:?}");
         let seen = fs::read_to_string(&log).unwrap();
-        let mut commands: Vec<_> = seen.lines().map(|l| l.split_once(' ').unwrap()).collect();
+        let mut commands: Vec<_> = seen.lines().map(|l| l.split_once('|').unwrap()).collect();
         commands.sort();
         assert_eq!(
             commands,
@@ -356,8 +361,14 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     assert_eq!(config["quarantine"], ".langspan/quarantine.json");
     let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
     assert!(gate.contains(
-        "  tier1)\n    LANGSPAN_CALLER_SDKROOT=${SDKROOT+set}\n    export LANGSPAN_CALLER_SDKROOT\n    \
-         exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"
+        "  tier1)
+    case ${SDKROOT+x}${SDKROOT:+y} in
+      xy) LANGSPAN_CALLER_SDKROOT=set ;;
+      x) LANGSPAN_CALLER_SDKROOT=empty ;;
+      *) LANGSPAN_CALLER_SDKROOT= ;;
+    esac
+    export LANGSPAN_CALLER_SDKROOT
+    exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"
     ));
     let plan = gate_plan(&["src/lib.rs", ".github/workflows/check.yml"]);
     let lanes = plan[2].as_array().unwrap();

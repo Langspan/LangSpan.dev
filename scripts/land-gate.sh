@@ -29,7 +29,11 @@ if [ -n "${LANGSPAN_GATE_TARGET_DIR:-}" ]; then
 fi
 case "${1:-}" in
   tier1)
-    LANGSPAN_CALLER_SDKROOT=${SDKROOT+set}
+    case ${SDKROOT+x}${SDKROOT:+y} in
+      xy) LANGSPAN_CALLER_SDKROOT=set ;;
+      x) LANGSPAN_CALLER_SDKROOT=empty ;;
+      *) LANGSPAN_CALLER_SDKROOT= ;;
+    esac
     export LANGSPAN_CALLER_SDKROOT
     exec python3 -I -B "$policy_scripts/land-tier1.py" ;;
   '') ;;
