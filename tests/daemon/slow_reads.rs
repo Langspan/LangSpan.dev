@@ -131,8 +131,16 @@ fn admission_and_land_renew_while_git_reads_exceed_their_deadlines() {
     let git = f.root.join("git");
     support::write_executable(
         &git,
-        "#!/bin/sh\n[ -e \"$3/hold\" ] || exit 1\n: > \"$3/reading\"\nexec /bin/sleep 60\n",
+        "#!/bin/sh\nif [ \"${1:-}\" = \"--prewarm\" ]; then exit 0; fi\n[ -e \"$3/hold\" ] || exit 1\n: > \"$3/reading\"\nexec /bin/sleep 60\n",
     );
+    let warmed = Process::new(&git)
+        .arg("--prewarm")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("pre-warm fake git stub");
+    assert!(warmed.success(), "pre-warm fake git stub failed: {warmed}");
     request_timeout(&f, 2000);
     let bin = f.root.clone();
     f.start_with(&[
