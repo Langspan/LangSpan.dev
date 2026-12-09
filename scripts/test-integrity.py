@@ -19,16 +19,23 @@
       listed, so each item gets a stated reason in the pull request. It
       reports; it judges nothing.
 
-      Rust is read by one of two engines, named on the last line of stdout.
-      The parse engine (tree-sitter) compares functions by file, module and
-      name, then by name across files; ignores strings, comments, `if false`
-      and code under a cfg nothing sets (`any()`, unknown names); and counts
-      a file only when a crate root reaches it through `mod` declarations.
-      The text engine matches changed diff lines. --engine auto (default)
-      uses the parse engine when its venv imports and otherwise the text
-      engine, saying why; text and parse force one; both runs the two, keeps
-      the parse verdict when it ran, and with --json adds `engine` and
-      `engines` (each engine's findings, null when it could not run).
+      Rust is read by two engines; the last line of stdout names those that
+      ran. The text engine matches changed diff lines. The parse engine
+      (tree-sitter) compares functions by file, module and name, then by
+      name across files; ignores strings, comments, nested functions, code
+      after `return;`, `if false` and cfgs that cannot hold; and counts a
+      file only when a crate root reaches it through `mod` declarations. At
+      the merge base an undeclared cfg name may hold; in the working tree it
+      does not. --engine auto (default) lists the union of both, so the
+      parse engine only adds findings; without its venv the text engine runs
+      alone, stdout says why and --json adds `engine_warning`.
+      --require-parse (or LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1) makes
+      that an error (exit 2). --engine text or parse runs one engine; both
+      is auto plus, with --json, `engine`, `parse_verdict` and
+      `text_verdict` (each engine's findings, null when it did not run) and
+      `disagreements` ({"type": "text_only" or "parse_only", "finding"}).
+      --deadline SECONDS stops the parse engine in time to finish within
+      SECONDS and keeps the text result.
 
   test-integrity.py setup
       Create the parse engine's venv under the repository's Git common
@@ -52,12 +59,15 @@
       commit (one pull request in the merge group); exit 1 otherwise.
 """
 
-import importlib.util
+import contextlib
+import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import time
 
 NEXTEST = re.compile(r"Summary \[[^\]]*\]\s+(\d+) tests? run: (.*)")
 CARGO = re.compile(r"test result: (\w+)\. (\d+) passed; (\d+) failed; (\d+) ignored")
@@ -329,6 +339,13 @@ class EngineUnavailable(Exception):
     pass
 
 
+class ParseTimeout(Exception):
+    pass
+
+
+PINS = {"tree-sitter": "0.27.0", "tree-sitter-rust": "0.24.2"}
+
+
 def venv_dir():
     override = os.environ.get("LANGSPAN_TEST_INTEGRITY_VENV")
     if override:
@@ -341,10 +358,21 @@ def venv_python(venv):
     return os.path.join(venv, "Scripts", "python.exe") if os.name == "nt" else os.path.join(venv, "bin", "python")
 
 
+def parser_problem():
+    """None when the pinned parser wheels are importable here, else why not."""
+    import importlib.metadata
+    for dist, pin in PINS.items():
+        try:
+            found = importlib.metadata.version(dist)
+        except importlib.metadata.PackageNotFoundError:
+            return f"{dist} is not installed"
+        if found != pin:
+            return f"{dist} {found} is installed, but {pin} is pinned"
+    return None
+
+
 def reexec_into_venv(argv):
-    if os.environ.get("LANGSPAN_TEST_INTEGRITY_REEXEC"):
-        return
-    if importlib.util.find_spec("tree_sitter") and importlib.util.find_spec("tree_sitter_rust"):
+    if os.environ.get("LANGSPAN_TEST_INTEGRITY_REEXEC") or parser_problem() is None:
         return
     try:
         python = venv_python(venv_dir())
@@ -393,13 +421,14 @@ CRATE_ROOT = re.compile(
     r"|(?:tests|benches|examples)/[^/]+\.rs|(?:tests|benches|examples)/[^/]+/main\.rs)"
 )
 MANIFEST_PATH = re.compile(r'^\s*path\s*=\s*"([^"]+\.rs)"', re.M)
-CHECK_CFG = re.compile(r"cfg\(\s*([A-Za-z_][A-Za-z0-9_]*)")
+DECLARED_CFG = re.compile(r"""['"]cfg\(\s*([A-Za-z_][A-Za-z0-9_]*)|rustc-(?:check-)?cfg=(?:cfg\()?([A-Za-z_][A-Za-z0-9_]*)""")
+PATH_ARG = re.compile(r'\bpath\s*=\s*"([^"]+)"')
 MOD_WORD = re.compile(rb"\bmod\b")
-CACHE_VERSION = "tree-sitter-rust 0.24.2 / 1"
+DEAD_CONDITIONS = frozenset({"false", "!true"})
 
 
-def cfg_value(expr, known):
-    """True, False, or None when the build decides (features, platforms, test)."""
+def cfg_value(expr, known, strict, test=False):
+    """True, False, or None when the build decides. An undeclared name is False only when strict."""
     tokens = [m.group(0).strip() for m in CFG_TOKEN.finditer(expr)]
     pos = 0
 
@@ -424,8 +453,9 @@ def cfg_value(expr, known):
             return None
         if pos < len(tokens) and tokens[pos] == "=":
             pos += 2
-            return None if name in known else False
-        return None if name in known else False
+        elif name == "test" and test:
+            return True
+        return None if name in known or not strict else False
 
     try:
         return predicate()
@@ -433,21 +463,31 @@ def cfg_value(expr, known):
         return None
 
 
-def combine(state, value):
-    if state is False or value is False:
-        return False
-    return None if state is None or value is None else True
+class Side:
+    """How one revision evaluates cfg: the base is lenient, the head strict."""
+
+    def __init__(self, strict):
+        self.strict = strict
+        self.known = set(KNOWN_CFG)
+
+    def state(self, cfgs, test=False):
+        values = [cfg_value(c, self.known, self.strict, test) for c in cfgs]
+        return False if False in values else (True if all(v is True for v in values) else None)
 
 
 class RustModel:
     def __init__(self, cache_path):
+        problem = parser_problem()
+        if problem:
+            raise EngineUnavailable(problem)
         try:
             import tree_sitter
             import tree_sitter_rust
         except ImportError as error:
             raise EngineUnavailable(f"cannot import the parser ({error})") from None
         self.parser = tree_sitter.Parser(tree_sitter.Language(tree_sitter_rust.language()))
-        self.known = set(KNOWN_CFG)
+        with open(os.path.abspath(__file__), "rb") as fh:
+            self.version = f"{sorted(PINS.items())} {hashlib.sha256(fh.read()).hexdigest()}"
         self.cache_path = cache_path
         self.mods = {}
         self.used = set()
@@ -455,7 +495,7 @@ class RustModel:
         try:
             with open(cache_path, encoding="utf-8") as fh:
                 data = json.load(fh)
-            if data.get("version") == CACHE_VERSION:
+            if data.get("version") == self.version:
                 self.mods = data["mods"]
         except (OSError, ValueError, KeyError, AttributeError):
             pass
@@ -470,7 +510,7 @@ class RustModel:
             os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
             tmp = f"{self.cache_path}.{os.getpid()}.tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump({"version": CACHE_VERSION, "mods": mods}, fh)
+                json.dump({"version": self.version, "mods": mods}, fh)
             os.replace(tmp, self.cache_path)
         except OSError:
             pass
@@ -492,6 +532,9 @@ class RustModel:
         args = attr.child_by_field_name("arguments")
         return self.text(attr.named_children[0], src), (self.text(args, src) if args else "")
 
+    def attrs(self, node, src):
+        return [(*self.attr(a, src), a) for a in self.leading_attrs(node)]
+
     def macro_name(self, node, src):
         mac = node.child_by_field_name("macro")
         return self.text(mac, src).rsplit("::", 1)[-1] if mac is not None else ""
@@ -506,39 +549,43 @@ class RustModel:
             sib = sib.prev_sibling
         return out[::-1]
 
-    def inner_cfg(self, container, src, state):
+    def inner_cfgs(self, container, src):
+        found = []
         for c in container.named_children:
             if c.type == "inner_attribute_item":
                 name, args = self.attr(c, src)
                 if name == "cfg":
-                    state = combine(state, cfg_value(args[1:-1], self.known))
-        return state
+                    found.append(args[1:-1])
+        return found
 
-    def classify(self, attrs, src, state):
-        """Fold (path, args, node) attributes into (state, test node, ignore node, should_panic)."""
+    @staticmethod
+    def cfgs(attrs):
+        return [args[1:-1] for name, args, _ in attrs if name == "cfg"]
+
+    @staticmethod
+    def classify(attrs):
+        """(test node, ignore node, should_panic) from (path, args, node) attributes."""
         test = ignore = panic = None
         for name, args, node in attrs:
-            if name == "cfg":
-                state = combine(state, cfg_value(args[1:-1], self.known))
-            elif name == "ignore" or (name == "cfg_attr" and re.search(r"\bignore\b", args)):
+            if name == "ignore" or (name == "cfg_attr" and re.search(r"\bignore\b", args)):
                 ignore = node
             elif name == "should_panic":
                 panic = (re.sub(r"\s+", "", args), node)
             elif name in TEST_ATTRS or name.endswith("::test"):
                 test = node
-        return state, test, ignore, panic
+        return test, ignore, panic
 
-    def assertions(self, node, src):
+    def assertions(self, node, src, side):
         found = []
         stack = [node]
         while stack:
             cur = stack.pop()
             kind = cur.type
-            if kind in ("line_comment", "block_comment", "char_literal") or kind.endswith("string_literal"):
+            if kind in ("line_comment", "block_comment", "char_literal", "function_item") or kind.endswith("string_literal"):
                 continue
             if kind == "if_expression":
                 cond = cur.child_by_field_name("condition")
-                if cond is not None and self.text(cond, src) == "false":
+                if cond is not None and re.sub(r"\s+", "", self.text(cond, src)) in DEAD_CONDITIONS:
                     alt = cur.child_by_field_name("alternative")
                     if alt is not None:
                         stack.append(alt)
@@ -548,11 +595,15 @@ class RustModel:
                 for child in cur.named_children:
                     if child.type == "attribute_item":
                         name, args = self.attr(child, src)
-                        off = off or (name == "cfg" and cfg_value(args[1:-1], self.known) is False)
+                        off = off or (name == "cfg" and side.state([args[1:-1]]) is False)
                         continue
                     if not off:
                         stack.append(child)
                     off = False
+                    if child.type in ("expression_statement", "return_expression") and (
+                            child.type == "return_expression" or child.named_children
+                            and child.named_children[0].type == "return_expression"):
+                        break
                 continue
             if kind == "macro_invocation":
                 name = self.macro_name(cur, src)
@@ -583,46 +634,43 @@ class RustModel:
         return " ".join(t for i, t in enumerate(tokens)
                         if not (t == "," and i + 1 < len(tokens) and tokens[i + 1] in (")", "]", "}")))
 
-    def functions(self, path, src, compiled):
+    def functions(self, path, src, compiled, side):
         tree = self.parser.parse(src)
         out = []
 
-        def add(name, mod, state, attrs, body, at):
-            state, test, ignore, panic = self.classify(attrs, src, state)
+        def add(name, mod, cfgs, attrs, body, at):
+            test, ignore, panic = self.classify(attrs)
             out.append({
                 "file": path, "mod": mod, "name": name, "test": test is not None,
-                "on": compiled and state is not False,
+                "on": compiled and side.state(cfgs + self.cfgs(attrs), test is not None) is not False,
                 "ignore": self.line(ignore, src) if ignore is not None else None,
                 "panic": (panic[0], self.line(panic[1], src)) if panic else None,
-                "asserts": self.assertions(body, src) if body is not None else [],
+                "asserts": self.assertions(body, src, side) if body is not None else [],
                 "line": self.line(test if test is not None else at, src),
             })
 
-        def walk(container, mod, state):
-            state = self.inner_cfg(container, src, state)
+        def walk(container, mod, cfgs):
+            cfgs = cfgs + self.inner_cfgs(container, src)
             consts = []
             for c in container.named_children:
                 body = c.child_by_field_name("body")
                 if c.type in ("const_item", "static_item"):
                     consts.append(c)
                 elif c.type == "mod_item" and body is not None:
-                    st = self.classify([(*self.attr(a, src), a) for a in self.leading_attrs(c)], src, state)[0]
-                    walk(body, mod + "::" + self.text(c.child_by_field_name("name"), src), st)
+                    walk(body, mod + "::" + self.text(c.child_by_field_name("name"), src), cfgs + self.cfgs(self.attrs(c, src)))
                 elif c.type in ("impl_item", "trait_item") and body is not None:
-                    st = self.classify([(*self.attr(a, src), a) for a in self.leading_attrs(c)], src, state)[0]
-                    walk(body, mod, st)
+                    walk(body, mod, cfgs + self.cfgs(self.attrs(c, src)))
                 elif c.type == "function_item":
-                    attrs = [(*self.attr(a, src), a) for a in self.leading_attrs(c)]
-                    add(self.text(c.child_by_field_name("name"), src), mod, state, attrs, body, c)
+                    add(self.text(c.child_by_field_name("name"), src), mod, cfgs, self.attrs(c, src), body, c)
                 elif c.type == "macro_invocation" and self.macro_name(c, src) == "proptest":
-                    self.proptest(c, src, mod, state, add)
+                    self.proptest(c, src, mod, cfgs, add)
             for c in consts:
-                add("<const>", mod, state, [(*self.attr(a, src), a) for a in self.leading_attrs(c)], c, c)
+                add("<const>", mod, cfgs, self.attrs(c, src), c, c)
 
-        walk(tree.root_node, "", True)
+        walk(tree.root_node, "", [])
         return out
 
-    def proptest(self, node, src, mod, state, add):
+    def proptest(self, node, src, mod, cfgs, add):
         tree = next((c for c in node.children if c.type == "token_tree"), None)
         kids = tree.children if tree is not None else []
         for i, k in enumerate(kids[:-1]):
@@ -636,40 +684,44 @@ class RustModel:
                 attrs.insert(0, (name, inner[len(name):].strip(), kids[j - 1]))
                 j -= 2
             body = next((x for x in kids[i + 2:] if x.type == "token_tree" and self.text(x, src).startswith("{")), None)
-            add(self.text(kids[i + 1], src), mod, state, attrs, body, k)
+            add(self.text(kids[i + 1], src), mod, cfgs, attrs, body, k)
 
     def mod_decls(self, src):
-        """[(inline module path, name, #[path] or None)] of compiled `mod x;` declarations."""
+        """[inline module path, name, #[path], cfgs, [[cfg_attr predicate, path]]] of each `mod x;`.
+
+        The cfgs stay unevaluated, so the cache does not depend on which cfg names a revision declares.
+        """
         tree = self.parser.parse(src)
         out = []
-        stack = [(tree.root_node, [], True)]
+        stack = [(tree.root_node, [], [])]
         while stack:
-            container, rel, state = stack.pop()
-            state = self.inner_cfg(container, src, state)
-            if state is False:
-                continue
+            container, rel, cfgs = stack.pop()
+            cfgs = cfgs + self.inner_cfgs(container, src)
             for c in container.named_children:
                 if c.type == "macro_invocation":
                     words = [self.text(k, src) for k in c.children[-1].children] if c.children else []
-                    out += [(rel, words[i + 1], None) for i in range(len(words) - 2)
+                    out += [[rel, words[i + 1], None, cfgs, []] for i in range(len(words) - 2)
                             if words[i] == "mod" and words[i + 2] == ";"]
                 if c.type != "mod_item":
                     continue
-                attrs = [(*self.attr(a, src), a) for a in self.leading_attrs(c)]
-                st = self.classify(attrs, src, state)[0]
-                if st is False:
-                    continue
+                attrs = self.attrs(c, src)
                 name = self.text(c.child_by_field_name("name"), src)
                 body = c.child_by_field_name("body")
                 if body is not None:
-                    stack.append((body, rel + [name], st))
+                    stack.append((body, rel + [name], cfgs + self.cfgs(attrs)))
                     continue
-                path = next((self.text(n, src) for a, args, n in attrs if a == "path"), None)
-                out.append((rel, name, path.split('"')[1] if path and path.count('"') >= 2 else None))
+                path = next((PATH_ARG.search(f"path = {self.text(n, src).split('=', 1)[-1]}")
+                             for a, args, n in attrs if a == "path"), None)
+                alternates = []
+                for a, args, _ in attrs:
+                    found = PATH_ARG.search(args) if a == "cfg_attr" else None
+                    if found:
+                        alternates.append([args[1:found.start()].rstrip().rstrip(","), found.group(1)])
+                out.append([rel, name, path.group(1) if path else None, cfgs + self.cfgs(attrs), alternates])
         return out
 
-    def compiled(self, rev):
-        """The .rs files of rev that some crate root reaches through `mod` declarations."""
+    def compiled(self, rev, side):
+        """The .rs files of rev that some crate root reaches through `mod` declarations, and all its .rs files."""
         oid = {}
         for line in git("ls-tree", "-r", "-z", rev).split("\0"):
             if not line:
@@ -686,12 +738,12 @@ class RustModel:
                     rel = path[len(pkg) + 1:] if pkg and path.startswith(pkg + "/") else (path if not pkg else None)
                     if rel is not None and CRATE_ROOT.fullmatch(rel):
                         roots.append(path)
-        for man, body in blobs(rev, manifests).items():
+        build_scripts = [p for p in oid if p == "build.rs" or p.endswith("/build.rs")]
+        for name, body in blobs(rev, manifests + build_scripts).items():
             text = body.decode("utf-8", "replace")
-            roots += [os.path.normpath(os.path.join(os.path.dirname(man), m)) for m in MANIFEST_PATH.findall(text)]
-            for line in text.splitlines():
-                if "check-cfg" in line:
-                    self.known.update(CHECK_CFG.findall(line))
+            if name.endswith("Cargo.toml"):
+                roots += [os.path.normpath(os.path.join(os.path.dirname(name), m)) for m in MANIFEST_PATH.findall(text)]
+            side.known.update(a or b for a, b in DECLARED_CFG.findall(text))
         missing = [p for p in oid if p.endswith(".rs") and oid[p] not in self.mods]
         for path, body in blobs(rev, missing).items():
             self.mods[oid[path]] = self.mod_decls(body) if MOD_WORD.search(body) else []
@@ -704,18 +756,27 @@ class RustModel:
                 continue
             seen.add(path)
             self.used.add(oid[path])
-            decls = self.mods.get(oid[path], [])
             folder = os.path.dirname(path)
             stem = os.path.basename(path)[:-3]
             base = folder if (is_root or stem == "mod" or path in mod_rs) else os.path.join(folder, stem)
-            for rel, name, path_attr in decls:
+            for rel, name, path_attr, cfgs, alternates in self.mods.get(oid[path], []):
+                if side.state(cfgs) is False:
+                    continue
                 inner = os.path.join(base, *rel)
-                if path_attr:
-                    target = os.path.normpath(os.path.join(inner if rel else folder, path_attr))
+                paths = [path_attr]
+                for predicate, alternate in alternates:
+                    value = side.state([predicate])
+                    if value is True:
+                        paths = [alternate]
+                    elif value is None:
+                        paths.append(alternate)
+                for target in paths:
+                    if target is None:
+                        todo += [(os.path.join(inner, name + ".rs"), False), (os.path.join(inner, name, "mod.rs"), False)]
+                        continue
+                    target = os.path.normpath(os.path.join(inner if rel else folder, target))
                     mod_rs.add(target)
                     todo.append((target, False))
-                else:
-                    todo += [(os.path.join(inner, name + ".rs"), False), (os.path.join(inner, name, "mod.rs"), False)]
         return seen, {p for p in oid if p.endswith(".rs")}
 
 
@@ -755,12 +816,13 @@ def parse_rust_findings(since):
     model = RustModel(os.path.join(venv_dir(), "mods-cache.json"))
     head = worktree_rev()
     changed = [p for p in git("diff", "--name-only", "-z", "--no-renames", since, head, "--", "*.rs").split("\0") if p]
-    base_on, base_files = model.compiled(since)
-    head_on, head_files = model.compiled(head)
+    base_side, head_side = Side(strict=False), Side(strict=True)
+    base_on, base_files = model.compiled(since, base_side)
+    head_on, head_files = model.compiled(head, head_side)
     model.save()
     files = sorted(set(changed) | {p for p in (base_on ^ head_on) if p in head_files})
-    old = [f for path, src in blobs(since, files).items() for f in model.functions(path, src, path in base_on)]
-    new = [f for path, src in blobs(head, files).items() for f in model.functions(path, src, path in head_on)]
+    old = [f for path, src in blobs(since, files).items() for f in model.functions(path, src, path in base_on, base_side)]
+    new = [f for path, src in blobs(head, files).items() for f in model.functions(path, src, path in head_on, head_side)]
     pairs, left = [], list(new)
     for key in (lambda f: (f["file"], f["mod"], f["name"]), lambda f: (f["name"], f["test"]) if f["name"] != "<const>" else id(f)):
         unmatched = []
@@ -805,54 +867,94 @@ def parse_rust_findings(since):
     return out, base_files - base_on
 
 
+@contextlib.contextmanager
+def time_limit(seconds):
+    if seconds is None or not hasattr(signal, "setitimer"):
+        yield
+        return
+    if seconds <= 0:
+        raise ParseTimeout("timed out: no time left before the deadline")
+
+    def expire(*_):
+        raise ParseTimeout(f"timed out after {seconds:.2f}s")
+
+    previous = signal.signal(signal.SIGALRM, expire)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 ENGINES = ("auto", "text", "parse", "both")
+DEADLINE_MARGIN = 0.25
 
 
-def diff(base, json_path=None, engine="auto"):
+def as_json(found):
+    return None if found is None else [{"kind": kind, "path": path, "detail": detail} for _, kind, path, detail in found]
+
+
+def diff(base, json_path=None, engine="auto", deadline=None, require_parse=False):
+    start = time.monotonic()
     since = git("merge-base", base, "HEAD").strip()
     head = git("rev-parse", "HEAD").strip()
     files = file_findings(since)
-    text = parse = None
-    note = ""
-    if engine in ("text", "both"):
-        text = files + text_rust_findings(since)
+    text = None if engine == "parse" else files + text_rust_findings(since)
+    parse = warning = None
     if engine != "text":
         try:
-            rust, uncompiled = parse_rust_findings(since)
+            with time_limit(None if deadline is None else deadline - (time.monotonic() - start) - DEADLINE_MARGIN):
+                rust, uncompiled = parse_rust_findings(since)
             parse = [f for f in files if not (f[1] in ("deleted_test_file", "renamed_test_file")
                                               and f[2] in uncompiled)] + rust
-        except EngineUnavailable as error:
-            if engine == "parse":
-                print(f"test-integrity: parse engine unavailable: {error}", file=sys.stderr)
-                return 2
-            note = f" (parse engine unavailable: {error}; create it with `python3 -I -B scripts/test-integrity.py setup`)"
-        except Exception as error:
+        except EngineUnavailable as problem:
+            warning = f"parse engine unavailable: {problem}; create it with `python3 -I -B scripts/test-integrity.py setup`"
+        except ParseTimeout as problem:
+            warning = f"parse engine {problem}"
+        except Exception as problem:
             if engine == "parse":
                 raise
-            note = f" (parse engine failed: {type(error).__name__}: {error})"
-        if parse is None and text is None:
-            text = files + text_rust_findings(since)
-    used = "parse" if parse is not None else "text"
-    findings = parse if parse is not None else text
+            warning = f"parse engine failed: {type(problem).__name__}: {problem}"
+        if warning and (engine == "parse" or require_parse):
+            print(f"test-integrity: {warning}", file=sys.stderr)
+            return 2
+        if warning:
+            warning += "; text engine only"
+    text_keys = [f[1:] for f in text or []]
+    parse_keys = [f[1:] for f in parse or []]
+    disagreements = [] if parse is None or text is None else (
+        [("text_only", f) for f in text if f[1:] not in parse_keys]
+        + [("parse_only", f) for f in parse if f[1:] not in text_keys])
+    if engine == "parse":
+        used, findings = "parse", parse
+    elif parse is None:
+        used, findings = "text", text
+    else:
+        used, findings = "text+parse", text + [f for kind, f in disagreements if kind == "parse_only"]
     if json_path is not None:
-        payload = {"base": since, "head": head, "findings": [
-            {"kind": kind, "path": path, "detail": detail} for _, kind, path, detail in findings]}
+        payload = {"base": since, "head": head, "findings": as_json(findings)}
         if engine == "both":
-            payload["engine"] = used
-            payload["engines"] = {name: None if found is None else [
-                {"kind": kind, "path": path, "detail": detail} for _, kind, path, detail in found]
-                for name, found in (("parse", parse), ("text", text))}
+            payload.update({
+                "engine": used, "parse_verdict": as_json(parse), "text_verdict": as_json(text),
+                "disagreements": [{"type": kind, "finding": as_json([f])[0]} for kind, f in disagreements],
+            })
+        if warning:
+            payload["engine_warning"] = warning
         with open(json_path, "w", encoding="utf-8") as fh:
             fh.write(json.dumps(payload) + "\n")
     for line, _, _, _ in findings:
         print(f"test-integrity: {line}")
     if not findings:
         print(f"test-integrity: no test, assertion, golden file or test selection removed or weakened since {since[:10]}")
-    print(f"test-integrity: engine: {used}{note}")
-    if engine == "both":
-        counts = ", ".join(f"{name} {'unavailable' if found is None else len(found)}"
-                           for name, found in (("parse", parse), ("text", text)))
-        print(f"test-integrity: findings by engine: {counts}")
+    if engine == "both" and disagreements is not None and parse is not None:
+        only = {kind: sum(k == kind for k, _ in disagreements) for kind in ("text_only", "parse_only")}
+        print(f"test-integrity: findings by engine: parse {len(parse)}, text {len(text)}; "
+              f"text only {only['text_only']}, parse only {only['parse_only']}")
+    if used == "text+parse":
+        print("test-integrity: engine: text+parse (the parse engine only adds findings)")
+    else:
+        print(f"test-integrity: engine: {used}" + (f" ({warning})" if warning else ""))
     return 1 if findings else 0
 
 
@@ -920,6 +1022,8 @@ def parse_diff_args(args):
     base = "origin/main"
     json_path = None
     engine = "auto"
+    deadline = None
+    require_parse = os.environ.get("LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE") == "1"
     index = 0
     while index < len(args):
         flag = args[index]
@@ -932,9 +1036,15 @@ def parse_diff_args(args):
         elif flag == "--engine" and index + 1 < len(args) and args[index + 1] in ENGINES:
             engine = args[index + 1]
             index += 2
+        elif flag == "--deadline" and index + 1 < len(args) and re.fullmatch(r"\d+(\.\d+)?", args[index + 1]):
+            deadline = float(args[index + 1])
+            index += 2
+        elif flag == "--require-parse":
+            require_parse = True
+            index += 1
         else:
             return None
-    return base, json_path, engine
+    return base, json_path, engine, deadline, require_parse
 
 
 def parse_approval_args(args):

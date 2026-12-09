@@ -215,12 +215,18 @@ packages, so a test that no longer compiles is refused too.
 Docs-only and scripts-only changes skip Cargo. A timeout refuses the push.
 Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
 and appends one JSON line per run to the gate log. It reads Rust with two
-engines and logs both: `engines` holds each engine's findings, and `findings`
-and `engine` name the verdict. The text engine matches changed diff lines. The
-parse engine reads the files with tree-sitter, so a string or comment opened on
-an unchanged line, a moved test and code that never compiles (under
-`cfg(any())`, or in a file no crate root reaches through `mod`) are judged by
-what they are. It runs when its venv exists; create the venv once per clone with
+engines. The text engine matches changed diff lines. The parse engine reads
+the files with tree-sitter, so it tells a string or comment opened on an
+unchanged line, a moved test, and code that never compiles (under
+`cfg(any())`, or in a file no crate root reaches through `mod`) apart from a
+weakened test. During the side-by-side period the parse engine only adds
+findings: `findings` is the union of both engines, `parse_verdict` and
+`text_verdict` hold each engine's own findings, and `disagreements` lists
+every finding only one engine reported (`text_only` or `parse_only`). The
+text engine runs first, so a parse engine that runs out of time leaves the
+text result in the record with `engine_warning`.
+
+The parse engine runs when its venv exists; create the venv once per clone with
 
 ```sh
 python3 -I -B scripts/test-integrity.py setup
@@ -229,9 +235,24 @@ python3 -I -B scripts/test-integrity.py setup
 which installs the hash-pinned wheels in
 `scripts/ratchets/test-integrity-requirements.txt` into
 `langspan/test-integrity-venv` under the repository's Git common directory, so
-every worktree and gate checkout shares it. Without the venv the text engine
-gives the verdict and the output says so. `diff --engine text|parse|both`
-forces a choice. The pull request workflow below still runs the text engine.
+every worktree and gate checkout shares it. The venv and its cache of `mod`
+declarations are trusted inputs, like `.git/hooks`;
+`LANGSPAN_TEST_INTEGRITY_VENV` overrides the location. Without the venv the
+text engine runs alone, and both the summary line and `engine_warning` say so;
+`--require-parse` (or `LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1`) turns that
+into an error. `diff --engine text|parse` runs one engine. The pull request
+workflow below still runs the text engine alone.
+
+The parse engine ignores assertions after a `return;` in the same block,
+inside a nested `fn`, under `if false` or `if !true`, under a `cfg` that cannot
+hold, and in a `#[test]` that also carries `#[cfg(not(test))]`. Other dead
+code around an assertion is a known limit and a follow-up: a condition that is
+false but not written as a literal (`if 1 == 2`), an assertion in a closure
+nobody calls, or a `return` inside a branch. Only the text engine notices an
+assertion that moved under a live condition (`if x == 2 { ... }`) or a helper
+call removed while the helper stays, which is why the verdict is still the
+union.
+
 On pull requests,
 `.github/workflows/test-integrity.yml` escalates flagged test, golden-file or
 CI-selection changes to human review. The `Test integrity` check fails until an

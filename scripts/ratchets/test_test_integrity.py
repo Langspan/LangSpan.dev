@@ -6,6 +6,7 @@ The parse engine needs its venv (`python3 -I -B scripts/test-integrity.py
 setup`); without it the diff cases skip.
 """
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -58,7 +59,7 @@ def git(repo, *args):
     )
 
 
-def run_diff(base_files, head_files):
+def run_diff(base_files, head_files, venv=None, both=False):
     with tempfile.TemporaryDirectory() as td:
         repo = Path(td)
         git(repo, "init", "-q", "-b", "main")
@@ -78,15 +79,31 @@ def run_diff(base_files, head_files):
             path.write_text(content, encoding="utf-8")
         git(repo, "add", "-A")
         git(repo, "commit", "-qm", "head")
-        env = {**os.environ, "PAGER": "cat", "GIT_PAGER": "cat", "LANGSPAN_TEST_INTEGRITY_VENV": str(VENV)}
-        return subprocess.run(
-            [sys.executable, "-I", "-B", str(SCRIPT), "diff", "--base", "base", "--engine", ENGINE],
+        env = {**os.environ, "PAGER": "cat", "GIT_PAGER": "cat", "LANGSPAN_TEST_INTEGRITY_VENV": str(venv or VENV)}
+        engine = ["--engine", "both", "--json", str(repo / "out.json")] if both else ["--engine", ENGINE]
+        res = subprocess.run(
+            [sys.executable, "-I", "-B", str(SCRIPT), "diff", "--base", "base", *engine],
             cwd=repo,
             capture_output=True,
             text=True,
             env=env,
             check=False,
         )
+        if both:
+            res.data = json.loads((repo / "out.json").read_text(encoding="utf-8"))
+        return res
+
+
+def verdicts(base_files, head_files, venv=None):
+    """(union, parse, text) finding counts from --engine both."""
+    data = run_diff(base_files, head_files, venv, both=True).data
+    return len(data["findings"]), len(data["parse_verdict"]), len(data["text_verdict"])
+
+
+T2 = "#[test]\nfn t() {\n    let x = 1;\n    assert_eq!(x, 1);\n    assert!(x > 0);\n}\n"
+CHECK_CFG = '[package]\nname = "p"\nversion = "0.1.0"\n[lints.rust]\nunexpected_cfgs = {{ level = "warn", check-cfg = [\n{}] }}\n'
+CACHE_BASE = {"src/lib.rs": "#[cfg(foo)]\nmod t;\n", "src/t.rs": "#[test]\nfn t() {\n    assert_eq!(1, 1);\n}\n"}
+CACHE_HEAD = {"src/lib.rs": "#[cfg(foo)]\nmod t;\n", "src/t.rs": "// gone\n"}
 
 
 @unittest.skipIf(VENV is None, "no parse engine venv; run `python3 -I -B scripts/test-integrity.py setup`")
@@ -525,6 +542,88 @@ class TestIntegrityDiff(unittest.TestCase):
             {"src/lib.rs": "pub mod a;\npub mod b;\n", "src/a.rs": "", "src/b.rs": const},
         )
 
+
+    def test_the_mod_cache_never_changes_the_verdict(self):
+        declared = {"Cargo.toml": CHECK_CFG.format("  'cfg(foo)',\n")}
+        cases = [({**CACHE_BASE}, {**CACHE_HEAD}), ({**CACHE_BASE, **declared}, {**CACHE_HEAD, **declared})]
+        with tempfile.TemporaryDirectory() as td:
+            venv = Path(td)
+            for entry in ("bin", "lib", "pyvenv.cfg"):
+                (venv / entry).symlink_to(VENV / entry)
+            seen = []
+            for order in (cases, cases[::-1], cases):
+                (venv / "mods-cache.json").unlink(missing_ok=True)
+                for base, head in order:
+                    seen.append(verdicts(base, head, venv)[1])
+                    seen.append(verdicts(base, head, venv)[1])
+            self.assertTrue((venv / "mods-cache.json").exists())
+        self.assertEqual(seen, [2] * 12)
+
+    def test_an_undeclared_cfg_at_the_merge_base_may_hold(self):
+        mod = "#[cfg(foo)]\nmod m {\n" + T2 + "}\n"
+        build = {"build.rs": 'fn main() { println!("cargo::rustc-check-cfg=cfg(foo)"); println!("cargo::rustc-cfg=foo"); }\n'}
+        for label, extra_files in (
+            ("build_rs", build),
+            ("multiline_check_cfg", {"Cargo.toml": CHECK_CFG.format("  'cfg(foo)',\n")}),
+            ("undeclared", {}),
+        ):
+            with self.subTest(label):
+                self.assert_flagged(
+                    {**extra_files, "src/lib.rs": "pub fn f() {}\n", "tests/a.rs": mod},
+                    {**extra_files, "src/lib.rs": "pub fn f() {}\n", "tests/a.rs": "#[cfg(foo)]\nmod m {\n}\n"},
+                    "removed test in tests/a.rs: #[test]",
+                )
+        with self.subTest("cfg_attr_path"):
+            lib = '#[cfg_attr(all(), path = "real.rs")]\nmod t;\n'
+            self.assert_flagged(
+                {"src/lib.rs": lib, "src/real.rs": T2},
+                {"src/lib.rs": lib, "src/real.rs": "// gone\n"},
+                "removed test in src/real.rs: #[test]",
+            )
+        with self.subTest("declared_cfg_is_not_a_removal"):
+            self.assert_clean(
+                {**build, "src/lib.rs": "pub fn f() {}\n", "tests/a.rs": mod},
+                {**build, "src/lib.rs": "pub fn f() {}\n", "tests/a.rs": "// moved\n" + mod},
+            )
+
+    def test_the_verdict_keeps_what_only_the_text_engine_catches(self):
+        reindented = "#[test]\nfn t() {\n    let x = 1;\n    if x == 2 {\n        assert_eq!(x, 1);\n        assert!(x > 0);\n    }\n}\n"
+        self.assertEqual(verdicts({"tests/a.rs": T2}, {"tests/a.rs": reindented}), (2, 0, 2))
+        self.assertEqual(
+            verdicts(
+                {"tests/a.rs": "#[test]\nfn t() { check(1); }\nfn check(x: i32) { assert_eq!(x, 1); }\n"},
+                {"tests/a.rs": "#[test]\nfn t() { }\nfn check2(x: i32) { assert_eq!(x, 1); }\n"},
+            ),
+            (1, 0, 1),
+        )
+
+    def test_dead_code_around_assertions_is_caught_by_the_parse_engine(self):
+        heads = {
+            "early_return": T2.replace("    let x = 1;\n", "    return;\n    let x = 1;\n"),
+            "nested_fn": "#[test]\nfn t() {\n    let x = 1;\n    fn never(x: i32) {\n    assert_eq!(x, 1);\n    assert!(x > 0);\n    }\n}\n",
+            "if_not_true": "#[test]\nfn t() {\n    let x = 1;\n    if !true {\n    assert_eq!(x, 1);\n    assert!(x > 0);\n    }\n}\n",
+        }
+        for label, head in heads.items():
+            with self.subTest(label):
+                self.assertEqual(verdicts({"tests/a.rs": T2}, {"tests/a.rs": head}), (2, 2, 0))
+        with self.subTest("cfg_not_test"):
+            self.assertEqual(verdicts({"tests/a.rs": T2}, {"tests/a.rs": "#[cfg(not(test))]\n" + T2}), (1, 1, 0))
+
+    def test_only_the_pinned_parser_versions_are_used(self):
+        probe = (
+            "import runpy, sys\n"
+            "mod = runpy.run_path(sys.argv[1])\n"
+            "print(mod['parser_problem']())\n"
+            "mod['PINS']['tree-sitter'] = '0.0.1'\n"
+            "print(mod['parser_problem']())\n"
+        )
+        res = subprocess.run(
+            [str(VENV / "bin" / "python"), "-I", "-B", "-c", probe, str(SCRIPT)],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(res.stdout.splitlines(), ["None", "tree-sitter 0.27.0 is installed, but 0.0.1 is pinned"])
 
 class CountsMode(unittest.TestCase):
     def test_counts_mode_unchanged(self):

@@ -150,7 +150,7 @@ def test_integrity_record(base):
             out_path = Path(tmpdir) / "findings.json"
             result = subprocess.run(
                 [sys.executable, "-I", "-B", str(script), "diff", "--base", base, "--engine", "both",
-                 "--json", str(out_path)],
+                 "--deadline", str(TEST_INTEGRITY_SECONDS - 0.5), "--json", str(out_path)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -165,7 +165,8 @@ def test_integrity_record(base):
                     "head": data["head"],
                     "findings": data["findings"],
                 }
-                record.update({key: data[key] for key in ("engine", "engines") if key in data})
+                record.update({key: data[key] for key in ("engine", "parse_verdict", "text_verdict", "disagreements", "engine_warning")
+                               if key in data})
             else:
                 detail = (result.stderr or "").strip().splitlines()
                 record = {
