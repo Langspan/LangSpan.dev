@@ -25,7 +25,6 @@ on:
   workflow_dispatch:
 permissions: {}
 env:
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_INCREMENTAL: 0
 concurrency:
   group: typescript-client-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
