@@ -12,9 +12,10 @@ Use Opus at high effort for a large feature one agent owns, security work, a des
 
 ## Work in progress
 
-- Keep at most 5 pull requests open, not counting release pull requests. Keep at least one slot for bugs, review follow-ups or flaky tests.
-- Keep at most one open pull request per hot component of the [module map](architecture.md#module-map): `protocol`, `briefing`, `install`, `cli` and `graph`.
-- [`pr-wip-limit.yml`](../.github/workflows/pr-wip-limit.yml) checks both limits on each pull request with `scripts/trunk-hold.py wip-limit`; a hot component is its `src/NAME.rs` and `src/NAME/`.
+- Keep at most 5 open human pull requests, not counting release, promotion and agent pull requests. Keep at least one slot for bugs, review follow-ups or flaky tests.
+- Keep at most 40 open agent pull requests per author and 40 in total across all agent pull requests, not counting release and promotion pull requests. A pull request counts as an agent pull request when its author is a GitHub bot account or its head branch starts with `agent/`, `swarm/` or `langspan/wake/`. A `tier-2` label keeps the pull request in the agent count.
+- Keep at most one open pull request per hot component of the [module map](architecture.md#module-map): `protocol`, `briefing`, `install`, `cli` and `graph` (applies to human and agent pull requests).
+- [`pr-wip-limit.yml`](../.github/workflows/pr-wip-limit.yml) checks these limits on each pull request with `scripts/trunk-hold.py wip-limit`; a hot component is its `src/NAME.rs` and `src/NAME/`.
 - Attend to a pull request older than an hour before you start new work.
 - Allow at most one session per roadmap area at a time (the `wip` limit in `.langspan/work-mix.json`). A pull request that moves the work-mix shares says why.
 
