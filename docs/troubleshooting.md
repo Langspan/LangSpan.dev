@@ -134,6 +134,12 @@ hook state.
 other state files stay. [ADR 0038](adr/0038-store-rollback.md) lists which
 files are refused this way and which are read without the new data.
 
+A hook never stops for this: it skips a journal entry or shell record a newer
+build wrote and logs `skipped FILE: written by a newer LangSpan (…)`. Lines
+from a skipped journal entry count as no session's, and `commit --mine` lists
+those files, with the session that wrote them, under "Skipped journal entries
+a newer LangSpan wrote".
+
 ### A configuration file has a key this build doesn't know
 
 ```text
@@ -141,7 +147,8 @@ files are refused this way and which are read without the new data.
 ```
 
 A file you edit by hand, such as `prices.json`, `.langspan/land.json`,
-`.langspan/wsjf.json` or `.langspan/work-mix.json`, keeps its usual error and
+`.langspan/wsjf.json`, `.langspan/work-mix.json`, `.langspan/promotion.json` or
+`.langspan/quarantine.json`, keeps its usual error and
 ends with `; if a newer LangSpan wrote it, upgrade, or move FILE aside`.
 
 **Cause:** the key is misspelled, or a newer build documents it and this one

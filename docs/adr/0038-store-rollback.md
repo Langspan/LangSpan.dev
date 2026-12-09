@@ -160,14 +160,14 @@ upgrade, or move FILE aside", since an unknown key there may be a typo;
 | `land-queue/*.json`, `land-queue/ran/*.json` | Ignored | None to meet |
 | `land-gate-WORKSPACE.log` failure record | Ignored | None to meet |
 | `promotion-proof/lsh1-full-*` (read when checking saved proof) | Ignored | Skipped |
-| `land-gate-base/BASE.json` | Owner decision: the record is not read and the base is asked again | Same |
-| `land-submissions/WORKSPACE/KEY/receipt.json` | Owner decision: a new field in its `Command` stops the landing with a parse error | Same, for a new command |
-| `promotion-proof/lsh1-full-*` (checked before verifying) | Owner decision: held with "full verification record does not match this candidate and policy" | Same |
-| `.langspan/promotion.json` (repository) | Owner decision: parse error that does not name the file | Same |
-| `.langspan/quarantine.json` (repository) | Owner decision: names the file, without the upgrade advice | Names the version |
+| `land-gate-base/BASE.json` | Not read, with one warning line naming the file; the base is asked again | Same |
+| `land-submissions/WORKSPACE/KEY/receipt.json` | Refused, including a new field in its `Command` | Refused, including a new command |
+| `promotion-proof/lsh1-full-*` (checked before verifying) | A key this build doesn't write is refused; known keys must still match exactly | None to meet |
+| `.langspan/promotion.json` (repository) | Hand-edited: "`.langspan/promotion.json` at REVISION is not valid: …", with the newer-build advice added | Same |
+| `.langspan/quarantine.json` (repository) | Hand-edited: the parse error, with the newer-build advice added | Names the version, with the newer-build advice added |
 | `spool/ID.json` | Removed unsent (ADR 0014) | Removed unsent |
-| `journal/…` entries and `journal/pre/OPERATION` | Ignored; inside a file version, skipped | Skipped |
-| `shell/…` run records and edit marks, `shell-changes/…` notes | Ignored; inside a file version, skipped | Skipped |
+| `journal/…` entries and `journal/pre/OPERATION` | Ignored; inside a file version, skipped with a warning; `commit --mine` names the unattributed lines | Same |
+| `shell/…` run records and edit marks, `shell-changes/…` notes | Ignored; inside a file version, skipped with a warning | Same |
 | `review/REPO.json` | Refused | Refused |
 | `websocket-clients.json` | Refused | None to meet |
 | `swarm/ID/launch.json`, `swarm/panes/KEY` | Refused | None to meet |
@@ -189,17 +189,22 @@ variant or a version instead, which the earlier build refuses or skips.
 "Skipped" and "removed unsent" files are hook and
 ownership records that must not stop an agent's tool call: a skipped journal
 entry leaves its lines unattributed and a skipped shell record leaves the
-run's changes uncontested, the same as a lost report, and a spool entry is
+run's changes uncontested, the same as a lost report. Each skip writes one
+warning line naming the file and the unknown name, and `commit --mine` lists
+the files, with the session that wrote them, whose lines it counted as no
+session's because their entry was skipped. A spool entry is
 owed for at most an hour. A skipped rename continuation or receipt, wait
 refusal, issue-area list or setup receipt makes the hook say less or ask
 again, never act on what it can't read. A file record of an index export
 that this build can't read is left out and counted, like any malformed one,
 so the import still says how much it loaded.
 
-The owner-decision rows are in `src/checks/landing/`, frozen while that code
-is refactored. Each change routes the parse error through
-`text::newer_record`, as the dispatch files do, or, for the proof
-record, compares only the identity fields this build writes.
+The five rows in `src/checks/landing/` were changed by owner decision while
+that code is otherwise frozen, in their refusal text only: the receipt goes
+through `text::newer_record`, as the dispatch files do; the two repository
+files through `text::or_newer`, as `land.json` does; the proof record names
+a key this build doesn't write before it compares the rest; and the base
+result logs its warning through `text::log_line`.
 
 ## Consequences
 
