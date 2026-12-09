@@ -680,27 +680,31 @@ mod = runpy.run_path(script)
 g = mod["parse_rust_findings"].__globals__
 cache = os.path.join(venv, "mods-cache.json")
 model_class = g["RustModel"]
-real_functions = model_class.functions
-def stop(*args):
-    raise g["ParseTimeout"]("timed out in the test")
-model_class.functions = stop
+real_compiled = model_class.compiled
+passes = []
+def compiled(self, *args):
+    passes.append(args[0])
+    if len(passes) == 2:
+        raise g["ParseTimeout"]("timed out during the head pass")
+    return real_compiled(self, *args)
+model_class.compiled = compiled
 try:
-    g["parse_rust_findings"]("base", "HEAD")
+    g["parse_rust_findings"]("base")
 except g["ParseTimeout"]:
     pass
-model_class.functions = real_functions
+model_class.compiled = real_compiled
 warm = model_class(cache)
 print(len(warm.mods))
-for rev in ("base", "HEAD"):
-    warm.compiled(rev, g["Side"](strict=False))
+warm.compiled("base", g["Side"](strict=False))
 print(warm.dirty)
 def ring(*args):
     raise RuntimeError("alarm")
 signal.signal(signal.SIGALRM, ring)
-warm.mods.update({str(i): [] for i in range(20000)})
+warm.mods.update({str(i): [] for i in range(300000)})
+warm.used.update(warm.mods)
 for _ in range(20):
     warm.dirty = True
-    signal.setitimer(signal.ITIMER_REAL, 0.0005)
+    signal.setitimer(signal.ITIMER_REAL, 0.003)
     try:
         warm.save()
     except RuntimeError:
@@ -733,7 +737,7 @@ print(json.load(open(cache))["version"] == warm.version)
                 check=False,
             )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertEqual(res.stdout.split(), ["4", "False", "[]", "True"])
+        self.assertEqual(res.stdout.split(), ["3", "False", "[]", "True"])
     def test_dead_code_around_assertions_is_caught_by_the_parse_engine(self):
         heads = {
             "early_return": T2.replace("    let x = 1;\n", "    return;\n    let x = 1;\n"),
