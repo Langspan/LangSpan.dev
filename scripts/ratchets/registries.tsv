@@ -8,7 +8,7 @@
 #   role_and_allow_rows  `role` and `allow` rows parsed like namespaces.tsv
 #   non_blank_lines      lines containing non-whitespace characters
 # Lower ceilings with: python3 -I -B scripts/ratchets.py --tighten scripts/ratchets/registries.tsv
-src/mcp.rs	mcp_tool_names	20
+src/mcp.rs	mcp_tool_names	19
 src/swarm/hosts.rs	host_literals	3
 src/install.rs	vendor_match_arms	56
 scripts/ratchets.py	check_rule_calls	14
