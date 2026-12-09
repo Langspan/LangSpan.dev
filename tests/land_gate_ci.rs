@@ -194,7 +194,12 @@ printf '%s|%s|%s|%s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-
     support::git(&root, &["init", "-q"]);
     support::git(
         &root,
-        &["remote", "add", "origin", "https://github.com/acme/widgets.git"],
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/widgets.git",
+        ],
     );
     support::git(&root, &["add", "."]);
     support::git(&root, &["commit", "-qm", "fixture"]);

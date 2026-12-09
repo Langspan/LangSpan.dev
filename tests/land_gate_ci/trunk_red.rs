@@ -1,8 +1,3 @@
-//! Tier 1 refuses a landing while the repository it lands to has an open
-//! `trunk-red` issue, and when it can't ask GitHub. A fake `gh` on PATH
-//! answers `gh issue list` and records its arguments, so nothing here
-//! reaches GitHub.
-
 use super::support;
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf, process::Command, process::Output};
@@ -12,8 +7,6 @@ struct Gate {
 }
 
 impl Gate {
-    /// A repository whose landing changes one doc: no Rust lane, and every
-    /// checker but the trunk-red check is an empty script.
     fn new(remote: &str) -> Self {
         let root = support::scratch_dir("ls-tier1-red");
         fs::create_dir_all(root.join("scripts")).unwrap();
@@ -58,7 +51,6 @@ printf '%s\n' "$FAKE_ISSUES"
         support::git(&self.root, &["commit", "-qam", message]);
     }
 
-    /// The gate's output and the `gh` calls it made, landing BASE..HEAD.
     fn run(&self, base: &str, issues: Value, gh_error: Option<&str>) -> (Output, Vec<String>) {
         let log = self.root.join("gh.log");
         let _ = fs::remove_file(&log);
@@ -66,7 +58,10 @@ printf '%s\n' "$FAKE_ISSUES"
             .args(["scripts/land-gate.sh", "tier1"])
             .current_dir(&self.root)
             .env_clear()
-            .env("PATH", format!("{}:/usr/bin:/bin", self.root.join("bin").display()))
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", self.root.join("bin").display()),
+            )
             .env("HOME", &self.root)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -136,7 +131,10 @@ fn tier1_lets_only_a_declared_trunk_red_repair_land_while_trunk_is_red() {
     assert!(output.status.success(), "{output:?}");
 
     let (output, _) = gate.run("HEAD^", red(8), None);
-    assert!(!output.status.success(), "a repair of #7 landed while #8 was open");
+    assert!(
+        !output.status.success(),
+        "a repair of #7 landed while #8 was open"
+    );
     assert!(stderr(&output).contains("#8"), "{}", stderr(&output));
 
     gate.commit("docs: unrelated");
@@ -145,7 +143,11 @@ fn tier1_lets_only_a_declared_trunk_red_repair_land_while_trunk_is_red() {
         !output.status.success(),
         "an unrelated commit rode along with the repair"
     );
-    assert!(stderr(&output).contains("docs: unrelated"), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("docs: unrelated"),
+        "{}",
+        stderr(&output)
+    );
 }
 
 #[test]

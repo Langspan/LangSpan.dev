@@ -1,10 +1,3 @@
-//! The repository's issue-close guard (`.claude/hooks/issue-close.py`): a
-//! Claude Code PreToolUse hook on Bash that lets `gh issue close` mark an
-//! issue completed only once trunk CI is green on the landing commit.
-//!
-//! A fake `gh` on PATH answers `gh run list` and records its arguments, so
-//! nothing here reaches GitHub.
-
 use super::read_json;
 use crate::support;
 use serde_json::{Value, json};
@@ -14,11 +7,8 @@ const HOOK: &str = ".claude/hooks/issue-close.py";
 
 struct Fixture {
     root: PathBuf,
-    /// origin/trunk's head.
     head: String,
-    /// The commit before it, also on trunk.
     landed: String,
-    /// A commit that never reached trunk.
     side: String,
 }
 
@@ -37,11 +27,13 @@ printf '%s\n' "$FAKE_RUNS"
         let repo = root.join("repo");
         fs::create_dir(&repo).unwrap();
         support::git(&repo, &["init", "-q", "-b", "trunk"]);
-        let mut commit = |name: &str| {
+        let commit = |name: &str| {
             fs::write(repo.join(name), name).unwrap();
             support::git(&repo, &["add", name]);
             support::git(&repo, &["commit", "-qm", name]);
-            support::git(&repo, &["rev-parse", "HEAD"]).trim().to_owned()
+            support::git(&repo, &["rev-parse", "HEAD"])
+                .trim()
+                .to_owned()
         };
         let landed = commit("landed");
         let head = commit("head");
@@ -56,7 +48,6 @@ printf '%s\n' "$FAKE_RUNS"
         }
     }
 
-    /// The hook's stdout for COMMAND and the `gh` calls it made.
     fn run(&self, command: &str, runs: Value, gh_error: Option<&str>) -> (String, Vec<String>) {
         let log = self.root.join("gh.log");
         let _ = fs::remove_file(&log);
@@ -70,7 +61,10 @@ printf '%s\n' "$FAKE_RUNS"
         let mut child = Command::new("python3")
             .args(["-I", "-B"])
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join(HOOK))
-            .env("PATH", format!("{}:/usr/bin:/bin", self.root.join("bin").display()))
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", self.root.join("bin").display()),
+            )
             .env("FAKE_GH_LOG", &log)
             .env("FAKE_RUNS", runs.to_string())
             .env("FAKE_GH_ERROR", gh_error.unwrap_or(""))
@@ -177,13 +171,13 @@ fn a_completed_close_passes_only_when_every_trunk_run_on_the_head_succeeded() {
         assert_eq!(stdout, "", "{command}");
         assert_eq!(calls.len(), 1, "{calls:?}");
         assert!(
-            calls[0].starts_with(&format!(
-                "run list --branch trunk --commit {} ",
-                f.head
-            )),
+            calls[0].starts_with(&format!("run list --branch trunk --commit {} ", f.head)),
             "{calls:?}"
         );
-        assert!(calls[0].contains("--json status,conclusion,name"), "{calls:?}");
+        assert!(
+            calls[0].contains("--json status,conclusion,name"),
+            "{calls:?}"
+        );
     }
 }
 
@@ -193,14 +187,23 @@ fn a_completed_close_is_denied_while_trunk_is_red_running_or_unrun() {
     let command = "gh issue close 12 --reason completed";
     let cases = [
         (
-            json!([run("Check", "completed", "success"), run("Workflows", "completed", "failure")]),
+            json!([
+                run("Check", "completed", "success"),
+                run("Workflows", "completed", "failure")
+            ]),
             "Workflows: failure",
         ),
         (
-            json!([run("Check", "completed", "success"), run("Workflows", "in_progress", "")]),
+            json!([
+                run("Check", "completed", "success"),
+                run("Workflows", "in_progress", "")
+            ]),
             "still running (Workflows)",
         ),
-        (json!([run("Check", "completed", "cancelled")]), "Check: cancelled"),
+        (
+            json!([run("Check", "completed", "cancelled")]),
+            "Check: cancelled",
+        ),
         (json!([]), "no workflow runs"),
     ];
     for (runs, expected) in cases {
@@ -234,11 +237,17 @@ fn the_comment_names_the_landing_commit_when_it_is_on_trunk() {
     );
     let (stdout, calls) = f.run(&on_trunk, green(), None);
     assert_eq!(stdout, "");
-    assert!(calls[0].contains(&format!("--commit {} ", f.landed)), "{calls:?}");
+    assert!(
+        calls[0].contains(&format!("--commit {} ", f.landed)),
+        "{calls:?}"
+    );
 
     let off_trunk = format!("gh issue close 12 -c \"Fixed in {}\"", f.side);
     let (_, calls) = f.run(&off_trunk, green(), None);
-    assert!(calls[0].contains(&format!("--commit {} ", f.head)), "{calls:?}");
+    assert!(
+        calls[0].contains(&format!("--commit {} ", f.head)),
+        "{calls:?}"
+    );
 }
 
 #[test]
@@ -249,10 +258,7 @@ fn the_repository_comes_from_the_repo_flag_or_the_issue_url() {
             "cd /tmp && gh issue close -R Langspan/LangSpan.dev 12 --reason completed",
             "Langspan/LangSpan.dev",
         ),
-        (
-            "gh issue close --repo=acme/widgets 12",
-            "acme/widgets",
-        ),
+        ("gh issue close --repo=acme/widgets 12", "acme/widgets"),
         (
             "gh issue close https://github.com/acme/widgets/issues/7 --comment 'done'",
             "acme/widgets",
@@ -260,7 +266,10 @@ fn the_repository_comes_from_the_repo_flag_or_the_issue_url() {
     ] {
         let (stdout, calls) = f.run(command, json!([run("Check", "completed", "failure")]), None);
         assert!(denial(&stdout).contains("Check: failure"), "{command}");
-        assert!(calls[0].ends_with(&format!("-R {repo}")), "{command}: {calls:?}");
+        assert!(
+            calls[0].ends_with(&format!("-R {repo}")),
+            "{command}: {calls:?}"
+        );
     }
     let (stdout, calls) = f.run(
         "gh issue close https://github.com/acme/widgets/issues/7 --reason 'not planned'",
