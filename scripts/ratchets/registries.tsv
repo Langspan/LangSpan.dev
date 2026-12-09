@@ -1,0 +1,16 @@
+# Shrink-only ceilings on catch-all registry files; put each new item in its own file/module.
+# Tab-separated: PATH	METRIC	CEILING
+# Metrics (implemented in scripts/ratchets.py):
+#   mcp_tool_names       literal `"langspan_` substrings
+#   host_literals        production `Host {` struct literals (excluding declarations and `#[cfg(test)]`)
+#   vendor_match_arms    `Self::Variant` and `Vendor::Variant` in `match` arm heads inside `impl Vendor`
+#   check_rule_calls     rule calls wired into `def check` (`failures +=` and `failures, improvements = failures + ..., improvements + ...`)
+#   role_and_allow_rows  `role` and `allow` rows parsed like namespaces.tsv
+#   non_blank_lines      lines containing non-whitespace characters
+# Lower ceilings with: python3 -I -B scripts/ratchets.py --tighten scripts/ratchets/registries.tsv
+src/mcp.rs	mcp_tool_names	20
+src/swarm/hosts.rs	host_literals	3
+src/install.rs	vendor_match_arms	56
+scripts/ratchets.py	check_rule_calls	14
+scripts/ratchets/namespaces.tsv	role_and_allow_rows	144
+tests/support/mod.rs	non_blank_lines	23
