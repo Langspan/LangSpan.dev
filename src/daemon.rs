@@ -1317,6 +1317,8 @@ mod unix {
     mod frame_tests;
     #[cfg(all(test, unix))]
     mod liveness_tests;
+    #[cfg(all(test, unix))]
+    mod owner_sim_tests;
     #[cfg(test)]
     mod registration_tests;
     #[cfg(test)]
