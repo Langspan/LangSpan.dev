@@ -185,6 +185,7 @@ upgrade the client to read them all.
 | 0.53.0 | 113 | adds `swarm_member_requested`, `swarm_member_unstarted` |
 | 0.53.1 | 113 | none |
 | 0.54.0 | 115 | adds `swarm_join_observed`, `swarm_pane_closed` |
+| 0.55.0 | 115 | none |
 
 <!-- end generated -->
 
