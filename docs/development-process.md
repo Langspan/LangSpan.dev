@@ -23,7 +23,7 @@ The work-in-progress limits are not yet enforced (owner review). [Deliver value 
 
 ## Definition of Done
 
-A pull request is done when its tests were written first and pass, the docs and the roadmap issue match it, CI is green, and no P0 or P1 review finding is open. Read the macOS result in the merge queue even though it isn't required. Write "Fixes #N" only when the pull request meets every build criterion of issue N. Track real-host evidence in its own `real-host` issue under [#110](https://github.com/Langspan/LangSpan.dev/issues/110).
+A pull request is done when its tests were written first and pass, the docs and the roadmap issue match it, CI is green, and no P0 or P1 review finding is open. macOS runs after merge on `trunk` (`.github/workflows/macos-postmerge.yml`) and on promotion pull requests rather than in the merge queue; no separate soak job exists, so the post-merge macOS full suite is the soak. Promotion on macOS is gated by the local full verifier (`scripts/verify-promotion.sh`), `Trunk hold` (`scripts/trunk-hold.py`) requiring a green `macos-postmerge` run on the promoted SHA, and the `trunk-red` hold opened or updated on failure. Write "Fixes #N" only when the pull request meets every build criterion of issue N. Track real-host evidence in its own `real-host` issue under [#110](https://github.com/Langspan/LangSpan.dev/issues/110).
 
 ## Review
 

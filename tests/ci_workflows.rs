@@ -575,7 +575,7 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
             format!("\n    needs: [{needs}]\n"),
             // Not `!cancelled()`: a skipped required check counts as passed.
             match id {
-                "macos-result" => "\n    if: always() && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')\n".into(),
+                "macos-result" => "\n    if: always() && github.event_name != 'merge_group' && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')\n".into(),
                 _ => "\n    if: always()\n".into(),
             },
             format!("          BUILD: ${{{{ needs.{build}.result }}}}\n"),
@@ -787,16 +787,24 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
     ] {
         assert!(text.contains(line), "check.yml lacks {line}");
     }
-    for id in ["linux", "macos"] {
-        assert!(
-            job(&text, id).contains(
-                "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || github.event_name == 'merge_group' && 15 || 30 }}\n"
-            ),
-            "the {id} job has no time limit by lane"
-        );
-    }
+    assert!(
+        job(&text, "linux").contains(
+            "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || github.event_name == 'merge_group' && 15 || 30 }}\n"
+        ),
+        "the linux job has no time limit by lane"
+    );
     let macos = job(&text, "macos");
-    assert!(macos.contains("the full macOS run happens in the merge queue"));
+    assert!(
+        macos.contains(
+            "\n    timeout-minutes: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || 30 }}\n"
+        ),
+        "the macos job must not keep an unreachable merge_group timeout branch"
+    );
+    assert!(!text.contains("macOS is optional in the merge queue"));
+    assert!(macos.contains(
+        "\n    if: github.event_name != 'merge_group' && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')\n"
+    ));
+    assert!(macos.contains("the full macOS run happens after merge on trunk"));
     for step in [
         "uses: actions/checkout@",
         "name: Decide what the change touches",
@@ -4684,4 +4692,223 @@ fn ratchet_tighten_open_pr_patch_guard_rejects_bypasses_and_accepts_tighten_patc
     );
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn macos_postmerge_runs_on_trunk_every_30_minutes_skips_tested_head_and_reports_trunk_red() {
+    let text = workflow("macos-postmerge.yml");
+    assert!(text.contains("\n  schedule:\n    - cron: \"7,37 * * * *\"\n"));
+    assert!(text.contains("\n  workflow_dispatch:\n    inputs:\n      sha:\n"));
+    assert!(text.contains("\npermissions: {}\n"));
+    assert!(
+        text.contains("\nconcurrency:\n  group: macos-postmerge\n  cancel-in-progress: false\n")
+    );
+    assert!(!text.contains("merge_group"));
+    assert!(!text.contains("actions/cache/save"));
+    let resolve = job(&text, "resolve");
+    assert!(resolve.contains("      actions: read\n      contents: read\n"));
+    assert!(resolve.contains("repos/$GH_REPO/git/ref/heads/trunk"));
+    assert!(resolve.contains("macos-postmerge-$sha"));
+    assert!(!resolve.contains("actions/checkout"));
+    let macos = job(&text, "macos");
+    assert!(macos.contains("ref: ${{ needs.resolve.outputs.sha }}"));
+    assert!(macos.contains("actions/cache/restore@"));
+    let shards = job(&text, "macos-tests");
+    assert!(shards.contains("shard: [1, 2, 3, 4, 5, 6]"));
+    assert!(shards.contains("ref: ${{ needs.resolve.outputs.sha }}"));
+    let result = job(&text, "macos-result");
+    assert!(result.contains("bash scripts/ci-shard-results.sh \"$RUNNER_TEMP/junit\""));
+    let marker = steps(&result)
+        .into_iter()
+        .find(|step| step.starts_with("- name: Keep the completed trunk marker\n"))
+        .expect("macos-result lacks Keep the completed trunk marker step");
+    assert!(marker.contains("name: macos-postmerge-${{ needs.resolve.outputs.sha }}"));
+    assert!(
+        marker
+            .lines()
+            .any(|line| line == "          overwrite: true"),
+        "Keep the completed trunk marker must set overwrite: true so rerunning a failed run can turn it green:\n{marker}"
+    );
+    let red = job(&text, "trunk-red");
+    assert!(red.contains("needs: [resolve, macos-result]"));
+    assert!(red.contains("!cancelled() && needs.resolve.outputs.run == 'true' && needs.macos-result.result == 'failure'"));
+    assert!(red.contains("      issues: write\n"));
+    assert!(red.contains("    concurrency:\n      group: trunk-red\n      queue: max\n"));
+    assert!(red.contains("gh issue list --state open --label trunk-red"));
+    assert!(red.contains("gh issue create --title 'Trunk postsubmit failed' --label trunk-red"));
+    assert!(!red.contains("actions/checkout"));
+
+    let windows = workflow("windows.yml");
+    assert!(windows.contains("\n  push:\n    branches: [main, trunk]\n"));
+    let windows_code: String = windows
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!windows_code.contains("trunk-red"));
+    assert!(!windows_code.contains("issues: write"));
+}
+
+#[test]
+fn no_workflow_passes_jq_arg_to_gh() {
+    let dir = root().join(".github/workflows");
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|s| s.to_str()) != Some("yml") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        for (line_no, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
+            if let Some((_, after_jq)) = line.split_once("--jq") {
+                for bad in ["--arg", "--argjson", "--slurpfile"] {
+                    assert!(
+                        !after_jq.split_whitespace().any(|tok| tok == bad),
+                        "{}:{} passes `{bad}` after `--jq`, which `gh` rejects",
+                        path.display(),
+                        line_no + 1
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn macos_postmerge_resolve_runs_against_fake_gh_and_validates_dispatch_sha() {
+    if Command::new("jq").arg("--version").output().is_err() {
+        assert!(
+            std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_none(),
+            "jq is required"
+        );
+        return;
+    }
+    let text = workflow("macos-postmerge.yml");
+    let resolve = job(&text, "resolve");
+    let (_, after_run) = resolve
+        .split_once("        run: |\n")
+        .expect("resolve job lacks run block");
+    let script: String = after_run
+        .lines()
+        .map(|line| line.strip_prefix("          ").unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let trunk_sha = "1".repeat(40);
+    let ancestor_sha = "2".repeat(40);
+    let diverged_sha = "3".repeat(40);
+    let fake_gh = format!(
+        r#"#!/bin/sh
+set -eu
+[ "$1" = api ] || {{ echo "stub gh: only api" >&2; exit 2; }}
+shift
+filter= url=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --jq) filter=$2; shift ;;
+    -*) echo "stub gh: unknown flag $1" >&2; exit 1 ;;
+    *)
+      if [ -n "$url" ]; then
+        echo "accepts 1 arg(s), received more" >&2
+        exit 1
+      fi
+      url=$1 ;;
+  esac
+  shift
+done
+case "$url" in
+  "repos/Langspan/LangSpan.dev/git/ref/heads/trunk")
+    json='{{"object":{{"sha":"{trunk_sha}"}}}}' ;;
+  "repos/Langspan/LangSpan.dev/actions/artifacts?name=macos-postmerge-{trunk_sha}"*)
+    if [ "${{FAKE_TESTED:-no}}" = "yes" ]; then
+      json='{{"artifacts":[{{"expired":false,"workflow_run":{{"id":77}}}}]}}'
+    else
+      json='{{"artifacts":[]}}'
+    fi ;;
+  "repos/Langspan/LangSpan.dev/actions/runs/77")
+    json='{{"path":".github/workflows/macos-postmerge.yml","head_repository":{{"full_name":"langspan/langspan.dev"}},"status":"completed","conclusion":"success"}}' ;;
+  "repos/Langspan/LangSpan.dev/compare/{ancestor_sha}...{trunk_sha}")
+    json='{{"status":"ahead","behind_by":0,"merge_base_commit":{{"sha":"{ancestor_sha}"}}}}' ;;
+  "repos/Langspan/LangSpan.dev/compare/{trunk_sha}...{trunk_sha}")
+    json='{{"status":"identical","behind_by":0,"merge_base_commit":{{"sha":"{trunk_sha}"}}}}' ;;
+  "repos/Langspan/LangSpan.dev/compare/{diverged_sha}...{trunk_sha}")
+    json='{{"status":"diverged","behind_by":1,"merge_base_commit":{{"sha":"0000000000000000000000000000000000000000"}}}}' ;;
+  *)
+    echo "stub gh: 404 $url" >&2
+    exit 1 ;;
+esac
+printf '%s\n' "$json" | jq -r "$filter"
+"#
+    );
+
+    let base = support::scratch_dir("ls-macos-resolve");
+    fs::create_dir_all(base.join("bin")).unwrap();
+    support::write_executable(&base.join("bin/gh"), &fake_gh);
+    let path = format!(
+        "{}:{}",
+        base.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+
+    let run_resolve = |case: &str, event: &str, input_sha: &str, tested: &str| {
+        let out_file = base.join(format!("{case}.out"));
+        let sum_file = base.join(format!("{case}.sum"));
+        let _ = fs::remove_file(&out_file);
+        let _ = fs::remove_file(&sum_file);
+        let out = Command::new("bash")
+            .args(["-c", &script])
+            .env("PATH", &path)
+            .env("GH_REPO", "Langspan/LangSpan.dev")
+            .env("GH_TOKEN", "dummy")
+            .env("EVENT_NAME", event)
+            .env("INPUT_SHA", input_sha)
+            .env("FAKE_TESTED", tested)
+            .env("GITHUB_OUTPUT", &out_file)
+            .env("GITHUB_STEP_SUMMARY", &sum_file)
+            .output()
+            .unwrap();
+        let outputs = fs::read_to_string(&out_file).unwrap_or_default();
+        (out, outputs)
+    };
+
+    let (out, outputs) = run_resolve("sched-untested", "schedule", "", "no");
+    assert!(out.status.success(), "{out:?}");
+    assert!(outputs.contains(&format!("sha={trunk_sha}\n")), "{outputs}");
+    assert!(outputs.contains("run=true\n"), "{outputs}");
+
+    let (out, outputs) = run_resolve("sched-tested", "schedule", "", "yes");
+    assert!(out.status.success(), "{out:?}");
+    assert!(outputs.contains(&format!("sha={trunk_sha}\n")), "{outputs}");
+    assert!(outputs.contains("run=false\n"), "{outputs}");
+
+    let (out, outputs) = run_resolve(
+        "dispatch-ancestor",
+        "workflow_dispatch",
+        &ancestor_sha,
+        "yes",
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert!(
+        outputs.contains(&format!("sha={ancestor_sha}\n")),
+        "{outputs}"
+    );
+    assert!(outputs.contains("run=true\n"), "{outputs}");
+
+    for (name, bad_sha) in [
+        ("short", "1234567"),
+        ("uppercase", &"A".repeat(40)),
+        ("non-hex", &"g".repeat(40)),
+        ("diverged", &diverged_sha),
+        ("missing", &"9".repeat(40)),
+    ] {
+        let (out, _) = run_resolve(name, "workflow_dispatch", bad_sha, "no");
+        assert!(
+            !out.status.success(),
+            "workflow_dispatch must reject {name} ({bad_sha}): {out:?}"
+        );
+    }
+
+    fs::remove_dir_all(base).unwrap();
 }

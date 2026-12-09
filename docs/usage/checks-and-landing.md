@@ -289,7 +289,15 @@ After repair, closure and full verification it resumes snapshot publication.
 On the qualified branch the follower enqueues the verified PR at its exact
 head. The PR and merge group must each pass `Trunk hold`. Other events
 publish `Queue admission inactive`, so a skipped push job on the same head
-leaves the PR's required check unambiguous. A restart reads the PR's queue
+leaves the PR's required check unambiguous.
+
+A promotion pull request fails `Trunk hold` until a green `macos-postmerge`
+run exists on its exact head SHA. To start one for that commit, run
+`gh workflow run macos-postmerge.yml -f sha=<head>`. After that run turns
+green, rerun the `Trunk hold` check. Until then, the promotion follower can
+report the failed required check.
+
+A restart reads the PR's queue
 entry. The watcher listens for enqueue events on the configured branch.
 Qualification verifies that each supported producer's enqueue starts a sweep.
 Scheduled reconciliation remains a fallback. The watcher removes in-flight

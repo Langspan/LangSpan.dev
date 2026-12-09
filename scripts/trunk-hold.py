@@ -70,6 +70,40 @@ def push_proof(sha, policy):
     full_jobs(run, sha, "push", policy)
 
 
+def macos_postmerge_proof(sha):
+    artifact_name = f"macos-postmerge-{sha}"
+    listing = api(f"actions/artifacts?name={artifact_name}&per_page=100")
+    artifacts = listing.get("artifacts") if isinstance(listing, dict) else None
+    require(isinstance(artifacts, list), f"unreadable macos-postmerge artifacts for {sha}")
+    repo = os.environ["GH_REPO"].lower()
+    seen = set()
+    for artifact in artifacts:
+        if not isinstance(artifact, dict) or artifact.get("expired"):
+            continue
+        if artifact.get("name") != artifact_name:
+            continue
+        wf = artifact.get("workflow_run")
+        run_id = wf.get("id") if isinstance(wf, dict) else None
+        if not isinstance(run_id, int) or run_id in seen:
+            continue
+        seen.add(run_id)
+        run = api(f"actions/runs/{run_id}")
+        head_repo = run.get("head_repository") if isinstance(run, dict) else None
+        head_name = (head_repo.get("full_name") or "").lower() if isinstance(head_repo, dict) else ""
+        if (isinstance(run, dict)
+                and run.get("path") == ".github/workflows/macos-postmerge.yml"
+                and head_name == repo
+                and run.get("head_branch") in ("main", "trunk")
+                and run.get("event") in ("schedule", "workflow_dispatch")
+                and run.get("status") == "completed"
+                and run.get("conclusion") == "success"):
+            return
+    raise ValueError(
+        f"missing green macos-postmerge run for {sha}; "
+        f"start one with: gh workflow run macos-postmerge.yml -f sha={sha}"
+    )
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
@@ -87,6 +121,7 @@ def check():
         if branch.startswith("promote/") or branch == "trunk":
             require(pr["head"]["repo"]["full_name"] == os.environ["GH_REPO"], "foreign snapshot")
             push_proof(head, policy)
+            macos_postmerge_proof(head)
         return
     group = event["merge_group"]
     sha = oid(group["head_sha"])
@@ -117,6 +152,7 @@ def check():
         git("merge-base", "--is-ancestor", head, trunk)
         if head != trunk:
             push_proof(head, policy)
+        macos_postmerge_proof(head)
         require(git("rev-parse", head + "^{tree}") == git("rev-parse", sha + "^{tree}"),
                 "queue tree differs from the verified snapshot")
     push_proof(trunk, policy)
