@@ -556,3 +556,81 @@ fn an_expired_deadline_starts_no_child() {
         || !git_log.exists(),
     );
 }
+
+#[test]
+fn a_backslash_newline_joins_the_words_it_splits() {
+    let f = Fixture::new();
+    let (stdout, calls) = f.run("gh issue cl\\\nose 5", red_runs(), None);
+    assert!(denial(&stdout).contains("Check: failure"), "{stdout}");
+    assert_eq!(calls.len(), 1, "{calls:?}");
+
+    let (stdout, calls) = f.run(
+        "gh issue close 5 --re\\\nason \"not planned\"",
+        red_runs(),
+        None,
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn graphql_bodies_from_files_or_variables_are_completed_closes() {
+    let f = Fixture::new();
+    for command in [
+        "gh api graphql --input mutation.json",
+        "gh api graphql -F query=@m.graphql",
+        "gh api graphql -f query='mutation($s: IssueState!) { updateIssue(input: {id: \"I_1\", state: $s}) { issue { id } } }' -f s=CLOSED",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+    }
+    let (stdout, calls) = f.run(
+        "gh api graphql -f query='query { viewer { login } }'",
+        red_runs(),
+        None,
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn short_flags_with_an_equals_sign_keep_their_values() {
+    let f = Fixture::new();
+    let (stdout, calls) = f.run(
+        "gh api -X PATCH repos/acme/widgets/issues/5 -f=state=closed",
+        red_runs(),
+        None,
+    );
+    assert!(denial(&stdout).contains("Check: failure"), "{stdout}");
+    assert!(calls[0].ends_with("-R acme/widgets"), "{calls:?}");
+
+    let (stdout, calls) = f.run(
+        "gh api -X=GET repos/acme/widgets/issues/5 --input body.json",
+        red_runs(),
+        None,
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn heredoc_bodies_and_unparsed_text_that_runs_no_gh_pass() {
+    let f = Fixture::new();
+    for command in [
+        "cat <<'EOF' > notes.md\nWe can't use gh api to close issues here.\nEOF",
+        "cat <<-EOF\n\tDon't run gh issue close yet.\n\tEOF\necho done",
+        "echo don't run gh api here",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert_eq!(stdout, "", "{command}");
+        assert!(calls.is_empty(), "{command}: {calls:?}");
+    }
+    for command in [
+        "cat <<'EOF' > notes.md\nWe can't use gh api here.\nEOF\ngh issue close 5",
+        "gh api repos/acme/widgets/issues/5 -f state=closed -f note='oops",
+    ] {
+        let (stdout, _) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("issue-close guard"), "{command}");
+    }
+}

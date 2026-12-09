@@ -25,6 +25,9 @@ import sys
 import time
 
 GH = re.compile(r"\bgh\b", re.I)
+GH_COMMAND = re.compile(r"(?:^|[\n;&|(`])\s*(?:\S+=\S*\s+)*(?:(?:env|sudo|command|exec|time|nohup)\s+)*"
+                        r"(?:\S*/)?gh(?:\s|$)", re.I)
+HEREDOC = re.compile(r"(?<!<)<<(?!<)(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 MAY_CLOSE = re.compile(r"close|\bapi\b", re.I)
 SHA = re.compile(r"\b[0-9a-fA-F]{7,40}\b")
 ISSUE_URL = re.compile(r"^https?://[^/]+/([^/]+/[^/]+)/issues/\d+")
@@ -41,6 +44,7 @@ DEADLINE_S = 20.0
 
 
 def may_close(text):
+    text = text.replace("\\\n", "")
     return bool(GH.search(text) and MAY_CLOSE.search(text))
 
 
@@ -57,13 +61,28 @@ def deny(reason):
     sys.exit(0)
 
 
+def without_heredocs(command):
+    """COMMAND without its here-documents' bodies, which are data, not commands."""
+    lines, out, at = command.split("\n"), [], 0
+    while at < len(lines):
+        line = lines[at]
+        out.append(line)
+        at += 1
+        for strip_tabs, _, delimiter in HEREDOC.findall(line):
+            end = next((i for i in range(at, len(lines))
+                        if (lines[i].lstrip("\t") if strip_tabs else lines[i]) == delimiter), None)
+            if end is None:
+                break
+            at = end + 1
+    return "\n".join(out)
+
+
 def without_comments(command):
     """COMMAND with line continuations joined and its unquoted `#` comments left out."""
     out, quote, at = [], None, 0
     while at < len(command):
         char = command[at]
         if char == "\\" and quote != "'" and command[at + 1:at + 2] == "\n":
-            out.append(" ")
             at += 2
             continue
         if char == "\\" and quote != "'" and at + 1 < len(command):
@@ -85,7 +104,7 @@ def without_comments(command):
 
 def segments(command):
     """COMMAND's simple commands, split at newlines and shell operators."""
-    lexer = shlex.shlex(without_comments(command), posix=True, punctuation_chars=PUNCTUATION)
+    lexer = shlex.shlex(without_comments(without_heredocs(command)), posix=True, punctuation_chars=PUNCTUATION)
     lexer.commenters = ""
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -110,7 +129,7 @@ def options(args, table):
         elif word in table:
             name, value = word, next(args, "")
         elif word[:2] in table and not word.startswith("--") and len(word) > 2:
-            name, value = word[:2], word[2:]
+            name, value = word[:2], word[2:].removeprefix("=")
         else:
             if not word.startswith("-"):
                 words.append(word)
@@ -156,7 +175,10 @@ def close_args(args, global_values):
 def api_close(values, words):
     fields = dict(f.partition("=")[::2] for f in values.get("field", []))
     text = " ".join(values.get("field", []))
-    if GRAPHQL_CLOSE.search(text):
+    graphql = words[:1] == ["graphql"]
+    if GRAPHQL_CLOSE.search(text) or graphql and (
+            values.get("input") or any(v.startswith("@") or v.strip().upper() == "CLOSED"
+                                       for v in fields.values())):
         return {"repo": None, "reason": "not planned" if "NOT_PLANNED" in text.upper() else "", "comment": ""}
     path = ISSUE_PATH.match(words[0]) if words else None
     method = (values.get("method") or ["POST"])[-1].upper()
@@ -261,6 +283,8 @@ def guard(raw):
     try:
         found = closes(command)
     except ValueError as error:
+        if not GH_COMMAND.search(without_heredocs(command)):
+            return
         raise Deny(f"can't read the command ({error}); write the close as a plain command.") from None
     checked = set()
     for close in found:

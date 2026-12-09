@@ -432,10 +432,12 @@ Claude Code sessions in this repository can close an issue as completed only
 on green trunk CI. A `PreToolUse` hook in `.claude/settings.json` runs
 `.claude/hooks/issue-close.py` before each Bash call. It reads each command
 on each line and between shell operators, with continued lines joined and
-`#` comments left out. A close is `gh issue close`; `gh api` on
-`repos/OWNER/REPO/issues/N` with `state=closed`, or with a JSON body
-(`--input`), whose state the hook can't read; or a GraphQL `closeIssue`, or
-`updateIssue` to `CLOSED`. A command
+`#` comments and here-document bodies left out. A close is
+`gh issue close`; `gh api` on `repos/OWNER/REPO/issues/N` with
+`state=closed`, or with a JSON body (`--input`), whose state the hook can't
+read; or `gh api graphql` with `closeIssue`, `updateIssue` to `CLOSED`, a
+field set to `CLOSED`, or a query it can't read (`--input` or an `@file`
+field). A command
 that closes no issue passes at once, without a `gh` call, and a close with
 reason "not planned" always passes. For any other close the hook picks a
 commit: the first 7 to 40 digit hex ID in `--comment` that is on
@@ -451,6 +453,9 @@ takes the repository from `-R`/`--repo` (before or after `issue close`), an
 issue URL, the API path or a `GH_REPO=` prefix. It checks only the Bash
 tool's commands: `close_issue` in `.langspan/land.json` runs from
 `langspan land` and doesn't pass through it.
+The hook guards against slips, not evasion. It doesn't read commands run
+through `bash -c`, `eval` or backticks, or words split by quotes, such as
+`"g"h` or `clo""se`.
 
 Repositories opt into promotion checks with `.langspan/promotion.json`,
 alongside the version 1 landing configuration. It identifies the push workflow,
