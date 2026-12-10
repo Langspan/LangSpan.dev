@@ -19,16 +19,34 @@ use std::{collections::BTreeMap, path::PathBuf};
 #[path = "task.rs"]
 mod task;
 
-mod owner_confirm {
-    use langspan::protocol::Response;
+pub(crate) mod owner_confirm {
+    use langspan::protocol::{Request, Response};
     use langspan_core::{Command, ErrorCode, Outcome};
     use std::io::{BufRead, IsTerminal, Write};
 
-    pub(super) fn refused(response: &Response) -> bool {
-        matches!(&response.outcome, Outcome::Error { code, .. } if code == ErrorCode::OwnerGrantOff.as_str())
+    pub(crate) fn again_if_confirmed(
+        state_dir: &std::path::Path,
+        request: &Request,
+        words: &[&str],
+        response: Response,
+        send: impl FnOnce() -> Result<Response, langspan::Error>,
+    ) -> Result<Response, langspan::Error> {
+        let refused = matches!(&response.outcome, Outcome::Error { code, .. } if code == ErrorCode::OwnerGrantOff.as_str());
+        if refused
+            && at_terminal()
+            && ask(
+                &request.command,
+                words,
+                &mut std::io::stdin().lock(),
+                &mut std::io::stderr(),
+            )?
+        {
+            return langspan::daemon::with_owner_confirmation(state_dir, request, send);
+        }
+        Ok(response)
     }
 
-    pub(super) fn at_terminal() -> bool {
+    fn at_terminal() -> bool {
         std::io::stdin().is_terminal()
             && std::io::stdout().is_terminal()
             && std::io::stderr().is_terminal()
@@ -583,19 +601,11 @@ pub(crate) fn request(
         )?;
     }
     let mut response = call(&state_dir, &request)?;
-    if words.first() != Some(&"request")
-        && owner_confirm::refused(&response)
-        && owner_confirm::at_terminal()
-        && owner_confirm::ask(
-            &request.command,
-            &words,
-            &mut std::io::stdin().lock(),
-            &mut std::io::stderr(),
-        )?
-    {
-        response = langspan::daemon::with_owner_confirmation(&state_dir, &request, || {
-            call(&state_dir, &request)
-        })?;
+    if words.first() != Some(&"request") {
+        response =
+            owner_confirm::again_if_confirmed(&state_dir, &request, &words, response, || {
+                call(&state_dir, &request)
+            })?;
     }
     if let (
         Command::Brief { session_id, .. },

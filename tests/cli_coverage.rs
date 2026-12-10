@@ -166,9 +166,21 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
     let text = String::from_utf8(output.stdout).unwrap();
     let line = line_with(&text, "Workspace app: its root");
     assert!(line.contains("no longer exists"), "{line}");
+    let move_at = line
+        .find("`langspan workspace move 'app' ")
+        .unwrap_or_else(|| panic!("doctor suggests moving a workspace whose root may be unmounted (issue #1267): {line}"));
+    let remove_at = line
+        .find("`langspan workspace remove 'app' --apply --request-id 'remove-app-")
+        .unwrap_or_else(|| panic!("doctor names the exact command that removes a stale workspace (issue #1267): {line}"));
+    assert!(move_at < remove_at, "{line}");
+    let suffix: String = line[remove_at..]
+        .trim_start_matches("`langspan workspace remove 'app' --apply --request-id 'remove-app-")
+        .chars()
+        .take_while(|c| *c != '\'')
+        .collect();
     assert!(
-        line.contains("`langspan workspace remove 'app' --apply --request-id 'remove-app'`"),
-        "doctor names the exact command that removes a stale workspace (issue #1267): {line}"
+        suffix.len() == 8 && suffix.chars().all(|c| c.is_ascii_digit()),
+        "a stale episode gets its own request ID, so it never replays an earlier removal: {line}"
     );
     assert!(!line.starts_with("ok "), "{line}");
 }

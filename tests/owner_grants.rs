@@ -281,38 +281,69 @@ fn public_config_refusal_names_the_mode_and_repairs_it_from_its_shell_line() {
     check_shell_repair(&c, repair);
 }
 
-fn write_confirmation(state: &Path, request_id: &str, command: &Value) {
-    let path = state.join("owner-confirm.json");
-    let body = serde_json::json!({"request_id": request_id, "command": command});
+fn confirmation_path(state: &Path, request_id: &str) -> PathBuf {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(request_id.as_bytes());
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    state.join(format!("owner-confirm-{hex}.json"))
+}
+
+fn now_ms() -> u64 {
+    u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap()
+}
+
+fn write_confirmation_created_at(
+    state: &Path,
+    request_id: &str,
+    command: &Value,
+    created_ms: u64,
+) -> PathBuf {
+    let path = confirmation_path(state, request_id);
+    let body =
+        serde_json::json!({"request_id": request_id, "command": command, "created_ms": created_ms});
     fs::write(&path, serde_json::to_vec(&body).unwrap()).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    path
+}
+
+fn write_confirmation(state: &Path, request_id: &str, command: &Value) -> PathBuf {
+    write_confirmation_created_at(state, request_id, command, now_ms())
+}
+
+fn remove_frame(request_id: &str, workspace: &str) -> Vec<u8> {
+    format!("{{\"version\":10,\"request_id\":\"{request_id}\",\"command\":{{\"op\":\"workspace_remove\",\"workspace_id\":\"{workspace}\"}}}}\n").into_bytes()
+}
+
+fn remove_command(workspace: &str) -> Value {
+    serde_json::json!({"op":"workspace_remove","workspace_id": workspace})
 }
 
 #[test]
 fn an_owner_confirmation_carries_out_the_one_request_it_names_once() {
     let c = Coordinator::start("confirm");
     let config = c.state().join("config.json");
-    let frame = br#"{"version":10,"request_id":"rm-1","command":{"op":"workspace_remove","workspace_id":"app"}}
-"#;
-    let command = serde_json::json!({"op":"workspace_remove","workspace_id":"app"});
+    let frame = remove_frame("rm-1", "app");
 
-    write_confirmation(&c.state(), "rm-other", &command);
-    assert_refused(&c.send(frame), "workspace_remove", &config);
-    write_confirmation(
-        &c.state(),
-        "rm-1",
-        &serde_json::json!({"op":"workspace_remove","workspace_id":"other"}),
-    );
-    assert_refused(&c.send(frame), "workspace_remove", &config);
+    let other_id = write_confirmation(&c.state(), "rm-other", &remove_command("app"));
+    assert_refused(&c.send(&frame), "workspace_remove", &config);
+    assert!(other_id.exists(), "another request's confirmation is kept");
+    write_confirmation(&c.state(), "rm-1", &remove_command("other"));
+    assert_refused(&c.send(&frame), "workspace_remove", &config);
 
-    write_confirmation(&c.state(), "rm-1", &command);
-    let reply = c.send(frame);
+    let mine = write_confirmation(&c.state(), "rm-1", &remove_command("app"));
+    let reply = c.send(&frame);
     assert_ne!(reply["outcome"]["code"], "owner_grant_off", "{reply}");
     assert!(
-        !c.state().join("owner-confirm.json").exists(),
+        !mine.exists(),
         "a confirmation is used up by the request it names"
     );
-    assert_refused(&c.send(frame), "workspace_remove", &config);
+    assert_refused(&c.send(&frame), "workspace_remove", &config);
     let log = fs::read_to_string(c.base.join("daemon.log")).unwrap();
     assert!(
         log.lines()
@@ -323,22 +354,57 @@ fn an_owner_confirmation_carries_out_the_one_request_it_names_once() {
 }
 
 #[test]
+fn concurrent_confirmations_of_two_requests_each_carry_out_their_own() {
+    let c = Coordinator::start("confirm-two");
+    let first = write_confirmation(&c.state(), "rm-a", &remove_command("a"));
+    let second = write_confirmation(&c.state(), "rm-b", &remove_command("b"));
+    assert_ne!(first, second);
+    for (id, workspace) in [("rm-a", "a"), ("rm-b", "b")] {
+        let reply = c.send(&remove_frame(id, workspace));
+        assert_ne!(reply["outcome"]["code"], "owner_grant_off", "{id}: {reply}");
+    }
+    assert!(!first.exists() && !second.exists());
+}
+
+#[test]
+fn a_confirmation_older_than_thirty_seconds_is_refused_and_removed() {
+    let c = Coordinator::start("confirm-stale");
+    let stale = write_confirmation_created_at(
+        &c.state(),
+        "read",
+        &remove_command("app"),
+        now_ms() - 31_000,
+    );
+    assert_refused(
+        &c.send(&remove_frame("read", "app")),
+        "workspace_remove",
+        &c.state().join("config.json"),
+    );
+    assert!(!stale.exists(), "a stale confirmation is removed");
+    let future = write_confirmation_created_at(
+        &c.state(),
+        "read",
+        &remove_command("app"),
+        now_ms() + 120_000,
+    );
+    assert_refused(
+        &c.send(&remove_frame("read", "app")),
+        "workspace_remove",
+        &c.state().join("config.json"),
+    );
+    assert!(
+        !future.exists(),
+        "a confirmation from the future is removed"
+    );
+}
+
+#[test]
 fn a_confirmation_others_can_write_confirms_nothing() {
     let c = Coordinator::start("confirm-public");
-    let frame = br#"{"version":10,"request_id":"rm-1","command":{"op":"workspace_remove","workspace_id":"app"}}
-"#;
-    write_confirmation(
-        &c.state(),
-        "rm-1",
-        &serde_json::json!({"op":"workspace_remove","workspace_id":"app"}),
-    );
-    fs::set_permissions(
-        c.state().join("owner-confirm.json"),
-        fs::Permissions::from_mode(0o622),
-    )
-    .unwrap();
+    let path = write_confirmation(&c.state(), "rm-1", &remove_command("app"));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o622)).unwrap();
     assert_refused(
-        &c.send(frame),
+        &c.send(&remove_frame("rm-1", "app")),
         "workspace_remove",
         &c.state().join("config.json"),
     );
@@ -411,8 +477,61 @@ fn an_agent_without_a_terminal_gets_the_refusal_and_no_prompt_even_with_yes_pipe
     assert!(stdout.contains("owner_grant_off"), "{stdout}");
     assert!(!stdout.contains("Type yes"), "{stdout}");
     assert!(!stderr.contains("Type yes"), "{stderr}");
-    assert!(!c.state().join("owner-confirm.json").exists());
+    assert_no_confirmation_left(&c);
     assert!(workspace_listed(&c, "app"));
+}
+
+#[track_caller]
+fn assert_no_confirmation_left(c: &Coordinator) {
+    let left: Vec<String> = fs::read_dir(c.state())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("owner-confirm"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[cfg(target_os = "macos")]
+fn script_under_a_pseudo_terminal(argv: &[&str]) -> Command {
+    let mut command = Command::new("script");
+    command.args(["-q", "/dev/null"]).args(argv);
+    command
+}
+
+#[cfg(target_os = "linux")]
+fn script_under_a_pseudo_terminal(argv: &[&str]) -> Command {
+    let quoted: Vec<String> = argv
+        .iter()
+        .map(|word| format!("'{}'", word.replace('\'', r"'\''")))
+        .collect();
+    let mut command = Command::new("script");
+    command.args([
+        "--quiet",
+        "--return",
+        "--command",
+        &quoted.join(" "),
+        "/dev/null",
+    ]);
+    command
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn script_is_available() -> bool {
+    let found = script_under_a_pseudo_terminal(&["true"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    let required = std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_some_and(|v| v == "1");
+    assert!(
+        found || !required,
+        "LANGSPAN_REQUIRE_TOOLS=1 needs `script` (util-linux on Linux) to run this test; install it, or unset the variable to skip"
+    );
+    if !found {
+        eprintln!("skipped: `script` is not available on this machine");
+    }
+    found
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -421,24 +540,16 @@ fn typed_at_a_script_pseudo_terminal_after_the_prompt(
     args: &[&str],
     answer: &[u8],
 ) -> String {
-    let binary = env!("CARGO_BIN_EXE_langspan");
     let state = c.state();
-    let mut command = Command::new("script");
-    #[cfg(target_os = "macos")]
-    command
-        .args(["-q", "/dev/null", binary, "--state-dir"])
-        .arg(&state)
-        .args(args);
-    #[cfg(target_os = "linux")]
-    {
-        let quoted: Vec<String> = [binary, "--state-dir", state.to_str().unwrap()]
-            .iter()
-            .chain(args)
-            .map(|word| format!("'{word}'"))
-            .collect();
-        command.args(["-qec", &quoted.join(" "), "/dev/null"]);
-    }
-    let mut child = command
+    let argv: Vec<&str> = [
+        env!("CARGO_BIN_EXE_langspan"),
+        "--state-dir",
+        state.to_str().unwrap(),
+    ]
+    .into_iter()
+    .chain(args.iter().copied())
+    .collect();
+    let mut child = script_under_a_pseudo_terminal(&argv)
         .env("LANGSPAN_AUTOSTART", "off")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -466,6 +577,9 @@ fn typed_at_a_script_pseudo_terminal_after_the_prompt(
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn the_owner_at_a_terminal_confirms_with_yes_or_declines_and_keeps_the_refusal() {
+    if !script_is_available() {
+        return;
+    }
     let c = Coordinator::start("tty");
     add_workspace(&c, "app");
     let remove = [
@@ -485,11 +599,60 @@ fn the_owner_at_a_terminal_confirms_with_yes_or_declines_and_keeps_the_refusal()
     assert!(declined.contains("Type yes"), "{declined}");
     assert!(declined.contains("owner_grant_off"), "{declined}");
     assert!(workspace_listed(&c, "app"), "{declined}");
-    assert!(!c.state().join("owner-confirm.json").exists());
+    assert_no_confirmation_left(&c);
 
     let confirmed = typed_at_a_script_pseudo_terminal_after_the_prompt(&c, &remove, b"yes\n");
     assert!(confirmed.contains("Type yes"), "{confirmed}");
     assert!(!confirmed.contains("owner_grant_off"), "{confirmed}");
     assert!(!workspace_listed(&c, "app"), "{confirmed}");
-    assert!(!c.state().join("owner-confirm.json").exists());
+    assert_no_confirmation_left(&c);
+}
+
+fn auto_check_shown(c: &Coordinator) -> String {
+    let output = cli(c, &["check", "auto", "app", "--json"], b"");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+const ENABLE_AUTO_CHECK: [&str; 7] = ["check", "auto", "app", "--name", "unit", "--", "true"];
+
+#[test]
+fn check_auto_without_a_terminal_gets_the_refusal_and_no_prompt() {
+    let c = Coordinator::start("auto-agent");
+    add_workspace(&c, "app");
+    let output = cli(&c, &ENABLE_AUTO_CHECK, b"yes\n");
+    assert_ne!(output.status.code(), Some(0), "{output:?}");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(text.contains("owner_grant_off"), "{text}");
+    assert!(!text.contains("Type yes"), "{text}");
+    assert_no_confirmation_left(&c);
+    assert!(!auto_check_shown(&c).contains("\"unit\""));
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn check_auto_at_a_terminal_is_confirmed_with_yes() {
+    if !script_is_available() {
+        return;
+    }
+    let c = Coordinator::start("auto-tty");
+    add_workspace(&c, "app");
+    let declined =
+        typed_at_a_script_pseudo_terminal_after_the_prompt(&c, &ENABLE_AUTO_CHECK, b"no\n");
+    assert!(
+        declined.contains("runs a program after a session's writes"),
+        "{declined}"
+    );
+    assert!(declined.contains("owner_grant_off"), "{declined}");
+    assert!(!auto_check_shown(&c).contains("\"unit\""), "{declined}");
+
+    let confirmed =
+        typed_at_a_script_pseudo_terminal_after_the_prompt(&c, &ENABLE_AUTO_CHECK, b"yes\n");
+    assert!(!confirmed.contains("owner_grant_off"), "{confirmed}");
+    assert!(auto_check_shown(&c).contains("\"unit\""), "{confirmed}");
+    assert_no_confirmation_left(&c);
 }

@@ -205,8 +205,11 @@ owner_grant_off: "this command changes the policy every session's admission meet
 machine, such as `policy set` or `remote enable`. An agent mustn't do that by
 itself.
 
-**Fix:** if you mean it, set `"owner_grants": true` in the state directory's
-`config.json`, run the command, then set it back to `false`.
+**Fix:** if you mean it, run the command at your own terminal. `langspan` asks
+once, naming what the command does; type `yes` to carry out that one request.
+An agent's call without a terminal never sees this question. Without a
+terminal, set `"owner_grants": true` in the state directory's `config.json`,
+run the command, then set it back to `false`.
 [Commands that need the owner's own action](usage/configuration-and-limits.md#commands-that-need-the-owners-own-action)
 lists them.
 

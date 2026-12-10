@@ -139,9 +139,10 @@ langspan policy set WORKSPACE conflict wait --wait-ms 1500 --request-id p1
 ```
 
 This changes what every session meets, so it needs your own action as the
-owner: the command refuses with `owner_grant_off` until you set
-`"owner_grants": true` in the state directory's `config.json`. Set it back to
-`false` afterward. [Coordination policies](usage/coordination-policies.md)
+owner. Run it at your own terminal and type `yes` when `langspan` asks, to
+confirm that one request. Without a terminal it refuses with `owner_grant_off`
+until you set `"owner_grants": true` in the state directory's `config.json`;
+set it back to `false` afterward. [Coordination policies](usage/coordination-policies.md)
 explains each policy.
 
 ## Take over an ended session's work

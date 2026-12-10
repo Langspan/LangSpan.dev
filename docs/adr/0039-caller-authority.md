@@ -73,32 +73,40 @@ can't turn it on.
 
 **The owner can confirm one owner grant at a terminal instead**
 ([issue #1267](https://github.com/Langspan/LangSpan.dev/issues/1267), 10
-December 2026). The coordinator can't tell whether its client has a person at
-a terminal, so a terminal is never the authority itself. When the CLI gets
-`owner_grant_off` and its stdin, stdout and stderr are all a terminal, it asks
-once, naming the command and what it does. Only a typed `yes` confirms. The CLI
-then writes `owner-confirm.json` in the state directory, owner-only, naming the
-request ID and the exact command, and sends the same request again. The
+December 2026). The authority is the right to write the state directory, as
+for `config.json`. The terminal is not an authority: the coordinator can't tell
+whether a person is at its client's terminal, and an agent's tool shell may run
+on a pseudo-terminal (a Codex unified exec, tmux or `script`). The terminal
+check only keeps the CLI from prompting automation that runs without one. When
+`langspan` gets `owner_grant_off` for one of these commands, `check auto`
+included, and its stdin, stdout and stderr are all a terminal, it asks once,
+naming the command and what it does. Only a typed `yes` confirms. The CLI then
+writes `owner-confirm-HASH.json` in the state directory, where HASH is the
+SHA-256 of the request ID. The file is owner-only and holds the request ID, the
+command and the time it was written. Then the CLI sends the same request again.
+The file holds the command as it goes on the wire, after the client's
+redaction, so the client and the coordinator compare the same form. The
 coordinator carries out a request only if that file is this user's, owner-only,
-and names that request ID and command. The request uses the file up, and the
-CLI removes a file the coordinator didn't use. So the authority is still the
-right to write the state directory, as for `config.json`. A confined caller
-that can reach the socket but can't write there can't confirm. Hooks and the
-MCP server never prompt, and an agent's tool call or a pipe isn't a terminal,
-so it gets the refusal unchanged, with no prompt. An unconfined process of the
-owner could fake a terminal, but it could also edit `config.json`, so this
-grants it nothing new.
+not a link, at most 30 seconds old, and names that request ID and command. An
+older file is removed, so one a killed CLI left can't be used later. The
+request uses the file up, and the CLI removes only its own file if the
+coordinator didn't use it. A confined caller that can reach the socket but
+can't write the state directory can't confirm. Hooks and the MCP server never
+prompt. A caller without a terminal, such as a pipe, gets the refusal unchanged
+and no prompt. A process of the owner that can write the state directory could
+answer the prompt on a pseudo-terminal, or write the file itself, but it could
+also edit `config.json`, so this grants it nothing new.
 
 ## STRIDE at the socket
 
 | Threat | Treatment |
 | --- | --- |
 | Spoofing | Another user's connection is refused by its kernel-reported user. A same-user client can claim any session ID, as before. |
-| Tampering | Coordination commands can record false facts, as before; an owner grant can't change what runs, what leaves the machine or what is deleted without the owner's setting. |
+| Tampering | Coordination commands can record false facts, as before; an owner grant can't change what runs, what leaves the machine or what is deleted without the owner's setting or confirmation. |
 | Repudiation | A refused peer is logged with its user ID. Owner grants carried out are recorded as before. |
 | Information disclosure | Unchanged: any same-user client reads the coordination state. Index export, the one command that writes it to a path, is an owner grant. |
 | Denial of service | A refused peer is closed at once and holds no client slot past the check. A same-user client can still fill the slots. |
-| Elevation of privilege | A confined same-user caller is limited to coordination until the owner's setting allows owner grants. |
+| Elevation of privilege | A confined same-user caller is limited to coordination until the owner's setting allows owner grants, or the owner confirms one request at a terminal. Both need a write to the state directory, which a confined caller can't make. A same-user caller that can write there is the owner as far as LangSpan can tell, with or without a pseudo-terminal. |
 
 ## Consequences
 

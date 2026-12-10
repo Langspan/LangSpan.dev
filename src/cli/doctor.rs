@@ -396,11 +396,17 @@ fn workspace_status_findings(
         let id = &workspace.workspace_id;
         if !std::path::Path::new(&workspace.root).is_dir() {
             let quoted = crate::install::quote(id);
-            let request_id = crate::install::quote(&format!("remove-{id}"));
+            let episode: String = crate::time::clock::utc(crate::store::wall_now_ms())
+                .chars()
+                .filter(char::is_ascii_digit)
+                .take(8)
+                .collect();
+            let move_id = crate::install::quote(&format!("move-{id}-{episode}"));
+            let request_id = crate::install::quote(&format!("remove-{id}-{episode}"));
             note(
                 false,
                 format!(
-                    "Workspace {id}: its root {:?} no longer exists, so the workspace is stale. Remove it with `langspan workspace remove {quoted} --apply --request-id {request_id}`.",
+                    "Workspace {id}: its root {:?} no longer exists, so the workspace is stale. If it moved or its volume is unmounted, run `langspan workspace move {quoted} NEW_ROOT --request-id {move_id}` or mount it. Otherwise remove it, which ends its sessions, notes and messages: `langspan workspace remove {quoted} --apply --request-id {request_id}`.",
                     workspace.root
                 ),
             );
