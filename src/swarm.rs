@@ -435,7 +435,8 @@ mod unix {
         let dir = swarm_dir(state_dir).join(swarm_id);
         crate::fs::local::private_directory(&swarm_dir(state_dir))?;
         crate::fs::local::private_directory(&dir)?;
-        let _panes = super::stop::lock_panes(state_dir, swarm_id)?;
+        let _panes =
+            super::stop::lock_panes(state_dir, swarm_id, "start", std::time::Duration::ZERO)?;
         let settings = dir.join(SETTINGS_FILE);
         let hook = hook_command(exe, state_dir, request.workspace_id, root);
         crate::fs::local::replace_private(&dir, SETTINGS_FILE, &settings_json(&hook))?;
@@ -746,7 +747,8 @@ mod unix {
         {
             return Ok(());
         }
-        let _panes = super::stop::lock_panes(state, swarm_id)?;
+        let _panes =
+            super::stop::lock_panes(state, swarm_id, "control pane", std::time::Duration::ZERO)?;
         let root = std::env::current_dir()?;
         let exe = std::env::current_exe()?;
         let settings = swarm_dir(state).join(swarm_id).join(SETTINGS_FILE);
@@ -866,7 +868,8 @@ mod unix {
             )
             .into());
         }
-        let _panes = super::stop::lock_panes(state_dir, &swarm_id)?;
+        let wait = super::stop::STOP_LOCK_WAIT.min(env.tmux.call_timeout());
+        let _panes = super::stop::lock_panes(state_dir, &swarm_id, "stop", wait)?;
         let swarm = get_swarm(state_dir, workspace_id, Some(&swarm_id))?;
         for member in &swarm.members {
             if let Some(pane) = &member.pane

@@ -1,6 +1,6 @@
 use super::*;
 
-fn stop(f: &Fixture, id: &str) -> std::process::Output {
+fn stop_command(f: &Fixture, id: &str) -> Process {
     let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut cmd, &f.home())
         .current_dir(f.root())
@@ -10,9 +10,114 @@ fn stop(f: &Fixture, id: &str) -> std::process::Output {
         .env("TMUX_TMPDIR", f.base.join("t"))
         .args(["--state-dir"])
         .arg(f.state())
-        .args(["swarm", "stop", id, "--json"])
+        .args(["swarm", "stop", id, "--json"]);
+    cmd
+}
+
+fn stop(f: &Fixture, id: &str) -> std::process::Output {
+    stop_command(f, id).output().unwrap()
+}
+
+fn hold_control_pane_in_split_window_until_split_released(f: &Fixture) -> Launched {
+    let run = f.start(&[], &f.env()).unwrap();
+    super::add::joined(f, 1);
+    let paused = f.base.join("split-paused");
+    let real = langspan::install::quote(f.base.join("tools/tmux").to_str().unwrap());
+    let wrapper = f.tmux_stub_path();
+    support::write_executable(
+        &wrapper,
+        format!(
+            "#!/bin/sh\ncase \" $* \" in *' split-window '*) if [ ! -e '{p}' ]; then : > '{p}'; TMUX_TMPDIR='{t}' {real} -L '{socket}' wait-for split-released || exit 1; fi ;; esac\nexec {real} \"$@\"\n",
+            p = paused.display(),
+            t = f.base.join("t").display(),
+            socket = f.socket(),
+        ),
+    );
+    let lead = &run.members[0];
+    let request = f.call(
+        "reserve-second",
+        Command::SwarmAdd {
+            swarm_id: run.swarm_id.clone(),
+            by: lead.session_id.clone().into(),
+            host: "claude-code".into(),
+            session_id: "claude-code.6f6c1d6e-2b1a-4c3e-8a5f-0d4b2e7c9a11".into(),
+        },
+    );
+    assert!(matches!(request, Outcome::Swarm { .. }), "{request:?}");
+    support::wait_until(
+        "the control pane's 2 s refresh (why these tests are slow_) to open the requested pane under the pane lock",
+        Duration::from_secs(10),
+        || paused.is_file(),
+    );
+    run
+}
+
+#[test]
+fn slow_stop_waits_for_the_control_pane_to_finish_opening_a_requested_pane() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    let run = hold_control_pane_in_split_window_until_split_released(&f);
+    let waiting = f.base.join("stop-waiting");
+    let mut stopping = stop_command(&f, &run.swarm_id)
+        .env("LANGSPAN_TEST_PANE_LOCK_WAITING", &waiting)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    support::wait_until(
+        "the stop waits for the pane lock or exits",
+        Duration::from_secs(10),
+        || waiting.is_file() || stopping.try_wait().unwrap().is_some(),
+    );
+    f.tmux_text(&["wait-for", "-S", "split-released"]);
+    let stopped = stopping.wait_with_output().unwrap();
+
+    assert!(stopped.status.success(), "{stopped:?}");
+    let stopped: Value = serde_json::from_slice(&stopped.stdout).unwrap();
+    let killed = stopped["killed"].as_array().unwrap();
+    assert_eq!(killed.len(), 3, "{stopped}");
+    assert!(!f.pane_exists(&run.control_pane));
+    assert!(!f.pane_exists(&run.members[0].pane_id));
+}
+
+#[test]
+fn slow_stop_refuses_naming_the_control_pane_when_its_hold_outlasts_the_wait() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install_hooks();
+    let run = hold_control_pane_in_split_window_until_split_released(&f);
+    let holder = f.tmux_text(&[
+        "display-message",
+        "-p",
+        "-t",
+        &run.control_pane,
+        "#{pane_pid}",
+    ]);
+    let refused = stop_command(&f, &run.swarm_id)
+        .env("LANGSPAN_TEST_SWARM_CALL_MS", "200")
         .output()
-        .unwrap()
+        .unwrap();
+    f.tmux_text(&["wait-for", "-S", "split-released"]);
+
+    assert!(!refused.status.success(), "{refused:?}");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    let refusal = format!(
+        "Cannot change panes for swarm {}: the control pane process (pid {}) has held its pane lock for ",
+        run.swarm_id,
+        holder.trim()
+    );
+    assert!(stderr.contains(&refusal), "{stderr}");
+    assert!(
+        stderr.contains(" s. Retry after its pane operation finishes."),
+        "{stderr}"
+    );
+    assert!(f.pane_exists(&run.control_pane));
+    assert!(f.pane_exists(&run.members[0].pane_id));
 }
 
 pub(super) fn group(pid: u32) -> Option<u32> {

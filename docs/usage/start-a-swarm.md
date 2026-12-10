@@ -187,6 +187,8 @@ langspan swarm stop
 
 To close a specific running or ended run in this checkout, use `langspan swarm stop SWARM` (unreleased).
 Run Stop from your own terminal or the control pane. LangSpan refuses a member pane or a caller identified as an agent session.
+If the control pane is opening a pane at that moment, Stop waits up to three seconds for it to finish.
+If it is still busy then, Stop changes nothing and names the process that holds the pane lock, its role and process ID, and how long it has held the lock.
 Stop sends `SIGTERM` to each verified agent process group, including background children in that group.
 After five seconds it checks each surviving group again and sends `SIGKILL` if the pane still owns the group.
 It then closes the verified panes. Stop reports panes left open when the launch record, current pane process, or tag does not match.
