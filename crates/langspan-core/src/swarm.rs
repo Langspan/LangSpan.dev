@@ -5,9 +5,11 @@ use crate::*;
 
 mod add;
 mod end;
+mod handoff;
 mod notices;
 mod rebind;
 pub(crate) use add::expired_requests;
+pub(crate) use handoff::lead_write;
 pub(crate) use notices::{confirm_notices, wait_notice};
 pub(crate) use rebind::{check_replaced, message_recipient};
 
@@ -209,6 +211,8 @@ pub struct Swarm {
     pub ended: Option<SwarmEnd>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ledger: Vec<LedgerTask>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    claim_history_by_task: BTreeMap<String, crate::ledger::ClaimHistory>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pending_notices: Vec<(u64, String)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -353,6 +357,7 @@ fn reserve(
         terminal: None,
         ended: None,
         ledger: Vec::new(),
+        claim_history_by_task: BTreeMap::new(),
     })
 }
 
@@ -382,7 +387,20 @@ impl Swarm {
             terminal: self.terminal.clone(),
             ended: self.ended.clone(),
             ledger: Vec::new(),
+            claim_history_by_task: BTreeMap::new(),
         }
+    }
+
+    pub(crate) fn claim_history(&self, task_id: &str) -> Option<&crate::ledger::ClaimHistory> {
+        self.claim_history_by_task.get(task_id)
+    }
+
+    pub(crate) fn set_claim_history(
+        &mut self,
+        task_id: &str,
+        history: crate::ledger::ClaimHistory,
+    ) {
+        self.claim_history_by_task.insert(task_id.into(), history);
     }
 
     fn member(&mut self, name: &str) -> Result<&mut SwarmMember, CoreError> {

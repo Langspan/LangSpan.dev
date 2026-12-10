@@ -8,6 +8,8 @@
 //! leaves the flag stale; it never changes the host's reply.
 use super::*;
 use langspan_core::WaitKind;
+mod lead_write;
+pub(super) use lead_write::{LeadWrite, deny_lead, git_ignored};
 
 #[cfg(unix)]
 pub(super) use crate::fs::swarm_call::Step;

@@ -326,6 +326,7 @@ fn admit(state: &mut State, now: u64) -> String {
             whole_file: Vec::new(),
             keys: Vec::new(),
             called: Vec::new(),
+            git_ignored: None,
         },
         now,
     ) else {

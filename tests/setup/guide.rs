@@ -766,3 +766,42 @@ fn paths_are_escaped_in_the_full_file_preview_and_connection_instructions() {
     assert!(!shown.contains('\u{202e}'), "{shown}");
     assert!(shown.contains(r"check\u{1b}[2J\u{202e}out"), "{shown}");
 }
+
+#[test]
+fn an_adopted_policy_shows_its_quarantine_or_how_to_add_one() {
+    let base = Base::new();
+    let root = &base.0;
+    support::git(root, &["init", "-q", "-b", "trunk"]);
+    fs::write(root.join(".gitignore"), "home/\n").unwrap();
+    fs::create_dir(root.join(".langspan")).unwrap();
+    let policy = root.join(".langspan/land.json");
+    fs::write(&policy, r#"{"version":1,"onto":"trunk","gate":["make"]}"#).unwrap();
+    support::git(root, &["add", "."]);
+    support::git(root, &["commit", "-q", "-m", "policy"]);
+    let shown = terminal_output(&base, &["setup", "repository"], "", false, false);
+    assert!(shown.contains("already has a landing policy"), "{shown}");
+    assert!(shown.contains("Quarantine     Off"), "{shown}");
+    assert!(
+        shown.contains(r#""quarantine": ".langspan/quarantine.json""#),
+        "{shown}"
+    );
+    assert!(
+        shown
+            .lines()
+            .any(|line| line.trim() == r#"{"version": 1, "tests": []}"#),
+        "{shown}"
+    );
+
+    fs::write(
+        &policy,
+        r#"{"version":1,"onto":"trunk","gate":["make"],"quarantine":".langspan/flaky.json"}"#,
+    )
+    .unwrap();
+    support::git(root, &["commit", "-q", "-am", "quarantine"]);
+    let shown = terminal_output(&base, &["setup", "repository"], "", false, false);
+    assert!(
+        shown.contains("Quarantine     .langspan/flaky.json"),
+        "{shown}"
+    );
+    assert!(!shown.contains(r#""quarantine": "#), "{shown}");
+}

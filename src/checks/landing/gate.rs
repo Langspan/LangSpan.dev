@@ -92,6 +92,10 @@ pub struct Config {
     /// the flaky tests a landing may fail (`quarantine`, issue #1134).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quarantine: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ignored: Vec<String>,
+    #[serde(skip)]
+    pub(crate) ignored_warning: Option<String>,
 }
 
 /// Whether `words` is a command within the bounds the configuration allows.
@@ -129,8 +133,8 @@ pub(crate) fn fixed_issues(message: &str, issues: &mut std::collections::BTreeSe
     }
 }
 
-/// Parse and bound `.langspan/land.json`. Anything unknown is refused, so a
-/// misspelt key cannot leave a gate out unnoticed.
+/// Parse and bound `.langspan/land.json`. A key near a known one is refused
+/// as misspelt; any other unknown key is ignored with a warning.
 pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
     config(File::parse(bytes)?)
 }
@@ -138,6 +142,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Config, crate::Error> {
 fn config(file: File) -> Result<Config, crate::Error> {
     let bad = |why: String| format!("{CONFIG_PATH} {why}");
     let remote = file.remote().to_owned();
+    let (ignored, ignored_warning) = (file.ignored(), file.ignored_warning());
     integrate::revision(&file.onto).map_err(|e| bad(format!("names onto {e}")))?;
     integrate::revision(&remote).map_err(|e| bad(format!("names remote {e}")))?;
     if file.gate.first().is_none_or(String::is_empty) {
@@ -217,6 +222,8 @@ fn config(file: File) -> Result<Config, crate::Error> {
         promote: file.promote.unwrap_or(false),
         repair_checks,
         quarantine: file.quarantine,
+        ignored,
+        ignored_warning,
     })
 }
 
@@ -477,6 +484,11 @@ pub fn land_commits(
     let local = read(&root, "HEAD", deadline)?;
     let base = integrate::remote_tip(&root, &local.remote, &local.onto, deadline)?;
     let config = read(&root, &base, deadline)?;
+    if let Some(warning) = &config.ignored_warning {
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level": "warn", "message": format!("{warning} (read at {base})")}),
+        );
+    }
     let (commits, picks) = match unlanded_of {
         None => (commits.to_vec(), named),
         Some(session) => {
@@ -841,6 +853,8 @@ mod tests {
                 promote: false,
                 repair_checks: BTreeMap::new(),
                 quarantine: None,
+                ignored: Vec::new(),
+                ignored_warning: None,
             }
         );
         let config = parse(
@@ -865,10 +879,24 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_key_another_version_or_no_gate_is_refused() {
+    fn a_misspelt_gate_another_version_or_no_gate_is_refused() {
         assert!(
             error(r#"{"version": 1, "onto": "trunk", "gates": ["make"]}"#)
-                .contains("unknown field")
+                .contains("missing field `gate`")
+        );
+        assert!(
+            error(r#"{"version": 1, "onto": "trunk", "gate": ["make"], "gates": ["x"]}"#)
+                .contains("did you mean `gate`?")
+        );
+        assert!(
+            parse(br#"{"version": 1, "onto": "trunk", "gate": ["make"], "protected": ["x"]}"#)
+                .unwrap()
+                .ignored
+                .contains(&r#""protected""#.to_owned())
+        );
+        assert!(
+            error(r#"{"version": 1, "requires": "999.0.0", "onto": "trunk", "gate": ["make"]}"#)
+                .contains("install LangSpan 999.0.0 or later")
         );
         assert!(
             error(r#"{"version": 2, "onto": "trunk", "gate": ["make"]}"#).contains("version 2")

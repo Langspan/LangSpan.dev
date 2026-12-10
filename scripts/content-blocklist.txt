@@ -1,6 +1,6 @@
 # Terms refused in this repository and in pull request text, as salted
-# digests (see scripts/content-check.py). One per line: WORDS LENGTH DIGEST.
-# Add one with: python3 -I -B scripts/content-check.py --entry 'PHRASE'
+# digests (see tools/gate-checks/src/content.rs). One per line: WORDS LENGTH DIGEST.
+# Add one with: cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- content --entry 'PHRASE'
 # Never write the term itself in this file, a commit message or a review.
 1 4 e1745859b8828d2520acd768
 1 11 f9e6c014f6afa66aed4c396f

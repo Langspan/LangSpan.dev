@@ -1,0 +1,5 @@
+# metric	ceiling ms or -	enforced|record-only
+# Record only until Linux, Windows and macOS CI baselines exist; see README.md.
+startup	-	record-only
+gate-checks	-	record-only
+replay	-	record-only

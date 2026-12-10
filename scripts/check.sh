@@ -33,6 +33,11 @@
 # on the same commit; lint, the build and the tests still run.
 set -eu
 policy_scripts=${LANGSPAN_GATE_POLICY:-.}/scripts
+gate_checks_build='import runpy, sys; tier1 = runpy.run_path(sys.argv[1]); tier1["build_gate_checks"](timeout=600); print(tier1["gate_checks_binary"]())'
+gate_checks() {
+  gate_checks_binary=$(python3 -I -B -c "$gate_checks_build" "$policy_scripts/land-tier1.py")
+  "$gate_checks_binary" "$@"
+}
 lane=${LANGSPAN_CHECK_LANE:-full}
 portable=${LANGSPAN_CHECK_PORTABLE:-true}
 case $portable in
@@ -162,7 +167,7 @@ if [ "$portable" = true ]; then
   cargo fmt --all -- --check
   if [ -n "${LANGSPAN_GATE_BASE:-}" ] || git rev-parse -q --verify refs/langspan/land/origin/trunk >/dev/null 2>&1 ||
     git rev-parse -q --verify refs/remotes/origin/trunk >/dev/null 2>&1; then
-    python3 -I -B "$policy_scripts/content-check.py" --committed .
+    gate_checks content --committed --blocklist "$policy_scripts/content-blocklist.txt" .
   else
     echo "check.sh: no origin/trunk and no LANGSPAN_GATE_BASE, so no commit messages to check"
   fi
@@ -173,6 +178,10 @@ if [ "$portable" = true ]; then
   audit_flags=$(python3 -I -B "$policy_scripts/advisory-ignores.py" --audit-flags)
   # shellcheck disable=SC2086 # each flag and id is one word
   cargo audit --deny warnings $audit_flags
+  # shellcheck disable=SC2086 # each flag and id is one word
+  cargo audit --deny warnings $audit_flags --file tools/gate-checks/Cargo.lock
+  # shellcheck disable=SC2086 # each flag and id is one word
+  cargo audit --deny warnings $audit_flags --file tools/release-smoke/Cargo.lock
   # The advisory dry run (check.yml's advisory_dry_run input): the same
   # audit on a lockfile with a known advisory, so the lane fails here as it
   # would on a new one, without one on main.

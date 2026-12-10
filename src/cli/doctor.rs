@@ -9,8 +9,10 @@ use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
 
+mod build_report;
 mod in_use;
 mod stale_copy;
+mod state_split;
 
 const REQUIRED_STATUS_PARTS: &[&str] = &[
     "workspaces",
@@ -360,11 +362,15 @@ pub fn findings(
         for (ok, text) in worktree_install_findings(state_dir, root) {
             note(ok, text);
         }
+        for (ok, text) in build_report::findings(root) {
+            note(ok, text);
+        }
     }
     let user_level = user_level_findings(state_dir, home, in_use.as_ref(), &mut binaries)?;
     for (ok, text) in user_level
         .into_iter()
         .chain(hermes_finding(state_dir, home))
+        .chain(state_split::finding(home))
     {
         note(ok, text);
     }
@@ -384,6 +390,38 @@ pub fn findings(
     Ok(findings)
 }
 
+const MAX_REQUEST_ID_CHARS: usize = 128;
+
+fn stale_request_id(kind: &str, id: &str, root: &str) -> String {
+    use crate::ids::sha256::{digest, hex};
+    let digest = digest(format!("{id}\0{root}").as_bytes());
+    let episode = hex(digest.first_chunk::<4>().unwrap_or(&[0; 4]));
+    let named = format!("{kind}-{id}-{episode}");
+    if named.len() <= MAX_REQUEST_ID_CHARS {
+        named
+    } else {
+        format!("{kind}-{episode}")
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_stale_request_id_follows_the_workspace_id_and_root_within_the_cap() {
+    let first = stale_request_id("remove", "app", "/work/app");
+    assert_eq!(first.len(), "remove-app-".len() + 8);
+    assert_eq!(first, stale_request_id("remove", "app", "/work/app"));
+    assert_ne!(first, stale_request_id("remove", "app", "/work/app-again"));
+    assert_ne!(first, stale_request_id("remove", "other", "/work/app"));
+    for length in [110, 112, 113, 114, 115, 128] {
+        let id = "w".repeat(length);
+        for kind in ["move", "remove"] {
+            let request_id = stale_request_id(kind, &id, "/work/app");
+            assert!(request_id.len() <= MAX_REQUEST_ID_CHARS, "{request_id}");
+            assert!(request_id.starts_with(&format!("{kind}-")), "{request_id}");
+        }
+    }
+}
+
 /// Per-workspace coordinator status findings: directory existence, scan state,
 /// index coverage and remote publication.
 fn workspace_status_findings(
@@ -395,10 +433,14 @@ fn workspace_status_findings(
     for workspace in state.workspaces().values() {
         let id = &workspace.workspace_id;
         if !std::path::Path::new(&workspace.root).is_dir() {
+            let quoted = crate::install::quote(id);
+            let move_id = crate::install::quote(&stale_request_id("move", id, &workspace.root));
+            let request_id =
+                crate::install::quote(&stale_request_id("remove", id, &workspace.root));
             note(
                 false,
                 format!(
-                    "Workspace {id}: its root {:?} no longer exists.",
+                    "Workspace {id}: its root {:?} no longer exists, so the workspace is stale. If it moved or its volume is unmounted, run `langspan workspace move {quoted} NEW_ROOT --request-id {move_id}` or mount it. Otherwise remove it, which ends its sessions, notes and messages: `langspan workspace remove {quoted} --apply --request-id {request_id}`; if the reply says it was replayed, run it again with a new request ID.",
                     workspace.root
                 ),
             );
@@ -922,6 +964,21 @@ fn user_skill_findings(
     }
 }
 
+fn default_state_dir_finding(
+    vendor: crate::install::Vendor,
+    files: &crate::install::user_install::HostFiles,
+) -> Option<(bool, String)> {
+    let name = vendor.name();
+    crate::install::user_install::detect::names_default_state_dir(vendor, files).then(|| {
+        (
+            false,
+            format!(
+                "{name}: LangSpan's user-level entries name the default state directory, so they ignore LANGSPAN_STATE_DIR; run `langspan install --hosts {name} --apply` again."
+            ),
+        )
+    })
+}
+
 fn user_level_findings(
     state_dir: &std::path::Path,
     home: &UserHome,
@@ -1047,6 +1104,7 @@ fn user_level_findings(
                 server.executable.clone(),
             ));
         }
+        findings.extend(default_state_dir_finding(vendor, &files));
         match hooks.first() {
             Some(first) => {
                 let mut problems = String::new();

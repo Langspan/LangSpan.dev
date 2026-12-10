@@ -1,0 +1,203 @@
+use crate::py::{self, read_text, write_text};
+use crate::re;
+use crate::source::Source;
+use crate::tables::load_crate_rows;
+use crate::ws::Workspace;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::process::Command;
+
+pub type Outcome = Result<(Vec<String>, Vec<String>), String>;
+pub type Uses = BTreeMap<String, Vec<usize>>;
+
+pub fn is_owner(path: &str, owners: &[&str]) -> bool {
+    owners.iter().any(|o| {
+        if o.ends_with('/') {
+            path.starts_with(o)
+        } else {
+            path == *o
+        }
+    })
+}
+
+pub fn regex_starts(re: &crate::py::Re) -> impl Fn(&Source) -> Vec<usize> + '_ {
+    move |s: &Source| {
+        py::finds(re, &s.text, 0)
+            .iter()
+            .map(|m| m.get(0).map_or(0, |x| x.start()))
+            .collect()
+    }
+}
+
+pub fn pattern_uses<'a>(
+    sources: impl Iterator<Item = (&'a String, &'a Source)>,
+    pattern: &dyn Fn(&Source) -> Vec<usize>,
+    owners: &[&str],
+) -> Uses {
+    let mut uses = Uses::new();
+    for (path, source) in sources {
+        if is_owner(path, owners) {
+            continue;
+        }
+        let lines: Vec<usize> = pattern(source)
+            .iter()
+            .map(|&at| py::count_nl(&source.text, at) + 1)
+            .collect();
+        if !lines.is_empty() {
+            uses.insert(path.clone(), lines);
+        }
+    }
+    uses
+}
+
+pub struct PatternRule<'a> {
+    pub owners: &'a [&'a str],
+    pub table: Option<&'a str>,
+    pub label: &'a str,
+    pub fix: &'a str,
+}
+
+pub fn pattern_check(root: &str, uses: &Uses, rule: &PatternRule) -> Outcome {
+    let rows = match rule.table {
+        Some(table) => load_crate_rows(root, table)?,
+        None => BTreeMap::new(),
+    };
+    let keys: BTreeSet<&String> = uses.keys().chain(rows.keys()).collect();
+    let (mut failures, mut improvements) = (Vec::new(), Vec::new());
+    for path in keys {
+        let lines = uses.get(path).map_or(&[][..], Vec::as_slice);
+        let allowed = rows.get(path).copied().unwrap_or(0);
+        let count = lines.len() as i64;
+        if count > allowed {
+            let sites: Vec<String> = lines.iter().map(|l| format!("{path}:{l}")).collect();
+            let detail = match rule.table {
+                Some(_) => format!("{} count {count} exceeds allowlist {allowed}", rule.label),
+                None => format!("forbidden {}", rule.label),
+            };
+            failures.push(format!("{}: {detail}. {}", sites.join(", "), rule.fix));
+        } else if count < allowed {
+            let table = rule.table.unwrap_or("None");
+            improvements.push(format!(
+                "{table}: {path} has {count} {} uses, allowlist {allowed}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {table}`",
+                rule.label
+            ));
+        }
+    }
+    Ok((failures, improvements))
+}
+
+pub fn tighten_two_col(
+    root: &str,
+    table: &str,
+    counts: &BTreeMap<String, usize>,
+) -> Result<(), String> {
+    let full = py::join(root, table);
+    if !full.is_file() {
+        return Err(format!("{table}: file not found"));
+    }
+    load_crate_rows(root, table)?;
+    let raw = read_text(&full)?;
+    let mut out = String::new();
+    for line in py::splitlines(&raw) {
+        if py::strip(line).is_empty() || line.starts_with('#') {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        let Some((path, cap)) = line.split_once('\t') else {
+            return Err(format!("{table}: not enough values to unpack"));
+        };
+        let new = cap
+            .parse::<usize>()
+            .unwrap_or(0)
+            .min(counts.get(path).copied().unwrap_or(0));
+        if new > 0 {
+            out.push_str(&format!("{path}\t{new}\n"));
+        }
+    }
+    write_text(&full, &out)
+}
+
+pub fn tighten_pattern(
+    root: &str,
+    pattern: &dyn Fn(&Source) -> Vec<usize>,
+    owners: &[&str],
+    table: &str,
+) -> Result<(), String> {
+    let ws = Workspace::new(root)?;
+    let counts = pattern_uses(ws.iter(), pattern, owners)
+        .into_iter()
+        .map(|(p, l)| (p, l.len()))
+        .collect();
+    tighten_two_col(root, table, &counts)
+}
+
+pub fn git(root: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["-c", "core.quotePath=false"])
+        .args(args)
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| py::universal_newlines(String::from_utf8_lossy(&out.stdout).into_owned()))
+}
+
+fn added_lines(root: &str, base: &str) -> BTreeMap<String, HashSet<usize>> {
+    let diff = git(
+        root,
+        &[
+            "diff",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            base,
+            "--",
+        ],
+    )
+    .unwrap_or_default();
+    let mut added: BTreeMap<String, HashSet<usize>> = BTreeMap::new();
+    let mut path: Option<String> = None;
+    for line in diff.split('\n') {
+        if line.starts_with("+++ ") {
+            path = line.strip_prefix("+++ b/").map(str::to_string);
+        } else if line.starts_with("@@")
+            && let Some(p) = &path
+            && let Some(m) = re!(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@").captures(line)
+        {
+            let first: usize = m[1].parse().unwrap_or(0);
+            let count: usize = m.get(2).map_or(1, |c| c.as_str().parse().unwrap_or(0));
+            added
+                .entry(p.clone())
+                .or_default()
+                .extend(first..first + count);
+        }
+    }
+    added
+}
+
+pub fn new_sites(root: &str, files: &BTreeMap<String, Vec<usize>>) -> Vec<String> {
+    let upstream = git(root, &["rev-parse", "--verify", "-q", "@{upstream}"]);
+    let base = upstream
+        .filter(|u| !u.is_empty())
+        .and_then(|u| git(root, &["merge-base", "HEAD", u.trim()]))
+        .filter(|b| !b.is_empty());
+    let mut since = vec!["HEAD".to_string()];
+    since.extend(base.map(|b| py::strip(&b).to_string()));
+    let mut out: Vec<String> = Vec::new();
+    for rev in since {
+        let added = added_lines(root, &rev);
+        let before: HashSet<String> = out.iter().cloned().collect();
+        for (p, lines) in files {
+            for n in lines {
+                let site = format!("{p}:{n}");
+                if added.get(p).is_some_and(|a| a.contains(n)) && !before.contains(&site) {
+                    out.push(site);
+                }
+            }
+        }
+    }
+    out
+}

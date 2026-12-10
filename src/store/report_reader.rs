@@ -1,9 +1,10 @@
 //! A report read on a connection of its own (issue #581), so a report of
 //! a long history never holds the state owner while an admission waits.
 
-use super::{Store, StoreResult, wall_now_ms};
-use langspan_core::{Outcome, REPORT_HISTORY_EVENTS, TODAY_EVENTS};
-use rusqlite::{Connection, OpenFlags};
+use super::sql::ANCHOR_LOOKUP;
+use super::{Store, StoreResult, anchored_now_ms};
+use langspan_core::{ClockAnchor, Event, Outcome, REPORT_HISTORY_EVENTS, TODAY_EVENTS};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::path::Path;
 use std::time::Duration;
 
@@ -11,6 +12,7 @@ use std::time::Duration;
 /// mode its reads see one committed snapshot and never block a write.
 pub struct ReportReader {
     connection: Connection,
+    anchor: Option<ClockAnchor>,
     #[cfg(all(unix, debug_assertions))]
     gate: Option<std::path::PathBuf>,
 }
@@ -30,8 +32,19 @@ impl ReportReader {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         connection.busy_timeout(Duration::from_millis(250))?;
+        let newest: Option<String> = connection
+            .query_row(ANCHOR_LOOKUP, [i64::MAX], |row| row.get(0))
+            .optional()?;
+        let anchor = match newest
+            .map(|json| serde_json::from_str::<Event>(&json))
+            .transpose()?
+        {
+            Some(Event::ClockAnchored { anchor }) => Some(anchor),
+            _ => None,
+        };
         Ok(Self {
             connection,
+            anchor,
             #[cfg(all(unix, debug_assertions))]
             gate: super::fixture_gate::configured(
                 path,
@@ -59,7 +72,7 @@ impl ReportReader {
             read.query_row("SELECT coalesce(max(seq), 0) FROM snapshots", [], |row| {
                 row.get(0)
             })?;
-        let wall_ms = asked_ms.max(wall_now_ms());
+        let wall_ms = asked_ms.max(anchored_now_ms(self.anchor));
         #[cfg(all(unix, debug_assertions))]
         if let Some(gate) = self.gate.take() {
             super::fixture_gate::wait(&gate, Duration::from_secs(10))?;
@@ -78,6 +91,7 @@ impl ReportReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::wall_now_ms;
 
     #[test]
     fn report_reader_enforces_read_only_and_refuses_symlinks() {
@@ -107,5 +121,67 @@ mod tests {
         }
         drop((reader, store));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_report_reads_a_write_placed_after_a_stall_at_open() {
+        const AHEAD_MS: u64 = 60 * 60 * 1000;
+        let dir = std::env::temp_dir().join(format!(
+            "ls-report-reader-anchor-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.sqlite3");
+        let mut store =
+            Store::open_with_wall_clock(&path, Box::new(|| wall_now_ms() + AHEAD_MS)).unwrap();
+        let mut reader = ReportReader::open(&path).unwrap();
+        let asked_ms = wall_now_ms();
+        let alice = "claude-code.alice";
+        for (id, command) in [
+            (
+                "w",
+                langspan_core::Command::WorkspaceRegister {
+                    workspace_id: "work".into(),
+                    root: "/repos/work".into(),
+                },
+            ),
+            (
+                "s",
+                langspan_core::Command::SessionRegister {
+                    session_id: alice.into(),
+                    workspace_id: "work".into(),
+                    parent: None,
+                    headless: false,
+                },
+            ),
+            (
+                "read",
+                langspan_core::Command::ObserveSource {
+                    session_id: alice.into(),
+                    files: vec![langspan_core::ObservedFile {
+                        path: "src/lib.rs".into(),
+                        state: langspan_core::FileState::Missing,
+                    }],
+                    origin: langspan_core::SourceOrigin::Read,
+                },
+            ),
+        ] {
+            let now = crate::time::clock::now_ms();
+            let outcome = store.execute(id, &command, &command, now).unwrap().outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        }
+        let outcome = reader.report("work", 0, asked_ms).unwrap();
+        drop((reader, store));
+        let _ = std::fs::remove_dir_all(&dir);
+        let Outcome::Report { report } = outcome else {
+            panic!("{outcome:?}");
+        };
+        let reads = report
+            .sessions
+            .iter()
+            .find(|row| row.session_id == alice)
+            .map(|row| row.counts.reads_reported);
+        assert_eq!(reads, Some(1), "{report:#?}");
     }
 }

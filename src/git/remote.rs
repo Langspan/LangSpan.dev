@@ -309,21 +309,14 @@ pub struct Received {
     pub complete: bool,
 }
 
-/// Bring teammates' refs up to date and return what each currently says. A
-/// publication that cannot be read or parsed is skipped; one bad teammate
-/// does not hide the others. Both namespaces are read, so a teammate who
-/// publishes as a branch and one who does not see each other; a participant
-/// found in both is taken at the higher sequence.
-pub fn fetch(root: &Path, link: &RemoteLink, deadline: Instant) -> Result<Received, String> {
-    fetch_for_pass(root, link, deadline).map_err(|error| match error {
-        git::ref_lock::FetchError::Git(error) => error.to_string(),
-        git::ref_lock::FetchError::Locked(lock) => lock.detail(),
-    })
-}
-
+/// Fetch teammates' refs; return withdrawals and publications whose sequence
+/// rose above `baselines` within the horizon (ADR 0006). Unreadable ones are
+/// skipped. Both namespaces are read; a participant in both is taken at the
+/// higher sequence.
 pub(crate) fn fetch_for_pass(
     root: &Path,
     link: &RemoteLink,
+    baselines: &mut Baselines,
     deadline: Instant,
 ) -> Result<Received, git::ref_lock::FetchError> {
     let spaces = namespaces(link);
@@ -394,11 +387,78 @@ pub(crate) fn fetch_for_pass(
             }
         }
     }
+    let publications = baselines.advanced(held.into_values(), crate::time::clock::now_ms());
+    if complete {
+        baselines
+            .read
+            .retain(|participant, _| present.contains(participant));
+    }
     Ok(Received {
-        publications: held.into_values().collect(),
+        publications,
         present,
         complete,
     })
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Baselines {
+    remote_url: Option<String>,
+    read: std::collections::BTreeMap<String, BaselineRead>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct BaselineRead {
+    sequence: u64,
+    at_ms: u64,
+}
+
+impl Baselines {
+    pub(crate) fn follow_remote_url(
+        &mut self,
+        root: &Path,
+        link: &RemoteLink,
+        deadline: Instant,
+    ) -> Result<(), String> {
+        let said = git::output(root, &["remote", "get-url", &link.remote], deadline, 4096)
+            .map_err(|error| {
+                format!(
+                    "could not read the URL of Git remote {:?}: {error}",
+                    link.remote
+                )
+            })?;
+        let remote_url = line(said)?;
+        if self.remote_url != remote_url {
+            *self = Self {
+                remote_url,
+                ..Self::default()
+            };
+        }
+        Ok(())
+    }
+
+    fn advanced(
+        &mut self,
+        read_now: impl Iterator<Item = Publication>,
+        now_ms: u64,
+    ) -> Vec<Publication> {
+        read_now
+            .filter(|publication| {
+                let before = self.read.insert(
+                    publication.participant.clone(),
+                    BaselineRead {
+                        sequence: publication.sequence,
+                        at_ms: now_ms,
+                    },
+                );
+                publication.withdrawn
+                    || before.is_some_and(|before| {
+                        before.sequence < publication.sequence
+                            && now_ms.saturating_sub(before.at_ms)
+                                <= langspan_core::REMOTE_HORIZON_MS
+                    })
+            })
+            .collect()
+    }
 }
 
 /// The publication a tracking ref's commit holds, if it is a valid one from
@@ -837,6 +897,56 @@ impl Backoff {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn published(sequence: u64) -> Publication {
+        Publication {
+            participant: "a".repeat(32),
+            name: "Alice".into(),
+            sequence,
+            work: Vec::new(),
+            withdrawn: false,
+            messages: Vec::new(),
+        }
+    }
+
+    fn shown(baselines: &mut Baselines, sequence: u64, now_ms: u64) -> bool {
+        !baselines
+            .advanced([published(sequence)].into_iter(), now_ms)
+            .is_empty()
+    }
+
+    #[test]
+    fn a_rise_counts_only_against_a_baseline_read_within_the_horizon() {
+        let horizon = langspan_core::REMOTE_HORIZON_MS;
+        let mut baselines = Baselines::default();
+        assert!(
+            !shown(&mut baselines, 5, 1_000),
+            "a first read is a baseline"
+        );
+        assert!(!shown(&mut baselines, 5, 2_000), "an unchanged sequence");
+        assert!(
+            shown(&mut baselines, 6, 2_000 + horizon),
+            "a rise after a short gap"
+        );
+        assert!(
+            !shown(&mut baselines, 7, 2_000 + 2 * horizon + 1),
+            "a rise after a gap past the horizon is a first read"
+        );
+        assert!(
+            shown(&mut baselines, 8, 3_000 + 2 * horizon),
+            "and the next rise counts"
+        );
+    }
+
+    #[test]
+    fn a_withdrawal_passes_without_a_baseline() {
+        let mut baselines = Baselines::default();
+        let withdrawn = Publication {
+            withdrawn: true,
+            ..published(9)
+        };
+        assert_eq!(baselines.advanced([withdrawn].into_iter(), 1_000).len(), 1);
+    }
 
     #[test]
     fn repeated_failures_of_one_kind_back_off_to_ten_minutes_and_success_resets() {

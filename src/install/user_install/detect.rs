@@ -226,12 +226,29 @@ fn user_install_of(
         .as_ref()
         .is_some_and(|server| server.executable.is_file());
     Ok(
-        if missing.is_empty() && first.executable.is_file() && server_current {
+        if missing.is_empty()
+            && first.executable.is_file()
+            && server_current
+            && !names_default_state_dir(vendor, files)
+        {
             UserInstall::Current
         } else {
             UserInstall::Outdated
         },
     )
+}
+
+pub(crate) fn names_default_state_dir(vendor: Vendor, files: &user_install::HostFiles) -> bool {
+    let ours = |hook: &serde_json::Value| install::is_user_managed_for(vendor, hook);
+    let hooks = install::read(&files.hooks)
+        .ok()
+        .flatten()
+        .is_some_and(|settings| {
+            install::managed_hooks(&settings, ours)
+                .iter()
+                .any(|hook| install::user_hook_names_default(vendor, hook))
+        });
+    hooks || user_install::mcp_names_default(vendor, &files.mcp)
 }
 
 /// The install command for `vendor` in `home` for `state_dir`, naming

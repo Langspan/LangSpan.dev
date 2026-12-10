@@ -1,0 +1,232 @@
+#![cfg(unix)]
+
+use release_smoke::contents::{self, ARCHIVE_REQUIRED, TARGETS};
+use release_smoke::packaged::{self, Candidate, Options, find_tool, sha256};
+use release_smoke::proc;
+use release_smoke::report::{Status, TOTAL};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+const LIMIT: Duration = Duration::from_secs(600);
+
+fn candidate() -> PathBuf {
+    let binary = std::env::var_os("LANGSPAN_SMOKE_BINARY").expect(
+        "set LANGSPAN_SMOKE_BINARY to a release build of langspan, such as target/release/langspan",
+    );
+    std::path::absolute(binary).unwrap()
+}
+
+fn source() -> PathBuf {
+    std::path::absolute(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap()
+}
+
+fn ok(command: &mut Command) -> String {
+    proc::run(command, LIMIT)
+        .unwrap()
+        .require_success()
+        .unwrap()
+        .stdout
+        .clone()
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("release-smoke-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+enum Damage {
+    Intact,
+    Omit(&'static str),
+    BinaryNotExecutable,
+}
+
+fn release_dir(name: &str, damage: Damage) -> (PathBuf, PathBuf) {
+    let dir = scratch(name);
+    let binary = candidate();
+    let said = ok(Command::new(&binary).arg("--version"));
+    let version = said.trim().strip_prefix("langspan ").unwrap().to_owned();
+    let stem = contents::archive_stem(&version, contents::host_target().unwrap());
+    let folder = dir.join("src").join(&stem);
+    std::fs::create_dir_all(&folder).unwrap();
+    let omit = match damage {
+        Damage::Omit(file) => Some(file),
+        _ => None,
+    };
+    for file in ARCHIVE_REQUIRED.iter().filter(|file| Some(**file) != omit) {
+        let from = match *file {
+            "langspan" => binary.clone(),
+            "THIRD-PARTY-LICENSES.html" => source().join("packaging/about.hbs"),
+            other => source().join(other),
+        };
+        std::fs::copy(from, folder.join(file)).unwrap();
+    }
+    if let Damage::BinaryNotExecutable = damage {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(
+            folder.join("langspan"),
+            std::fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
+    }
+    let archive = dir.join(format!("{stem}.tar.gz"));
+    ok(Command::new(find_tool("tar").unwrap())
+        .arg("-czf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(dir.join("src"))
+        .arg(&stem));
+    let digest = sha256(&archive).unwrap();
+    let sums: String = TARGETS
+        .iter()
+        .map(|(_, _, target)| {
+            format!(
+                "{digest}  {}.tar.gz\n",
+                contents::archive_stem(&version, target)
+            )
+        })
+        .collect();
+    std::fs::write(dir.join("SHA256SUMS"), sums).unwrap();
+    let staged = dir.join("npm");
+    ok(Command::new(find_tool("node").unwrap())
+        .arg(source().join("packaging/npm/stage.js"))
+        .arg(dir.join("SHA256SUMS"))
+        .arg(&staged));
+    ok(Command::new(find_tool("npm").unwrap())
+        .current_dir(&staged)
+        .args(["pack", "--pack-destination"])
+        .arg(&dir));
+    let tarball = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "tgz"))
+        .unwrap();
+    (dir, tarball)
+}
+
+fn strip(tarball: &Path, file: &str) -> PathBuf {
+    let dir = tarball.parent().unwrap().join("stripped");
+    std::fs::create_dir_all(&dir).unwrap();
+    let tar = find_tool("tar").unwrap();
+    ok(Command::new(&tar)
+        .arg("-xzf")
+        .arg(tarball)
+        .arg("-C")
+        .arg(&dir));
+    std::fs::remove_file(dir.join(file)).unwrap();
+    let stripped = tarball.with_file_name("stripped.tgz");
+    ok(Command::new(&tar)
+        .arg("-czf")
+        .arg(&stripped)
+        .arg("-C")
+        .arg(&dir)
+        .arg("package"));
+    stripped
+}
+
+fn smoke(candidate: Candidate) -> packaged::Outcome {
+    packaged::run(&Options {
+        candidate,
+        source: source(),
+        keep: false,
+    })
+}
+
+fn failed_step(outcome: &packaged::Outcome) -> (String, String) {
+    let failed = outcome
+        .steps
+        .iter()
+        .find(|step| step.step != TOTAL && step.status == Status::Fail)
+        .unwrap_or_else(|| panic!("no step failed: {:?}", outcome.steps));
+    (failed.step.clone(), failed.detail.clone())
+}
+
+#[test]
+#[ignore = "builds and installs a package; run with LANGSPAN_SMOKE_BINARY set and --ignored"]
+fn the_packed_candidate_installs_and_runs_end_to_end() {
+    let outcome = smoke(Candidate::Binary(candidate()));
+    assert_eq!(outcome.error, None, "{:#?}", outcome.steps);
+    let names: Vec<&str> = outcome.steps.iter().map(|s| s.step.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "stage",
+            "tarball-contents",
+            "npm-install",
+            "version",
+            "daemon",
+            "doctor",
+            "init",
+            "land",
+            "replay",
+            "daemon-stop",
+            TOTAL
+        ]
+    );
+    assert!(outcome.steps.iter().all(|s| s.status == Status::Pass));
+}
+
+#[test]
+#[ignore = "builds and installs a package; run with LANGSPAN_SMOKE_BINARY set and --ignored"]
+fn an_intact_release_directory_passes_and_a_stripped_tarball_fails() {
+    let (dir, tarball) = release_dir("intact", Damage::Intact);
+    let intact = smoke(Candidate::Release {
+        dir: dir.clone(),
+        tarball: Some(tarball.clone()),
+    });
+    assert_eq!(intact.error, None, "{:#?}", intact.steps);
+    let stripped = smoke(Candidate::Release {
+        dir: dir.clone(),
+        tarball: Some(strip(&tarball, "package/install.js")),
+    });
+    assert_eq!(
+        failed_step(&stripped).0,
+        "tarball-contents",
+        "{:#?}",
+        stripped.steps
+    );
+    assert!(
+        failed_step(&stripped)
+            .1
+            .contains("lacks package/install.js"),
+        "{:#?}",
+        stripped.steps
+    );
+    let _ = std::fs::remove_dir_all(&stripped.base);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "builds and installs a package; run with LANGSPAN_SMOKE_BINARY set and --ignored"]
+fn a_release_archive_without_its_notices_fails_before_install() {
+    let (dir, _) = release_dir("no-notice", Damage::Omit("NOTICE"));
+    let outcome = smoke(Candidate::Release {
+        dir: dir.clone(),
+        tarball: None,
+    });
+    let (step, detail) = failed_step(&outcome);
+    assert_eq!(step, "stage", "{:#?}", outcome.steps);
+    assert!(detail.contains("/NOTICE"), "{detail}");
+    let _ = std::fs::remove_dir_all(&outcome.base);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "builds and installs a package; run with LANGSPAN_SMOKE_BINARY set and --ignored"]
+fn a_release_archive_whose_binary_is_not_executable_fails_before_install() {
+    let (dir, _) = release_dir("mode-644", Damage::BinaryNotExecutable);
+    let outcome = smoke(Candidate::Release {
+        dir: dir.clone(),
+        tarball: None,
+    });
+    let (step, detail) = failed_step(&outcome);
+    assert_eq!(step, "stage", "{:#?}", outcome.steps);
+    assert!(
+        detail.contains("/langspan with mode -rw-r--r--"),
+        "{detail}"
+    );
+    let _ = std::fs::remove_dir_all(&outcome.base);
+    let _ = std::fs::remove_dir_all(&dir);
+}

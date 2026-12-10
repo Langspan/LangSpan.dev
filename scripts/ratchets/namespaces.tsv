@@ -1,4 +1,4 @@
-# Namespaces of the langspan crate, read by scripts/ratchets.py (docs/development-process.md#ratchets).
+# Namespaces of the langspan crate, read by tools/gate-checks (docs/development-process.md#ratchets).
 # Tab-separated rows:
 #   namespace NAME LAYER         a top-level module of src/; LAYER is utility, infrastructure,
 #                                application, interface, or - while it has none yet

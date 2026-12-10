@@ -200,11 +200,11 @@ fn parse_shell(
         .as_deref()
         .filter(|cwd| !cwd.is_empty() && Path::new(cwd).is_absolute())
         .ok_or_else(|| unsupported("Codex event has no absolute working directory"))?;
-    let (config, host_session, parent) = hook::resolve_and_enter(
+    let ((config, host_session, parent), cwd) = hook::resolve_shell(
         config,
         SOURCE,
         Some(cwd),
-        None,
+        command,
         (host_session, None),
         crate::hook_workspace::HookDeadline::new(deadline, is_pre),
     )?;
@@ -214,7 +214,7 @@ fn parse_shell(
         parent,
         &tool_use_id,
         command,
-        Some(cwd),
+        cwd,
         is_pre,
         // Codex 0.172.0 sends identical Bash output for exit 0 and exit 2.
         false,

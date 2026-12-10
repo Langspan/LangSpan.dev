@@ -3004,6 +3004,26 @@ fn called_names_reach_only_a_daemon_with_interface_calls() {
     }
 }
 
+#[test]
+fn git_ignored_paths_reach_only_a_daemon_with_lead_writes() {
+    let wire = include_bytes!("../fixtures/capabilities/lead_writes/request.json");
+    let request: Request = serde_json::from_slice(wire).unwrap();
+    assert_eq!(encode(&request).unwrap(), wire);
+    let mut sent = request.command.clone();
+    for_capabilities(Capabilities::ALL, &mut sent);
+    assert_eq!(sent, request.command);
+    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
+        let granted = Capabilities::negotiate(version, None);
+        assert!(fits_with(granted, &request.command), "{version}");
+        let mut sent = request.command.clone();
+        for_capabilities(granted, &mut sent);
+        assert!(
+            matches!(&sent, Command::AdmitTool { git_ignored, .. } if git_ignored.is_none()),
+            "{version}: {sent:?}"
+        );
+    }
+}
+
 /// Issue #531: a hook's briefing is told only once the hook confirms it,
 /// with `confirmed_briefings`, which no frozen version has. A daemon
 /// without it is asked as before, told when decided, and is never sent a

@@ -17,7 +17,7 @@ use crate::protocol::{
 };
 use crate::store::EventReader;
 use langspan_core::{Command, ErrorCode, Outcome, Subscription, validate_request_id};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     io,
@@ -202,12 +202,77 @@ fn invalid_request() -> String {
     )
 }
 
-/// Why `command` is refused, when it is an owner grant and the owner's
-/// `config.json` doesn't allow owner grants now (issue #335, ADR 0039).
+const OWNER_CONFIRM_MAX_AGE_MS: u64 = 30_000;
+const OWNER_CONFIRM_MAX_CLOCK_SKEW_MS: u64 = 5_000;
+
+#[derive(Serialize, Deserialize)]
+struct OwnerConfirmation {
+    request_id: String,
+    command: serde_json::Value,
+    created_ms: u64,
+}
+
+fn owner_confirmation_name(request_id: &str) -> String {
+    use crate::ids::sha256::{digest, hex};
+    format!("owner-confirm-{}.json", hex(&digest(request_id.as_bytes())))
+}
+
+pub fn with_owner_confirmation<T>(
+    state_dir: &Path,
+    request: &Request,
+    send: impl FnOnce() -> Result<T, crate::Error>,
+) -> Result<T, crate::Error> {
+    let mut command_as_sent = request.command.clone();
+    crate::text::redact::redact_command(&mut command_as_sent);
+    let confirmation = OwnerConfirmation {
+        request_id: request.request_id.clone(),
+        command: serde_json::to_value(&command_as_sent)?,
+        created_ms: crate::store::wall_now_ms(),
+    };
+    let name = owner_confirmation_name(&request.request_id);
+    let bytes = serde_json::to_vec(&confirmation)?;
+    crate::fs::local::replace_private(state_dir, &name, &bytes)?;
+    let sent = send();
+    match std::fs::remove_file(state_dir.join(&name)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
+        _ => sent,
+    }
+}
+
+fn take_owner_confirmation(directory: &Path, request_id: &str, command: &Command) -> bool {
+    let path = directory.join(owner_confirmation_name(request_id));
+    let limit = MAX_FRAME_BYTES as u64 * 2;
+    let Ok(Some(bytes)) = crate::fs::local::read_private(&path, limit) else {
+        return false;
+    };
+    let now = crate::store::wall_now_ms();
+    let Some(confirmation) = serde_json::from_slice::<OwnerConfirmation>(&bytes)
+        .ok()
+        .filter(|confirmation| {
+            now.saturating_sub(confirmation.created_ms) <= OWNER_CONFIRM_MAX_AGE_MS
+                && confirmation.created_ms <= now + OWNER_CONFIRM_MAX_CLOCK_SKEW_MS
+        })
+    else {
+        let _ = std::fs::remove_file(&path);
+        return false;
+    };
+    let confirmed = confirmation.request_id == request_id
+        && serde_json::to_value(command).is_ok_and(|command| command == confirmation.command);
+    confirmed && std::fs::remove_file(&path).is_ok()
+}
+
+/// Why `command` is refused: an owner grant neither confirmed at a terminal
+/// (issue #1267) nor allowed by `config.json` now (issue #335, ADR 0039).
 /// The file is read again for each one, so the owner turns the setting
 /// on and off without a restart; a file that can't be read refuses.
-fn owner_grant_refusal(directory: &Path, command: &Command) -> Option<String> {
+fn owner_grant_refusal(directory: &Path, request_id: &str, command: &Command) -> Option<String> {
     let effect = langspan_core::owner_grant_effect(command)?;
+    if take_owner_confirmation(directory, request_id, command) {
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level":"info","event":"owner_grant_confirmed","request_id":request_id}),
+        );
+        return None;
+    }
     let path = directory.join("config.json");
     let display = crate::text::clean(&path.to_string_lossy(), usize::MAX);
     match Config::read(directory) {
@@ -264,9 +329,10 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8
             Ok(mut request) => 'reply: {
                 asked = request.version;
                 named.clone_from(&request.capabilities);
-                crate::text::redact::redact_command(&mut request.command);
                 let id = request.request_id.clone();
-                if let Some(message) = owner_grant_refusal(directory, &request.command) {
+                let refusal = owner_grant_refusal(directory, &id, &request.command);
+                crate::text::redact::redact_command(&mut request.command);
+                if let Some(message) = refusal {
                     crate::text::log_line::log_json(
                         &serde_json::json!({"level":"warn","event":"owner_grant_refused","request_id":id}),
                     );

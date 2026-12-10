@@ -122,6 +122,7 @@ impl Log {
                 keys: Vec::new(),
                 ttl_ms: 30_000,
                 called: Vec::new(),
+                git_ignored: None,
             },
             now,
         )

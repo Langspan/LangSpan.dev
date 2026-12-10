@@ -1,0 +1,894 @@
+blob 0 raw 28
+[package]
+name = "langspan"
+
+blob 1 raw 54
+run: python3 scripts/a.py && python3 scripts/extra.py
+
+blob 2 raw 24
+[package]
+name = "core"
+
+blob 3 raw 0
+
+blob 4 raw 35
+Run `bash scripts/manual_only.sh`.
+
+blob 5 raw 11
+print('a')
+
+blob 6 raw 8
+echo ok
+
+blob 7 raw 223
+ceiling	4
+scripts/a.py	checks	.github/workflows/ci.yml
+scripts/extra.py	checks	.github/workflows/ci.yml
+scripts/manual_only.sh	hook	manual	docs/run.md
+scripts/ratchets	checks	tests/tools.rs
+scripts/tools	cli	tests/tools.rs
+
+blob 8 raw 16
+print('helper')
+
+blob 9 raw 14
+mod a;
+mod b;
+
+blob 10 raw 47
+let _ = ("scripts/tools", "scripts/ratchets");
+
+blob 11 raw 7
+--check
+blob 12 raw 6
+<root>
+blob 13 raw 163
+FAILED: scripts/ has 5 entries, 4 allowed; fold new tooling into an existing script or retire one before adding to scripts/
+ratchets: 1 failed, 0 can be tightened
+
+blob 14 raw 150
+# scripts/ ownership
+ceiling	4
+scripts/manual_only.sh	hook	manual	docs/run.md
+scripts/ratchets	checks	tests/tools.rs
+scripts/tools	cli	tests/tools.rs
+
+blob 15 raw 259
+improved: scripts/ratchets/scripts-owners.tsv: scripts/ has 3 entries, ceiling 4; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/scripts-owners.tsv`
+ratchets: 0 failed, 1 can be tightened
+
+blob 16 raw 9
+--tighten
+blob 17 raw 35
+scripts/ratchets/scripts-owners.tsv
+blob 18 raw 6
+--root
+blob 19 raw 150
+# scripts/ ownership
+ceiling	3
+scripts/manual_only.sh	hook	manual	docs/run.md
+scripts/ratchets	checks	tests/tools.rs
+scripts/tools	cli	tests/tools.rs
+
+blob 20 raw 39
+ratchets: 0 failed, 0 can be tightened
+
+blob 21 raw 26
+run: python3 scripts/a.py
+
+blob 22 raw 45
+scripts/a.py	checks	.github/workflows/ci.yml
+
+blob 23 raw 81
+ratchets: scripts/ratchets/scripts-owners.tsv: missing required `ceiling\tN` row
+
+blob 24 raw 58
+ceiling	four
+scripts/a.py	checks	.github/workflows/ci.yml
+
+blob 25 raw 107
+ratchets: scripts/ratchets/scripts-owners.tsv:1: expected `ceiling\tN`, tab-separated; got 'ceiling\tfour'
+
+blob 26 raw 65
+ceiling	4
+ceiling	4
+scripts/a.py	checks	.github/workflows/ci.yml
+
+blob 27 raw 71
+ratchets: scripts/ratchets/scripts-owners.tsv:2: duplicate ceiling row
+
+blob 28 raw 30
+ceiling	4
+scripts/a.py	checks
+
+blob 29 raw 171
+ratchets: scripts/ratchets/scripts-owners.tsv:2: expected `scripts/NAME\tOWNER\tCONSUMER` or `scripts/NAME\tOWNER\tmanual\tDOC`, tab-separated; got 'scripts/a.py\tchecks'
+
+blob 30 raw 61
+ceiling	4
+scripts/a.py	checks	.github/workflows/ci.yml	extra
+
+blob 31 raw 204
+ratchets: scripts/ratchets/scripts-owners.tsv:2: expected `scripts/NAME\tOWNER\tCONSUMER` or `scripts/NAME\tOWNER\tmanual\tDOC`, tab-separated; got 'scripts/a.py\tchecks\t.github/workflows/ci.yml\textra'
+
+blob 32 raw 59
+ceiling	4
+scripts/sub/a.py	checks	.github/workflows/ci.yml
+
+blob 33 raw 124
+ratchets: scripts/ratchets/scripts-owners.tsv:2: expected a direct child of scripts/ (scripts/NAME); got 'scripts/sub/a.py'
+
+blob 34 raw 45
+ceiling	4
+scripts/a.py	checks	../outside.yml
+
+blob 35 raw 115
+ratchets: scripts/ratchets/scripts-owners.tsv:2: consumer must be a repository-relative path; got '../outside.yml'
+
+blob 36 raw 44
+ceiling	4
+scripts/a.py	checks	/abs/path.yml
+
+blob 37 raw 114
+ratchets: scripts/ratchets/scripts-owners.tsv:2: consumer must be a repository-relative path; got '/abs/path.yml'
+
+blob 38 raw 87
+ceiling	4
+scripts/a.py	checks	.github/workflows/ci.yml
+scripts/a.py	cli	tests/tools.rs
+
+blob 39 raw 93
+ratchets: scripts/ratchets/scripts-owners.tsv:3: duplicate scripts/ owner row 'scripts/a.py'
+
+blob 40 raw 195
+# scripts/ ownership
+ceiling	4
+scripts/a.py	checks	.github/workflows/ci.yml
+scripts/manual_only.sh	hook	manual	docs/run.md
+scripts/ratchets	checks	tests/tools.rs
+scripts/tools	cli	tests/tools.rs
+
+blob 41 raw 179
+ceiling	4
+scripts/a.py	checks	.github/workflows/missing.yml
+scripts/manual_only.sh	hook	manual	docs/run.md
+scripts/ratchets	checks	tests/tools.rs
+scripts/tools	cli	tests/tools.rs
+
+blob 42 raw 211
+FAILED: scripts/a.py: consumer .github/workflows/missing.yml does not exist; point scripts/ratchets/scripts-owners.tsv to the file that runs it or delete the unused script
+ratchets: 1 failed, 0 can be tightened
+
+blob 43 raw 18
+run: echo nothing
+
+blob 44 raw 174
+ceiling	4
+scripts/a.py	checks	.github/workflows/ci.yml
+scripts/manual_only.sh	hook	manual	docs/run.md
+scripts/ratchets	checks	tests/tools.rs
+scripts/tools	cli	tests/tools.rs
+
+blob 45 raw 213
+FAILED: scripts/a.py: consumer .github/workflows/ci.yml does not mention a.py; point scripts/ratchets/scripts-owners.tsv to the file that runs it or delete the unused script
+ratchets: 1 failed, 0 can be tightened
+
+blob 46 raw 174
+ceiling	5
+scripts/a.py	checks	.github/workflows/ci.yml
+scripts/manual_only.sh	hook	manual	docs/run.md
+scripts/ratchets	checks	tests/tools.rs
+scripts/tools	cli	tests/tools.rs
+
+blob 47 raw 169
+FAILED: scripts/unlisted.py: no owner row; add it to scripts/ratchets/scripts-owners.tsv with its owner and the file that runs it
+ratchets: 1 failed, 0 can be tightened
+
+blob 48 raw 175
+ceiling	4
+scripts/a.py	checks	scripts/a.py
+scripts/manual_only.sh	hook	manual	docs/missing.md
+scripts/ratchets	checks	tests/tools.rs
+scripts/tools	cli	scripts/tools/helper.py
+
+blob 49 raw 498
+FAILED: scripts/a.py: consumer scripts/a.py cannot be inside scripts/a.py; point scripts/ratchets/scripts-owners.tsv to an external caller
+FAILED: scripts/manual_only.sh: consumer docs/missing.md does not exist; point scripts/ratchets/scripts-owners.tsv to the file that runs it or delete the unused script
+FAILED: scripts/tools: consumer scripts/tools/helper.py cannot be inside scripts/tools; point scripts/ratchets/scripts-owners.tsv to an external caller
+ratchets: 3 failed, 0 can be tightened
+
+blob 50 raw 222
+ceiling	4
+scripts/a.py	checks	.github/workflows/ci.yml
+scripts/gone.py	checks	.github/workflows/ci.yml
+scripts/manual_only.sh	hook	manual	docs/run.md
+scripts/ratchets	checks	tests/tools.rs
+scripts/tools	cli	tests/tools.rs
+
+blob 51 raw 153
+FAILED: scripts/ratchets/scripts-owners.tsv: scripts/gone.py does not exist; remove its row and lower the ceiling
+ratchets: 1 failed, 0 can be tightened
+
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 1 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 3 scripts/extra.py
+file - 6 scripts/manual_only.sh
+file - 7 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 1
+stdout 13
+stderr 3
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 1 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 6 scripts/manual_only.sh
+file - 14 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 0
+stdout 15
+stderr 3
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 1 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 6 scripts/manual_only.sh
+file - 14 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 0
+stdout 15
+stderr 3
+end
+case ratchets copied
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 1 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 6 scripts/manual_only.sh
+file - 14 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 16
+arg 17
+arg 18
+arg 12
+code 0
+stdout 3
+stderr 3
+after-dir .github
+after-dir crates
+after-dir docs
+after-dir scripts
+after-dir src
+after-dir tests
+after-file - 0 Cargo.toml
+after-dir .github/workflows
+after-file - 1 .github/workflows/ci.yml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 2 crates/core/Cargo.toml
+after-file - 3 crates/core/src/lib.rs
+after-file - 4 docs/run.md
+after-dir scripts/ratchets
+after-dir scripts/tools
+after-file - 6 scripts/manual_only.sh
+after-file - 19 scripts/ratchets/scripts-owners.tsv
+after-file - 8 scripts/tools/helper.py
+after-file - 9 src/lib.rs
+after-file - 10 tests/tools.rs
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 1 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 6 scripts/manual_only.sh
+file - 19 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 0
+stdout 20
+stderr 3
+end
+case ratchets copied
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 1 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 3 scripts/extra.py
+file - 6 scripts/manual_only.sh
+file - 19 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 16
+arg 17
+arg 18
+arg 12
+code 0
+stdout 3
+stderr 3
+after-dir .github
+after-dir crates
+after-dir docs
+after-dir scripts
+after-dir src
+after-dir tests
+after-file - 0 Cargo.toml
+after-dir .github/workflows
+after-file - 1 .github/workflows/ci.yml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 2 crates/core/Cargo.toml
+after-file - 3 crates/core/src/lib.rs
+after-file - 4 docs/run.md
+after-dir scripts/ratchets
+after-dir scripts/tools
+after-file - 3 scripts/extra.py
+after-file - 6 scripts/manual_only.sh
+after-file - 19 scripts/ratchets/scripts-owners.tsv
+after-file - 8 scripts/tools/helper.py
+after-file - 9 src/lib.rs
+after-file - 10 tests/tools.rs
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 22 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 2
+stdout 3
+stderr 23
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 24 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 2
+stdout 3
+stderr 25
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 26 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 2
+stdout 3
+stderr 27
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 28 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 2
+stdout 3
+stderr 29
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 30 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 2
+stdout 3
+stderr 31
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 32 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 2
+stdout 3
+stderr 33
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 34 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 2
+stdout 3
+stderr 35
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 36 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 2
+stdout 3
+stderr 37
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 38 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 2
+stdout 3
+stderr 39
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 40 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 0
+stdout 20
+stderr 3
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 41 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 1
+stdout 42
+stderr 3
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 43 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 44 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 1
+stdout 45
+stderr 3
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 3 scripts/unlisted.py
+file - 46 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 1
+stdout 47
+stderr 3
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 48 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 1
+stdout 49
+stderr 3
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 44 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 0
+stdout 20
+stderr 3
+end
+case ratchets tree
+dir .github
+dir crates
+dir docs
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 21 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 2 crates/core/Cargo.toml
+file - 3 crates/core/src/lib.rs
+file - 4 docs/run.md
+dir scripts/ratchets
+dir scripts/tools
+file - 5 scripts/a.py
+file - 6 scripts/manual_only.sh
+file - 50 scripts/ratchets/scripts-owners.tsv
+file - 8 scripts/tools/helper.py
+file - 9 src/lib.rs
+file - 10 tests/tools.rs
+arg 11
+arg 12
+code 1
+stdout 51
+stderr 3
+end

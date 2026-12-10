@@ -102,11 +102,17 @@ pub struct McpServer {
 
 impl McpServer {
     pub fn args(&self) -> Vec<String> {
-        let mut args = vec![
-            "mcp".into(),
-            "--state-dir".into(),
-            self.state_dir.to_string_lossy().into_owned(),
-        ];
+        self.args_naming(super::names_state_dir(&self.state_dir))
+    }
+
+    fn args_naming(&self, named: bool) -> Vec<String> {
+        let mut args = vec!["mcp".into()];
+        if named {
+            args.extend([
+                "--state-dir".into(),
+                self.state_dir.to_string_lossy().into_owned(),
+            ]);
+        }
         if let Some(host) = &self.hooked_host {
             args.extend([
                 "--tools".into(),
@@ -122,33 +128,42 @@ impl McpServer {
     }
 
     /// The server `args` describe, if they are exactly what `args` writes.
-    fn from_args(executable: PathBuf, args: &[String]) -> Option<Self> {
+    fn from_args(executable: PathBuf, args: &[String]) -> Option<(Self, bool)> {
         let (accept_push, args) = match args {
             [rest @ .., option, on] if option == "--accept-push" && on == "on" => (true, rest),
             _ => (false, args),
         };
-        let (state_dir, hooked_host) = match args {
-            [mcp, option, state_dir] if mcp == "mcp" && option == "--state-dir" => {
-                (state_dir, None)
+        let (state_dir, args) = match args {
+            [mcp, option, state_dir, rest @ ..] if mcp == "mcp" && option == "--state-dir" => {
+                (Some(PathBuf::from(state_dir)), rest)
             }
-            [mcp, option, state_dir, tools, hooked, host_option, host]
-                if mcp == "mcp"
-                    && option == "--state-dir"
-                    && tools == "--tools"
+            [mcp, rest @ ..] if mcp == "mcp" => (None, rest),
+            _ => return None,
+        };
+        let hooked_host = match args {
+            [] => None,
+            [tools, hooked, host_option, host]
+                if tools == "--tools"
                     && hooked == "hooked"
                     && host_option == "--host"
                     && crate::hosts::tool_names::HOOKED_HOSTS.contains(&host.as_str()) =>
             {
-                (state_dir, Some(host.clone()))
+                Some(host.clone())
             }
             _ => return None,
         };
-        Some(Self {
+        let named = state_dir.is_some();
+        let server = Self {
             executable,
-            state_dir: state_dir.into(),
+            state_dir: state_dir.or_else(super::unnamed_state_dir)?,
             hooked_host,
             accept_push,
-        })
+        };
+        Some((server, named))
+    }
+
+    fn names_default(&self, named: bool) -> bool {
+        named && !super::names_state_dir(&self.state_dir)
     }
 
     /// Claude Code's stdio entry, in the shape its documentation shows.
@@ -169,12 +184,20 @@ impl McpServer {
         })
     }
 
+    fn toml_args(&self, named: bool) -> String {
+        let args: Vec<String> = self
+            .args_naming(named)
+            .iter()
+            .map(|a| toml_string(a))
+            .collect();
+        format!("args = [{}]", args.join(", "))
+    }
+
     fn toml_block(&self) -> String {
-        let args: Vec<String> = self.args().iter().map(|a| toml_string(a)).collect();
         format!(
-            "{TOML_BEGIN}\n{TOML_NOTE}\n[mcp_servers.{SERVER_NAME}]\ncommand = {}\nargs = [{}]\n{TOML_END}\n",
+            "{TOML_BEGIN}\n{TOML_NOTE}\n[mcp_servers.{SERVER_NAME}]\ncommand = {}\n{}\n{TOML_END}\n",
             toml_string(&self.executable.to_string_lossy()),
-            args.join(", ")
+            self.toml_args(super::names_state_dir(&self.state_dir))
         )
     }
 }
@@ -193,6 +216,10 @@ fn is_langspan_executable(command: &str) -> bool {
 /// `type` stdio (or absent), an absolute `langspan` executable, the three
 /// generated arguments and at most an empty `env`. Anything else is the user's.
 pub fn parse_claude_entry(entry: &Value) -> Option<McpServer> {
+    claude_entry_naming(entry).map(|(server, _)| server)
+}
+
+pub(crate) fn claude_entry_naming(entry: &Value) -> Option<(McpServer, bool)> {
     let entry = entry.as_object()?;
     for (key, value) in entry {
         let fits = match key.as_str() {
@@ -341,6 +368,50 @@ struct Block {
     end: usize,
 }
 
+fn normal(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_whitespace() && *c != '"' && *c != '\'')
+        .collect()
+}
+
+fn toml_header(line: &str) -> Option<String> {
+    if !line.starts_with('[') {
+        return None;
+    }
+    let header = line.split('#').next().unwrap_or(line);
+    Some(normal(
+        header.trim_matches(|c| c == '[' || c == ']' || c == ' '),
+    ))
+}
+
+fn names_ours(name: &str) -> bool {
+    let prefix = format!("mcp_servers.{SERVER_NAME}");
+    name == prefix || name.starts_with(&format!("{prefix}."))
+}
+
+const TOML_EDITED: &str = "LangSpan's block in config.toml was edited and is no longer recognized; nothing was changed. Remove the block by hand, then run this again";
+
+fn first_appended_line(lines: &[&str], block: &Block) -> Result<usize, String> {
+    let inner = block.begin + 1..block.end;
+    let Some(header) = inner
+        .clone()
+        .find(|&i| toml_header(lines[i].trim()).is_some_and(|name| !names_ours(&name)))
+    else {
+        return Ok(block.end);
+    };
+    if (header..block.end).any(|i| toml_header(lines[i].trim()).is_some_and(|n| names_ours(&n))) {
+        return Err(TOML_EDITED.into());
+    }
+    let mut start = header;
+    while start > inner.start && {
+        let line = lines[start - 1].trim();
+        (line.is_empty() || line.starts_with('#')) && line != TOML_NOTE
+    } {
+        start -= 1;
+    }
+    Ok(start)
+}
+
 /// Find LangSpan's marked block and refuse a `mcp_servers.langspan` defined
 /// anywhere else. The scan is line-oriented: a multi-line string that happens
 /// to contain such a header causes a refusal, never a silent edit.
@@ -348,15 +419,6 @@ fn scan_toml(lines: &[&str]) -> Result<Option<Block>, String> {
     let mut block: Option<Block> = None;
     let mut open: Option<usize> = None;
     let mut table = String::new();
-    let normal = |text: &str| -> String {
-        text.chars()
-            .filter(|c| !c.is_whitespace() && *c != '"' && *c != '\'')
-            .collect()
-    };
-    let names_ours = |name: &str| {
-        let prefix = format!("mcp_servers.{SERVER_NAME}");
-        name == prefix || name.starts_with(&format!("{prefix}."))
-    };
     for (index, raw) in lines.iter().enumerate() {
         let line = raw.trim();
         if line == TOML_BEGIN {
@@ -364,6 +426,7 @@ fn scan_toml(lines: &[&str]) -> Result<Option<Block>, String> {
                 return Err("config.toml has more than one LangSpan block; nothing was changed. Remove the extra one by hand".into());
             }
             open = Some(index);
+            table = format!("mcp_servers.{SERVER_NAME}");
             continue;
         }
         if line == TOML_END {
@@ -374,21 +437,18 @@ fn scan_toml(lines: &[&str]) -> Result<Option<Block>, String> {
                 );
             };
             block = Some(Block { begin, end: index });
-            table = format!("mcp_servers.{SERVER_NAME}");
             continue;
         }
-        if open.is_some() || line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if line.starts_with('[') {
-            let header = line.split('#').next().unwrap_or(line);
-            let name = normal(header.trim_matches(|c| c == '[' || c == ']' || c == ' '));
-            if names_ours(&name) {
+        if let Some(name) = toml_header(line) {
+            if open.is_none() && names_ours(&name) {
                 return Err(format!(
                     "config.toml already has a `[mcp_servers.{SERVER_NAME}]` table that LangSpan did not write; nothing was changed. Rename or remove it, then run this again"
                 ));
             }
             table = name;
+            continue;
+        }
+        if open.is_some() || line.is_empty() || line.starts_with('#') {
             continue;
         }
         if let Some((key, value)) = line.split_once('=') {
@@ -419,10 +479,16 @@ pub fn parse_codex(text: &str) -> Result<Option<McpServer>, String> {
     let Some(block) = scan_toml(&lines)? else {
         return Ok(None);
     };
+    let own = format!("mcp_servers.{SERVER_NAME}");
+    let mut table = String::new();
     let mut command = None;
     let mut args = None;
-    for line in &lines[block.begin..=block.end] {
-        if let Some(rest) = line.strip_prefix("command = ") {
+    for line in &lines[block.begin..first_appended_line(&lines, &block)?] {
+        if let Some(name) = toml_header(line.trim()) {
+            table = name;
+        } else if table != own {
+            continue;
+        } else if let Some(rest) = line.strip_prefix("command = ") {
             command = parse_toml_string(rest).map(|(value, _)| value);
         } else if let Some(rest) = line.strip_prefix("args = [") {
             let mut values = Vec::new();
@@ -438,8 +504,8 @@ pub fn parse_codex(text: &str) -> Result<Option<McpServer>, String> {
         .zip(args)
         .and_then(|(command, args)| McpServer::from_args(command.into(), &args))
     {
-        Some(server) => Ok(Some(server)),
-        None => Err("LangSpan's block in config.toml was edited and is no longer recognized; nothing was changed. Remove the block by hand, then run this again".into()),
+        Some((server, _)) => Ok(Some(server)),
+        None => Err(TOML_EDITED.into()),
     }
 }
 
@@ -453,23 +519,34 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
         .map(|l| l.trim_end_matches(['\n', '\r']))
         .collect();
     let block = scan_toml(&trimmed)?;
-    if block.is_some() {
-        parse_codex(text)?;
-    }
+    let foreign = match &block {
+        Some(block) => {
+            parse_codex(text)?;
+            let start = first_appended_line(&trimmed, block)?;
+            lines.iter().take(block.end).skip(start).copied().collect()
+        }
+        None => String::new(),
+    };
     match (block, server) {
         (Some(block), Some(server)) => Ok(format!(
-            "{}{}{}",
+            "{}{}{foreign}{}",
             lines[..block.begin].concat(),
             server.toml_block(),
             lines[block.end + 1..].concat()
         )),
         (Some(block), None) => {
             let mut before = lines[..block.begin].concat();
-            let after = lines[block.end + 1..].concat();
-            if after.is_empty() && before.ends_with("\n\n") {
+            let rest = lines[block.end + 1..].concat();
+            let drop_blank = before.ends_with("\n\n")
+                && if foreign.is_empty() {
+                    rest.is_empty()
+                } else {
+                    foreign.starts_with(['\n', '\r'])
+                };
+            if drop_blank {
                 before.pop();
             }
-            Ok(before + &after)
+            Ok(before + &foreign + &rest)
         }
         (None, Some(server)) => {
             let mut out = text.to_owned();
@@ -586,12 +663,37 @@ pub enum StatusLineChoice {
 }
 
 /// The command LangSpan's status line runs.
-pub fn status_line_command(executable: &Path, state_dir: &Path) -> String {
+pub(crate) fn status_line_command(executable: &Path, state_dir: &Path) -> String {
+    status_line_naming(executable, state_dir, super::names_state_dir(state_dir))
+}
+
+fn status_line_naming(executable: &Path, state_dir: &Path, named: bool) -> String {
+    let quote = |path: &Path| crate::hosts::vendor::quote(&path.to_string_lossy());
+    let named = match named {
+        true => format!(" --state-dir {}", quote(state_dir)),
+        false => String::new(),
+    };
     format!(
-        "{} --state-dir {} statusline{STATUS_LINE_MARKER}",
-        crate::hosts::vendor::quote(&executable.to_string_lossy()),
-        crate::hosts::vendor::quote(&state_dir.to_string_lossy())
+        "{}{named} statusline{STATUS_LINE_MARKER}",
+        quote(executable)
     )
+}
+
+pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
+    match vendor {
+        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity => super::read_mcp(vendor, mcp)
+            .ok()
+            .flatten()
+            .and_then(|config| config.get("mcpServers")?.get(SERVER_NAME).cloned())
+            .and_then(|entry| claude_entry_naming(&entry))
+            .is_some_and(|(server, named)| server.names_default(named)),
+        Vendor::Codex => super::read_text(mcp).ok().flatten().is_some_and(|text| {
+            parse_codex(&text).ok().flatten().is_some_and(|server| {
+                server.names_default(true) && text.contains(&server.toml_args(true))
+            })
+        }),
+        Vendor::Hermes => false,
+    }
 }
 
 /// Whether a `statusLine` value is the one LangSpan writes.
@@ -668,6 +770,48 @@ mod tests {
             hooked_host: Some(host.into()),
             ..server(state)
         }
+    }
+
+    #[test]
+    fn an_entry_for_the_default_state_dir_names_none_and_an_old_one_is_read() {
+        let home = |name: &str| (name == "HOME").then(|| std::ffi::OsString::from("/h"));
+        let default = PathBuf::from("/h/.local/state/langspan");
+        let current = hooked(&default.to_string_lossy(), "claude-code");
+        let named = crate::install::names_state_dir_in(home, &default);
+        assert_eq!(
+            current.args_naming(named),
+            ["mcp", "--tools", "hooked", "--host", "claude-code"]
+        );
+        let unnamed = json!({
+            "type": "stdio",
+            "command": executable(),
+            "args": current.args_naming(named),
+        });
+        assert_eq!(
+            claude_entry_naming(&unnamed).map(|(parsed, named)| (parsed.state_dir, named)),
+            crate::install::unnamed_state_dir().map(|dir| (dir, false))
+        );
+        let codex = current.toml_args(named);
+        assert_eq!(
+            codex,
+            r#"args = ["mcp", "--tools", "hooked", "--host", "claude-code"]"#
+        );
+        let old = json!({
+            "type": "stdio",
+            "command": executable(),
+            "args": ["mcp", "--state-dir", default, "--tools", "hooked", "--host", "claude-code"],
+        });
+        let (parsed, named) = claude_entry_naming(&old).unwrap();
+        assert!(named && !crate::install::names_state_dir_in(home, &parsed.state_dir));
+        assert_eq!(parsed, current);
+        assert_eq!(server("/s").args(), ["mcp", "--state-dir", "/s"]);
+        assert!(!server("/s").names_default(true));
+        let quoted = crate::hosts::vendor::quote(&executable().to_string_lossy());
+        assert_eq!(
+            status_line_naming(&executable(), &default, false),
+            format!("{quoted} statusline{STATUS_LINE_MARKER}")
+        );
+        assert!(status_line_naming(&executable(), &default, true).contains("--state-dir"));
     }
 
     /// `--mcp-tools hooked` entries round-trip, are replaced in place by a
@@ -789,7 +933,8 @@ mod tests {
     fn a_foreign_claude_langspan_entry_is_refused_and_kept() {
         for foreign in [
             json!({"command":"/usr/bin/other","args":["mcp","--state-dir","/s"]}),
-            json!({"command":executable(),"args":["mcp"]}),
+            json!({"command":executable(),"args":["mcp","--state-dir"]}),
+            json!({"command":executable(),"args":["mcp","--host","/s"]}),
             json!({"command":executable(),"args":["mcp","--state-dir","/s"],"env":{"K":"v"}}),
             json!({"type":"http","url":"https://example.invalid"}),
             json!({"command":"langspan","args":["mcp","--state-dir","/s"]}),
@@ -840,6 +985,53 @@ mod tests {
         let odd = server("/tmp/it's \"quoted\" \\ here\u{1}");
         let text = plan_codex(None, Some(&odd)).unwrap();
         assert_eq!(parse_codex(&text).unwrap(), Some(odd));
+    }
+
+    #[test]
+    fn codex_tables_appended_inside_the_block_are_recognized_and_kept() {
+        let original = "model = \"o3\"\n";
+        let installed = plan_codex(Some(original), Some(&server("/s"))).unwrap();
+        let appended = "\n[mcp_servers.docs]\ncommand = \"npx\"\nargs = [\"-y\", \"docs\"]\n\n# trusted\n[projects.\"/w\"]\ntrust_level = \"trusted\"\n";
+        let drifted =
+            installed.replace(&format!("{TOML_END}\n"), &format!("{appended}{TOML_END}\n"));
+        assert_ne!(drifted, installed);
+        assert_eq!(parse_codex(&drifted).unwrap(), Some(server("/s")));
+
+        let repaired = plan_codex(Some(&drifted), Some(&server("/t"))).unwrap();
+        assert_eq!(
+            repaired,
+            format!(
+                "{}{}{appended}",
+                original.to_owned() + "\n",
+                server("/t").toml_block()
+            )
+        );
+        assert_eq!(parse_codex(&repaired).unwrap(), Some(server("/t")));
+        assert_eq!(
+            plan_codex(Some(&repaired), Some(&server("/t"))).unwrap(),
+            repaired
+        );
+        assert_eq!(
+            plan_codex(Some(&drifted), None).unwrap(),
+            format!("{original}{appended}")
+        );
+
+        let doubled = installed.replace(
+            &format!("{TOML_END}\n"),
+            &format!("[other]\ncommand = \"x\"\nargs = [\"y\"]\n[mcp_servers.langspan.env]\nK = \"v\"\n{TOML_END}\n"),
+        );
+        assert!(parse_codex(&doubled).is_err());
+        assert!(plan_codex(Some(&doubled), Some(&server("/s"))).is_err());
+
+        let block = server("/s").toml_block();
+        for tail in ["\n[foo]\nx = 1\n", "\n# tail\n", "[foo]\nx = 1\n"] {
+            let text = format!("{original}\n{block}{tail}");
+            assert_eq!(
+                plan_codex(Some(&text), None).unwrap(),
+                format!("{original}\n{tail}"),
+                "{tail:?}"
+            );
+        }
     }
 
     #[test]

@@ -69,9 +69,39 @@ under the gate the repository declares in `.langspan/land.json`.**
   in the result's own checkout. A repository that wants several checks lists
   them in a script, and its CI runs the same script or the same steps, so
   landing and CI read one list. `remote` defaults to `origin` and
-  `timeout_s` to 1800 (1 to 3600). An unknown key, another `version`, an
-  empty gate, a name Git could read as an option, more than 64 words or a
-  word over 4096 bytes is refused: a misspelt key never drops a gate.
+  `timeout_s` to 1800 (1 to 3600). Another `version`, a missing or empty
+  gate, a name Git could read as an option, more than 64 words or a word
+  over 4096 bytes is refused, so a misspelt `gate` alone is refused as
+  missing.
+- **Keys from a later release (issue #1202, 10 December 2026).** The file
+  is read from the integration branch, so a key added there reaches every
+  lander, whatever release it runs. Until this change any key a build did
+  not know was refused, so adding one, such as `quarantine`, refused every
+  landing by an earlier release. Now a top-level key this build does not
+  read is ignored, and `land` logs a warning that names it (at most eight
+  names, each cut to 64 bytes). A key whose silent ignoring would make a
+  landing less safe, such as a list of protected paths, comes with
+  `"requires": "MAJOR.MINOR.PATCH"`, the earliest release that reads it.
+  An earlier build refuses the file, and so does the push hook, naming the
+  release to install: `.langspan/land.json at REV requires LangSpan X.Y.Z
+  or later, and this is A.B.C; install LangSpan X.Y.Z or later, or change
+  it at REV`. A pre-release counts as earlier than its release, and a
+  `requires` that is not three numbers is refused. Add the key and its
+  `requires` together, in or after the release commit, never before:
+  trunk builds carry the last release's version until the release commit,
+  so an earlier `requires` makes every trunk build refuse, the lander's
+  included. An unknown key that matches a known key ignoring case, or is
+  one insertion, deletion, substitution or swap of adjacent letters from
+  one, is refused as misspelt, since ignoring it could drop a guard
+  (`requries`) or land elsewhere (`remot`). The refusal names the key it
+  resembles and says to fix the key at REV, or to upgrade if a later
+  release reads it. So `gate_` beside `gate` is refused too, and a later
+  release must not add a key that close to an existing one. A key that
+  changes meaning still bumps `version`. Every optional key before this change
+  fails safe when ignored: without `quarantine` no flaky test is excused,
+  and the promotion keys only change what `promote` does. Releases up to
+  0.56.0 still refuse a key they don't know. Tests:
+  `tests/land_gate/land_json.rs`.
 - **Read from the integration branch.** `onto` and `remote` are read from
   the checkout's `HEAD` commit. The gate is read from the integration branch
   as fetched, never from the commits being landed, so a commit can't change

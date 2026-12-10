@@ -35,9 +35,13 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Two commits deep: the suite includes tests/ratchets.rs, whose
+      # file-ceilings check takes the parent as its base on main, which has
+      # no trunk ref here (#1421).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Install the toolchain from rust-toolchain.toml and llvm-tools
         run: |
           rustup toolchain install

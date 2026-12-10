@@ -13,6 +13,12 @@ use std::{
     time::Duration,
 };
 
+#[path = "land_gate/checkout.rs"]
+mod checkout;
+#[path = "land_gate/direct.rs"]
+mod direct;
+#[path = "land_gate/land_json.rs"]
+mod land_json;
 #[path = "land_gate/submission.rs"]
 mod submission;
 mod support;
@@ -756,6 +762,12 @@ fn a_quarantined_failure_lands_named_and_a_stale_entry_fails_until_removed() {
             && log().contains("remove its entry"),
         "{}",
         log()
+    );
+    assert!(
+        text(&refused).contains("the quarantine of graph flaky expired on")
+            && text(&refused).contains("remove its entry"),
+        "{}",
+        text(&refused)
     );
     assert_eq!(
         runs().lines().count(),

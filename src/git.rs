@@ -64,6 +64,34 @@ pub struct Identity {
 
 pub fn identity(cwd: &Path, deadline: Instant) -> Result<Identity, GitError> {
     let root = output(cwd, &["rev-parse", "--show-toplevel"], deadline, 8192)?;
+    identity_from(cwd, root, deadline)
+}
+
+pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Identity>, GitError> {
+    let untranslated_git_messages: &[(&str, &std::ffi::OsStr)] =
+        &[("LC_ALL", std::ffi::OsStr::new("C"))];
+    let (status, root, errors) = run(
+        cwd,
+        &["rev-parse", "--show-toplevel"],
+        untranslated_git_messages,
+        deadline,
+        8192,
+    )?;
+    if status.code() == Some(128) && errors.starts_with(b"fatal: not a git repository") {
+        return Ok(None);
+    }
+    if !status.success() {
+        return Err(GitError::Failed(format!(
+            "read-only Git operation failed ({status}); check repository state"
+        )));
+    }
+    if !errors.is_empty() {
+        return Err(GitError::Failed("read-only Git operation emitted a warning; observation is incomplete, check repository state".into()));
+    }
+    identity_from(cwd, root, deadline).map(Some)
+}
+
+fn identity_from(cwd: &Path, root: Vec<u8>, deadline: Instant) -> Result<Identity, GitError> {
     let common = output(
         cwd,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],

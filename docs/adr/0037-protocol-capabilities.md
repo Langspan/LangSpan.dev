@@ -59,6 +59,7 @@ capability, in name order. The table below is generated: each row's fields are
 | `interface_notices` | a briefing's `interface_notice_ids` (issue #214) | 5 |
 | `landing_held` | the `landing_held` kind of a `write_refused` event and of `record_refusal`: a landing held while the integration branch is red (issue #739) | none |
 | `landing_rewrites` | a landing's `rebased` and `adapted`, in the landing and in `record_landing` (roadmap F5) | 6 |
+| `lead_writes` | `admit_tool`'s `git_ignored` and the `lead_write` outcome: a hook in a swarm pane names the paths Git ignores, and a swarm lead's tool write of any other path is refused with the workers to hand it to (issue #1207) | none |
 | `message_paths` | the `paths` message recipient, and `send_message`'s `to_paths` and `to_symbol` (issue #63) | none |
 | `notice_recipients` | which sessions were told each interface notice in a recap's `notice_recipients` (issue #489) | none |
 | `observed_unadmitted` | `edits_observed_unadmitted` in report counts and session activity (issue #1294) | none |

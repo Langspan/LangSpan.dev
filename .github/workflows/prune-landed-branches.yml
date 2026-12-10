@@ -1,0 +1,105 @@
+name: Prune landed branches
+# Nightly (`schedule`) or on demand (`workflow_dispatch`, a dry run unless
+# `dry_run` is unticked), delete a branch only when all of these hold:
+# - it is not trunk, main, cla-signatures or a dependabot/* branch;
+# - `git cherry origin/trunk <branch>` lists at least one commit already on
+#   trunk (`-`) and none missing from it (`+`);
+# - it holds no merge commit trunk lacks, since `git cherry` skips merges and a
+#   merge can carry content of its own;
+# - its tip commit is at least 24 hours old;
+# - no open pull request has it as head or base;
+# - its tip is still the commit checked when the deletion is sent.
+# At most MAX_DELETIONS (25) branches are deleted a run; past that the job
+# logs that it stopped at the cap, and the next run takes the rest.
+# Each deletion is logged as `DELETED <branch> <tip sha>` in the job output and
+# the job summary, so a wrongly deleted branch can be pushed back from that sha.
+# A branch name with characters outside [A-Za-z0-9._/-] is skipped, not
+# deleted, since its ref path would need URL encoding.
+on:
+  schedule:
+    - cron: '41 6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: List the branches that would be deleted, without deleting them
+        type: boolean
+        default: true
+permissions: {}
+concurrency:
+  group: prune-landed-branches
+  cancel-in-progress: false
+jobs:
+  prune:
+    name: Prune landed branches
+    if: github.repository == 'Langspan/LangSpan.dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # delete branch refs through the API
+      pull-requests: read # skip a branch an open pull request uses
+    steps:
+      - name: Check out trunk with every branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: trunk
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Delete branches whose every commit is on trunk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          MAX_DELETIONS: 25
+        run: |
+          set -euo pipefail
+          cutoff=$(( $(date +%s) - 86400 ))
+          deleted=0
+          printf '## Prune landed branches\n\nDry run: %s\n\n' "$DRY_RUN" >> "$GITHUB_STEP_SUMMARY"
+          echo 'A branch landed by fast-forward shows nothing in `git cherry`, so it is never deleted here; delete it by hand.' >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          while read -r branch tip committed; do
+            case "$branch" in
+              HEAD | trunk | main | cla-signatures | dependabot/*) continue ;;
+            esac
+            if ! [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+              echo "SKIPPED $branch: the name needs URL encoding"
+              continue
+            fi
+            if [ "$committed" -gt "$cutoff" ]; then
+              continue
+            fi
+            cherry=$(git cherry origin/trunk "$tip")
+            on_trunk=$(grep -c '^-' <<< "$cherry" || true)
+            off_trunk=$(grep -c '^+' <<< "$cherry" || true)
+            if [ "$on_trunk" -lt 1 ] || [ "$off_trunk" -ne 0 ]; then
+              continue
+            fi
+            if [ -n "$(git rev-list --merges "origin/trunk..$tip")" ]; then
+              continue
+            fi
+            as_head=$(gh pr list --state open --head "$branch" --json number --jq length)
+            as_base=$(gh pr list --state open --base "$branch" --json number --jq length)
+            if [ "$as_head" -ne 0 ] || [ "$as_base" -ne 0 ]; then
+              continue
+            fi
+            current=$(gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha)
+            if [ "$current" != "$tip" ]; then
+              echo "SKIPPED $branch: it moved from $tip to $current"
+              continue
+            fi
+            if [ "$deleted" -ge "$MAX_DELETIONS" ]; then
+              line="STOPPED at the cap of $MAX_DELETIONS deletions a run; the next run takes the rest"
+              echo "$line"
+              echo "- $line" >> "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+            deleted=$((deleted + 1))
+            if [ "$DRY_RUN" = true ]; then
+              line="WOULD DELETE $branch $tip"
+            else
+              gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$branch" --silent
+              line="DELETED $branch $tip"
+            fi
+            echo "$line"
+            echo "- \`$line\`" >> "$GITHUB_STEP_SUMMARY"
+          done < <(git for-each-ref --format='%(refname:lstrip=3) %(objectname) %(committerdate:unix)' refs/remotes/origin)

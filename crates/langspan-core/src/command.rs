@@ -241,6 +241,8 @@ pub enum Command {
         /// lists the file (issue #917). Capability `interface_calls`.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         called: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        git_ignored: Option<Vec<String>>,
     },
     ObserveSource {
         session_id: String,

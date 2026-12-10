@@ -796,6 +796,15 @@ names it, with its open issue and its last day (UTC):
 ]}
 ```
 
+`langspan setup repository` offers a quarantine when it creates `land.json`.
+If you accept, it names `.langspan/quarantine.json` in the policy and
+creates that file with an empty `tests` list, or keeps one that exists.
+For a repository that already has a policy, setup shows its quarantine
+file, or `Off` with the key to add. Setup never edits an existing policy.
+Commit both files on the integration branch. To quarantine a test, land a
+commit that adds its entry. To end the quarantine, land the fix together with
+a commit that removes the entry.
+
 | Part | Behavior |
 | --- | --- |
 | Where it is read | From the integration branch the landing goes onto, never from the commits being landed. A landing that adds an entry takes effect for the landings after it. |

@@ -27,6 +27,12 @@ pub fn wall_now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+pub(crate) fn anchored_now_ms(anchor: Option<ClockAnchor>) -> u64 {
+    anchor.map_or_else(wall_now_ms, |anchor| {
+        anchor.wall(crate::time::clock::now_ms())
+    })
+}
+
 /// A read answer's body stops before this many bytes, leaving the rest of
 /// the 64 KiB frame for the envelope and JSON escaping of the envelope.
 pub const PAGE_BUDGET_BYTES: usize = 48 * 1024;
@@ -317,10 +323,12 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
     Ok(())
 }
 
-/// A release version's three numbers; `None` for anything else. A
-/// pre-release or build suffix is ignored.
+const MAX_VERSION_BYTES: usize = 64;
+
+/// A release version's three numbers, at most `MAX_VERSION_BYTES` long;
+/// `None` for anything else. A pre-release or build suffix is ignored.
 fn release(version: &str) -> Option<[u64; 3]> {
-    if version.len() > 32 {
+    if version.len() > MAX_VERSION_BYTES {
         return None;
     }
     let core = version.split(['-', '+']).next()?;
@@ -513,6 +521,7 @@ impl Store {
 
         let (state, snapshot_seq) =
             Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
+        replay::add_settlement_columns(&connection)?;
         let head = chain::start(&connection)?;
         let generation = state
             .generation()
@@ -546,6 +555,10 @@ impl Store {
 
     pub fn state(&self) -> &State {
         &self.state
+    }
+
+    pub(crate) fn anchored_now_ms(&self) -> u64 {
+        anchored_now_ms(self.state.clock_anchor())
     }
 
     /// From now on, keep each committed event `keep` accepts, for
@@ -707,9 +720,14 @@ impl Store {
                         | Command::ObserveNoteAnchors { .. }
                 ) && decision.events.is_empty();
                 if !quiet
-                    && let Err(error) = self.commit(
+                    && let Err(error) = self.commit_receipted(
                         &decision.events,
                         Some((request_id, original, &decision.outcome)),
+                        Some(replay::Settlement {
+                            prepared,
+                            decided_at_ms: now_ms,
+                        }),
+                        None,
                     )
                 {
                     if error.is::<EventTooLargeError>() {
@@ -749,7 +767,12 @@ impl Store {
             Command::Today {
                 workspace_id,
                 from_ms,
-            } => self.today(workspace_id.as_deref(), *from_ms, wall_now_ms(), now_ms)?,
+            } => self.today(
+                workspace_id.as_deref(),
+                *from_ms,
+                self.anchored_now_ms(),
+                now_ms,
+            )?,
             Command::GitTrouble { workspace_id } => self.git_trouble(workspace_id)?,
             Command::Collisions {
                 workspace_id,
@@ -763,7 +786,7 @@ impl Store {
             Command::Report {
                 workspace_id,
                 from_ms,
-            } => self.report(workspace_id, *from_ms, wall_now_ms())?,
+            } => self.report(workspace_id, *from_ms, self.anchored_now_ms())?,
             Command::Count { days } => self.count(days)?,
             Command::Usage {
                 workspace_id,
@@ -836,6 +859,16 @@ impl Store {
         receipt: Option<(&str, &Command, &Outcome)>,
         snapshot: Option<(&str, &str, &str)>,
     ) -> StoreResult<()> {
+        self.commit_receipted(events, receipt, None, snapshot)
+    }
+
+    fn commit_receipted(
+        &mut self,
+        events: &[Event],
+        receipt: Option<(&str, &Command, &Outcome)>,
+        settlement: Option<replay::Settlement<'_>>,
+        snapshot: Option<(&str, &str, &str)>,
+    ) -> StoreResult<()> {
         let encoded = encode_events_for_commit(events)?;
         let mut next_state = (*self.state).clone();
         for event in events {
@@ -845,6 +878,10 @@ impl Store {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let before_seq = match (receipt, &settlement) {
+            (Some(_), Some(_)) => Some(replay::last_seq(&transaction)?),
+            _ => None,
+        };
         let mut head = self.head.chained().map(str::to_owned);
         for (event, json) in events.iter().zip(&encoded) {
             head = head.map(|head| chain::link(&head, json));
@@ -865,14 +902,25 @@ impl Store {
             }
         }
         if let Some((request_id, command, outcome)) = receipt {
+            let command_json = serde_json::to_string(command)?;
+            let [prepared, before_seq, decided_at_ms, event_count] = replay::settlement_values(
+                settlement.as_ref().zip(before_seq),
+                &command_json,
+                events.len(),
+            )?;
             transaction.execute(
-                "INSERT INTO receipts(request_id, command_json, outcome_json, recorded_at_ms)
-                 VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO receipts(request_id, command_json, outcome_json, recorded_at_ms,
+                                      prepared_json, before_seq, decided_at_ms, event_count)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     request_id,
-                    serde_json::to_string(command)?,
+                    command_json,
                     serde_json::to_string(outcome)?,
                     recorded_at,
+                    prepared,
+                    before_seq,
+                    decided_at_ms,
+                    event_count,
                 ],
             )?;
         }
@@ -974,7 +1022,7 @@ impl Store {
 
         // Receipts only answer retries. One this build cannot read (written
         // by another version, or damaged) does not stop the store opening:
-        // it is counted, and its request is refused if it is ever retried.
+        // it is counted, and a retry of its request is settled (`replay`).
         let mut statement =
             connection.prepare("SELECT command_json, outcome_json FROM receipts")?;
         let mut rows = statement.query([])?;
@@ -993,7 +1041,7 @@ impl Store {
                 "level": "warn",
                 "event": "receipts_unreadable",
                 "count": unreadable,
-                "detail": "receipts this build cannot read were skipped; their requests cannot be replayed and a retry of one is refused",
+                "detail": "receipts this build cannot read were skipped; a retry of one of their requests is answered from the event log when it can be worked out again, and otherwise refused without running the request again",
             }));
         }
         Ok((state, snapshot_seq))
@@ -1159,6 +1207,246 @@ mod tests {
         );
     }
 
+    const ANCHOR_AHEAD_OF_WALL_CLOCK_MS: u64 = 60 * 60 * 1000;
+
+    fn open_with_anchor_ahead_of_wall_clock(path: &Path) -> Store {
+        Store::open_with_wall_clock(
+            path,
+            Box::new(|| wall_now_ms() + ANCHOR_AHEAD_OF_WALL_CLOCK_MS),
+        )
+        .unwrap()
+    }
+
+    fn anchored_now_ms(store: &Store) -> u64 {
+        let anchor = store.state.clock_anchor().unwrap();
+        anchor.wall(crate::time::clock::now_ms())
+    }
+
+    #[test]
+    fn a_since_start_after_the_anchor_but_before_the_wall_clock_is_not_refused() {
+        let directory = std::env::temp_dir().join(format!(
+            "langspan-window-start-behind-wall-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let mut store = Store::open_with_wall_clock(
+            &directory.join("state.sqlite"),
+            Box::new(|| wall_now_ms() - ANCHOR_AHEAD_OF_WALL_CLOCK_MS),
+        )
+        .unwrap();
+        let mut run = |id: &str, command: Command| {
+            let now = crate::time::clock::now_ms();
+            store.execute(id, &command, &command, now).unwrap().outcome
+        };
+        run(
+            "w",
+            Command::WorkspaceRegister {
+                workspace_id: "work".into(),
+                root: "/repos/work".into(),
+            },
+        );
+        let thirty_seconds_ago_on_the_wall_clock = wall_now_ms() - 30_000;
+        let outcomes = [
+            run(
+                "today",
+                Command::Today {
+                    workspace_id: Some("work".into()),
+                    from_ms: thirty_seconds_ago_on_the_wall_clock,
+                },
+            ),
+            run(
+                "report",
+                Command::Report {
+                    workspace_id: "work".into(),
+                    from_ms: thirty_seconds_ago_on_the_wall_clock,
+                },
+            ),
+            run(
+                "usage",
+                Command::Usage {
+                    workspace_id: Some("work".into()),
+                    from_ms: Some(thirty_seconds_ago_on_the_wall_clock),
+                },
+            ),
+        ];
+        drop(run);
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+        for outcome in outcomes {
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        }
+    }
+
+    #[test]
+    fn report_and_today_until_now_include_an_event_placed_after_a_stall_at_open() {
+        let directory = std::env::temp_dir().join(format!(
+            "langspan-report-until-now-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
+        let run = |store: &mut Store, id: &str, command: Command| {
+            let now = crate::time::clock::now_ms();
+            let outcome = store.execute(id, &command, &command, now).unwrap().outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+            outcome
+        };
+        let alice = "claude-code.alice";
+        run(
+            &mut store,
+            "w",
+            Command::WorkspaceRegister {
+                workspace_id: "work".into(),
+                root: "/repos/work".into(),
+            },
+        );
+        run(
+            &mut store,
+            "s",
+            Command::SessionRegister {
+                session_id: alice.into(),
+                workspace_id: "work".into(),
+                parent: None,
+                headless: false,
+            },
+        );
+        run(
+            &mut store,
+            "p",
+            Command::SessionPrompt {
+                session_id: alice.into(),
+                summary: "carry on".into(),
+                line_digests: Vec::new(),
+            },
+        );
+        run(
+            &mut store,
+            "read",
+            Command::ObserveSource {
+                session_id: alice.into(),
+                files: vec![langspan_core::ObservedFile {
+                    path: "src/lib.rs".into(),
+                    state: langspan_core::FileState::Missing,
+                }],
+                origin: langspan_core::SourceOrigin::Read,
+            },
+        );
+        let report = run(
+            &mut store,
+            "report",
+            Command::Report {
+                workspace_id: "work".into(),
+                from_ms: 0,
+            },
+        );
+        let today = run(
+            &mut store,
+            "today",
+            Command::Today {
+                workspace_id: Some("work".into()),
+                from_ms: 0,
+            },
+        );
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+        let Outcome::Report { report } = report else {
+            panic!("{report:?}");
+        };
+        let reads = report
+            .sessions
+            .iter()
+            .find(|row| row.session_id == alice)
+            .map(|row| row.counts.reads_reported);
+        assert_eq!(reads, Some(1), "{report:#?}");
+        let Outcome::Today { today } = today else {
+            panic!("{today:?}");
+        };
+        let prompts = today
+            .sessions
+            .iter()
+            .find(|row| row.session_id == alice)
+            .map(|row| row.prompts);
+        assert_eq!(prompts, Some(1), "{today:#?}");
+    }
+
+    #[test]
+    fn a_removed_workspace_keeps_no_member_when_no_registration_follows() {
+        let directory = std::env::temp_dir().join(format!(
+            "langspan-report-removed-member-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
+        let run = |store: &mut Store, id: &str, command: Command| {
+            let now = crate::time::clock::now_ms();
+            let outcome = store.execute(id, &command, &command, now).unwrap().outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        };
+        let (alice, bob) = ("claude-code.alice", "claude-code.bob");
+        let workspace = |workspace_id: &str| Command::WorkspaceRegister {
+            workspace_id: workspace_id.into(),
+            root: format!("/repos/{workspace_id}"),
+        };
+        let register = |session: &str| Command::SessionRegister {
+            session_id: session.into(),
+            workspace_id: "work".into(),
+            parent: None,
+            headless: false,
+        };
+        run(&mut store, "w-work", workspace("work"));
+        run(&mut store, "w-elsewhere", workspace("elsewhere"));
+        run(&mut store, "s-alice", register(alice));
+        run(
+            &mut store,
+            "r",
+            Command::WorkspaceRemove {
+                workspace_id: "work".into(),
+                apply: true,
+            },
+        );
+        run(&mut store, "w-work-again", workspace("work"));
+        run(&mut store, "s-bob", register(bob));
+        let window_after_registrations_ms = anchored_now_ms(&store) + 1;
+        let usage_a_second_later_ms = crate::time::clock::now_ms() + 1000;
+        let generation = store.state.generation();
+        let usage = |session: &str| Event::UsageRecorded {
+            session_id: session.into(),
+            workspace_id: "elsewhere".into(),
+            model: None,
+            tokens: langspan_core::TokenCounts {
+                input: 1,
+                output: 1,
+                cache_write: 0,
+                cache_read: 0,
+            },
+            at_ms: usage_a_second_later_ms,
+            generation,
+        };
+        store.commit(&[usage(alice), usage(bob)], None).unwrap();
+        let usage_wall_ms = store
+            .state
+            .clock_anchor()
+            .unwrap()
+            .wall(usage_a_second_later_ms);
+        let outcome = store
+            .report("work", window_after_registrations_ms, usage_wall_ms)
+            .unwrap();
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+        let Outcome::Report { report } = outcome else {
+            panic!("{outcome:?}");
+        };
+        let listed: Vec<&str> = report
+            .sessions
+            .iter()
+            .map(|row| row.session_id.as_str())
+            .collect();
+        assert_eq!(listed, [bob], "{report:#?}");
+    }
+
     /// Review 4704154106: Alice registers in `work` before the newest
     /// events the report reads; among them she reads a file, `work` is
     /// removed and she registers the same session in `elsewhere`. The read
@@ -1173,7 +1461,7 @@ mod tests {
             wall_now_ms()
         ));
         std::fs::create_dir(&directory).unwrap();
-        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
+        let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
         store.today_events = 8;
         let run = |store: &mut Store, id: &str, command: Command| {
             let now = crate::time::clock::now_ms();
@@ -1203,7 +1491,7 @@ mod tests {
             "s-filler",
             register("claude-code.filler", "elsewhere"),
         );
-        let from_ms = wall_now_ms();
+        let from_ms = anchored_now_ms(&store);
         let generation = store.state.generation();
         let filler: Vec<Event> = (0..store.today_events)
             .map(|_| Event::SessionSeen {
@@ -1251,7 +1539,7 @@ mod tests {
                 root: "/repos/work".into(),
             },
         );
-        let to_ms = wall_now_ms() + 1;
+        let to_ms = anchored_now_ms(&store);
         let reads = |store: &Store, workspace: &str| {
             let outcome = store.report(workspace, from_ms, to_ms).unwrap();
             let Outcome::Report { report } = outcome else {
@@ -1298,7 +1586,7 @@ mod tests {
             wall_now_ms()
         ));
         std::fs::create_dir(&directory).unwrap();
-        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
+        let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
         let run = |store: &mut Store, id: &str, command: Command| {
             let now = crate::time::clock::now_ms();
             store.execute(id, &command, &command, now).unwrap();
@@ -1362,7 +1650,7 @@ mod tests {
                 );
             }
         }
-        let from_ms = wall_now_ms();
+        let from_ms = anchored_now_ms(&store);
         let generation = store.state.generation();
         let filler: Vec<Event> = (0..TODAY_EVENTS)
             .map(|_| Event::SessionSeen {
@@ -1389,7 +1677,9 @@ mod tests {
                 trail: None,
             },
         );
-        let outcome = store.report("work", from_ms, wall_now_ms() + 1).unwrap();
+        let outcome = store
+            .report("work", from_ms, anchored_now_ms(&store))
+            .unwrap();
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
         let Outcome::Report { report } = outcome else {
@@ -2021,5 +2311,53 @@ mod tests {
             assert!(!newest_exists, "newest_writer table must roll back");
         }
         std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn an_at_next_build_reopens_the_store_it_created() {
+        for build_version in [
+            "0.56.1-next.20261210153000.ab12cd3",
+            "0.56.1-next.20261210153000.g1234567",
+        ] {
+            let directory = std::env::temp_dir().join(format!(
+                "langspan-at-next-{}-{}-{}",
+                build_version.len(),
+                std::process::id(),
+                wall_now_ms()
+            ));
+            std::fs::create_dir(&directory).unwrap();
+            let path = directory.join("state.sqlite3");
+            let open = || {
+                Store::open_with(
+                    &path,
+                    StoreEnv {
+                        wall_ms: Box::new(|| 1_000),
+                        faults: &faults::NoFaults,
+                        build_version,
+                    },
+                )
+            };
+            drop(open().expect("a fresh store opens"));
+            let reopened = open().unwrap_or_else(|error| {
+                panic!("{build_version} must reopen its own store: {error}")
+            });
+            assert_eq!(reopened.state().generation(), 2, "{build_version}");
+            drop(reopened);
+            let newest: String = Connection::open(&path)
+                .unwrap()
+                .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(newest, build_version);
+            assert_eq!(release(build_version), Some([0, 56, 1]));
+            std::fs::remove_dir_all(&directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn release_refuses_a_version_past_the_bound() {
+        let at_bound = format!("0.56.1-{}", "a".repeat(MAX_VERSION_BYTES - 7));
+        assert_eq!(at_bound.len(), MAX_VERSION_BYTES);
+        assert_eq!(release(&at_bound), Some([0, 56, 1]));
+        assert_eq!(release(&format!("{at_bound}a")), None);
     }
 }

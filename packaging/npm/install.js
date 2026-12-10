@@ -16,14 +16,25 @@ const TARGETS = {
 const MAX_ARCHIVE_BYTES = 268435456;
 const DOWNLOAD_MS = 600000;
 const EXTRACT_MS = 60000;
-const ARCHIVE_LINE = /^([0-9a-f]{64}) [ *](langspan-v(\d+\.\d+\.\d+)-([a-z0-9_]+(?:-[a-z0-9_]+)*)\.tar\.gz)$/;
+const PRERELEASE_IDENTIFIER = '(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)';
+const ARCHIVE_LINE = new RegExp(
+  `^([0-9a-f]{64}) [ *](langspan-v(\\d+\\.\\d+\\.\\d+(?:-${PRERELEASE_IDENTIFIER}(?:\\.${PRERELEASE_IDENTIFIER})*)?)` +
+    `-(${Object.values(TARGETS).join('|')})\\.tar\\.gz)$`,
+);
+const ANY_ARCHIVE_LINE = /^[0-9a-f]{64} [ *]langspan-v(\d+\.\d+\.\d+\S*)\.tar\.gz$/;
+const UNPINNED_TARGET = /^[a-z0-9_]+(?:-[a-z0-9_]+)*$/;
 
 function pinned(sums) {
   const archives = {};
   const versions = new Set();
+  const unpinnedStems = [];
   for (const line of sums.split('\n')) {
     const match = ARCHIVE_LINE.exec(line);
-    if (!match) continue;
+    if (!match) {
+      const other = ANY_ARCHIVE_LINE.exec(line);
+      if (other) unpinnedStems.push(other[1]);
+      continue;
+    }
     const [, digest, name, version, target] = match;
     if (archives[target]) throw new Error(`SHA256SUMS lists two archives for ${target}; it must list one.`);
     archives[target] = { name, digest };
@@ -31,6 +42,11 @@ function pinned(sums) {
   }
   for (const target of Object.values(TARGETS)) {
     if (!archives[target]) throw new Error(`SHA256SUMS lists no archive for ${target}; use the SHA256SUMS of a published release.`);
+  }
+  const [first] = versions;
+  for (const stem of unpinnedStems) {
+    const sameVersion = stem.startsWith(`${first}-`) && UNPINNED_TARGET.test(stem.slice(first.length + 1));
+    versions.add(sameVersion ? first : stem);
   }
   if (versions.size !== 1) throw new Error(`SHA256SUMS lists archives of ${versions.size} versions; it must list one release.`);
   return { version: [...versions][0], archives };

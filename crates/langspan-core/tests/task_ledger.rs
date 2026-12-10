@@ -299,13 +299,242 @@ fn member_briefings_carry_owned_tasks_and_rejoins_add_open_tasks_under_the_cap()
     assert!(after_stop["briefing"].get("tasks").is_none());
 }
 
+fn verify(id: &str) -> Value {
+    let mut command = update(id, "verify");
+    command["evidence"] = json!("late result");
+    command
+}
+
+fn task(state: &mut State) -> Value {
+    send(state, json!({"op":"task_list","session_id":PEER})).0["tasks"][0].clone()
+}
+
+#[test]
+fn a_late_verify_after_a_lead_reopen_is_accepted_while_nobody_claimed_since() {
+    let mut state = setup();
+    assert_eq!(send(&mut state, add(LEAD, "work")).1, 1);
+    assert_eq!(send(&mut state, update(WORKER, "claim")).1, 1);
+    assert_eq!(send(&mut state, update(LEAD, "reopen")).1, 1);
+    assert_eq!(send(&mut state, verify(PEER)).1, 0, "only the former owner");
+    let (out, count) = send(&mut state, verify(WORKER));
+    assert_eq!(count, 1, "{out}");
+    let task = task(&mut state);
+    assert_eq!(task["state"], "verified");
+    assert_eq!(task["owner"], WORKER);
+    assert_eq!(task["evidence"], "late result");
+
+    assert_eq!(send(&mut state, add(LEAD, "released by its owner")).1, 1);
+    let second = |mut c: Value| {
+        c["task_id"] = json!("t2");
+        c
+    };
+    assert_eq!(send(&mut state, second(update(WORKER, "claim"))).1, 1);
+    assert_eq!(send(&mut state, second(update(WORKER, "release"))).1, 1);
+    assert_eq!(send(&mut state, second(verify(WORKER))).1, 0);
+}
+
+#[test]
+fn a_late_verify_after_a_successor_claimed_is_refused_naming_the_successor() {
+    let mut state = setup();
+    assert_eq!(send(&mut state, add(LEAD, "work")).1, 1);
+    assert_eq!(send(&mut state, update(WORKER, "claim")).1, 1);
+    assert_eq!(send(&mut state, update(LEAD, "reopen")).1, 1);
+    assert_eq!(send(&mut state, update(PEER, "claim")).1, 1);
+    for step in ["claimed", "verified", "done"] {
+        match step {
+            "verified" => assert_eq!(send(&mut state, verify(PEER)).1, 1),
+            "done" => assert_eq!(send(&mut state, update(LEAD, "done")).1, 1),
+            _ => {}
+        }
+        let (out, count) = send(&mut state, verify(WORKER));
+        assert_eq!(count, 0, "{step}: {out}");
+        assert_eq!(out["code"], "invalid_task");
+        let message = out["message"].as_str().unwrap();
+        assert!(message.contains(PEER), "{step}: {message}");
+        assert_eq!(task(&mut state)["owner"], PEER);
+    }
+    assert_eq!(send(&mut state, update(LEAD, "reopen")).1, 1);
+    assert_eq!(send(&mut state, verify(WORKER)).1, 0);
+}
+
+#[test]
+fn a_late_verify_after_an_intervening_claim_and_release_is_refused_naming_it() {
+    let mut state = setup();
+    assert_eq!(send(&mut state, add(LEAD, "work")).1, 1);
+    assert_eq!(send(&mut state, update(WORKER, "claim")).1, 1);
+    assert_eq!(send(&mut state, update(LEAD, "reopen")).1, 1);
+    assert_eq!(send(&mut state, update(PEER, "claim")).1, 1);
+    assert_eq!(send(&mut state, update(PEER, "release")).1, 1);
+    let (out, count) = send(&mut state, verify(WORKER));
+    assert_eq!(count, 0, "{out}");
+    assert_eq!(out["code"], "invalid_task");
+    assert_eq!(
+        out["message"],
+        format!(
+            "refused: t1 was claimed by {PEER} after your claim and released; claim it again to verify"
+        )
+    );
+    let task = task(&mut state);
+    assert_eq!(task["state"], "open");
+    assert!(task["owner"].is_null());
+    assert_eq!(send(&mut state, update(WORKER, "claim")).1, 1);
+    assert_eq!(send(&mut state, verify(WORKER)).1, 1);
+}
+
+#[test]
+fn reopening_a_done_task_rejects_its_result_and_opens_no_late_verify() {
+    let mut state = setup();
+    assert_eq!(send(&mut state, add(LEAD, "work")).1, 1);
+    assert_eq!(send(&mut state, update(WORKER, "claim")).1, 1);
+    assert_eq!(send(&mut state, verify(WORKER)).1, 1);
+    assert_eq!(send(&mut state, update(LEAD, "done")).1, 1);
+    assert_eq!(send(&mut state, update(LEAD, "reopen")).1, 1);
+    let (out, count) = send(&mut state, verify(WORKER));
+    assert_eq!(count, 0, "{out}");
+    assert_eq!(out["code"], "invalid_task");
+    assert_eq!(task(&mut state)["state"], "open");
+
+    assert_eq!(send(&mut state, add(LEAD, "verified then reopened")).1, 1);
+    let second = |mut c: Value| {
+        c["task_id"] = json!("t2");
+        c
+    };
+    assert_eq!(send(&mut state, second(update(WORKER, "claim"))).1, 1);
+    assert_eq!(send(&mut state, second(update(LEAD, "reopen"))).1, 1);
+    assert_eq!(send(&mut state, second(verify(WORKER))).1, 1);
+    assert_eq!(send(&mut state, second(update(LEAD, "reopen"))).1, 1);
+    assert_eq!(send(&mut state, second(verify(WORKER))).1, 0);
+}
+
+#[test]
+fn only_a_refusal_caused_by_another_claim_names_its_holder() {
+    let mut state = setup();
+    assert_eq!(send(&mut state, add(LEAD, "work")).1, 1);
+    assert_eq!(send(&mut state, update(PEER, "claim")).1, 1);
+    let named = |state: &mut State, command: Value| {
+        let (out, count) = send(state, command);
+        assert_eq!(count, 0, "{out}");
+        out["message"].as_str().unwrap().to_owned()
+    };
+    assert!(named(&mut state, verify(WORKER)).contains(PEER));
+    assert!(!named(&mut state, update(WORKER, "done")).contains(PEER));
+    assert!(!named(&mut state, update(WORKER, "reopen")).contains(PEER));
+    assert_eq!(send(&mut state, verify(PEER)).1, 1);
+    assert_eq!(send(&mut state, update(LEAD, "done")).1, 1);
+    assert_eq!(
+        named(&mut state, verify(WORKER)),
+        format!("This member cannot make that change: {PEER} completed task t1.")
+    );
+    assert!(!named(&mut state, update(WORKER, "done")).contains(PEER));
+}
+
+#[test]
+fn replaying_an_intervening_claim_and_release_reaches_the_same_refusal() {
+    let base = setup();
+    let mut live = base.clone();
+    let mut log = Vec::new();
+    for command in [
+        add(LEAD, "work"),
+        update(WORKER, "claim"),
+        update(LEAD, "reopen"),
+        update(PEER, "claim"),
+        update(PEER, "release"),
+    ] {
+        let command = serde_json::from_value(command).unwrap();
+        let decision = decide(&live, &command, "request", 10);
+        for event in &decision.events {
+            apply(&mut live, event).unwrap();
+        }
+        log.extend(decision.events);
+    }
+    assert_eq!(log.len(), 5);
+    let mut replayed = base.clone();
+    for event in &log {
+        apply(&mut replayed, event).unwrap();
+    }
+    assert_eq!(replayed, live);
+    let mut restored: State = serde_json::from_value(serde_json::to_value(&live).unwrap()).unwrap();
+    assert_eq!(restored, live);
+    for state in [&mut live, &mut replayed, &mut restored] {
+        let (out, count) = send(state, verify(WORKER));
+        assert_eq!(count, 0);
+        assert!(out["message"].as_str().unwrap().contains(PEER), "{out}");
+    }
+    let late_across_a_later_claim = json!({"type":"task_changed","swarm_id":"s","task_id":"t1","to":"verified",
+        "owner":WORKER,"evidence":"late result","reason":null,"by":WORKER,"at_ms":10});
+    let before = replayed.clone();
+    assert!(
+        apply(
+            &mut replayed,
+            &serde_json::from_value(late_across_a_later_claim).unwrap()
+        )
+        .is_err()
+    );
+    assert_eq!(replayed, before);
+}
+
+#[test]
+fn replaying_the_event_log_reaches_the_same_ledger_after_a_late_verify() {
+    let base = setup();
+    let mut live = base.clone();
+    let mut log = Vec::new();
+    let late = verify(WORKER);
+    for command in [
+        add(LEAD, "work"),
+        update(WORKER, "claim"),
+        update(LEAD, "reopen"),
+        late.clone(),
+        update(LEAD, "reopen"),
+        update(PEER, "claim"),
+    ] {
+        let command = serde_json::from_value(command).unwrap();
+        let decision = decide(&live, &command, "request", 10);
+        for event in &decision.events {
+            apply(&mut live, event).unwrap();
+        }
+        log.extend(decision.events);
+    }
+    assert_eq!(log.len(), 6, "the late verify must be recorded");
+    let mut replayed = base.clone();
+    for event in &log {
+        apply(&mut replayed, event).unwrap();
+    }
+    assert_eq!(replayed, live);
+    let restored: State = serde_json::from_value(serde_json::to_value(&live).unwrap()).unwrap();
+    assert_eq!(restored, live);
+    assert_eq!(send(&mut live, late.clone()).1, 0);
+    assert_eq!(send(&mut replayed, late).1, 0);
+
+    let mut forged_by_a_session_that_never_held_it = serde_json::to_value(&log[3]).unwrap();
+    let forged = &mut forged_by_a_session_that_never_held_it;
+    assert_eq!(forged["to"], "verified");
+    forged["by"] = json!(PEER);
+    forged["owner"] = json!(PEER);
+    let mut other = base.clone();
+    for event in &log[..3] {
+        apply(&mut other, event).unwrap();
+    }
+    let before = other.clone();
+    assert!(
+        apply(
+            &mut other,
+            &serde_json::from_value(forged_by_a_session_that_never_held_it).unwrap()
+        )
+        .is_err()
+    );
+    assert_eq!(other, before);
+}
+
 proptest! {
     #[test]
     fn commands_follow_the_table(steps in prop::collection::vec((0usize..3, 0usize..6), 0..64)) {
         let mut state = setup();
         assert_eq!(send(&mut state, add(LEAD, "work")).1, 1);
         let mut status = "open";
-        let mut owner = None;
+        let mut owner: Option<&str> = None;
+        let mut epoch = 0u64;
+        let mut last_claimer: Option<&str> = None;
+        let mut lapsed =std::collections::BTreeMap::<&str, u64>::new();
         let prefix = [(1,0),(1,2),(1,3),(0,3),(0,5)];
         for (actor, op) in prefix.into_iter().chain(steps) {
             let id = [LEAD,WORKER,PEER][actor];
@@ -315,10 +544,11 @@ proptest! {
             if action == "block" { command["reason"] = json!("waiting"); }
             let controls = id == LEAD || owner == Some(id);
             let target = match (status, action) {
-                ("open", "claim") => { owner = Some(id); Some("claimed") },
+                ("open", "claim") => Some("claimed"),
                 ("blocked", "claim") if controls => Some("claimed"),
                 ("claimed", "block") if controls => Some("blocked"),
                 ("claimed", "verify") if controls => Some("verified"),
+                ("open", "verify") if lapsed.get(id) == Some(&epoch) => Some("verified"),
                 ("verified", "done") if id == LEAD => Some("done"),
                 ("claimed" | "blocked", "release") if controls => Some("open"),
                 (_, "reopen") if id == LEAD => Some("open"),
@@ -327,8 +557,40 @@ proptest! {
             let (reply, count) = send(&mut state, command);
             prop_assert_eq!(reply["type"] == "task_ledger", target.is_some(), "{} {} {}", id, status, action);
             prop_assert_eq!(count, usize::from(target.is_some_and(|next| next != status)));
-            if let Some(next) = target { status = next; }
-            if status == "open" { owner = None; }
+            let message = reply["message"].as_str().unwrap_or_default();
+            let refused_for_another_claim = matches!(
+                (status, action),
+                ("claimed" | "blocked", "claim" | "block" | "verify" | "release")
+                    | ("verified" | "done", "verify")
+            );
+            if let Some(holder) = owner.filter(|o| target.is_none() && *o != id && id != LEAD) {
+                prop_assert_eq!(message.contains(holder), refused_for_another_claim, "{} {} {}: {}", id, status, action, message);
+                prop_assert_eq!(message.contains("completed"), refused_for_another_claim && status == "done", "{}", message);
+            }
+            if target.is_none() && status == "open" && action == "verify"
+                && lapsed.get(id).is_some_and(|e| *e < epoch)
+            {
+                prop_assert!(message.contains(last_claimer.unwrap()), "{} stale verify: {}", id, message);
+            }
+            if let Some(next) = target {
+                match (status, next) {
+                    ("open", "claimed" | "verified") => owner = Some(id),
+                    (_, "open") if status != "open" => {
+                        let old = owner.take().unwrap();
+                        if old != id && matches!(status, "claimed" | "blocked") {
+                            lapsed.insert(old, epoch);
+                        } else {
+                            lapsed.remove(old);
+                        }
+                    }
+                    _ => {}
+                }
+                if next == "claimed" && status != "claimed" {
+                    epoch += 1;
+                    last_claimer = owner;
+                }
+                status = next;
+            }
             let (list, count) = send(&mut state, json!({"op":"task_list","session_id":PEER}));
             prop_assert_eq!(count, 0);
             let task = &list["tasks"][0];

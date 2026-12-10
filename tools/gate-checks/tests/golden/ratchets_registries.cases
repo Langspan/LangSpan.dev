@@ -1,0 +1,840 @@
+blob 0 raw 28
+[package]
+name = "langspan"
+
+blob 1 raw 24
+[package]
+name = "core"
+
+blob 2 raw 0
+
+blob 3 raw 197
+def helper():
+    failures = []
+    failures += []
+    return failures
+
+def check(root):
+    failures, improvements = [], []
+    failures += []
+    failures += []
+    return failures, improvements
+
+blob 4 raw 161
+namespace	a	utility
+namespace	b	utility
+namespace	mcp	interface
+namespace	swarm	application
+namespace	install	infrastructure
+role	a::x	module
+allow	a	b
+only	b	a
+
+blob 5 raw 261
+# Catch-all registry ceilings.
+src/mcp.rs	mcp_tool_names	2
+src/swarm/hosts.rs	host_literals	2
+src/install.rs	vendor_match_arms	3
+scripts/ratchets.py	check_rule_calls	2
+scripts/ratchets/namespaces.tsv	role_and_allow_rows	2
+tests/support/mod.rs	non_blank_lines	3
+
+blob 6 raw 243
+impl Vendor {
+    fn kind(self) -> u8 {
+        match self {
+            Self::ClaudeCode => 1,
+            Self::Cursor | Self::Hermes => 2,
+            _ => 0,
+        }
+    }
+}
+fn outside(v: Vendor) -> bool {
+    v == Vendor::Antigravity
+}
+
+blob 7 raw 14
+mod a;
+mod b;
+
+blob 8 raw 63
+fn tools() { let _ = ("langspan_status", "langspan_events"); }
+
+blob 9 raw 180
+struct Host { id: &'static str }
+impl Host { fn id(&self) -> &str { self.id } }
+const CLAUDE: Host = Host { id: "claude" };
+const HOSTS: &[Host] = &[CLAUDE, Host { id: "codex" }];
+
+blob 10 raw 29
+mod a;
+
+mod b;
+pub use a::*;
+
+blob 11 raw 7
+--check
+blob 12 raw 6
+<root>
+blob 13 raw 39
+ratchets: 0 failed, 0 can be tightened
+
+blob 14 raw 28
+src/mcp.rs	mcp_tool_names	2
+
+blob 15 raw 38
+const ONLY: &str = "langspan_status";
+
+blob 16 raw 248
+improved: src/mcp.rs: 1 `"langspan_` MCP tool name occurrences, ceiling 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/registries.tsv`
+ratchets: 0 failed, 1 can be tightened
+
+blob 17 raw 299
+def helper():
+    failures = []
+    failures += []
+    return failures
+
+def check(root):
+    failures, improvements = [], []
+    failures += []
+    failures += []
+    grown, shrunk = _extra(root)
+    failures, improvements = failures + grown, improvements + shrunk
+    return failures, improvements
+
+blob 18 raw 39
+scripts/ratchets.py	check_rule_calls	2
+
+blob 19 raw 193
+FAILED: scripts/ratchets.py: 3 rule calls inside `check()`, ceiling 2; put the new item in its own file/module instead of growing this catch-all registry
+ratchets: 1 failed, 0 can be tightened
+
+blob 20 raw 35
+src/swarm/hosts.rs	host_literals	2
+
+blob 21 raw 260
+struct Host { id: &'static str }
+impl Host { fn id(&self) -> &str { self.id } }
+const CLAUDE: Host = Host { id: "claude" };
+const HOSTS: &[Host] = &[CLAUDE, Host { id: "codex" }];
+#[cfg(test)]
+mod tests {
+    fn test_host() -> Host { Host { id: "helper" } }
+}
+
+blob 22 raw 26
+src/mcp.rs	mcp_tool_names
+
+blob 23 raw 243
+ratchets: scripts/ratchets/registries.tsv:1: expected `PATH\tMETRIC\tN`, tab-separated with metric in (mcp_tool_names, host_literals, vendor_match_arms, check_rule_calls, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs\tmcp_tool_names'
+
+blob 24 raw 30
+src/mcp.rs	mcp_tool_names	two
+
+blob 25 raw 248
+ratchets: scripts/ratchets/registries.tsv:1: expected `PATH\tMETRIC\tN`, tab-separated with metric in (mcp_tool_names, host_literals, vendor_match_arms, check_rule_calls, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs\tmcp_tool_names\ttwo'
+
+blob 26 raw 28
+src/mcp.rs	unknown_metric	2
+
+blob 27 raw 246
+ratchets: scripts/ratchets/registries.tsv:1: expected `PATH\tMETRIC\tN`, tab-separated with metric in (mcp_tool_names, host_literals, vendor_match_arms, check_rule_calls, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs\tunknown_metric\t2'
+
+blob 28 raw 56
+src/mcp.rs	mcp_tool_names	2
+src/mcp.rs	mcp_tool_names	2
+
+blob 29 raw 98
+ratchets: scripts/ratchets/registries.tsv:2: duplicate registry row 'src/mcp.rs' 'mcp_tool_names'
+
+blob 30 raw 32
+src/missing.rs	mcp_tool_names	0
+
+blob 31 raw 220
+FAILED: scripts/ratchets/registries.tsv: watched file src/missing.rs is missing (metric mcp_tool_names, ceiling 0); restore src/missing.rs or update scripts/ratchets/registries.tsv
+ratchets: 1 failed, 0 can be tightened
+
+blob 32 raw 9
+--tighten
+blob 33 raw 31
+scripts/ratchets/registries.tsv
+blob 34 raw 6
+--root
+blob 35 raw 98
+ratchets: scripts/ratchets/registries.tsv: watched file src/missing.rs is missing; cannot tighten
+
+blob 36 raw 101
+fn tools() { let _ = ("langspan_status", "langspan_events"); }
+const EXTRA: &str = "langspan_extra";
+
+blob 37 raw 195
+FAILED: src/mcp.rs: 3 `"langspan_` MCP tool name occurrences, ceiling 2; put the new item in its own file/module instead of growing this catch-all registry
+ratchets: 1 failed, 0 can be tightened
+
+blob 38 raw 220
+struct Host { id: &'static str }
+impl Host { fn id(&self) -> &str { self.id } }
+const CLAUDE: Host = Host { id: "claude" };
+const HOSTS: &[Host] = &[CLAUDE, Host { id: "codex" }];
+const EXTRA: Host = Host { id: "agy" };
+
+blob 39 raw 200
+FAILED: src/swarm/hosts.rs: 3 production `Host {` struct literals, ceiling 2; put the new item in its own file/module instead of growing this catch-all registry
+ratchets: 1 failed, 0 can be tightened
+
+blob 40 raw 35
+src/install.rs	vendor_match_arms	3
+
+blob 41 raw 324
+impl Vendor {
+    fn kind(self) -> u8 {
+        match self {
+            Self::ClaudeCode => 1,
+            Self::Cursor | Self::Hermes => 2,
+            _ => 0,
+        }
+    }
+}
+fn outside(v: Vendor) -> bool {
+    v == Vendor::Antigravity
+}
+impl Vendor { fn extra(self) -> u8 { match self { Self::Codex => 1, _ => 0 } } }
+
+blob 42 raw 191
+FAILED: src/install.rs: 4 `Vendor` match-arm occurrences, ceiling 3; put the new item in its own file/module instead of growing this catch-all registry
+ratchets: 1 failed, 0 can be tightened
+
+blob 43 raw 216
+def helper():
+    failures = []
+    failures += []
+    return failures
+
+def check(root):
+    failures, improvements = [], []
+    failures += []
+    failures += []
+    failures += []
+    return failures, improvements
+
+blob 44 raw 171
+namespace	a	utility
+namespace	b	utility
+namespace	mcp	interface
+namespace	swarm	application
+namespace	install	infrastructure
+role	a::x	module
+allow	a	b
+only	b	a
+allow	b	a
+
+blob 45 raw 54
+scripts/ratchets/namespaces.tsv	role_and_allow_rows	2
+
+blob 46 raw 201
+FAILED: scripts/ratchets/namespaces.tsv: 3 `role` and `allow` rows, ceiling 2; put the new item in its own file/module instead of growing this catch-all registry
+ratchets: 1 failed, 0 can be tightened
+
+blob 47 raw 39
+tests/support/mod.rs	non_blank_lines	3
+
+blob 48 raw 43
+mod a;
+
+mod b;
+pub use a::*;
+pub use b::*;
+
+blob 49 raw 182
+FAILED: tests/support/mod.rs: 4 non-blank lines, ceiling 3; put the new item in its own file/module instead of growing this catch-all registry
+ratchets: 1 failed, 0 can be tightened
+
+blob 50 raw 117
+# Keep header comment.
+  # Keep indented comment.
+src/mcp.rs	mcp_tool_names	2
+tests/support/mod.rs	non_blank_lines	2
+
+blob 51 raw 117
+# Keep header comment.
+  # Keep indented comment.
+src/mcp.rs	mcp_tool_names	1
+tests/support/mod.rs	non_blank_lines	2
+
+blob 52 raw 70
+const A: &str = "langspan_status";
+const B: &str = "langspan_events";
+
+blob 53 raw 195
+FAILED: src/mcp.rs: 2 `"langspan_` MCP tool name occurrences, ceiling 1; put the new item in its own file/module instead of growing this catch-all registry
+ratchets: 1 failed, 0 can be tightened
+
+blob 54 raw 1500
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+const X: &str = "langspan_a";
+
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets.py
+file - 4 scripts/ratchets/namespaces.tsv
+file - 5 scripts/ratchets/registries.tsv
+dir src/a
+dir src/swarm
+file - 2 src/a.rs
+file - 2 src/b.rs
+file - 6 src/install.rs
+file - 7 src/lib.rs
+file - 8 src/mcp.rs
+file - 2 src/swarm.rs
+file - 2 src/a/x.rs
+file - 9 src/swarm/hosts.rs
+dir tests/support
+file - 10 tests/support/mod.rs
+arg 11
+arg 12
+code 0
+stdout 13
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 14 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+file - 15 src/mcp.rs
+arg 11
+arg 12
+code 0
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 14 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+file - 15 src/mcp.rs
+arg 11
+arg 12
+code 0
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 17 scripts/ratchets.py
+file - 18 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+arg 11
+arg 12
+code 1
+stdout 19
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 20 scripts/ratchets/registries.tsv
+dir src/swarm
+file - 7 src/lib.rs
+file - 2 src/swarm.rs
+file - 21 src/swarm/hosts.rs
+arg 11
+arg 12
+code 0
+stdout 13
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 22 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+file - 2 src/mcp.rs
+arg 11
+arg 12
+code 2
+stdout 2
+stderr 23
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 24 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+file - 2 src/mcp.rs
+arg 11
+arg 12
+code 2
+stdout 2
+stderr 25
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 26 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+file - 2 src/mcp.rs
+arg 11
+arg 12
+code 2
+stdout 2
+stderr 27
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 28 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+file - 2 src/mcp.rs
+arg 11
+arg 12
+code 2
+stdout 2
+stderr 29
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 30 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+arg 11
+arg 12
+code 1
+stdout 31
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 30 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+arg 11
+arg 12
+code 1
+stdout 31
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 30 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+arg 32
+arg 33
+arg 34
+arg 12
+code 2
+stdout 2
+stderr 35
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 30 scripts/ratchets/registries.tsv
+after-file - 7 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 14 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+file - 36 src/mcp.rs
+arg 11
+arg 12
+code 1
+stdout 37
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 20 scripts/ratchets/registries.tsv
+dir src/swarm
+file - 7 src/lib.rs
+file - 2 src/swarm.rs
+file - 38 src/swarm/hosts.rs
+arg 11
+arg 12
+code 1
+stdout 39
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 40 scripts/ratchets/registries.tsv
+file - 41 src/install.rs
+file - 7 src/lib.rs
+arg 11
+arg 12
+code 1
+stdout 42
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 43 scripts/ratchets.py
+file - 18 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+arg 11
+arg 12
+code 1
+stdout 19
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 44 scripts/ratchets/namespaces.tsv
+file - 45 scripts/ratchets/registries.tsv
+dir src/a
+file - 2 src/a.rs
+file - 2 src/b.rs
+file - 2 src/install.rs
+file - 7 src/lib.rs
+file - 2 src/mcp.rs
+file - 2 src/swarm.rs
+file - 2 src/a/x.rs
+arg 11
+arg 12
+code 1
+stdout 46
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 47 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+dir tests/support
+file - 48 tests/support/mod.rs
+arg 11
+arg 12
+code 1
+stdout 49
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 50 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+file - 15 src/mcp.rs
+dir tests/support
+file - 7 tests/support/mod.rs
+arg 32
+arg 33
+arg 34
+arg 12
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-dir tests
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 51 scripts/ratchets/registries.tsv
+after-file - 7 src/lib.rs
+after-file - 15 src/mcp.rs
+after-dir tests/support
+after-file - 7 tests/support/mod.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 51 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+file - 15 src/mcp.rs
+dir tests/support
+file - 7 tests/support/mod.rs
+arg 11
+arg 12
+code 0
+stdout 13
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 51 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+file - 52 src/mcp.rs
+dir tests/support
+file - 7 tests/support/mod.rs
+arg 32
+arg 33
+arg 34
+arg 12
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-dir tests
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 51 scripts/ratchets/registries.tsv
+after-file - 7 src/lib.rs
+after-file - 52 src/mcp.rs
+after-dir tests/support
+after-file - 7 tests/support/mod.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 51 scripts/ratchets/registries.tsv
+file - 7 src/lib.rs
+file - 52 src/mcp.rs
+dir tests/support
+file - 7 tests/support/mod.rs
+arg 11
+arg 12
+code 1
+stdout 53
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 7 src/lib.rs
+file - 54 src/mcp.rs
+arg 11
+arg 12
+code 0
+stdout 13
+stderr 2
+end

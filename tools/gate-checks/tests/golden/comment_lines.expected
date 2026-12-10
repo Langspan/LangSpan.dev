@@ -1,0 +1,15 @@
+tests/fixtures/indexing.rs:1:rs
+tests/fixtures/indexing.rs:9:rs
+tests/fixtures/indexing.rs:10:rs
+tests/fixtures/indexing.rs:11:rs
+tests/fixtures/indexing.rs:12:rs
+tests/fixtures/indexing.rs:13:rs
+tests/fixtures/indexing.rs:14:rs
+tests/fixtures/indexing.rs:15:rs
+tests/fixtures/indexing.rs:26:rs
+tests/fixtures/lexing.rs:1:rs
+tests/fixtures/lexing.rs:2:rs-doc
+tests/fixtures/lexing.rs:8:rs
+tests/fixtures/paths.rs:1:rs
+tests/fixtures/paths.rs:2:rs
+tests/fixtures/paths.rs:15:rs

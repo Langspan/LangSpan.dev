@@ -725,6 +725,7 @@ impl AdmitTool {
             whole_file,
             keys,
             called,
+            git_ignored: None,
         }
     }
 }

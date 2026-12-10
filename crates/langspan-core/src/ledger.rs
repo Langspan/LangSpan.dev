@@ -51,6 +51,47 @@ pub struct LedgerTask {
     pub reason: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct ClaimHistory {
+    epoch: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_claimer: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    taken_back_at_epoch: BTreeMap<String, u64>,
+}
+
+impl ClaimHistory {
+    fn may_verify_late(&self, by: &str) -> bool {
+        self.taken_back_at_epoch.get(by) == Some(&self.epoch)
+    }
+
+    fn later_claimer_than(&self, by: &str) -> Option<&str> {
+        self.taken_back_at_epoch
+            .get(by)
+            .filter(|e| **e < self.epoch)
+            .and(self.last_claimer.as_deref())
+    }
+
+    fn record(&mut self, old: &LedgerTask, new: &LedgerTask, by: &str) {
+        if new.state == TaskState::Claimed && old.state != TaskState::Claimed {
+            self.epoch += 1;
+            self.last_claimer.clone_from(&new.owner);
+        }
+        if new.state == TaskState::Open
+            && old.state != TaskState::Open
+            && let Some(owner) = &old.owner
+        {
+            let claim_taken_back =
+                owner != by && matches!(old.state, TaskState::Claimed | TaskState::Blocked);
+            if claim_taken_back {
+                self.taken_back_at_epoch.insert(owner.clone(), self.epoch);
+            } else {
+                self.taken_back_at_epoch.remove(owner);
+            }
+        }
+    }
+}
+
 fn invalid(message: &str) -> CoreError {
     error("invalid_task", message)
 }
@@ -128,19 +169,55 @@ impl LedgerTask {
         action: TaskAction,
         evidence: Option<&str>,
         reason: Option<&str>,
+        claims: Option<&ClaimHistory>,
     ) -> Result<Self, CoreError> {
         let controls = lead || self.owner.as_deref() == Some(by);
+        let lapsed = claims.is_some_and(|c| c.may_verify_late(by));
         let state = match (self.state, action) {
             (TaskState::Open, TaskAction::Claim) => TaskState::Claimed,
             (TaskState::Blocked, TaskAction::Claim) if controls => TaskState::Claimed,
             (TaskState::Claimed, TaskAction::Block) if controls => TaskState::Blocked,
             (TaskState::Claimed, TaskAction::Verify) if controls => TaskState::Verified,
+            (TaskState::Open, TaskAction::Verify) if lapsed => TaskState::Verified,
             (TaskState::Blocked | TaskState::Claimed, TaskAction::Release) if controls => {
                 TaskState::Open
             }
             (TaskState::Verified, TaskAction::Done) if lead => TaskState::Done,
             (_, TaskAction::Reopen) if lead => TaskState::Open,
             _ => {
+                let refused_for_another_claim = matches!(
+                    (self.state, action),
+                    (
+                        TaskState::Claimed | TaskState::Blocked,
+                        TaskAction::Claim
+                            | TaskAction::Block
+                            | TaskAction::Verify
+                            | TaskAction::Release
+                    ) | (TaskState::Verified | TaskState::Done, TaskAction::Verify)
+                );
+                let holder = self.owner.as_deref().filter(|o| !lead && *o != by);
+                if let Some(holder) = holder.filter(|_| refused_for_another_claim) {
+                    let task = &self.task_id;
+                    return Err(invalid(&if self.state == TaskState::Done {
+                        format!(
+                            "This member cannot make that change: {holder} completed task {task}."
+                        )
+                    } else {
+                        format!(
+                            "This member cannot make that change: {holder} holds task {task}, which is {}.",
+                            self.state.as_str()
+                        )
+                    }));
+                }
+                let later = claims.and_then(|c| c.later_claimer_than(by));
+                if let (TaskState::Open, TaskAction::Verify, Some(later)) =
+                    (self.state, action, later)
+                {
+                    return Err(invalid(&format!(
+                        "refused: {} was claimed by {later} after your claim and released; claim it again to verify",
+                        self.task_id
+                    )));
+                }
                 return Err(invalid(
                     "This member cannot make that change from the current task state. List the tasks to check the owner and state.",
                 ));
@@ -162,7 +239,7 @@ impl LedgerTask {
         }
         let owner = match (self.state, state) {
             (_, TaskState::Open) => None,
-            (TaskState::Open, TaskState::Claimed) => Some(by.to_owned()),
+            (TaskState::Open, TaskState::Claimed | TaskState::Verified) => Some(by.to_owned()),
             _ => self.owner.clone(),
         };
         Ok(Self {
@@ -230,6 +307,7 @@ pub(crate) fn decide_task(
                 *action,
                 evidence.as_deref(),
                 reason.as_deref(),
+                swarm.claim_history(task_id),
             )?;
             let event =
                 (&task != old).then(|| task.changed_event(&swarm.swarm_id, session_id, at_ms));
@@ -302,6 +380,7 @@ pub(crate) fn apply_task(state: &mut State, event: &Event) -> Result<(), CoreErr
             at_ms,
             ..
         } => {
+            let mut claims = swarm.claim_history(task_id).cloned().unwrap_or_default();
             let old = swarm
                 .ledger
                 .iter_mut()
@@ -316,13 +395,17 @@ pub(crate) fn apply_task(state: &mut State, event: &Event) -> Result<(), CoreErr
                 TaskState::Done => TaskAction::Done,
             };
             let supplied = evidence.as_deref().filter(|_| *to != TaskState::Done);
-            let task = old.change(by, lead, action, supplied, reason.as_deref())?;
+            let task = old.change(by, lead, action, supplied, reason.as_deref(), Some(&claims))?;
             if task == *old || task.changed_event(swarm_id, by, *at_ms) != *event {
                 return Err(invalid(
                     "The recorded task change does not match the transition.",
                 ));
             }
+            claims.record(old, &task, by);
             *old = task;
+            if claims != ClaimHistory::default() {
+                swarm.set_claim_history(task_id, claims);
+            }
         }
         _ => return Err(error("invalid_event", "Expected a task ledger event.")),
     }

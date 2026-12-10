@@ -30,11 +30,11 @@ The owner adopted Lauren Tan's recommendations ([SRC-017](engineering/sources.md
 | Principle | Meaning and application to LangSpan | Acceptance criterion |
 | --- | --- | --- |
 | Inverted pyramid | Invest in the codebase and static checks before text or orchestration. | Convention: a change that adds a rule to a doc or skill names the stronger layer it considered and why it can't hold the rule. |
-| Codebase as the prompt | Agents copy what they find. Block new instances of a bad pattern, then shrink the old ones. | `scripts/ratchets.py`, run by `tests/ratchets.rs`, and `scripts/fixed-sleeps.py`. |
-| Restricted APIs | Allow a hazardous API only inside the one abstraction that handles it. | `tests/ratchets.rs` runs the bans under `scripts/ratchets/rules/` through `scripts/ratchets.py`. |
-| Structural boundaries | Folder structure states ownership; dependency rules state layering. | `crates/langspan-core/tests/architecture.rs` and the module-dependency ratchet in `scripts/ratchets.py`. |
-| Timers as a symptom | A sleep added to make something work hides an ordering conflict; wait on an observable event. | `scripts/fixed-sleeps.py` and the sleep ratchet, `scripts/ratchets/rules/restricted_apis.py`, run by `scripts/ratchets.py`. |
-| Code over comments | Put the information in a name, type, test or diagnostic ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)). | The comment ratchet, `scripts/ratchets/rules/comments.py`, run by `tests/ratchets.rs`. |
+| Codebase as the prompt | Agents copy what they find. Block new instances of a bad pattern, then shrink the old ones. | `tools/gate-checks`, run by `tests/ratchets.rs`, and `scripts/fixed-sleeps.py`. |
+| Restricted APIs | Allow a hazardous API only inside the one abstraction that handles it. | `tests/ratchets.rs` runs the bans in `tools/gate-checks/src/rules/restricted.rs`. |
+| Structural boundaries | Folder structure states ownership; dependency rules state layering. | `crates/langspan-core/tests/architecture.rs` and the module-dependency ratchet in `tools/gate-checks`. |
+| Timers as a symptom | A sleep added to make something work hides an ordering conflict; wait on an observable event. | `scripts/fixed-sleeps.py` and the sleep ratchet, `tools/gate-checks/src/rules/restricted.rs`. |
+| Code over comments | Put the information in a name, type, test or diagnostic ([ADR 0064](adr/0064-block-code-comments-in-favor-of-checks.md)). | The comment ratchet, `tools/gate-checks/src/rules/comments.rs`, run by `tests/ratchets.rs`. |
 | Actionable diagnostics | A check's failure says what broke, where, and how to fix the cause. | Convention: no tool judges a message; a reviewer runs each new check on a violation and reads it. |
 | Review by evidence | Review recordings, charts, model results and test counts, not prose. | Convention: no check reads an artifact. |
 | Runtime verification | Run the change with the tools a person debugs with. | `tests/tmux.rs` and `scripts/dashboard-browser-check.mjs`. |
@@ -94,12 +94,12 @@ Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story
 | --- | --- | --- |
 | DRY | Each rule, formula and wire format has one owner. | Convention: no tool tells a second copy from look-alike code; `tests/cli_transcript.rs` catches drifting outputs. |
 | SOLID, adapted to Rust | A port is a trait or function argument; an adapter implements it. | `crates/langspan-core/tests/architecture.rs`. |
-| Separation of concerns | The pure core decides; adapters do I/O. | `crates/langspan-core/tests/architecture.rs` and `scripts/ratchets.py`. |
-| High cohesion, low coupling | Split by concern, not by line count. | `scripts/ratchets.py`. |
-| Information hiding | Private or `pub(crate)` unless another crate needs it. | `scripts/ratchets.py` and the `unreachable_pub` lint in `src/lib.rs`. |
+| Separation of concerns | The pure core decides; adapters do I/O. | `crates/langspan-core/tests/architecture.rs` and `tools/gate-checks`. |
+| High cohesion, low coupling | Split by concern, not by line count. | `tools/gate-checks`. |
+| Information hiding | Private or `pub(crate)` unless another crate needs it. | `tools/gate-checks` and the `unreachable_pub` lint in `src/lib.rs`. |
 | Design by contract | Parse input into typed, size-bounded structures at the edge. | `tests/parser_properties.rs` and `tests/protocol.rs`. |
 | Fail fast | Input-driven code returns an actionable error; unparseable stored data stops the load. | `scripts/check.sh` panic lints and `tests/store.rs`. |
-| Defense in depth | A safety control denies when it fails. | `deny.toml`, `scripts/advisory-ignores.py` and `scripts/content-check.py`. |
+| Defense in depth | A safety control denies when it fails. | `deny.toml`, `scripts/advisory-ignores.py` and `tools/gate-checks`. |
 | KISS | The least code that solves the problem. | Convention: no tool judges simplicity. |
 | YAGNI | No abstraction before its second use. | Convention: no tool sees an unused option; `scripts/check.sh` runs `cargo machete`. |
 

@@ -51,6 +51,8 @@ const STRICT: &[&str] = &[
     "interface-observed-outcome-v10.json /outcome/notice",
     "interface-observed-outcome-v10.json /outcome/notice/changes/N",
     "keys-reported-outcome-v10.json /outcome/keys/N",
+    "lead-write-outcome-v10.json /outcome/starting/N",
+    "lead-write-outcome-v10.json /outcome/workers/N",
     "keys-reported-outcome-v10.json /outcome/keys/N/key",
     "landed-outcome-v10.json /outcome/landing",
     "landed-response-v5.json /outcome/landing",

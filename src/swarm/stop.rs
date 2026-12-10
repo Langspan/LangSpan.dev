@@ -8,19 +8,101 @@ use langspan_core::{ProcessIdentity, Swarm, SwarmMemberState, SwarmPane};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-pub(super) fn lock_panes(state: &Path, swarm: &str) -> Result<std::fs::File, crate::Error> {
+pub(super) fn stop_lock_wait() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("LANGSPAN_TEST_STOP_LOCK_WAIT_MS")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    Duration::from_secs(5)
+}
+
+pub(super) fn lock_panes(
+    state: &Path,
+    swarm: &str,
+    role: &str,
+    wait: Duration,
+) -> Result<std::fs::File, crate::Error> {
     let dir = state.join("swarm").join("panes");
     crate::fs::local::private_directory(&dir)?;
-    let file = crate::fs::local::private_file(
-        &dir.join(crate::ids::wire_id("pane-lock", &[swarm])),
-        true,
-    )?;
-    file.try_lock().map_err(|e| {
+    let path = dir.join(crate::ids::wire_id("pane-lock", &[swarm]));
+    let file = crate::fs::local::private_file(&path, true)?;
+    let mut waiting = false;
+    let mut attempt = || match file.try_lock() {
+        Ok(()) => Ok(Some(())),
+        Err(std::fs::TryLockError::WouldBlock) => {
+            if !std::mem::replace(&mut waiting, true) {
+                announce_wait_to_test();
+            }
+            Ok(None)
+        }
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    };
+    let failed = |e: std::io::Error| {
         format!(
             "Cannot change panes for swarm {swarm} ({e}). Retry after its pane operation finishes."
         )
-    })?;
+    };
+    let deadline = Instant::now() + wait;
+    if bounded::poll_until(deadline, Duration::from_millis(25), &mut attempt)
+        .map_err(failed)?
+        .is_none()
+    {
+        let holder = holder_while_locked(&path);
+        if attempt().map_err(failed)?.is_none() {
+            return Err(format!(
+                "Cannot change panes for swarm {swarm}: {holder}. Retry after its pane operation finishes."
+            )
+            .into());
+        }
+    }
+    let _unrecorded_holder_reads_as_unknown = record_holder(&file, role);
     Ok(file)
+}
+
+fn record_holder(file: &std::fs::File, role: &str) -> Result<(), crate::Error> {
+    use std::os::unix::fs::FileExt;
+    file.set_len(0)?;
+    let record = serde_json::json!({
+        "identity": crate::process::identify(std::process::id())?,
+        "role": role,
+        "since_ms": crate::store::wall_now_ms(),
+    });
+    file.write_all_at(&serde_json::to_vec(&record)?, 0)?;
+    Ok(())
+}
+
+fn holder_while_locked(path: &Path) -> String {
+    let record = crate::fs::local::read_private(path, 4096)
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    let field = |name: &str| record.as_ref().and_then(|r| r.get(name));
+    let identity = field("identity")
+        .and_then(|i| serde_json::from_value::<ProcessIdentity>(i.clone()).ok())
+        .filter(|i| crate::process::probe(i) == langspan_core::LivenessStatus::Alive);
+    let role = field("role").and_then(serde_json::Value::as_str);
+    let since = field("since_ms").and_then(serde_json::Value::as_u64);
+    match (role, identity, since) {
+        (Some(role), Some(identity), Some(since)) => {
+            let held = Duration::from_millis(crate::store::wall_now_ms().saturating_sub(since));
+            format!(
+                "the {role} process (pid {}) has held its pane lock for {} s",
+                identity.pid,
+                held.as_secs()
+            )
+        }
+        _ => "an unknown process holds its pane lock".into(),
+    }
+}
+
+fn announce_wait_to_test() {
+    #[cfg(debug_assertions)]
+    if let Some(path) = std::env::var_os("LANGSPAN_TEST_PANE_LOCK_WAITING") {
+        let _ = std::fs::write(path, b"");
+    }
 }
 
 fn record_path(state: &Path, swarm: &str, pane: &str, member: &str) -> std::path::PathBuf {
@@ -240,6 +322,75 @@ pub(super) fn close_control(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn lock_state(name: &str) -> std::path::PathBuf {
+        let state =
+            std::env::temp_dir().join(format!("ls-pane-lock-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        crate::fs::local::private_directory(&state).unwrap();
+        state
+    }
+
+    #[test]
+    fn a_held_pane_lock_refusal_names_the_holder_role_and_pid() {
+        let state = lock_state("held");
+        let held = lock_panes(&state, "s", "stop", Duration::ZERO).unwrap();
+        let refusal = lock_panes(&state, "s", "control pane", Duration::from_millis(30))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            refusal,
+            format!(
+                "Cannot change panes for swarm s: the stop process (pid {}) has held its pane lock for 0 s. Retry after its pane operation finishes.",
+                std::process::id()
+            )
+        );
+        drop(held);
+        lock_panes(&state, "s", "control pane", Duration::ZERO).unwrap();
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn a_pane_lock_held_without_a_record_has_an_unknown_holder() {
+        let state = lock_state("unknown");
+        let dir = state.join("swarm").join("panes");
+        crate::fs::local::private_directory(&dir).unwrap();
+        let path = dir.join(crate::ids::wire_id("pane-lock", &["s"]));
+        let older = crate::fs::local::private_file(&path, true).unwrap();
+        older.try_lock().unwrap();
+        assert_eq!(
+            lock_panes(&state, "s", "stop", Duration::ZERO)
+                .unwrap_err()
+                .to_string(),
+            "Cannot change panes for swarm s: an unknown process holds its pane lock. Retry after its pane operation finishes."
+        );
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn a_pane_lock_whose_recorded_holder_is_gone_has_an_unknown_holder() {
+        use std::os::unix::fs::FileExt;
+        let state = lock_state("gone");
+        let dir = state.join("swarm").join("panes");
+        crate::fs::local::private_directory(&dir).unwrap();
+        let path = dir.join(crate::ids::wire_id("pane-lock", &["s"]));
+        let held = crate::fs::local::private_file(&path, true).unwrap();
+        held.try_lock().unwrap();
+        let gone = serde_json::json!({
+            "identity": {"pid": std::process::id(), "start_token": "an earlier process"},
+            "role": "control pane",
+            "since_ms": 0,
+        });
+        held.write_all_at(&serde_json::to_vec(&gone).unwrap(), 0)
+            .unwrap();
+        assert_eq!(
+            lock_panes(&state, "s", "stop", Duration::ZERO)
+                .unwrap_err()
+                .to_string(),
+            "Cannot change panes for swarm s: an unknown process holds its pane lock. Retry after its pane operation finishes."
+        );
+        std::fs::remove_dir_all(state).unwrap();
+    }
 
     #[test]
     fn a_pane_record_from_a_newer_build_is_refused_naming_the_file() {

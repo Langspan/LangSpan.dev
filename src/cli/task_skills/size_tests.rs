@@ -30,6 +30,27 @@ fn tier1_reports_the_rendered_byte_count_of_every_task_skill() {
 }
 
 #[test]
+fn the_land_skill_says_when_to_quarantine_for_how_long_and_when_to_remove_it() {
+    let land = SKILLS
+        .iter()
+        .find(|skill| skill.name == "langspan-land")
+        .unwrap();
+    let text = render(land)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for phrase in [
+        "Quarantine a confirmed flake",
+        "open issue",
+        "at most 14 days",
+        "`quarantine` file",
+        "drop it with the fix",
+    ] {
+        assert!(text.contains(phrase), "{phrase:?} missing from: {text}");
+    }
+}
+
+#[test]
 fn tier1_and_rust_agree_at_the_rendered_skill_limit() {
     let root = std::env::temp_dir().join(format!("langspan-skill-size-{}", std::process::id()));
     let cli = root.join("src").join("cli");

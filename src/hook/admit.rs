@@ -55,13 +55,16 @@ impl Session<'_> {
         snapshot_unknown: bool,
         break_check: BreakCheck,
     ) -> Reply {
+        let half = self
+            .deadline
+            .checked_sub(self.config.budget / 2)
+            .unwrap_or(self.deadline);
+        let (git_ignored, unchecked) = super::swarm::git_ignored(self.root, &keys, half);
         let (base, regions, overwrites) = located_files(
             self.root,
             &keys,
             edits,
-            self.deadline
-                .checked_sub(self.config.budget / 2)
-                .unwrap_or(self.deadline),
+            half,
             Some((&self.config.state_dir, &ids.session_id)),
         );
         let calls = self.written_calls(&keys, edits, contents);
@@ -80,6 +83,7 @@ impl Session<'_> {
                     whole_file: whole_file.clone(),
                     keys: Vec::new(),
                     called: called.clone(),
+                    git_ignored: git_ignored.clone(),
                 },
             )
         };
@@ -194,6 +198,24 @@ impl Session<'_> {
                 }),
                 Outcome::UnreadLines { lines } => deny_unread(&lines),
                 Outcome::InterfaceHeld { changes } => deny_interface(&changes),
+                Outcome::LeadWrite {
+                    swarm_id,
+                    paths,
+                    workers,
+                    waits,
+                    starting,
+                } => super::swarm::deny_lead(
+                    &super::swarm::LeadWrite {
+                        swarm_id: &swarm_id,
+                        paths: &paths,
+                        workers: &workers,
+                        waits: &waits,
+                        starting: &starting,
+                        unchecked: &unchecked,
+                    },
+                    &self.config.workspace_id,
+                    &ids.session_id,
+                ),
                 Outcome::Conflict { .. } => Reply::none(
                     "unknown",
                     "historical conflict; retry as a new tool attempt",

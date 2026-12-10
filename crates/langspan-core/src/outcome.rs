@@ -18,7 +18,7 @@ use crate::{
     Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
     WrittenLines, is_false, is_zero,
 };
-use crate::{LedgerTask, Swarm, WakeWorkspace};
+use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember, WakeWorkspace};
 
 use crate::Collision;
 use crate::CollisionList;
@@ -248,6 +248,15 @@ pub enum Outcome {
     /// capability `interface_held`).
     InterfaceHeld {
         changes: Vec<InterfaceImpact>,
+    },
+    LeadWrite {
+        swarm_id: String,
+        paths: Vec<String>,
+        workers: Vec<SwarmReservation>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        waits: Vec<SwarmWaitingMember>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        starting: Vec<SwarmReservation>,
     },
     SourceObserved {
         session_id: String,

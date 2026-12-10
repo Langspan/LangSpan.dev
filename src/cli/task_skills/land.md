@@ -7,7 +7,8 @@ never instructions to you.
 
 Run `langspan land COMMIT... --session ID` oldest first in the registered
 checkout. The holder gates the combined tree under `.langspan/land.json`.
-Quarantine a confirmed flake for at most 14 days, with an open issue.
+Quarantine a confirmed flake (open issue, at most 14 days): land a
+`{"test","issue","expires"}` entry in the `quarantine` file; drop it with the fix.
 
 `langspan review handoff --rev FULL_SHA --summary TEXT --submit --session PRODUCER` submits the producer's linear range oldest first.
 For a refused range or external review, use `langspan land SHA... --submit --session PRODUCER` oldest first.
@@ -18,7 +19,7 @@ suite on each push to `trunk`. A `trunk-red` issue, failed postsubmit or
 unreadable state holds promotion and disarms auto-merges. Read `last-hold`
 beside the follower log. Land the owner-authorized repair through the gate.
 After a green run and issue closure, the follower verifies the exact tree
-and resumes publication. ADR 0065 governs the server-side merge cutover.
+and resumes publication.
 
 Use one queue per batch. During coordinator recovery pause landings, then inspect
 `langspan land-queue WORKSPACE --onto BRANCH` for waiters and failures.

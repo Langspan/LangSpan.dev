@@ -133,10 +133,14 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Two commits deep, as check.yml's jobs are: a bare commit has no
+      # trunk ref, so tests/ratchets.rs gives the file-ceilings check the
+      # parent as its base, which fails closed with none (#1421).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
+          fetch-depth: 2
       - name: Install the toolchain from rust-toolchain.toml
         run: |
           rustup --version
@@ -196,10 +200,12 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
+      # The parent is the ratchets' base, as in job macos above (#1421).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
+          fetch-depth: 2
       - name: Install the toolchain from rust-toolchain.toml
         run: |
           rustup --version

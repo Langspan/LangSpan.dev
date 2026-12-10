@@ -112,6 +112,13 @@ fn print_interface_held(changes: &[langspan_core::InterfaceImpact]) {
     }
 }
 
+fn print_lead_write(swarm_id: &str, paths: &[String]) {
+    println!(
+        "You lead swarm {swarm_id}; no files admitted. Hand these to a worker: {}",
+        paths.join(", ")
+    );
+}
+
 fn print_key_versions(session_id: &str, keys: &[langspan_core::KeyVersion]) {
     println!("Recorded {} key version(s) for {session_id}:", keys.len());
     for key in keys {
@@ -362,6 +369,9 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             keys.iter().for_each(print_stale_key);
         }
         Outcome::InterfaceHeld { changes } => print_interface_held(changes),
+        Outcome::LeadWrite {
+            swarm_id, paths, ..
+        } => print_lead_write(swarm_id, paths),
         Outcome::UnreadLines { lines } => {
             println!("Unread lines; no files admitted. Read these first:");
             for entry in lines {

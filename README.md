@@ -39,9 +39,13 @@ langspan setup --interactive
 
 In **Choose agents**, use Space to select your host and Enter to review its hooks and configuration. Apply the changes. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open LangSpan** when setup finishes.
 
+**In development on trunk.** `langspan setup` leaves the state directory out of user-level host entries when it is the default under HOME and `XDG_STATE_HOME` is unset, so they follow `LANGSPAN_STATE_DIR`. `langspan doctor` reports older entries that still name it.
+
 ## Start a swarm
 
 A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work.
+On trunk, a Claude Code lead starts without built-in edit, write or subagent tools; its effect on MCP tools is unverified.
+On trunk, hooks refuse a lead's edits to kept files, naming a worker.
 
 1. In LangSpan, press `n` for **Start a swarm**. To return here later, run `langspan` in your checkout.
 2. Start with a lead and one member. Use up and down to select each role and Space to pick the host you configured. Press Enter to open their panes.
@@ -96,6 +100,8 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 - **Promotion toward release.** `langspan promote` can prepare a tested snapshot for the default branch, subject to your GitHub checks and review rules. LangSpan can trace changes to tagged releases; your deployment system handles production.
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
 - **Reusable tools and task skills.** An agent can look up a checked example of a similar task to see which files changed and which helpers it used. Claude Code also gets task skills for landing, recovering after a restart, and committing its own lines without you relaying the steps. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
+
+**In development on trunk.** Unknown `.langspan/land.json` keys only warn ([ADR 0054](docs/adr/0054-landing-gate-declared-in-the-repository.md)).
 
 The terminal interface, hooks, CLI, and MCP tools use the same local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
 

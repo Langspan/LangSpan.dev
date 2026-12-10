@@ -182,8 +182,8 @@ pub enum MergedBack {
         main: String,
         log: String,
     },
-    /// Not this run: the push turn stayed busy, the branch moved, or the
-    /// coordinator could not be asked. The next run tries again.
+    /// Not this run: the push turn stayed busy, the branch moved, the gate
+    /// ran no check, or the coordinator was unreachable. The next run retries.
     NotNow { reason: String },
 }
 
@@ -1118,16 +1118,15 @@ fn merge_back(
             )?;
             let inputs = vec![tip.clone(), main.clone()];
             if String::from_utf8_lossy(&tip_tree).trim() != tree
-                && let Some(log) = merge_back_gate::failed_log(
+                && let Some(held) = merge_back_gate::held(
                     state_dir,
                     root,
                     &target,
-                    (&commit, &tree, inputs),
+                    (&commit, &main, &tree, inputs),
                     &gate,
                 )?
             {
-                let log = log.display().to_string();
-                return Ok(Some(MergedBack::GateFailed { commit, main, log }));
+                return Ok(Some(held));
             }
             let deadline = deadline::fresh_budget();
             if let Some(a) = admission {

@@ -29,7 +29,7 @@ briefings as advice.*
 | Aspect | Detail |
 | --- | --- |
 | Holds and refusals | Remote work appears in briefings as advice. It does not hold files or deny local edits. |
-| Age | Measured from receipt on this machine. |
+| Age | Counts from when this machine last saw a teammate's publication number rise. After this machine enables sharing, restarts or wakes from more than 10 minutes asleep, a teammate appears once they publish again, within 2 minutes if they are still working. |
 | Expiry | Work disappears from briefings after ten minutes without a new publication. |
 | Failures | A remote failure leaves local coordination running. |
 | Scope | One publishing workspace covers all registered worktrees that share its Git common directory. Separate clones have their own common directories. |

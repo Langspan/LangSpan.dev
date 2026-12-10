@@ -19,6 +19,119 @@ use std::{collections::BTreeMap, path::PathBuf};
 #[path = "task.rs"]
 mod task;
 
+pub(crate) mod owner_confirm {
+    use langspan::protocol::{Request, Response};
+    use langspan_core::{Command, ErrorCode, Outcome};
+    use std::io::{BufRead, IsTerminal, Write};
+
+    pub(crate) fn again_if_confirmed(
+        state_dir: &std::path::Path,
+        request: &Request,
+        words: &[&str],
+        response: Response,
+        send: impl FnOnce() -> Result<Response, langspan::Error>,
+    ) -> Result<Response, langspan::Error> {
+        let refused = matches!(&response.outcome, Outcome::Error { code, .. } if code == ErrorCode::OwnerGrantOff.as_str());
+        if refused
+            && at_terminal()
+            && ask(
+                &request.command,
+                words,
+                &mut std::io::stdin().lock(),
+                &mut std::io::stderr(),
+            )?
+        {
+            return langspan::daemon::with_owner_confirmation(state_dir, request, send);
+        }
+        Ok(response)
+    }
+
+    fn at_terminal() -> bool {
+        std::io::stdin().is_terminal()
+            && std::io::stdout().is_terminal()
+            && std::io::stderr().is_terminal()
+    }
+
+    pub(super) fn ask(
+        command: &Command,
+        words: &[&str],
+        input: &mut impl BufRead,
+        output: &mut impl Write,
+    ) -> Result<bool, langspan::Error> {
+        let Some(effect) = langspan_core::owner_grant_effect(command) else {
+            return Ok(false);
+        };
+        let dry_run = matches!(command, Command::WorkspaceRemove { apply: false, .. });
+        let note = if dry_run {
+            " This is a dry run: it only shows what would end."
+        } else {
+            ""
+        };
+        write!(
+            output,
+            "`langspan {}` {effect}, so it needs the owner's own action.{note}\n\
+             If you are an agent, don't answer this for the owner.\n\
+             Type yes to confirm it this once as the owner: ",
+            words.join(" ")
+        )?;
+        output.flush()?;
+        let mut answer = String::new();
+        input.read_line(&mut answer)?;
+        let confirmed = answer.trim() == "yes";
+        if !confirmed {
+            writeln!(output, "Not confirmed; nothing was changed.")?;
+        }
+        Ok(confirmed)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::ask;
+        use langspan_core::Command;
+
+        fn asked(command: &Command, typed: &str) -> (bool, String) {
+            let mut output = Vec::new();
+            let confirmed = ask(
+                command,
+                &["workspace", "remove", "app", "--apply"],
+                &mut typed.as_bytes(),
+                &mut output,
+            )
+            .unwrap();
+            (confirmed, String::from_utf8(output).unwrap())
+        }
+
+        #[test]
+        fn only_a_typed_yes_confirms_and_the_prompt_names_what_ends() {
+            let remove = Command::WorkspaceRemove {
+                workspace_id: "app".into(),
+                apply: true,
+            };
+            let (confirmed, prompt) = asked(&remove, "yes\n");
+            assert!(confirmed, "{prompt}");
+            assert_eq!(
+                prompt,
+                "`langspan workspace remove app --apply` ends a workspace's sessions, notes and messages, so it needs the owner's own action.\nIf you are an agent, don't answer this for the owner.\nType yes to confirm it this once as the owner: "
+            );
+            for typed in ["", "\n", "y\n", "no\n", "YES please\n"] {
+                let (confirmed, said) = asked(&remove, typed);
+                assert!(!confirmed, "{typed:?}");
+                assert!(
+                    said.ends_with("Not confirmed; nothing was changed.\n"),
+                    "{said}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_coordination_command_is_never_asked_about() {
+            let (confirmed, prompt) = asked(&Command::Status, "yes\n");
+            assert!(!confirmed);
+            assert_eq!(prompt, "");
+        }
+    }
+}
+
 fn request_id(
     options: &mut BTreeMap<String, String>,
     optional: bool,
@@ -488,18 +601,13 @@ pub(crate) fn request(
             },
         )?;
     }
-    let mut response = if matches!(
-        request.command,
-        Command::GraphExport { .. } | Command::GraphImport { .. }
-    ) {
-        client::call_until(
-            &state_dir,
-            &request,
-            std::time::Instant::now() + std::time::Duration::from_secs(125),
-        )?
-    } else {
-        client::call(&state_dir, &request)?
-    };
+    let mut response = call(&state_dir, &request)?;
+    if words.first() != Some(&"request") {
+        response =
+            owner_confirm::again_if_confirmed(&state_dir, &request, &words, response, || {
+                call(&state_dir, &request)
+            })?;
+    }
     if let (
         Command::Brief { session_id, .. },
         Outcome::Briefing {
@@ -547,10 +655,30 @@ pub(crate) fn request(
         Outcome::Error { .. } => 1,
         Outcome::Conflict { .. } => 2,
         Outcome::StaleBase { .. } | Outcome::UnreadLines { .. } => 4,
-        Outcome::InterfaceHeld { .. } => 4,
+        Outcome::InterfaceHeld { .. } | Outcome::LeadWrite { .. } => 4,
         Outcome::Admitted { .. } if response.lease_valid != Some(true) => 3,
         _ => 0,
     })
+}
+
+fn call(
+    state_dir: &std::path::Path,
+    request: &Request,
+) -> Result<langspan::protocol::Response, langspan::Error> {
+    Ok(
+        if matches!(
+            request.command,
+            Command::GraphExport { .. } | Command::GraphImport { .. }
+        ) {
+            client::call_until(
+                state_dir,
+                request,
+                std::time::Instant::now() + std::time::Duration::from_secs(125),
+            )?
+        } else {
+            client::call(state_dir, request)?
+        },
+    )
 }
 
 /// `intent set`: an `IntentPlan` when it names contracts (`--changes` and

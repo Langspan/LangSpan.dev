@@ -14,6 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "remote/freshness.rs"]
+mod freshness;
 #[path = "remote/ref_lock.rs"]
 mod ref_lock;
 #[path = "support/secret_shape.rs"]
@@ -355,6 +357,50 @@ fn recent_of(state: &Value) -> Vec<String> {
         .collect()
 }
 
+fn refs_with_objects(root: &Path, prefix: &str) -> Vec<(String, String)> {
+    let output = Process::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["for-each-ref", "--format=%(refname) %(objectname)", prefix])
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(name, oid)| (name.to_owned(), oid.to_owned()))
+        .collect()
+}
+
+fn wait_until_receiver_fetched_hub_publication(w: &World, receiver: &Developer, participant: &str) {
+    let suffix = format!("/{participant}");
+    support::wait_until(
+        &format!("{} to fetch {participant}'s publication", receiver.name),
+        WAIT,
+        || {
+            let published: Vec<String> = refs_with_objects(&w.hub(), "refs/")
+                .into_iter()
+                .filter(|(name, _)| name.ends_with(&suffix))
+                .map(|(_, oid)| oid)
+                .collect();
+            refs_with_objects(&receiver.clone, "refs/langspan/")
+                .iter()
+                .any(|(name, oid)| name.ends_with(&suffix) && published.contains(oid))
+        },
+    );
+}
+
+fn advance_while_watched(
+    w: &World,
+    publisher: &Developer,
+    receiver: &Developer,
+    (session, file, task): (&str, &str, &str),
+) {
+    wait_until_receiver_fetched_hub_publication(w, receiver, &publisher.participant());
+    let call = format!("advance-{}", file.replace(['/', '.'], "-"));
+    assert_eq!(publisher.edits(session, &call, file, task), "admitted");
+}
+
 #[test]
 fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_enabled() {
     let w = World::new();
@@ -406,6 +452,18 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
     ]);
     assert_eq!(code, 0, "{text}");
 
+    advance_while_watched(
+        &w,
+        &w.alice,
+        &w.bob,
+        ("alice-1", "src/advance.rs", "Add retry to the API"),
+    );
+    advance_while_watched(
+        &w,
+        &w.bob,
+        &w.alice,
+        ("bob-1", "NOTES.md", "Fix the readme"),
+    );
     let seen = w.bob.wait_for("Alice's publication", |state| {
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
@@ -490,6 +548,12 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
         "en-a2",
     ]);
     assert_eq!(code, 0);
+    advance_while_watched(
+        &w,
+        &w.alice,
+        &w.bob,
+        ("alice-1", "src/again.rs", "Add retry to the API"),
+    );
     let seen = w.bob.wait_for("Alice again after re-enabling", |state| {
         !peers(state).is_empty()
     });
@@ -574,6 +638,7 @@ fn an_unreachable_remote_and_a_daemon_restart_leave_local_coordination_working()
         w.alice.edits("alice-1", "a1", "src/api.rs", "t"),
         "admitted"
     );
+    advance_while_watched(&w, &w.alice, &w.bob, ("alice-1", "src/advance.rs", "t"));
     w.bob.wait_for("first publication", |state| {
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
@@ -596,8 +661,10 @@ fn an_unreachable_remote_and_a_daemon_restart_leave_local_coordination_working()
 
     w.bob.stop();
     w.bob.start();
+    freshness::edit_and_wait_for_the_publish_pass(&w, &w.bob, "bob-1", "src/bob-restarted.rs");
+    advance_while_watched(&w, &w.alice, &w.bob, ("alice-1", "src/after.rs", "t"));
     let state = w.bob.wait_for("publication after restart", |state| {
-        recent_of(state).contains(&"README.md".to_owned())
+        recent_of(state).contains(&"src/after.rs".to_owned())
     });
     assert_eq!(peers(&state)[0]["generation"], state["generation"]);
     assert_eq!(
@@ -649,6 +716,7 @@ fn a_secret_on_the_first_line_of_a_shared_prompt_never_reaches_the_log_a_briefin
         ]);
         assert_eq!(code, 0, "{text}");
     }
+    advance_while_watched(&w, &w.alice, &w.bob, ("alice-1", "src/advance.rs", &task));
     let seen = w.bob.wait_for("Alice's task line", |state| {
         peers(state)
             .first()
@@ -891,6 +959,7 @@ fn a_remote_that_refuses_forced_updates_still_receives_every_publication() {
         "en-b",
     ]);
     assert_eq!(code, 0, "{text}");
+    advance_while_watched(&w, &w.alice, &w.bob, ("alice-1", "src/advance.rs", "first"));
     w.bob.wait_for("Alice's first publication", |state| {
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
@@ -984,6 +1053,7 @@ fn a_host_that_accepts_only_branches_takes_a_branch_publication_and_says_why_it_
     assert!(doctor.contains(&alice_ref), "{doctor}");
     w.bob.enable("Bob", &[], "en-b");
 
+    advance_while_watched(&w, &w.alice, &w.bob, ("alice-1", "src/advance.rs", "first"));
     w.bob.wait_for("Alice's branch publication", |state| {
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
@@ -1112,6 +1182,8 @@ fn branch_and_default_publishers_see_each_other_and_a_move_leaves_one_ref() {
     let alice = w.alice.participant();
     let bob = w.bob.participant();
 
+    advance_while_watched(&w, &w.alice, &w.bob, ("alice-1", "src/advance.rs", "t"));
+    advance_while_watched(&w, &w.bob, &w.alice, ("bob-1", "NOTES.md", "t"));
     w.bob.wait_for("Alice from the default namespace", |state| {
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
@@ -1225,27 +1297,30 @@ fn a_teammates_publication_with_fields_this_build_does_not_know_is_still_shown()
     let newer = "c".repeat(32);
     let oversized = "d".repeat(32);
     let out_of_bounds = "e".repeat(32);
-    let publication = |participant: &str, name: &str, host: &str, extra: &str| {
+    let publication = |sequence: u64, participant: &str, name: &str, host: &str, extra: &str| {
         format!(
-            r#"{{"v":1,"from_a_newer_build":{{"nested":[1,2]}},"publication":{{"participant":"{participant}","name":"{name}","sequence":1,"added_later":true,"work":[{{"host":"{host}","session":"c0ffee00","branch_ref":"refs/heads/next","summary":null,"editing":["src/api.rs"],"recent":[],"region_hints":["Store::open"]{extra}}}]}}}}"#
+            r#"{{"v":1,"from_a_newer_build":{{"nested":[1,2]}},"publication":{{"participant":"{participant}","name":"{name}","sequence":{sequence},"added_later":true,"work":[{{"host":"{host}","session":"c0ffee00","branch_ref":"refs/heads/next","summary":null,"editing":["src/api.rs"],"recent":[],"region_hints":["Store::open"]{extra}}}]}}}}"#
         )
     };
-    place_publication(
-        &w.hub(),
-        &newer,
-        publication(&newer, "Carol", "codex", "").as_bytes(),
-    );
     let padding = format!(r#","padding":"{}""#, "x".repeat(17 * 1024));
-    place_publication(
-        &w.hub(),
-        &oversized,
-        publication(&oversized, "Dave", "codex", &padding).as_bytes(),
-    );
-    place_publication(
-        &w.hub(),
-        &out_of_bounds,
-        publication(&out_of_bounds, "Erin", &"h".repeat(33), "").as_bytes(),
-    );
+    let place_all = |sequence: u64| {
+        place_publication(
+            &w.hub(),
+            &newer,
+            publication(sequence, &newer, "Carol", "codex", "").as_bytes(),
+        );
+        place_publication(
+            &w.hub(),
+            &oversized,
+            publication(sequence, &oversized, "Dave", "codex", &padding).as_bytes(),
+        );
+        place_publication(
+            &w.hub(),
+            &out_of_bounds,
+            publication(sequence, &out_of_bounds, "Erin", &"h".repeat(33), "").as_bytes(),
+        );
+    };
+    place_all(1);
     let root = w.bob.clone.to_str().unwrap().to_owned();
     let (code, text) = w.bob.cli(&[
         "remote",
@@ -1259,6 +1334,8 @@ fn a_teammates_publication_with_fields_this_build_does_not_know_is_still_shown()
         "en-b",
     ]);
     assert_eq!(code, 0, "{text}");
+    wait_until_receiver_fetched_hub_publication(&w, &w.bob, &newer);
+    place_all(2);
     let seen = w.bob.wait_for("Carol's publication", |state| {
         peers(state)
             .iter()
@@ -1310,6 +1387,7 @@ fn a_withdrawal_reaches_the_active_ref_when_an_older_one_already_says_withdrawn(
     assert_eq!(w.bob.edits("bob-1", "b0", "README.md", "t"), "admitted");
     w.alice.enable("Alice", &[], "en-a");
     w.bob.enable("Bob", &[], "en-b");
+    advance_while_watched(&w, &w.alice, &w.bob, ("alice-1", "src/advance.rs", "t"));
     w.bob.wait_for("Alice", |state| !peers(state).is_empty());
 
     let (code, _) = w
@@ -1407,6 +1485,12 @@ fn a_shared_message_reaches_each_session_on_the_other_machine_once() {
         w.bob.briefing(session);
     }
     w.bob.enable("Bob", &[], "en-b");
+    advance_while_watched(
+        &w,
+        &w.alice,
+        &w.bob,
+        ("alice-1", "src/advance.rs", "Upload API"),
+    );
     w.bob.wait_for("Alice's publication", |state| {
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
@@ -1498,6 +1582,7 @@ fn a_remote_that_keeps_history_never_receives_a_message() {
         w.alice.edits("alice-1", "a1", "src/api.rs", "first"),
         "admitted"
     );
+    advance_while_watched(&w, &w.alice, &w.bob, ("alice-1", "src/advance.rs", "first"));
     w.bob.wait_for("Alice's first publication", |state| {
         recent_of(state).contains(&"src/api.rs".to_owned())
     });
@@ -1511,6 +1596,23 @@ fn a_remote_that_keeps_history_never_receives_a_message() {
     assert!(remote_messages_of(&state).is_empty(), "{state:#}");
     let history = git(&w.hub(), &["log", "--all", "-p", "--format=%H"]);
     assert!(!history.contains(UPLOAD), "{history}");
+}
+
+#[test]
+fn a_remote_whose_url_cannot_be_read_backs_off_like_a_failed_fetch() {
+    let w = World::new();
+    let root = w.bob.clone.to_str().unwrap().to_owned();
+    w.bob.enable("Bob", &["--root", &root], "en-b");
+    support::wait_until("Bob's first publication", WAIT, || {
+        !hub_refs(&w.hub(), "refs/langspan/peers/").is_empty()
+    });
+    git(&w.bob.clone, &["remote", "remove", "origin"]);
+    w.bob.wait_for_log("the unreadable URL backing off", |log| {
+        log.lines().any(|line| {
+            line.contains("could not read the URL of Git remote")
+                && line.contains("\"retry_in_ms\":5000")
+        })
+    });
 }
 
 #[test]

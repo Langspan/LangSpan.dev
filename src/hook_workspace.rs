@@ -1,5 +1,7 @@
 mod deadline;
 pub(crate) use deadline::HookDeadline;
+#[cfg(test)]
+mod tests;
 
 use crate::{
     hosts::{
@@ -145,8 +147,20 @@ fn user_event_root(
         .filter(|cwd| !cwd.is_empty())
         .ok_or_else(|| unsupported("a user-level hook needs the event's cwd"))?;
     let cwd = canonical_cwd(cwd)?;
-    let git = crate::git::identity(&cwd, deadline)
-        .map_err(|_| unsupported("host cwd is not inside a Git repository"))?;
+    let git = match crate::git::identity_if_repository(&cwd, deadline) {
+        Ok(Some(git)) => git,
+        Ok(None) => return Err(unsupported("host cwd is not inside a Git repository")),
+        Err(crate::git::GitError::TimedOut) => {
+            return Err(unsupported(
+                "Git did not answer within the hook's budget, so host cwd could not be placed",
+            ));
+        }
+        Err(error) => {
+            return Err(unsupported(format!(
+                "Git could not place host cwd: {error}"
+            )));
+        }
+    };
     if let Some(file) = project_install(vendor, &cwd, &git, event)? {
         return Err(Reply::none(
             "deferred_to_project",

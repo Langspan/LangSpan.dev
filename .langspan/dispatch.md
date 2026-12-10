@@ -6,7 +6,7 @@ An earlier session may have left uncommitted work for this issue in this checkou
 
 If the issue's acceptance or evidence asks for a real-host run, do it on the agents' own sign-in, never the owner's, and never auto-approve a prompt by any mechanism. Record it under `docs/evidence/` as other issues did, and run live tests through `tests/live` with both the real-host and the unit tests passing.
 
-Before committing, run `python3 -I -B scripts/ratchets.py --check .` on the uncommitted checkout. Fix failures in your changes and report any in another worker's files to the lead.
+Before committing, run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check .` on the uncommitted checkout. Fix failures in your changes and report any in another worker's files to the lead.
 
 Before you commit, read your diff. Write the simplest code that does the job. Add an abstraction only for a second caller. Avoid needless allocation or copying on hot paths. Keep data and control flow readable top to bottom. Prefer deleting code to adding it.
 

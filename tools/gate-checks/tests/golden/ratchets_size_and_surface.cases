@@ -1,0 +1,4573 @@
+blob 0 raw 28
+[package]
+name = "langspan"
+
+blob 1 raw 24
+[package]
+name = "core"
+
+blob 2 raw 0
+
+blob 3 rep 7
+0a 2000
+blob 4 raw 14
+mod a;
+mod b;
+
+blob 5 raw 8
+--record
+blob 6 raw 8
+src/a.rs
+blob 7 raw 6
+--root
+blob 8 raw 6
+<root>
+blob 9 raw 11
+lines	2000
+
+blob 10 rep 7
+0a 2003
+blob 11 raw 7
+--check
+blob 12 raw 271
+FAILED: src/a.rs: 2003 production lines, over baseline 2000 by 3; split it, or justify the growth in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/a.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 13 rep 7
+0a 1900
+blob 14 raw 208
+improved: src/a.rs: 1900 production lines, baseline 2000; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten src/a.rs`
+ratchets: 0 failed, 1 can be tightened
+
+blob 15 raw 9
+--tighten
+blob 16 raw 11
+lines	1900
+
+blob 17 raw 39
+ratchets: 0 failed, 0 can be tightened
+
+blob 18 rep 7
+0a 1507
+blob 19 raw 277
+FAILED: src/a.rs: 1507 production lines, over the 1500-line limit by 7; split it, or justify the growth in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/a.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 20 rep 7
+0a 1500
+blob 21 raw 2037
+fn a() {}
+#[cfg(test)]
+mod tests {
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+}
+
+blob 22 raw 213
+improved: src/a.rs: no longer measured; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten src/a.rs` to delete its baseline
+ratchets: 0 failed, 1 can be tightened
+
+blob 23 rep 7
+0a 2100
+blob 24 raw 10
+
+
+
+
+
+
+
+
+
+
+
+blob 25 raw 2984
+fn long() {
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+}
+
+blob 26 raw 12
+fn	long	200
+
+blob 27 raw 3059
+fn long() {
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+}
+
+blob 28 raw 269
+FAILED: src/a.rs: fn long is 205 lines, over baseline 200 by 5; split it, or justify the growth in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/a.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 29 raw 2684
+fn long() {
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+}
+
+blob 30 raw 206
+improved: src/a.rs: fn long is 180 lines, baseline 200; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten src/a.rs`
+ratchets: 0 failed, 1 can be tightened
+
+blob 31 raw 12
+fn	long	180
+
+blob 32 raw 6017
+#[cfg(test)]
+mod tests {
+pub fn golden() {
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+}
+}
+
+blob 33 raw 2249
+fn long() {
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+}
+
+blob 34 raw 275
+FAILED: src/a.rs: fn long is 151 lines, over the 150-line limit by 1; split it, or justify the growth in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/a.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 35 raw 131
+pub struct S {
+    pub(crate) a: u8,
+    pub(crate) b: u8,
+    // pub c: u8,
+    pub d: Vec<u8>,
+}
+pub struct T {
+    pub e: u8,
+}
+
+blob 36 raw 17
+pub	2
+fields	S	2
+
+blob 37 raw 237
+improved: crates/core/src/lib.rs: struct S has 1 pub fields, baseline 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten crates/core/src/lib.rs`
+ratchets: 0 failed, 1 can be tightened
+
+blob 38 raw 22
+crates/core/src/lib.rs
+blob 39 raw 17
+pub	2
+fields	S	1
+
+blob 40 raw 124
+pub struct S {
+    pub a: u8,
+    pub(crate) b: u8,
+    // pub c: u8,
+    pub d: Vec<u8>,
+}
+pub struct T {
+    pub e: u8,
+}
+
+blob 41 raw 117
+pub struct S {
+    pub a: u8,
+    pub b: u8,
+    // pub c: u8,
+    pub d: Vec<u8>,
+}
+pub struct T {
+    pub e: u8,
+}
+
+blob 42 raw 194
+FAILED: crates/core/src/lib.rs: struct S has 3 pub fields, baseline 2; make the new fields pub(crate), with a read accessor where callers outside need one
+ratchets: 1 failed, 0 can be tightened
+
+blob 43 raw 39
+pub struct S {
+    pub(crate) a: u8,
+}
+
+blob 44 raw 17
+pub	1
+fields	S	0
+
+blob 45 raw 32
+pub struct T {
+    pub e: u8,
+}
+
+blob 46 raw 360
+improved: crate core: 1 pub items, baseline 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten FILE` for each file that lost pub items
+FAILED: crates/core/src/lib.rs: no struct S, which its `fields` row counts; move the row to the baseline of the file that defines it
+ratchets: 1 failed, 1 can be tightened
+
+blob 47 raw 17
+pub	2
+fields	S	3
+
+blob 48 raw 32
+pub fn one() {}
+pub struct Two;
+
+blob 49 raw 8
+src/b.rs
+blob 50 raw 6
+pub	2
+
+blob 51 raw 18
+pub fn three() {}
+
+blob 52 raw 336
+FAILED: crate langspan: 3 pub items, baseline 2, 1 more; grown: src/b.rs 1 (baseline 0). Make the new items pub(crate) or private, or justify them in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record FILE` for each grown file
+ratchets: 1 failed, 0 can be tightened
+
+blob 53 raw 16
+pub fn one() {}
+
+blob 54 raw 16
+pub struct Two;
+
+blob 55 raw 17
+pub fn core() {}
+
+blob 56 raw 346
+FAILED: crate core: 1 pub items, baseline 0, 1 more; grown: crates/core/src/lib.rs 1 (baseline 0). Make the new items pub(crate) or private, or justify them in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record FILE` for each grown file
+ratchets: 1 failed, 0 can be tightened
+
+blob 57 raw 48
+pub use crate::a::one;
+pub(crate) fn three() {}
+
+blob 58 raw 231
+improved: crate langspan: 1 pub items, baseline 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten FILE` for each file that lost pub items
+ratchets: 0 failed, 1 can be tightened
+
+blob 59 raw 6
+pub	1
+
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+file - 10 src/a.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 1
+stdout 12
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+file - 13 src/a.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 14
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+file - 13 src/a.rs
+file - 4 src/lib.rs
+arg 15
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 16 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 13 src/a.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 16 scripts/ratchets/baseline/src/a.rs.tsv
+file - 13 src/a.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 17
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 18 src/a.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 1
+stdout 19
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 20 src/a.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 17
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 21 src/a.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 17
+stderr 2
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 22
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+file - 4 src/lib.rs
+arg 15
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+file - 23 src/a.rs
+file - 4 src/lib.rs
+arg 15
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 23 src/a.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 9 scripts/ratchets/baseline/src/a.rs.tsv
+file - 24 src/a.rs
+file - 4 src/lib.rs
+arg 15
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 24 src/a.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 25 src/a.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 26 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 25 src/a.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 26 scripts/ratchets/baseline/src/a.rs.tsv
+file - 27 src/a.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 1
+stdout 28
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 26 scripts/ratchets/baseline/src/a.rs.tsv
+file - 29 src/a.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 30
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 26 scripts/ratchets/baseline/src/a.rs.tsv
+file - 29 src/a.rs
+file - 4 src/lib.rs
+arg 15
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 31 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 29 src/a.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 31 scripts/ratchets/baseline/src/a.rs.tsv
+file - 2 src/a.rs
+file - 4 src/lib.rs
+arg 15
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 2 src/a.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 32 src/a.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 17
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 33 src/a.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 1
+stdout 34
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 35 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/core
+dir scripts/ratchets/baseline/crates/core/src
+file - 36 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 37
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 35 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/core
+dir scripts/ratchets/baseline/crates/core/src
+file - 36 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+file - 4 src/lib.rs
+arg 15
+arg 38
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 35 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/crates
+after-dir scripts/ratchets/baseline/crates/core
+after-dir scripts/ratchets/baseline/crates/core/src
+after-file - 39 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 40 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/core
+dir scripts/ratchets/baseline/crates/core/src
+file - 39 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+file - 4 src/lib.rs
+arg 15
+arg 38
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 40 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/crates
+after-dir scripts/ratchets/baseline/crates/core
+after-dir scripts/ratchets/baseline/crates/core/src
+after-file - 39 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 41 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/core
+dir scripts/ratchets/baseline/crates/core/src
+file - 36 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 1
+stdout 42
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 43 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/core
+dir scripts/ratchets/baseline/crates/core/src
+file - 36 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+file - 4 src/lib.rs
+arg 15
+arg 38
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 43 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/crates
+after-dir scripts/ratchets/baseline/crates/core
+after-dir scripts/ratchets/baseline/crates/core/src
+after-file - 44 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 43 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/core
+dir scripts/ratchets/baseline/crates/core/src
+file - 44 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 17
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 45 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/core
+dir scripts/ratchets/baseline/crates/core/src
+file - 36 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 1
+stdout 46
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 41 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/core
+dir scripts/ratchets/baseline/crates/core/src
+file - 36 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+file - 4 src/lib.rs
+arg 5
+arg 38
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 41 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/crates
+after-dir scripts/ratchets/baseline/crates/core
+after-dir scripts/ratchets/baseline/crates/core/src
+after-file - 47 scripts/ratchets/baseline/crates/core/src/lib.rs.tsv
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 48 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 49
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 48 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+file - 48 src/a.rs
+file - 51 src/b.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 1
+stdout 52
+stderr 2
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 48 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 49
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 48 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+file - 53 src/a.rs
+file - 54 src/b.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 17
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+file - 53 src/a.rs
+file - 54 src/b.rs
+file - 4 src/lib.rs
+arg 15
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 53 src/a.rs
+after-file - 54 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+file - 53 src/a.rs
+file - 54 src/b.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 17
+stderr 2
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 48 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 49
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 48 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 55 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+file - 48 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 1
+stdout 56
+stderr 2
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 48 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 49
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 48 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+file - 48 src/a.rs
+file - 57 src/b.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 17
+stderr 2
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 48 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 49
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 48 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+file - 53 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 11
+arg 8
+code 0
+stdout 58
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 50 scripts/ratchets/baseline/src/a.rs.tsv
+file - 53 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 15
+arg 6
+arg 7
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 59 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 53 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end

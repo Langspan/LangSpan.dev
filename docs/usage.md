@@ -273,7 +273,7 @@ time:
 | `presence_off` | No | This session's presence is off. |
 | `process_identity_mismatch` | No | The session already names another process. |
 | `read_timeout` | Same ID | The request was not received before the I/O deadline. |
-| `receipt_unreadable` | No | The request ID's earlier outcome cannot be read by this build; use a new request ID. |
+| `receipt_unreadable` | No | The request ID's earlier outcome cannot be read by this build or worked out again from the coordinator's log; the request was already recorded and is not run again. Check its effect in the current state before sending it again. |
 | `recipient_not_found` | No | The recipient is not a session of this workspace. |
 | `remote_messages_full` | Same ID | The messages already published leave no room for this one; send a shorter one or wait. |
 | `remote_messages_off` | Same ID | The workspace publishes without `--share-messages on`; send without `--remote` to keep it local. |

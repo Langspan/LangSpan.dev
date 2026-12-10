@@ -17,6 +17,13 @@ name: npm publish
 # trusted caller and npm refuses its publish; to publish that way, the owner
 # first adds npm-publish.yml as a trusted publisher of both packages on
 # npmjs.com (docs/security/threat-model.md#npm-publishing).
+#
+# The job runs in the npm-release environment, whose deployment branch
+# policy allows the branch main alone. release.yml's call runs on main, and
+# npm's trusted publisher for it is bound to that environment, so a run on
+# any other ref gets no publish credential. A release event runs on its tag
+# and is refused there; dispatch a republish on main, since the job checks
+# out the tag it is given.
 on:
   release:
     types: [published]
@@ -42,6 +49,7 @@ jobs:
     if: github.repository == 'Langspan/LangSpan.dev'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    environment: npm-release
     permissions:
       contents: read
       id-token: write # npm trusted publishing and provenance

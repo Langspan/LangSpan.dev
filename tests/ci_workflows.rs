@@ -123,7 +123,7 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
 }
 
 #[test]
-fn hosted_policy_holds_the_agent_guard_hooks_as_literal_paths_that_exist() {
+fn hosted_policy_holds_the_agent_guard_hooks_and_gate_checks_as_literal_paths_that_exist() {
     let policy: serde_json::Value =
         serde_json::from_str(&read(".langspan/promotion.json")).unwrap();
     let paths: Vec<&str> = policy["hosted_policy"]
@@ -132,7 +132,17 @@ fn hosted_policy_holds_the_agent_guard_hooks_as_literal_paths_that_exist() {
         .iter()
         .map(|path| path.as_str().expect("each hosted path is a string"))
         .collect();
-    for guard in [".claude/settings.json", ".claude/hooks"] {
+    for guard in [
+        ".claude/settings.json",
+        ".claude/hooks",
+        "tools/gate-checks",
+        "scripts/land-tier1.py",
+        "scripts/content-blocklist.txt",
+        "scripts/ratchets/file-ceilings.tsv",
+        "tools/release-smoke",
+        ".github/workflows/next.yml",
+        ".github/workflows/release-build.yml",
+    ] {
         assert!(paths.contains(&guard), "hosted_policy lacks {guard}");
     }
     for path in paths {
@@ -145,6 +155,758 @@ fn hosted_policy_holds_the_agent_guard_hooks_as_literal_paths_that_exist() {
             "{path} is hosted policy but missing, so every merge group and promotion would be refused"
         );
     }
+}
+
+fn assert_actions_pinned_by_commit_or_local(name: &str) {
+    for line in workflow(name).lines() {
+        let Some(action) = line.trim().trim_start_matches("- ").strip_prefix("uses: ") else {
+            continue;
+        };
+        if action.starts_with("./.github/workflows/") {
+            continue;
+        }
+        let revision = action
+            .split_whitespace()
+            .next()
+            .and_then(|a| a.split_once('@'))
+            .map(|(_, r)| r)
+            .unwrap_or_else(|| panic!("{name}: {action} names no revision"));
+        assert!(
+            revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()),
+            "{name}: {action} is not pinned by commit"
+        );
+    }
+}
+
+#[test]
+fn next_publishes_only_from_its_publish_job_which_no_newer_run_cancels() {
+    let text = workflow("next.yml");
+    assert_actions_pinned_by_commit_or_local("next.yml");
+    assert_actions_pinned_by_commit_or_local("release-build.yml");
+    assert!(
+        text.contains("\npermissions: {}\n"),
+        "no default token scope"
+    );
+    let evaluate = job(&text, "evaluate");
+    assert!(evaluate.contains("group: next-evaluate\n      cancel-in-progress: true\n"));
+    assert_eq!(text.matches("cancel-in-progress: true").count(), 1);
+    for id in [
+        "build",
+        "pack",
+        "smoke",
+        "notes",
+        "publish",
+        "policy-notice",
+    ] {
+        let body = job(&text, id);
+        assert!(
+            body.contains("cancel-in-progress: false"),
+            "{id} must never cancel a running job: {body}"
+        );
+    }
+    for id in ["evaluate", "pack", "smoke", "notes"] {
+        let body = job(&text, id);
+        assert!(!body.contains(": write"), "{id} must only read: {body}");
+    }
+    assert!(evaluate.contains("name: nextcut_${{ steps.gates.outputs.target }}"));
+    let pack = job(&text, "pack");
+    assert!(pack.contains("pattern: \"*-*-*\""), "{pack}");
+    let mark = evaluate
+        .lines()
+        .map(str::trim)
+        .find_map(|line| line.strip_prefix("name: nextcut_"))
+        .expect("the mark's name")
+        .replace("${{ steps.gates.outputs.target }}", &"0".repeat(40));
+    assert!(
+        !mark.contains('-'),
+        "pack's \"*-*-*\" would take the mark nextcut_{mark} into the release"
+    );
+    assert!(next_gates_script().contains("startswith(\"nextcut_\")"));
+    let kick = job(&text, "kick");
+    assert!(kick.contains(
+        "contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)"
+    ));
+    assert!(
+        kick.contains("github.event.workflow_run.head_repository.full_name == github.repository")
+    );
+    assert!(kick.contains("run: gh workflow run next.yml --ref trunk -f dry_run=false"));
+    let kick_writes: Vec<&str> = kick
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains(": write"))
+        .collect();
+    assert_eq!(
+        kick_writes,
+        ["actions: write # dispatch this workflow on trunk"]
+    );
+    assert!(evaluate.contains(
+        "if: github.repository == 'Langspan/LangSpan.dev' && github.event_name == 'workflow_dispatch'"
+    ));
+    assert!(next_gates_script().contains("[ \"$REF\" != refs/heads/trunk ]"));
+    let build = job(&text, "build");
+    assert!(
+        build.contains("uses: ./.github/workflows/release-build.yml")
+            && build.contains("stamp: true"),
+        "@next builds with the release's own build: {build}"
+    );
+    let publish = job(&text, "publish");
+    assert!(publish.contains("group: next-publish"), "{publish}");
+    assert!(
+        publish.contains("cancel-in-progress: false")
+            && !publish.contains("cancel-in-progress: true"),
+        "a publish in progress always finishes: {publish}"
+    );
+    let writes: Vec<&str> = publish
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains(": write"))
+        .collect();
+    assert_eq!(
+        writes,
+        [
+            "contents: write # create the pre-release and its tag",
+            "id-token: write # npm trusted publishing and provenance"
+        ]
+    );
+    assert!(
+        publish.contains("!(github.event_name == 'workflow_dispatch' && inputs.dry_run)"),
+        "a dry run never reaches publish: {publish}"
+    );
+    for gate in [
+        "github.ref == 'refs/heads/trunk'",
+        "needs.smoke.result == 'success'",
+        "needs.evaluate.outputs.eligible == 'true'",
+    ] {
+        assert!(publish.contains(gate), "publish lacks {gate}");
+    }
+    assert!(
+        publish.contains("--provenance --access public --tag next"),
+        "{publish}"
+    );
+    assert!(publish.contains("--prerelease --latest=false"), "{publish}");
+    assert!(
+        !text.contains("--tag latest")
+            && !text.contains("--latest ")
+            && !text.contains("refs/heads/main\""),
+        "@next never touches latest or main"
+    );
+    let notice = job(&text, "policy-notice");
+    assert!(notice.contains("issues: write") && !notice.contains("contents: write"));
+    let dispatch = &text[text.find("  workflow_dispatch:").expect("a manual run")..];
+    assert!(dispatch.contains("dry_run:\n") && dispatch.contains("default: true"));
+    assert!(
+        !publish.contains("actions/checkout"),
+        "publish runs nothing from a checkout"
+    );
+}
+
+#[test]
+fn release_and_next_share_one_uncached_build() {
+    let release = workflow("release.yml");
+    let build = job(&release, "build");
+    assert!(
+        build.contains("uses: ./.github/workflows/release-build.yml") && !build.contains("stamp"),
+        "{build}"
+    );
+    assert!(
+        !release.contains("cargo build"),
+        "release.yml builds only through release-build.yml"
+    );
+    let shared = workflow("release-build.yml");
+    for cache in ["actions/cache", "rust-cache", "sccache"] {
+        assert!(!shared.contains(cache), "release-build.yml uses {cache}");
+    }
+    assert!(shared.contains("cargo build --release --locked --target \"$TARGET\" --bin langspan"));
+    assert!(shared.contains("[ \"$got\" = \"langspan ${TAG#v}\" ]"));
+}
+
+#[test]
+fn release_smoke_is_linted_tested_and_audited() {
+    let text = workflow("check.yml");
+    let lint = job(&text, "linux-lint");
+    for command in [
+        "cargo fmt --manifest-path tools/release-smoke/Cargo.toml --all -- --check",
+        "cargo clippy --manifest-path tools/release-smoke/Cargo.toml --all-targets --locked -- -D warnings",
+        "cargo test --manifest-path tools/release-smoke/Cargo.toml --locked",
+    ] {
+        assert!(lint.contains(command), "linux-lint lacks {command}");
+    }
+    let e2e = job(&text, "release-smoke");
+    assert!(e2e.contains("platform: [Linux, macOS]"), "{e2e}");
+    assert!(e2e.contains("cargo build --release --locked --bin langspan"));
+    assert!(e2e.contains("LANGSPAN_SMOKE_BINARY: ${{ github.workspace }}/target/release/langspan"));
+    assert!(e2e.contains("--manifest-path tools/release-smoke/Cargo.toml -- --ignored"));
+    assert!(
+        read("scripts/check.sh").contains("--file tools/release-smoke/Cargo.lock"),
+        "check.sh audits release-smoke's lockfile"
+    );
+}
+
+fn next_gates_script() -> String {
+    next_step_script("      - id: gates\n")
+}
+
+fn next_step_script(header: &str) -> String {
+    let text = workflow("next.yml");
+    let step = &text[text
+        .find(header)
+        .unwrap_or_else(|| panic!("no step {header:?}"))..];
+    let start = step.find("        run: |\n").expect("its run block") + "        run: |\n".len();
+    step[start..]
+        .lines()
+        .take_while(|line| line.is_empty() || line.starts_with("          "))
+        .map(|line| line.get(10..).unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+struct Trunk {
+    repo: Repo,
+    bin: PathBuf,
+}
+
+const NEXT_VERSION: &str = "0.56.1-next.20261201000000.abcdef0";
+
+const FAKE_GH_APPLYING_THE_WORKFLOWS_JQ: &str = r##"#!/bin/sh
+what=$1
+path=$2
+filter=.
+while [ $# -gt 0 ]; do
+  if [ "$1" = --jq ]; then filter=$2; fi
+  shift
+done
+if [ -n "${STUB_FAIL:-}" ]; then
+  case "$what $path" in *"$STUB_FAIL"*) echo "gh: HTTP 502 for $what $path" >&2; exit 1 ;; esac
+fi
+runs='{"workflow_runs":[]}'
+marks='{"artifacts":[{"name":"nextcut_0123456789abcdef0123456789abcdef01234567"}]}'
+macos='{"path":".github/workflows/macos-postmerge.yml","head_repository":{"full_name":"o/r"},"head_branch":"main","event":"schedule","status":"completed","conclusion":"success"}'
+reviewers='{"protection_rules":[{"type":"required_reviewers"}]}'
+branches='{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+named='{"branch_policies":[{"name":"trunk","type":"branch"}]}'
+case "$what $path" in
+  "issue "*) json=${STUB_ISSUES:-[]} ;;
+  *"/actions/workflows/next.yml/runs"*) json=${STUB_NEXT_RUNS:-$runs} ;;
+  *"/actions/workflows/windows.yml/runs"*) json="{\"total_count\": ${STUB_WINDOWS:-1}}" ;;
+  *"/actions/workflows/"*) json='{"total_count": 1}' ;;
+  *"artifacts?name=macos-postmerge-"*) json='{"artifacts":[{"expired":false,"workflow_run":{"id":42}}]}' ;;
+  *"/actions/runs/42") json=${STUB_MACOS_RUN:-$macos} ;;
+  *"/actions/runs/77/artifacts"*) json=${STUB_RUN_MARKS:-$marks} ;;
+  *"/environments/next-policy-review") json=${STUB_REVIEW_ENV:-$reviewers} ;;
+  *"/environments/next/deployment-branch-policies"*) json=${STUB_NEXT_BRANCHES:-$named} ;;
+  *"/environments/next") json=${STUB_NEXT_ENV:-$branches} ;;
+  *) echo "unexpected gh $what $path" >&2; exit 1 ;;
+esac
+printf '%s\n' "$json" | jq -r "$filter"
+"##;
+
+impl Trunk {
+    fn new() -> Trunk {
+        Trunk::with_next(NEXT_VERSION)
+    }
+
+    fn with_next(version: &str) -> Trunk {
+        let repo = Repo::new();
+        let policy =
+            r#"{"workflow":"check.yml","hosted_policy":["scripts/check.sh","tools/gate-checks"]}"#;
+        for (path, text) in [
+            (".langspan/promotion.json", policy),
+            (
+                "Cargo.toml",
+                "[workspace]\n\n[package]\nname = \"langspan\"\nversion = \"0.56.0\"\n",
+            ),
+        ] {
+            let file = repo.0.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        }
+        support::git(&repo.0, &["add", "."]);
+        support::git(
+            &repo.0,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-qm",
+                "base",
+            ],
+        );
+        support::git(&repo.0, &["tag", &format!("v{version}")]);
+        let bin = repo.0.with_extension("bin");
+        fs::create_dir_all(&bin).unwrap();
+        for (name, script) in [
+            ("npm", "#!/bin/sh\nprintf '%s\\n' \"$STUB_NEXT\"\n"),
+            ("gh", FAKE_GH_APPLYING_THE_WORKFLOWS_JQ),
+        ] {
+            support::write_prewarmed_executable(bin.join(name), script);
+        }
+        Trunk { repo, bin }
+    }
+
+    fn head(&self) -> String {
+        support::git(&self.repo.0, &["rev-parse", "HEAD"])
+            .trim()
+            .to_owned()
+    }
+
+    fn gates(&self, env: &[(&str, &str)]) -> Vec<(String, String)> {
+        let (out, values) = self.run_gates(env);
+        assert!(out.status.success(), "the gates step failed: {out:?}");
+        values
+    }
+
+    fn run_gates(&self, env: &[(&str, &str)]) -> (std::process::Output, Vec<(String, String)>) {
+        let output = self.repo.0.with_extension("github-output");
+        let summary = self.repo.0.with_extension("summary");
+        let _ = fs::remove_file(&output);
+        let _ = fs::remove_file(self.bin.join("nextcut"));
+        let mut command = Command::new("bash");
+        command
+            .arg("-c")
+            .arg(next_gates_script())
+            .current_dir(&self.repo.0)
+            .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
+            .env("GITHUB_OUTPUT", &output)
+            .env("GITHUB_STEP_SUMMARY", &summary)
+            .env("GITHUB_RUN_ID", "1")
+            .env("RUNNER_TEMP", &self.bin)
+            .env("GH_REPO", "o/r")
+            .env("STUB_NEXT", NEXT_VERSION)
+            .env("DRY_RUN", "false")
+            .env("DRY_RUN_PREVIOUS", "")
+            .env("REVIEWED", "")
+            .env("REF", "refs/heads/trunk")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let out = command.output().unwrap();
+        let _ = fs::remove_file(&summary);
+        let written = fs::read_to_string(&output).unwrap_or_default();
+        let mut values: Vec<(String, String)> = Vec::new();
+        let mut lines = written.lines();
+        while let Some(line) = lines.next() {
+            if let Some((key, delimiter)) = line.split_once("<<") {
+                let body: Vec<&str> = lines.by_ref().take_while(|l| *l != delimiter).collect();
+                values.push((key.to_owned(), body.join("\n")));
+            } else if let Some((key, value)) = line.split_once('=') {
+                values.push((key.to_owned(), value.to_owned()));
+            }
+        }
+        (out, values)
+    }
+}
+
+impl Drop for Trunk {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.bin);
+    }
+}
+
+fn last<'a>(values: &'a [(String, String)], key: &str) -> &'a str {
+    values
+        .iter()
+        .rev()
+        .find(|(k, _)| k == key)
+        .map_or("", |(_, v)| v.as_str())
+}
+
+fn commit_as(trunk: &Trunk, path: &str) -> String {
+    let file = trunk.repo.0.join(path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, format!("{path} changed")).unwrap();
+    support::git(&trunk.repo.0, &["add", "."]);
+    support::git(
+        &trunk.repo.0,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "-qm",
+            path,
+        ],
+    );
+    trunk.head()
+}
+
+#[test]
+fn next_cuts_a_green_trunk_commit_after_the_last_next_with_a_higher_version() {
+    let trunk = Trunk::new();
+    let target = commit_as(&trunk, "src/lib.rs");
+    let values = trunk.gates(&[]);
+    assert_eq!(last(&values, "eligible"), "true", "{values:?}");
+    assert_eq!(last(&values, "paused"), "false");
+    assert_eq!(last(&values, "target"), target);
+    let version = last(&values, "version");
+    let short = &target[..7];
+    let short = if short.bytes().all(|b| b.is_ascii_digit()) {
+        format!("g{short}")
+    } else {
+        short.to_owned()
+    };
+    let (stamp, sha) = version
+        .strip_prefix("0.56.1-next.")
+        .and_then(|rest| rest.split_once('.'))
+        .unwrap_or_else(|| panic!("{version}"));
+    assert!(
+        stamp.len() == 14 && stamp.bytes().all(|b| b.is_ascii_digit()) && stamp > "20261201000000"
+    );
+    assert_eq!(sha, short);
+    let mark = fs::read_to_string(trunk.bin.join("nextcut")).expect("the cut is marked");
+    assert_eq!(mark.trim(), target);
+}
+
+#[test]
+fn next_refuses_a_macos_marker_from_a_branch_or_event_trunk_hold_would_refuse() {
+    let trunk = Trunk::new();
+    commit_as(&trunk, "src/lib.rs");
+    let run = |branch: &str, event: &str| {
+        format!(
+            r#"{{"path":".github/workflows/macos-postmerge.yml","head_repository":{{"full_name":"o/r"}},"head_branch":"{branch}","event":"{event}","status":"completed","conclusion":"success"}}"#
+        )
+    };
+    for (branch, event) in [
+        ("feature/x", "workflow_dispatch"),
+        ("main", "push"),
+        ("trunk", "pull_request"),
+    ] {
+        let values = trunk.gates(&[("STUB_MACOS_RUN", &run(branch, event))]);
+        assert_eq!(last(&values, "eligible"), "false", "{branch} {event}");
+        assert!(last(&values, "reason").contains("macOS"), "{values:?}");
+    }
+    for (branch, event) in [("trunk", "workflow_dispatch"), ("main", "schedule")] {
+        let values = trunk.gates(&[("STUB_MACOS_RUN", &run(branch, event))]);
+        assert_eq!(last(&values, "eligible"), "true", "{branch} {event}");
+    }
+}
+
+#[test]
+fn next_fails_closed_when_an_api_call_fails() {
+    let trunk = Trunk::new();
+    commit_as(&trunk, "src/lib.rs");
+    let evaluating = next_run(77, "in_progress", "o/r");
+    let unmarked = r#"{"artifacts":[]}"#;
+    let passing = trunk.gates(&[
+        ("STUB_NEXT_RUNS", &evaluating),
+        ("STUB_RUN_MARKS", unmarked),
+    ]);
+    assert_eq!(last(&passing, "eligible"), "true", "{passing:?}");
+    for failing in [
+        "issue list",
+        "actions/workflows/next.yml/runs",
+        "actions/runs/77/artifacts",
+        "actions/workflows/check.yml",
+        "actions/workflows/windows.yml",
+        "artifacts?name=macos-postmerge-",
+        "actions/runs/42",
+        "environments/next",
+        "environments/next/deployment-branch-policies",
+    ] {
+        let (out, values) = trunk.run_gates(&[
+            ("STUB_FAIL", failing),
+            ("STUB_NEXT_RUNS", &evaluating),
+            ("STUB_RUN_MARKS", unmarked),
+        ]);
+        assert!(!out.status.success(), "{failing}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("HTTP 502"),
+            "{failing}: {out:?}"
+        );
+        assert_ne!(last(&values, "eligible"), "true", "{failing}");
+        assert!(!trunk.bin.join("nextcut").exists(), "{failing}");
+    }
+}
+
+fn next_run(id: u32, status: &str, repository: &str) -> String {
+    next_run_on(id, status, repository, "trunk")
+}
+
+fn next_run_on(id: u32, status: &str, repository: &str, branch: &str) -> String {
+    format!(
+        r#"{{"workflow_runs":[{{"id":{id},"status":"{status}","path":".github/workflows/next.yml","head_branch":"{branch}","head_repository":{{"full_name":"{repository}"}}}}]}}"#
+    )
+}
+
+#[test]
+fn next_publishes_only_from_a_run_of_trunk() {
+    let trunk = Trunk::new();
+    commit_as(&trunk, "src/lib.rs");
+    for other in [
+        "refs/heads/main",
+        "refs/heads/feature/x",
+        "refs/tags/v0.56.0",
+    ] {
+        let (out, values) = trunk.run_gates(&[("REF", other)]);
+        assert!(!out.status.success(), "{other}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains("only a run of trunk's next.yml publishes"),
+            "{other}: {out:?}"
+        );
+        assert_ne!(last(&values, "eligible"), "true");
+        let values = trunk.gates(&[("REF", other), ("DRY_RUN", "true")]);
+        assert_eq!(
+            last(&values, "eligible"),
+            "true",
+            "a dry run on {other}: {values:?}"
+        );
+    }
+}
+
+#[test]
+fn next_pack_attaches_exactly_the_four_archives() {
+    let script = next_step_script("      - name: Check the downloaded files\n");
+    let dir = support::scratch_dir("ls-next-pack");
+    let next = dir.join("next");
+    fs::create_dir_all(&next).unwrap();
+    let version = "0.56.1-next.20261210120000.abcdef0";
+    for target in [
+        "aarch64-apple-darwin",
+        "x86_64-apple-darwin",
+        "aarch64-unknown-linux-gnu",
+        "x86_64-unknown-linux-gnu",
+    ] {
+        fs::write(
+            next.join(format!("langspan-v{version}-{target}.tar.gz")),
+            target,
+        )
+        .unwrap();
+    }
+    let check = || {
+        Command::new("bash")
+            .arg("-c")
+            .arg(&script)
+            .current_dir(&dir)
+            .env("VERSION", version)
+            .output()
+            .unwrap()
+    };
+    let out = check();
+    assert!(out.status.success(), "{out:?}");
+    fs::write(next.join("nextcut"), "a mark").unwrap();
+    let out = check();
+    assert!(
+        !out.status.success(),
+        "a stray file would be released: {out:?}"
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nextcut"));
+    fs::remove_file(next.join("nextcut")).unwrap();
+    fs::remove_file(next.join(format!("langspan-v{version}-x86_64-apple-darwin.tar.gz"))).unwrap();
+    let out = check();
+    assert!(!out.status.success(), "a missing archive: {out:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn next_refuses_a_version_not_above_the_last_next() {
+    let trunk = Trunk::with_next("0.56.1-next.29991231235959.abcdef0");
+    commit_as(&trunk, "src/lib.rs");
+    let (out, values) = trunk.run_gates(&[("STUB_NEXT", "0.56.1-next.29991231235959.abcdef0")]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("would not be above the last @next"),
+        "{out:?}"
+    );
+    assert_ne!(last(&values, "eligible"), "true");
+    let trunk = Trunk::with_next("0.57.0-next.20261201000000.abcdef0");
+    commit_as(&trunk, "src/lib.rs");
+    let (out, _) = trunk.run_gates(&[("STUB_NEXT", "0.57.0-next.20261201000000.abcdef0")]);
+    assert!(
+        !out.status.success(),
+        "a lower X.Y.Z is refused too: {out:?}"
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("would not be above the last @next"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn next_cuts_one_target_at_a_time() {
+    let trunk = Trunk::new();
+    commit_as(&trunk, "src/lib.rs");
+    let cutting = next_run(77, "in_progress", "o/r");
+    let values = trunk.gates(&[("STUB_NEXT_RUNS", &cutting)]);
+    assert_eq!(
+        last(&values, "eligible"),
+        "false",
+        "a mark on any target holds this run"
+    );
+    assert!(
+        last(&values, "reason").contains("run 77 is cutting"),
+        "{values:?}"
+    );
+    for (runs, marks) in [
+        (next_run(77, "in_progress", "o/r"), r#"{"artifacts":[]}"#),
+        (
+            next_run(77, "in_progress", "o/r"),
+            r#"{"artifacts":[{"name":"next-smoke-linux"}]}"#,
+        ),
+        (
+            next_run(77, "completed", "o/r"),
+            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
+        ),
+        (
+            next_run(77, "in_progress", "fork/r"),
+            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
+        ),
+        (
+            next_run_on(77, "in_progress", "o/r", "feature/x"),
+            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
+        ),
+        (
+            next_run_on(77, "in_progress", "o/r", "main"),
+            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
+        ),
+        (
+            next_run(1, "in_progress", "o/r"),
+            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
+        ),
+        (
+            next_run(77, "in_progress", "o/r").replace("next.yml", "other.yml"),
+            r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
+        ),
+    ] {
+        let values = trunk.gates(&[("STUB_NEXT_RUNS", &runs), ("STUB_RUN_MARKS", marks)]);
+        assert_eq!(
+            last(&values, "eligible"),
+            "true",
+            "{runs} {marks}: {values:?}"
+        );
+    }
+}
+
+#[test]
+fn next_refuses_approvals_whose_environments_do_not_protect() {
+    let trunk = Trunk::new();
+    commit_as(&trunk, "tools/gate-checks/src/main.rs");
+    let reviewed = trunk.head();
+    let (out, _) = trunk.run_gates(&[
+        ("REVIEWED", &reviewed),
+        ("STUB_REVIEW_ENV", r#"{"protection_rules":[]}"#),
+    ]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("required reviewers"));
+    let (out, _) = trunk.run_gates(&[
+        ("REVIEWED", &reviewed),
+        ("STUB_FAIL", "environments/next-policy-review"),
+    ]);
+    assert!(!out.status.success(), "a missing environment: {out:?}");
+    let unprotected = r#"{"deployment_branch_policy":null}"#;
+    let (out, _) = trunk.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_ENV", unprotected)]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("deployment branch policy"));
+    let values = trunk.gates(&[
+        ("REVIEWED", &reviewed),
+        ("STUB_NEXT_ENV", unprotected),
+        ("DRY_RUN", "true"),
+    ]);
+    assert_eq!(last(&values, "eligible"), "true", "{values:?}");
+    for (wide, said) in [
+        (
+            r#"{"branch_policies":[{"name":"*","type":"branch"}]}"#,
+            "branch *",
+        ),
+        (
+            r#"{"branch_policies":[{"name":"main","type":"branch"},{"name":"trunk","type":"branch"}]}"#,
+            "branch main, branch trunk",
+        ),
+        (
+            r#"{"branch_policies":[{"name":"main","type":"branch"}]}"#,
+            "branch main",
+        ),
+        (
+            r#"{"branch_policies":[{"name":"trunk","type":"tag"}]}"#,
+            "tag trunk",
+        ),
+        (r#"{"branch_policies":[]}"#, "empty"),
+    ] {
+        let (out, _) = trunk.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_BRANCHES", wide)]);
+        assert!(!out.status.success(), "{wide}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains(&format!("the branch trunk alone (it is: {said})")),
+            "{wide}: {out:?}"
+        );
+    }
+    let protected = r#"{"deployment_branch_policy":{"protected_branches":true,"custom_branch_policies":false}}"#;
+    let (out, _) = trunk.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_ENV", protected)]);
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("(it is: protected branches)"),
+        "protected branches would let main publish too: {out:?}"
+    );
+}
+
+#[test]
+fn npm_publish_deploys_only_through_its_environment() {
+    let publish = job(&workflow("npm-publish.yml"), "publish");
+    assert!(
+        publish.contains("\n    environment: npm-release\n"),
+        "{publish}"
+    );
+    assert!(publish.contains("id-token: write"), "{publish}");
+}
+
+#[test]
+fn next_pauses_when_a_hosted_policy_path_changed_since_the_last_next() {
+    let trunk = Trunk::new();
+    let before = trunk.head();
+    commit_as(&trunk, "tools/gate-checks/src/main.rs");
+    let reviewed = trunk.head();
+    let target = commit_as(&trunk, "src/lib.rs");
+    let values = trunk.gates(&[]);
+    assert_eq!(last(&values, "eligible"), "false", "{values:?}");
+    assert_eq!(last(&values, "paused"), "true");
+    assert_eq!(last(&values, "changed"), "tools/gate-checks/src/main.rs");
+    assert_eq!(last(&values, "policy_base"), before);
+    assert_eq!(
+        last(&values, "version"),
+        "",
+        "a paused run picks no version"
+    );
+    for path in [".langspan/promotion.json", ".github/workflows/check.yml"] {
+        let other = Trunk::new();
+        commit_as(&other, path);
+        let values = other.gates(&[]);
+        assert_eq!(last(&values, "changed"), path, "{values:?}");
+    }
+    let values = trunk.gates(&[("REVIEWED", &reviewed)]);
+    assert_eq!(last(&values, "eligible"), "true", "{values:?}");
+    assert_eq!(last(&values, "reviewed"), reviewed);
+    assert_eq!(last(&values, "target"), target);
+}
+
+#[test]
+fn next_waits_for_every_platform_a_clear_trunk_and_a_first_review() {
+    let trunk = Trunk::new();
+    commit_as(&trunk, "src/lib.rs");
+    let values = trunk.gates(&[("STUB_WINDOWS", "0")]);
+    assert_eq!(last(&values, "eligible"), "false");
+    assert!(last(&values, "reason").contains("Windows"), "{values:?}");
+    let values = trunk.gates(&[(
+        "STUB_ISSUES",
+        r#"[{"url":"https://example.invalid/issues/1"}]"#,
+    )]);
+    assert_eq!(last(&values, "eligible"), "false");
+    assert!(last(&values, "reason").contains("trunk-red"), "{values:?}");
+    let base = trunk.head();
+    let values = trunk.gates(&[("DRY_RUN", "true"), ("DRY_RUN_PREVIOUS", &base)]);
+    assert!(
+        last(&values, "reason").contains("no commit after the last @next"),
+        "{values:?}"
+    );
+    let values = trunk.gates(&[("STUB_NEXT", "")]);
+    assert_eq!(
+        last(&values, "eligible"),
+        "false",
+        "with no @next yet, nothing bounds the policy diff until the owner reviews"
+    );
+    assert_eq!(last(&values, "paused"), "true", "{values:?}");
 }
 
 #[test]
@@ -1975,13 +2737,97 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
 }
 
 #[test]
+fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outside_the_workspace() {
+    let text = workflow("check.yml");
+    let lint = job(&text, "linux-lint");
+    let step = steps(&lint)
+        .into_iter()
+        .find(|step| step.contains("- name: Check tools/gate-checks\n"))
+        .expect("linux-lint has a Check tools/gate-checks step");
+    for line in [
+        "if: steps.changes.outputs.code == 'true'\n",
+        "CARGO_TARGET_DIR: ${{ runner.temp }}/gate-checks\n",
+        "cargo fmt --manifest-path tools/gate-checks/Cargo.toml --all -- --check\n",
+        "cargo clippy --manifest-path tools/gate-checks/Cargo.toml --all-targets --locked -- -D warnings\n",
+        "cargo test --manifest-path tools/gate-checks/Cargo.toml --locked\n",
+    ] {
+        assert!(
+            step.contains(line),
+            "the gate-checks step lacks {line}:\n{step}"
+        );
+    }
+    let check = read("scripts/check.sh");
+    let portable = check
+        .split("if [ \"$portable\" = true ]; then\n")
+        .nth(1)
+        .expect("check.sh has a portable block");
+    let real = portable
+        .find("  cargo audit --deny warnings $audit_flags\n")
+        .expect("check.sh audits Cargo.lock");
+    let tool = portable
+        .find("  cargo audit --deny warnings $audit_flags --file tools/gate-checks/Cargo.lock\n")
+        .expect("check.sh audits tools/gate-checks/Cargo.lock in its portable block");
+    assert!(real < tool && tool < portable.find("\nfi\n").unwrap());
+    assert!(
+        read("Cargo.toml").contains("exclude = [\"tools/gate-checks\"]"),
+        "tools/gate-checks joined the workspace; drop its separate checks"
+    );
+}
+
+#[test]
+fn every_caller_runs_gate_checks_built_by_the_tier1_entry_point_and_no_python_check() {
+    let build = "tier1 = runpy.run_path(sys.argv[1]); tier1[\"build_gate_checks\"](timeout=600); print(tier1[\"gate_checks_binary\"]())";
+    let blocklist = "--blocklist \"$policy_scripts/content-blocklist.txt\" .";
+    for (path, runs) in [
+        (
+            "scripts/check.sh",
+            vec![format!("gate_checks content --committed {blocklist}")],
+        ),
+        (
+            "scripts/land-gate.sh",
+            vec![
+                format!("step \"content check\" gate_checks content --committed {blocklist}"),
+                "run_step \"ratchets\" gate_checks ratchets --check .".to_owned(),
+            ],
+        ),
+        (
+            ".github/workflows/content.yml",
+            vec!["\"$gate_checks\" content --committed --text-env PR_TITLE --text-env PR_BODY --blocklist scripts/content-blocklist.txt .".to_owned()],
+        ),
+        (
+            ".github/workflows/ratchet-tighten.yml",
+            vec!["\"$gate_checks\" ratchets --tighten --all".to_owned()],
+        ),
+    ] {
+        let text = read(path);
+        assert!(text.contains(build), "{path} does not build gate-checks through land-tier1.py");
+        for run in runs {
+            assert!(text.contains(&run), "{path} lacks {run}");
+        }
+        for python in ["ratchets.py", "content-check.py"] {
+            assert!(!text.contains(python), "{path} still runs {python}");
+        }
+    }
+    for name in ["content.yml", "ratchet-tighten.yml"] {
+        let text = workflow(name);
+        let install = text
+            .find("rustup toolchain install\n")
+            .unwrap_or_else(|| panic!("{name} installs no toolchain"));
+        assert!(
+            install < text.find(build).unwrap(),
+            "{name} builds before it installs"
+        );
+    }
+}
+
+#[test]
 fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     let text = workflow("check.yml");
     assert!(text.contains(
         "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/trunk' && 'trunk') || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !(startsWith(github.head_ref, 'promote/') && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
     ));
     assert!(text.contains("\n  LANGSPAN_CHECK_RELEASE: ${{ github.event_name == 'schedule' }}\n"));
-    assert!(workflow("release.yml").contains("cargo build"));
+    assert!(workflow("release-build.yml").contains("cargo build"));
     let concurrency = text
         .split_once("\nconcurrency:\n")
         .map(|(_, after)| {
@@ -5624,4 +6470,269 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
         action_refs >= 2,
         "expected pinned actions in test-integrity.yml"
     );
+}
+
+#[test]
+fn prune_landed_branches_writes_only_contents_reads_pull_requests_and_runs_no_python() {
+    let text = workflow("prune-landed-branches.yml");
+    assert!(text.contains("\non:\n  schedule:\n"), "{text}");
+    assert!(
+        text.contains(
+            "  workflow_dispatch:\n    inputs:\n      dry_run:\n        description: List the branches that would be deleted, without deleting them\n        type: boolean\n        default: true\n"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("\npermissions: {}\n"), "{text}");
+    let prune = job(&text, "prune");
+    assert!(
+        prune.contains(
+            "    permissions:\n      contents: write # delete branch refs through the API\n      pull-requests: read # skip a branch an open pull request uses\n    steps:\n"
+        ),
+        "{prune}"
+    );
+    assert_eq!(text.matches("permissions:").count(), 2, "{text}");
+    assert!(prune.contains("    if: github.repository == 'Langspan/LangSpan.dev'\n"));
+    assert!(prune.contains("    timeout-minutes: 15\n"));
+    assert!(prune.contains("          persist-credentials: false\n"));
+    assert!(!text.to_lowercase().contains("python"), "{text}");
+    for guard in [
+        "HEAD | trunk | main | cla-signatures | dependabot/*) continue ;;",
+        "cutoff=$(( $(date +%s) - 86400 ))",
+        "cherry=$(git cherry origin/trunk \"$tip\")",
+        "if [ \"$on_trunk\" -lt 1 ] || [ \"$off_trunk\" -ne 0 ]; then",
+        "if [ -n \"$(git rev-list --merges \"origin/trunk..$tip\")\" ]; then",
+        "gh pr list --state open --head \"$branch\" --json number --jq length",
+        "line=\"DELETED $branch $tip\"",
+        "MAX_DELETIONS: 25\n",
+        "if [ \"$deleted\" -ge \"$MAX_DELETIONS\" ]; then",
+        ">> \"$GITHUB_STEP_SUMMARY\"",
+    ] {
+        assert!(prune.contains(guard), "prune lacks the guard {guard}");
+    }
+}
+
+fn prune_git(dir: &Path, args: &[&str], date: i64) -> String {
+    let stamp = format!("@{date} +0000");
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=Prune",
+            "-c",
+            "user.email=prune@example.invalid",
+        ])
+        .args([
+            "-c",
+            "init.defaultBranch=trunk",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_AUTHOR_DATE", &stamp)
+        .env("GIT_COMMITTER_DATE", &stamp)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+fn prune_commit(dir: &Path, name: &str, date: i64) -> String {
+    fs::write(dir.join(name), format!("{name}\n")).unwrap();
+    prune_git(dir, &["add", name], date);
+    prune_git(dir, &["commit", "-q", "-m", name], date);
+    prune_git(dir, &["rev-parse", "HEAD"], date)
+}
+
+#[test]
+fn prune_landed_branches_deletes_only_old_branches_whose_every_commit_is_on_trunk() {
+    let text = workflow("prune-landed-branches.yml");
+    let prune = job(&text, "prune");
+    let (_, after_run) = prune
+        .split_once("        run: |\n")
+        .expect("the prune job has a run block");
+    let script: String = after_run
+        .lines()
+        .map(|line| line.strip_prefix("          ").unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let (old, fresh) = (now - 3 * 86400, now - 60);
+    let base = support::scratch_dir("ls-prune-landed");
+    let work = base.join("work");
+    fs::create_dir_all(&work).unwrap();
+    prune_git(&work, &["init", "-q"], old);
+    prune_commit(&work, "base", old);
+
+    let mut tips = std::collections::BTreeMap::new();
+    let mut landed_on_trunk = Vec::new();
+    for (branch, date, commits) in [
+        ("landed", old, &["landed"][..]),
+        ("landed-too", old, &["landed-too"][..]),
+        ("fresh", fresh, &["fresh"][..]),
+        ("unlanded", old, &["unlanded"][..]),
+        ("partial", old, &["partial-on", "partial-off"][..]),
+        ("dependabot/cargo/x", old, &["bot"][..]),
+        ("main", old, &["main"][..]),
+        ("cla-signatures", old, &["cla"][..]),
+        ("has-pr", old, &["has-pr"][..]),
+        ("is-base", old, &["is-base"][..]),
+        ("moved", old, &["moved"][..]),
+        ("empty", old, &[][..]),
+    ] {
+        prune_git(&work, &["checkout", "-q", "-b", branch, "trunk"], date);
+        for name in commits {
+            let sha = prune_commit(&work, name, date);
+            if *name != "unlanded" && *name != "partial-off" {
+                landed_on_trunk.push(sha);
+            }
+        }
+        tips.insert(branch, prune_git(&work, &["rev-parse", "HEAD"], date));
+    }
+    prune_git(&work, &["checkout", "-q", "--detach", "trunk"], old);
+    let side = prune_commit(&work, "merged-side", old);
+    prune_git(&work, &["checkout", "-q", "-b", "merged", "trunk"], old);
+    let mainline = prune_commit(&work, "merged-mainline", old);
+    prune_git(&work, &["merge", "--no-ff", "--no-commit", &side], old);
+    fs::write(work.join("merged-unlanded"), "only in the merge\n").unwrap();
+    prune_git(&work, &["add", "merged-unlanded"], old);
+    prune_git(
+        &work,
+        &["commit", "-q", "-m", "merge with new content"],
+        old,
+    );
+    landed_on_trunk.extend([side, mainline]);
+    prune_git(&work, &["checkout", "-q", "trunk"], old);
+    for sha in &landed_on_trunk {
+        prune_git(&work, &["cherry-pick", sha], old + 60);
+    }
+    let origin = base.join("origin.git");
+    prune_git(
+        &base,
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            work.to_str().unwrap(),
+            "origin.git",
+        ],
+        old,
+    );
+    prune_git(
+        &base,
+        &[
+            "clone",
+            "-q",
+            "--branch",
+            "trunk",
+            origin.to_str().unwrap(),
+            "checkout",
+        ],
+        old,
+    );
+
+    let fake_gh = r#"#!/bin/sh
+set -eu
+case "$1 $2" in
+  "pr list")
+    case "$5:$6" in
+      --head:has-pr | --base:is-base) echo 1 ;;
+      *) echo 0 ;;
+    esac ;;
+  "api repos/Langspan/LangSpan.dev/git/ref/heads/moved")
+    echo ffffffffffffffffffffffffffffffffffffffff ;;
+  "api repos/Langspan/LangSpan.dev/git/ref/heads/"*)
+    git -C "$ORIGIN" rev-parse "refs/heads/${2#repos/Langspan/LangSpan.dev/git/ref/heads/}" ;;
+  "api --method")
+    echo "$3 $4" >> "$FAKE_LOG" ;;
+  *)
+    echo "stub gh: unexpected $*" >&2
+    exit 1 ;;
+esac
+"#;
+    fs::create_dir_all(base.join("bin")).unwrap();
+    support::write_executable(base.join("bin/gh"), fake_gh);
+    let path = format!(
+        "{}:{}",
+        base.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let run = |dry_run: &str, cap: &str| {
+        let (log, summary) = (base.join("gh.log"), base.join("summary.md"));
+        let _ = fs::remove_file(&log);
+        let _ = fs::remove_file(&summary);
+        let out = Command::new("bash")
+            .args(["-c", &script])
+            .current_dir(base.join("checkout"))
+            .env("PATH", &path)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GH_REPO", "Langspan/LangSpan.dev")
+            .env("GH_TOKEN", "dummy")
+            .env("DRY_RUN", dry_run)
+            .env("MAX_DELETIONS", cap)
+            .env("ORIGIN", &origin)
+            .env("FAKE_LOG", &log)
+            .env("GITHUB_STEP_SUMMARY", &summary)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        (
+            String::from_utf8(out.stdout).unwrap(),
+            fs::read_to_string(&log).unwrap_or_default(),
+            fs::read_to_string(&summary).unwrap(),
+        )
+    };
+    let (landed, landed_too, moved) = (&tips["landed"], &tips["landed-too"], &tips["moved"]);
+
+    let (stdout, deletions, summary) = run("false", "25");
+    assert_eq!(
+        stdout,
+        format!(
+            "DELETED landed {landed}\nDELETED landed-too {landed_too}\nSKIPPED moved: it moved from {moved} to {}\n",
+            "f".repeat(40)
+        )
+    );
+    assert_eq!(
+        deletions,
+        "DELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed\nDELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed-too\n"
+    );
+    assert!(
+        summary.starts_with(
+            "## Prune landed branches\n\nDry run: false\n\nA branch landed by fast-forward shows nothing in `git cherry`, so it is never deleted here; delete it by hand.\n\n"
+        ),
+        "{summary}"
+    );
+    assert!(
+        summary.ends_with(&format!("- `DELETED landed-too {landed_too}`\n")),
+        "{summary}"
+    );
+
+    let (stdout, deletions, summary) = run("false", "1");
+    let cap = "STOPPED at the cap of 1 deletions a run; the next run takes the rest";
+    assert_eq!(stdout, format!("DELETED landed {landed}\n{cap}\n"));
+    assert_eq!(
+        deletions,
+        "DELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed\n"
+    );
+    assert!(
+        summary.ends_with(&format!("- `DELETED landed {landed}`\n- {cap}\n")),
+        "{summary}"
+    );
+
+    let (stdout, deletions, summary) = run("true", "25");
+    assert!(
+        stdout.starts_with(&format!("WOULD DELETE landed {landed}\n")),
+        "{stdout}"
+    );
+    assert_eq!(deletions, "");
+    assert!(
+        summary.ends_with(&format!("- `WOULD DELETE landed-too {landed_too}`\n")),
+        "{summary}"
+    );
+    let _ = fs::remove_dir_all(&base);
 }

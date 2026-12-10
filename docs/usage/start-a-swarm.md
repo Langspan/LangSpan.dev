@@ -69,6 +69,35 @@ At 120 columns or wider, the control pane appears at the top with the
 agent panes side by side below it. Narrower windows use the tiled layout.
 Give the lead your task in the lead's pane.
 
+### The lead's tools
+
+On trunk (unreleased) as of 10 December 2026, the lead starts without work
+tools where its host can remove them, so it hands work to the other agents.
+The start screen and `langspan swarm start` say what applies to your lead:
+
+- **Claude Code:** the lead starts with `--tools Bash,Glob,Grep,Read` and a
+  `--disallowedTools` list that includes `Agent`, `Task`, `Edit`, `Write` and
+  `NotebookEdit`. Its built-in tools are limited to Bash, Glob, Grep and Read.
+  The shell stays for `langspan` commands. Your Claude Code permissions decide
+  any other command it runs. The mechanism is verified in Claude Code's print
+  mode only, and its effect on MCP tools is unverified.
+- **Codex and Antigravity:** LangSpan can't remove the lead's edit and shell
+  tools. The start says so and names the refusal below, the only enforcement
+  for these leads.
+
+Other members keep their host's usual tools.
+
+On every host, LangSpan's hooks also refuse the lead's edit of a file the
+repository keeps: a tracked file, or a new file Git doesn't ignore. A shell
+command that names the file it writes is refused the same way. The refusal
+names the workers to hand the task to, an idle one first, with the
+`langspan message` and `langspan task add` commands to use. With no worker
+in the swarm, it gives the `langspan swarm add` command instead. If the run
+has used all 16 members, the edit goes ahead so the lead isn't stuck. Files Git
+ignores, such as the lead's notes, stay the lead's to write. Only a pane the
+swarm started is checked, and a shell command that doesn't name its files can
+still change them.
+
 ## Registration, the brief and waiting on you
 
 Each agent pane waits for the coordinator to record its pane ID and process ID.
@@ -187,6 +216,8 @@ langspan swarm stop
 
 To close a specific running or ended run in this checkout, use `langspan swarm stop SWARM` (unreleased).
 Run Stop from your own terminal or the control pane. LangSpan refuses a member pane or a caller identified as an agent session.
+If the control pane is opening a pane at that moment, Stop waits up to five seconds for it to finish.
+If it is still busy then, Stop changes nothing and names the role and process ID of the process holding the pane lock, and how long it has held it.
 Stop sends `SIGTERM` to each verified agent process group, including background children in that group.
 After five seconds it checks each surviving group again and sends `SIGKILL` if the pane still owns the group.
 It then closes the verified panes. Stop reports panes left open when the launch record, current pane process, or tag does not match.

@@ -307,8 +307,7 @@ pub(crate) fn auto_check(
         if let Some(wider) = &wider {
             langspan::checks::auto_check::refuse_secrets(&wider.argv)?;
         }
-        ask(
-            state_dir,
+        let request = langspan::protocol::Request::new(
             unique("auto-check", &[workspace, &name]),
             Command::AutoCheckEnable {
                 workspace_id: workspace.into(),
@@ -317,7 +316,22 @@ pub(crate) fn auto_check(
                 timeout_s,
                 on_interface_change: wider.map(Box::new),
             },
-        )?
+        );
+        let send = || -> Result<Response, langspan::Error> {
+            Ok(langspan::ipc::client::call(state_dir, &request)?)
+        };
+        let words = ["check", "auto", workspace];
+        let response = crate::request::owner_confirm::again_if_confirmed(
+            state_dir,
+            &request,
+            &words,
+            send()?,
+            send,
+        )?;
+        match response.outcome {
+            Outcome::Error { code, message } => return Err(format!("{code}: {message}").into()),
+            outcome => outcome,
+        }
     };
     if json {
         println!("{}", serde_json::to_string(&outcome)?);

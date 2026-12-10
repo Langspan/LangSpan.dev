@@ -499,6 +499,156 @@ fn the_installed_user_level_hook_coordinates_any_repository_by_its_cwd() {
     );
 }
 
+impl Home {
+    fn in_own_home(&self, args: &[&str]) -> Output {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        support::in_home(&mut command, &self.home())
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(args)
+            .output()
+            .unwrap()
+    }
+    fn claude_json(&self) -> Value {
+        serde_json::from_str(&fs::read_to_string(self.home().join(".claude.json")).unwrap())
+            .unwrap()
+    }
+    fn claude_user_install(&self) -> Value {
+        let output = self.in_own_home(&["hosts", "--json"]);
+        let hosts: Value = serde_json::from_slice(&output.stdout).unwrap();
+        hosts["hosts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|host| host["name"] == "claude-code")
+            .unwrap()["user_install"]
+            .clone()
+    }
+}
+
+fn status_through_installed_entry(home: &Home) -> Value {
+    let entry = home.claude_json()["mcpServers"]["langspan"].clone();
+    let args: Vec<&str> = entry["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|arg| arg.as_str().unwrap())
+        .collect();
+    let mut server = Process::new(entry["command"].as_str().unwrap());
+    support::in_home(&mut server, &home.home())
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_STATE_DIR", home.state_dir())
+        .args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut server = server.spawn().unwrap();
+    let mut stdin = server.stdin.take().unwrap();
+    let stdout = server.stdout.take().unwrap();
+    let (lines, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufRead::lines(std::io::BufReader::new(stdout)) {
+            if lines.send(line.unwrap()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut answer = |request: Value| -> Value {
+        writeln!(stdin, "{request}").unwrap();
+        let id = request["id"].clone();
+        while !id.is_null() {
+            let line = received
+                .recv_timeout(Duration::from_secs(60))
+                .expect("the MCP server answers within 60 s");
+            let message: Value = serde_json::from_str(&line).unwrap();
+            if message["id"] == id {
+                return message;
+            }
+        }
+        Value::Null
+    };
+    answer(json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "lead", "version": "0"},
+        },
+    }));
+    answer(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    let reply = answer(json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "langspan_status", "arguments": {}},
+    }));
+    let _ = server.kill();
+    let _ = server.wait();
+    reply
+}
+
+#[test]
+fn a_user_mcp_entry_for_the_default_state_dir_follows_langspan_state_dir() {
+    let mut home = Home::new();
+    home.claude_and_codex();
+    let output = home.in_own_home(&["install", "--hosts", "claude-code", "--apply"]);
+    assert!(output.status.success(), "{output:?}");
+    home.start();
+
+    let reply = status_through_installed_entry(&home);
+    assert_eq!(reply["result"]["isError"], json!(false), "{reply}");
+    assert_eq!(
+        home.claude_json()["mcpServers"]["langspan"]["args"],
+        json!(["mcp"])
+    );
+    let settings = fs::read_to_string(home.home().join(".claude/settings.json")).unwrap();
+    assert!(settings.contains(":user:v1"), "{settings}");
+    assert!(!settings.contains("--state-dir"), "{settings}");
+    assert!(
+        !home
+            .installed_command(".claude/settings.json", "PreToolUse")
+            .contains("--state-dir")
+    );
+}
+
+#[test]
+fn an_entry_naming_the_default_state_dir_is_outdated_and_install_rewrites_it() {
+    let home = Home::new();
+    home.claude_and_codex();
+    let output = home.in_own_home(&["install", "--hosts", "claude-code", "--apply"]);
+    assert!(output.status.success(), "{output:?}");
+    let installed = (home.files()[0].clone(), home.claude_json());
+    assert_eq!(home.claude_user_install(), "current");
+
+    let default = home.home().join(".local/state/langspan/");
+    let named = langspan::install::quote(&default.to_string_lossy());
+    let settings = fs::read_to_string(home.home().join(".claude/settings.json")).unwrap();
+    assert!(!settings.contains("--state-dir"), "{settings}");
+    let pinned = settings.replace(
+        "hook claude-code",
+        &format!("hook claude-code --state-dir {named}"),
+    );
+    assert!(pinned.contains("--state-dir"), "{pinned}");
+    home.write(".claude/settings.json", &pinned);
+    let mut claude = home.claude_json();
+    claude["mcpServers"]["langspan"]["args"] = json!(["mcp", "--state-dir", default]);
+    home.write(
+        ".claude.json",
+        &serde_json::to_string_pretty(&claude).unwrap(),
+    );
+    assert_eq!(home.claude_user_install(), "outdated");
+    let doctor = String::from_utf8(home.in_own_home(&["doctor"]).stdout).unwrap();
+    assert!(
+        doctor.contains(
+            "claude-code: LangSpan's user-level entries name the default state directory"
+        ),
+        "{doctor}"
+    );
+
+    let output = home.in_own_home(&["install", "--hosts", "claude-code", "--apply"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(home.claude_user_install(), "current");
+    assert_eq!((home.files()[0].clone(), home.claude_json()), installed);
+}
+
 #[test]
 fn a_repository_with_a_project_install_is_left_to_that_install() {
     let mut home = Home::new();
@@ -1060,6 +1210,36 @@ fn guidance_files_that_are_symlinks_do_not_stop_uninstall_and_are_left_alone() {
     assert_eq!(
         fs::read_to_string(dotfiles.join("AGENTS.md")).unwrap(),
         OWNER_AGENTS
+    );
+}
+
+#[test]
+fn codex_tables_appended_inside_the_block_are_recognized_and_kept_by_install() {
+    let home = Home::new();
+    home.claude_and_codex();
+    home.ok(&["install", "--hosts", "codex", "--apply"]);
+    let path = home.home().join(".codex/config.toml");
+    let installed = fs::read_to_string(&path).unwrap();
+    let end = "# langspan-managed:mcp:v1 end\n";
+    assert!(installed.ends_with(end), "{installed}");
+    let appended = "\n[mcp_servers.notes]\ncommand = \"uvx\"\nargs = [\"notes\"]\n\n[projects.\"/w\"]\ntrust_level = \"trusted\"\n";
+    home.write(
+        ".codex/config.toml",
+        &installed.replace(end, &format!("{appended}{end}")),
+    );
+
+    let doctor = home.doctor_lines();
+    assert!(!doctor.contains("no longer recognized"), "{doctor}");
+
+    home.ok(&["install", "--hosts", "codex", "--apply"]);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{installed}{appended}")
+    );
+    home.ok(&["uninstall", "--hosts", "codex", "--apply"]);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{CODEX_CONFIG}\n{appended}")
     );
 }
 

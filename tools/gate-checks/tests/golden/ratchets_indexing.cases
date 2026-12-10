@@ -1,0 +1,937 @@
+blob 0 raw 28
+[package]
+name = "langspan"
+
+blob 1 raw 24
+[package]
+name = "core"
+
+blob 2 raw 0
+
+blob 3 raw 46
+fn f(v: &[u8]) -> u8 {
+    v[0] + v[1..][0]
+}
+
+blob 4 raw 14
+mod a;
+mod b;
+
+blob 5 raw 8
+--record
+blob 6 raw 8
+src/a.rs
+blob 7 raw 8
+src/b.rs
+blob 8 raw 6
+--root
+blob 9 raw 6
+<root>
+blob 10 raw 16
+index	2
+slice	1
+
+blob 11 raw 34
+fn g(v: &[u8]) -> u8 {
+    v[2]
+}
+
+blob 12 raw 7
+--check
+blob 13 raw 348
+FAILED: crate langspan: 3 index expressions, baseline 2, 1 more; grown: src/b.rs 1 (baseline 0). Use `.get(i)` and handle the missing element, or justify them in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record FILE` for each grown file
+ratchets: 1 failed, 0 can be tightened
+
+blob 14 raw 38
+fn g(s: &str) -> &str {
+    &s[1..]
+}
+
+blob 15 raw 359
+FAILED: crate core: 1 slice expressions, baseline 0, 1 more; grown: crates/core/src/lib.rs 1 (baseline 0). Use `.get(a..b)` and handle the missing range, or justify them in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record FILE` for each grown file
+ratchets: 1 failed, 0 can be tightened
+
+blob 16 raw 73
+#[cfg(test)]
+mod tests {
+    fn t(v: &[u8]) -> u8 {
+        v[0]
+    }
+}
+
+blob 17 raw 39
+ratchets: 0 failed, 0 can be tightened
+
+blob 18 raw 34
+fn f(v: &[u8]) -> u8 {
+    v[0]
+}
+
+blob 19 raw 455
+improved: crate langspan: 1 index expressions, baseline 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten FILE` for each file that lost index expressions
+improved: crate langspan: 0 slice expressions, baseline 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten FILE` for each file that lost slice expressions
+ratchets: 0 failed, 2 can be tightened
+
+blob 20 raw 9
+--tighten
+blob 21 raw 8
+index	1
+
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+file - 3 src/a.rs
+file - 11 src/b.rs
+file - 4 src/lib.rs
+arg 12
+arg 9
+code 1
+stdout 13
+stderr 2
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 14 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 12
+arg 9
+code 1
+stdout 15
+stderr 2
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+file - 3 src/a.rs
+file - 16 src/b.rs
+file - 4 src/lib.rs
+arg 12
+arg 9
+code 0
+stdout 17
+stderr 2
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+file - 2 src/a.rs
+file - 3 src/b.rs
+file - 4 src/lib.rs
+arg 12
+arg 9
+code 0
+stdout 17
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+file - 2 src/a.rs
+file - 18 src/b.rs
+file - 4 src/lib.rs
+arg 12
+arg 9
+code 0
+stdout 19
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+file - 2 src/a.rs
+file - 18 src/b.rs
+file - 4 src/lib.rs
+arg 20
+arg 6
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 21 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 2 src/a.rs
+after-file - 18 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 21 scripts/ratchets/baseline/src/a.rs.tsv
+file - 2 src/a.rs
+file - 18 src/b.rs
+file - 4 src/lib.rs
+arg 12
+arg 9
+code 0
+stdout 17
+stderr 2
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 12
+arg 9
+code 0
+stdout 17
+stderr 2
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 src/a.rs
+file - 2 src/b.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+arg 7
+arg 8
+arg 9
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-dir scripts/ratchets/baseline
+after-dir scripts/ratchets/baseline/src
+after-file - 10 scripts/ratchets/baseline/src/a.rs.tsv
+after-file - 3 src/a.rs
+after-file - 2 src/b.rs
+after-file - 4 src/lib.rs
+end

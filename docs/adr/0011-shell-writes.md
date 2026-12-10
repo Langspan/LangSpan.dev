@@ -443,6 +443,15 @@ Coverage values: `admitted`, `denied`, `denied_stale` (before, literal forms);
 `shell_observing` (before, no decision, compared after); `shell_observed`,
 `shell_unchanged`, `contested` (after); `shell_unobserved` (either).
 
+For a user-level install (Claude Code and Codex), a command `cd DIR && REST`
+with DIR a plain absolute path and no `cd`, `pushd`, `popd`, `source` or
+`eval` in REST is placed in DIR's checkout under the session the file tools
+use there: its writes are observed, and its commit guard is decided there.
+A `git push` in REST is still refused, as any push joined to another
+command is. Writes REST makes outside DIR are not observed. If DIR is
+not in a Git repository or a project-level hook covers it, the event's cwd
+is used.
+
 ## Never covered
 
 - Writes outside the workspace, in ignored files, inside nested repositories

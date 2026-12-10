@@ -113,6 +113,51 @@ pub(crate) fn resolve_and_enter(
     Ok((resolved, host_session, parent))
 }
 
+pub(crate) fn resolve_shell<'a>(
+    config: &Config,
+    source: &str,
+    cwd: Option<&'a str>,
+    command: &'a str,
+    id: (String, Option<String>),
+    deadline: crate::hook_workspace::HookDeadline,
+) -> Result<(Entered, Option<&'a str>), Reply> {
+    if config.user_level
+        && let Some(dir) = leading_cd(command).filter(|dir| Path::new(dir).is_dir())
+        && let Ok(resolved) = resolve_workspace(config, Some(dir), deadline)
+    {
+        let (host_session, parent) = enter_session(&resolved, source, id.0, id.1, deadline);
+        return Ok(((resolved, host_session, parent), Some(dir)));
+    }
+    Ok((
+        resolve_and_enter(config, source, cwd, None, id, deadline)?,
+        cwd,
+    ))
+}
+
+pub(crate) type Entered = (Config, String, Option<String>);
+
+fn leading_cd(command: &str) -> Option<&str> {
+    const PLAIN: &str = "/._-+@,:=%";
+    let rest = command.trim_start().strip_prefix("cd")?;
+    if !rest.starts_with([' ', '\t']) {
+        return None;
+    }
+    let rest = rest.trim_start_matches([' ', '\t']);
+    let end = rest.find([' ', '\t']).unwrap_or(rest.len());
+    let (dir, rest) = rest.split_at(end);
+    let plain = dir
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || PLAIN.contains(c));
+    if !dir.starts_with('/') || dir.len() > 4096 || !plain {
+        return None;
+    }
+    let rest = rest.trim_start_matches([' ', '\t']).strip_prefix("&&")?;
+    let moves = rest
+        .split(|c: char| c.is_whitespace() || ";&|()`$<>{}".contains(c))
+        .any(|word| matches!(word, "cd" | "pushd" | "popd" | "source" | "eval"));
+    (!rest.trim().is_empty() && !moves).then_some(dir)
+}
+
 /// Prepends the first-work heading when a derived session enters another repository (roadmap A14).
 pub(crate) fn with_entry_heading(config: &Config, session_id: &str, context: String) -> String {
     let Some(name) = config.root.file_name().and_then(|n| n.to_str()) else {
@@ -135,4 +180,45 @@ pub(crate) fn with_entry_heading(config: &Config, session_id: &str, context: Str
 /// Returns the host session's plain LangSpan ID when `host_session` is derived (roadmap A14).
 pub(crate) fn derived_parent(source: &str, host_session: &str) -> Option<String> {
     derived_from(host_session).map(|base| format!("{source}.{base}"))
+}
+
+#[cfg(test)]
+mod leading_cd_tests {
+    use super::leading_cd;
+
+    #[test]
+    fn a_plain_absolute_cd_then_and_names_the_directory() {
+        assert_eq!(
+            leading_cd("cd /work/lane-1 && cargo fmt --all"),
+            Some("/work/lane-1")
+        );
+        assert_eq!(
+            leading_cd("  cd\t/w/x_y.z  &&  sh fmt.sh a.rs"),
+            Some("/w/x_y.z")
+        );
+    }
+
+    #[test]
+    fn anything_else_runs_where_the_event_says() {
+        for command in [
+            "cd /w",
+            "cd /w &&",
+            "cd /w; cargo fmt",
+            "cd /w || cargo fmt",
+            "cd w && cargo fmt",
+            "cd ~/w && cargo fmt",
+            "cd $HOME/w && cargo fmt",
+            "cd \"/w x\" && cargo fmt",
+            "cd /w* && cargo fmt",
+            "cdx /w && cargo fmt",
+            "cd /w && cd /v && cargo fmt",
+            "cd /w && (cd /v && cargo fmt)",
+            "cd /w && pushd /v && cargo fmt",
+            "cd /w && source env.sh && cargo fmt",
+            "cd /w && eval \"$X\"",
+            "cargo fmt && cd /w",
+        ] {
+            assert_eq!(leading_cd(command), None, "{command}");
+        }
+    }
 }

@@ -686,6 +686,7 @@ struct AdmitArgs<'a> {
     keys: &'a [crate::KeyedWrite],
     called: &'a [String],
     whole_file: &'a [String],
+    git_ignored: Option<&'a [String]>,
 }
 
 fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
@@ -725,6 +726,7 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
             keys,
             called,
             whole_file,
+            git_ignored,
         } => {
             validate_tool_identity(operation)?;
             ensure(
@@ -732,6 +734,13 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
                     && called.iter().all(|name| crate::call_name(name)),
                 "invalid_called",
                 "An admission names at most 64 called names, each of 1 to 128 bytes without control characters",
+            )?;
+            ensure(
+                git_ignored
+                    .as_ref()
+                    .is_none_or(|ignored| ignored.len() <= paths.len()),
+                "invalid_git_ignored",
+                "An admission's git_ignored names no more paths than it requests",
             )?;
             Ok(AdmitArgs {
                 session_id,
@@ -744,6 +753,7 @@ fn parse_admit(command: &Command) -> Result<AdmitArgs<'_>, CoreError> {
                 keys,
                 called,
                 whole_file,
+                git_ignored: git_ignored.as_deref(),
                 ..Default::default()
             })
         }
@@ -905,6 +915,12 @@ pub(crate) fn decide_admit(
         "lease_id_reused",
         "This lease ID already exists; replay the original request through storage or use a new request ID",
     )?;
+    if let Some(outcome) = crate::swarm::lead_write(state, session, &paths, args.git_ignored) {
+        return Ok(Decision {
+            events: Vec::new(),
+            outcome,
+        });
+    }
     let tool_call = args.operation.is_some();
     let holders = holders_of(
         state,

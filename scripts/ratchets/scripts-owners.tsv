@@ -4,7 +4,7 @@
 #   ceiling	N                       shrink-only ceiling on direct entries under scripts/
 #   scripts/NAME	OWNER	CONSUMER    file that invokes or reads scripts/NAME (must mention NAME)
 #   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
-ceiling	63
+ceiling	61
 scripts/advisory-ignores.py	checks	scripts/check.sh
 scripts/capture-codex.sh	hook	tests/capture_codex.rs
 scripts/capture-cursor.sh	hook	manual	docs/adr/0032-cursor-adapter.md
@@ -23,8 +23,7 @@ scripts/ci-test-times.tsv	checks	scripts/ci-shards.py
 scripts/ci-trunk-sync.py	checks	.github/workflows/trunk-sync.yml
 scripts/cla.py	git	.github/workflows/cla.yml
 scripts/claims.py	checks	tests/claims.rs
-scripts/content-blocklist.txt	checks	scripts/content-check.py
-scripts/content-check.py	checks	.github/workflows/content.yml
+scripts/content-blocklist.txt	checks	.github/workflows/content.yml
 scripts/coverage-baseline.tsv	checks	scripts/coverage-report.py
 scripts/coverage-report.py	checks	scripts/coverage.sh
 scripts/coverage.sh	checks	.github/workflows/coverage.yml
@@ -56,7 +55,6 @@ scripts/measure-ci.sh	checks	tests/measure_ci.rs
 scripts/model-refs.py	checks	scripts/land-tier1.py
 scripts/queue-receipts.py	checks	scripts/watch-merge-queue.py
 scripts/ratchets	checks	tests/ratchets.rs
-scripts/ratchets.py	checks	tests/ratchets.rs
 scripts/release-fixtures.sh	protocol	.github/workflows/release.yml
 scripts/skill-size.py	cli	scripts/land-tier1.py
 scripts/slow-tests.py	checks	.github/workflows/check.yml

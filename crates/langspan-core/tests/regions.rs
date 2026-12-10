@@ -98,6 +98,7 @@ fn admit(session: &str, id: &str, base: Vec<ObservedFile>, regions: Vec<PathRegi
         whole_file: Vec::new(),
         keys: Vec::new(),
         called: Vec::new(),
+        git_ignored: None,
     }
 }
 

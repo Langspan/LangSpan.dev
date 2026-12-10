@@ -75,6 +75,11 @@ export interface SwarmWait {
   wait_source?: WaitSource;
 }
 
+export interface SwarmWaitingMember {
+  session_id: string;
+  kind: WaitKind;
+}
+
 export interface SwarmJoin {
   at: Stamp;
   event: string;

@@ -12,16 +12,16 @@ The full lane builds and runs it with two landings. `.github/workflows/dst-night
 
 | Model action | Implementation |
 | --- | --- |
-| `Join`, `Poll` | Real `Command::TakeTurn` with a queue: `crates/langspan-core/src/checks.rs:1200` (`decide_take_turn`) and `crates/langspan-core/src/checks/turn_queue.rs:44` (`queue_for_turn`). The landing waits in `src/checks/landing.rs:1070` (`wait_for_turn`). |
-| `RenewStart`, `RenewPush` | Real `Command::TakeTurn` with `turn_id` (`crates/langspan-core/src/checks.rs:1247-1266`, `turn_lost` at `:1251`), called from `src/checks/landing.rs:1285` and `:1358`. A lost turn becomes `Transient` at `src/checks/landing.rs:520-523`. |
-| `RenewStart` fetch and merge | `src/checks/landing.rs:1286` (`fetch_and_combine`); nothing to land at `:1295`. The gate is assumed to pass. |
-| `RenewPush` pending write | `batch.pushing` at `src/checks/landing.rs:1376` saves the base, candidate and pending write before the remote write (`src/checks/landing/submission_batch_run.rs:141-149`). |
-| `Write` | A plain, non-forced write (`src/checks/integrate/transport.rs:105`). Accepted: `batch.confirmed`, landed (`src/checks/landing.rs:1457`). Non-fast-forward: Git's own stale rejection (`rejected_as_stale`, `:507`) with the candidate absent from the remote tip read afterwards (`:1444`) clears the pending write in every receipt of the batch (`:1448`, `BatchRun::refused` in `src/checks/landing/submission_batch_run.rs:154`), then `Moved` (`:1450`) and the next attempt, or `GaveUp` after `MAX_LANDING_ATTEMPTS` (`:1480`). |
-| `WriteTimeout` | A transport error and the settling query at `src/checks/landing.rs:1385-1425`: the candidate is on the remote (landed, `:1392`), the remote is still at the base (`NotPushed`, `:1397`, retried as `Transient`, `src/checks/landing/submission_owner.rs:175`), or neither (`PushUnknown`, `:1407`). None of them clears the pending write. |
+| `Join`, `Poll` | Real `Command::TakeTurn` with a queue: `crates/langspan-core/src/checks.rs:1200` (`decide_take_turn`) and `crates/langspan-core/src/checks/turn_queue.rs:44` (`queue_for_turn`). The landing waits in `src/checks/landing.rs:1066` (`wait_for_turn`). |
+| `RenewStart`, `RenewPush` | Real `Command::TakeTurn` with `turn_id` (`crates/langspan-core/src/checks.rs:1247-1266`, `turn_lost` at `:1251`), called from `src/checks/landing.rs:1281` and `:1354`. A lost turn becomes `Transient` at `src/checks/landing.rs:506-510`. |
+| `RenewStart` fetch and merge | `src/checks/landing.rs:1282` (`fetch_and_combine`); nothing to land at `:1291`. The gate is assumed to pass. |
+| `RenewPush` pending write | `batch.pushing` at `src/checks/landing.rs:1372` saves the base, candidate and pending write before the remote write (`src/checks/landing/submission_batch_run.rs:150-158`). |
+| `Write` | A plain, non-forced write (`src/checks/integrate/transport.rs:105`). Accepted: `batch.confirmed`, landed (`src/checks/landing.rs:1454`). Non-fast-forward: Git's own stale rejection (`Refusal::stale`, `src/checks/integrate/transport.rs:119`) with the candidate absent from the remote tip read afterwards (`src/checks/landing.rs:1441`) clears the pending write in every receipt of the batch (`:1445`, `BatchRun::refused` in `src/checks/landing/submission_batch_run.rs:170`), then `Moved` (`src/checks/landing.rs:1447`) and the next attempt, or `GaveUp` after `MAX_LANDING_ATTEMPTS` (`:1477`). |
+| `WriteTimeout` | A transport error and the settling query at `src/checks/landing.rs:1381-1422`: the candidate is on the remote (landed, `:1387`), the remote is still at the base (`NotPushed`, `:1391`, retried as `Transient`, `src/checks/landing/submission_owner.rs:175`), or neither (`PushUnknown`, `src/checks/landing.rs:1402`). None of them clears the pending write. |
 | `KeeperExit` | The renewal thread stops (`src/checks/landing/hold.rs:53`, `:75-76`). The attempt itself still runs. |
 | `Tick` | Live keepers renew (`src/checks/landing/hold.rs:48-77`), the clock moves past half a turn deadline, the real `expiry_events` (`crates/langspan-core/src/lib.rs:1450`) are applied, and waiting landings ask again. |
 | Turn release | Real `Command::ReleaseTurn` (`crates/langspan-core/src/checks.rs:1382`) after the attempt returns (`src/checks/landing/turn.rs:156-171`). |
-| `Recover` | `recover_push` at the start of each owner run (`src/checks/landing/submission_owner.rs:145`, `src/checks/landing/submission.rs:315`): landed if the candidate is an ancestor of the remote tip (`:337`), land again if the tip is the saved base (`:392`), otherwise `push_unknown` (`:400`). |
+| `Recover` | `recover_push` at the start of each owner run (`src/checks/landing/submission_owner.rs:145`, `src/checks/landing/submission.rs:318`): landed if the candidate is an ancestor of the remote tip (`:340`), land again if the tip is the saved base (`:395`), otherwise `push_unknown` (`:403`). |
 | Owner runs | `Transient` ends the owner run (`src/checks/landing/submission_owner.rs:127`), and the supervisor runs it again, three times at most (`:6`, `:35`). After the last one, `fail` (`:61`) runs `recover_push`, then marks `push_unknown` if a pending write remains and the turn is held (`:74`), and `failed` otherwise. |
 | `OutsideWrite` | A writer outside the coordinator advances the remote. |
 
@@ -46,9 +46,9 @@ The full lane builds and runs it with two landings. `.github/workflows/dst-night
 
 ## Not modeled
 
-- Batching. `BatchRun.submissions` writes the pending write into every receipt of a batch (`src/checks/landing/submission_batch_run.rs:141-149`), and `batch::settle` (`src/checks/landing/batch.rs:337`) makes several runs under one turn. The model has one receipt per landing; the Rust clears every receipt of the batch, which `tests/land_gate/refused.rs` checks.
+- Batching. `BatchRun.submissions` writes the pending write into every receipt of a batch (`src/checks/landing/submission_batch_run.rs:150-158`), and `batch::settle` (`src/checks/landing/batch.rs:337`) makes several runs under one turn. The model has one receipt per landing; the Rust clears every receipt of the batch, which `tests/land_gate/refused.rs` checks.
 - Daemon restarts. A restart clears every turn, which is a second route to #1385: the next renewal fails with `turn_lost` after a `Moved` write. The fix covers it, because it clears the pending write at the rejection, whatever ends the turn afterwards.
-- A failed write whose candidate is on the remote anyway. The Rust records it landed (`src/checks/landing.rs:1454`) and keeps the pending write; the model's writes either apply or are rejected.
+- A failed write whose candidate is on the remote anyway. The Rust records it landed (`src/checks/landing.rs:1451`) and keeps the pending write; the model's writes either apply or are rejected.
 - A write that applies after the settling query saw the remote at the base. So the `RenewStart` branch for a change already on the remote (nothing to land) is unreachable here.
 - Gate failures, a refused write with the remote unmoved, promotion and the follower.
 

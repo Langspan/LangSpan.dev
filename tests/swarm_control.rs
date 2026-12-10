@@ -44,6 +44,8 @@ fn require_tmux() -> bool {
     found
 }
 
+const FAKE_HOST_HOOK_BUDGET_MS: u64 = 15_000;
+
 struct Fixture {
     base: PathBuf,
     daemon: Option<support::Owned>,
@@ -160,7 +162,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 send() {{
-  sed "s/@SESSION@/$session/" "{base}/$1.json" | LANGSPAN_TEST_HOST_PID= LANGSPAN_AUTOSTART=off sh -c "$2" >> "{base}/hooks.log" 2>&1
+  sed "s/@SESSION@/$session/" "{base}/$1.json" | LANGSPAN_TEST_HOST_PID= LANGSPAN_AUTOSTART=off LANGSPAN_TEST_HOOK_BUDGET_MS={FAKE_HOST_HOOK_BUDGET_MS} sh -c "$2" >> "{base}/hooks.log" 2>&1
 }}
 send session-start "$(cat "{base}/session-start.cmd")"
 while read -r line; do
@@ -435,4 +437,39 @@ fn fake_host_hooks_never_autostart_a_daemon_after_fixture_stops_its_own() {
         !f.state().join("daemon.log").exists(),
         "fake claude hook wrote daemon.log (autostart was not disabled)"
     );
+}
+
+#[test]
+fn fake_host_hooks_run_with_a_test_budget() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    f.install();
+    let path = f.base.join("session-start.cmd");
+    let command = fs::read_to_string(&path).unwrap();
+    let overrun = command.replacen(" hook claude-code ", " hook claude-code --budget-ms 1 ", 1);
+    assert_ne!(overrun, command);
+    fs::write(&path, overrun).unwrap();
+    let workspace = langspan::hook::user_workspace_id(&f.root());
+    swarm::start_with(
+        &StartRequest {
+            state_dir: &f.state(),
+            workspace_id: &workspace,
+            root: &f.root(),
+            exe: Path::new(env!("CARGO_BIN_EXE_langspan")),
+            lead: "claude-code",
+            with: &[],
+            size: (160, 48),
+        },
+        &f.env(),
+    )
+    .unwrap();
+    support::wait_until("the lead joins", Duration::from_secs(10), || {
+        f.swarm().is_some_and(|s| {
+            s.members
+                .iter()
+                .all(|m| m.state == SwarmMemberState::Joined)
+        })
+    });
 }

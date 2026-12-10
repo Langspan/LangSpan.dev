@@ -1,0 +1,624 @@
+blob 0 raw 28
+[package]
+name = "langspan"
+
+blob 1 raw 24
+[package]
+name = "core"
+
+blob 2 raw 0
+
+blob 3 raw 16
+tests/data.rs	1
+
+blob 4 raw 14
+mod a;
+mod b;
+
+blob 5 raw 80
+fn f(base: &Path) {
+    fs::write(base.join("bin/open.json"), "{}").unwrap();
+}
+
+blob 6 raw 7
+--check
+blob 7 raw 6
+<root>
+blob 8 raw 39
+ratchets: 0 failed, 0 can be tightened
+
+blob 9 raw 142
+fn f(base: &Path) {
+    fs::write(base.join("bin/open.json"), "{}").unwrap();
+    fs::write(base.join("bin/tmux"), "#!/bin/sh\n").unwrap();
+}
+
+blob 10 raw 345
+FAILED: tests/data.rs:2: writes a fixture executable with fs::write, which follows a symlink to the real tool; use support::write_executable(path, body)
+FAILED: tests/data.rs:3: writes a fixture executable with fs::write, which follows a symlink to the real tool; use support::write_executable(path, body)
+ratchets: 2 failed, 0 can be tightened
+
+blob 11 raw 10
+fn f() {}
+
+blob 12 raw 272
+improved: scripts/ratchets/test-bin-writes.tsv: tests/data.rs has 0 bin/ writes, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/test-bin-writes.tsv`
+ratchets: 0 failed, 1 can be tightened
+
+blob 13 raw 26
+tests/a.rs	2
+tests/b.rs	1
+
+blob 14 raw 499
+improved: scripts/ratchets/test-bin-writes.tsv: tests/a.rs has 1 bin/ writes, allowlist 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/test-bin-writes.tsv`
+improved: scripts/ratchets/test-bin-writes.tsv: tests/b.rs has 0 bin/ writes, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/test-bin-writes.tsv`
+ratchets: 0 failed, 2 can be tightened
+
+blob 15 raw 9
+--tighten
+blob 16 raw 36
+scripts/ratchets/test-bin-writes.tsv
+blob 17 raw 6
+--root
+blob 18 raw 13
+tests/a.rs	1
+
+blob 19 raw 132
+fn f(base: &Path) {
+    fs::write(base.join("bin/a.json"), "{}").unwrap();
+    fs::write(base.join("bin/b.json"), "{}").unwrap();
+}
+
+blob 20 raw 180
+fn f(p: &Path) {
+    let mut file = File::create(&p).unwrap();
+    file.write_all(b"#!/bin/sh\n").unwrap();
+    file.set_permissions(fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+blob 21 raw 195
+FAILED: tests/fake.rs:2: writes a fixture executable with File::create, which follows a symlink to the real tool; use support::write_executable(path, body)
+ratchets: 1 failed, 0 can be tightened
+
+blob 22 raw 135
+fn f(p: &Path) {
+    fs::write(&p, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+blob 23 raw 421
+FAILED: tests/fake.rs:2: writes a fixture executable with fs::write, which follows a symlink to the real tool; use support::write_executable(path, body)
+FAILED: tests/fake.rs:3: makes a file executable by hand (1 in this file, allowlist 0); use support::write_prewarmed_executable(path, body), which pre-warms the stub so a timed call never waits for macOS's first-run scan (#1377)
+ratchets: 2 failed, 0 can be tightened
+
+blob 24 raw 147
+fn f(base: &Path) {
+    fs::write(base.join("bin/tmux"), "#!/bin/sh\n").unwrap();
+    fs::write(base.join("tools/git"), "#!/bin/sh\n").unwrap();
+}
+
+blob 25 raw 345
+FAILED: tests/fake.rs:2: writes a fixture executable with fs::write, which follows a symlink to the real tool; use support::write_executable(path, body)
+FAILED: tests/fake.rs:3: writes a fixture executable with fs::write, which follows a symlink to the real tool; use support::write_executable(path, body)
+ratchets: 2 failed, 0 can be tightened
+
+blob 26 raw 302
+fn f(base: &Path, state: &Path) {
+    support::write_prewarmed_executable(base.join("bin/tmux"), "#!/bin/sh\n");
+    fs::set_permissions(state, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(fs::metadata(state).unwrap().permissions().mode() & 0o777, 0o755);
+    // chmod +x in a comment
+}
+
+blob 27 raw 95
+pub fn h(p: &Path) {
+    fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+blob 28 raw 217
+fn f(p: &Path, o: &mut OpenOptions) {
+    fs::set_permissions(
+        p,
+        fs::Permissions::from_mode(0o755),
+    ).unwrap();
+    o.mode(0o711);
+    let script = "chmod +x \"$1\"; chmod 0755 b; chmod 700 c";
+}
+
+blob 29 raw 951
+FAILED: tests/raw.rs:2: makes a file executable by hand (4 in this file, allowlist 0); use support::write_prewarmed_executable(path, body), which pre-warms the stub so a timed call never waits for macOS's first-run scan (#1377)
+FAILED: tests/raw.rs:6: makes a file executable by hand (4 in this file, allowlist 0); use support::write_prewarmed_executable(path, body), which pre-warms the stub so a timed call never waits for macOS's first-run scan (#1377)
+FAILED: tests/raw.rs:7: makes a file executable by hand (4 in this file, allowlist 0); use support::write_prewarmed_executable(path, body), which pre-warms the stub so a timed call never waits for macOS's first-run scan (#1377)
+FAILED: tests/raw.rs:7: makes a file executable by hand (4 in this file, allowlist 0); use support::write_prewarmed_executable(path, body), which pre-warms the stub so a timed call never waits for macOS's first-run scan (#1377)
+ratchets: 4 failed, 0 can be tightened
+
+blob 30 raw 15
+tests/raw.rs	4
+
+blob 31 raw 281
+improved: scripts/ratchets/test-exec-modes.tsv: tests/raw.rs has 0 hand-made executables, allowlist 4; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/test-exec-modes.tsv`
+ratchets: 0 failed, 1 can be tightened
+
+blob 32 raw 286
+fn f(base: &Path, state: &Path) {
+    support::write_executable(base.join("bin/tmux"), "#!/bin/sh\n");
+    fs::write(base.join("work/src/api.rs"), "#!/bin/sh\n").unwrap();
+    fs::create_dir(state).unwrap();
+    fs::set_permissions(state, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+blob 33 raw 161
+pub fn h(p: &Path) {
+    fs::write(p.join("bin/tool"), "x").unwrap();
+    fs::set_permissions(p.join("bin/tool"), fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+blob 34 raw 39
+# exec modes
+tests/a.rs	2
+tests/b.rs	1
+
+blob 35 raw 45
+fn f(o: &mut OpenOptions) { o.mode(0o755); }
+
+blob 36 raw 519
+improved: scripts/ratchets/test-exec-modes.tsv: tests/a.rs has 1 hand-made executables, allowlist 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/test-exec-modes.tsv`
+improved: scripts/ratchets/test-exec-modes.tsv: tests/b.rs has 0 hand-made executables, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/test-exec-modes.tsv`
+ratchets: 0 failed, 2 can be tightened
+
+blob 37 raw 36
+scripts/ratchets/test-exec-modes.tsv
+blob 38 raw 26
+# exec modes
+tests/a.rs	1
+
+blob 39 raw 60
+fn f(o: &mut OpenOptions) { o.mode(0o755); o.mode(0o711); }
+
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/test-bin-writes.tsv
+file - 4 src/lib.rs
+file - 5 tests/data.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/test-bin-writes.tsv
+file - 4 src/lib.rs
+file - 9 tests/data.rs
+arg 6
+arg 7
+code 1
+stdout 10
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/test-bin-writes.tsv
+file - 4 src/lib.rs
+file - 11 tests/data.rs
+arg 6
+arg 7
+code 0
+stdout 12
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 13 scripts/ratchets/test-bin-writes.tsv
+file - 4 src/lib.rs
+file - 5 tests/a.rs
+file - 11 tests/b.rs
+arg 6
+arg 7
+code 0
+stdout 14
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 13 scripts/ratchets/test-bin-writes.tsv
+file - 4 src/lib.rs
+file - 5 tests/a.rs
+file - 11 tests/b.rs
+arg 15
+arg 16
+arg 17
+arg 7
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-dir tests
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 18 scripts/ratchets/test-bin-writes.tsv
+after-file - 4 src/lib.rs
+after-file - 5 tests/a.rs
+after-file - 11 tests/b.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 18 scripts/ratchets/test-bin-writes.tsv
+file - 4 src/lib.rs
+file - 5 tests/a.rs
+file - 11 tests/b.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 18 scripts/ratchets/test-bin-writes.tsv
+file - 4 src/lib.rs
+file - 19 tests/a.rs
+file - 11 tests/b.rs
+arg 15
+arg 16
+arg 17
+arg 7
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-dir tests
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 18 scripts/ratchets/test-bin-writes.tsv
+after-file - 4 src/lib.rs
+after-file - 19 tests/a.rs
+after-file - 11 tests/b.rs
+end
+case ratchets tree
+dir crates
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 4 src/lib.rs
+file - 20 tests/fake.rs
+arg 6
+arg 7
+code 1
+stdout 21
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 4 src/lib.rs
+file - 22 tests/fake.rs
+arg 6
+arg 7
+code 1
+stdout 23
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 4 src/lib.rs
+file - 24 tests/fake.rs
+arg 6
+arg 7
+code 1
+stdout 25
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 4 src/lib.rs
+dir tests/support
+file - 26 tests/ok.rs
+file - 27 tests/support/mod.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 4 src/lib.rs
+dir tests/support
+file - 26 tests/ok.rs
+file - 28 tests/raw.rs
+file - 27 tests/support/mod.rs
+arg 6
+arg 7
+code 1
+stdout 29
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 30 scripts/ratchets/test-exec-modes.tsv
+file - 4 src/lib.rs
+dir tests/support
+file - 26 tests/ok.rs
+file - 28 tests/raw.rs
+file - 27 tests/support/mod.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 30 scripts/ratchets/test-exec-modes.tsv
+file - 4 src/lib.rs
+dir tests/support
+file - 26 tests/ok.rs
+file - 11 tests/raw.rs
+file - 27 tests/support/mod.rs
+arg 6
+arg 7
+code 0
+stdout 31
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 4 src/lib.rs
+dir tests/support
+file - 32 tests/ok.rs
+file - 33 tests/support/mod.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 34 scripts/ratchets/test-exec-modes.tsv
+file - 4 src/lib.rs
+file - 35 tests/a.rs
+file - 11 tests/b.rs
+arg 6
+arg 7
+code 0
+stdout 36
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 34 scripts/ratchets/test-exec-modes.tsv
+file - 4 src/lib.rs
+file - 35 tests/a.rs
+file - 11 tests/b.rs
+arg 15
+arg 37
+arg 17
+arg 7
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-dir tests
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 38 scripts/ratchets/test-exec-modes.tsv
+after-file - 4 src/lib.rs
+after-file - 35 tests/a.rs
+after-file - 11 tests/b.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 38 scripts/ratchets/test-exec-modes.tsv
+file - 4 src/lib.rs
+file - 35 tests/a.rs
+file - 11 tests/b.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 38 scripts/ratchets/test-exec-modes.tsv
+file - 4 src/lib.rs
+file - 39 tests/a.rs
+file - 11 tests/b.rs
+arg 15
+arg 37
+arg 17
+arg 7
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-dir tests
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 38 scripts/ratchets/test-exec-modes.tsv
+after-file - 4 src/lib.rs
+after-file - 39 tests/a.rs
+after-file - 11 tests/b.rs
+end

@@ -52,6 +52,11 @@ trap 'rm -f "$followers_before"; rm -rf "$LANGSPAN_TEST_SCRATCH_ROOT"' EXIT
 stray_followers() {
   python3 -I -B "$policy_scripts/stray-followers.py" "$1" "$followers_before" "$LANGSPAN_TEST_SCRATCH_ROOT"
 }
+gate_checks_build='import runpy, sys; tier1 = runpy.run_path(sys.argv[1]); tier1["build_gate_checks"](timeout=600); print(tier1["gate_checks_binary"]())'
+gate_checks() {
+  gate_checks_binary=$(python3 -I -B -c "$gate_checks_build" "$policy_scripts/land-tier1.py") || return
+  "$gate_checks_binary" "$@"
+}
 
 exec 3>&1
 start_step() {
@@ -220,7 +225,7 @@ ci_full_lane() {
 }
 
 # Content check before any npm install (TypeScript's node_modules).
-step "content check" python3 -I -B "$policy_scripts/content-check.py" --committed .
+step "content check" gate_checks content --committed --blocklist "$policy_scripts/content-blocklist.txt" .
 
 # The lander fetches the target to its private ref while it holds the push turn.
 # A developer running the gate directly can use the remote-tracking branch.
@@ -258,7 +263,7 @@ workflow_lint() (
 mkdir -p "$target/land-gate-shards"
 (
   run_step "fixed sleeps" python3 -I -B "$policy_scripts/fixed-sleeps.py" tests
-  run_step "ratchets" python3 -I -B "$policy_scripts/ratchets.py" --check .
+  run_step "ratchets" gate_checks ratchets --check .
   run_step "workflow audit" zizmor --offline .
   run_step "workflow lint" workflow_lint
 ) >"$target/land-gate-shards/cheap.log" 2>&1 &

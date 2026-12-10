@@ -1,0 +1,317 @@
+blob 0 raw 28
+[package]
+name = "langspan"
+
+blob 1 raw 24
+[package]
+name = "core"
+
+blob 2 raw 0
+
+blob 3 raw 69
+# keep header
+use b::inner;	src/frozen.rs
+use b::kept;	src/frozen.rs
+
+blob 4 raw 17
+use crate::kept;
+
+blob 5 raw 43
+pub(crate) mod inner;
+pub(crate) mod kept;
+
+blob 6 raw 27
+mod a;
+mod b;
+use b::kept;
+
+blob 7 raw 7
+--check
+blob 8 raw 6
+<root>
+blob 9 raw 280
+improved: scripts/ratchets/lib-aliases.tsv: allowlisted alias `use b::inner;` is no longer in src/lib.rs; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/lib-aliases.tsv`
+ratchets: 0 failed, 1 can be tightened
+
+blob 10 raw 9
+--tighten
+blob 11 raw 32
+scripts/ratchets/lib-aliases.tsv
+blob 12 raw 6
+--root
+blob 13 raw 41
+# keep header
+use b::kept;	src/frozen.rs
+
+blob 14 raw 39
+ratchets: 0 failed, 0 can be tightened
+
+blob 15 raw 26
+use crate::{inner, kept};
+
+blob 16 raw 41
+mod a;
+mod b;
+use b::kept;
+use b::inner;
+
+blob 17 raw 32
+pub use b::inner;	src/frozen.rs
+
+blob 18 raw 139
+ratchets: scripts/ratchets/lib-aliases.tsv:1: expected `use OWNER::MODULE;\tREASON`, tab-separated; got 'pub use b::inner;\tsrc/frozen.rs'
+
+blob 19 raw 28
+use b::inner;	src/frozen.rs
+
+blob 20 raw 18
+use crate::inner;
+
+blob 21 raw 22
+pub(crate) mod inner;
+
+blob 22 raw 28
+mod a;
+mod b;
+use b::inner;
+
+blob 23 raw 27
+use crate::{extra, inner};
+
+blob 24 raw 55
+mod a;
+mod b;
+use b::inner;
+pub use b::inner as extra;
+
+blob 25 raw 215
+FAILED: src/lib.rs:4: compatibility alias `pub use b::inner as extra;` is disallowed; import the real path crate::<owner>::<module>; lib.rs re-exports no compatibility aliases
+ratchets: 1 failed, 0 can be tightened
+
+blob 26 raw 32
+mod a;
+mod b;
+pub use b::inner;
+
+blob 27 raw 447
+improved: scripts/ratchets/lib-aliases.tsv: allowlisted alias `use b::inner;` is no longer in src/lib.rs; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/lib-aliases.tsv`
+FAILED: src/lib.rs:3: compatibility alias `pub use b::inner;` is disallowed; import the real path crate::<owner>::<module>; lib.rs re-exports no compatibility aliases
+ratchets: 1 failed, 1 can be tightened
+
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/lib-aliases.tsv
+dir src/b
+file - 4 src/a.rs
+file - 5 src/b.rs
+file - 6 src/lib.rs
+file - 2 src/b/inner.rs
+file - 2 src/b/kept.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/lib-aliases.tsv
+dir src/b
+file - 4 src/a.rs
+file - 5 src/b.rs
+file - 6 src/lib.rs
+file - 2 src/b/inner.rs
+file - 2 src/b/kept.rs
+arg 10
+arg 11
+arg 12
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 13 scripts/ratchets/lib-aliases.tsv
+after-dir src/b
+after-file - 4 src/a.rs
+after-file - 5 src/b.rs
+after-file - 6 src/lib.rs
+after-file - 2 src/b/inner.rs
+after-file - 2 src/b/kept.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 13 scripts/ratchets/lib-aliases.tsv
+dir src/b
+file - 4 src/a.rs
+file - 5 src/b.rs
+file - 6 src/lib.rs
+file - 2 src/b/inner.rs
+file - 2 src/b/kept.rs
+arg 7
+arg 8
+code 0
+stdout 14
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 13 scripts/ratchets/lib-aliases.tsv
+dir src/b
+file - 15 src/a.rs
+file - 5 src/b.rs
+file - 16 src/lib.rs
+file - 2 src/b/inner.rs
+file - 2 src/b/kept.rs
+arg 10
+arg 11
+arg 12
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 13 scripts/ratchets/lib-aliases.tsv
+after-dir src/b
+after-file - 15 src/a.rs
+after-file - 5 src/b.rs
+after-file - 16 src/lib.rs
+after-file - 2 src/b/inner.rs
+after-file - 2 src/b/kept.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 17 scripts/ratchets/lib-aliases.tsv
+dir src/b
+file - 15 src/a.rs
+file - 5 src/b.rs
+file - 16 src/lib.rs
+file - 2 src/b/inner.rs
+file - 2 src/b/kept.rs
+arg 7
+arg 8
+code 2
+stdout 2
+stderr 18
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 19 scripts/ratchets/lib-aliases.tsv
+dir src/b
+file - 20 src/a.rs
+file - 21 src/b.rs
+file - 22 src/lib.rs
+file - 2 src/b/inner.rs
+arg 7
+arg 8
+code 0
+stdout 14
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 19 scripts/ratchets/lib-aliases.tsv
+dir src/b
+file - 23 src/a.rs
+file - 21 src/b.rs
+file - 24 src/lib.rs
+file - 2 src/b/inner.rs
+arg 7
+arg 8
+code 1
+stdout 25
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 19 scripts/ratchets/lib-aliases.tsv
+dir src/b
+file - 20 src/a.rs
+file - 21 src/b.rs
+file - 26 src/lib.rs
+file - 2 src/b/inner.rs
+arg 7
+arg 8
+code 1
+stdout 27
+stderr 2
+end

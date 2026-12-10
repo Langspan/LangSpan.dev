@@ -142,6 +142,16 @@ The coordinator reads the file again for each of these commands, so no restart
 is needed, and a refused request records nothing, so the same `--request-id`
 works when you run it again.
 
+At your own terminal you don't need to edit the file. When one of these
+commands is refused and stdin, stdout and stderr are all a terminal,
+`langspan` asks once, naming the command and what it does. Type `yes` to carry
+out that one request. Your answer is written owner-only to an
+`owner-confirm-*.json` file in the state directory. The coordinator uses it
+for that request ID and command only, once, and only within 30 seconds. Hooks,
+the MCP server and a pipe are never asked and keep the refusal. The terminal
+isn't what grants the command: writing the state directory is
+([ADR 0039](../adr/0039-caller-authority.md)).
+
 | Aspect | Detail |
 | --- | --- |
 | Risk while on | Any process running as you can send these commands, including an agent that can reach the socket; the setting protects only against an agent that can reach the socket but can't write the state directory. |
