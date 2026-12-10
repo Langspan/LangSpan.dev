@@ -132,11 +132,28 @@ the only one: agents started by hand are coordinated exactly as before.**
    every other interface. The run view shows progress from the ledger, and
    a restarted session rejoins from it.
 
-   **Open owner question, 4 December 2026.** If a worker submits completion
-   evidence after its task claim lapses, may the ledger accept it? Should the
-   answer differ if the task is still open or someone else has claimed it?
-   [Issue #1197](https://github.com/Langspan/LangSpan.dev/issues/1197)
-   proposes refusing the stale result. The owner has not chosen the rule.
+   **Owner decision, 10 December 2026: late results.** A worker whose claim
+   lapsed may still complete the task if nobody else has claimed it since.
+   If another worker holds the task, or held it and completed it, the late
+   result is refused, and the refusal names that worker
+   ([issue #1197](https://github.com/Langspan/LangSpan.dev/issues/1197)).
+   A claim made since also makes the result stale after its holder releases
+   it: the refusal names that later claim, and the worker claims the task
+   again to verify it. Each task counts its claims, so this holds on replay.
+   Claims have no lease yet, so today the rule covers one case. The lead
+   reopens or releases a worker's claim, and that worker later verifies the
+   task. Only a task leaving claimed or blocked for open by someone other than
+   its owner counts: reopening a verified or done task rejects its result, so
+   its owner gets no late verify. Claim leases and task dependencies need their
+   own design, in [#1414](https://github.com/Langspan/LangSpan.dev/issues/1414)
+   (leases with expiry and fencing tokens) and
+   [#1415](https://github.com/Langspan/LangSpan.dev/issues/1415) (dependencies);
+   they are not part of
+   [#1153](https://github.com/Langspan/LangSpan.dev/issues/1153). A late
+   verify adds no event kind, so a build that lacks this rule can.t read a store
+   holding one until compaction folds it into a snapshot. If a later release wrote the store, the earlier build
+   refuses with [ADR 0038](0038-store-rollback.md)'s one line; a build with the
+   same release version stops with an invalid persisted transition.
 
 10. **The control pane shows when the owner is needed.** When any pane
     waits on the owner (a permission prompt, a question, or idle at its
