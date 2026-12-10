@@ -130,6 +130,7 @@ impl From<crate::git::ref_lock::FetchError> for RemoteFailure {
 #[derive(Default)]
 struct Linked {
     seen: std::collections::BTreeSet<String>,
+    baselines: crate::git::remote::Baselines,
     last_publish: Option<Instant>,
     /// The failure last logged and the wait it caused.
     failure: Option<(String, Duration)>,
@@ -192,6 +193,7 @@ fn remote_pass(
 ) -> Result<(), RemoteFailure> {
     let Linked {
         seen,
+        baselines,
         last_publish,
         refused,
         retire_refused,
@@ -202,7 +204,7 @@ fn remote_pass(
         super::coordinator_wire_id(kind, &[&link.workspace_id, subject, &generation])
     };
     let deadline = Instant::now() + REMOTE_DEADLINE;
-    let received = crate::git::remote::fetch_for_pass(root, link, deadline)?;
+    let received = crate::git::remote::fetch_for_pass(root, link, baselines, deadline)?;
     let mut rejected = Vec::new();
     for publication in received.publications {
         let request_id = id("remote-observe", &publication.participant);
@@ -336,7 +338,7 @@ fn remote_withdraw(
         return Err(detail.into());
     }
     let deadline = Instant::now() + REMOTE_DEADLINE;
-    crate::git::remote::fetch_for_pass(root, link, deadline)?;
+    crate::git::remote::fetch_for_pass(root, link, &mut Default::default(), deadline)?;
     let crate::git::remote::Withdrawal::Refused {
         remote_ref,
         said,
@@ -446,6 +448,7 @@ pub(super) fn remote_worker(
                 continue;
             } else {
                 entry.seen.clear();
+                entry.baselines = Default::default();
                 entry.last_publish = None;
                 remote_withdraw(
                     &sender,

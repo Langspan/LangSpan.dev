@@ -141,12 +141,7 @@ fn an_advance_made_while_the_receiver_was_stopped_is_not_shown_after_its_restart
     w.bob.stop();
 
     edit_and_wait_for_the_publish_pass(&w, &w.alice, "alice-1", "src/while-bob-was-down.rs");
-    let pushed = hub_publication(&w.hub(), &w.alice.participant()).unwrap()["sequence"].clone();
-    w.alice
-        .wait_for("the pushed sequence recorded as published", |state| {
-            state["remote_links"]["app"]["sequence"] == pushed
-        });
-    w.alice.stop();
+    stop_after_last_push_recorded(&mut w, |w| &mut w.alice);
     w.bob.start();
     edit_and_wait_for_the_publish_pass(&w, &w.bob, "bob-1", "src/two.rs");
     edit_and_wait_for_the_publish_pass(&w, &w.bob, "bob-1", "src/three.rs");
@@ -163,6 +158,48 @@ fn an_advance_made_while_the_receiver_was_stopped_is_not_shown_after_its_restart
             recent_of(state).contains(&"src/after-bob-restarted.rs".to_owned())
         });
     assert_eq!(names_in_current_generation(&state), ["Alice"]);
+}
+
+fn stop_after_last_push_recorded(w: &mut World, developer: fn(&mut World) -> &mut Developer) {
+    let hub = w.hub();
+    let developer = developer(w);
+    let pushed = hub_publication(&hub, &developer.participant()).unwrap()["sequence"].clone();
+    developer.wait_for("the pushed sequence recorded as published", |state| {
+        state["remote_links"]["app"]["sequence"] == pushed
+    });
+    developer.stop();
+}
+
+#[test]
+fn an_advance_made_while_sharing_was_off_is_not_shown_after_enabling_again() {
+    let mut w = World::new();
+    join(&w.alice, "Alice", "en-a");
+    edit_and_wait_for_the_publish_pass(&w, &w.alice, "alice-1", "src/api.rs");
+    join(&w.bob, "Bob", "en-b");
+    edit_and_wait_for_the_publish_pass(&w, &w.bob, "bob-1", "src/one.rs");
+    edit_and_wait_for_the_publish_pass(&w, &w.alice, "alice-1", "src/later.rs");
+    w.bob
+        .wait_for("Alice after her sequence advanced", |state| {
+            names_in_current_generation(state) == ["Alice"]
+        });
+
+    let (code, text) = w
+        .bob
+        .cli(&["remote", "disable", "app", "--request-id", "dis-b"]);
+    assert_eq!(code, 0, "{text}");
+    w.bob.wait_for("Bob's withdrawal", |state| {
+        state["remote_links"]["app"]["withdrawn"] == true
+    });
+    edit_and_wait_for_the_publish_pass(&w, &w.alice, "alice-1", "src/while-bob-was-off.rs");
+    stop_after_last_push_recorded(&mut w, |w| &mut w.alice);
+
+    join(&w.bob, "Bob", "en-b2");
+    edit_and_wait_for_the_publish_pass(&w, &w.bob, "bob-1", "src/two.rs");
+    edit_and_wait_for_the_publish_pass(&w, &w.bob, "bob-1", "src/three.rs");
+
+    let state = w.bob.status();
+    assert!(names_in_current_generation(&state).is_empty(), "{state:#}");
+    assert_not_briefed_about_alice(&w.bob, "bob-1");
 }
 
 #[test]

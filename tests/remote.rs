@@ -548,6 +548,12 @@ fn two_developers_learn_of_each_others_work_through_the_shared_remote_only_when_
         "en-a2",
     ]);
     assert_eq!(code, 0);
+    advance_while_watched(
+        &w,
+        &w.alice,
+        &w.bob,
+        ("alice-1", "src/again.rs", "Add retry to the API"),
+    );
     let seen = w.bob.wait_for("Alice again after re-enabling", |state| {
         !peers(state).is_empty()
     });
