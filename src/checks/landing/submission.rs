@@ -11,11 +11,14 @@ use std::{
 
 #[path = "submission_batch_run.rs"]
 mod batch_run;
+#[path = "submission_direct.rs"]
+mod direct;
 #[path = "submission_owner.rs"]
 mod owner;
 #[path = "submission_reviewed.rs"]
 mod reviewed;
 pub(super) use batch_run::BatchRun;
+pub(super) use direct::Direct;
 pub(super) use owner::Transient;
 pub use owner::resume;
 

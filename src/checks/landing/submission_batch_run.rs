@@ -33,9 +33,17 @@ pub(in crate::checks::landing) struct BatchRun {
     pub(in crate::checks::landing) promotion: std::cell::Cell<Option<super::gate::AfterLand>>,
     submissions: Vec<(PathBuf, Vec<String>)>,
     commits: Vec<String>,
+    direct: Option<super::Direct>,
 }
 
 impl BatchRun {
+    pub(in crate::checks::landing) fn direct(receipt: super::Direct) -> Self {
+        Self {
+            direct: Some(receipt),
+            ..Self::default()
+        }
+    }
+
     pub(in crate::checks::landing) fn waiting(
         state: &Path,
         workspace: &str,
@@ -44,6 +52,7 @@ impl BatchRun {
     ) -> Self {
         Self {
             promotion: Default::default(),
+            direct: None,
             commits: entries
                 .iter()
                 .flat_map(|e| e.commits.iter().cloned())
@@ -148,10 +157,18 @@ impl BatchRun {
                 });
             })?;
         }
+        if let Some(direct) = &self.direct {
+            direct.pushing(base, &push)?;
+        }
         Ok(push)
     }
 
+    pub(in crate::checks::landing) fn rejected(&self) -> Result<(), Error> {
+        self.direct.as_ref().map_or(Ok(()), super::Direct::rejected)
+    }
+
     pub(in crate::checks::landing) fn refused(&self, error: &str) -> Result<(), Error> {
+        self.rejected()?;
         for (path, _) in &self.submissions {
             update(path, |r| r.push = None)?;
             super::owner::log(
@@ -176,6 +193,9 @@ impl BatchRun {
         }
         let (landing, promotion) = push.confirm(state, root)?;
         self.promotion.set(promotion);
+        if let Some(direct) = &self.direct {
+            direct.recorded();
+        }
         Ok(landing)
     }
 

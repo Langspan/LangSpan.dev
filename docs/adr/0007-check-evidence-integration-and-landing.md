@@ -492,8 +492,9 @@ index, `HEAD`, local branches or configuration.
   "nothing was pushed". If the remote accepted it and recording the landing
   fails, the result is `pushed_not_recorded` (exit 8): the commit, the
   target's earlier tip, why the record failed, and a `git -C ROOT ls-remote
-  REMOTE refs/heads/TARGET` command to verify. The log lacks the record, and
-  running the landing again does not record it: it finds nothing to land. If
+  REMOTE refs/heads/TARGET` command to verify. The log lacks the record
+  until the landing runs again under the same request ID (see the receipt
+  below). If
   the push itself did not finish (its 120 s budget ran out), the result is
   `push_unknown` (exit 9), with the same command and the two tips that tell
   the outcomes apart, and the attempt is recorded as `push_unknown`. An
@@ -518,6 +519,22 @@ index, `HEAD`, local branches or configuration.
   `a_push_that_timed_out_while_the_target_moved_stays_unknown_with_how_to_check`.
   A remote that updated the branch to the pushed commit and then rolled it back
   in a hook would be reported as not pushed; that is what it holds.
+- **A direct landing saves its push before making it** (added 10 December
+  2026, issue #1196). `land --apply` and `langspan_land` write a receipt
+  under `land-direct/` in the state directory before each push: the base,
+  the candidate and the landing record to send, with a digest of the
+  request's arguments. A run under the same request ID reads it first. Other
+  arguments are refused, and nothing is fetched or pushed. A push still in
+  the receipt is settled from the remote before the turn is taken, as an
+  accepted submission's is: with the candidate on the remote (the remote may
+  have moved on since), the landing is recorded once and reported `landed`
+  with `replayed: true`. With the remote still at the base, the landing runs
+  as usual. Anything else is `push_unknown`. The receipt drops the push once
+  the landing is recorded or the remote rejects the push; a push that timed
+  out keeps it. A replayed turn grant whose turn has expired still renews
+  with `turn_lost`, so it pushes nothing. Tests: `tests/land_gate/direct.rs`,
+  which kills the landing at a `pre-push` hook after the receipt is saved and
+  at a `post-receive` hook after the remote updated the ref.
 - The turn coordinates landings made through LangSpan on one machine. It does
   not stop a plain `git push`, a teammate on another machine, or a same-user
   process that ignores it; the remote's non-fast-forward refusal is what keeps

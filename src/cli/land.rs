@@ -163,7 +163,7 @@ pub(crate) fn integrate(
         println!("{}", serde_json::to_string(&report)?);
         return Ok(report.exit_code());
     }
-    print_landed(&report, &target, wait_s);
+    print_landed_and_rerun(&report, &target, wait_s, Some(&request_id));
     Ok(report.exit_code())
 }
 
@@ -197,6 +197,29 @@ fn print_line_stopped(report: &langspan::checks::landing::Landed, remote: &str, 
     println!(
         "If a commit fixes the failure, add the line `{fix_line}` to its message and land it now."
     );
+}
+
+fn print_landed_and_rerun(
+    report: &langspan::checks::landing::Landed,
+    target: &langspan::checks::landing::Target,
+    wait_s: u64,
+    direct_request: Option<&str>,
+) {
+    print_landed(report, target, wait_s);
+    if !matches!(
+        report,
+        langspan::checks::landing::Landed::PushedNotRecorded { .. }
+    ) {
+        return;
+    }
+    match direct_request {
+        Some(id) => println!(
+            "Run the same `langspan land` command again with --request-id {id} to record it without pushing again; with a new request ID it finds nothing to land."
+        ),
+        None => {
+            println!("Running this landing again does not push again: it finds nothing to land.")
+        }
+    }
 }
 
 /// A landing's result for a person, for both forms of `land`.
@@ -417,7 +440,7 @@ fn print_landed(
                 combined.commit
             );
             println!(
-                "The remote branch changed; LangSpan's log does not show it. Verify with: {verify} (expect {}). Running this landing again does not push again: it finds nothing to land.",
+                "The remote branch changed; LangSpan's log does not show it. Verify with: {verify} (expect {}).",
                 combined.commit
             );
         }
@@ -536,7 +559,7 @@ pub(crate) fn land_commits(
     for test in &result.quarantined {
         println!("Quarantined failure: {test}");
     }
-    print_landed(&result.landing, &target, wait_s);
+    print_landed_and_rerun(&result.landing, &target, wait_s, None);
     let numbers = |issues: &[u64]| {
         let issues: Vec<String> = issues.iter().map(|issue| format!("#{issue}")).collect();
         issues.join(", ")

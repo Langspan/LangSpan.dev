@@ -397,7 +397,7 @@ pub enum Landed {
     GaveUp { attempts: Vec<LandingAttempt> },
     /// The remote accepted the push of `combined.commit`, but recording the
     /// landing failed: the remote branch changed and LangSpan's log does not
-    /// say so. A retry does not push again; it finds nothing to land.
+    /// say so. A retry under the same request ID records it from the remote.
     PushedNotRecorded {
         remote: String,
         onto: String,
@@ -1019,9 +1019,20 @@ pub fn land(
                 unfinished_push: None,
             })
     };
+    let receipt = submission::Direct::new(state_dir, request_id, target, check_again)?;
+    receipt.same_request()?;
     if let Some(landed) = replayed(&state) {
         return Ok(landed);
     }
+    if let Some(recovered) = receipt.recover(state_dir, &root, target)? {
+        return promote::repair::finish_turned(
+            state_dir,
+            target,
+            session_id,
+            Ok((Ok(recovered), 0)),
+        );
+    }
+    let batch = submission::BatchRun::direct(receipt);
     let turned = with_turn(
         state_dir,
         request_id,
@@ -1042,7 +1053,7 @@ pub fn land(
                 turn,
                 ttl_ms,
                 attempts,
-                &submission::BatchRun::default(),
+                &batch,
             ),
             Err(error) => Err(error),
         },
@@ -1418,6 +1429,7 @@ fn attempt(
                 Instant::now() + GIT_BUDGET,
             )?;
             if now == tip {
+                batch.rejected()?;
                 record(attempts, &tip, commit, AttemptResult::Refused {});
                 return Ok(Landed::Refused {
                     combined: merged,
