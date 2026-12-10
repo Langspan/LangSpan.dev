@@ -398,6 +398,59 @@ pub fn same_directory(a: &Path, b: &Path) -> bool {
     resolved(a) == resolved(b)
 }
 
+pub fn default_state_dir_from(
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    windows: bool,
+) -> Option<PathBuf> {
+    let var = |name: &str| {
+        env(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    var("XDG_STATE_HOME")
+        .map(|p| p.join("langspan"))
+        .or_else(|| home_state_dir_from(&env))
+        .or_else(|| windows.then(|| var("LOCALAPPDATA").map(|p| p.join("langspan")))?)
+        .or_else(|| windows.then(|| var("USERPROFILE").map(|p| p.join(".local/state/langspan")))?)
+}
+
+fn home_state_dir_from(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    env("HOME")
+        .filter(|value| !value.is_empty())
+        .map(|home| PathBuf::from(home).join(".local/state/langspan"))
+}
+
+pub(crate) fn unnamed_default_from(
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    match env("XDG_STATE_HOME").filter(|value| !value.is_empty()) {
+        Some(_) => None,
+        None => home_state_dir_from(env),
+    }
+}
+
+pub(crate) fn names_state_dir_beside(default: Option<&Path>, state_dir: &Path) -> bool {
+    !default.is_some_and(|default| same_directory(default, state_dir))
+}
+
+pub(crate) fn names_state_dir_in(
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    state_dir: &Path,
+) -> bool {
+    names_state_dir_beside(unnamed_default_from(env).as_deref(), state_dir)
+}
+
+pub(crate) fn names_state_dir(state_dir: &Path) -> bool {
+    names_state_dir_in(|name| std::env::var_os(name), state_dir)
+}
+
+pub(crate) fn unnamed_state_dir() -> Option<PathBuf> {
+    std::env::var_os("LANGSPAN_STATE_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| default_state_dir_from(|name| std::env::var_os(name), cfg!(windows)))
+}
+
 fn resolved(path: &Path) -> PathBuf {
     let Ok(absolute) = std::path::absolute(path) else {
         return path.to_path_buf();
@@ -546,11 +599,18 @@ impl UserRegistration {
     /// The command without its marker, which the Hermes agent would split
     /// into arguments: its block's markers say what is LangSpan's instead.
     pub(crate) fn command_body(&self, vendor: Vendor, event: Option<&str>) -> String {
+        let named = !follows_state_dir_variable(vendor) || names_state_dir(&self.state_dir);
+        self.body(vendor, event, named)
+    }
+
+    fn body(&self, vendor: Vendor, event: Option<&str>, named: bool) -> String {
         let mut words = head(&self.executable, vendor, event);
-        words.extend([
-            "--state-dir".into(),
-            quote(&self.state_dir.to_string_lossy()),
-        ]);
+        if named {
+            words.extend([
+                "--state-dir".into(),
+                quote(&self.state_dir.to_string_lossy()),
+            ]);
+        }
         if !self.share_prompt {
             words.extend(["--prompt-summary".into(), "off".into()]);
         }
@@ -574,18 +634,38 @@ fn on_words(option: &str, on: bool) -> Vec<String> {
 /// The user-level registration a hook entry carries, if LangSpan wrote it.
 /// Only the marked, exactly generated form is ours.
 pub fn parse_user_hook(vendor: Vendor, hook: &Value) -> Option<UserRegistration> {
+    parse_user_hook_naming(vendor, hook).map(|(parsed, _)| parsed)
+}
+
+fn follows_state_dir_variable(vendor: Vendor) -> bool {
+    matches!(vendor, Vendor::ClaudeCode | Vendor::Codex | Vendor::Cursor)
+}
+
+pub(crate) fn user_hook_names_default(vendor: Vendor, hook: &Value) -> bool {
+    parse_user_hook_naming(vendor, hook).is_some_and(|(parsed, named)| {
+        named && follows_state_dir_variable(vendor) && !names_state_dir(&parsed.state_dir)
+    })
+}
+
+fn parse_user_hook_naming(vendor: Vendor, hook: &Value) -> Option<(UserRegistration, bool)> {
     if hook.get("type").and_then(Value::as_str) != Some("command") {
         return None;
     }
     let command = hook.get("command").and_then(Value::as_str)?;
     let body = vendor.unmark(command, true)?;
     let (words, event) = split_event(vendor, words(body)?)?;
-    if words.len() < 5 {
+    if words.len() < 3 {
         return None;
     }
+    let named = words.len() >= 5 && words[3] == "--state-dir";
+    let state_dir = match named {
+        true => PathBuf::from(&words[4]),
+        false if follows_state_dir_variable(vendor) => unnamed_state_dir()?,
+        false => return None,
+    };
     let (mut share_prompt, mut presence) = (true, Presence::default());
     let (mut outline_reads, mut usage) = (false, false);
-    let mut options = &words[5..];
+    let mut options = &words[if named { 5 } else { 3 }..];
     while let [option, value, rest @ ..] = options {
         match (option.as_str(), value.as_str()) {
             ("--prompt-summary", "off") if share_prompt => share_prompt = false,
@@ -596,22 +676,18 @@ pub fn parse_user_hook(vendor: Vendor, hook: &Value) -> Option<UserRegistration>
         }
         options = rest;
     }
-    if !options.is_empty()
-        || words[1] != "hook"
-        || words[2] != vendor.name()
-        || words[3] != "--state-dir"
-    {
+    if !options.is_empty() || words[1] != "hook" || words[2] != vendor.name() {
         return None;
     }
     let parsed = UserRegistration {
         executable: words[0].clone().into(),
-        state_dir: words[4].clone().into(),
+        state_dir,
         share_prompt,
         presence,
         outline_reads,
         usage,
     };
-    (parsed.command_body(vendor, event.as_deref()) == body).then_some(parsed)
+    (parsed.body(vendor, event.as_deref(), named) == body).then_some((parsed, named))
 }
 
 pub fn is_user_managed_for(vendor: Vendor, hook: &Value) -> bool {
@@ -852,6 +928,85 @@ pub fn project_registrations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn only_a_state_dir_other_than_the_default_is_named() {
+        let lookup = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| std::ffi::OsString::from(value))
+            }
+        };
+        let with_xdg: &[(&str, &str)] = &[("HOME", "/h"), ("XDG_STATE_HOME", "/x")];
+        let without_xdg: &[(&str, &str)] = &[("HOME", "/h"), ("XDG_STATE_HOME", "")];
+        assert_eq!(
+            default_state_dir_from(lookup(with_xdg), false),
+            Some(PathBuf::from("/x/langspan"))
+        );
+        assert_eq!(
+            default_state_dir_from(lookup(without_xdg), false),
+            Some(PathBuf::from("/h/.local/state/langspan"))
+        );
+        assert_eq!(default_state_dir_from(lookup(&[]), false), None);
+        let home = unnamed_default_from(lookup(without_xdg));
+        let xdg = unnamed_default_from(lookup(with_xdg));
+        assert_eq!(home, Some(PathBuf::from("/h/.local/state/langspan")));
+        assert_eq!(unnamed_default_from(lookup(&[("HOME", "/h")])), home);
+        assert_eq!(
+            xdg, None,
+            "a host started without XDG_STATE_HOME would miss it"
+        );
+        assert_eq!(unnamed_default_from(lookup(&[])), None);
+        let named = |default: &Option<PathBuf>, dir: &str| {
+            names_state_dir_beside(default.as_deref(), Path::new(dir))
+        };
+        assert!(!named(&home, "/h/.local/state/langspan"));
+        assert!(!named(&home, "/h/.local/state/langspan/"));
+        assert!(!named(&home, "/h//.local/state/./langspan"));
+        assert!(named(&home, "/x/langspan"));
+        assert!(named(&xdg, "/x/langspan"));
+        assert!(named(&xdg, "/x/langspan/"));
+        assert!(named(&xdg, "/h/.local/state/langspan"));
+    }
+
+    #[test]
+    fn a_user_hook_for_the_default_state_dir_names_none_and_parses_back() {
+        let home = |name: &str| (name == "HOME").then(|| std::ffi::OsString::from("/h"));
+        let default = PathBuf::from("/h/.local/state/langspan");
+        assert!(!names_state_dir_in(home, &default));
+        let hook = |state_dir: &Path| UserRegistration {
+            executable: PathBuf::from("/opt/bin/langspan"),
+            state_dir: state_dir.to_path_buf(),
+            share_prompt: false,
+            presence: Presence::default(),
+            outline_reads: false,
+            usage: false,
+        };
+        for vendor in [Vendor::ClaudeCode, Vendor::Codex, Vendor::Cursor] {
+            let event = Some(vendor.hook_events()[0]);
+            let named = names_state_dir_in(home, &default);
+            let command = vendor.mark(&hook(&default).body(vendor, event, named), true);
+            assert!(!command.contains("--state-dir"), "{command}");
+            let entry = json!({"type": "command", "command": command});
+            let parsed = parse_user_hook_naming(vendor, &entry);
+            assert_eq!(
+                parsed.map(|(parsed, named)| (parsed.state_dir, named)),
+                unnamed_state_dir().map(|dir| (dir, false))
+            );
+            let old = hook(&default).body(vendor, event, true);
+            let old = json!({"type": "command", "command": vendor.mark(&old, true)});
+            let (parsed, named) = parse_user_hook_naming(vendor, &old).unwrap();
+            assert_eq!((&parsed.state_dir, named), (&default, true));
+            assert!(!names_state_dir_in(home, &parsed.state_dir));
+            let other = hook(Path::new("/elsewhere")).command_for_event(vendor, event);
+            assert!(other.contains("--state-dir '/elsewhere'"), "{other}");
+        }
+        let hermes = hook(&default).command_body(Vendor::Hermes, None);
+        assert!(hermes.contains("--state-dir"), "{hermes}");
+    }
 
     #[cfg(unix)]
     #[test]

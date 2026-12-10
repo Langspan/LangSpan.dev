@@ -102,11 +102,17 @@ pub struct McpServer {
 
 impl McpServer {
     pub fn args(&self) -> Vec<String> {
-        let mut args = vec![
-            "mcp".into(),
-            "--state-dir".into(),
-            self.state_dir.to_string_lossy().into_owned(),
-        ];
+        self.args_naming(super::names_state_dir(&self.state_dir))
+    }
+
+    fn args_naming(&self, named: bool) -> Vec<String> {
+        let mut args = vec!["mcp".into()];
+        if named {
+            args.extend([
+                "--state-dir".into(),
+                self.state_dir.to_string_lossy().into_owned(),
+            ]);
+        }
         if let Some(host) = &self.hooked_host {
             args.extend([
                 "--tools".into(),
@@ -122,33 +128,42 @@ impl McpServer {
     }
 
     /// The server `args` describe, if they are exactly what `args` writes.
-    fn from_args(executable: PathBuf, args: &[String]) -> Option<Self> {
+    fn from_args(executable: PathBuf, args: &[String]) -> Option<(Self, bool)> {
         let (accept_push, args) = match args {
             [rest @ .., option, on] if option == "--accept-push" && on == "on" => (true, rest),
             _ => (false, args),
         };
-        let (state_dir, hooked_host) = match args {
-            [mcp, option, state_dir] if mcp == "mcp" && option == "--state-dir" => {
-                (state_dir, None)
+        let (state_dir, args) = match args {
+            [mcp, option, state_dir, rest @ ..] if mcp == "mcp" && option == "--state-dir" => {
+                (Some(PathBuf::from(state_dir)), rest)
             }
-            [mcp, option, state_dir, tools, hooked, host_option, host]
-                if mcp == "mcp"
-                    && option == "--state-dir"
-                    && tools == "--tools"
+            [mcp, rest @ ..] if mcp == "mcp" => (None, rest),
+            _ => return None,
+        };
+        let hooked_host = match args {
+            [] => None,
+            [tools, hooked, host_option, host]
+                if tools == "--tools"
                     && hooked == "hooked"
                     && host_option == "--host"
                     && crate::hosts::tool_names::HOOKED_HOSTS.contains(&host.as_str()) =>
             {
-                (state_dir, Some(host.clone()))
+                Some(host.clone())
             }
             _ => return None,
         };
-        Some(Self {
+        let named = state_dir.is_some();
+        let server = Self {
             executable,
-            state_dir: state_dir.into(),
+            state_dir: state_dir.or_else(super::unnamed_state_dir)?,
             hooked_host,
             accept_push,
-        })
+        };
+        Some((server, named))
+    }
+
+    fn names_default(&self, named: bool) -> bool {
+        named && !super::names_state_dir(&self.state_dir)
     }
 
     /// Claude Code's stdio entry, in the shape its documentation shows.
@@ -169,12 +184,20 @@ impl McpServer {
         })
     }
 
+    fn toml_args(&self, named: bool) -> String {
+        let args: Vec<String> = self
+            .args_naming(named)
+            .iter()
+            .map(|a| toml_string(a))
+            .collect();
+        format!("args = [{}]", args.join(", "))
+    }
+
     fn toml_block(&self) -> String {
-        let args: Vec<String> = self.args().iter().map(|a| toml_string(a)).collect();
         format!(
-            "{TOML_BEGIN}\n{TOML_NOTE}\n[mcp_servers.{SERVER_NAME}]\ncommand = {}\nargs = [{}]\n{TOML_END}\n",
+            "{TOML_BEGIN}\n{TOML_NOTE}\n[mcp_servers.{SERVER_NAME}]\ncommand = {}\n{}\n{TOML_END}\n",
             toml_string(&self.executable.to_string_lossy()),
-            args.join(", ")
+            self.toml_args(super::names_state_dir(&self.state_dir))
         )
     }
 }
@@ -193,6 +216,10 @@ fn is_langspan_executable(command: &str) -> bool {
 /// `type` stdio (or absent), an absolute `langspan` executable, the three
 /// generated arguments and at most an empty `env`. Anything else is the user's.
 pub fn parse_claude_entry(entry: &Value) -> Option<McpServer> {
+    claude_entry_naming(entry).map(|(server, _)| server)
+}
+
+fn claude_entry_naming(entry: &Value) -> Option<(McpServer, bool)> {
     let entry = entry.as_object()?;
     for (key, value) in entry {
         let fits = match key.as_str() {
@@ -477,7 +504,7 @@ pub fn parse_codex(text: &str) -> Result<Option<McpServer>, String> {
         .zip(args)
         .and_then(|(command, args)| McpServer::from_args(command.into(), &args))
     {
-        Some(server) => Ok(Some(server)),
+        Some((server, _)) => Ok(Some(server)),
         None => Err(TOML_EDITED.into()),
     }
 }
@@ -636,12 +663,37 @@ pub enum StatusLineChoice {
 }
 
 /// The command LangSpan's status line runs.
-pub fn status_line_command(executable: &Path, state_dir: &Path) -> String {
+pub(crate) fn status_line_command(executable: &Path, state_dir: &Path) -> String {
+    status_line_naming(executable, state_dir, super::names_state_dir(state_dir))
+}
+
+fn status_line_naming(executable: &Path, state_dir: &Path, named: bool) -> String {
+    let quote = |path: &Path| crate::hosts::vendor::quote(&path.to_string_lossy());
+    let named = match named {
+        true => format!(" --state-dir {}", quote(state_dir)),
+        false => String::new(),
+    };
     format!(
-        "{} --state-dir {} statusline{STATUS_LINE_MARKER}",
-        crate::hosts::vendor::quote(&executable.to_string_lossy()),
-        crate::hosts::vendor::quote(&state_dir.to_string_lossy())
+        "{}{named} statusline{STATUS_LINE_MARKER}",
+        quote(executable)
     )
+}
+
+pub(crate) fn mcp_names_default(vendor: Vendor, mcp: &Path) -> bool {
+    match vendor {
+        Vendor::ClaudeCode | Vendor::Cursor | Vendor::Antigravity => super::read_mcp(vendor, mcp)
+            .ok()
+            .flatten()
+            .and_then(|config| config.get("mcpServers")?.get(SERVER_NAME).cloned())
+            .and_then(|entry| claude_entry_naming(&entry))
+            .is_some_and(|(server, named)| server.names_default(named)),
+        Vendor::Codex => super::read_text(mcp).ok().flatten().is_some_and(|text| {
+            parse_codex(&text).ok().flatten().is_some_and(|server| {
+                server.names_default(true) && text.contains(&server.toml_args(true))
+            })
+        }),
+        Vendor::Hermes => false,
+    }
 }
 
 /// Whether a `statusLine` value is the one LangSpan writes.
@@ -718,6 +770,48 @@ mod tests {
             hooked_host: Some(host.into()),
             ..server(state)
         }
+    }
+
+    #[test]
+    fn an_entry_for_the_default_state_dir_names_none_and_an_old_one_is_read() {
+        let home = |name: &str| (name == "HOME").then(|| std::ffi::OsString::from("/h"));
+        let default = PathBuf::from("/h/.local/state/langspan");
+        let current = hooked(&default.to_string_lossy(), "claude-code");
+        let named = crate::install::names_state_dir_in(home, &default);
+        assert_eq!(
+            current.args_naming(named),
+            ["mcp", "--tools", "hooked", "--host", "claude-code"]
+        );
+        let unnamed = json!({
+            "type": "stdio",
+            "command": executable(),
+            "args": current.args_naming(named),
+        });
+        assert_eq!(
+            claude_entry_naming(&unnamed).map(|(parsed, named)| (parsed.state_dir, named)),
+            crate::install::unnamed_state_dir().map(|dir| (dir, false))
+        );
+        let codex = current.toml_args(named);
+        assert_eq!(
+            codex,
+            r#"args = ["mcp", "--tools", "hooked", "--host", "claude-code"]"#
+        );
+        let old = json!({
+            "type": "stdio",
+            "command": executable(),
+            "args": ["mcp", "--state-dir", default, "--tools", "hooked", "--host", "claude-code"],
+        });
+        let (parsed, named) = claude_entry_naming(&old).unwrap();
+        assert!(named && !crate::install::names_state_dir_in(home, &parsed.state_dir));
+        assert_eq!(parsed, current);
+        assert_eq!(server("/s").args(), ["mcp", "--state-dir", "/s"]);
+        assert!(!server("/s").names_default(true));
+        let quoted = crate::hosts::vendor::quote(&executable().to_string_lossy());
+        assert_eq!(
+            status_line_naming(&executable(), &default, false),
+            format!("{quoted} statusline{STATUS_LINE_MARKER}")
+        );
+        assert!(status_line_naming(&executable(), &default, true).contains("--state-dir"));
     }
 
     /// `--mcp-tools hooked` entries round-trip, are replaced in place by a
@@ -839,7 +933,8 @@ mod tests {
     fn a_foreign_claude_langspan_entry_is_refused_and_kept() {
         for foreign in [
             json!({"command":"/usr/bin/other","args":["mcp","--state-dir","/s"]}),
-            json!({"command":executable(),"args":["mcp"]}),
+            json!({"command":executable(),"args":["mcp","--state-dir"]}),
+            json!({"command":executable(),"args":["mcp","--host","/s"]}),
             json!({"command":executable(),"args":["mcp","--state-dir","/s"],"env":{"K":"v"}}),
             json!({"type":"http","url":"https://example.invalid"}),
             json!({"command":"langspan","args":["mcp","--state-dir","/s"]}),

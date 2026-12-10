@@ -1,0 +1,124 @@
+claude --version: 2.1.337 (Claude Code)
+
+## 1. User entry alone
+$ claude mcp add -s user langspan -- $SCRATCH/server.sh mcp --state-dir $SCRATCH/default-state
+Added stdio MCP server langspan with command: $SCRATCH/server.sh mcp --state-dir $SCRATCH/default-state to user config
+File modified: $SCRATCH/config/.claude.json
+
+$ claude mcp add -s user other -- $SCRATCH/server.sh other-user-server
+Added stdio MCP server other with command: $SCRATCH/server.sh other-user-server to user config
+File modified: $SCRATCH/config/.claude.json
+
+$ claude mcp get langspan
+langspan:
+  Scope: User config (available in all your projects)
+  Status: - Not checked (folder not trusted; run `claude` here)
+  Type: stdio
+  Command: $SCRATCH/server.sh
+  Args: mcp --state-dir $SCRATCH/default-state
+  Environment:
+
+To remove this server, run: claude mcp remove langspan -s user
+
+## 2. Local-scope entry beside it
+$ claude mcp add -s local langspan -- $SCRATCH/server.sh mcp --state-dir $SCRATCH/swarm-local
+Added stdio MCP server langspan with command: $SCRATCH/server.sh mcp --state-dir $SCRATCH/swarm-local to local config
+File modified: $SCRATCH/config/.claude.json [project: $SCRATCH/project]
+
+$ claude mcp list
+Checking MCP server health…
+
+langspan: $SCRATCH/server.sh mcp --state-dir $SCRATCH/swarm-local - ✘ Failed to connect — CONNECTION_CLOSED: Connection closed
+other: $SCRATCH/server.sh other-user-server - - Not checked (folder not trusted; run `claude` here)
+
+MCP config diagnostics ⚠
+
+For help configuring MCP servers, see: https://code.claude.com/docs/en/mcp
+
+[Conflicting scopes]
+├ Server "langspan" is defined in multiple scopes with different endpoints: user ($SCRATCH/server.sh mcp --state-dir $SCRATCH/default-state), local ($SCRATCH/server.sh mcp --state-dir $SCRATCH/swarm-local). OAuth tokens are stored per endpoint, so authenticating in one context will not carry over.
+└ Keep the correct endpoint and remove the others: `claude mcp remove langspan -s user` or `claude mcp remove langspan -s local`
+
+
+$ claude mcp get langspan
+langspan:
+  Scope: Local config (private to you in this project)
+  Status: ✘ Failed to connect
+  Issue: CONNECTION_CLOSED: Connection closed
+  Type: stdio
+  Command: $SCRATCH/server.sh
+  Args: mcp --state-dir $SCRATCH/swarm-local
+  Environment:
+
+To remove this server, run: claude mcp remove langspan -s local
+
+## 2a. The same local entry seen from a linked worktree
+$ claude mcp get langspan
+langspan:
+  Scope: Local config (private to you in this project)
+  Status: ✘ Failed to connect
+  Issue: CONNECTION_CLOSED: Connection closed
+  Type: stdio
+  Command: $SCRATCH/server.sh
+  Args: mcp --state-dir $SCRATCH/swarm-local
+  Environment:
+
+To remove this server, run: claude mcp remove langspan -s local
+
+$ claude mcp remove -s local langspan
+Removed MCP server langspan from local config
+File modified: $SCRATCH/config/.claude.json [project: $SCRATCH/project]
+
+## 3. Project-scope .mcp.json beside it
+$ claude mcp list
+Checking MCP server health…
+
+langspan: $SCRATCH/server.sh mcp --state-dir $SCRATCH/default-state - - Not checked (folder not trusted; run `claude` here)
+other: $SCRATCH/server.sh other-user-server - - Not checked (folder not trusted; run `claude` here)
+
+MCP config diagnostics ⚠
+
+For help configuring MCP servers, see: https://code.claude.com/docs/en/mcp
+
+[Conflicting scopes]
+├ Server "langspan" is defined in multiple scopes with different endpoints: user ($SCRATCH/server.sh mcp --state-dir $SCRATCH/default-state), project ($SCRATCH/server.sh mcp --state-dir $SCRATCH/swarm-project). OAuth tokens are stored per endpoint, so authenticating in one context will not carry over.
+└ Keep the correct endpoint and remove the others: `claude mcp remove langspan -s user` or `claude mcp remove langspan -s project`
+
+
+$ claude mcp get langspan
+langspan:
+  Scope: User config (available in all your projects)
+  Status: - Not checked (folder not trusted; run `claude` here)
+  Type: stdio
+  Command: $SCRATCH/server.sh
+  Args: mcp --state-dir $SCRATCH/default-state
+  Environment:
+
+To remove this server, run: claude mcp remove langspan -s user
+
+## 4. --mcp-config beside it
+### 4a. claude mcp list does not take --mcp-config
+$ claude mcp list --mcp-config $SCRATCH/lead-mcp.json
+error: unknown option '--mcp-config'
+
+$ claude --mcp-config=$SCRATCH/lead-mcp.json mcp list
+Checking MCP server health…
+
+langspan: $SCRATCH/server.sh mcp --state-dir $SCRATCH/default-state - - Not checked (folder not trusted; run `claude` here)
+other: $SCRATCH/server.sh other-user-server - - Not checked (folder not trusted; run `claude` here)
+
+### 4b. Baseline: what a session starts without --mcp-config
+$ claude -p /mcp --output-format text
+2 MCP servers: 0 connected, 2 not connected, 0 disabled. Use `/mcp` in the terminal for details.
+
+spawned servers:
+mcp --state-dir $SCRATCH/default-state
+other-user-server
+
+### 4c. What a session starts with --mcp-config
+$ claude -p /mcp --mcp-config $SCRATCH/lead-mcp.json --output-format text
+2 MCP servers: 0 connected, 2 not connected, 0 disabled. Use `/mcp` in the terminal for details.
+
+spawned servers:
+mcp --state-dir $SCRATCH/swarm-flag
+other-user-server

@@ -39,6 +39,8 @@ langspan setup --interactive
 
 In **Choose agents**, use Space to select your host and Enter to review its hooks and configuration. Apply the changes. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open LangSpan** when setup finishes.
 
+**In development on trunk.** `langspan setup` leaves the state directory out of user-level host entries when it is the default under HOME and `XDG_STATE_HOME` is unset, so they follow `LANGSPAN_STATE_DIR`. `langspan doctor` reports older entries that still name it.
+
 ## Start a swarm
 
 A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work.

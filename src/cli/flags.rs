@@ -784,22 +784,14 @@ fn state_dir_from(
     env: impl Fn(&str) -> Option<std::ffi::OsString>,
     windows: bool,
 ) -> Result<PathBuf, langspan::Error> {
-    let var = |name: &str| env(name).filter(|value| !value.is_empty());
     option
         .map(PathBuf::from)
-        .or_else(|| var("LANGSPAN_STATE_DIR").map(PathBuf::from))
-        .or_else(|| var("XDG_STATE_HOME").map(|p| PathBuf::from(p).join("langspan")))
-        .or_else(|| var("HOME").map(|p| PathBuf::from(p).join(".local/state/langspan")))
         .or_else(|| {
-            windows
-                .then(|| var("LOCALAPPDATA").map(|p| PathBuf::from(p).join("langspan")))
-                .flatten()
+            env("LANGSPAN_STATE_DIR")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
         })
-        .or_else(|| {
-            windows
-                .then(|| var("USERPROFILE").map(|p| PathBuf::from(p).join(".local/state/langspan")))
-                .flatten()
-        })
+        .or_else(|| langspan::install::default_state_dir_from(&env, windows))
         .ok_or_else(|| "choose --state-dir; no state directory environment is available".into())
 }
 
@@ -886,6 +878,23 @@ mod option_tests {
             .is_err()
         );
         assert!(super::state_dir_from(None, lookup(&[]), true).is_err());
+        let swarm = [
+            ("HOME", "/h"),
+            ("LANGSPAN_STATE_DIR", "/swarm"),
+            ("XDG_STATE_HOME", "/x"),
+        ];
+        for named in ["/h/.local/state/langspan", "/x/langspan", "/opt/s"] {
+            for env in [&swarm[..2], &swarm[..]] {
+                assert_eq!(
+                    super::state_dir_from(Some(named.into()), lookup(env), false).unwrap(),
+                    PathBuf::from(named)
+                );
+            }
+        }
+        assert_eq!(
+            super::state_dir_from(None, lookup(&swarm), false).unwrap(),
+            PathBuf::from("/swarm")
+        );
     }
 
     #[test]

@@ -958,6 +958,21 @@ fn user_skill_findings(
     }
 }
 
+fn default_state_dir_finding(
+    vendor: crate::install::Vendor,
+    files: &crate::install::user_install::HostFiles,
+) -> Option<(bool, String)> {
+    let name = vendor.name();
+    crate::install::user_install::detect::names_default_state_dir(vendor, files).then(|| {
+        (
+            false,
+            format!(
+                "{name}: LangSpan's user-level entries name the default state directory, so they ignore LANGSPAN_STATE_DIR; run `langspan install --hosts {name} --apply` again."
+            ),
+        )
+    })
+}
+
 fn user_level_findings(
     state_dir: &std::path::Path,
     home: &UserHome,
@@ -1083,6 +1098,7 @@ fn user_level_findings(
                 server.executable.clone(),
             ));
         }
+        findings.extend(default_state_dir_finding(vendor, &files));
         match hooks.first() {
             Some(first) => {
                 let mut problems = String::new();
