@@ -142,6 +142,7 @@ fn hosted_policy_holds_the_agent_guard_hooks_and_gate_checks_as_literal_paths_th
         "tools/release-smoke",
         ".github/workflows/next.yml",
         ".github/workflows/release-build.yml",
+        ".github/workflows/trunk-red-close.yml",
     ] {
         assert!(paths.contains(&guard), "hosted_policy lacks {guard}");
     }
@@ -347,7 +348,11 @@ fn next_gates_script() -> String {
 }
 
 fn next_step_script(header: &str) -> String {
-    let text = workflow("next.yml");
+    step_script("next.yml", header)
+}
+
+fn step_script(name: &str, header: &str) -> String {
+    let text = workflow(name);
     let step = &text[text
         .find(header)
         .unwrap_or_else(|| panic!("no step {header:?}"))..];
@@ -907,6 +912,590 @@ fn next_waits_for_every_platform_a_clear_trunk_and_a_first_review() {
         "with no @next yet, nothing bounds the policy diff until the owner reviews"
     );
     assert_eq!(last(&values, "paused"), "true", "{values:?}");
+}
+
+fn trunk_red_close_script() -> String {
+    step_script("trunk-red-close.yml", "      - id: close\n")
+}
+
+const FAKE_GH_FOR_TRUNK_RED_CLOSE: &str = r##"#!/bin/sh
+call="$1 $2 ${3:-}"
+path=$2
+number=${3:-}
+filter=.
+body=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --jq) filter=$2 ;;
+    --body-file) body=$2 ;;
+  esac
+  shift
+done
+if [ -n "${STUB_FAIL:-}" ]; then
+  case "$call" in *"$STUB_FAIL"*) echo "gh: HTTP 502 for $call" >&2; exit 1 ;; esac
+fi
+listed() { case " $1 " in *" $2 "*) echo 1 ;; *) echo 0 ;; esac; }
+macos='{"path":".github/workflows/macos-postmerge.yml","head_repository":{"full_name":"o/r"},"head_branch":"main","event":"schedule","status":"completed","conclusion":"success"}'
+case "$call" in
+  "issue list "*) json=$STUB_ISSUES ;;
+  "issue view "*)
+    file="$STUB_DIR/issue-$number.json"
+    if [ -e "$STUB_DIR/viewed-$number" ] && [ -e "$STUB_DIR/issue-$number.late.json" ]; then
+      file="$STUB_DIR/issue-$number.late.json"
+    fi
+    : > "$STUB_DIR/viewed-$number"
+    json=$(cat "$file") ;;
+  "api "*"/issues/$STUB_EVENTS_OF/events?per_page=100 --paginate"*) json=${STUB_EVENTS:-[]} ;;
+  "issue comment "*)
+    cat "$body" >> "$STUB_DIR/comments-$number"
+    echo "comment $number" >> "$STUB_DIR/writes"
+    exit 0 ;;
+  "issue close "*) echo "close $number" >> "$STUB_DIR/writes"; exit 0 ;;
+  "api "*"/actions/workflows/check.yml/runs?event=push&branch=trunk&head_sha="*"&status=success"*)
+    sha=${path#*head_sha=}
+    json="{\"total_count\": $(listed "$STUB_LINUX" "${sha%%&*}")}" ;;
+  "api "*"/actions/workflows/windows.yml/runs?event=push&branch=trunk&head_sha="*"&status=success"*)
+    sha=${path#*head_sha=}
+    json="{\"total_count\": $(listed "$STUB_WINDOWS" "${sha%%&*}")}" ;;
+  "api "*"/actions/artifacts?name=macos-postmerge-"*)
+    sha=${path#*macos-postmerge-}
+    if [ "$(listed "$STUB_MACOS" "${sha%%&*}")" = 1 ]; then
+      json='{"artifacts":[{"expired":false,"workflow_run":{"id":42}}]}'
+    else
+      json='{"artifacts":[]}'
+    fi ;;
+  "api "*"/actions/runs/42 "*) json=${STUB_MACOS_RUN:-$macos} ;;
+  *) echo "unexpected gh $call" >&2; exit 1 ;;
+esac
+printf '%s\n' "$json" | jq -r "$filter"
+"##;
+
+const OPEN_TRUNK_RED_7: &str = r#"[{"number":7,"state":"OPEN","labels":[{"name":"trunk-red"}]}]"#;
+
+struct RedTrunk {
+    repo: Repo,
+    bin: PathBuf,
+    red: String,
+}
+
+impl RedTrunk {
+    fn new() -> RedTrunk {
+        let repo = Repo::new();
+        let bin = repo.0.with_extension("bin");
+        fs::create_dir_all(&bin).unwrap();
+        support::write_prewarmed_executable(bin.join("gh"), FAKE_GH_FOR_TRUNK_RED_CLOSE);
+        let mut trunk = RedTrunk {
+            repo,
+            bin,
+            red: String::new(),
+        };
+        trunk.land("base");
+        trunk.red = trunk.land("feat: break trunk");
+        trunk.report(&[]);
+        trunk
+    }
+
+    fn land(&self, message: &str) -> String {
+        support::git(
+            &self.repo.0,
+            &["commit", "-q", "--allow-empty", "-m", message],
+        );
+        support::git(&self.repo.0, &["rev-parse", "HEAD"])
+            .trim()
+            .to_owned()
+    }
+
+    fn report(&self, logins_and_bodies: &[(&str, &str)]) {
+        self.report_as("issue-7.json", logins_and_bodies);
+    }
+
+    fn report_once_the_run_has_read_the_issue(&self, logins_and_bodies: &[(&str, &str)]) {
+        self.report_as("issue-7.late.json", logins_and_bodies);
+    }
+
+    fn report_as(&self, file: &str, logins_and_bodies: &[(&str, &str)]) {
+        let comments: Vec<serde_json::Value> = logins_and_bodies
+            .iter()
+            .enumerate()
+            .map(|(second, (login, body))| {
+                serde_json::json!({
+                    "author": {"login": login},
+                    "body": body,
+                    "createdAt": format!("2026-12-01T00:00:{second:02}Z"),
+                })
+            })
+            .collect();
+        let issue = serde_json::json!({
+            "author": {"login": "app/github-actions"},
+            "body": red_report(&self.red, "Linux failure"),
+            "comments": comments,
+        });
+        fs::write(self.bin.join(file), issue.to_string()).unwrap();
+    }
+
+    fn run(&self, green: &[&str], env: &[(&str, &str)]) -> std::process::Output {
+        let summary = self.repo.0.with_extension("summary");
+        let green = green.join(" ");
+        let mut command = Command::new("bash");
+        command
+            .arg("-c")
+            .arg(trunk_red_close_script())
+            .current_dir(&self.repo.0)
+            .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
+            .env("GITHUB_STEP_SUMMARY", &summary)
+            .env("GITHUB_SERVER_URL", "https://github.example")
+            .env("GITHUB_RUN_ID", "1")
+            .env("RUNNER_TEMP", &self.bin)
+            .env("GH_REPO", "o/r")
+            .env("DRY_RUN", "false")
+            .env("REF", "refs/heads/main")
+            .env("STUB_DIR", &self.bin)
+            .env("STUB_ISSUES", OPEN_TRUNK_RED_7)
+            .env("STUB_EVENTS_OF", "7")
+            .env("STUB_LINUX", &green)
+            .env("STUB_WINDOWS", &green)
+            .env("STUB_MACOS", &green)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let out = command.output().unwrap();
+        let _ = fs::remove_file(&summary);
+        out
+    }
+
+    fn ran(&self, green: &[&str], env: &[(&str, &str)]) -> String {
+        let out = self.run(green, env);
+        assert!(out.status.success(), "the close step failed: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn writes(&self) -> String {
+        fs::read_to_string(self.bin.join("writes")).unwrap_or_default()
+    }
+
+    fn comments(&self) -> String {
+        fs::read_to_string(self.bin.join("comments-7")).unwrap_or_default()
+    }
+}
+
+impl Drop for RedTrunk {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.bin);
+    }
+}
+
+fn red_report(sha: &str, failed: &str) -> String {
+    format!(
+        "Hold promotion at `{sha}`. [Check run](https://github.example/o/r/actions/runs/5)\n\n{failed}.\n"
+    )
+}
+
+const REPAIR: &str = "fix: repair trunk\n\nFixes-trunk-red: #7";
+
+#[test]
+fn trunk_red_close_closes_the_issue_once_its_fixing_commit_is_green_on_all_three_platforms() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    trunk.ran(&[&fix], &[]);
+    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
+    let comment = trunk.comments();
+    for line in [
+        format!("Fixing commit: `{fix}`"),
+        format!("Green commit: `{fix}`"),
+        "https://github.example/o/r/actions/runs/1".to_owned(),
+    ] {
+        assert!(comment.contains(&line), "no {line:?} in {comment}");
+    }
+
+    let trunk = RedTrunk::new();
+    let fix = trunk.land("fix: repair\n\nfixes-trunk-red: https://github.example/o/r/issues/7");
+    trunk.ran(&[&fix], &[]);
+    assert_eq!(
+        trunk.writes(),
+        "comment 7\nclose 7\n",
+        "the land gate also reads the link form, in any letter case"
+    );
+}
+
+#[test]
+fn trunk_red_close_takes_the_newest_green_trunk_commit_that_contains_the_fix() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    let older = trunk.land("docs: older");
+    let later = trunk.land("docs: later");
+    trunk.land("docs: newest, still running");
+    trunk.ran(&[&older, &later], &[]);
+    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
+    let comment = trunk.comments();
+    assert!(
+        comment.contains(&format!("Fixing commit: `{fix}`")),
+        "{comment}"
+    );
+    assert!(
+        comment.contains(&format!("Green commit: `{later}`")),
+        "{comment}"
+    );
+}
+
+#[test]
+fn trunk_red_close_waits_while_a_platform_is_missing_or_only_an_older_commit_is_green() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    for platform in ["STUB_LINUX", "STUB_WINDOWS", "STUB_MACOS"] {
+        let stdout = trunk.ran(&[&fix], &[(platform, "")]);
+        assert!(stdout.contains("has passed Linux, Windows and macOS post-merge yet"));
+        assert_eq!(trunk.writes(), "", "{platform}: {stdout}");
+    }
+    let failed = r#"{"path":".github/workflows/macos-postmerge.yml","head_repository":{"full_name":"o/r"},"head_branch":"main","event":"schedule","status":"completed","conclusion":"failure"}"#;
+    let branch = failed
+        .replace("failure", "success")
+        .replace("\"main\"", "\"feature/x\"");
+    for run in [failed, &branch] {
+        trunk.ran(&[&fix], &[("STUB_MACOS_RUN", run)]);
+        assert_eq!(
+            trunk.writes(),
+            "",
+            "scripts/trunk-hold.py would refuse the macOS run {run}"
+        );
+    }
+    let before = trunk.red.clone();
+    trunk.ran(&[&before], &[]);
+    assert_eq!(
+        trunk.writes(),
+        "",
+        "green on a commit from before the fix proves nothing about the fix"
+    );
+}
+
+#[test]
+fn trunk_red_close_ignores_an_issue_that_is_closed_or_unlabelled_or_that_no_trailer_names() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    for issues in [
+        r#"[{"number":7,"state":"OPEN","labels":[{"name":"bug"}]}]"#,
+        r#"[{"number":7,"state":"CLOSED","labels":[{"name":"trunk-red"}]}]"#,
+        "[]",
+    ] {
+        let stdout = trunk.ran(&[&fix], &[("STUB_ISSUES", issues)]);
+        assert!(stdout.contains("No trunk-red issue is open"), "{stdout}");
+        assert_eq!(trunk.writes(), "", "{issues}");
+    }
+
+    let trunk = RedTrunk::new();
+    let other =
+        trunk.land("fix: other\n\nFixes-trunk-red: #70\nSee Fixes-trunk-red: #7 for the rest.");
+    let stdout = trunk.ran(&[&other], &[]);
+    assert!(stdout.contains("no trunk commit carries"), "{stdout}");
+    assert_eq!(
+        trunk.writes(),
+        "",
+        "#70 is another issue, and a mention inside a sentence is no trailer"
+    );
+}
+
+#[test]
+fn trunk_red_close_fails_closed_when_an_api_call_fails() {
+    for failing in [
+        "issue list",
+        "issue view",
+        "actions/workflows/check.yml",
+        "actions/workflows/windows.yml",
+        "artifacts?name=macos-postmerge-",
+        "actions/runs/42",
+        "issue comment",
+    ] {
+        let trunk = RedTrunk::new();
+        let fix = trunk.land(REPAIR);
+        let out = trunk.run(&[&fix], &[("STUB_FAIL", failing)]);
+        assert!(!out.status.success(), "{failing}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("HTTP 502"),
+            "{failing}: {out:?}"
+        );
+        assert_eq!(trunk.writes(), "", "{failing}");
+    }
+
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    let out = trunk.run(&[&fix], &[("STUB_FAIL", "issue close")]);
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(trunk.writes(), "comment 7\n");
+    let posted = trunk.comments();
+    trunk.report(&[("github-actions", &posted)]);
+    let out = trunk.run(&[&fix], &[("STUB_FAIL", "issues/7/events")]);
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(trunk.writes(), "comment 7\n");
+
+    let closed_before_the_comment = r#"[{"event":"closed","created_at":"2026-11-30T00:00:00Z"},{"event":"reopened","created_at":"2026-11-30T00:01:00Z"}]"#;
+    let stdout = trunk.ran(&[&fix], &[("STUB_EVENTS", closed_before_the_comment)]);
+    assert!(stdout.contains("without a second comment"), "{stdout}");
+    assert_eq!(
+        trunk.writes(),
+        "comment 7\nclose 7\n",
+        "after a failed close the next run closes"
+    );
+    assert_eq!(trunk.comments(), posted);
+}
+
+#[test]
+fn trunk_red_close_posts_no_second_comment_and_leaves_a_reopened_issue_to_a_new_fix() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    trunk.ran(&[&fix], &[]);
+    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
+
+    let first = trunk.comments();
+    let reopened_with_the_first_runs_comment = [("github-actions", first.as_str())];
+    trunk.report(&reopened_with_the_first_runs_comment);
+    let closed_then_reopened = (
+        "STUB_EVENTS",
+        r#"[{"event":"closed","created_at":"2026-12-01T00:00:00Z"},{"event":"reopened","created_at":"2026-12-01T00:05:00Z"}]"#,
+    );
+    let stdout = trunk.ran(&[&fix], &[closed_then_reopened]);
+    assert!(stdout.contains("already closed once"), "{stdout}");
+    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
+    assert_eq!(trunk.comments(), first);
+
+    let again = trunk.land("fix: repair trunk again\n\nFixes-trunk-red: #7");
+    trunk.ran(&[&fix, &again], &[closed_then_reopened]);
+    assert_eq!(trunk.writes(), "comment 7\nclose 7\ncomment 7\nclose 7\n");
+    assert!(
+        trunk
+            .comments()
+            .contains(&format!("Fixing commit: `{again}`"))
+    );
+}
+
+#[test]
+fn trunk_red_close_dry_run_prints_what_it_would_close_and_closes_nothing() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    let branch = ("REF", "refs/heads/feature/x");
+    let stdout = trunk.ran(&[&fix], &[("DRY_RUN", "true"), branch]);
+    assert!(stdout.contains("Dry run: would close #7"), "{stdout}");
+    assert!(
+        stdout.contains(&format!("Fixing commit: `{fix}`")),
+        "{stdout}"
+    );
+    assert_eq!(trunk.writes(), "");
+
+    let out = trunk.run(&[&fix], &[branch]);
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("run it as a dry run"),
+        "{out:?}"
+    );
+    assert_eq!(trunk.writes(), "");
+    let trunk_ref = ("REF", "refs/heads/trunk");
+    trunk.ran(&[&fix], &[trunk_ref]);
+    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
+}
+
+#[test]
+fn trunk_red_close_leaves_the_issue_open_while_a_red_report_is_not_behind_the_green_commit() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    let broken = trunk.land("feat: break trunk again");
+    let again = red_report(&broken, "macOS post-merge failure");
+    trunk.report(&[("github-actions", &again)]);
+    let stdout = trunk.ran(&[&fix], &[]);
+    assert!(stdout.contains("was reported red"), "{stdout}");
+    trunk.ran(&[&fix, &broken], &[]);
+    assert_eq!(
+        trunk.writes(),
+        "",
+        "a commit reported red is no green commit, whatever a rerun says"
+    );
+
+    let repaired = trunk.land("fix: repair that too");
+    trunk.ran(&[&repaired], &[]);
+    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
+    assert!(
+        trunk
+            .comments()
+            .contains(&format!("Green commit: `{repaired}`"))
+    );
+
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    let unknown = red_report(&"0".repeat(40), "Linux failure");
+    trunk.report(&[("github-actions", &unknown)]);
+    let stdout = trunk.ran(&[&fix], &[]);
+    assert!(stdout.contains("which trunk lacks"), "{stdout}");
+    assert_eq!(trunk.writes(), "");
+    trunk.report(&[("someone", &unknown)]);
+    trunk.ran(&[&fix], &[]);
+    assert_eq!(
+        trunk.writes(),
+        "comment 7\nclose 7\n",
+        "what a person wrote in the issue is no report"
+    );
+}
+
+#[test]
+fn trunk_red_close_does_not_count_a_fix_that_trunk_reverted() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    let revert = trunk.land(&format!(
+        "Revert \"fix: repair trunk\"\n\nThis reverts commit {fix}."
+    ));
+    let stdout = trunk.ran(&[&fix, &revert], &[]);
+    assert!(stdout.contains("reverted"), "{stdout}");
+    assert_eq!(trunk.writes(), "");
+}
+
+#[test]
+fn trunk_red_close_keeps_the_issue_open_when_a_red_report_arrives_while_it_runs() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    let broken = trunk.land("feat: break trunk again");
+    let arrived = red_report(&broken, "macOS post-merge failure");
+    trunk.report_once_the_run_has_read_the_issue(&[("github-actions", &arrived)]);
+    let stdout = trunk.ran(&[&fix], &[]);
+    assert!(stdout.contains("while this run checked"), "{stdout}");
+    assert_eq!(trunk.writes(), "", "{stdout}");
+}
+
+#[test]
+fn trunk_red_close_reads_the_fixing_commit_and_the_29_newest_trunk_commits_after_it() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    let later: Vec<String> = (1..=30)
+        .map(|n| trunk.land(&format!("docs: {n}")))
+        .collect();
+    trunk.ran(&[&later[0]], &[]);
+    assert_eq!(trunk.writes(), "", "the 30th commit back is past the cap");
+    trunk.ran(&[&later[1]], &[]);
+    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
+    assert!(
+        trunk
+            .comments()
+            .contains(&format!("Green commit: `{}`", later[1]))
+    );
+
+    let trunk = RedTrunk::new();
+    let fix_far_behind = trunk.land(REPAIR);
+    for n in 1..=30 {
+        trunk.land(&format!("docs: {n}"));
+    }
+    trunk.ran(&[&fix_far_behind], &[]);
+    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
+    assert_ne!(fix, fix_far_behind);
+}
+
+#[test]
+fn trunk_red_close_reads_trunk_alone_with_issues_write_and_the_green_rule_next_uses() {
+    let name = "trunk-red-close.yml";
+    let text = workflow(name);
+    assert!(text.contains("\npermissions: {}\n"));
+    assert_actions_pinned_by_commit_or_local(name);
+    assert!(text.contains(
+        "\n    workflows: [\"Rust checks\", \"macOS post-merge\", \"Windows\"]\n    types: [completed]\n    branches: [trunk, main]\n"
+    ));
+    assert!(text.contains("\n  schedule:\n    - cron: "));
+    assert!(text.contains(
+        "\n  workflow_dispatch:\n    inputs:\n      dry_run:\n        description: Print what would be closed and close nothing\n        type: boolean\n        default: true\n"
+    ));
+    let job_concurrency = |file: &str, id: &str| {
+        let text = job(&workflow(file), id);
+        let (_, block) = text
+            .split_once("\n    concurrency:\n")
+            .unwrap_or_else(|| panic!("{file}: job {id} has no concurrency block"));
+        block
+            .lines()
+            .take_while(|line| line.starts_with("      "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let reporters = job_concurrency("check.yml", "trunk-red");
+    assert_eq!(reporters, "      group: trunk-red\n      queue: max");
+    assert_eq!(
+        job_concurrency("macos-postmerge.yml", "trunk-red"),
+        reporters
+    );
+    assert_eq!(
+        job_concurrency(name, "close"),
+        reporters,
+        "the close waits its turn behind each red report, and a report behind it"
+    );
+    assert!(!text.contains("\nconcurrency:"), "{name}: one group only");
+    for trigger in [
+        "pull_request",
+        "push:",
+        "issues:\n    types",
+        "issue_comment",
+    ] {
+        assert!(!text.contains(trigger), "{name} runs on {trigger}");
+    }
+
+    let jobs: Vec<&str> = text
+        .lines()
+        .skip_while(|line| *line != "jobs:")
+        .filter(|line| line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(':'))
+        .collect();
+    assert_eq!(jobs, ["  close:"], "one job holds the write permission");
+    let close = job(&text, "close");
+    let kick = job(&workflow("next.yml"), "kick");
+    for condition in [
+        "github.repository == 'Langspan/LangSpan.dev'",
+        "github.event.workflow_run.conclusion == 'success'",
+        "contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)",
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+    ] {
+        assert!(kick.contains(condition), "next.yml: {condition}");
+    }
+    assert!(
+        close.contains(
+            "\n    if: >-\n      github.repository == 'Langspan/LangSpan.dev'\n      && (github.event_name == 'schedule'\n          || github.event_name == 'workflow_dispatch'\n          || (github.event_name == 'workflow_run'\n              && github.event.workflow_run.conclusion == 'success'\n              && contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)\n              && github.event.workflow_run.head_repository.full_name == github.repository))\n    runs-on: "
+        ),
+        "{close}"
+    );
+    let permissions: Vec<&str> = close
+        .lines()
+        .skip_while(|line| *line != "    permissions:")
+        .skip(1)
+        .take_while(|line| line.starts_with("      "))
+        .map(|line| line.split('#').next().unwrap().trim())
+        .collect();
+    assert_eq!(
+        permissions,
+        ["actions: read", "contents: read", "issues: write"]
+    );
+    assert_eq!(close.matches("uses: ").count(), 1, "only the checkout");
+    assert!(close.contains(
+        "        with:\n          ref: trunk\n          fetch-depth: 0 # every trunk commit\n          persist-credentials: false\n"
+    ));
+    assert!(close.contains(
+        "          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}\n"
+    ));
+
+    let script = trunk_red_close_script();
+    assert!(script.starts_with("set -euo pipefail\n"));
+    assert!(!script.contains("${{"), "every expression goes through env");
+    assert!(!script.contains("python"));
+    let green_rule = |script: &str| {
+        let start = script.find("passed() {\n").expect("passed()");
+        let end = script.find("  echo false\n}\n").expect("macos_passed()");
+        script[start..end].to_owned()
+    };
+    assert_eq!(
+        green_rule(&script),
+        green_rule(&next_gates_script()),
+        "the green rule is next.yml's, text for text"
+    );
+    for platform in [
+        "linux=$(passed check.yml \"$candidate\")",
+        "windows=$(passed windows.yml \"$candidate\")",
+        "macos=$(macos_passed \"$candidate\")",
+    ] {
+        assert!(script.contains(platform), "{platform}");
+    }
+    assert!(
+        script.contains("gh issue list --state open --label trunk-red "),
+        "only open issues labelled trunk-red are read"
+    );
 }
 
 #[test]

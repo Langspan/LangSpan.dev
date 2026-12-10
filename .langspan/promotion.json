@@ -12,7 +12,8 @@
     "scripts/advisory-ignores.py", "scripts/demo-two-developers.sh", ".config/nextest.toml",
     ".claude/settings.json", ".claude/hooks", "tools/gate-checks",
     "scripts/land-tier1.py", "scripts/content-blocklist.txt", "scripts/ratchets/file-ceilings.tsv",
-    "tools/release-smoke", ".github/workflows/next.yml", ".github/workflows/release-build.yml"
+    "tools/release-smoke", ".github/workflows/next.yml", ".github/workflows/release-build.yml",
+    ".github/workflows/trunk-red-close.yml"
   ],
   "jobs": [
     "Linux build", "Linux lint", "Linux",
