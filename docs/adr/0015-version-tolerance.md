@@ -64,8 +64,9 @@ Receipts are never read leniently to get an answer. The crash windows:
 - After it commits, the receipt and its events are both stored, and a retry
   is answered from the receipt, or settled as above when it cannot be read.
 - A receipt is never stored apart from its request's events, so there is no
-  torn write between them. A corrupt SQLite page stops the store opening.
-  Only damaged bytes inside an intact page reach a retry: in a receipt the
+  torn write between them. A corrupt page the store reads when it opens
+  stops it opening; a corrupt page elsewhere fails the retry with a store
+  error, which never repeats an effect. Only damaged bytes inside an intact page reach a retry: in a receipt the
   retry is settled as above; in an event the store does not open.
 
 Tests (`tests/store.rs`):
