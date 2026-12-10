@@ -9,6 +9,7 @@ use in_use::InUse;
 use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
 
+mod build_report;
 mod in_use;
 mod stale_copy;
 
@@ -358,6 +359,9 @@ pub fn findings(
             );
         }
         for (ok, text) in worktree_install_findings(state_dir, root) {
+            note(ok, text);
+        }
+        for (ok, text) in build_report::findings(root) {
             note(ok, text);
         }
     }

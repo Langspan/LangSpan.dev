@@ -553,7 +553,11 @@ Usage: langspan --help
                                  in DIR, and the user-level install under the home,
                                  each with whether the LangSpan skill is installed
                                  and current, and whether the coordinator's version
-                                 matches the binary each hook names (read, never run)
+                                 matches the binary each hook names (read, never run).
+                                 For DIR's repository: each checkout's age, changes
+                                 and whether it landed, the build caches and their
+                                 sizes, and the heavy builds running now on this
+                                 machine
   doctor restore [--root DIR] [--apply] [PATH...]
                                  Dry run: show flagged working copies that lack lines
                                  HEAD gained. With --apply, save each leftover copy
