@@ -114,6 +114,8 @@ and the event store keep rejecting unknown fields. Test:
 received and briefed; one over 16 KiB and one with a 33-byte host name are
 not. It failed before the change.
 
+A repository's `.langspan/land.json` also ignores keys this build does not know, with a warning, and refuses a file whose `requires` names a later release ([ADR 0054](0054-landing-gate-declared-in-the-repository.md), issue #1202).
+
 **Clients read responses tolerantly (issue #332, 27 November 2026).** This
 changes the rule above that the internal protocol rejects unknown fields,
 for responses only. From this build on, a client ignores the fields it does

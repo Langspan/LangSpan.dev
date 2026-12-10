@@ -17,6 +17,8 @@ use std::{
 mod checkout;
 #[path = "land_gate/direct.rs"]
 mod direct;
+#[path = "land_gate/land_json.rs"]
+mod land_json;
 #[path = "land_gate/submission.rs"]
 mod submission;
 mod support;

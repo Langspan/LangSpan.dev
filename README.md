@@ -101,6 +101,8 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
 - **Reusable tools and task skills.** An agent can look up a checked example of a similar task to see which files changed and which helpers it used. Claude Code also gets task skills for landing, recovering after a restart, and committing its own lines without you relaying the steps. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
 
+**In development on trunk.** Unknown `.langspan/land.json` keys only warn ([ADR 0054](docs/adr/0054-landing-gate-declared-in-the-repository.md)).
+
 The terminal interface, hooks, CLI, and MCP tools use the same local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
 
 ## Hosts
