@@ -90,6 +90,92 @@ fn shallow_checkout_base() -> Option<String> {
     }
 }
 
+const RUNS_THE_RATCHETS: [&str; 4] = [
+    "scripts/check.sh",
+    "scripts/coverage.sh",
+    "cargo nextest run --workspace",
+    "cargo test --locked --workspace",
+];
+
+fn checkout_has_a_base(step: &str) -> bool {
+    step.lines().any(|line| {
+        let line = line.trim();
+        line == "ref: trunk"
+            || line
+                .strip_prefix("fetch-depth:")
+                .is_some_and(|depth| depth.split('#').next().unwrap_or("").trim() != "1")
+    })
+}
+
+fn workflow_jobs(text: &str) -> Vec<(String, String)> {
+    let mut jobs: Vec<(String, String)> = Vec::new();
+    let mut in_jobs = false;
+    for line in text.lines() {
+        if !line.starts_with(' ') && !line.is_empty() {
+            in_jobs = line == "jobs:";
+            continue;
+        }
+        if !in_jobs {
+            continue;
+        }
+        let id = line
+            .strip_prefix("  ")
+            .filter(|rest| !rest.starts_with([' ', '#']))
+            .and_then(|rest| rest.strip_suffix(':'));
+        match (id, jobs.last_mut()) {
+            (Some(id), _) => jobs.push((id.to_string(), String::new())),
+            (None, Some((_, body))) => {
+                body.push_str(line);
+                body.push('\n');
+            }
+            (None, None) => {}
+        }
+    }
+    jobs
+}
+
+#[test]
+fn every_ci_job_that_runs_the_ratchets_checks_out_a_base() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows");
+    let mut lacking = Vec::new();
+    let mut runners = 0;
+    for entry in fs::read_dir(&dir).expect("read .github/workflows") {
+        let path = entry.expect("read a workflow entry").path();
+        if path.extension().is_none_or(|ext| ext != "yml") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("read a workflow");
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        for (id, body) in workflow_jobs(&text) {
+            let runs = body.lines().any(|line| {
+                let line = line.trim();
+                !line.starts_with('#') && RUNS_THE_RATCHETS.iter().any(|cmd| line.contains(cmd))
+            });
+            if !runs {
+                continue;
+            }
+            runners += 1;
+            let checkouts: Vec<&str> = body
+                .split("\n      - ")
+                .filter(|step| step.contains("actions/checkout@"))
+                .collect();
+            if checkouts.is_empty() || !checkouts.iter().all(|step| checkout_has_a_base(step)) {
+                lacking.push(format!("{name} job {id}"));
+            }
+        }
+    }
+    assert!(
+        runners >= 8,
+        "found only {runners} jobs that run the ratchets; is RUNS_THE_RATCHETS current?"
+    );
+    assert!(
+        lacking.is_empty(),
+        "these jobs run tests/ratchets.rs, whose file-ceilings check fails closed with no base, \
+         but check out a bare commit at depth 1: give the checkout `fetch-depth: 2` (the parent \
+         is the base) or `ref: trunk`: {lacking:#?}"
+    );
+}
+
 #[test]
 fn no_ratchet_grows_past_its_baseline() {
     let mut check = Command::new(shared_gate_checks());
