@@ -51,30 +51,22 @@ fn cli(fixture: &Fixture) -> Process {
 }
 
 #[test]
-fn workspace_resolution_runs_within_the_test_call_budget() {
+fn workspace_resolution_uses_the_test_call_budget() {
     if !require_tmux() {
         return;
     }
     let fixture = Fixture::new();
     fixture.install_hooks();
-    let git = langspan::tmux::resolve_program("git", Some(&fixture.path())).unwrap();
-    let slowed = fixture.base.join("git-slowed");
-    support::write_executable(
-        fixture.base.join("bin/git"),
-        format!(
-            "#!/bin/sh\nif [ -n \"$LSL_SLOW_GIT\" ] && [ ! -e '{s}' ]; then : > '{s}'; sleep 4; fi\nexec {git} \"$@\"\n",
-            s = slowed.display(),
-            git = langspan::install::quote(git.to_str().unwrap()),
-        ),
-    );
     let out = cli(&fixture)
-        .env("LANGSPAN_TEST_SWARM_CALL_MS", "15000")
-        .env("LSL_SLOW_GIT", "1")
+        .env("LANGSPAN_TEST_SWARM_CALL_MS", "1")
         .args(["--json", "swarm", "start", "--lead", "claude-code"])
         .output()
         .unwrap();
-    assert!(slowed.is_file());
-    assert!(out.status.success(), "{out:?}");
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "{\"level\":\"error\",\"message\":\"Git operation deadline elapsed\"}\n"
+    );
 }
 
 #[test]
