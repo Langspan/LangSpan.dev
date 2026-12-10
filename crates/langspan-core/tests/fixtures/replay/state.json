@@ -766,6 +766,12 @@
     },
     "swarms": {
       "s1": {
+        "claim_history_by_task": {
+          "t1": {
+            "epoch": 1,
+            "last_claimer": "claude-code.swarm1"
+          }
+        },
         "ended": {
           "at": {
             "at_ms": 60405,

@@ -56,8 +56,8 @@ pub(crate) struct ClaimHistory {
     epoch: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_claimer: Option<String>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    taken_back_at_epoch: std::collections::BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    taken_back_at_epoch: BTreeMap<String, u64>,
 }
 
 impl ClaimHistory {
