@@ -33,12 +33,18 @@ name: next pre-release
 # Concurrency: only evaluate cancels an older run's evaluate, so a burst of
 # triggers collapses into one evaluation. Every later job has a group that
 # never cancels a running job: a newer run replaces only one still waiting,
-# so a started cut always finishes. evaluate also stops when an unfinished
-# run is cutting the same target (its next-cut-<sha> artifact), so the
-# macOS post-merge run that ends every 30 minutes starts no second cut.
-# evaluate refuses policy_reviewed_through unless next-policy-review has
-# required reviewers, and a publishing run unless the next environment has
-# a deployment branch policy.
+# so a started cut always finishes. evaluate also stops while another
+# unfinished run of this workflow holds a nextcut_<sha> artifact, so only
+# one cut runs at a time and a newer target waits for a later trigger.
+# Only runs of trunk's copy count, so a dispatch from another branch never
+# holds up a cut. evaluate refuses policy_reviewed_through unless
+# next-policy-review has required reviewers, and a publishing run unless
+# the next environment's deployment branch policy names trunk alone.
+#
+# Publishing runs only from trunk. Schedules and workflow_run start the
+# default branch's (main's) copy, so there the kick job only dispatches
+# this workflow on trunk with dry_run off; every cut is such a trunk run.
+# A run on any other ref may only be a dry run.
 #
 # A manual run is a dry run unless dry_run is unchecked. A dry run does
 # everything but publish: it evaluates, builds, packs, runs the smoke tests
@@ -74,18 +80,34 @@ on:
         default: ""
 permissions: {}
 jobs:
-  evaluate:
-    name: Evaluate the @next gates
-    # A workflow_run of the Rust checks or Windows runs on trunk; macOS
-    # post-merge runs on a schedule, so its head is main. Only this
-    # repository's own push, schedule and manual runs start an evaluation:
-    # a fork's pull request from a branch named trunk does not.
+  # A workflow_run of the Rust checks or Windows runs on trunk; macOS
+  # post-merge runs on a schedule, so its head is main. Only this
+  # repository's own push, schedule and manual runs start a cut: a fork's
+  # pull request from a branch named trunk does not. A dispatch with the
+  # workflow's token starts a run, as no other event of that token does.
+  kick:
+    name: Start a trunk run
     if: >-
       github.repository == 'Langspan/LangSpan.dev'
-      && (github.event_name != 'workflow_run'
-          || (github.event.workflow_run.conclusion == 'success'
+      && (github.event_name == 'schedule'
+          || (github.event_name == 'workflow_run'
+              && github.event.workflow_run.conclusion == 'success'
               && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event)
               && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # dispatch this workflow on trunk
+    steps:
+      - name: Dispatch next.yml on trunk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run next.yml --ref trunk -f dry_run=false
+
+  evaluate:
+    name: Evaluate the @next gates
+    if: github.repository == 'Langspan/LangSpan.dev' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -121,13 +143,18 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
           DRY_RUN_PREVIOUS: ${{ inputs.dry_run_previous }}
           REVIEWED: ${{ inputs.policy_reviewed_through }}
+          REF: ${{ github.ref }}
         run: |
           set -euo pipefail
+          if [ "$DRY_RUN" != true ] && [ "$REF" != refs/heads/trunk ]; then
+            echo "only a run of trunk's next.yml publishes; this run is on $REF, so run it as a dry run" >&2
+            exit 1
+          fi
           out() { printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"; }
           say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
           stop() { say "Not eligible: $1"; out reason "$1"; exit 0; }
           sha() {
-            printf '%s\n' "$2" | grep -Eqx '[0-9a-f]{40}' || { echo "$1 must be 40 lowercase hex characters; got: $2" >&2; exit 1; }
+            grep -Eqx '[0-9a-f]{40}' <<< "$2" || { echo "$1 must be 40 lowercase hex characters; got: $2" >&2; exit 1; }
           }
           out eligible false
           out paused false
@@ -137,7 +164,7 @@ jobs:
           previous_version=$(npm view langspan dist-tags.next)
           previous=
           if [ -n "$previous_version" ]; then
-            printf '%s\n' "$previous_version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]{14}\.[0-9a-z]+' ||
+            grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]{14}\.[0-9a-z]+' <<< "$previous_version" ||
               { echo "npm's next tag names $previous_version, which this workflow did not cut" >&2; exit 1; }
             previous=$(git rev-parse --verify -q "refs/tags/v$previous_version^{commit}") ||
               { echo "@next is $previous_version but the tag v$previous_version is missing" >&2; exit 1; }
@@ -162,6 +189,23 @@ jobs:
           # Gate 3: no open trunk-red issue.
           red=$(gh issue list --state open --label trunk-red --limit 1 --json url --jq '.[0].url // empty')
           [ -z "$red" ] || stop "a trunk-red issue is open: $red"
+
+          # One cut at a time: another unfinished trunk run of this workflow
+          # in this repository that holds a nextcut_ mark is cutting @next,
+          # so this run waits for a later trigger whatever target it would
+          # pick. A run from a fork or another branch never holds it up.
+          others=$(gh api "repos/$GH_REPO/actions/workflows/next.yml/runs?per_page=100" --jq '
+            .workflow_runs[]
+            | select(.status != "completed" and .path == ".github/workflows/next.yml"
+                and .head_branch == "trunk"
+                and ((.head_repository.full_name // "") | ascii_downcase) == (env.GH_REPO | ascii_downcase))
+            | .id')
+          for id in $others; do
+            [ "$id" != "${GITHUB_RUN_ID:-}" ] || continue
+            marks=$(gh api "repos/$GH_REPO/actions/runs/$id/artifacts?per_page=100" \
+              --jq '[.artifacts[] | select(.name | startswith("nextcut_"))] | length')
+            [ "$marks" -eq 0 ] || stop "run $id is cutting @next already"
+          done
 
           # Gate 2: the newest candidate green on all three platforms. Each
           # API call runs as an assignment, so a failed call fails the step
@@ -202,16 +246,6 @@ jobs:
           out target "$target"
           say "Target: $target, the newest trunk commit since ${previous:-the start} that passed Linux, Windows and macOS post-merge."
 
-          # One cut per target: an unfinished run that marked this target
-          # (the next-cut artifact below) is cutting it already.
-          cuts=$(gh api "repos/$GH_REPO/actions/artifacts?name=next-cut-$target&per_page=100" \
-            --jq '.artifacts[] | select(.workflow_run.id != null) | .workflow_run.id')
-          for id in $cuts; do
-            [ "$id" != "${GITHUB_RUN_ID:-}" ] || continue
-            status=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '.status')
-            [ "$status" = completed ] || stop "run $id is cutting $target already"
-          done
-
           # Gate 4: the hosted policy pause.
           base=$previous
           if [ -n "$REVIEWED" ]; then
@@ -251,10 +285,11 @@ jobs:
           fi
 
           # The version, strictly above the last @next.
-          current=$(git show "$target:Cargo.toml" | awk '
+          manifest=$(git show "$target:Cargo.toml")
+          current=$(awk '
             /^\[/ { inside = ($0 == "[package]") }
-            inside && /^version = "/ { gsub(/^version = "|"$/, ""); print; exit }')
-          printf '%s\n' "$current" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' ||
+            inside && /^version = "/ { gsub(/^version = "|"$/, ""); print; exit }' <<< "$manifest")
+          grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' <<< "$current" ||
             { echo "the target's Cargo.toml version is not X.Y.Z: $current" >&2; exit 1; }
           IFS=. read -r major minor patch <<< "$current"
           core="$major.$minor.$((patch + 1))"
@@ -283,21 +318,29 @@ jobs:
               { echo "policy_reviewed_through needs the next-policy-review environment with required reviewers" >&2; exit 1; }
           fi
           if [ "$DRY_RUN" != true ]; then
-            branches=$(gh api "repos/$GH_REPO/environments/next" --jq '.deployment_branch_policy != null')
-            [ "$branches" = true ] ||
-              { echo "publishing needs the next environment with a deployment branch policy" >&2; exit 1; }
+            branches=$(gh api "repos/$GH_REPO/environments/next" --jq '
+              .deployment_branch_policy
+              | if . == null then "none" elif .protected_branches then "protected branches"
+                elif .custom_branch_policies then "custom" else "none" end')
+            if [ "$branches" = custom ]; then
+              branches=$(gh api "repos/$GH_REPO/environments/next/deployment-branch-policies?per_page=100" --jq '
+                [.branch_policies[] | "\(.type // "branch") \(.name)"] | join(", ")')
+            fi
+            [ "$branches" = "branch trunk" ] ||
+              { echo "publishing needs the next environment with a custom deployment branch policy of the branch trunk alone (it is: ${branches:-empty})" >&2; exit 1; }
           fi
           out version "$version"
-          printf '%s\n' "$target" > "$RUNNER_TEMP/next-cut"
+          printf '%s\n' "$target" > "$RUNNER_TEMP/nextcut"
           out reverts "$(git rev-list --count --since='7 days ago' --grep='^Revert "' "$target")"
           out eligible true
           say "Eligible: $version from $target."
-      # The mark the one-cut-per-target check above reads.
+      # The mark the one-cut-at-a-time check above reads. Its name holds no
+      # hyphen, so pack's "*-*-*" pattern for the archives never takes it.
       - if: steps.gates.outputs.eligible == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: next-cut-${{ steps.gates.outputs.target }}
-          path: ${{ runner.temp }}/next-cut
+          name: nextcut_${{ steps.gates.outputs.target }}
+          path: ${{ runner.temp }}/nextcut
           if-no-files-found: error
           retention-days: 7
 
@@ -343,10 +386,13 @@ jobs:
             --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
           if [ -z "$number" ]; then
             gh issue create --title "$TITLE" --body-file "$body"
-          elif gh issue view "$number" --json body,comments --jq '[.body, .comments[].body] | join("\n")' | grep -qF "$TARGET"; then
-            echo "Issue #$number already names $TARGET."
           else
-            gh issue comment "$number" --body-file "$body"
+            said=$(gh issue view "$number" --json body,comments --jq '[.body, .comments[].body] | join("\n")')
+            if grep -qF "$TARGET" <<< "$said"; then
+              echo "Issue #$number already names $TARGET."
+            else
+              gh issue comment "$number" --body-file "$body"
+            fi
           fi
 
   # The owner's approval of a policy_reviewed_through run, through the
@@ -408,6 +454,17 @@ jobs:
           path: next
           pattern: "*-*-*"
           merge-multiple: true
+      # Everything in next/ is attached to the pre-release, so it must hold
+      # the four archives and nothing else.
+      - name: Check the downloaded files
+        run: |
+          set -euo pipefail
+          expected=$(for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+            echo "langspan-v$VERSION-$target.tar.gz"
+          done | LC_ALL=C sort)
+          got=$(ls -A next | LC_ALL=C sort)
+          [ "$got" = "$expected" ] ||
+            { printf 'next/ holds:\n%s\nnot exactly:\n%s\n' "$got" "$expected" >&2; exit 1; }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.18"
@@ -417,8 +474,6 @@ jobs:
           set -euo pipefail
           cp scripts/install.sh next/install.sh
           cd next
-          set -- langspan-*.tar.gz
-          [ "$#" -eq 4 ] || { echo "expected 4 archives, found $#: $*" >&2; exit 1; }
           sha256sum langspan-*.tar.gz install.sh > SHA256SUMS
           node ../packaging/npm/stage.js SHA256SUMS "$RUNNER_TEMP/langspan-npm"
           got=$(jq -r .version "$RUNNER_TEMP/langspan-npm/package.json")
@@ -591,6 +646,7 @@ jobs:
     needs: [evaluate, pack, smoke, notes, policy-review]
     if: >-
       always()
+      && github.ref == 'refs/heads/trunk'
       && needs.evaluate.outputs.eligible == 'true'
       && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
       && needs.pack.result == 'success' && needs.smoke.result == 'success' && needs.notes.result == 'success'

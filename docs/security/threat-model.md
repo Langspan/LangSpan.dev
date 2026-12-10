@@ -1810,8 +1810,7 @@ Each job of `release.yml` and what its token may write:
 | `release-please` | Nothing with `GITHUB_TOKEN` (`permissions: {}`); the release GitHub App's token, with `contents: write`, `pull-requests: write` and `issues: write`. | release-please, which opens the release pull request and creates the tag and a draft Release. |
 | `release-pr-auto-merge` | Nothing with `GITHUB_TOKEN` (`permissions: {}`); the release GitHub App's token, with `contents: write` and `pull-requests: write`, only once the release pull request's fixtures are in. | `gh pr merge --auto --squash` on that pull request, only when its branch is release-please's own; GitHub merges it under main's rules once its required checks pass. No checkout. |
 | `release-pr-refresh` | Nothing with `GITHUB_TOKEN` (`contents: read`, `pull-requests: read`); only when the push merged a `release-fixtures/v…` branch, the release GitHub App's token, with `contents: write` and `pull-requests: write`. | `gh api` to find the pull request the push merged, and `gh pr update-branch` on the open release pull request from this repository's fixed release branch. No checkout. |
-| `notices` | Nothing (`contents: read`). | `cargo about` from the tag. |
-| `build` | Nothing (`contents: read`). | The `--locked` build from the tag and the two-developer demonstration on each built binary. |
+| `build` | Nothing (`contents: read`). | The reusable `release-build.yml`, which `next.yml` calls too: `cargo about` for the third-party license notices, then the `--locked` build from the tag and the two-developer demonstration on each built binary. |
 | `sbom` | Nothing (`contents: read`). | `cargo cyclonedx` from the tag, for each target. |
 | `sbom-attestation` | `id-token: write` and `attestations: write`, to sign. | Nothing it compiles. |
 | `publish` | `contents: write`, `id-token: write` and `attestations: write`. | Upload of the built assets, signing, and publication of the draft. |
@@ -1892,15 +1891,57 @@ the CLI package, fails unless both packages' versions equal the tag's, and
 publishes both with npm provenance. It publishes through npm trusted
 publishing (issue #826): npm 11.5.1, installed in the job, exchanges the job's
 GitHub OIDC token for a short-lived credential, and no long-lived npm token is
-stored or passed. Both packages trust `release.yml` in this repository, with
-no environment, so only the release workflow's call can publish. A dispatch
+stored or passed. Both packages trust `release.yml` in this repository, bound
+to the `npm-release` environment below once the owner sets it, so only the
+release workflow's call can publish. A dispatch
 or release-event run of `npm-publish.yml` is not a trusted caller and npm
 refuses its publish; for those to publish, the owner adds `npm-publish.yml`
 as a trusted publisher of both packages on npmjs.com first.
 
+The `publish` job of `npm-publish.yml` runs in the `npm-release`
+environment. Its deployment branch policy is "Selected branches and tags"
+with the branch `main` alone and no tag rule: `release.yml` runs on `main`,
+so its call deploys, and a run on any other branch or tag does not. A
+release event runs on its tag, so it is refused; a republish is dispatched
+on `main` with the tag as input, since the job checks out that tag itself.
+npm's trusted publisher for `release.yml` is bound to `npm-release`, and so
+is one for `npm-publish.yml` if the owner adds it.
+
+`.github/workflows/next.yml` publishes `langspan` alone, as an automatic
+`@next` pre-release of `trunk` under npm's `next` tag (issue #1409). Its
+`publish` job holds `contents: write` and `id-token: write`, runs in the
+`next` environment and runs only in a run of `trunk`'s copy: a schedule or
+`workflow_run` starts `main`'s copy, which only dispatches the workflow on
+`trunk`, and a run on any other ref may only be a dry run. npm allows up to
+10 trusted publishers per package and checks the calling workflow's file
+name. The owner sets up:
+
+1. the `next` environment with a custom deployment branch policy of the
+   branch `trunk` alone, not `main` and not `*`; required reviewers are
+   optional;
+2. the `next-policy-review` environment with the owner as required reviewer
+   and self-review prevented, which a run with `policy_reviewed_through`
+   waits on before it publishes;
+3. `next.yml` as a trusted publisher of `langspan` on npmjs.com, bound to the
+   environment `next`;
+4. the `npm-release` environment with the policy above;
+5. the trusted publisher of both packages for `release.yml`, and one for
+   `npm-publish.yml` if it is added, bound to `npm-release`;
+6. a check that release-please ignores the `vX.Y.Z-next.*` tags when it
+   works out the next release.
+
+`next.yml`'s `evaluate` job refuses a run that would publish while `next`
+has any other branch policy, and a `policy_reviewed_through` run while
+`next-policy-review` has no required reviewers. Anyone with write access can
+dispatch a modified copy of `next.yml` or `npm-publish.yml` from their own
+branch; only npm's binding to the environment and that environment's branch
+policy stop the copy from publishing. A writer who can push to `trunk` or
+`main` can change those workflows there, which the merge queue and the
+owner's review of hosted policy gate.
+
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Spoofing**: a package published from elsewhere | npm accepts a publish only through OIDC from `release.yml` in this repository. Each version carries npm provenance naming this repository, the workflow and the tag's commit. The workflow runs only in this repository, and only for a tag that names a published release that isn't a prerelease. | Until the owner deletes the `NPM_TOKEN` repository secret and sets each package to disallow tokens, an old token could still publish without provenance. |
+| **Spoofing**: a package published from elsewhere | npm accepts a publish only through OIDC from `release.yml` in this repository in the `npm-release` environment, and, once the owner adds it, from `next.yml` in the `next` environment for `@next` pre-releases. Each version carries npm provenance naming this repository, the workflow and the tag's commit. The workflow runs only in this repository, and only for a tag that names a published release that isn't a prerelease. | Until the owner deletes the `NPM_TOKEN` repository secret and sets each package to disallow tokens, an old token could still publish without provenance. |
 | **Tampering**: altered packages | The CLI package pins only digests that matched both `SHA256SUMS` and the release workflow's attestation. Both packages' tests pass before either is published, and both publishes come after the version check. | `npm ci` and the client's build run code from `typescript` in the job that holds `id-token: write`, checked only against the lockfile's integrity hashes; such code could request an OIDC token and publish. |
 | **Repudiation** | The run log, the provenance statement and the registry's publish record name the run and commit. | None beyond GitHub's and npm's records. |
 | **Information disclosure**: a credential leaks | No npm token is in either workflow. The OIDC credential is short-lived and minted per publish; the checkout keeps no Git credential. | A compromised step could use the credential during the job. |

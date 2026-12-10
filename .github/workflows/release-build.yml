@@ -92,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           version=${TAG#v}
-          printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]{14}\.[0-9a-z]+' ||
+          grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]{14}\.[0-9a-z]+' <<< "$version" ||
             { echo "stamp takes an @next pre-release tag; got: $TAG" >&2; exit 1; }
           awk -v v="$version" '
             /^\[/ { inside = ($0 == "[package]") }
