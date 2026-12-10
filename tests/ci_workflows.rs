@@ -122,7 +122,7 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
     assert_eq!(release_revision, ci_revision);
 }
 
-const HOSTED_PUBLISH: [&str; 10] = [
+const HOSTED_PUBLISH: [&str; 12] = [
     ".github/workflows/next.yml",
     ".github/workflows/release.yml",
     ".github/workflows/npm-publish.yml",
@@ -131,11 +131,13 @@ const HOSTED_PUBLISH: [&str; 10] = [
     "packaging/npm/stage.js",
     "packaging/npm/install.js",
     "packaging/npm/test/package.test.js",
+    "packaging/npm/bin/langspan.js",
+    "release-please-config.json",
     "scripts/install.sh",
     "scripts/homebrew-formula.sh",
 ];
 
-const HOSTED_GATE: [&str; 20] = [
+const HOSTED_GATE: [&str; 25] = [
     "tools/gate-checks",
     "scripts/land-tier1.py",
     "scripts/content-blocklist.txt",
@@ -156,6 +158,11 @@ const HOSTED_GATE: [&str; 20] = [
     ".config/nextest.toml",
     "scripts/demo-two-developers.sh",
     ".github/workflows/trunk-red-close.yml",
+    "scripts/ci-changes.sh",
+    "scripts/install-ci-tools.sh",
+    "scripts/advisory-ignores.py",
+    ".github/workflows/typescript-client.yml",
+    ".github/workflows/macos-postmerge.yml",
 ];
 
 fn hosted_policy() -> Vec<String> {
@@ -183,6 +190,9 @@ fn repository_paths_run_by(name: &str) -> Vec<String> {
                     ["scripts", file, ..] => found.push(format!("scripts/{file}")),
                     ["tools", tool, ..] => found.push(format!("tools/{tool}")),
                     ["packaging", "npm", file] => found.push(format!("packaging/npm/{file}")),
+                    ["packaging", file] if file.contains('.') => {
+                        found.push(format!("packaging/{file}"));
+                    }
                     _ => {}
                 }
             }
@@ -196,6 +206,7 @@ fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
     let hosted = hosted_policy();
     let writes_fixtures_without_a_write_token =
         ["scripts/release-fixtures.sh", "scripts/golden-stores.sh"];
+    let licence_notice_inputs_that_run_nothing = ["packaging/about.toml", "packaging/about.hbs"];
     for name in [
         "next.yml",
         "release.yml",
@@ -209,7 +220,8 @@ fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
         for path in run {
             assert!(
                 hosted.contains(&path)
-                    || writes_fixtures_without_a_write_token.contains(&path.as_str()),
+                    || writes_fixtures_without_a_write_token.contains(&path.as_str())
+                    || licence_notice_inputs_that_run_nothing.contains(&path.as_str()),
                 "{name} runs {path}, which is not hosted policy: a change to it would publish without the owner's review"
             );
         }
@@ -234,6 +246,64 @@ fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
                 .any(|p| p == "packaging/npm" || p == "packaging"),
         "release-please bumps packaging/npm/package.json in every release pull request, and the trunk hold refuses a merge group that changes a hosted path, so list files there, never the directory"
     );
+}
+
+fn files_stage_js_copies_into_the_npm_package() -> Vec<String> {
+    let stage = read("packaging/npm/stage.js");
+    let lines: Vec<&str> = stage.lines().collect();
+    let mut copied = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let Some(list) = line
+            .trim()
+            .strip_prefix("for (const file of [")
+            .and_then(|rest| rest.strip_suffix("]) {"))
+        else {
+            continue;
+        };
+        let from = lines[at + 1];
+        assert!(from.contains("fs.copyFileSync(path.join(__dirname, "));
+        let prefix = if from.contains("__dirname, '..', '..', file)") {
+            ""
+        } else {
+            assert!(from.contains("__dirname, file)"), "{from}");
+            "packaging/npm/"
+        };
+        for name in list.split(", ") {
+            copied.push(format!("{prefix}{}", name.trim_matches('\'')));
+        }
+    }
+    assert_eq!(
+        stage.matches("copyFileSync").count(),
+        2,
+        "stage.js copies files in a way this test does not read"
+    );
+    assert_eq!(
+        stage.matches("writeFileSync").count(),
+        2,
+        "stage.js writes a file this test does not know: it writes package.json and SHA256SUMS"
+    );
+    copied
+}
+
+#[test]
+fn hosted_policy_holds_every_file_stage_js_copies_into_the_npm_package() {
+    let hosted = hosted_policy();
+    let text_that_nothing_executes = ["packaging/npm/README.md", "LICENSE", "NOTICE"];
+    let copied = files_stage_js_copies_into_the_npm_package();
+    assert!(copied.len() >= 5, "{copied:?}");
+    for path in copied {
+        assert!(root().join(&path).is_file(), "stage.js copies {path}");
+        assert!(
+            hosted.contains(&path) || text_that_nothing_executes.contains(&path.as_str()),
+            "stage.js copies {path} into the published package, and it is not hosted policy"
+        );
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_str(&read("packaging/npm/package.json")).unwrap();
+    for (name, script) in manifest["bin"].as_object().expect("bin is a map") {
+        let path = format!("packaging/npm/{}", script.as_str().unwrap());
+        assert!(hosted.contains(&path), "the package's bin {name} is {path}");
+    }
 }
 
 #[test]

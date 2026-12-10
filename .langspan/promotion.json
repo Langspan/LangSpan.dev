@@ -4,7 +4,8 @@
     ".github/workflows/next.yml", ".github/workflows/release.yml",
     ".github/workflows/npm-publish.yml", ".github/workflows/release-build.yml",
     "tools/release-smoke", "packaging/npm/stage.js", "packaging/npm/install.js",
-    "packaging/npm/test/package.test.js", "scripts/install.sh", "scripts/homebrew-formula.sh",
+    "packaging/npm/test/package.test.js", "packaging/npm/bin/langspan.js",
+    "release-please-config.json", "scripts/install.sh", "scripts/homebrew-formula.sh",
     "tools/gate-checks", "scripts/land-tier1.py", "scripts/content-blocklist.txt",
     "scripts/ratchets/file-ceilings.tsv", "scripts/trunk-hold.py", "scripts/watch-merge-queue.py",
     "scripts/queue-receipts.py", ".github/workflows/trunk-hold-watch.yml",
@@ -13,7 +14,9 @@
     ".claude/settings.json", ".claude/hooks",
     "scripts/check.sh", "scripts/test-foreign-home.sh", "scripts/ci-shards.py",
     ".config/nextest.toml", "scripts/demo-two-developers.sh",
-    ".github/workflows/trunk-red-close.yml"
+    ".github/workflows/trunk-red-close.yml",
+    "scripts/ci-changes.sh", "scripts/install-ci-tools.sh", "scripts/advisory-ignores.py",
+    ".github/workflows/typescript-client.yml", ".github/workflows/macos-postmerge.yml"
   ],
   "jobs": [
     "Linux build", "Linux lint", "Linux",
