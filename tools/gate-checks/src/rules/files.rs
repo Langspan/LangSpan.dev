@@ -94,6 +94,89 @@ fn load(root: &str) -> Result<Option<Rows>, String> {
     Ok(Some(rows))
 }
 
+fn bases(root: &str) -> Vec<(String, String)> {
+    let commit = |rev: &str| {
+        git(
+            root,
+            &["rev-parse", "--verify", "-q", &format!("{rev}^{{commit}}")],
+        )
+        .map(|sha| py::strip(&sha).to_string())
+        .filter(|sha| !sha.is_empty())
+    };
+    let mut out: Vec<(String, String)> = commit("HEAD")
+        .map(|head| ("HEAD".to_string(), head))
+        .into_iter()
+        .collect();
+    let mut targets: Vec<String> = std::env::var("LANGSPAN_GATE_BASE")
+        .ok()
+        .filter(|base| !base.is_empty())
+        .into_iter()
+        .collect();
+    targets.extend(
+        git(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "-q",
+                "--symbolic-full-name",
+                "@{upstream}",
+            ],
+        )
+        .map(|upstream| py::strip(&upstream).to_string())
+        .filter(|upstream| !upstream.is_empty()),
+    );
+    targets.extend(
+        [
+            "refs/langspan/land/origin/trunk",
+            "refs/remotes/origin/trunk",
+        ]
+        .map(str::to_string),
+    );
+    for target in targets {
+        let Some(base) = git(root, &["merge-base", "HEAD", &target])
+            .map(|sha| py::strip(&sha).to_string())
+            .filter(|sha| !sha.is_empty())
+        else {
+            continue;
+        };
+        if !out.iter().any(|(_, rev)| *rev == base) {
+            out.push((format!("the merge base with {target}"), base));
+        }
+    }
+    out
+}
+
+fn ceilings_at(root: &str, rev: &str) -> Vec<(String, i64)> {
+    let text = git(root, &["show", &format!("{rev}:{FILE_CEILINGS}")]).unwrap_or_default();
+    text.lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_once('\t'))
+        .filter(|(_, cap)| is_digits(cap))
+        .map(|(key, cap)| (key.to_string(), cap.parse().unwrap_or(0)))
+        .collect()
+}
+
+fn raised(root: &str, rows: &Rows) -> Vec<String> {
+    let mut failures: Vec<(String, String)> = Vec::new();
+    for (label, rev) in bases(root) {
+        for (key, before) in ceilings_at(root, &rev) {
+            let now = rows.iter().find(|(name, _, _)| *name == key);
+            if let Some((_, _, cap)) = now.filter(|row| row.2 > before)
+                && !failures.iter().any(|(seen, _)| *seen == key)
+            {
+                failures.push((
+                    key.clone(),
+                    format!(
+                        "{FILE_CEILINGS}: {key} ceiling {cap} is higher than {before} at {label}; ceilings only go down: set it back to {before} or lower, and shrink what it measures instead"
+                    ),
+                ));
+            }
+        }
+    }
+    failures.into_iter().map(|(_, failure)| failure).collect()
+}
+
 fn prose(root: &str, file: &str) -> Result<Vec<u8>, String> {
     let path = py::join(root, file);
     if !path.exists() {
@@ -131,7 +214,7 @@ pub fn check(root: &str) -> Outcome {
     let Some(rows) = load(root)? else {
         return Ok((Vec::new(), Vec::new()));
     };
-    let (mut failures, mut improvements) = (Vec::new(), Vec::new());
+    let (mut failures, mut improvements) = (raised(root, &rows), Vec::new());
     for (key, measure, cap) in rows {
         let (actual, named) = measure.take(root)?;
         if actual > cap {

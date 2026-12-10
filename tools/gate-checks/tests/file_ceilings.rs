@@ -43,12 +43,29 @@ impl Tree {
         assert!(status.success(), "git {args:?}");
     }
 
+    fn commit(&self, message: &str) {
+        self.git(&["add", "-A"]);
+        self.git(&[
+            "-c",
+            "user.name=Planted",
+            "-c",
+            "user.email=planted@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            message,
+        ]);
+    }
+
     fn ratchets(&self, args: &[&str]) -> Output {
         Command::new(BINARY)
             .arg("ratchets")
             .args(args)
             .arg(path(&self.0))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env_remove("LANGSPAN_GATE_BASE")
             .output()
             .expect("run gate-checks ratchets")
     }
@@ -203,4 +220,77 @@ fn shorter_root_prose_tightens_its_ceiling() {
         tree.table(),
         "AGENTS.md:bytes\t4\nAGENTS.md:lines\t1\nCLAUDE.md:bytes\t0\nCLAUDE.md:lines\t0\n"
     );
+}
+
+const BASE_TABLE: &str = "python_files\t1\nAGENTS.md:bytes\t12\nAGENTS.md:lines\t2\n";
+
+fn planted_base(name: &str) -> Tree {
+    let tree = Tree::new(name, BASE_TABLE);
+    tree.write("a.py", "\n");
+    tree.write("AGENTS.md", "# Agents\nok\n");
+    tree.commit("base");
+    tree
+}
+
+#[test]
+fn a_ceiling_raised_in_the_worktree_fails_against_head() {
+    let tree = planted_base("raise-worktree");
+    tree.write(
+        TABLE,
+        "python_files\t2\nAGENTS.md:bytes\t40\nAGENTS.md:lines\t2\n",
+    );
+    tree.write("b.py", "\n");
+    tree.write("AGENTS.md", "# Agents\nok, and a longer line\n");
+    let output = tree.ratchets(&["--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let report = stdout(&output);
+    for raised in [
+        "python_files ceiling 2 is higher than 1 at HEAD",
+        "AGENTS.md:bytes ceiling 40 is higher than 12 at HEAD",
+    ] {
+        assert!(
+            report.contains(&format!("FAILED: {TABLE}: {raised}; ceilings only go down")),
+            "{raised}: {report}"
+        );
+    }
+    assert!(!report.contains("AGENTS.md:lines ceiling"), "{report}");
+}
+
+#[test]
+fn a_ceiling_raised_in_a_commit_fails_against_the_merge_base_with_trunk() {
+    let tree = planted_base("raise-commit");
+    tree.git(&["update-ref", "refs/remotes/origin/trunk", "HEAD"]);
+    tree.write(
+        TABLE,
+        "python_files\t2\nAGENTS.md:bytes\t12\nAGENTS.md:lines\t2\n",
+    );
+    tree.write("b.py", "\n");
+    tree.commit("raise the Python ceiling");
+    let output = tree.ratchets(&["--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let report = stdout(&output);
+    assert!(
+        report.contains(&format!(
+            "FAILED: {TABLE}: python_files ceiling 2 is higher than 1 at the merge base with refs/remotes/origin/trunk; ceilings only go down"
+        )),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_lowered_or_new_ceiling_passes_against_the_base() {
+    let tree = planted_base("lower-commit");
+    tree.git(&["update-ref", "refs/remotes/origin/trunk", "HEAD"]);
+    tree.write(
+        TABLE,
+        "python_files\t1\nAGENTS.md:bytes\t12\nAGENTS.md:lines\t2\nCLAUDE.md:bytes\t9\n",
+    );
+    tree.write("CLAUDE.md", "See it.\n");
+    tree.commit("add a ceiling");
+    tree.write(
+        TABLE,
+        "python_files\t1\nAGENTS.md:bytes\t12\nAGENTS.md:lines\t2\nCLAUDE.md:bytes\t8\n",
+    );
+    let output = tree.ratchets(&["--check"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
