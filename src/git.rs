@@ -80,10 +80,13 @@ pub fn identity_if_repository(cwd: &Path, deadline: Instant) -> Result<Option<Id
     if status.code() == Some(128) && errors.starts_with(b"fatal: not a git repository") {
         return Ok(None);
     }
-    if !status.success() || !errors.is_empty() {
+    if !status.success() {
         return Err(GitError::Failed(format!(
             "read-only Git operation failed ({status}); check repository state"
         )));
+    }
+    if !errors.is_empty() {
+        return Err(GitError::Failed("read-only Git operation emitted a warning; observation is incomplete, check repository state".into()));
     }
     identity_from(cwd, root, deadline).map(Some)
 }

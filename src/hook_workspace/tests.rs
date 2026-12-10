@@ -33,7 +33,7 @@ fn detail(dir: &Path, deadline: Instant) -> String {
 }
 
 #[test]
-fn an_elapsed_deadline_inside_a_repository_reports_the_timeout() {
+fn an_elapsed_deadline_reports_the_timeout_before_git_runs() {
     let dir = scratch("elapsed");
     init_repository(&dir);
     let elapsed = Instant::now()
