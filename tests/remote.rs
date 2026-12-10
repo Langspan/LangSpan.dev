@@ -1599,6 +1599,23 @@ fn a_remote_that_keeps_history_never_receives_a_message() {
 }
 
 #[test]
+fn a_remote_whose_url_cannot_be_read_backs_off_like_a_failed_fetch() {
+    let w = World::new();
+    let root = w.bob.clone.to_str().unwrap().to_owned();
+    w.bob.enable("Bob", &["--root", &root], "en-b");
+    support::wait_until("Bob's first publication", WAIT, || {
+        !hub_refs(&w.hub(), "refs/langspan/peers/").is_empty()
+    });
+    git(&w.bob.clone, &["remote", "remove", "origin"]);
+    w.bob.wait_for_log("the unreadable URL backing off", |log| {
+        log.lines().any(|line| {
+            line.contains("could not read the URL of Git remote")
+                && line.contains("\"retry_in_ms\":5000")
+        })
+    });
+}
+
+#[test]
 fn log_event_matching_ignores_torn_and_unterminated_json_records() {
     let torn = "{\"level\":\"warn\",\"event\":\"remote_unavailable\",\"workspace_id\":\"app\",\"detail\":\"Git remote \\\"origin\\\" refused to delete refs/heads/langspan/peers/alice. Git said: \\\"";
     assert!(log_event_matching(torn, |detail| detail.contains("refused to delete")).is_none());

@@ -204,7 +204,9 @@ fn remote_pass(
         super::coordinator_wire_id(kind, &[&link.workspace_id, subject, &generation])
     };
     let deadline = Instant::now() + REMOTE_DEADLINE;
-    baselines.follow_remote_url(root, link, deadline)?;
+    baselines
+        .follow_remote_url(root, link, deadline)
+        .map_err(network("fetch"))?;
     let received = crate::git::remote::fetch_for_pass(root, link, baselines, deadline)?;
     let mut rejected = Vec::new();
     for publication in received.publications {

@@ -88,8 +88,8 @@ workspace's baselines are cleared at every pass, even while a failure backoff
 holds its fetches, so enabling again always starts over. A disable and
 enable that both fall inside one pass interval (5 seconds by default) may go
 unseen; a rise made in between then shows an age understated by at most
-about that interval. A sender whose
-ref is gone from a complete listing loses its baseline. The cost is that a
+about that interval, or until the next successful fetch if a backoff holds
+it, never beyond the 10-minute horizon. A sender whose ref is gone from a complete listing loses its baseline. The cost is that a
 live sender appears one publication later, within the 2-minute republication
 interval. A machine whose participant ID changed reads its old participant's
 ref as any other sender's: as a baseline that never rises, so it is never

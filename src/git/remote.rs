@@ -309,11 +309,10 @@ pub struct Received {
     pub complete: bool,
 }
 
-/// Bring teammates' refs up to date and return each withdrawal and each
-/// publication whose sequence rose above the one `baselines` last read for
-/// it, within the horizon (ADR 0006). An unreadable publication is skipped;
-/// one bad teammate does not hide the others. Both namespaces are read; a
-/// participant found in both is taken at the higher sequence.
+/// Fetch teammates' refs; return withdrawals and publications whose sequence
+/// rose above `baselines` within the horizon (ADR 0006). Unreadable ones are
+/// skipped. Both namespaces are read; a participant in both is taken at the
+/// higher sequence.
 pub(crate) fn fetch_for_pass(
     root: &Path,
     link: &RemoteLink,
