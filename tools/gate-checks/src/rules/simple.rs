@@ -83,7 +83,9 @@ pub fn src_top_level(ws: &Workspace) -> Outcome {
     let (mut failures, mut improvements) = (Vec::new(), Vec::new());
     let count = ws.src_top_levels().len() as i64;
     let cap = caps["src_top_level_modules"];
-    let tighten = format!("run `python3 -I -B scripts/ratchets.py --tighten {SRC_TOP_LEVEL}`");
+    let tighten = format!(
+        "run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {SRC_TOP_LEVEL}`"
+    );
     if count > cap {
         failures.push(format!(
             "src/ has {count} top-level modules, {cap} allowed; put the new module under its owning namespace ({ARCHITECTURE}), don't add a top-level one"
@@ -217,7 +219,7 @@ pub fn lib_aliases(ws: &Workspace) -> Outcome {
     }
     for stmt in allowed.keys().filter(|s| !found.contains(*s)) {
         improvements.push(format!(
-            "{LIB_ALIASES}: allowlisted alias `{stmt}` is no longer in src/lib.rs; run `python3 -I -B scripts/ratchets.py --tighten {LIB_ALIASES}`"
+            "{LIB_ALIASES}: allowlisted alias `{stmt}` is no longer in src/lib.rs; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {LIB_ALIASES}`"
         ));
     }
     Ok((failures, improvements))
@@ -359,7 +361,7 @@ pub fn scripts_owners(root: &str) -> Outcome {
         ));
     } else if count < ceiling {
         improvements.push(format!(
-            "{SCRIPTS_OWNERS}: scripts/ has {count} entries, ceiling {ceiling}; run `python3 -I -B scripts/ratchets.py --tighten {SCRIPTS_OWNERS}`"
+            "{SCRIPTS_OWNERS}: scripts/ has {count} entries, ceiling {ceiling}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {SCRIPTS_OWNERS}`"
         ));
     }
     for path in entries.keys().filter(|p| !rows.contains_key(*p)) {
@@ -536,7 +538,7 @@ pub fn ceilings(ws: &Workspace) -> Outcome {
                 ));
             } else if actual < base {
                 improvements.push(format!(
-                    "crate {krate}: {actual} {what}, baseline {base}; set its row in {name} to {actual} or run `python3 -I -B scripts/ratchets.py --tighten {name}`"
+                    "crate {krate}: {actual} {what}, baseline {base}; set its row in {name} to {actual} or run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {name}`"
                 ));
             }
         }

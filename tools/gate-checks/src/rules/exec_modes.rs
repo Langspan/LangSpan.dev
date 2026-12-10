@@ -216,7 +216,7 @@ fn writes_check(root: &str) -> Outcome {
             failures.extend(hits.iter().map(|(l, c)| write_failure(path, *l, c)));
         } else if (hits.len() as i64) < cap {
             improvements.push(format!(
-                "{TEST_BIN_WRITES}: {path} has {} bin/ writes, allowlist {cap}; run `python3 -I -B scripts/ratchets.py --tighten {TEST_BIN_WRITES}`",
+                "{TEST_BIN_WRITES}: {path} has {} bin/ writes, allowlist {cap}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {TEST_BIN_WRITES}`",
                 hits.len()
             ));
         }
@@ -244,7 +244,7 @@ fn modes_check(root: &str) -> Outcome {
             }));
         } else if (n as i64) < cap {
             improvements.push(format!(
-                "{TEST_EXEC_MODES}: {path} has {n} hand-made executables, allowlist {cap}; run `python3 -I -B scripts/ratchets.py --tighten {TEST_EXEC_MODES}`"
+                "{TEST_EXEC_MODES}: {path} has {n} hand-made executables, allowlist {cap}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {TEST_EXEC_MODES}`"
             ));
         }
     }

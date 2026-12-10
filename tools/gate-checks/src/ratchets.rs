@@ -24,7 +24,7 @@ const METRICS: [(&str, &str, &str); 3] = [
         "Use `.get(a..b)` and handle the missing range",
     ),
 ];
-const USAGE: &str = "    python3 -I -B scripts/ratchets.py --check [ROOT]\n    python3 -I -B scripts/ratchets.py --tighten (FILE... | --all) [--root ROOT]\n    python3 -I -B scripts/ratchets.py --record FILE... [--root ROOT]";
+const USAGE: &str = "    gate-checks ratchets --check [ROOT]\n    gate-checks ratchets --tighten (FILE... | --all) [--root ROOT]\n    gate-checks ratchets --record FILE... [--root ROOT]";
 
 #[derive(Default, Clone)]
 struct Baseline {
@@ -37,12 +37,14 @@ struct Baseline {
 
 fn fix(path: &str) -> String {
     format!(
-        "split it, or justify the growth in the pull request and run `python3 -I -B scripts/ratchets.py --record {path}`"
+        "split it, or justify the growth in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record {path}`"
     )
 }
 
 fn tighten_hint(path: &str) -> String {
-    format!("run `python3 -I -B scripts/ratchets.py --tighten {path}`")
+    format!(
+        "run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {path}`"
+    )
 }
 
 fn py_int(s: &str) -> Option<i64> {
@@ -258,13 +260,13 @@ fn count_checks(
                     .map(|(p, s)| format!("{p} {} (baseline {})", s.count(metric), base(p)))
                     .collect();
                 failures.push(format!(
-                    "crate {krate}: {actual} {what}, baseline {allowed}, {} more; grown: {}. {how}, or justify them in the pull request and run `python3 -I -B scripts/ratchets.py --record FILE` for each grown file",
+                    "crate {krate}: {actual} {what}, baseline {allowed}, {} more; grown: {}. {how}, or justify them in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record FILE` for each grown file",
                     actual - allowed,
                     grown.join(", ")
                 ));
             } else if actual < allowed {
                 improvements.push(format!(
-                    "crate {krate}: {actual} {what}, baseline {allowed}; run `python3 -I -B scripts/ratchets.py --tighten FILE` for each file that lost {what}"
+                    "crate {krate}: {actual} {what}, baseline {allowed}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten FILE` for each file that lost {what}"
                 ));
             }
         }
@@ -306,7 +308,7 @@ fn edge_checks(
                 .any(|v| v.as_deref() == Some(target.as_str()))
             {
                 failures.push(format!(
-                    "{path}: module {module} now depends on {target}, a new {reason} edge. Move the shared item to a lower module, or justify the edge in the pull request and run `python3 -I -B scripts/ratchets.py --record {path}`"
+                    "{path}: module {module} now depends on {target}, a new {reason} edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record {path}`"
                 ));
             }
         }

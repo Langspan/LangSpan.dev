@@ -90,7 +90,9 @@ pub fn check(ws: &Workspace) -> Outcome {
             .or_default()
             .insert(path.clone(), source.suppression_lines());
     }
-    let tighten = format!("run `python3 -I -B scripts/ratchets.py --tighten {SUPPRESSIONS}`");
+    let tighten = format!(
+        "run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {SUPPRESSIONS}`"
+    );
     let (mut failures, mut improvements) = (Vec::new(), Vec::new());
     for (krate, files) in by_crate {
         let actual = files.values().map(Vec::len).sum::<usize>() as i64;

@@ -1,0 +1,1890 @@
+blob 0 raw 28
+[package]
+name = "langspan"
+
+blob 1 raw 24
+[package]
+name = "core"
+
+blob 2 raw 0
+
+blob 3 raw 250
+namespace	checks	application
+role	checks::auto_check	module
+role	checks::definitions	module
+namespace	integrate	application
+namespace	briefing	application
+namespace	daemon	interface
+allow	checks	checks::definitions
+allow	checks::auto_check	integrate
+
+blob 4 raw 53
+mod checks;
+mod integrate;
+mod briefing;
+mod daemon;
+
+blob 5 raw 52
+mod build_errors;
+mod timing;
+use crate::integrate;
+
+blob 6 raw 83
+pub(crate) mod auto_check;
+pub(crate) mod definitions;
+pub use definitions::lines;
+
+blob 7 raw 7
+--check
+blob 8 raw 6
+<root>
+blob 9 raw 39
+ratchets: 0 failed, 0 can be tightened
+
+blob 10 raw 31
+use super::super::definitions;
+
+blob 11 raw 437
+FAILED: src/checks/auto_check.rs: module checks::auto_check now depends on checks::definitions, a new same-layer (application, no `allow checks::auto_check checks::definitions` row) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/checks/auto_check.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 12 raw 21
+use crate::briefing;
+
+blob 13 raw 415
+FAILED: src/checks/auto_check.rs: module checks::auto_check now depends on briefing, a new same-layer (application, no `allow checks::auto_check briefing` row) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/checks/auto_check.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 14 raw 22
+use crate::integrate;
+
+blob 15 raw 421
+FAILED: src/checks/definitions.rs: module checks::definitions now depends on integrate, a new same-layer (application, no `allow checks::definitions integrate` row) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/checks/definitions.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 16 raw 31
+use crate::checks::auto_check;
+
+blob 17 raw 651
+FAILED: src/checks/auto_check.rs: module checks::auto_check now depends on integrate, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/checks/auto_check.rs`
+FAILED: src/integrate.rs: module integrate now depends on checks::auto_check, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/integrate.rs`
+ratchets: 2 failed, 0 can be tightened
+
+blob 18 raw 19
+use crate::daemon;
+
+blob 19 raw 379
+FAILED: src/checks/auto_check.rs: module checks::auto_check now depends on daemon, a new outward (application -> interface) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/checks/auto_check.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 20 raw 33
+[package]
+name = "langspan-core"
+
+blob 21 raw 101
+mod messages;
+mod notices;
+mod sessions;
+mod shared;
+pub use notices::delivery::in_flight_delivered;
+
+blob 22 raw 22
+pub(crate) mod reach;
+
+blob 23 raw 25
+pub(crate) mod delivery;
+
+blob 24 raw 25
+pub(crate) mod activity;
+
+blob 25 raw 51
+pub(crate) fn is_zero(v: &u32) -> bool { *v == 0 }
+
+blob 26 raw 41
+pub(crate) fn owed_to() -> bool { true }
+
+blob 27 raw 32
+pub fn in_flight_delivered() {}
+
+blob 28 raw 24
+pub(crate) fn look() {}
+
+blob 29 raw 16
+langspan-core	0
+
+blob 30 raw 6
+pub	1
+
+blob 31 raw 63
+pub(crate) fn owed_to() { std::process::Command::new("git"); }
+
+blob 32 raw 209
+FAILED: crates/langspan-core/src/messages/reach.rs:1: direct git outside its owner. Start git through crate::git for a caller-owned deadline and bounded output (ORG-003)
+ratchets: 1 failed, 0 can be tightened
+
+blob 33 raw 64
+pub fn in_flight_delivered() { rusqlite::Connection::open(p); }
+
+blob 34 raw 209
+FAILED: crates/langspan-core/src/notices/delivery.rs:1: direct sql outside its owner. Use crate::store for persisted state or crate::graph for the source index (ORG-003)
+ratchets: 1 failed, 0 can be tightened
+
+blob 35 raw 48
+pub(crate) fn look() { std::thread::sleep(d); }
+
+blob 36 raw 248
+FAILED: crates/langspan-core/src/sessions/activity.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+ratchets: 1 failed, 0 can be tightened
+
+blob 37 raw 19
+pub fn leaked() {}
+
+blob 38 raw 375
+FAILED: crate langspan-core: 2 pub items, baseline 1, 1 more; grown: crates/langspan-core/src/messages/reach.rs 1 (baseline 0). Make the new items pub(crate) or private, or justify them in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record FILE` for each grown file
+ratchets: 1 failed, 0 can be tightened
+
+blob 39 raw 40
+pub(crate) fn look(session_id: &str) {}
+
+blob 40 raw 222
+FAILED: crate langspan-core: 1 signatures with a `&str` ID parameter, baseline 0, 1 more; in: crates/langspan-core/src/sessions/activity.rs 1. Take &WorkspaceId or &SessionId instead
+ratchets: 1 failed, 0 can be tightened
+
+blob 41 raw 355
+namespace	install	infrastructure
+role	install::user_install	module
+role	install::service	module
+namespace	fs	infrastructure
+role	fs::settings_file	feature
+namespace	git	infrastructure
+namespace	daemon	interface
+allow	install	fs::settings_file
+allow	install::user_install	fs
+allow	install::user_install	install
+allow	install::service	install::user_install
+
+blob 42 raw 30
+pub(crate) mod settings_file;
+
+blob 43 raw 63
+mod plan;
+pub(crate) mod service;
+pub(crate) mod user_install;
+
+blob 44 raw 42
+mod install;
+mod fs;
+mod git;
+mod daemon;
+
+blob 45 raw 30
+use crate::fs::settings_file;
+
+blob 46 raw 25
+use super::user_install;
+
+blob 47 raw 64
+pub(crate) mod detect;
+use crate::fs;
+use crate::install::plan;
+
+blob 48 raw 17
+use super::plan;
+
+blob 49 raw 27
+use super::super::service;
+
+blob 50 raw 689
+FAILED: src/install/service.rs: module install::service now depends on install::user_install, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/install/service.rs`
+FAILED: src/install/user_install.rs: module install::user_install now depends on install::service, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/install/user_install.rs`
+ratchets: 2 failed, 0 can be tightened
+
+blob 51 raw 448
+FAILED: src/install/user_install.rs: module install::user_install now depends on fs::settings_file, a new same-layer (infrastructure, no `allow install::user_install fs::settings_file` row) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/install/user_install.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 52 raw 16
+use crate::git;
+
+blob 53 raw 420
+FAILED: src/install/user_install.rs: module install::user_install now depends on git, a new same-layer (infrastructure, no `allow install::user_install git` row) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/install/user_install.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 54 raw 391
+FAILED: src/install/user_install.rs: module install::user_install now depends on daemon, a new outward (infrastructure -> interface) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/install/user_install.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 55 raw 655
+FAILED: src/install.rs: module install now depends on install::user_install, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/install.rs`
+FAILED: src/install/user_install.rs: module install::user_install now depends on install, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/install/user_install.rs`
+ratchets: 2 failed, 0 can be tightened
+
+blob 56 raw 344
+namespace	ipc	infrastructure
+role	ipc::client	module
+role	ipc::autostart	module
+namespace	fs	infrastructure
+role	fs::settings_file	feature
+namespace	git	infrastructure
+namespace	install	infrastructure
+namespace	landing	application
+namespace	daemon	interface
+allow	ipc::client	fs
+allow	ipc::autostart	ipc::client
+allow	install	fs::settings_file
+
+blob 57 raw 19
+use crate::client;
+
+blob 58 raw 81
+mod ipc;
+mod fs;
+mod git;
+mod install;
+mod landing;
+mod daemon;
+use ipc::client;
+
+blob 59 raw 19
+use super::client;
+
+blob 60 raw 15
+use crate::fs;
+
+blob 61 raw 49
+pub(crate) mod autostart;
+pub(crate) mod client;
+
+blob 62 raw 22
+use super::autostart;
+
+blob 63 raw 641
+FAILED: src/ipc/autostart.rs: module ipc::autostart now depends on ipc::client, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/ipc/autostart.rs`
+FAILED: src/ipc/client.rs: module ipc::client now depends on ipc::autostart, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/ipc/client.rs`
+ratchets: 2 failed, 0 can be tightened
+
+blob 64 raw 408
+FAILED: src/ipc/client.rs: module ipc::client now depends on fs::settings_file, a new same-layer (infrastructure, no `allow ipc::client fs::settings_file` row) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/ipc/client.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 65 raw 366
+FAILED: src/git.rs: module git now depends on ipc::client, a new same-layer (infrastructure, no `allow git ipc::client` row) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/git.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 66 raw 361
+FAILED: src/ipc/client.rs: module ipc::client now depends on daemon, a new outward (infrastructure -> interface) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/ipc/client.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 67 raw 258
+namespace	person	application
+role	person::today	module
+role	person::report	module
+role	person::value	module
+namespace	dispatch	application
+namespace	landing	application
+namespace	daemon	interface
+allow	person::value	person::today
+allow	landing	person::value
+
+blob 68 raw 18
+use crate::value;
+
+blob 69 raw 70
+mod person;
+mod dispatch;
+mod landing;
+mod daemon;
+use person::value;
+
+blob 70 raw 67
+pub(crate) mod today;
+pub(crate) mod report;
+pub(crate) mod value;
+
+blob 71 raw 31
+mod history;
+use super::today;
+
+blob 72 raw 26
+use super::super::report;
+
+blob 73 raw 415
+FAILED: src/person/value/mod.rs: module person::value now depends on person::report, a new same-layer (application, no `allow person::value person::report` row) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/person/value/mod.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 74 raw 18
+use super::value;
+
+blob 75 raw 653
+FAILED: src/person/today.rs: module person::today now depends on person::value, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/person/today.rs`
+FAILED: src/person/value/mod.rs: module person::value now depends on person::today, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/person/value/mod.rs`
+ratchets: 2 failed, 0 can be tightened
+
+blob 76 raw 387
+FAILED: src/dispatch.rs: module dispatch now depends on person::value, a new same-layer (application, no `allow dispatch person::value` row) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/dispatch.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 77 raw 372
+FAILED: src/person/value/mod.rs: module person::value now depends on daemon, a new outward (application -> interface) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/person/value/mod.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 78 raw 207
+namespace	time	utility
+role	time::clock	feature
+role	time::local_day	feature
+role	time::zone	feature
+namespace	text	utility
+namespace	fs	infrastructure
+namespace	person	application
+role	person::today	module
+
+blob 79 raw 40
+mod time;
+mod text;
+mod fs;
+mod person;
+
+blob 80 raw 119
+pub(crate) mod clock;
+mod local_day;
+mod zone;
+pub(crate) use local_day::local_midnight_ms;
+pub(crate) use zone::Zone;
+
+blob 81 raw 22
+pub(crate) mod today;
+
+blob 82 raw 29
+use crate::time::clock::now;
+
+blob 83 raw 23
+pub(crate) fn now() {}
+
+blob 84 raw 23
+use super::zone::Zone;
+
+blob 85 raw 22
+use super::local_day;
+
+blob 86 raw 936
+FAILED: src/time/clock.rs: module time::clock now depends on time::local_day, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/time/clock.rs`
+FAILED: src/time/local_day.rs: module time::local_day now depends on time::zone, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/time/local_day.rs`
+FAILED: src/time/zone.rs: module time::zone now depends on time::clock, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/time/zone.rs`
+ratchets: 3 failed, 0 can be tightened
+
+blob 87 raw 17
+use super::zone;
+
+blob 88 raw 625
+FAILED: src/time/clock.rs: module time::clock now depends on time::zone, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/time/clock.rs`
+FAILED: src/time/zone.rs: module time::zone now depends on time::clock, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/time/zone.rs`
+ratchets: 2 failed, 0 can be tightened
+
+blob 89 raw 355
+FAILED: src/time/clock.rs: module time::clock now depends on fs, a new outward (utility -> infrastructure) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/time/clock.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 90 raw 17
+use crate::text;
+
+blob 91 raw 368
+FAILED: src/time/clock.rs: module time::clock now depends on text, a new same-layer (utility, no `allow time text` row) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/time/clock.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 92 raw 26
+use crate::person::today;
+
+blob 93 raw 637
+FAILED: src/person/today.rs: module person::today now depends on time::clock, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/person/today.rs`
+FAILED: src/time/clock.rs: module time::clock now depends on person::today, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/time/clock.rs`
+ratchets: 2 failed, 0 can be tightened
+
+blob 94 raw 460
+namespace	work_mix	application
+role	work_mix::issue_areas	module
+role	work_mix::policy	module
+namespace	hook	application
+namespace	dispatch	application
+namespace	person	application
+role	person::value	module
+namespace	daemon	interface
+allow	work_mix::policy	work_mix::issue_areas
+allow	hook	work_mix::issue_areas
+allow	dispatch	work_mix::issue_areas
+allow	dispatch	work_mix::policy
+allow	person::value	work_mix::issue_areas
+allow	person::value	work_mix::policy
+
+blob 95 raw 44
+use crate::work_mix::{issue_areas, policy};
+
+blob 96 raw 34
+use crate::work_mix::issue_areas;
+
+blob 97 raw 62
+mod work_mix;
+mod hook;
+mod dispatch;
+mod person;
+mod daemon;
+
+blob 98 raw 22
+pub(crate) mod value;
+
+blob 99 raw 51
+pub(crate) mod issue_areas;
+pub(crate) mod policy;
+
+blob 100 raw 24
+use super::issue_areas;
+
+blob 101 raw 19
+use super::policy;
+
+blob 102 raw 689
+FAILED: src/work_mix/issue_areas.rs: module work_mix::issue_areas now depends on work_mix::policy, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/work_mix/issue_areas.rs`
+FAILED: src/work_mix/policy.rs: module work_mix::policy now depends on work_mix::issue_areas, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/work_mix/policy.rs`
+ratchets: 2 failed, 0 can be tightened
+
+blob 103 raw 21
+use crate::dispatch;
+
+blob 104 raw 639
+FAILED: src/dispatch.rs: module dispatch now depends on work_mix::policy, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/dispatch.rs`
+FAILED: src/work_mix/policy.rs: module work_mix::policy now depends on dispatch, a new cycle edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/work_mix/policy.rs`
+ratchets: 2 failed, 0 can be tightened
+
+blob 105 raw 29
+use crate::work_mix::policy;
+
+blob 106 raw 377
+FAILED: src/hook.rs: module hook now depends on work_mix::policy, a new same-layer (application, no `allow hook work_mix::policy` row) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/hook.rs`
+ratchets: 1 failed, 0 can be tightened
+
+blob 107 raw 26
+use crate::person::value;
+
+blob 108 raw 373
+FAILED: src/work_mix/policy.rs: module work_mix::policy now depends on daemon, a new outward (application -> interface) edge. Move the shared item to a lower module, or justify the edge in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/work_mix/policy.rs`
+ratchets: 1 failed, 0 can be tightened
+
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/namespaces.tsv
+dir src/checks
+file - 2 src/briefing.rs
+file - 2 src/daemon.rs
+file - 2 src/integrate.rs
+file - 4 src/lib.rs
+dir src/checks/auto_check
+file - 5 src/checks/auto_check.rs
+file - 2 src/checks/definitions.rs
+file - 6 src/checks/mod.rs
+file - 2 src/checks/auto_check/build_errors.rs
+file - 2 src/checks/auto_check/timing.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/namespaces.tsv
+dir src/checks
+file - 2 src/briefing.rs
+file - 2 src/daemon.rs
+file - 2 src/integrate.rs
+file - 4 src/lib.rs
+dir src/checks/auto_check
+file - 5 src/checks/auto_check.rs
+file - 2 src/checks/definitions.rs
+file - 6 src/checks/mod.rs
+file - 2 src/checks/auto_check/build_errors.rs
+file - 10 src/checks/auto_check/timing.rs
+arg 7
+arg 8
+code 1
+stdout 11
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/namespaces.tsv
+dir src/checks
+file - 2 src/briefing.rs
+file - 2 src/daemon.rs
+file - 2 src/integrate.rs
+file - 4 src/lib.rs
+dir src/checks/auto_check
+file - 5 src/checks/auto_check.rs
+file - 2 src/checks/definitions.rs
+file - 6 src/checks/mod.rs
+file - 12 src/checks/auto_check/build_errors.rs
+file - 2 src/checks/auto_check/timing.rs
+arg 7
+arg 8
+code 1
+stdout 13
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/namespaces.tsv
+dir src/checks
+file - 2 src/briefing.rs
+file - 2 src/daemon.rs
+file - 2 src/integrate.rs
+file - 4 src/lib.rs
+dir src/checks/auto_check
+file - 5 src/checks/auto_check.rs
+file - 14 src/checks/definitions.rs
+file - 6 src/checks/mod.rs
+file - 2 src/checks/auto_check/build_errors.rs
+file - 2 src/checks/auto_check/timing.rs
+arg 7
+arg 8
+code 1
+stdout 15
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/namespaces.tsv
+dir src/checks
+file - 2 src/briefing.rs
+file - 2 src/daemon.rs
+file - 16 src/integrate.rs
+file - 4 src/lib.rs
+dir src/checks/auto_check
+file - 5 src/checks/auto_check.rs
+file - 2 src/checks/definitions.rs
+file - 6 src/checks/mod.rs
+file - 2 src/checks/auto_check/build_errors.rs
+file - 2 src/checks/auto_check/timing.rs
+arg 7
+arg 8
+code 1
+stdout 17
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/namespaces.tsv
+dir src/checks
+file - 2 src/briefing.rs
+file - 2 src/daemon.rs
+file - 2 src/integrate.rs
+file - 4 src/lib.rs
+dir src/checks/auto_check
+file - 5 src/checks/auto_check.rs
+file - 2 src/checks/definitions.rs
+file - 6 src/checks/mod.rs
+file - 2 src/checks/auto_check/build_errors.rs
+file - 18 src/checks/auto_check/timing.rs
+arg 7
+arg 8
+code 1
+stdout 19
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/namespaces.tsv
+dir src/checks
+file - 2 src/briefing.rs
+file - 2 src/daemon.rs
+file - 2 src/integrate.rs
+file - 4 src/lib.rs
+dir src/checks/auto_check
+file - 5 src/checks/auto_check.rs
+file - 2 src/checks/definitions.rs
+file - 6 src/checks/mod.rs
+file - 2 src/checks/auto_check/build_errors.rs
+file - 2 src/checks/auto_check/timing.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/langspan-core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir crates/langspan-core/src
+file - 20 crates/langspan-core/Cargo.toml
+dir crates/langspan-core/src/messages
+dir crates/langspan-core/src/notices
+dir crates/langspan-core/src/sessions
+file - 21 crates/langspan-core/src/lib.rs
+file - 22 crates/langspan-core/src/messages.rs
+file - 23 crates/langspan-core/src/notices.rs
+file - 24 crates/langspan-core/src/sessions.rs
+file - 25 crates/langspan-core/src/shared.rs
+file - 26 crates/langspan-core/src/messages/reach.rs
+file - 27 crates/langspan-core/src/notices/delivery.rs
+file - 28 crates/langspan-core/src/sessions/activity.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+file - 29 scripts/ratchets/str-ids.tsv
+file - 29 scripts/ratchets/string-errors.tsv
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/langspan-core
+dir scripts/ratchets/baseline/crates/langspan-core/src
+dir scripts/ratchets/baseline/crates/langspan-core/src/notices
+file - 30 scripts/ratchets/baseline/crates/langspan-core/src/notices/delivery.rs.tsv
+file - 2 src/lib.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/langspan-core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir crates/langspan-core/src
+file - 20 crates/langspan-core/Cargo.toml
+dir crates/langspan-core/src/messages
+dir crates/langspan-core/src/notices
+dir crates/langspan-core/src/sessions
+file - 21 crates/langspan-core/src/lib.rs
+file - 22 crates/langspan-core/src/messages.rs
+file - 23 crates/langspan-core/src/notices.rs
+file - 24 crates/langspan-core/src/sessions.rs
+file - 25 crates/langspan-core/src/shared.rs
+file - 31 crates/langspan-core/src/messages/reach.rs
+file - 27 crates/langspan-core/src/notices/delivery.rs
+file - 28 crates/langspan-core/src/sessions/activity.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+file - 29 scripts/ratchets/str-ids.tsv
+file - 29 scripts/ratchets/string-errors.tsv
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/langspan-core
+dir scripts/ratchets/baseline/crates/langspan-core/src
+dir scripts/ratchets/baseline/crates/langspan-core/src/notices
+file - 30 scripts/ratchets/baseline/crates/langspan-core/src/notices/delivery.rs.tsv
+file - 2 src/lib.rs
+arg 7
+arg 8
+code 1
+stdout 32
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/langspan-core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir crates/langspan-core/src
+file - 20 crates/langspan-core/Cargo.toml
+dir crates/langspan-core/src/messages
+dir crates/langspan-core/src/notices
+dir crates/langspan-core/src/sessions
+file - 21 crates/langspan-core/src/lib.rs
+file - 22 crates/langspan-core/src/messages.rs
+file - 23 crates/langspan-core/src/notices.rs
+file - 24 crates/langspan-core/src/sessions.rs
+file - 25 crates/langspan-core/src/shared.rs
+file - 26 crates/langspan-core/src/messages/reach.rs
+file - 33 crates/langspan-core/src/notices/delivery.rs
+file - 28 crates/langspan-core/src/sessions/activity.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+file - 29 scripts/ratchets/str-ids.tsv
+file - 29 scripts/ratchets/string-errors.tsv
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/langspan-core
+dir scripts/ratchets/baseline/crates/langspan-core/src
+dir scripts/ratchets/baseline/crates/langspan-core/src/notices
+file - 30 scripts/ratchets/baseline/crates/langspan-core/src/notices/delivery.rs.tsv
+file - 2 src/lib.rs
+arg 7
+arg 8
+code 1
+stdout 34
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/langspan-core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir crates/langspan-core/src
+file - 20 crates/langspan-core/Cargo.toml
+dir crates/langspan-core/src/messages
+dir crates/langspan-core/src/notices
+dir crates/langspan-core/src/sessions
+file - 21 crates/langspan-core/src/lib.rs
+file - 22 crates/langspan-core/src/messages.rs
+file - 23 crates/langspan-core/src/notices.rs
+file - 24 crates/langspan-core/src/sessions.rs
+file - 25 crates/langspan-core/src/shared.rs
+file - 26 crates/langspan-core/src/messages/reach.rs
+file - 27 crates/langspan-core/src/notices/delivery.rs
+file - 35 crates/langspan-core/src/sessions/activity.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+file - 29 scripts/ratchets/str-ids.tsv
+file - 29 scripts/ratchets/string-errors.tsv
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/langspan-core
+dir scripts/ratchets/baseline/crates/langspan-core/src
+dir scripts/ratchets/baseline/crates/langspan-core/src/notices
+file - 30 scripts/ratchets/baseline/crates/langspan-core/src/notices/delivery.rs.tsv
+file - 2 src/lib.rs
+arg 7
+arg 8
+code 1
+stdout 36
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/langspan-core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir crates/langspan-core/src
+file - 20 crates/langspan-core/Cargo.toml
+dir crates/langspan-core/src/messages
+dir crates/langspan-core/src/notices
+dir crates/langspan-core/src/sessions
+file - 21 crates/langspan-core/src/lib.rs
+file - 22 crates/langspan-core/src/messages.rs
+file - 23 crates/langspan-core/src/notices.rs
+file - 24 crates/langspan-core/src/sessions.rs
+file - 25 crates/langspan-core/src/shared.rs
+file - 37 crates/langspan-core/src/messages/reach.rs
+file - 27 crates/langspan-core/src/notices/delivery.rs
+file - 28 crates/langspan-core/src/sessions/activity.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+file - 29 scripts/ratchets/str-ids.tsv
+file - 29 scripts/ratchets/string-errors.tsv
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/langspan-core
+dir scripts/ratchets/baseline/crates/langspan-core/src
+dir scripts/ratchets/baseline/crates/langspan-core/src/notices
+file - 30 scripts/ratchets/baseline/crates/langspan-core/src/notices/delivery.rs.tsv
+file - 2 src/lib.rs
+arg 7
+arg 8
+code 1
+stdout 38
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/langspan-core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir crates/langspan-core/src
+file - 20 crates/langspan-core/Cargo.toml
+dir crates/langspan-core/src/messages
+dir crates/langspan-core/src/notices
+dir crates/langspan-core/src/sessions
+file - 21 crates/langspan-core/src/lib.rs
+file - 22 crates/langspan-core/src/messages.rs
+file - 23 crates/langspan-core/src/notices.rs
+file - 24 crates/langspan-core/src/sessions.rs
+file - 25 crates/langspan-core/src/shared.rs
+file - 26 crates/langspan-core/src/messages/reach.rs
+file - 27 crates/langspan-core/src/notices/delivery.rs
+file - 39 crates/langspan-core/src/sessions/activity.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+file - 29 scripts/ratchets/str-ids.tsv
+file - 29 scripts/ratchets/string-errors.tsv
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/langspan-core
+dir scripts/ratchets/baseline/crates/langspan-core/src
+dir scripts/ratchets/baseline/crates/langspan-core/src/notices
+file - 30 scripts/ratchets/baseline/crates/langspan-core/src/notices/delivery.rs.tsv
+file - 2 src/lib.rs
+arg 7
+arg 8
+code 1
+stdout 40
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/langspan-core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir crates/langspan-core/src
+file - 20 crates/langspan-core/Cargo.toml
+dir crates/langspan-core/src/messages
+dir crates/langspan-core/src/notices
+dir crates/langspan-core/src/sessions
+file - 21 crates/langspan-core/src/lib.rs
+file - 22 crates/langspan-core/src/messages.rs
+file - 23 crates/langspan-core/src/notices.rs
+file - 24 crates/langspan-core/src/sessions.rs
+file - 25 crates/langspan-core/src/shared.rs
+file - 26 crates/langspan-core/src/messages/reach.rs
+file - 27 crates/langspan-core/src/notices/delivery.rs
+file - 28 crates/langspan-core/src/sessions/activity.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+file - 29 scripts/ratchets/str-ids.tsv
+file - 29 scripts/ratchets/string-errors.tsv
+dir scripts/ratchets/baseline/crates
+dir scripts/ratchets/baseline/crates/langspan-core
+dir scripts/ratchets/baseline/crates/langspan-core/src
+dir scripts/ratchets/baseline/crates/langspan-core/src/notices
+file - 30 scripts/ratchets/baseline/crates/langspan-core/src/notices/delivery.rs.tsv
+file - 2 src/lib.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 41 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/install
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 43 src/install.rs
+file - 44 src/lib.rs
+file - 2 src/fs/settings_file.rs
+dir src/install/user_install
+file - 45 src/install/plan.rs
+file - 46 src/install/service.rs
+file - 47 src/install/user_install.rs
+file - 48 src/install/user_install/detect.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 41 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/install
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 43 src/install.rs
+file - 44 src/lib.rs
+file - 2 src/fs/settings_file.rs
+dir src/install/user_install
+file - 45 src/install/plan.rs
+file - 46 src/install/service.rs
+file - 47 src/install/user_install.rs
+file - 49 src/install/user_install/detect.rs
+arg 7
+arg 8
+code 1
+stdout 50
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 41 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/install
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 43 src/install.rs
+file - 44 src/lib.rs
+file - 2 src/fs/settings_file.rs
+dir src/install/user_install
+file - 45 src/install/plan.rs
+file - 46 src/install/service.rs
+file - 47 src/install/user_install.rs
+file - 45 src/install/user_install/detect.rs
+arg 7
+arg 8
+code 1
+stdout 51
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 41 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/install
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 43 src/install.rs
+file - 44 src/lib.rs
+file - 2 src/fs/settings_file.rs
+dir src/install/user_install
+file - 45 src/install/plan.rs
+file - 46 src/install/service.rs
+file - 47 src/install/user_install.rs
+file - 52 src/install/user_install/detect.rs
+arg 7
+arg 8
+code 1
+stdout 53
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 41 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/install
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 43 src/install.rs
+file - 44 src/lib.rs
+file - 2 src/fs/settings_file.rs
+dir src/install/user_install
+file - 45 src/install/plan.rs
+file - 46 src/install/service.rs
+file - 47 src/install/user_install.rs
+file - 18 src/install/user_install/detect.rs
+arg 7
+arg 8
+code 1
+stdout 54
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 41 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/install
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 43 src/install.rs
+file - 44 src/lib.rs
+file - 2 src/fs/settings_file.rs
+dir src/install/user_install
+file - 46 src/install/plan.rs
+file - 46 src/install/service.rs
+file - 47 src/install/user_install.rs
+file - 48 src/install/user_install/detect.rs
+arg 7
+arg 8
+code 1
+stdout 55
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 41 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/install
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 43 src/install.rs
+file - 44 src/lib.rs
+file - 2 src/fs/settings_file.rs
+dir src/install/user_install
+file - 45 src/install/plan.rs
+file - 46 src/install/service.rs
+file - 47 src/install/user_install.rs
+file - 48 src/install/user_install/detect.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 56 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/ipc
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 45 src/install.rs
+file - 57 src/landing.rs
+file - 58 src/lib.rs
+file - 2 src/fs/settings_file.rs
+file - 59 src/ipc/autostart.rs
+file - 60 src/ipc/client.rs
+file - 61 src/ipc/mod.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 56 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/ipc
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 45 src/install.rs
+file - 57 src/landing.rs
+file - 58 src/lib.rs
+file - 2 src/fs/settings_file.rs
+file - 59 src/ipc/autostart.rs
+file - 62 src/ipc/client.rs
+file - 61 src/ipc/mod.rs
+arg 7
+arg 8
+code 1
+stdout 63
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 56 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/ipc
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 45 src/install.rs
+file - 57 src/landing.rs
+file - 58 src/lib.rs
+file - 2 src/fs/settings_file.rs
+file - 59 src/ipc/autostart.rs
+file - 45 src/ipc/client.rs
+file - 61 src/ipc/mod.rs
+arg 7
+arg 8
+code 1
+stdout 64
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 56 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/ipc
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 57 src/git.rs
+file - 45 src/install.rs
+file - 57 src/landing.rs
+file - 58 src/lib.rs
+file - 2 src/fs/settings_file.rs
+file - 59 src/ipc/autostart.rs
+file - 60 src/ipc/client.rs
+file - 61 src/ipc/mod.rs
+arg 7
+arg 8
+code 1
+stdout 65
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 56 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/ipc
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 45 src/install.rs
+file - 57 src/landing.rs
+file - 58 src/lib.rs
+file - 2 src/fs/settings_file.rs
+file - 59 src/ipc/autostart.rs
+file - 18 src/ipc/client.rs
+file - 61 src/ipc/mod.rs
+arg 7
+arg 8
+code 1
+stdout 66
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 56 scripts/ratchets/namespaces.tsv
+dir src/fs
+dir src/ipc
+file - 2 src/daemon.rs
+file - 42 src/fs.rs
+file - 2 src/git.rs
+file - 45 src/install.rs
+file - 57 src/landing.rs
+file - 58 src/lib.rs
+file - 2 src/fs/settings_file.rs
+file - 59 src/ipc/autostart.rs
+file - 60 src/ipc/client.rs
+file - 61 src/ipc/mod.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 67 scripts/ratchets/namespaces.tsv
+dir src/person
+file - 2 src/daemon.rs
+file - 2 src/dispatch.rs
+file - 68 src/landing.rs
+file - 69 src/lib.rs
+dir src/person/value
+file - 70 src/person/mod.rs
+file - 2 src/person/report.rs
+file - 2 src/person/today.rs
+file - 2 src/person/value/history.rs
+file - 71 src/person/value/mod.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 67 scripts/ratchets/namespaces.tsv
+dir src/person
+file - 2 src/daemon.rs
+file - 2 src/dispatch.rs
+file - 68 src/landing.rs
+file - 69 src/lib.rs
+dir src/person/value
+file - 70 src/person/mod.rs
+file - 2 src/person/report.rs
+file - 2 src/person/today.rs
+file - 72 src/person/value/history.rs
+file - 71 src/person/value/mod.rs
+arg 7
+arg 8
+code 1
+stdout 73
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 67 scripts/ratchets/namespaces.tsv
+dir src/person
+file - 2 src/daemon.rs
+file - 2 src/dispatch.rs
+file - 68 src/landing.rs
+file - 69 src/lib.rs
+dir src/person/value
+file - 70 src/person/mod.rs
+file - 2 src/person/report.rs
+file - 74 src/person/today.rs
+file - 2 src/person/value/history.rs
+file - 71 src/person/value/mod.rs
+arg 7
+arg 8
+code 1
+stdout 75
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 67 scripts/ratchets/namespaces.tsv
+dir src/person
+file - 2 src/daemon.rs
+file - 68 src/dispatch.rs
+file - 68 src/landing.rs
+file - 69 src/lib.rs
+dir src/person/value
+file - 70 src/person/mod.rs
+file - 2 src/person/report.rs
+file - 2 src/person/today.rs
+file - 2 src/person/value/history.rs
+file - 71 src/person/value/mod.rs
+arg 7
+arg 8
+code 1
+stdout 76
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 67 scripts/ratchets/namespaces.tsv
+dir src/person
+file - 2 src/daemon.rs
+file - 2 src/dispatch.rs
+file - 68 src/landing.rs
+file - 69 src/lib.rs
+dir src/person/value
+file - 70 src/person/mod.rs
+file - 2 src/person/report.rs
+file - 2 src/person/today.rs
+file - 18 src/person/value/history.rs
+file - 71 src/person/value/mod.rs
+arg 7
+arg 8
+code 1
+stdout 77
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 67 scripts/ratchets/namespaces.tsv
+dir src/person
+file - 2 src/daemon.rs
+file - 2 src/dispatch.rs
+file - 68 src/landing.rs
+file - 69 src/lib.rs
+dir src/person/value
+file - 70 src/person/mod.rs
+file - 2 src/person/report.rs
+file - 2 src/person/today.rs
+file - 2 src/person/value/history.rs
+file - 71 src/person/value/mod.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/time
+file - 2 src/fs.rs
+file - 79 src/lib.rs
+file - 2 src/text.rs
+file - 80 src/time.rs
+file - 81 src/person/mod.rs
+file - 82 src/person/today.rs
+file - 83 src/time/clock.rs
+file - 84 src/time/local_day.rs
+file - 82 src/time/zone.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/time
+file - 2 src/fs.rs
+file - 79 src/lib.rs
+file - 2 src/text.rs
+file - 80 src/time.rs
+file - 81 src/person/mod.rs
+file - 82 src/person/today.rs
+file - 85 src/time/clock.rs
+file - 84 src/time/local_day.rs
+file - 82 src/time/zone.rs
+arg 7
+arg 8
+code 1
+stdout 86
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/time
+file - 2 src/fs.rs
+file - 79 src/lib.rs
+file - 2 src/text.rs
+file - 80 src/time.rs
+file - 81 src/person/mod.rs
+file - 82 src/person/today.rs
+file - 87 src/time/clock.rs
+file - 84 src/time/local_day.rs
+file - 82 src/time/zone.rs
+arg 7
+arg 8
+code 1
+stdout 88
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/time
+file - 2 src/fs.rs
+file - 79 src/lib.rs
+file - 2 src/text.rs
+file - 80 src/time.rs
+file - 81 src/person/mod.rs
+file - 82 src/person/today.rs
+file - 60 src/time/clock.rs
+file - 84 src/time/local_day.rs
+file - 82 src/time/zone.rs
+arg 7
+arg 8
+code 1
+stdout 89
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/time
+file - 2 src/fs.rs
+file - 79 src/lib.rs
+file - 2 src/text.rs
+file - 80 src/time.rs
+file - 81 src/person/mod.rs
+file - 82 src/person/today.rs
+file - 90 src/time/clock.rs
+file - 84 src/time/local_day.rs
+file - 82 src/time/zone.rs
+arg 7
+arg 8
+code 1
+stdout 91
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/time
+file - 2 src/fs.rs
+file - 79 src/lib.rs
+file - 2 src/text.rs
+file - 80 src/time.rs
+file - 81 src/person/mod.rs
+file - 82 src/person/today.rs
+file - 92 src/time/clock.rs
+file - 84 src/time/local_day.rs
+file - 82 src/time/zone.rs
+arg 7
+arg 8
+code 1
+stdout 93
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/time
+file - 2 src/fs.rs
+file - 79 src/lib.rs
+file - 2 src/text.rs
+file - 80 src/time.rs
+file - 81 src/person/mod.rs
+file - 82 src/person/today.rs
+file - 83 src/time/clock.rs
+file - 84 src/time/local_day.rs
+file - 82 src/time/zone.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 94 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/work_mix
+file - 2 src/daemon.rs
+file - 95 src/dispatch.rs
+file - 96 src/hook.rs
+file - 97 src/lib.rs
+dir src/person/value
+file - 98 src/person/mod.rs
+file - 95 src/person/value/mod.rs
+file - 2 src/work_mix/issue_areas.rs
+file - 99 src/work_mix/mod.rs
+file - 100 src/work_mix/policy.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 94 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/work_mix
+file - 2 src/daemon.rs
+file - 95 src/dispatch.rs
+file - 96 src/hook.rs
+file - 97 src/lib.rs
+dir src/person/value
+file - 98 src/person/mod.rs
+file - 95 src/person/value/mod.rs
+file - 101 src/work_mix/issue_areas.rs
+file - 99 src/work_mix/mod.rs
+file - 100 src/work_mix/policy.rs
+arg 7
+arg 8
+code 1
+stdout 102
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 94 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/work_mix
+file - 2 src/daemon.rs
+file - 95 src/dispatch.rs
+file - 96 src/hook.rs
+file - 97 src/lib.rs
+dir src/person/value
+file - 98 src/person/mod.rs
+file - 95 src/person/value/mod.rs
+file - 2 src/work_mix/issue_areas.rs
+file - 99 src/work_mix/mod.rs
+file - 103 src/work_mix/policy.rs
+arg 7
+arg 8
+code 1
+stdout 104
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 94 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/work_mix
+file - 2 src/daemon.rs
+file - 95 src/dispatch.rs
+file - 105 src/hook.rs
+file - 97 src/lib.rs
+dir src/person/value
+file - 98 src/person/mod.rs
+file - 95 src/person/value/mod.rs
+file - 2 src/work_mix/issue_areas.rs
+file - 99 src/work_mix/mod.rs
+file - 100 src/work_mix/policy.rs
+arg 7
+arg 8
+code 1
+stdout 106
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 94 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/work_mix
+file - 2 src/daemon.rs
+file - 107 src/dispatch.rs
+file - 96 src/hook.rs
+file - 97 src/lib.rs
+dir src/person/value
+file - 98 src/person/mod.rs
+file - 95 src/person/value/mod.rs
+file - 2 src/work_mix/issue_areas.rs
+file - 99 src/work_mix/mod.rs
+file - 100 src/work_mix/policy.rs
+arg 7
+arg 8
+code 1
+stdout 76
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 94 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/work_mix
+file - 2 src/daemon.rs
+file - 95 src/dispatch.rs
+file - 96 src/hook.rs
+file - 97 src/lib.rs
+dir src/person/value
+file - 98 src/person/mod.rs
+file - 95 src/person/value/mod.rs
+file - 2 src/work_mix/issue_areas.rs
+file - 99 src/work_mix/mod.rs
+file - 18 src/work_mix/policy.rs
+arg 7
+arg 8
+code 1
+stdout 108
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 94 scripts/ratchets/namespaces.tsv
+dir src/person
+dir src/work_mix
+file - 2 src/daemon.rs
+file - 95 src/dispatch.rs
+file - 96 src/hook.rs
+file - 97 src/lib.rs
+dir src/person/value
+file - 98 src/person/mod.rs
+file - 95 src/person/value/mod.rs
+file - 2 src/work_mix/issue_areas.rs
+file - 99 src/work_mix/mod.rs
+file - 100 src/work_mix/policy.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 2
+end

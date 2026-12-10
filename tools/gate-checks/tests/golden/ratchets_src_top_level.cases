@@ -1,0 +1,1193 @@
+blob 0 raw 28
+[package]
+name = "langspan"
+
+blob 1 raw 24
+[package]
+name = "core"
+
+blob 2 raw 0
+
+blob 3 raw 138
+# Architecture
+
+### Module map
+
+| Layer | Namespace | Holds |
+| --- | --- | --- |
+| utility | `a` | `a` |
+| | `b` | `b` |
+| | `c` | `c` |
+
+blob 4 raw 60
+namespace	a	utility
+namespace	b	utility
+namespace	c	utility
+
+blob 5 raw 41
+src_top_level_modules	2
+namespace_rows	2
+
+blob 6 raw 14
+mod a;
+mod b;
+
+blob 7 raw 7
+--check
+blob 8 raw 6
+<root>
+blob 9 raw 350
+FAILED: src/ has 3 top-level modules, 2 allowed; put the new module under its owning namespace (docs/architecture.md), don't add a top-level one
+FAILED: scripts/ratchets/namespaces.tsv: 3 namespace rows, 2 allowed; put the new module under its owning namespace (docs/architecture.md), don't add a top-level one
+ratchets: 2 failed, 0 can be tightened
+
+blob 10 raw 40
+namespace	a	utility
+namespace	b	utility
+
+blob 11 raw 24
+src_top_level_modules	2
+
+blob 12 raw 94
+ratchets: scripts/ratchets/src-top-level.tsv: missing required ceiling key(s): namespace_rows
+
+blob 13 raw 43
+src_top_level_modules	two
+namespace_rows	2
+
+blob 14 raw 150
+ratchets: scripts/ratchets/src-top-level.tsv:1: expected `(src_top_level_modules|namespace_rows)\tN`, tab-separated; got 'src_top_level_modules\ttwo'
+
+blob 15 raw 55
+unknown_key	2
+src_top_level_modules	2
+namespace_rows	2
+
+blob 16 raw 138
+ratchets: scripts/ratchets/src-top-level.tsv:1: expected `(src_top_level_modules|namespace_rows)\tN`, tab-separated; got 'unknown_key\t2'
+
+blob 17 raw 65
+src_top_level_modules	2
+src_top_level_modules	2
+namespace_rows	2
+
+blob 18 raw 94
+ratchets: scripts/ratchets/src-top-level.tsv:2: duplicate ceiling key 'src_top_level_modules'
+
+blob 19 raw 39
+ratchets: 0 failed, 0 can be tightened
+
+blob 20 raw 3956
+# Architecture
+
+How LangSpan is built. [Implementation status](IMPLEMENTATION_STATUS.md) holds
+what is verified; the [ADRs](adr/0001-local-coordination.md) hold the decisions.
+
+## Components
+
+The implementation is Rust: a pure `langspan-core` crate, a single SQLite
+event/receipt store, a Unix-socket daemon, the `langspan` CLI and an
+official-SDK stdio MCP adapter. [ADR 0001](adr/0001-local-coordination.md)
+records the local foundation. The derived source index lives in
+`crates/langspan-graph`. The Win32 calls a native Windows build needs live in
+`crates/langspan-windows`, the one crate allowed `unsafe`, which is empty on
+other platforms ([ADR 0055](adr/0055-windows.md)).
+
+Wire protocol is version 10 (version 9, 8, 7, 6, 5, 4 and 3 clients are still
+answered, in their shapes; ADR 0004, ADR 0007, ADR 0008, ADR 0019, ADR 0020,
+ADR 0023; each version maps to a set of named capabilities, and a new wire
+field adds a capability, not a version, ADR 0037) and the SQLite schema
+marker version 4 (retention, J7 in
+[ADR 0025](adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md));
+older persisted records remain readable. The
+[coordination protocol specification](protocol/README.md) states the part of
+the wire protocol another coordinator or client implements (ADR 0043), with JSON
+Schemas and scenario vectors that `tests/protocol_conformance.rs` replays
+against the core. The
+[compatibility policy](adr/0038-store-rollback.md#compatibility-policy) says
+what each interface promises across builds.
+
+### Module map
+
+[`scripts/ratchets/namespaces.tsv`](../scripts/ratchets/namespaces.tsv) gives
+each module its layer and the allowed same-layer edges; the layout ratchet
+holds this table to it ([`scripts/ratchets.py`](../scripts/ratchets.py)). A
+namespace may depend on lower layers. [Module decisions and handoffs](plans/1297-module-map.md#decisions-of-6-december-2026)
+
+| Layer | Namespace | Holds |
+| --- | --- | --- |
+| utility | `text` | text helpers, redaction, source tokens and signature arity |
+| | `ids` | ids, `sha256`, `registration` |
+| | `time` | `clock`, `local_day`, `zone` |
+| | `protocol` | the wire protocol and page budgets |
+| | `regions` | `regions`, `breaks` |
+| | `hosts` | the host catalog and the hook's port types: `vendor`, `tool_names`, the hosts' session namespaces (`SOURCE`), `HOST_DIRS` and the watcher's limits |
+| infrastructure | `fs` | `local`, `file_state`, `input`, `settings_file` |
+| | `git` | `git`, `github`, `sha1`, `observer`, `remote` |
+| | `process` | child processes |
+| | `ipc` | `client`, `autostart` |
+| | `store` | the SQLite event store |
+| | `graph` | the source index: `graph`, `index_file` |
+| | `shell` | shell command parsing and snapshots |
+| | `tmux` | the terminal multiplexer adapter |
+| | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `guidance`, `service`, `binary_version` |
+| application | `ownership` | `journal`, `lines`, `reformat`, `formatter`, `adopt`, `commit` |
+| | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
+| | `briefing` | the briefing and its render: `since`, `recent`, `trail` |
+| | `person` | `today`, `count`, `report`, `status_line`, `notify`, `value` and the usage table |
+| | `dispatch` | issue selection, worker launch and publication |
+| | `work_mix` | issue-area cache and repository work-mix policy |
+| | `hook_workspace` | installed workspace resolution and its deadline |
+| | `usage` | transcript reading and per-turn offsets |
+| | `dashboard` | the HTTP server and embedded browser assets |
+| | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `cursor`, `antigravity`, `hermes`, `between_steps`, `spool`, `wait` |
+| | `refactor` | coordinated refactoring |
+| | `swarm` | the swarm launcher |
+| interface | `daemon` | the daemon |
+| | `mcp` | the MCP adapter |
+| | `cli` | the CLI, `demo`, `skill`, `task_skills` |
+
+blob 21 raw 6408
+# Namespaces of the langspan crate, read by scripts/ratchets.py (docs/development-process.md#ratchets).
+# Tab-separated rows:
+#   namespace NAME LAYER         a top-level module of src/; LAYER is utility, infrastructure,
+#                                application, interface, or - while it has none yet
+#   allow FROM TO                a same-layer edge that isn't debt
+#   only TARGET IMPORTER...      the only namespaces that may name TARGET
+#   role NAMESPACE::FILE ROLE    src/NAMESPACE/FILE.rs is its own node: adapter or feature
+# An edge that breaks these rows, or a cycle, needs an `edge` row in its module's baseline.
+#
+# utility
+namespace	text	utility
+namespace	ids	utility
+namespace	time	utility
+role	time::clock	feature
+role	time::local_day	feature
+role	time::zone	feature
+namespace	protocol	utility
+namespace	regions	utility
+role	regions::breaks	module
+namespace	hosts	utility
+allow	regions::breaks	regions
+allow	regions::breaks	text
+allow	regions	ids
+
+# infrastructure
+namespace	fs	infrastructure
+role	fs::settings_file	feature
+namespace	git	infrastructure
+role	git::github	module
+role	git::sha1	module
+role	git::observer	module
+role	git::remote	module
+namespace	process	infrastructure
+namespace	ipc	infrastructure
+role	ipc::autostart	module
+role	ipc::client	module
+namespace	store	infrastructure
+namespace	graph	infrastructure
+role	graph::index_file	feature
+namespace	shell	infrastructure
+namespace	tmux	infrastructure
+namespace	install	infrastructure
+role	install::guidance	module
+role	install::service	module
+role	install::setup_connection	module
+role	install::binary_version	module
+role	install::user_install	module
+# Git constructs the command. The process adapter enforces its deadline and output bounds.
+allow	git	process
+allow	git::github	process
+allow	git::github	fs
+allow	git::observer	git
+allow	git::observer	git::sha1
+allow	git::remote	git
+allow	git::remote	fs
+allow	ipc::client	fs
+allow	ipc::autostart	ipc::client
+allow	ipc::autostart	fs
+allow	ipc::autostart	process
+allow	shell	fs
+allow	shell	git
+allow	shell	process
+allow	tmux	process
+allow	store	git::observer
+allow	graph	git
+allow	graph	git::observer
+allow	install	fs::settings_file
+allow	install::guidance	fs::settings_file
+allow	install::user_install	fs
+allow	install::setup_connection	ipc::client
+allow	install::setup_connection	fs
+allow	install::service	ipc::client
+allow	install::service	install::user_install
+allow	install::user_install	install
+allow	install::guidance	install
+allow	install::service	install
+allow	install::service	process
+
+# application
+role	ownership::journal	module
+role	ownership::lines	module
+role	ownership::reformat	module
+role	ownership::formatter	module
+role	ownership::adopt	module
+namespace	ownership	application
+role	ownership::rewrite_hold	feature
+role	ownership::worktree	feature
+role	checks::integrate	module
+role	checks::landing	module
+role	checks::rewrite	module
+role	checks::auto_check	module
+role	checks::test_output	module
+namespace	checks	application
+role	checks::definitions	module
+allow	checks	checks::definitions
+namespace	briefing	application
+role	briefing::context	feature
+namespace	person	application
+role	person::today	module
+role	person::briefing_stats	module
+role	person::count	module
+role	person::collisions	module
+role	person::git_trouble	module
+role	person::tokens	module
+role	person::usage_report	module
+namespace	usage	application
+role	person::value	module
+namespace	work_mix	application
+role	work_mix::issue_areas	module
+role	work_mix::policy	module
+allow	work_mix::policy	work_mix::issue_areas
+allow	person::value	work_mix::policy
+role	person::report	module
+role	person::diagnostics	module
+role	person::status_line	module
+role	person::notify	module
+namespace	dashboard	application
+namespace	hook	application
+namespace	hook_workspace	application
+role	hook::claude_code	adapter
+role	hook::codex	adapter
+role	hook::cursor	adapter
+role	hook::antigravity	adapter
+role	hook::hermes	adapter
+role	hook::between_steps	module
+role	hook::between_steps::watch_turn	module
+role	hook::spool	module
+role	hook::wait	module
+namespace	refactor	application
+namespace	dispatch	application
+namespace	swarm	application
+allow	ownership	ownership::journal
+allow	ownership	ownership::lines
+allow	ownership	ownership::formatter
+allow	ownership::adopt	ownership
+allow	briefing	ownership
+allow	ownership::formatter	ownership
+allow	ownership	ownership::reformat
+allow	checks::auto_check	checks::integrate
+allow	checks::auto_check	checks::landing
+allow	checks::auto_check	checks::test_output
+allow	checks::integrate	checks::test_output
+allow	checks::integrate	ownership::journal
+allow	checks::landing	checks::definitions
+allow	checks::landing	checks::integrate
+allow	checks::landing	ownership
+allow	checks::landing	checks::rewrite
+allow	checks::landing	person::value
+allow	person::count	person::today
+allow	person::git_trouble	person::today
+allow	person::tokens	person::today
+allow	person::tokens	usage
+allow	usage	person::usage_report
+allow	dashboard	person::count
+allow	dashboard	checks::landing
+allow	dashboard	person::value
+allow	person::value	person::today
+allow	person::value	person::tokens
+allow	person::report	person::today
+allow	swarm	hook_workspace
+allow	hook::between_steps	hook_workspace
+allow	hook::between_steps	hook::between_steps::watch_turn
+allow	hook	hook::between_steps::watch_turn
+allow	hook::between_steps	briefing
+allow	hook	hook_workspace
+allow	hook	ownership
+allow	hook	briefing
+allow	hook	hook::spool
+allow	hook	hook::wait
+allow	hook	usage
+allow	hook	work_mix::issue_areas
+allow	person::value	work_mix::issue_areas
+allow	refactor	hook
+allow	refactor	checks::landing
+allow	refactor	checks::rewrite
+allow	dispatch	work_mix::issue_areas
+allow	dispatch	ownership::journal
+allow	dispatch	checks::landing
+allow	dispatch	ownership
+allow	dispatch	work_mix::policy
+
+# interface
+namespace	daemon	interface
+namespace	mcp	interface
+namespace	cli	interface
+role	cli::demo	module
+role	cli::skill	module
+role	cli::task_skills	module
+allow	cli	cli::demo
+allow	cli	cli::skill
+allow	cli	cli::task_skills
+
+# Not yet, for the same reason: `only store daemon` (dashboard, main, mcp and status_line
+# name store). Only the host adapters and the modules that use the hook contract itself
+# (Config, Operation, the deny texts, execute) may name hook, so a new importer fails (#363).
+only	hook	cli	refactor	cli::skill	hook	hook::between_steps
+only	graph	daemon
+only	daemon	cli	main
+only	mcp	main
+
+blob 22 raw 273
+# Shrink-only ceiling for top-level modules in src/ and namespace rows in scripts/ratchets/namespaces.tsv (#1297).
+# Lower each count as top-level modules move under their owning namespace (docs/architecture.md); never raise one.
+src_top_level_modules	30
+namespace_rows	30
+
+blob 23 raw 3982
+# Architecture
+
+How LangSpan is built. [Implementation status](IMPLEMENTATION_STATUS.md) holds
+what is verified; the [ADRs](adr/0001-local-coordination.md) hold the decisions.
+
+## Components
+
+The implementation is Rust: a pure `langspan-core` crate, a single SQLite
+event/receipt store, a Unix-socket daemon, the `langspan` CLI and an
+official-SDK stdio MCP adapter. [ADR 0001](adr/0001-local-coordination.md)
+records the local foundation. The derived source index lives in
+`crates/langspan-graph`. The Win32 calls a native Windows build needs live in
+`crates/langspan-windows`, the one crate allowed `unsafe`, which is empty on
+other platforms ([ADR 0055](adr/0055-windows.md)).
+
+Wire protocol is version 10 (version 9, 8, 7, 6, 5, 4 and 3 clients are still
+answered, in their shapes; ADR 0004, ADR 0007, ADR 0008, ADR 0019, ADR 0020,
+ADR 0023; each version maps to a set of named capabilities, and a new wire
+field adds a capability, not a version, ADR 0037) and the SQLite schema
+marker version 4 (retention, J7 in
+[ADR 0025](adr/0025-distribution-lifecycle-and-store-beyond-the-first-release.md));
+older persisted records remain readable. The
+[coordination protocol specification](protocol/README.md) states the part of
+the wire protocol another coordinator or client implements (ADR 0043), with JSON
+Schemas and scenario vectors that `tests/protocol_conformance.rs` replays
+against the core. The
+[compatibility policy](adr/0038-store-rollback.md#compatibility-policy) says
+what each interface promises across builds.
+
+### Module map
+
+[`scripts/ratchets/namespaces.tsv`](../scripts/ratchets/namespaces.tsv) gives
+each module its layer and the allowed same-layer edges; the layout ratchet
+holds this table to it ([`scripts/ratchets.py`](../scripts/ratchets.py)). A
+namespace may depend on lower layers. [Module decisions and handoffs](plans/1297-module-map.md#decisions-of-6-december-2026)
+
+| Layer | Namespace | Holds |
+| --- | --- | --- |
+| utility | `text` | text helpers, redaction, source tokens and signature arity |
+| | `ids` | ids, `sha256`, `registration` |
+| | `time` | `clock`, `local_day`, `zone` |
+| | `protocol` | the wire protocol and page budgets |
+| | `regions` | `regions`, `breaks` |
+| | `hosts` | the host catalog and the hook's port types: `vendor`, `tool_names`, the hosts' session namespaces (`SOURCE`), `HOST_DIRS` and the watcher's limits |
+| infrastructure | `fs` | `local`, `file_state`, `input`, `settings_file` |
+| | `git` | `git`, `github`, `sha1`, `observer`, `remote` |
+| | `process` | child processes |
+| | `ipc` | `client`, `autostart` |
+| | `store` | the SQLite event store |
+| | `graph` | the source index: `graph`, `index_file` |
+| | `shell` | shell command parsing and snapshots |
+| | `tmux` | the terminal multiplexer adapter |
+| | `install` | `install`, install detection (`user_install::detect`), `user_install`, `setup_connection`, `guidance`, `service`, `binary_version` |
+| application | `ownership` | `journal`, `lines`, `reformat`, `formatter`, `adopt`, `commit` |
+| | `checks` | `integrate`, `landing`, `rewrite`, `auto_check`, `test_output`, `definitions` |
+| | `briefing` | the briefing and its render: `since`, `recent`, `trail` |
+| | `person` | `today`, `count`, `report`, `status_line`, `notify`, `value` and the usage table |
+| | `dispatch` | issue selection, worker launch and publication |
+| | `work_mix` | issue-area cache and repository work-mix policy |
+| | `hook_workspace` | installed workspace resolution and its deadline |
+| | `usage` | transcript reading and per-turn offsets |
+| | `dashboard` | the HTTP server and embedded browser assets |
+| | `hook` | the hook pipeline and its host adapters: `claude_code`, `codex`, `cursor`, `antigravity`, `hermes`, `between_steps`, `spool`, `wait` |
+| | `refactor` | coordinated refactoring |
+| | `swarm` | the swarm launcher |
+| | `planted` | planted |
+| interface | `daemon` | the daemon |
+| | `mcp` | the MCP adapter |
+| | `cli` | the CLI, `demo`, `skill`, `task_skills` |
+
+blob 24 raw 6438
+# Namespaces of the langspan crate, read by scripts/ratchets.py (docs/development-process.md#ratchets).
+# Tab-separated rows:
+#   namespace NAME LAYER         a top-level module of src/; LAYER is utility, infrastructure,
+#                                application, interface, or - while it has none yet
+#   allow FROM TO                a same-layer edge that isn't debt
+#   only TARGET IMPORTER...      the only namespaces that may name TARGET
+#   role NAMESPACE::FILE ROLE    src/NAMESPACE/FILE.rs is its own node: adapter or feature
+# An edge that breaks these rows, or a cycle, needs an `edge` row in its module's baseline.
+#
+# utility
+namespace	text	utility
+namespace	ids	utility
+namespace	time	utility
+role	time::clock	feature
+role	time::local_day	feature
+role	time::zone	feature
+namespace	protocol	utility
+namespace	regions	utility
+role	regions::breaks	module
+namespace	hosts	utility
+allow	regions::breaks	regions
+allow	regions::breaks	text
+allow	regions	ids
+
+# infrastructure
+namespace	fs	infrastructure
+role	fs::settings_file	feature
+namespace	git	infrastructure
+role	git::github	module
+role	git::sha1	module
+role	git::observer	module
+role	git::remote	module
+namespace	process	infrastructure
+namespace	ipc	infrastructure
+role	ipc::autostart	module
+role	ipc::client	module
+namespace	store	infrastructure
+namespace	graph	infrastructure
+role	graph::index_file	feature
+namespace	shell	infrastructure
+namespace	tmux	infrastructure
+namespace	install	infrastructure
+role	install::guidance	module
+role	install::service	module
+role	install::setup_connection	module
+role	install::binary_version	module
+role	install::user_install	module
+# Git constructs the command. The process adapter enforces its deadline and output bounds.
+allow	git	process
+allow	git::github	process
+allow	git::github	fs
+allow	git::observer	git
+allow	git::observer	git::sha1
+allow	git::remote	git
+allow	git::remote	fs
+allow	ipc::client	fs
+allow	ipc::autostart	ipc::client
+allow	ipc::autostart	fs
+allow	ipc::autostart	process
+allow	shell	fs
+allow	shell	git
+allow	shell	process
+allow	tmux	process
+allow	store	git::observer
+allow	graph	git
+allow	graph	git::observer
+allow	install	fs::settings_file
+allow	install::guidance	fs::settings_file
+allow	install::user_install	fs
+allow	install::setup_connection	ipc::client
+allow	install::setup_connection	fs
+allow	install::service	ipc::client
+allow	install::service	install::user_install
+allow	install::user_install	install
+allow	install::guidance	install
+allow	install::service	install
+allow	install::service	process
+
+# application
+role	ownership::journal	module
+role	ownership::lines	module
+role	ownership::reformat	module
+role	ownership::formatter	module
+role	ownership::adopt	module
+namespace	ownership	application
+role	ownership::rewrite_hold	feature
+role	ownership::worktree	feature
+role	checks::integrate	module
+role	checks::landing	module
+role	checks::rewrite	module
+role	checks::auto_check	module
+role	checks::test_output	module
+namespace	checks	application
+role	checks::definitions	module
+allow	checks	checks::definitions
+namespace	briefing	application
+role	briefing::context	feature
+namespace	person	application
+role	person::today	module
+role	person::briefing_stats	module
+role	person::count	module
+role	person::collisions	module
+role	person::git_trouble	module
+role	person::tokens	module
+role	person::usage_report	module
+namespace	usage	application
+role	person::value	module
+namespace	work_mix	application
+role	work_mix::issue_areas	module
+role	work_mix::policy	module
+allow	work_mix::policy	work_mix::issue_areas
+allow	person::value	work_mix::policy
+role	person::report	module
+role	person::diagnostics	module
+role	person::status_line	module
+role	person::notify	module
+namespace	dashboard	application
+namespace	hook	application
+namespace	hook_workspace	application
+role	hook::claude_code	adapter
+role	hook::codex	adapter
+role	hook::cursor	adapter
+role	hook::antigravity	adapter
+role	hook::hermes	adapter
+role	hook::between_steps	module
+role	hook::between_steps::watch_turn	module
+role	hook::spool	module
+role	hook::wait	module
+namespace	refactor	application
+namespace	dispatch	application
+namespace	swarm	application
+allow	ownership	ownership::journal
+allow	ownership	ownership::lines
+allow	ownership	ownership::formatter
+allow	ownership::adopt	ownership
+allow	briefing	ownership
+allow	ownership::formatter	ownership
+allow	ownership	ownership::reformat
+allow	checks::auto_check	checks::integrate
+allow	checks::auto_check	checks::landing
+allow	checks::auto_check	checks::test_output
+allow	checks::integrate	checks::test_output
+allow	checks::integrate	ownership::journal
+allow	checks::landing	checks::definitions
+allow	checks::landing	checks::integrate
+allow	checks::landing	ownership
+allow	checks::landing	checks::rewrite
+allow	checks::landing	person::value
+allow	person::count	person::today
+allow	person::git_trouble	person::today
+allow	person::tokens	person::today
+allow	person::tokens	usage
+allow	usage	person::usage_report
+allow	dashboard	person::count
+allow	dashboard	checks::landing
+allow	dashboard	person::value
+allow	person::value	person::today
+allow	person::value	person::tokens
+allow	person::report	person::today
+allow	swarm	hook_workspace
+allow	hook::between_steps	hook_workspace
+allow	hook::between_steps	hook::between_steps::watch_turn
+allow	hook	hook::between_steps::watch_turn
+allow	hook::between_steps	briefing
+allow	hook	hook_workspace
+allow	hook	ownership
+allow	hook	briefing
+allow	hook	hook::spool
+allow	hook	hook::wait
+allow	hook	usage
+allow	hook	work_mix::issue_areas
+allow	person::value	work_mix::issue_areas
+allow	refactor	hook
+allow	refactor	checks::landing
+allow	refactor	checks::rewrite
+allow	dispatch	work_mix::issue_areas
+allow	dispatch	ownership::journal
+allow	dispatch	checks::landing
+allow	dispatch	ownership
+allow	dispatch	work_mix::policy
+
+# interface
+namespace	daemon	interface
+namespace	mcp	interface
+namespace	cli	interface
+role	cli::demo	module
+role	cli::skill	module
+role	cli::task_skills	module
+allow	cli	cli::demo
+allow	cli	cli::skill
+allow	cli	cli::task_skills
+
+# Not yet, for the same reason: `only store daemon` (dashboard, main, mcp and status_line
+# name store). Only the host adapters and the modules that use the hook contract itself
+# (Config, Operation, the deny texts, execute) may name hook, so a new importer fails (#363).
+only	hook	cli	refactor	cli::skill	hook	hook::between_steps
+only	graph	daemon
+only	daemon	cli	main
+only	mcp	main
+namespace	planted	application
+
+blob 25 raw 354
+FAILED: src/ has 31 top-level modules, 30 allowed; put the new module under its owning namespace (docs/architecture.md), don't add a top-level one
+FAILED: scripts/ratchets/namespaces.tsv: 31 namespace rows, 30 allowed; put the new module under its owning namespace (docs/architecture.md), don't add a top-level one
+ratchets: 2 failed, 0 can be tightened
+
+blob 26 raw 20
+namespace	a	utility
+
+blob 27 raw 56
+# keep comment
+src_top_level_modules	2
+namespace_rows	2
+
+blob 28 raw 7
+mod a;
+
+blob 29 raw 511
+improved: scripts/ratchets/src-top-level.tsv: src/ has 1 top-level modules, ceiling 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/src-top-level.tsv`
+improved: scripts/ratchets/src-top-level.tsv: scripts/ratchets/namespaces.tsv has 1 namespace rows, ceiling 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/src-top-level.tsv`
+ratchets: 0 failed, 2 can be tightened
+
+blob 30 raw 9
+--tighten
+blob 31 raw 34
+scripts/ratchets/src-top-level.tsv
+blob 32 raw 6
+--root
+blob 33 raw 56
+# keep comment
+src_top_level_modules	1
+namespace_rows	1
+
+case ratchets tree
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 docs/architecture.md
+dir scripts/ratchets
+file - 4 scripts/ratchets/namespaces.tsv
+file - 5 scripts/ratchets/src-top-level.tsv
+file - 2 src/a.rs
+file - 2 src/b.rs
+file - 2 src/c.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 1
+stdout 9
+stderr 2
+end
+case ratchets tree
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 docs/architecture.md
+dir scripts/ratchets
+file - 10 scripts/ratchets/namespaces.tsv
+file - 11 scripts/ratchets/src-top-level.tsv
+file - 2 src/a.rs
+file - 2 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 2
+stdout 2
+stderr 12
+end
+case ratchets tree
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 docs/architecture.md
+dir scripts/ratchets
+file - 10 scripts/ratchets/namespaces.tsv
+file - 13 scripts/ratchets/src-top-level.tsv
+file - 2 src/a.rs
+file - 2 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 2
+stdout 2
+stderr 14
+end
+case ratchets tree
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 docs/architecture.md
+dir scripts/ratchets
+file - 10 scripts/ratchets/namespaces.tsv
+file - 15 scripts/ratchets/src-top-level.tsv
+file - 2 src/a.rs
+file - 2 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 2
+stdout 2
+stderr 16
+end
+case ratchets tree
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 docs/architecture.md
+dir scripts/ratchets
+file - 10 scripts/ratchets/namespaces.tsv
+file - 17 scripts/ratchets/src-top-level.tsv
+file - 2 src/a.rs
+file - 2 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 2
+stdout 2
+stderr 18
+end
+case ratchets tree
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 docs/architecture.md
+dir scripts/ratchets
+file - 10 scripts/ratchets/namespaces.tsv
+file - 5 scripts/ratchets/src-top-level.tsv
+file - 2 src/a.rs
+file - 2 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 0
+stdout 19
+stderr 2
+end
+case ratchets tree
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 20 docs/architecture.md
+dir scripts/ratchets
+file - 21 scripts/ratchets/namespaces.tsv
+file - 22 scripts/ratchets/src-top-level.tsv
+dir src/briefing
+dir src/checks
+dir src/cli
+dir src/fs
+dir src/git
+dir src/graph
+dir src/hook
+dir src/install
+dir src/ipc
+dir src/ownership
+dir src/person
+dir src/regions
+dir src/time
+dir src/work_mix
+file - 2 src/briefing.rs
+file - 2 src/checks.rs
+file - 2 src/cli.rs
+file - 2 src/daemon.rs
+file - 2 src/dashboard.rs
+file - 2 src/dispatch.rs
+file - 2 src/fs.rs
+file - 2 src/git.rs
+file - 2 src/graph.rs
+file - 2 src/hook.rs
+file - 2 src/hook_workspace.rs
+file - 2 src/hosts.rs
+file - 2 src/ids.rs
+file - 2 src/install.rs
+file - 2 src/ipc.rs
+file - 2 src/lib.rs
+file - 2 src/mcp.rs
+file - 2 src/ownership.rs
+file - 2 src/person.rs
+file - 2 src/process.rs
+file - 2 src/protocol.rs
+file - 2 src/refactor.rs
+file - 2 src/regions.rs
+file - 2 src/shell.rs
+file - 2 src/store.rs
+file - 2 src/swarm.rs
+file - 2 src/text.rs
+file - 2 src/time.rs
+file - 2 src/tmux.rs
+file - 2 src/usage.rs
+file - 2 src/work_mix.rs
+file - 2 src/briefing/context.rs
+file - 2 src/checks/auto_check.rs
+file - 2 src/checks/definitions.rs
+file - 2 src/checks/integrate.rs
+file - 2 src/checks/landing.rs
+file - 2 src/checks/rewrite.rs
+file - 2 src/checks/test_output.rs
+file - 2 src/cli/demo.rs
+file - 2 src/cli/skill.rs
+file - 2 src/cli/task_skills.rs
+file - 2 src/fs/settings_file.rs
+file - 2 src/git/github.rs
+file - 2 src/git/observer.rs
+file - 2 src/git/remote.rs
+file - 2 src/git/sha1.rs
+file - 2 src/graph/index_file.rs
+dir src/hook/between_steps
+file - 2 src/hook/antigravity.rs
+file - 2 src/hook/between_steps.rs
+file - 2 src/hook/claude_code.rs
+file - 2 src/hook/codex.rs
+file - 2 src/hook/cursor.rs
+file - 2 src/hook/hermes.rs
+file - 2 src/hook/spool.rs
+file - 2 src/hook/wait.rs
+file - 2 src/hook/between_steps/watch_turn.rs
+file - 2 src/install/binary_version.rs
+file - 2 src/install/guidance.rs
+file - 2 src/install/service.rs
+file - 2 src/install/setup_connection.rs
+file - 2 src/install/user_install.rs
+file - 2 src/ipc/autostart.rs
+file - 2 src/ipc/client.rs
+file - 2 src/ownership/adopt.rs
+file - 2 src/ownership/formatter.rs
+file - 2 src/ownership/journal.rs
+file - 2 src/ownership/lines.rs
+file - 2 src/ownership/reformat.rs
+file - 2 src/ownership/rewrite_hold.rs
+file - 2 src/ownership/worktree.rs
+file - 2 src/person/briefing_stats.rs
+file - 2 src/person/collisions.rs
+file - 2 src/person/count.rs
+file - 2 src/person/diagnostics.rs
+file - 2 src/person/git_trouble.rs
+file - 2 src/person/notify.rs
+file - 2 src/person/report.rs
+file - 2 src/person/status_line.rs
+file - 2 src/person/today.rs
+file - 2 src/person/tokens.rs
+file - 2 src/person/usage_report.rs
+file - 2 src/person/value.rs
+file - 2 src/regions/breaks.rs
+file - 2 src/time/clock.rs
+file - 2 src/time/local_day.rs
+file - 2 src/time/zone.rs
+file - 2 src/work_mix/issue_areas.rs
+file - 2 src/work_mix/policy.rs
+arg 7
+arg 8
+code 0
+stdout 19
+stderr 2
+end
+case ratchets tree
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 23 docs/architecture.md
+dir scripts/ratchets
+file - 24 scripts/ratchets/namespaces.tsv
+file - 22 scripts/ratchets/src-top-level.tsv
+dir src/briefing
+dir src/checks
+dir src/cli
+dir src/fs
+dir src/git
+dir src/graph
+dir src/hook
+dir src/install
+dir src/ipc
+dir src/ownership
+dir src/person
+dir src/regions
+dir src/time
+dir src/work_mix
+file - 2 src/briefing.rs
+file - 2 src/checks.rs
+file - 2 src/cli.rs
+file - 2 src/daemon.rs
+file - 2 src/dashboard.rs
+file - 2 src/dispatch.rs
+file - 2 src/fs.rs
+file - 2 src/git.rs
+file - 2 src/graph.rs
+file - 2 src/hook.rs
+file - 2 src/hook_workspace.rs
+file - 2 src/hosts.rs
+file - 2 src/ids.rs
+file - 2 src/install.rs
+file - 2 src/ipc.rs
+file - 2 src/lib.rs
+file - 2 src/mcp.rs
+file - 2 src/ownership.rs
+file - 2 src/person.rs
+file - 2 src/planted.rs
+file - 2 src/process.rs
+file - 2 src/protocol.rs
+file - 2 src/refactor.rs
+file - 2 src/regions.rs
+file - 2 src/shell.rs
+file - 2 src/store.rs
+file - 2 src/swarm.rs
+file - 2 src/text.rs
+file - 2 src/time.rs
+file - 2 src/tmux.rs
+file - 2 src/usage.rs
+file - 2 src/work_mix.rs
+file - 2 src/briefing/context.rs
+file - 2 src/checks/auto_check.rs
+file - 2 src/checks/definitions.rs
+file - 2 src/checks/integrate.rs
+file - 2 src/checks/landing.rs
+file - 2 src/checks/rewrite.rs
+file - 2 src/checks/test_output.rs
+file - 2 src/cli/demo.rs
+file - 2 src/cli/skill.rs
+file - 2 src/cli/task_skills.rs
+file - 2 src/fs/settings_file.rs
+file - 2 src/git/github.rs
+file - 2 src/git/observer.rs
+file - 2 src/git/remote.rs
+file - 2 src/git/sha1.rs
+file - 2 src/graph/index_file.rs
+dir src/hook/between_steps
+file - 2 src/hook/antigravity.rs
+file - 2 src/hook/between_steps.rs
+file - 2 src/hook/claude_code.rs
+file - 2 src/hook/codex.rs
+file - 2 src/hook/cursor.rs
+file - 2 src/hook/hermes.rs
+file - 2 src/hook/spool.rs
+file - 2 src/hook/wait.rs
+file - 2 src/hook/between_steps/watch_turn.rs
+file - 2 src/install/binary_version.rs
+file - 2 src/install/guidance.rs
+file - 2 src/install/service.rs
+file - 2 src/install/setup_connection.rs
+file - 2 src/install/user_install.rs
+file - 2 src/ipc/autostart.rs
+file - 2 src/ipc/client.rs
+file - 2 src/ownership/adopt.rs
+file - 2 src/ownership/formatter.rs
+file - 2 src/ownership/journal.rs
+file - 2 src/ownership/lines.rs
+file - 2 src/ownership/reformat.rs
+file - 2 src/ownership/rewrite_hold.rs
+file - 2 src/ownership/worktree.rs
+file - 2 src/person/briefing_stats.rs
+file - 2 src/person/collisions.rs
+file - 2 src/person/count.rs
+file - 2 src/person/diagnostics.rs
+file - 2 src/person/git_trouble.rs
+file - 2 src/person/notify.rs
+file - 2 src/person/report.rs
+file - 2 src/person/status_line.rs
+file - 2 src/person/today.rs
+file - 2 src/person/tokens.rs
+file - 2 src/person/usage_report.rs
+file - 2 src/person/value.rs
+file - 2 src/regions/breaks.rs
+file - 2 src/time/clock.rs
+file - 2 src/time/local_day.rs
+file - 2 src/time/zone.rs
+file - 2 src/work_mix/issue_areas.rs
+file - 2 src/work_mix/policy.rs
+arg 7
+arg 8
+code 1
+stdout 25
+stderr 2
+end
+case ratchets tree
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 docs/architecture.md
+dir scripts/ratchets
+file - 26 scripts/ratchets/namespaces.tsv
+file - 27 scripts/ratchets/src-top-level.tsv
+file - 2 src/a.rs
+file - 28 src/lib.rs
+arg 7
+arg 8
+code 0
+stdout 29
+stderr 2
+end
+case ratchets tree
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 docs/architecture.md
+dir scripts/ratchets
+file - 26 scripts/ratchets/namespaces.tsv
+file - 27 scripts/ratchets/src-top-level.tsv
+file - 2 src/a.rs
+file - 28 src/lib.rs
+arg 7
+arg 8
+code 0
+stdout 29
+stderr 2
+end
+case ratchets copied
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 docs/architecture.md
+dir scripts/ratchets
+file - 26 scripts/ratchets/namespaces.tsv
+file - 27 scripts/ratchets/src-top-level.tsv
+file - 2 src/a.rs
+file - 28 src/lib.rs
+arg 30
+arg 31
+arg 32
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir docs
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-file - 3 docs/architecture.md
+after-dir scripts/ratchets
+after-file - 26 scripts/ratchets/namespaces.tsv
+after-file - 33 scripts/ratchets/src-top-level.tsv
+after-file - 2 src/a.rs
+after-file - 28 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 docs/architecture.md
+dir scripts/ratchets
+file - 26 scripts/ratchets/namespaces.tsv
+file - 33 scripts/ratchets/src-top-level.tsv
+file - 2 src/a.rs
+file - 28 src/lib.rs
+arg 7
+arg 8
+code 0
+stdout 19
+stderr 2
+end
+case ratchets copied
+dir crates
+dir docs
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 3 docs/architecture.md
+dir scripts/ratchets
+file - 10 scripts/ratchets/namespaces.tsv
+file - 33 scripts/ratchets/src-top-level.tsv
+file - 2 src/a.rs
+file - 2 src/b.rs
+file - 6 src/lib.rs
+arg 30
+arg 31
+arg 32
+arg 8
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir docs
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-file - 3 docs/architecture.md
+after-dir scripts/ratchets
+after-file - 10 scripts/ratchets/namespaces.tsv
+after-file - 33 scripts/ratchets/src-top-level.tsv
+after-file - 2 src/a.rs
+after-file - 2 src/b.rs
+after-file - 6 src/lib.rs
+end

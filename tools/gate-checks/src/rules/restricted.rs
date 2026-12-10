@@ -201,7 +201,7 @@ pub fn check(ws: &Workspace) -> Outcome {
             ));
         } else if count < allowed {
             improvements.push(format!(
-                "{at}: {path} has {count} direct {api} uses, baseline {allowed}; run `python3 -I -B scripts/ratchets.py --tighten {RESTRICTED}`"
+                "{at}: {path} has {count} direct {api} uses, baseline {allowed}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {RESTRICTED}`"
             ));
         }
     }

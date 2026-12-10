@@ -1,0 +1,517 @@
+blob 0 raw 28
+[package]
+name = "langspan"
+
+blob 1 raw 24
+[package]
+name = "core"
+
+blob 2 raw 0
+
+blob 3 raw 18
+lines	10
+lines 12
+
+blob 4 raw 14
+mod a;
+mod b;
+
+blob 5 raw 7
+--check
+blob 6 raw 6
+<root>
+blob 7 raw 184
+ratchets: scripts/ratchets/baseline/src/lib.rs.tsv:2: expected `lines N`, `pub N`, `index N`, `slice N`, `fn NAME N`, `fields STRUCT N` or `edge MODULE`, tab-separated; got 'lines 12'
+
+blob 8 raw 39
+ratchets: 0 failed, 0 can be tightened
+
+blob 9 raw 2253
+pub fn long() {
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+    let _ = 0;
+}
+
+blob 10 raw 572
+FAILED: src/a.rs: fn long is 151 lines, over the 150-line limit by 1; split it, or justify the growth in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record src/a.rs`
+FAILED: crate langspan: 1 pub items, baseline 0, 1 more; grown: src/a.rs 1 (baseline 0). Make the new items pub(crate) or private, or justify them in the pull request and run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --record FILE` for each grown file
+ratchets: 2 failed, 0 can be tightened
+
+blob 11 raw 13
+scripts/a.py
+
+blob 12 raw 17
+tests/tools.rs	2
+
+blob 13 raw 36
+# header
+use b::gone;	src/frozen.rs
+
+blob 14 raw 40
+namespace	a	utility
+namespace	b	utility
+
+blob 15 raw 19
+process	src/a.rs	1
+
+blob 16 raw 94
+ceiling	5
+scripts/a.py	checks	.github/workflows/ci.yml
+scripts/ratchets	checks	tests/tools.rs
+
+blob 17 raw 41
+src_top_level_modules	3
+namespace_rows	3
+
+blob 18 raw 11
+src/a.rs	1
+
+blob 19 raw 7
+core	2
+
+blob 20 raw 11
+langspan	2
+
+blob 21 raw 17
+tests/tools.rs	1
+
+blob 22 raw 10
+fn a() {}
+
+blob 23 raw 10
+fn b() {}
+
+blob 24 raw 17
+scripts/ratchets
+
+blob 25 raw 9
+--tighten
+blob 26 raw 5
+--all
+blob 27 raw 6
+--root
+blob 28 raw 9
+# header
+
+blob 29 raw 94
+ceiling	3
+scripts/a.py	checks	.github/workflows/ci.yml
+scripts/ratchets	checks	tests/tools.rs
+
+blob 30 raw 41
+src_top_level_modules	2
+namespace_rows	2
+
+blob 31 raw 7
+core	0
+
+blob 32 raw 11
+langspan	0
+
+blob 33 raw 24
+scripts/fixed-sleeps.tsv
+blob 34 raw 170
+usage:
+    gate-checks ratchets --check [ROOT]
+    gate-checks ratchets --tighten (FILE... | --all) [--root ROOT]
+    gate-checks ratchets --record FILE... [--root ROOT]
+
+blob 35 raw 34
+--tighten needs at least one FILE
+
+blob 36 raw 8
+src/a.rs
+blob 37 raw 8
+--record
+blob 38 raw 11
+src/nope.rs
+blob 39 raw 91
+ratchets: src/nope.rs: not a measured source file; give a path under src/ or crates/*/src/
+
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+dir scripts/ratchets/baseline
+dir scripts/ratchets/baseline/src
+file - 3 scripts/ratchets/baseline/src/lib.rs.tsv
+file - 4 src/lib.rs
+arg 5
+arg 6
+code 2
+stdout 2
+stderr 7
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 9 src/a.rs
+file - 4 src/lib.rs
+arg 5
+arg 6
+code 1
+stdout 10
+stderr 2
+end
+case ratchets copied
+dir .github
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 11 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 2 scripts/a.py
+file - 12 scripts/fixed-sleeps.tsv
+file - 13 scripts/ratchets/lib-aliases.tsv
+file - 14 scripts/ratchets/namespaces.tsv
+file - 15 scripts/ratchets/restricted-apis.tsv
+file - 16 scripts/ratchets/scripts-owners.tsv
+file - 17 scripts/ratchets/src-top-level.tsv
+file - 18 scripts/ratchets/stdout.tsv
+file - 19 scripts/ratchets/str-ids.tsv
+file - 20 scripts/ratchets/string-errors.tsv
+file - 21 scripts/ratchets/test-bin-writes.tsv
+file - 21 scripts/ratchets/test-exec-modes.tsv
+file - 18 scripts/ratchets/wall-clock.tsv
+file - 22 src/a.rs
+file - 23 src/b.rs
+file - 4 src/lib.rs
+file - 24 tests/tools.rs
+arg 25
+arg 26
+arg 27
+arg 6
+code 0
+stdout 2
+stderr 2
+after-dir .github
+after-dir crates
+after-dir scripts
+after-dir src
+after-dir tests
+after-file - 0 Cargo.toml
+after-dir .github/workflows
+after-file - 11 .github/workflows/ci.yml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 2 scripts/a.py
+after-file - 12 scripts/fixed-sleeps.tsv
+after-file - 28 scripts/ratchets/lib-aliases.tsv
+after-file - 14 scripts/ratchets/namespaces.tsv
+after-file - 2 scripts/ratchets/restricted-apis.tsv
+after-file - 29 scripts/ratchets/scripts-owners.tsv
+after-file - 30 scripts/ratchets/src-top-level.tsv
+after-file - 2 scripts/ratchets/stdout.tsv
+after-file - 31 scripts/ratchets/str-ids.tsv
+after-file - 32 scripts/ratchets/string-errors.tsv
+after-file - 2 scripts/ratchets/test-bin-writes.tsv
+after-file - 2 scripts/ratchets/test-exec-modes.tsv
+after-file - 2 scripts/ratchets/wall-clock.tsv
+after-file - 22 src/a.rs
+after-file - 23 src/b.rs
+after-file - 4 src/lib.rs
+after-file - 24 tests/tools.rs
+end
+case ratchets copied
+dir .github
+dir crates
+dir scripts
+dir src
+dir tests
+file - 0 Cargo.toml
+dir .github/workflows
+file - 11 .github/workflows/ci.yml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 2 scripts/a.py
+file - 12 scripts/fixed-sleeps.tsv
+file - 28 scripts/ratchets/lib-aliases.tsv
+file - 14 scripts/ratchets/namespaces.tsv
+file - 2 scripts/ratchets/restricted-apis.tsv
+file - 29 scripts/ratchets/scripts-owners.tsv
+file - 30 scripts/ratchets/src-top-level.tsv
+file - 2 scripts/ratchets/stdout.tsv
+file - 31 scripts/ratchets/str-ids.tsv
+file - 32 scripts/ratchets/string-errors.tsv
+file - 2 scripts/ratchets/test-bin-writes.tsv
+file - 2 scripts/ratchets/test-exec-modes.tsv
+file - 2 scripts/ratchets/wall-clock.tsv
+file - 22 src/a.rs
+file - 23 src/b.rs
+file - 4 src/lib.rs
+file - 24 tests/tools.rs
+arg 25
+arg 33
+arg 27
+arg 6
+code 0
+stdout 2
+stderr 2
+after-dir .github
+after-dir crates
+after-dir scripts
+after-dir src
+after-dir tests
+after-file - 0 Cargo.toml
+after-dir .github/workflows
+after-file - 11 .github/workflows/ci.yml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 2 scripts/a.py
+after-file - 12 scripts/fixed-sleeps.tsv
+after-file - 28 scripts/ratchets/lib-aliases.tsv
+after-file - 14 scripts/ratchets/namespaces.tsv
+after-file - 2 scripts/ratchets/restricted-apis.tsv
+after-file - 29 scripts/ratchets/scripts-owners.tsv
+after-file - 30 scripts/ratchets/src-top-level.tsv
+after-file - 2 scripts/ratchets/stdout.tsv
+after-file - 31 scripts/ratchets/str-ids.tsv
+after-file - 32 scripts/ratchets/string-errors.tsv
+after-file - 2 scripts/ratchets/test-bin-writes.tsv
+after-file - 2 scripts/ratchets/test-exec-modes.tsv
+after-file - 2 scripts/ratchets/wall-clock.tsv
+after-file - 22 src/a.rs
+after-file - 23 src/b.rs
+after-file - 4 src/lib.rs
+after-file - 24 tests/tools.rs
+end
+case ratchets empty
+code 2
+stdout 2
+stderr 34
+end
+case ratchets empty
+arg 25
+code 2
+stdout 2
+stderr 35
+end
+case ratchets empty
+arg 25
+arg 26
+arg 36
+code 2
+stdout 2
+stderr 34
+end
+case ratchets empty
+arg 37
+arg 26
+code 2
+stdout 2
+stderr 34
+end
+case ratchets copied
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 4 src/lib.rs
+arg 37
+arg 38
+arg 27
+arg 6
+code 2
+stdout 2
+stderr 39
+after-dir crates
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-file - 4 src/lib.rs
+end

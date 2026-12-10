@@ -1,0 +1,471 @@
+blob 0 raw 28
+[package]
+name = "langspan"
+
+blob 1 raw 24
+[package]
+name = "core"
+
+blob 2 raw 405
+pub(crate) fn one(workspace_id: &str) {}
+fn two<'a>(state: &State, session_id: &'a str) -> &'a str { todo() }
+fn three(
+    workspace_id: &str,
+    session_id: &str,
+    f: impl Fn(u8) -> u8,
+) {}
+fn typed(workspace_id: &WorkspaceId, session_id: Option<&str>) {}
+fn other(peer_session_id: &str, path: &str) {}
+// fn comment(session_id: &str) {}
+#[cfg(test)]
+mod tests {
+    fn test(session_id: &str) {}
+}
+
+blob 3 raw 7
+core	3
+
+blob 4 raw 35
+fn unmeasured(session_id: &str) {}
+
+blob 5 raw 31
+fn more(workspace_id: &str) {}
+
+blob 6 raw 14
+mod a;
+mod b;
+
+blob 7 raw 7
+--check
+blob 8 raw 6
+<root>
+blob 9 raw 39
+ratchets: 0 failed, 0 can be tightened
+
+blob 10 raw 0
+
+blob 11 raw 7
+core 3
+
+blob 12 raw 90
+ratchets: scripts/ratchets/str-ids.tsv:1: expected `CRATE N`, tab-separated; got 'core 3'
+
+blob 13 raw 434
+pub(crate) fn one(workspace_id: &str) {}
+fn two<'a>(state: &State, session_id: &'a str) -> &'a str { todo() }
+fn three(
+    workspace_id: &str,
+    session_id: &str,
+    f: impl Fn(u8) -> u8,
+) {}
+fn typed(workspace_id: &WorkspaceId, session_id: Option<&str>) {}
+fn other(peer_session_id: &str, path: &str) {}
+// fn comment(session_id: &str) {}
+#[cfg(test)]
+mod tests {
+    fn test(session_id: &str) {}
+}
+fn four(session_id: &str) {}
+
+blob 14 raw 190
+FAILED: crate core: 4 signatures with a `&str` ID parameter, baseline 3, 1 more; in: crates/core/src/lib.rs 4. Take &WorkspaceId or &SessionId instead
+ratchets: 1 failed, 0 can be tightened
+
+blob 15 raw 30
+fn one(workspace_id: &str) {}
+
+blob 16 raw 297
+improved: crate core: 1 signatures with a `&str` ID parameter, baseline 3; set its row in scripts/ratchets/str-ids.tsv to 1 or run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/str-ids.tsv`
+ratchets: 0 failed, 1 can be tightened
+
+blob 17 raw 27
+# header
+core	3
+langspan	1
+
+blob 18 raw 54
+fn a(session_id: &str) {}
+fn b(workspace_id: &str) {}
+
+blob 19 raw 9
+--tighten
+blob 20 raw 28
+scripts/ratchets/str-ids.tsv
+blob 21 raw 6
+--root
+blob 22 raw 27
+# header
+core	1
+langspan	1
+
+blob 23 raw 42
+fn five() -> Result<u8, String> { Ok(0) }
+
+blob 24 raw 11
+langspan	4
+
+blob 25 raw 451
+fn one() -> Result<(), String> { Ok(()) }
+fn two() -> Result<Vec<(u8, u8)>, String> { Ok(Vec::new()) }
+fn three(f: impl Fn() -> u8) -> Result<Box<dyn Fn() -> u8>, String> { todo() }
+fn four() {
+    let ask = |x: u8| -> Result<u8, String> { Ok(x) };
+}
+fn other() -> Result<String, Error> { todo() }
+fn io() -> io::Result<String> { todo() }
+// fn comment() -> Result<(), String>
+#[cfg(test)]
+mod tests {
+    fn test() -> Result<(), String> { Ok(()) }
+}
+
+blob 26 raw 182
+FAILED: crate core: 1 `Result<_, String>` signatures, baseline 0, 1 more; in: crates/core/src/lib.rs 1. Return a typed error instead of String
+ratchets: 1 failed, 0 can be tightened
+
+blob 27 raw 11
+langspan 4
+
+blob 28 raw 100
+ratchets: scripts/ratchets/string-errors.tsv:1: expected `CRATE N`, tab-separated; got 'langspan 4'
+
+blob 29 raw 184
+FAILED: crate langspan: 5 `Result<_, String>` signatures, baseline 4, 1 more; in: src/a.rs 4, src/b.rs 1. Return a typed error instead of String
+ratchets: 1 failed, 0 can be tightened
+
+blob 30 raw 42
+fn one() -> Result<(), String> { Ok(()) }
+
+blob 31 raw 306
+improved: crate langspan: 1 `Result<_, String>` signatures, baseline 4; set its row in scripts/ratchets/string-errors.tsv to 1 or run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/string-errors.tsv`
+ratchets: 0 failed, 1 can be tightened
+
+blob 32 raw 82
+fn one() -> Result<u8, String> { Ok(0) }
+fn two() -> Result<u8, String> { Ok(0) }
+
+blob 33 raw 27
+# header
+langspan	4
+core	1
+
+blob 34 raw 34
+scripts/ratchets/string-errors.tsv
+blob 35 raw 27
+# header
+langspan	1
+core	1
+
+blob 36 raw 11
+fn ok() {}
+
+blob 37 raw 27
+# header
+langspan	0
+core	1
+
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/str-ids.tsv
+file - 4 src/a.rs
+file - 5 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 10
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 11 scripts/ratchets/str-ids.tsv
+file - 4 src/a.rs
+file - 10 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 2
+stdout 10
+stderr 12
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 13 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/str-ids.tsv
+file - 4 src/a.rs
+file - 10 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 1
+stdout 14
+stderr 10
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 15 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/str-ids.tsv
+file - 4 src/a.rs
+file - 10 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 0
+stdout 16
+stderr 10
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 3 scripts/ratchets/str-ids.tsv
+file - 4 src/a.rs
+file - 10 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 10
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 15 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 17 scripts/ratchets/str-ids.tsv
+file - 18 src/a.rs
+file - 10 src/b.rs
+file - 6 src/lib.rs
+arg 19
+arg 20
+arg 21
+arg 8
+code 0
+stdout 10
+stderr 10
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 15 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 22 scripts/ratchets/str-ids.tsv
+after-file - 18 src/a.rs
+after-file - 10 src/b.rs
+after-file - 6 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 23 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 24 scripts/ratchets/string-errors.tsv
+file - 25 src/a.rs
+file - 10 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 1
+stdout 26
+stderr 10
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 10 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 27 scripts/ratchets/string-errors.tsv
+file - 25 src/a.rs
+file - 10 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 2
+stdout 10
+stderr 28
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 10 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 24 scripts/ratchets/string-errors.tsv
+file - 25 src/a.rs
+file - 23 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 1
+stdout 29
+stderr 10
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 10 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 24 scripts/ratchets/string-errors.tsv
+file - 30 src/a.rs
+file - 10 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 0
+stdout 31
+stderr 10
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 10 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 24 scripts/ratchets/string-errors.tsv
+file - 25 src/a.rs
+file - 10 src/b.rs
+file - 6 src/lib.rs
+arg 7
+arg 8
+code 0
+stdout 9
+stderr 10
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 32 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 33 scripts/ratchets/string-errors.tsv
+file - 30 src/a.rs
+file - 10 src/b.rs
+file - 6 src/lib.rs
+arg 19
+arg 34
+arg 21
+arg 8
+code 0
+stdout 10
+stderr 10
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 32 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 35 scripts/ratchets/string-errors.tsv
+after-file - 30 src/a.rs
+after-file - 10 src/b.rs
+after-file - 6 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 32 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 35 scripts/ratchets/string-errors.tsv
+file - 36 src/a.rs
+file - 10 src/b.rs
+file - 6 src/lib.rs
+arg 19
+arg 34
+arg 21
+arg 8
+code 0
+stdout 10
+stderr 10
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 32 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 37 scripts/ratchets/string-errors.tsv
+after-file - 36 src/a.rs
+after-file - 10 src/b.rs
+after-file - 6 src/lib.rs
+end

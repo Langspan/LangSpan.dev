@@ -350,7 +350,7 @@ pub fn check(root: &str) -> Outcome {
             ));
         } else if actual < cap {
             improvements.push(format!(
-                "comments: {kind}: {actual} comment lines, cap {cap}; run `python3 -I -B scripts/ratchets.py --tighten {COMMENTS}`"
+                "comments: {kind}: {actual} comment lines, cap {cap}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {COMMENTS}`"
             ));
         }
     }

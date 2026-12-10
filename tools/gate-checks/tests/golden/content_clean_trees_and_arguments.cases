@@ -1,0 +1,215 @@
+blob 0 hex 24
+706c61696e20776f7264730a
+blob 1 hex 116
+312037206430663534333865383666326362633163393865323761610a322030203634613033623834653837633532383163303233386466660a
+blob 2 hex 22
+2d2d626c6f636b6c697374
+blob 3 hex 42
+3c6c697374733e2f626c6f636b6c6973742e747874
+blob 4 hex 12
+3c726f6f743e
+blob 5 hex 0
+
+blob 6 hex 34
+4c4943454e53453a206d697373696e670a
+blob 7 hex 48
+636f6e74656e742d636865636b3a2031206869742873290a
+blob 8 hex 54
+417061636865204c6963656e73650a56657273696f6e20322e300a
+blob 9 hex 42
+636f6e74656e742d636865636b3a20636c65616e0a
+blob 10 hex 12
+31207820790a
+blob 11 hex 14
+23206e6f6e650a
+blob 12 hex 206
+75736167653a20676174652d636865636b7320636f6e74656e74205b2d2d636f6d6d69747465645d205b2d2d626c6f636b6c6973742046494c455d205b2d2d746578742d656e76204e414d455d2e2e2e2054524545207c202d2d656e747279205048524153450a
+blob 13 hex 12
+2d2d6e6f7065
+blob 14 hex 34
+3c6c697374733e2f656d7074792e747874
+blob 15 hex 168
+636f6e74656e742d636865636b3a2063616e6e6f7420726561642074686520626c6f636b6c6973743a203c6c697374733e2f656d7074792e7478743a2074686520626c6f636b6c69737420697320656d7074790a
+blob 16 hex 30
+3c6c697374733e2f6261642e747874
+blob 17 hex 184
+636f6e74656e742d636865636b3a2063616e6e6f7420726561642074686520626c6f636b6c6973743a203c6c697374733e2f6261642e7478743a313a2065787065637465642027574f524453204c454e47544820444947455354270a
+blob 18 hex 36
+3c6c697374733e2f616273656e742e747874
+blob 19 hex 200
+636f6e74656e742d636865636b3a2063616e6e6f7420726561642074686520626c6f636b6c6973743a205b4572726e6f20325d204e6f20737563682066696c65206f72206469726563746f72793a20273c6c697374733e2f616273656e742e747874270a
+blob 20 hex 14
+2d2d656e747279
+blob 21 hex 34
+51757578202046726f626e696361746521
+blob 22 hex 58
+322030203634613033623834653837633532383163303233386466660a
+blob 23 hex 14
+7a6f72626c6178
+blob 24 hex 58
+312037206430663534333865383666326362633163393865323761610a
+case content split
+file - 0 ok.txt
+list 1 blocklist.txt
+arg 2
+arg 3
+arg 4
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 1
+stdout 6
+stderr 7
+end
+case content split
+file - 8 LICENSE
+file - 0 ok.txt
+list 1 blocklist.txt
+arg 2
+arg 3
+arg 4
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 0
+stdout 9
+stderr 5
+end
+case content combined
+file - 8 LICENSE
+file - 0 ok.txt
+list 1 blocklist.txt
+arg 2
+arg 3
+arg 4
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 0
+stdout 9
+stderr 5
+end
+case content split
+file - 8 LICENSE
+file - 0 ok.txt
+list 10 bad.txt
+list 1 blocklist.txt
+list 11 empty.txt
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 2
+stdout 5
+stderr 12
+end
+case content split
+file - 8 LICENSE
+file - 0 ok.txt
+list 10 bad.txt
+list 1 blocklist.txt
+list 11 empty.txt
+arg 4
+arg 4
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 2
+stdout 5
+stderr 12
+end
+case content split
+file - 8 LICENSE
+file - 0 ok.txt
+list 10 bad.txt
+list 1 blocklist.txt
+list 11 empty.txt
+arg 2
+arg 3
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 2
+stdout 5
+stderr 12
+end
+case content split
+file - 8 LICENSE
+file - 0 ok.txt
+list 10 bad.txt
+list 1 blocklist.txt
+list 11 empty.txt
+arg 13
+arg 4
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 2
+stdout 5
+stderr 12
+end
+case content split
+file - 8 LICENSE
+file - 0 ok.txt
+list 10 bad.txt
+list 1 blocklist.txt
+list 11 empty.txt
+arg 2
+arg 14
+arg 4
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 2
+stdout 5
+stderr 15
+end
+case content split
+file - 8 LICENSE
+file - 0 ok.txt
+list 10 bad.txt
+list 1 blocklist.txt
+list 11 empty.txt
+arg 2
+arg 16
+arg 4
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 2
+stdout 5
+stderr 17
+end
+case content split
+file - 8 LICENSE
+file - 0 ok.txt
+list 10 bad.txt
+list 1 blocklist.txt
+list 11 empty.txt
+arg 2
+arg 18
+arg 4
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 2
+stdout 5
+stderr 19
+end
+case content split
+file - 8 LICENSE
+file - 0 ok.txt
+list 10 bad.txt
+list 1 blocklist.txt
+list 11 empty.txt
+arg 20
+arg 21
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 0
+stdout 22
+stderr 5
+end
+case content split
+file - 8 LICENSE
+file - 0 ok.txt
+list 10 bad.txt
+list 1 blocklist.txt
+list 11 empty.txt
+arg 20
+arg 23
+env 5 LANGSPAN_GATE_BASE
+env 5 LANGSPAN_GATE_TIP
+code 0
+stdout 24
+stderr 5
+end

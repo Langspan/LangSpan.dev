@@ -1,31 +1,33 @@
 # gate-checks
 
-`gate-checks` runs the Tier 1 ratchet and content checks as one binary:
+`gate-checks` runs the ratchet and content checks of the landing gate as one binary:
 
-- `gate-checks ratchets` matches `scripts/ratchets.py`.
-- `gate-checks content` matches `scripts/content-check.py`.
+- `gate-checks ratchets (--check [ROOT] | --tighten (FILE... | --all) [--root ROOT] | --record FILE... [--root ROOT])`
+- `gate-checks content [--committed] --blocklist FILE [--text-env NAME]... TREE`, or `--entry PHRASE` to make a blocklist entry.
 
-`scripts/land-tier1.py` builds the binary from the base checkout and caches it by a hash of its sources. Without this directory, Tier 1 runs the Python scripts.
+`scripts/land-tier1.py` builds the binary from the base checkout and caches it by a hash of its sources. `scripts/check.sh`, `scripts/land-gate.sh`, `.github/workflows/content.yml` and `.github/workflows/ratchet-tighten.yml` build it through the same cached build. To run it by hand:
 
-The Python scripts remain the reference. `scripts/ratchets/parity_gate_checks.py` compares the two on planted cases and on the real tree. `tests/ratchets.rs` runs that comparison.
+```sh
+cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check .
+```
 
-## Known differences from the Python checks
+## Tests
 
-**Unicode version.** Python's `re` classifies characters by the interpreter's Unicode database:
+It replaced `scripts/ratchets.py` and `scripts/content-check.py`, which are deleted. `tests/golden.rs` replays every case the parity suite compared against them, with the outputs they gave:
 
-- Python 3.9 uses Unicode 13.0.
-- Python 3.14 uses Unicode 16.0.
+- each planted ratchet case, with its tree, Git state, arguments, and the tree after `--record` or `--tighten`;
+- the lexer fixtures under `tests/fixtures/` and the word-boundary neighbours;
+- the planted content trees, blocklists and environment.
 
-The `regex` crate pinned here (regex-syntax 0.8.12) uses Unicode 16.0, whatever Python is installed. This affects characters assigned in Unicode 14.0 or later: Python 3.9 treats them as unassigned, so they are neither letters nor numbers. With such a Python, `gate-checks` can differ from the Python script in two ways:
+The cases live under `tests/golden/`. The messages that named the Python scripts now name this binary; that renaming is the only change to the captured outputs.
 
-- It can miss a hit next to such a character, for example a key-shaped string after a letter added in Unicode 14.0. Python sees a word boundary there and `gate-checks` does not.
-- It can match a different span with `\w`.
+## Known behavior
 
-Case-insensitive matching of those characters can differ in the same way. With Python 3.14 or another Unicode 16.0 interpreter, both read the same database. There is no Python version requirement; the parity suite plants only characters both versions agree on.
+**Unicode version.** The `regex` crate pinned here (regex-syntax 0.8.12) classifies characters by Unicode 16.0, so characters assigned in Unicode 14.0 or later are letters or numbers to `\w` and word boundaries.
 
-**`content` needs `--blocklist`.** `content-check.py` falls back to the blocklist beside the script. `gate-checks content` exits 2 without `--blocklist FILE`, so the blocklist always comes from the checkout whose checker runs, never from the tree being checked.
+**`content` needs `--blocklist`.** `gate-checks content` exits 2 without `--blocklist FILE`, so the blocklist always comes from the checkout whose checker runs, never from the tree being checked.
 
-**Unsupported regular-expression syntax.** The tool translates each Python pattern before compiling it with the `regex` crate. It refuses syntax the translation does not model rather than guess:
+**Unsupported regular-expression syntax.** The tool translates each pattern, written in Python's syntax, before compiling it with the `regex` crate. It refuses syntax the translation does not model rather than guess:
 
 - flag removal `(?-i)`, and scoped flags `(?i:...)`;
 - `\p{...}` and named groups under `(?i)`;

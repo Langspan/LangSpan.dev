@@ -23,7 +23,7 @@ const PLACEHOLDERS: [&str; 13] = [
     "name",
     "someone",
 ];
-const USAGE: &str = "usage: content-check.py [--committed] [--blocklist FILE] [--text-env NAME]... TREE | --entry PHRASE";
+const USAGE: &str = "usage: gate-checks content [--committed] [--blocklist FILE] [--text-env NAME]... TREE | --entry PHRASE";
 
 fn patterns() -> [(&'static str, &'static Regex); 6] {
     [

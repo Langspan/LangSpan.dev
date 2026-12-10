@@ -62,7 +62,7 @@ A check can recognize each of these from the text alone:
    brackets name the error. A directive without a reason is an ordinary
    comment.
 5. **A marker that one of LangSpan's own checks reads,** such as
-   `// layer: application`, which `scripts/ratchets.py` uses for the module
+   `// layer: application`, which `tools/gate-checks` uses for the module
    dependency rules. The marker is data, so it needs no reason.
 6. **Doc comments on the public API of a crate published for others.** A
    crate counts as published when its `Cargo.toml` doesn't set
@@ -73,7 +73,7 @@ Anything else is an ordinary comment.
 
 ### Enforcement
 
-A ratchet in `scripts/ratchets.py` counts comment lines for each kind of
+A ratchet in `tools/gate-checks` counts comment lines for each kind of
 file and fails when a count exceeds its cap in
 `scripts/ratchets/comments.tsv`. The caps only go down, as the other
 ratchets' do. The diagnostic names each new comment's file and line and
@@ -99,7 +99,7 @@ The ratchet stops growth at once. Removal proceeds one module at a time:
    test that fails when the stated assumption breaks, or add a check whose
    diagnostic says what to do.
 4. Lower the caps in the same commit with
-   `python3 -I -B scripts/ratchets.py --tighten scripts/ratchets/comments.tsv`.
+   `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/comments.tsv`.
 
 Each slice is one module, so it can be reviewed and reverted alone. A slice
 changes no behavior; the existing tests must pass unchanged. Where a rule

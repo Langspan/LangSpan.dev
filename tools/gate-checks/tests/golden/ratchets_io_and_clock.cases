@@ -1,0 +1,1799 @@
+blob 0 raw 28
+[package]
+name = "langspan"
+
+blob 1 raw 24
+[package]
+name = "core"
+
+blob 2 raw 0
+
+blob 3 raw 15
+mod websocket;
+
+blob 4 raw 48
+fn serve() { let _ = TcpListener::bind(addr); }
+
+blob 5 raw 14
+mod a;
+mod b;
+
+blob 6 raw 7
+--check
+blob 7 raw 6
+<root>
+blob 8 raw 39
+ratchets: 0 failed, 0 can be tightened
+
+blob 9 raw 48
+fn bad() {
+    let _ = UdpSocket::bind(addr);
+}
+
+blob 10 raw 206
+FAILED: src/a.rs:2: forbidden outbound network socket API. Remove outbound network or datagram socket calls; LangSpan makes no telemetry or undocumented network calls
+ratchets: 1 failed, 0 can be tightened
+
+blob 11 raw 50
+fn bad() {
+    let _ = TcpListener::bind(addr);
+}
+
+blob 12 raw 191
+FAILED: src/a.rs:2: forbidden network socket API. Keep TCP listeners inside the documented loopback servers (src/dashboard.rs, src/daemon/websocket.rs)
+ratchets: 1 failed, 0 can be tightened
+
+blob 13 raw 52
+fn leak() {
+    let _ = TcpStream::connect(addr);
+}
+
+blob 14 raw 214
+FAILED: src/dashboard.rs:2: forbidden outbound network socket API. Remove outbound network or datagram socket calls; LangSpan makes no telemetry or undocumented network calls
+ratchets: 1 failed, 0 can be tightened
+
+blob 15 raw 96
+use serde_json as sj;
+fn log(v: &V) -> R {
+    eprintln!("{}", sj::to_string(v)?);
+    Ok(())
+}
+
+blob 16 raw 297
+FAILED: src/a.rs:3: forbidden eprintln! or stderr write of a JSON value. Log a JSON record with crate::text::log_line::log_json (write_json_line for a given writer), which writes the record and its newline in one write, so no reader sees a torn line (#1382)
+ratchets: 1 failed, 0 can be tightened
+
+blob 17 raw 70
+use serde_json as sj;
+fn log(v: &sj::Value) {
+    eprintln!("{v}");
+}
+
+blob 18 raw 115
+use serde_json::{self as sj};
+fn log(v: &V) -> R {
+    std::io::stderr().write_all(&sj::to_vec(v)?)?;
+    Ok(())
+}
+
+blob 19 raw 73
+use serde_json::value;
+fn log(v: value::Value) {
+    eprintln!("{v}");
+}
+
+blob 20 raw 99
+use serde_json::value;
+fn log(v: &V) -> R {
+    eprintln!("{}", value::to_value(v)?);
+    Ok(())
+}
+
+blob 21 raw 90
+use toml as sj;
+fn log(v: &V) -> R {
+    eprintln!("{}", sj::to_string(v)?);
+    Ok(())
+}
+
+blob 22 raw 128
+fn log(v: &V) -> R {
+    std::io::Write::write_all(&mut std::io::stderr(), serde_json::to_string(v)?.as_bytes())?;
+    Ok(())
+}
+
+blob 23 raw 297
+FAILED: src/a.rs:2: forbidden eprintln! or stderr write of a JSON value. Log a JSON record with crate::text::log_line::log_json (write_json_line for a given writer), which writes the record and its newline in one write, so no reader sees a torn line (#1382)
+ratchets: 1 failed, 0 can be tightened
+
+blob 24 raw 142
+fn log(v: &V) -> R {
+    let mut handle = std::io::stderr().lock();
+    Write::write_all(&mut handle, &serde_json::to_vec(v)?)?;
+    Ok(())
+}
+
+blob 25 raw 136
+fn log() {
+    let _ = io::Write::write_all(
+        &mut io::stderr().lock(),
+        json!({"a": 1}).to_string().as_bytes(),
+    );
+}
+
+blob 26 raw 144
+fn wake(watched: W) {
+    let _ = std::io::Write::write_all(
+        &mut std::io::stderr().lock(),
+        watched.stderr.as_bytes(),
+    );
+}
+
+blob 27 raw 138
+fn save(p: &P, v: &V) -> R {
+    let mut file = File::create(p)?;
+    Write::write_all(&mut file, &serde_json::to_vec(v)?)?;
+    Ok(())
+}
+
+blob 28 raw 60
+fn log() {
+    eprintln!("{}", json!({"level": "warn"}));
+}
+
+blob 29 raw 100
+fn log(v: &Value) {
+    eprintln!(
+        "{}",
+        serde_json::json!({"event": "x"})
+    );
+}
+
+blob 30 raw 78
+fn log(v: &Value) {
+    eprint!("{}\n", serde_json::to_string(v).unwrap());
+}
+
+blob 31 raw 297
+FAILED: src/b.rs:2: forbidden eprintln! or stderr write of a JSON value. Log a JSON record with crate::text::log_line::log_json (write_json_line for a given writer), which writes the record and its newline in one write, so no reader sees a torn line (#1382)
+ratchets: 1 failed, 0 can be tightened
+
+blob 32 raw 74
+fn log() {
+    writeln!(std::io::stderr(), "{}", json!({"a": 1})).ok();
+}
+
+blob 33 raw 311
+FAILED: crates/core/src/lib.rs:2: forbidden eprintln! or stderr write of a JSON value. Log a JSON record with crate::text::log_line::log_json (write_json_line for a given writer), which writes the record and its newline in one write, so no reader sees a torn line (#1382)
+ratchets: 1 failed, 0 can be tightened
+
+blob 34 raw 69
+fn log(e: E) {
+    eprintln!("{}: {}", e.kind(), json!({"a": 1}));
+}
+
+blob 35 raw 297
+FAILED: src/c.rs:2: forbidden eprintln! or stderr write of a JSON value. Log a JSON record with crate::text::log_line::log_json (write_json_line for a given writer), which writes the record and its newline in one write, so no reader sees a torn line (#1382)
+ratchets: 1 failed, 0 can be tightened
+
+blob 36 raw 193
+fn f(r: R) {
+    match r {
+        Err(e) => eprintln!("could not send: {e}"),
+        Ok(v) => send(json!({"v": v})),
+    }
+}
+#[cfg(test)]
+mod tests { fn t() { eprintln!("{}", json!({})); } }
+
+blob 37 raw 111
+fn a() {
+    let value = json!({"a": 1});
+    send(value);
+}
+fn b(value: &str) {
+    eprintln!("{}", value);
+}
+
+blob 38 raw 107
+use serde_json::{to_vec, Value as Json};
+use toml::Value;
+fn f(value: Value) {
+    eprintln!("{value}");
+}
+
+blob 39 raw 171
+mod a {
+    use serde_json::Value;
+    fn f(v: Value) -> V {
+        v
+    }
+}
+mod b {
+    use toml::Value;
+    fn g(value: Value) {
+        eprintln!("{value}");
+    }
+}
+
+blob 40 raw 89
+use serde_json::{to_vec, Value as Json};
+fn f(value: Json) {
+    eprintln!("{value}");
+}
+
+blob 41 raw 171
+mod a {
+    use toml::Value;
+    fn f(v: Value) -> V {
+        v
+    }
+}
+mod b {
+    use serde_json::Value;
+    fn g(value: Value) {
+        eprintln!("{value}");
+    }
+}
+
+blob 42 raw 298
+FAILED: src/a.rs:10: forbidden eprintln! or stderr write of a JSON value. Log a JSON record with crate::text::log_line::log_json (write_json_line for a given writer), which writes the record and its newline in one write, so no reader sees a torn line (#1382)
+ratchets: 1 failed, 0 can be tightened
+
+blob 43 raw 111
+fn a(value: &str) {
+    send(value);
+}
+fn b() {
+    let value = json!({"a": 1});
+    eprintln!("{}", value);
+}
+
+blob 44 raw 297
+FAILED: src/a.rs:6: forbidden eprintln! or stderr write of a JSON value. Log a JSON record with crate::text::log_line::log_json (write_json_line for a given writer), which writes the record and its newline in one write, so no reader sees a torn line (#1382)
+ratchets: 1 failed, 0 can be tightened
+
+blob 45 raw 115
+struct S {
+    line: serde_json::Value,
+}
+impl S {
+    fn log(&self) {
+        eprintln!("{}", self.line);
+    }
+}
+
+blob 46 raw 79
+fn log() {
+    let line = json!({"level": "info"});
+    eprintln!("{line}");
+}
+
+blob 47 raw 169
+fn log(r: R) {
+    let line = match r {
+        Ok(_) => serde_json::json!({"a": 1}),
+        Err(_) => serde_json::json!({"b": 2}),
+    };
+    eprintln!("{}", line);
+}
+
+blob 48 raw 63
+fn log(value: serde_json::Value) {
+    eprintln!("{value}");
+}
+
+blob 49 raw 66
+fn log() {
+    eprintln!(r#"{{"level":"error","event":"x"}}"#);
+}
+
+blob 50 raw 54
+fn log() {
+    eprint!("{{\"level\":\"warn\"}}\n");
+}
+
+blob 51 raw 93
+fn log() {
+    let mut e = std::io::stderr();
+    writeln!(e, "{}", json!({"a": 1})).ok();
+}
+
+blob 52 raw 114
+fn log() {
+    let mut err = io::stderr().lock();
+    let _ = write!(err, "{}\n", serde_json::json!({"a": 1}));
+}
+
+blob 53 raw 106
+fn log(v: &V) -> R {
+    std::io::stderr().write_all(serde_json::to_string(v)?.as_bytes())?;
+    Ok(())
+}
+
+blob 54 raw 114
+fn log(v: &V) -> R {
+    let mut out = stderr().lock();
+    out.write_all(&serde_json::to_vec(v)?)?;
+    Ok(())
+}
+
+blob 55 raw 97
+use serde_json::to_string;
+fn log(v: &V) -> R {
+    eprintln!("{}", to_string(v)?);
+    Ok(())
+}
+
+blob 56 raw 83
+fn log(a: A) {
+    eprintln!("{} {}", f(g(h(1))), wrap(inner(json!({"a": 1}))));
+}
+
+blob 57 raw 442
+fn parse(s: &str) -> R {
+    match serde_json::from_str::<V>(s) {
+        Err(error) => eprintln!("could not parse: {error}"),
+        Ok(_) => {}
+    }
+    let error: serde_json::Error = make();
+    eprintln!("{error}");
+    eprintln!("{}", serde_json::from_str::<V>(s).unwrap_err());
+    std::io::stderr().write_all(format!("{s} ").as_bytes())?;
+    let record = json!({"a": 1});
+    send(record);
+    eprintln!("sent {}", s);
+    Ok(())
+}
+
+blob 58 raw 87
+fn log(line: Value) {
+    log_json(&json!({"event": "x"}));
+    eprintln!("{line}");
+}
+
+blob 59 raw 49
+fn ask() {
+    eprintln!("Enter y to apply.");
+}
+
+blob 60 raw 324
+FAILED: src/a.rs:3: forbidden raw eprintln! in a file that logs JSON. This file logs JSON through crate::text::log_line, so its other stderr lines go there too: log_json for a record, log_text for a person's line, and in the binary the log_line wrapper of text::write_log_line (#1382)
+ratchets: 1 failed, 0 can be tightened
+
+blob 61 raw 96
+fn log(out: &mut W) {
+    write_json_line(out, &json!({"event": "x"}));
+    eprint!("plain");
+}
+
+blob 62 raw 92
+fn log(line: Value) {
+    log_json(&json!({"event": "x"}));
+    log_text("for a person");
+}
+
+blob 63 raw 89
+fn log() {
+    crate::log_line(&json!({"event": "x"}));
+    eprintln!("for a person");
+}
+
+blob 64 raw 98
+use serde_json::to_string as ser;
+fn log(v: &V) -> R {
+    eprintln!("{}", ser(v)?);
+    Ok(())
+}
+
+blob 65 raw 122
+use serde_json::{to_vec as bytes, Value};
+fn log(v: &V) -> R {
+    std::io::stderr().write_all(&bytes(v)?)?;
+    Ok(())
+}
+
+blob 66 raw 89
+use serde_json::*;
+fn log(v: &V) -> R {
+    eprintln!("{}", to_string(v)?);
+    Ok(())
+}
+
+blob 67 raw 62
+use serde_json::*;
+fn log(v: Value) {
+    eprintln!("{v}");
+}
+
+blob 68 raw 91
+fn log() {
+    let v = json!({"a": 1});
+    let s = v.to_string();
+    eprintln!("{s}");
+}
+
+blob 69 raw 297
+FAILED: src/a.rs:4: forbidden eprintln! or stderr write of a JSON value. Log a JSON record with crate::text::log_line::log_json (write_json_line for a given writer), which writes the record and its newline in one write, so no reader sees a torn line (#1382)
+ratchets: 1 failed, 0 can be tightened
+
+blob 70 raw 94
+fn log() {
+    let v = json!({"a": 1});
+    let s = format!("{v}");
+    eprintln!("{}", s);
+}
+
+blob 71 raw 82
+use crate::text::to_string as ser;
+fn log(v: &V) {
+    eprintln!("{}", ser(v));
+}
+
+blob 72 raw 99
+use serde_json::from_str as parse;
+fn log(s: &str) {
+    eprintln!("{:?}", parse::<V>(s).err());
+}
+
+blob 73 raw 110
+fn log() {
+    let v = json!({"a": 1});
+    let n = v.as_object().map(|o| o.len());
+    eprintln!("{n:?}");
+}
+
+blob 74 raw 60
+fn log() {
+    eprintln!("stderr");
+    println!("oops");
+}
+
+blob 75 raw 12
+mod render;
+
+blob 76 raw 30
+fn ok() { println!("json"); }
+
+blob 77 raw 267
+FAILED: src/a.rs:3: stdout output count 1 exceeds allowlist 0. Write logs to stderr with crate::text::log_line::log_json for a JSON record or log_text for a plain line, and keep stdout for CLI and protocol output under src/cli/
+ratchets: 1 failed, 0 can be tightened
+
+blob 78 raw 11
+src/a.rs	1
+
+blob 79 raw 34
+fn log() { eprintln!("stderr"); }
+
+blob 80 raw 256
+improved: scripts/ratchets/stdout.tsv: src/a.rs has 0 stdout output uses, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/stdout.tsv`
+ratchets: 0 failed, 1 can be tightened
+
+blob 81 raw 22
+src/a.rs	2
+src/b.rs	1
+
+blob 82 raw 30
+fn log() { println!("one"); }
+
+blob 83 raw 30
+fn ok() { eprintln!("err"); }
+
+blob 84 raw 473
+improved: scripts/ratchets/stdout.tsv: src/a.rs has 1 stdout output uses, allowlist 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/stdout.tsv`
+improved: scripts/ratchets/stdout.tsv: src/b.rs has 0 stdout output uses, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/stdout.tsv`
+ratchets: 0 failed, 2 can be tightened
+
+blob 85 raw 9
+--tighten
+blob 86 raw 27
+scripts/ratchets/stdout.tsv
+blob 87 raw 6
+--root
+blob 88 raw 47
+fn log() { println!("one"); println!("two"); }
+
+blob 89 raw 279
+FAILED: src/a.rs:1, src/a.rs:1: stdout output count 2 exceeds allowlist 1. Write logs to stderr with crate::text::log_line::log_json for a JSON record or log_text for a plain line, and keep stdout for CLI and protocol output under src/cli/
+ratchets: 1 failed, 0 can be tightened
+
+blob 90 raw 49
+fn deadline() {
+    let _ = SystemTime::now();
+}
+
+blob 91 raw 52
+fn wall() { let _ = std::time::SystemTime::now(); }
+
+blob 92 raw 216
+FAILED: src/a.rs:2: SystemTime::now count 1 exceeds allowlist 0. Use Instant or crate::time::clock::now_ms for deadlines, and crate::store::wall_now_ms for ages shown to people
+ratchets: 1 failed, 0 can be tightened
+
+blob 93 raw 65
+#[cfg(test)]
+mod tests { fn t() { let _ = SystemTime::now(); } }
+
+blob 94 raw 266
+improved: scripts/ratchets/wall-clock.tsv: src/a.rs has 0 SystemTime::now uses, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
+ratchets: 0 failed, 1 can be tightened
+
+blob 95 raw 35
+# wall clock
+src/a.rs	2
+src/b.rs	1
+
+blob 96 raw 38
+fn d() { let _ = SystemTime::now(); }
+
+blob 97 raw 14
+fn clean() {}
+
+blob 98 raw 493
+improved: scripts/ratchets/wall-clock.tsv: src/a.rs has 1 SystemTime::now uses, allowlist 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
+improved: scripts/ratchets/wall-clock.tsv: src/b.rs has 0 SystemTime::now uses, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
+ratchets: 0 failed, 2 can be tightened
+
+blob 99 raw 78
+fn d() { let _ = (SystemTime::now(), SystemTime::now(), SystemTime::now()); }
+
+blob 100 raw 467
+improved: scripts/ratchets/wall-clock.tsv: src/b.rs has 0 SystemTime::now uses, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
+FAILED: src/a.rs:1, src/a.rs:1, src/a.rs:1: SystemTime::now count 3 exceeds allowlist 2. Use Instant or crate::time::clock::now_ms for deadlines, and crate::store::wall_now_ms for ages shown to people
+ratchets: 1 failed, 1 can be tightened
+
+blob 101 raw 31
+scripts/ratchets/wall-clock.tsv
+blob 102 raw 24
+# wall clock
+src/a.rs	2
+
+blob 103 raw 24
+# wall clock
+src/a.rs	1
+
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir src/daemon
+file - 3 src/daemon.rs
+file - 4 src/dashboard.rs
+file - 5 src/lib.rs
+file - 4 src/daemon/websocket.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir src/daemon
+file - 9 src/a.rs
+file - 3 src/daemon.rs
+file - 4 src/dashboard.rs
+file - 5 src/lib.rs
+file - 4 src/daemon/websocket.rs
+arg 6
+arg 7
+code 1
+stdout 10
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir src/daemon
+file - 11 src/a.rs
+file - 3 src/daemon.rs
+file - 4 src/dashboard.rs
+file - 5 src/lib.rs
+file - 4 src/daemon/websocket.rs
+arg 6
+arg 7
+code 1
+stdout 12
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir src/daemon
+file - 2 src/a.rs
+file - 3 src/daemon.rs
+file - 13 src/dashboard.rs
+file - 5 src/lib.rs
+file - 4 src/daemon/websocket.rs
+arg 6
+arg 7
+code 1
+stdout 14
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 15 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 17 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 18 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 19 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 20 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 21 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 22 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 23
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 24 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 25 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 23
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 26 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 27 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 28 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 23
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 29 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 23
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 30 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 31
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 32 crates/core/src/lib.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 33
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 34 src/c.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 35
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 36 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 37 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 38 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 39 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 40 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 41 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 42
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 43 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 44
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 45 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 44
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 46 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 47 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 44
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 48 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 23
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 49 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 23
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 50 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 23
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 51 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 52 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 53 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 23
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 54 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 55 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 56 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 23
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 57 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 58 src/a.rs
+file - 59 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 60
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 61 src/a.rs
+file - 59 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 60
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 62 src/a.rs
+file - 59 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 63 src/a.rs
+file - 59 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 60
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 64 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 65 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 66 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 67 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 16
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 68 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 69
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 70 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 69
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 71 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 72 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 73 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir src/cli
+file - 74 src/a.rs
+file - 75 src/cli.rs
+file - 5 src/lib.rs
+file - 76 src/cli/render.rs
+arg 6
+arg 7
+code 1
+stdout 77
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/stdout.tsv
+dir src/cli
+file - 74 src/a.rs
+file - 75 src/cli.rs
+file - 5 src/lib.rs
+file - 76 src/cli/render.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/stdout.tsv
+dir src/cli
+file - 79 src/a.rs
+file - 75 src/cli.rs
+file - 5 src/lib.rs
+file - 76 src/cli/render.rs
+arg 6
+arg 7
+code 0
+stdout 80
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 81 scripts/ratchets/stdout.tsv
+file - 82 src/a.rs
+file - 83 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 84
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 81 scripts/ratchets/stdout.tsv
+file - 82 src/a.rs
+file - 83 src/b.rs
+file - 5 src/lib.rs
+arg 85
+arg 86
+arg 87
+arg 7
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 78 scripts/ratchets/stdout.tsv
+after-file - 82 src/a.rs
+after-file - 83 src/b.rs
+after-file - 5 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/stdout.tsv
+file - 82 src/a.rs
+file - 83 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/stdout.tsv
+file - 88 src/a.rs
+file - 83 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 89
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/stdout.tsv
+file - 88 src/a.rs
+file - 83 src/b.rs
+file - 5 src/lib.rs
+arg 85
+arg 86
+arg 87
+arg 7
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 78 scripts/ratchets/stdout.tsv
+after-file - 88 src/a.rs
+after-file - 83 src/b.rs
+after-file - 5 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 90 src/a.rs
+file - 5 src/lib.rs
+file - 91 src/store.rs
+arg 6
+arg 7
+code 1
+stdout 92
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/wall-clock.tsv
+file - 90 src/a.rs
+file - 5 src/lib.rs
+file - 91 src/store.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 78 scripts/ratchets/wall-clock.tsv
+file - 93 src/a.rs
+file - 5 src/lib.rs
+file - 91 src/store.rs
+arg 6
+arg 7
+code 0
+stdout 94
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 95 scripts/ratchets/wall-clock.tsv
+file - 96 src/a.rs
+file - 97 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 98
+stderr 2
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 95 scripts/ratchets/wall-clock.tsv
+file - 99 src/a.rs
+file - 97 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 100
+stderr 2
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 95 scripts/ratchets/wall-clock.tsv
+file - 99 src/a.rs
+file - 97 src/b.rs
+file - 5 src/lib.rs
+arg 85
+arg 101
+arg 87
+arg 7
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 102 scripts/ratchets/wall-clock.tsv
+after-file - 99 src/a.rs
+after-file - 97 src/b.rs
+after-file - 5 src/lib.rs
+end
+case ratchets copied
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 102 scripts/ratchets/wall-clock.tsv
+file - 96 src/a.rs
+file - 97 src/b.rs
+file - 5 src/lib.rs
+arg 85
+arg 101
+arg 87
+arg 7
+code 0
+stdout 2
+stderr 2
+after-dir crates
+after-dir scripts
+after-dir src
+after-file - 0 Cargo.toml
+after-dir crates/core
+after-dir crates/core/src
+after-file - 1 crates/core/Cargo.toml
+after-file - 2 crates/core/src/lib.rs
+after-dir scripts/ratchets
+after-file - 103 scripts/ratchets/wall-clock.tsv
+after-file - 96 src/a.rs
+after-file - 97 src/b.rs
+after-file - 5 src/lib.rs
+end
+case ratchets tree
+dir crates
+dir scripts
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir scripts/ratchets
+file - 103 scripts/ratchets/wall-clock.tsv
+file - 96 src/a.rs
+file - 97 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end

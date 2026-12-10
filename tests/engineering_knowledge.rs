@@ -419,7 +419,7 @@ fn the_knowledge_check_requires_each_principle_criterion_to_name_a_check_or_conv
     let root = knowledge_copy("crit-script");
     let standard = root.join("docs/engineering-standard.md");
     let text = fs::read_to_string(&standard).unwrap();
-    let replacement = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | `scripts/ratchets.py`. |";
+    let replacement = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | `scripts/fixed-sleeps.py`. |";
     fs::write(&standard, text.replace(original_row, replacement)).unwrap();
     let (_, report) = python(&[
         "scripts/knowledge-check.py",

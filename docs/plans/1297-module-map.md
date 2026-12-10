@@ -42,7 +42,7 @@ The owner delegated the technical choices, approved seven destinations subject t
 
 On 7 December 2026 the layout ratchet began failing a top-level module that the module map's table doesn't place in its layer, as a namespace or in the Holds cell of the namespace it will move into. A `namespace` row alone no longer admits a new top-level module. The table now lists `tmux`, `refactor` and `swarm`, and `cli` holds `task_skills`.
 
-The dependency checker's role parser accepts two or three components (`MAX_DEPTH = 3`). It distinguishes `hook::between_steps::watch_turn` from `hook::between_steps`. The trusted size check reads `src/cli/task_skills.rs` and resolves its embeds from that directory. The watcher move and the installed-registry move are complete. [Dependency checker](../../scripts/ratchets/rules/_common.py) · [Installed skill size check](../../scripts/skill-size.py)
+The dependency checker's role parser accepts two or three components (`MAX_DEPTH = 3`). It distinguishes `hook::between_steps::watch_turn` from `hook::between_steps`. The trusted size check reads `src/cli/task_skills.rs` and resolves its embeds from that directory. The watcher move and the installed-registry move are complete. [Dependency checker](../../tools/gate-checks/src/rules/common.rs) · [Installed skill size check](../../scripts/skill-size.py)
 
 ### What moved in this branch
 

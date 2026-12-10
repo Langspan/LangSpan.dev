@@ -77,7 +77,7 @@ pub fn pattern_check(root: &str, uses: &Uses, rule: &PatternRule) -> Outcome {
         } else if count < allowed {
             let table = rule.table.unwrap_or("None");
             improvements.push(format!(
-                "{table}: {path} has {count} {} uses, allowlist {allowed}; run `python3 -I -B scripts/ratchets.py --tighten {table}`",
+                "{table}: {path} has {count} {} uses, allowlist {allowed}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {table}`",
                 rule.label
             ));
         }

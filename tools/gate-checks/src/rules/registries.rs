@@ -216,7 +216,7 @@ pub fn check(root: &str) -> Outcome {
             ));
         } else if actual < cap {
             improvements.push(format!(
-                "{path}: {actual} {what}, ceiling {cap}; run `python3 -I -B scripts/ratchets.py --tighten {REGISTRIES}`"
+                "{path}: {actual} {what}, ceiling {cap}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {REGISTRIES}`"
             ));
         }
     }
