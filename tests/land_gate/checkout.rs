@@ -67,4 +67,18 @@ fn a_stale_non_empty_entry_at_the_old_checkout_name_neither_blocks_nor_is_remove
             left.display()
         );
     }
+    let old_prefix = format!("{}-", stale.file_name().unwrap().to_str().unwrap());
+    let gates_own_left: Vec<String> = fs::read_dir(&w.base)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            name.strip_prefix(&old_prefix)
+                .is_some_and(|rest| rest.contains('-'))
+        })
+        .collect();
+    assert_eq!(
+        gates_own_left,
+        Vec::<String>::new(),
+        "the gate removes its own checkouts"
+    );
 }

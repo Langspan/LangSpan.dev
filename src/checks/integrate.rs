@@ -1336,7 +1336,7 @@ pub(crate) fn with_checkout<T>(
     body: impl FnOnce(&Path) -> Result<T, crate::Error>,
 ) -> Result<T, crate::Error> {
     let own = OwnTempDir::new("check")?;
-    let dir = own.path();
+    let dir = own.path().join("checkout");
     let path = dir.to_str().ok_or("temporary directory is not UTF-8")?;
     let added = git::network(
         root,
@@ -1344,7 +1344,7 @@ pub(crate) fn with_checkout<T>(
         deadline,
     );
     let result = match added {
-        Ok((status, _)) if status.success() => body(dir),
+        Ok((status, _)) if status.success() => body(&dir),
         Ok((_, said)) => Err(format!(
             "Git could not create a temporary checkout of the combined result. Git said: \"{said}\""
         )
