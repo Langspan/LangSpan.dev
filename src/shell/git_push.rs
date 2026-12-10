@@ -293,7 +293,8 @@ fn push_at(words: &[Word]) -> Option<usize> {
     let mut at = 1;
     while let Some(word) = words.get(at) {
         match word.text.as_str() {
-            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--config-env" => at += 2,
+            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--config-env"
+            | "--super-prefix" => at += 2,
             text if text.starts_with('-') => at += 1,
             "push" => return Some(at),
             _ => return None,
@@ -464,6 +465,9 @@ mod tests {
             "nohup bash +c 'git push'",
             "time sh -c 'git push'",
             "stdbuf -oL python3 -c 'import os; os.system(\"git push\")'",
+            "git --super-prefix x push",
+            "git --super-prefix x/ push origin trunk",
+            "true && git --super-prefix x push",
         ]
         .into_iter()
         .filter(|command| git_push(command).is_ok())
