@@ -280,3 +280,216 @@ fn public_config_refusal_names_the_mode_and_repairs_it_from_its_shell_line() {
         .unwrap_or_else(|| panic!("{text}"));
     check_shell_repair(&c, repair);
 }
+
+fn write_confirmation(state: &Path, request_id: &str, command: &Value) {
+    let path = state.join("owner-confirm.json");
+    let body = serde_json::json!({"request_id": request_id, "command": command});
+    fs::write(&path, serde_json::to_vec(&body).unwrap()).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+}
+
+#[test]
+fn an_owner_confirmation_carries_out_the_one_request_it_names_once() {
+    let c = Coordinator::start("confirm");
+    let config = c.state().join("config.json");
+    let frame = br#"{"version":10,"request_id":"rm-1","command":{"op":"workspace_remove","workspace_id":"app"}}
+"#;
+    let command = serde_json::json!({"op":"workspace_remove","workspace_id":"app"});
+
+    write_confirmation(&c.state(), "rm-other", &command);
+    assert_refused(&c.send(frame), "workspace_remove", &config);
+    write_confirmation(
+        &c.state(),
+        "rm-1",
+        &serde_json::json!({"op":"workspace_remove","workspace_id":"other"}),
+    );
+    assert_refused(&c.send(frame), "workspace_remove", &config);
+
+    write_confirmation(&c.state(), "rm-1", &command);
+    let reply = c.send(frame);
+    assert_ne!(reply["outcome"]["code"], "owner_grant_off", "{reply}");
+    assert!(
+        !c.state().join("owner-confirm.json").exists(),
+        "a confirmation is used up by the request it names"
+    );
+    assert_refused(&c.send(frame), "workspace_remove", &config);
+    let log = fs::read_to_string(c.base.join("daemon.log")).unwrap();
+    assert!(
+        log.lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .any(|line| line["event"] == "owner_grant_confirmed" && line["request_id"] == "rm-1"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_confirmation_others_can_write_confirms_nothing() {
+    let c = Coordinator::start("confirm-public");
+    let frame = br#"{"version":10,"request_id":"rm-1","command":{"op":"workspace_remove","workspace_id":"app"}}
+"#;
+    write_confirmation(
+        &c.state(),
+        "rm-1",
+        &serde_json::json!({"op":"workspace_remove","workspace_id":"app"}),
+    );
+    fs::set_permissions(
+        c.state().join("owner-confirm.json"),
+        fs::Permissions::from_mode(0o622),
+    )
+    .unwrap();
+    assert_refused(
+        &c.send(frame),
+        "workspace_remove",
+        &c.state().join("config.json"),
+    );
+}
+
+fn cli(c: &Coordinator, args: &[&str], input: &[u8]) -> std::process::Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--state-dir")
+        .arg(c.state())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn workspace_listed(c: &Coordinator, id: &str) -> bool {
+    let output = cli(c, &["workspace", "list", "--json"], b"");
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .contains(&format!("\"{id}\""))
+}
+
+fn add_workspace(c: &Coordinator, id: &str) {
+    let root = c.base.join(id);
+    fs::create_dir_all(&root).unwrap();
+    let request_id = format!("add-{id}");
+    let output = cli(
+        c,
+        &[
+            "workspace",
+            "add",
+            id,
+            root.to_str().unwrap(),
+            "--request-id",
+            &request_id,
+        ],
+        b"",
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(workspace_listed(c, id));
+}
+
+#[test]
+fn an_agent_without_a_terminal_gets_the_refusal_and_no_prompt_even_with_yes_piped_in() {
+    let c = Coordinator::start("agent");
+    add_workspace(&c, "app");
+    let output = cli(
+        &c,
+        &[
+            "workspace",
+            "remove",
+            "app",
+            "--apply",
+            "--request-id",
+            "r1",
+        ],
+        b"yes\n",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let (stdout, stderr) = (
+        String::from_utf8(output.stdout).unwrap(),
+        String::from_utf8(output.stderr).unwrap(),
+    );
+    assert!(stdout.contains("owner_grant_off"), "{stdout}");
+    assert!(!stdout.contains("Type yes"), "{stdout}");
+    assert!(!stderr.contains("Type yes"), "{stderr}");
+    assert!(!c.state().join("owner-confirm.json").exists());
+    assert!(workspace_listed(&c, "app"));
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn typed_at_a_script_pseudo_terminal_after_the_prompt(
+    c: &Coordinator,
+    args: &[&str],
+    answer: &[u8],
+) -> String {
+    let binary = env!("CARGO_BIN_EXE_langspan");
+    let state = c.state();
+    let mut command = Command::new("script");
+    #[cfg(target_os = "macos")]
+    command
+        .args(["-q", "/dev/null", binary, "--state-dir"])
+        .arg(&state)
+        .args(args);
+    #[cfg(target_os = "linux")]
+    {
+        let quoted: Vec<String> = [binary, "--state-dir", state.to_str().unwrap()]
+            .iter()
+            .chain(args)
+            .map(|word| format!("'{word}'"))
+            .collect();
+        command.args(["-qec", &quoted.join(" "), "/dev/null"]);
+    }
+    let mut child = command
+        .env("LANGSPAN_AUTOSTART", "off")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    let mut shown = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        let read = std::io::Read::read(&mut stdout, &mut chunk).unwrap();
+        shown.extend_from_slice(&chunk[..read]);
+        if read == 0 || String::from_utf8_lossy(&shown).contains("as the owner: ") {
+            break;
+        }
+    }
+    let _ = stdin.write_all(answer);
+    let _ = stdin.flush();
+    std::io::Read::read_to_end(&mut stdout, &mut shown).unwrap();
+    drop(stdin);
+    child.wait().unwrap();
+    String::from_utf8_lossy(&shown).into_owned()
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn the_owner_at_a_terminal_confirms_with_yes_or_declines_and_keeps_the_refusal() {
+    let c = Coordinator::start("tty");
+    add_workspace(&c, "app");
+    let remove = [
+        "workspace",
+        "remove",
+        "app",
+        "--apply",
+        "--request-id",
+        "r1",
+    ];
+
+    let declined = typed_at_a_script_pseudo_terminal_after_the_prompt(&c, &remove, b"no\n");
+    assert!(
+        declined.contains("ends a workspace's sessions, notes and messages"),
+        "{declined}"
+    );
+    assert!(declined.contains("Type yes"), "{declined}");
+    assert!(declined.contains("owner_grant_off"), "{declined}");
+    assert!(workspace_listed(&c, "app"), "{declined}");
+    assert!(!c.state().join("owner-confirm.json").exists());
+
+    let confirmed = typed_at_a_script_pseudo_terminal_after_the_prompt(&c, &remove, b"yes\n");
+    assert!(confirmed.contains("Type yes"), "{confirmed}");
+    assert!(!confirmed.contains("owner_grant_off"), "{confirmed}");
+    assert!(!workspace_listed(&c, "app"), "{confirmed}");
+    assert!(!c.state().join("owner-confirm.json").exists());
+}

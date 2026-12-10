@@ -166,6 +166,10 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
     let text = String::from_utf8(output.stdout).unwrap();
     let line = line_with(&text, "Workspace app: its root");
     assert!(line.contains("no longer exists"), "{line}");
+    assert!(
+        line.contains("`langspan workspace remove 'app' --apply --request-id 'remove-app'`"),
+        "doctor names the exact command that removes a stale workspace (issue #1267): {line}"
+    );
     assert!(!line.starts_with("ok "), "{line}");
 }
 

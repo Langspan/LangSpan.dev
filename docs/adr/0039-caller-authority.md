@@ -69,9 +69,25 @@ on stderr. A refusal records no event or receipt, so the owner retries with the
 same request ID. The error is an ordinary error reply, so no protocol version
 changes. The setting is not on the wire, in a hook or in an MCP tool: a
 confined caller that can reach the socket but can't write the state directory
-can't turn it on. Confirmation on a terminal was the other choice; the
-coordinator can't tell whether its client has a person at a terminal, so it
-would be the client's own claim.
+can't turn it on.
+
+**The owner can confirm one owner grant at a terminal instead**
+([issue #1267](https://github.com/Langspan/LangSpan.dev/issues/1267), 10
+December 2026). The coordinator can't tell whether its client has a person at
+a terminal, so a terminal is never the authority itself. When the CLI gets
+`owner_grant_off` and its stdin, stdout and stderr are all a terminal, it asks
+once, naming the command and what it does. Only a typed `yes` confirms. The CLI
+then writes `owner-confirm.json` in the state directory, owner-only, naming the
+request ID and the exact command, and sends the same request again. The
+coordinator carries out a request only if that file is this user's, owner-only,
+and names that request ID and command. The request uses the file up, and the
+CLI removes a file the coordinator didn't use. So the authority is still the
+right to write the state directory, as for `config.json`. A confined caller
+that can reach the socket but can't write there can't confirm. Hooks and the
+MCP server never prompt, and an agent's tool call or a pipe isn't a terminal,
+so it gets the refusal unchanged, with no prompt. An unconfined process of the
+owner could fake a terminal, but it could also edit `config.json`, so this
+grants it nothing new.
 
 ## STRIDE at the socket
 

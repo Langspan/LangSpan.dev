@@ -395,10 +395,12 @@ fn workspace_status_findings(
     for workspace in state.workspaces().values() {
         let id = &workspace.workspace_id;
         if !std::path::Path::new(&workspace.root).is_dir() {
+            let quoted = crate::install::quote(id);
+            let request_id = crate::install::quote(&format!("remove-{id}"));
             note(
                 false,
                 format!(
-                    "Workspace {id}: its root {:?} no longer exists.",
+                    "Workspace {id}: its root {:?} no longer exists, so the workspace is stale. Remove it with `langspan workspace remove {quoted} --apply --request-id {request_id}`.",
                     workspace.root
                 ),
             );

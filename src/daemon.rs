@@ -1339,6 +1339,7 @@ mod unix {
     }
 }
 
+pub use connection::with_owner_confirmation;
 pub use request_id::{coordinator_wire_id, internal_request_id, wake_step_request_id};
 pub use unix::run;
 
