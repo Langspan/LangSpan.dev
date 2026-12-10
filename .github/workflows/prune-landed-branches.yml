@@ -32,6 +32,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write # delete branch refs through the API
+      pull-requests: read # skip a branch an open pull request uses
     steps:
       - name: Check out trunk with every branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,6 +49,8 @@ jobs:
           set -euo pipefail
           cutoff=$(( $(date +%s) - 86400 ))
           printf '## Prune landed branches\n\nDry run: %s\n\n' "$DRY_RUN" >> "$GITHUB_STEP_SUMMARY"
+          echo 'A branch landed by fast-forward shows nothing in `git cherry`, so it is never deleted here; delete it by hand.' >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
           while read -r branch tip committed; do
             case "$branch" in
               HEAD | trunk | main | cla-signatures | dependabot/*) continue ;;

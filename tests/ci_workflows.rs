@@ -5715,7 +5715,7 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
 }
 
 #[test]
-fn prune_landed_branches_runs_with_contents_write_only_and_no_python() {
+fn prune_landed_branches_writes_only_contents_reads_pull_requests_and_runs_no_python() {
     let text = workflow("prune-landed-branches.yml");
     assert!(text.contains("\non:\n  schedule:\n"), "{text}");
     assert!(
@@ -5728,7 +5728,7 @@ fn prune_landed_branches_runs_with_contents_write_only_and_no_python() {
     let prune = job(&text, "prune");
     assert!(
         prune.contains(
-            "    permissions:\n      contents: write # delete branch refs through the API\n    steps:\n"
+            "    permissions:\n      contents: write # delete branch refs through the API\n      pull-requests: read # skip a branch an open pull request uses\n    steps:\n"
         ),
         "{prune}"
     );
@@ -5925,7 +5925,12 @@ esac
         deletions,
         "DELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed\n"
     );
-    assert!(summary.starts_with("## Prune landed branches\n\nDry run: false\n"));
+    assert!(
+        summary.starts_with(
+            "## Prune landed branches\n\nDry run: false\n\nA branch landed by fast-forward shows nothing in `git cherry`, so it is never deleted here; delete it by hand.\n\n"
+        ),
+        "{summary}"
+    );
     assert!(
         summary.ends_with(&format!("- `DELETED landed {landed}`\n")),
         "{summary}"
