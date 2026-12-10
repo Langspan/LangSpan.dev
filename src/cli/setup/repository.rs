@@ -66,8 +66,22 @@ fn existing(root: &Path, config: &gate::Config, source: &str) -> Result<(), Erro
     );
     release(root, &config.remote)?;
     println!("  Landing check  {}", literal(check_text(&config.gate)?));
+    quarantine_line(config);
     println!("This repository already has a landing policy.");
+    if config.quarantine.is_none() {
+        println!(
+            r#"To let landings continue while a listed flaky test fails, add "quarantine": "{QUARANTINE}" to {POLICY} and commit {QUARANTINE} containing:"#
+        );
+        println!(r#"  {{"version": 1, "tests": []}}"#);
+    }
     Ok(())
+}
+
+fn quarantine_line(config: &gate::Config) {
+    match &config.quarantine {
+        Some(path) => println!("  Quarantine     {}", literal(path)),
+        None => println!("  Quarantine     Off"),
+    }
 }
 
 fn plain_word(word: &str) -> bool {
@@ -271,10 +285,7 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
         literal(&config.onto)
     );
     println!("  Landing check  {}", literal(check_text(&config.gate)?));
-    match &config.quarantine {
-        Some(path) => println!("  Quarantine     {}", literal(path)),
-        None => println!("  Quarantine     Off"),
-    }
+    quarantine_line(&config);
     println!("  Auto-promote   Off");
     if yes("Create this landing policy? [y/N] ")? {
         create::policy(root, &bytes)

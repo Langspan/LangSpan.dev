@@ -763,6 +763,12 @@ fn a_quarantined_failure_lands_named_and_a_stale_entry_fails_until_removed() {
         "{}",
         log()
     );
+    assert!(
+        text(&refused).contains("the quarantine of graph flaky expired on")
+            && text(&refused).contains("remove its entry"),
+        "{}",
+        text(&refused)
+    );
     assert_eq!(
         runs().lines().count(),
         ran,
