@@ -331,7 +331,7 @@ const NOT_VALID: &str = "option {option} is not valid for this command";
 /// Makes `dir` ready for `form`: the root, two homes and the state
 /// directory each command line expects. `dir/owner` is the home it runs in,
 /// not `dir/home`: a pinned message showing a path under it would then read
-/// as a real home path to `scripts/content-check.py`.
+/// as a real home path to `gate-checks content`.
 pub(crate) fn prepare(form: &str, dir: &Path) {
     std::fs::create_dir_all(dir.join("root")).unwrap();
     std::fs::create_dir_all(dir.join("owner/.claude")).unwrap();
