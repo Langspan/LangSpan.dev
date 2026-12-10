@@ -72,34 +72,11 @@ fn defines_fn_ignores_messages_and_doc_comments() {
 
 #[test]
 fn no_ratchet_grows_past_its_baseline() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let reference = Command::new("python3")
-        .args(["-I", "-B", "scripts/ratchets.py", "--check", "."])
-        .current_dir(root)
-        .output()
-        .expect("the ratchet check needs python3 on PATH");
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&reference.stdout),
-        String::from_utf8_lossy(&reference.stderr)
-    );
+    let (passed, report) = python(&["scripts/ratchets.py", "--check", "."]);
     eprintln!("{report}");
-    assert!(reference.status.success(), "{report}");
-    let rust = Command::new(shared_gate_checks())
-        .args(["ratchets", "--check", "."])
-        .current_dir(root)
-        .output()
-        .expect("run gate-checks ratchets");
-    assert_eq!(
-        (rust.status.code(), &rust.stdout, &rust.stderr),
-        (
-            reference.status.code(),
-            &reference.stdout,
-            &reference.stderr
-        ),
-        "gate-checks ratchets --check . must print exactly what scripts/ratchets.py --check . prints"
-    );
+    assert!(passed, "{report}");
 
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut sources = Vec::new();
     test_sources(&root.join("tests"), &mut sources);
     let mut own: Vec<String> = sources
@@ -380,6 +357,154 @@ const PARITY_IS_SLOW_BECAUSE: &str =
 const BUILDS_ARE_SLOW_BECAUSE: &str =
     "each case builds its own variant of tools/gate-checks with cargo";
 
+struct ParityGroup {
+    filters: &'static [&'static str],
+    class: &'static str,
+    count: usize,
+}
+
+const PLANTED_NAMESPACES: ParityGroup = ParityGroup {
+    filters: &["planted_namespaces"],
+    class: "PlantedParity",
+    count: 1,
+};
+const PLANTED_EXEC_COMMENTS_SUPPRESSIONS: ParityGroup = ParityGroup {
+    filters: &[
+        "planted_exec_modes",
+        "planted_comments",
+        "planted_suppressions",
+    ],
+    class: "PlantedParity",
+    count: 3,
+};
+const PLANTED_OTHERS: ParityGroup = ParityGroup {
+    filters: &[
+        "pinned_comparison_count",
+        "planted_indexing",
+        "planted_interface",
+        "planted_io_and_clock",
+        "planted_lib_aliases",
+        "planted_planted_slices",
+        "planted_registries",
+        "planted_restricted_apis",
+        "planted_scripts_owners",
+        "planted_signatures",
+        "planted_size_and_surface",
+        "planted_src_top_level",
+    ],
+    class: "PlantedParity",
+    count: 12,
+};
+const RATCHET_FIXTURES: ParityGroup = ParityGroup {
+    filters: &[
+        "parity_binary_is_built_outside_the_user_cache",
+        "lexer_fixtures_match_python",
+        "non_ascii_neighbours_of_word_boundaries",
+        "comment_lines_of_every_counted_file",
+    ],
+    class: "GateChecksParity",
+    count: 4,
+};
+const CONTENT_REAL_TREE: ParityGroup = ParityGroup {
+    filters: &["test_the_real_tree_matches_python_in_tree_mode"],
+    class: "ContentParity",
+    count: 1,
+};
+const CONTENT_REAL_TREE_COMMITTED: ParityGroup = ParityGroup {
+    filters: &["test_the_real_tree_matches_python_in_committed_mode"],
+    class: "ContentParity",
+    count: 1,
+};
+const CONTENT_PLANTED: ParityGroup = ParityGroup {
+    filters: &[
+        "every_category_matches",
+        "clean_trees_licences",
+        "requires_a_blocklist",
+        "non_ascii_neighbours_and_case_folding",
+    ],
+    class: "ContentParity",
+    count: 4,
+};
+const BUILD_CASES: [&str; 6] = [
+    "test_an_older_tree_runs_its_own_code_and_stale_keys_are_pruned",
+    "test_the_build_env_drops_ad_hoc_cargo_settings",
+    "test_a_build_past_its_deadline_stops_its_group_and_leaves_no_cargo",
+    "test_killing_the_build_step_group_mid_build_leaves_no_cargo",
+    "test_reuse_waits_for_the_build_lock_and_a_lock_wait_respects_the_deadline",
+    "test_a_build_holds_only_its_own_key",
+];
+const PARITY_GROUPS: [&ParityGroup; 7] = [
+    &PLANTED_NAMESPACES,
+    &PLANTED_EXEC_COMMENTS_SUPPRESSIONS,
+    &PLANTED_OTHERS,
+    &RATCHET_FIXTURES,
+    &CONTENT_REAL_TREE,
+    &CONTENT_REAL_TREE_COMMITTED,
+    &CONTENT_PLANTED,
+];
+const PARITY_SUITE_TESTS: usize = 32;
+const LIST_PARITY_TESTS: &str = "import sys, unittest
+sys.path.insert(0, 'scripts/ratchets')
+
+
+def flat(suite):
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from flat(test)
+        else:
+            yield test
+
+
+for test in flat(unittest.TestLoader().loadTestsFromName('parity_gate_checks')):
+    print(test.id())
+";
+
+#[test]
+fn every_gate_checks_parity_test_runs_in_exactly_one_nextest_test() {
+    let (passed, report) = python(&["-c", LIST_PARITY_TESTS]);
+    assert!(passed, "{report}");
+    let ids: Vec<&str> = report
+        .lines()
+        .filter(|line| line.starts_with("parity_gate_checks."))
+        .collect();
+    assert_eq!(ids.len(), PARITY_SUITE_TESTS, "{report}");
+    let mut groups: Vec<(&[&str], &str, usize)> = PARITY_GROUPS
+        .iter()
+        .map(|g| (g.filters, g.class, g.count))
+        .collect();
+    let single: Vec<[&str; 1]> = BUILD_CASES.iter().map(|case| [*case]).collect();
+    groups.extend(single.iter().map(|case| (&case[..], "GateChecksBuild", 1)));
+    for id in &ids {
+        let owners: Vec<&str> = groups
+            .iter()
+            .flat_map(|g| g.0.iter().copied())
+            .filter(|filter| id.contains(filter))
+            .collect();
+        assert_eq!(owners.len(), 1, "{id} is run by {owners:?}");
+    }
+    for (filters, class, count) in &groups {
+        let mine: Vec<&&str> = ids
+            .iter()
+            .filter(|id| filters.iter().any(|filter| id.contains(filter)))
+            .collect();
+        assert_eq!(mine.len(), *count, "{filters:?}: {mine:?}");
+        let prefix = format!("parity_gate_checks.{class}.");
+        assert!(
+            mine.iter().all(|id| id.starts_with(&prefix)),
+            "{class}: {mine:?}"
+        );
+    }
+}
+
+fn gate_checks_parity(group: &ParityGroup) {
+    gate_checks_suite(
+        group.filters,
+        group.class,
+        group.count,
+        PARITY_IS_SLOW_BECAUSE,
+    );
+}
+
 fn gate_checks_suite(filters: &[&str], class: &str, count: usize, why: &str) {
     let shared = shared_parity_cache();
     let isolated = class == "GateChecksBuild";
@@ -426,99 +551,61 @@ fn gate_checks_suite(filters: &[&str], class: &str, count: usize, why: &str) {
 
 #[test]
 fn slow_gate_checks_planted_namespace_cases_match_python() {
-    gate_checks_suite(
-        &["planted_namespaces"],
-        "PlantedParity",
-        1,
-        PARITY_IS_SLOW_BECAUSE,
-    );
+    gate_checks_parity(&PLANTED_NAMESPACES);
 }
 
 #[test]
 fn slow_gate_checks_planted_exec_mode_comment_and_suppression_cases_match_python() {
-    gate_checks_suite(
-        &[
-            "planted_exec_modes",
-            "planted_comments",
-            "planted_suppressions",
-        ],
-        "PlantedParity",
-        3,
-        PARITY_IS_SLOW_BECAUSE,
-    );
+    gate_checks_parity(&PLANTED_EXEC_COMMENTS_SUPPRESSIONS);
 }
 
 #[test]
 fn slow_gate_checks_other_planted_ratchet_cases_match_python() {
-    gate_checks_suite(
-        &[
-            "pinned_comparison_count",
-            "planted_indexing",
-            "planted_interface",
-            "planted_io_and_clock",
-            "planted_lib_aliases",
-            "planted_planted_slices",
-            "planted_registries",
-            "planted_restricted_apis",
-            "planted_scripts_owners",
-            "planted_signatures",
-            "planted_size_and_surface",
-            "planted_src_top_level",
-        ],
-        "PlantedParity",
-        12,
-        PARITY_IS_SLOW_BECAUSE,
-    );
+    gate_checks_parity(&PLANTED_OTHERS);
 }
 
 #[test]
 fn slow_gate_checks_ratchets_match_python_on_fixtures_and_comment_lines() {
-    gate_checks_suite(
-        &[
-            "parity_binary_is_built_outside_the_user_cache",
-            "lexer_fixtures_match_python",
-            "non_ascii_neighbours_of_word_boundaries",
-            "comment_lines_of_every_counted_file",
-        ],
-        "GateChecksParity",
-        4,
-        PARITY_IS_SLOW_BECAUSE,
+    gate_checks_parity(&RATCHET_FIXTURES);
+}
+
+#[test]
+fn slow_gate_checks_ratchets_match_python_on_the_real_tree() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let reference = Command::new("python3")
+        .args(["-I", "-B", "scripts/ratchets.py", "--check", "."])
+        .current_dir(root)
+        .output()
+        .expect("the ratchet check needs python3 on PATH");
+    let rust = Command::new(shared_gate_checks())
+        .args(["ratchets", "--check", "."])
+        .current_dir(root)
+        .output()
+        .expect("run gate-checks ratchets");
+    assert_eq!(
+        (rust.status.code(), &rust.stdout, &rust.stderr),
+        (
+            reference.status.code(),
+            &reference.stdout,
+            &reference.stderr
+        ),
+        "slow because {PARITY_IS_SLOW_BECAUSE}: gate-checks ratchets --check . must print exactly what scripts/ratchets.py --check . prints"
     );
 }
 
 #[test]
 fn slow_gate_checks_content_matches_python_on_the_real_tree_in_tree_mode() {
-    gate_checks_suite(
-        &["test_the_real_tree_matches_python_in_tree_mode"],
-        "ContentParity",
-        1,
-        PARITY_IS_SLOW_BECAUSE,
-    );
+    gate_checks_parity(&CONTENT_REAL_TREE);
 }
 
 #[test]
 fn slow_gate_checks_content_matches_python_on_the_real_tree_in_committed_mode() {
-    gate_checks_suite(
-        &["test_the_real_tree_matches_python_in_committed_mode"],
-        "ContentParity",
-        1,
-        PARITY_IS_SLOW_BECAUSE,
-    );
+    gate_checks_parity(&CONTENT_REAL_TREE_COMMITTED);
 }
 
 #[test]
 fn slow_gate_checks_content_matches_python_on_planted_trees() {
-    gate_checks_suite(
-        &[
-            "every_category_matches",
-            "clean_trees_licences",
-            "requires_a_blocklist",
-            "non_ascii_neighbours_and_case_folding",
-        ],
-        "ContentParity",
-        4,
-        PARITY_IS_SLOW_BECAUSE,
-    );
+    gate_checks_parity(&CONTENT_PLANTED);
 }
 
 const GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE: &str =
@@ -583,34 +670,32 @@ fn gate_checks_build_case(name: &str) {
 
 #[test]
 fn slow_gate_checks_build_runs_its_own_tree_and_prunes_stale_keys() {
-    gate_checks_build_case("test_an_older_tree_runs_its_own_code_and_stale_keys_are_pruned");
+    gate_checks_build_case(BUILD_CASES[0]);
 }
 
 #[test]
 fn slow_gate_checks_build_drops_ad_hoc_cargo_settings() {
-    gate_checks_build_case("test_the_build_env_drops_ad_hoc_cargo_settings");
+    gate_checks_build_case(BUILD_CASES[1]);
 }
 
 #[test]
 fn slow_gate_checks_build_past_its_deadline_leaves_no_cargo() {
-    gate_checks_build_case("test_a_build_past_its_deadline_stops_its_group_and_leaves_no_cargo");
+    gate_checks_build_case(BUILD_CASES[2]);
 }
 
 #[test]
 fn slow_gate_checks_killed_build_step_leaves_no_cargo() {
-    gate_checks_build_case("test_killing_the_build_step_group_mid_build_leaves_no_cargo");
+    gate_checks_build_case(BUILD_CASES[3]);
 }
 
 #[test]
 fn slow_gate_checks_reuse_waits_for_the_build_lock_within_its_deadline() {
-    gate_checks_build_case(
-        "test_reuse_waits_for_the_build_lock_and_a_lock_wait_respects_the_deadline",
-    );
+    gate_checks_build_case(BUILD_CASES[4]);
 }
 
 #[test]
 fn slow_gate_checks_build_holds_only_its_own_key() {
-    gate_checks_build_case("test_a_build_holds_only_its_own_key");
+    gate_checks_build_case(BUILD_CASES[5]);
 }
 
 #[test]

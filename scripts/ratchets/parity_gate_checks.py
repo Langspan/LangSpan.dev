@@ -98,11 +98,11 @@ def ratchet_root(args):
     return None
 
 
-def ratchets_parity(argv, copy=True):
+def ratchets_parity(argv):
     args = list(argv[1:])
     at = ratchet_root(args)
     with tempfile.TemporaryDirectory() as left, tempfile.TemporaryDirectory() as right:
-        if at is not None and os.path.isdir(args[at]) and copy and args[0] != "--check":
+        if at is not None and os.path.isdir(args[at]) and args[0] != "--check":
             source = args[at]
             mine, theirs = list(args), list(args)
             shutil.copytree(source, os.path.join(left, "t"), symlinks=True)
@@ -111,7 +111,7 @@ def ratchets_parity(argv, copy=True):
             cwd = left
         else:
             mine = theirs = args
-            cwd = left if copy else str(REPO)
+            cwd = left
         before = os.getcwd()
         os.chdir(cwd)
         try:
@@ -190,9 +190,6 @@ for _name in PLANTED:
 
 
 class GateChecksParity(unittest.TestCase):
-    def test_the_real_tree_matches_python(self):
-        self.assertIsNone(ratchets_parity(["ratchets.py", "--check", str(REPO)], copy=False))
-
     def test_the_parity_binary_is_built_outside_the_user_cache(self):
         self.assertFalse(Path(binary()).is_relative_to(TIER1["gate_checks_cache"]()))
 
