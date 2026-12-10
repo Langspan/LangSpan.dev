@@ -217,6 +217,62 @@ fn gate_checks_matches_the_python_ratchets_and_content_check() {
     gate_checks_suite("Parity", &[("GateChecksParity", 6), ("ContentParity", 5)]);
 }
 
+const GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE: &str =
+    "they compile tools/gate-checks and its dependencies in a fresh target directory";
+
+#[test]
+fn slow_gate_checks_unit_tests_pass_after_a_cold_build() {
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let target = Cleanup(support::scratch_dir("ls-gc"));
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = Command::new(cargo)
+        .args([
+            "test",
+            "--locked",
+            "--manifest-path",
+            "tools/gate-checks/Cargo.toml",
+        ])
+        .env("CARGO_TARGET_DIR", &target.0)
+        .env_remove("RUSTC_WRAPPER")
+        .env_remove("RUSTC_WORKSPACE_WRAPPER")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("run cargo test for tools/gate-checks");
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.status.success(),
+        "slow because {GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE}: {report}"
+    );
+    assert!(
+        report.contains("test result: ok. 8 passed; 0 failed"),
+        "{report}"
+    );
+    for test in [
+        "py::tests::every_pattern_in_the_tool_translates_and_compiles",
+        "py::tests::syntax_the_translation_does_not_model_is_refused",
+        "py::tests::only_patterns_with_a_word_boundary_view_the_haystack",
+        "py::tests::a_hay_views_once_however_many_searches_and_slices_use_it",
+        "lex::tests::stripping_does_not_rescan_the_source_per_token",
+        "source::tests::str_ids_view_the_source_once",
+        "rules::exec_modes::tests::write_scans_view_each_file_a_fixed_number_of_times",
+        "rules::stderr_json::tests::typed_bindings_view_the_source_once",
+    ] {
+        assert!(
+            report.contains(&format!("test {test} ... ok")),
+            "{test}: {report}"
+        );
+    }
+}
+
 #[test]
 fn gate_checks_builds_and_caches_its_binary_safely() {
     gate_checks_suite("GateChecksBuild", &[("GateChecksBuild", 6)]);
