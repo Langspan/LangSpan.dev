@@ -207,6 +207,45 @@ test('staging refuses checksums that are not one whole release', () => {
   }
 });
 
+function listing(version) {
+  let sums = `${'0'.repeat(64)}  install.sh\n`;
+  for (const [index, [, , target]] of PLATFORMS.entries()) {
+    sums += `${String(index).repeat(64)}  langspan-v${version}-${target}.tar.gz\n${'f'.repeat(64)}  langspan-v${version}-${target}.cdx.json\n`;
+  }
+  return sums;
+}
+
+test('a release or prerelease listing pins its version and each target archive', () => {
+  for (const version of ['9.9.9', '0.54.1-next.20261210153000.ab12cd3', '0.54.1-next.20261210153000.gab12cd3', '1.0.0-rc-aarch64.1']) {
+    const { version: pinnedVersion, archives } = pinned(listing(version));
+    assert.equal(pinnedVersion, version);
+    assert.deepEqual(
+      archives,
+      Object.fromEntries(PLATFORMS.map(([, , target], index) => [target, { name: `langspan-v${version}-${target}.tar.gz`, digest: String(index).repeat(64) }])),
+    );
+  }
+  const file = path.join(base, 'next-SHA256SUMS');
+  fs.writeFileSync(file, listing('0.54.1-next.20261210153000.ab12cd3'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(staged('next', file), 'package.json'), 'utf8'));
+  assert.equal(manifest.version, '0.54.1-next.20261210153000.ab12cd3');
+});
+
+test('a malformed version in an archive name is not pinned', () => {
+  const good = 'langspan-v0.54.1-next.1-x86_64-apple-darwin.tar.gz';
+  const sums = listing('0.54.1-next.1');
+  for (const bad of ['langspan-v0.54.1--x86_64-apple-darwin.tar.gz', 'langspan-v0.54.1-next..1-x86_64-apple-darwin.tar.gz', 'langspan-v0.54.1-next.-x86_64-apple-darwin.tar.gz', 'langspan-v0.54.1-ne/xt.1-x86_64-apple-darwin.tar.gz', 'langspan-v0.54.1-next_1-x86_64-apple-darwin.tar.gz', 'langspan-v0.54.1-next.01-x86_64-apple-darwin.tar.gz','langspan-v0.54-next.1-x86_64-apple-darwin.tar.gz', 'langspan-v0.54.1+build.1-x86_64-apple-darwin.tar.gz', 'langspan-v0.54.1-next.1-x86_64-apple-darwin.tar.gz.sig']) {
+    assert.throws(() => pinned(sums.replace(good, bad)), /lists no archive for x86_64-apple-darwin/, bad);
+  }
+});
+
+test('an archive for another target counts toward the one version a listing may have', () => {
+  const extra = (name) => `${'a'.repeat(64)}  ${name}\n`;
+  for (const [version, other] of [['9.9.9', '6.6.6'], ['9.9.9', '9.9.9-next.1'], ['0.54.1-next.1', '0.54.1-next.2'], ['0.54.1-next.1', '0.54.1']]) {
+    assert.throws(() => pinned(listing(version) + extra(`langspan-v${other}-riscv64gc-unknown-linux-gnu.tar.gz`)), /archives of 2 versions/, `${version} with ${other}`);
+    assert.equal(pinned(listing(version) + extra(`langspan-v${version}-riscv64gc-unknown-linux-gnu.tar.gz`)).version, version);
+  }
+});
+
 test('MAX_ARCHIVE_BYTES matches scripts/install.sh', () => {
   const installer = fs.readFileSync(path.join(PACKAGE, '..', '..', 'scripts', 'install.sh'), 'utf8');
   const match = installer.match(/download "\$base\/\$archive" "\$tmp\/\$archive" (\d+)/);
