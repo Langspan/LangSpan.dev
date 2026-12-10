@@ -15,7 +15,7 @@ langspan-windows = { path = "crates/langspan-windows" }
 
 [package]
 name = "langspan"
-version = "0.56.0"
+version = "0.57.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
