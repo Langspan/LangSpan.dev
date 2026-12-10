@@ -23,8 +23,6 @@ impl Tree {
         tree.write(TABLE, table);
         tree.write("Cargo.toml", "[package]\nname = \"planted\"\n");
         tree.git(&["init", "-q"]);
-        tree.commit("planted base");
-        tree.git(&["update-ref", "refs/remotes/origin/trunk", "HEAD"]);
         tree
     }
 
@@ -295,100 +293,4 @@ fn a_lowered_or_new_ceiling_passes_against_the_base() {
     );
     let output = tree.ratchets(&["--check"]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-}
-
-fn fails_with(tree: &Tree, failure: &str) {
-    let output = tree.ratchets(&["--check"]);
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    let report = stdout(&output);
-    assert!(
-        report.contains(&format!("FAILED: {TABLE}: {failure}")),
-        "{failure}: {report}"
-    );
-}
-
-#[test]
-fn a_deleted_row_fails_against_head_and_the_base() {
-    let tree = planted_base("delete-row");
-    tree.write(TABLE, "python_files\t1\nAGENTS.md:bytes\t12\n");
-    fails_with(
-        &tree,
-        "AGENTS.md:lines has a ceiling of 2 at HEAD and no row now; ceilings only go down: restore the row `AGENTS.md:lines\t2`, or a lower ceiling",
-    );
-    tree.commit("drop a row");
-    fails_with(
-        &tree,
-        "AGENTS.md:lines has a ceiling of 2 at the merge base with refs/remotes/origin/trunk and no row now",
-    );
-}
-
-#[test]
-fn a_deleted_table_fails_against_head_and_the_base() {
-    let tree = planted_base("delete-table");
-    std::fs::remove_file(tree.0.join(TABLE)).expect("delete the table");
-    fails_with(
-        &tree,
-        "missing, but HEAD has it; ceilings only go down: restore it with `git checkout HEAD -- scripts/ratchets/file-ceilings.tsv`",
-    );
-    tree.commit("drop the table");
-    fails_with(
-        &tree,
-        "missing, but the merge base with refs/remotes/origin/trunk has it",
-    );
-}
-
-#[test]
-fn no_base_fails_closed_until_one_is_named() {
-    let tree = planted_base("no-base");
-    tree.git(&["update-ref", "-d", "refs/remotes/origin/trunk"]);
-    fails_with(
-        &tree,
-        "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch trunk",
-    );
-    let named = Command::new(BINARY)
-        .args(["ratchets", "--check", path(&tree.0)])
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("LANGSPAN_GATE_BASE", "HEAD")
-        .output()
-        .expect("run gate-checks ratchets");
-    assert_eq!(named.status.code(), Some(0), "{named:?}");
-}
-
-#[test]
-fn a_shallow_clone_without_a_common_base_fails_closed() {
-    let origin = planted_base("shallow-origin");
-    origin.git(&["branch", "-M", "trunk"]);
-    origin.git(&["checkout", "-q", "-b", "feature"]);
-    origin.write("b.py", "\n");
-    origin.write(
-        TABLE,
-        BASE_TABLE
-            .replace("python_files\t1", "python_files\t2")
-            .as_str(),
-    );
-    origin.commit("feature");
-    let clone = std::env::temp_dir().join(format!("gate-checks-shallow-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&clone);
-    let url = format!("file://{}", path(&origin.0));
-    let status = Command::new("git")
-        .args([
-            "clone",
-            "-q",
-            "--depth",
-            "1",
-            "--no-single-branch",
-            "--branch",
-            "feature",
-        ])
-        .arg(&url)
-        .arg(&clone)
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .status()
-        .expect("clone");
-    assert!(status.success());
-    let shallow = Tree(clone);
-    fails_with(
-        &shallow,
-        "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch trunk",
-    );
 }

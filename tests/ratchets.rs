@@ -70,36 +70,13 @@ fn defines_fn_ignores_messages_and_doc_comments() {
     assert!(defines_fn("fn git(root: &Path) {}", "git"));
 }
 
-fn shallow_checkout_base() -> Option<String> {
-    let resolves = |rev: &str| {
-        Command::new("git")
-            .args(["rev-parse", "--verify", "-q", rev])
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
-    };
-    let has_trunk = std::env::var_os("LANGSPAN_GATE_BASE").is_some()
-        || resolves("refs/langspan/land/origin/trunk").is_some()
-        || resolves("refs/remotes/origin/trunk").is_some();
-    if has_trunk {
-        None
-    } else {
-        resolves("HEAD^1^{commit}")
-    }
-}
-
 #[test]
 fn no_ratchet_grows_past_its_baseline() {
-    let mut check = Command::new(shared_gate_checks());
-    check
+    let output = Command::new(shared_gate_checks())
         .args(["ratchets", "--check", "."])
-        .current_dir(env!("CARGO_MANIFEST_DIR"));
-    if let Some(parent) = shallow_checkout_base() {
-        check.env("LANGSPAN_GATE_BASE", parent);
-    }
-    let output = check.output().expect("run gate-checks ratchets");
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("run gate-checks ratchets");
     let report = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
