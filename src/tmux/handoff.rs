@@ -8,6 +8,32 @@ pub(crate) enum Visit {
 }
 
 impl Tmux {
+    fn any_locally_tagged(
+        &self,
+        window: &str,
+        panes: &[&str],
+        swarm_id: &str,
+    ) -> Result<bool, TmuxError> {
+        for pane in panes {
+            match self.pane_swarm_tag(pane) {
+                Ok(tag) if tag.as_deref() == Some(swarm_id) => return Ok(true),
+                Ok(_) => {}
+                Err(error) => {
+                    let closed_since_listing = self
+                        .run(
+                            "list-panes",
+                            &["list-panes", "-t", window, "-F", "#{pane_id}"],
+                        )
+                        .is_ok_and(|live| !live.lines().any(|live_pane| live_pane == *pane));
+                    if !closed_since_listing {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub(crate) fn opened(
         &self,
         swarm_id: &str,
@@ -141,14 +167,7 @@ impl Tmux {
             })
             .collect();
         inherited_matches.sort_by_key(|pane| *pane != terminal.control_pane);
-        let mut confirmed = false;
-        for pane in inherited_matches {
-            if self.pane_swarm_tag(pane)?.as_deref() == Some(swarm_id) {
-                confirmed = true;
-                break;
-            }
-        }
-        if !confirmed {
+        if !self.any_locally_tagged(&window, &inherited_matches, swarm_id)? {
             return Err(TmuxError::InvalidArgument(
                 "Cannot confirm the recorded swarm window.".into(),
             ));
@@ -252,13 +271,13 @@ mod tests {
         found
     }
 
-    #[test]
-    fn visit_skips_an_inherited_tag_on_an_earlier_pane() {
+    fn swarm_window_under_global_tag(label: &str) -> Option<(Server, Tmux, CreatedPane)> {
         if !tmux_available() {
             eprintln!("skipped: tmux 3.2 or later is not available on this machine");
-            return;
+            return None;
         }
-        let root = std::env::temp_dir().join(format!("ls1315-{}", std::process::id()));
+        let name = format!("ls1315{label}-{}", std::process::id());
+        let root = std::env::temp_dir().join(&name);
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("t")).unwrap();
         std::fs::create_dir_all(root.join("h")).unwrap();
@@ -274,7 +293,7 @@ mod tests {
         let server = Server {
             root: root.clone(),
             env: env.clone(),
-            socket: format!("ls1315-{}", std::process::id()),
+            socket: name,
         };
 
         server.raw(&["-f", "/dev/null", "new-session", "-d", "-s", "decoy"]);
@@ -290,6 +309,49 @@ mod tests {
         let control = tmux
             .open_swarm_window(SWARM, &root, (80, 24), &spec)
             .unwrap();
+        Some((server, tmux, control))
+    }
+
+    #[test]
+    fn a_candidate_pane_closed_since_listing_is_skipped() {
+        let Some((server, tmux, control)) = swarm_window_under_global_tag("c") else {
+            return;
+        };
+        let window = control.window_id.as_str();
+        let closed = server.raw(&[
+            "split-window",
+            "-d",
+            "-t",
+            &control.pane_id,
+            "-P",
+            "-F",
+            "#{pane_id}",
+            "--",
+            "sleep",
+            "30",
+        ]);
+        server.raw(&["kill-pane", "-t", &closed]);
+        assert!(tmux.pane_swarm_tag(&closed).is_err());
+
+        let found = tmux.any_locally_tagged(window, &[&closed, &control.pane_id], SWARM);
+        assert!(
+            matches!(found, Ok(true)),
+            "a closed candidate must not abort the search: {found:?}"
+        );
+        let found = tmux.any_locally_tagged(window, &[&closed], SWARM);
+        assert!(matches!(found, Ok(false)), "{found:?}");
+        let found = tmux.any_locally_tagged("@9999", &[&closed], SWARM);
+        assert!(
+            found.is_err(),
+            "an error that is not a closed pane must propagate: {found:?}"
+        );
+    }
+
+    #[test]
+    fn visit_skips_an_inherited_tag_on_an_earlier_pane() {
+        let Some((server, tmux, control)) = swarm_window_under_global_tag("v") else {
+            return;
+        };
         let forged = server.raw(&[
             "split-window",
             "-b",
@@ -327,6 +389,7 @@ mod tests {
             control_pane: control.pane_id.clone(),
             window_id: control.window_id.clone(),
         };
+        let env = server.env.clone();
         let caller_outside_server_never_attaches = TmuxEnv {
             tmux: None,
             ..env.clone()
