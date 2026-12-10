@@ -5,3 +5,6 @@ paths:
   .github/workflows/macos-postmerge.yml:
     ignore:
       - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"'
+  .github/workflows/trunk-red-close.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"'

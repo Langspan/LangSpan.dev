@@ -15,12 +15,18 @@ name: trunk-red close
 #   4. every commit github-actions reported red in the issue (`Hold promotion
 #      at SHA`) comes before that green commit, and is not it;
 #   5. trunk has not reverted the fixing commit;
-#   6. this workflow has not closed the issue for that fixing commit before.
-#      A reopened issue therefore stays open until a new fixing commit is
-#      green or someone closes it.
+#   6. the issue was not closed after this workflow's comment for that
+#      fixing commit. A reopened issue therefore stays open until a new
+#      fixing commit is green or someone closes it.
 # The comment names the fixing commit and the green commit. It is posted
-# before the close: when the close fails the run fails, the issue stays open
-# and rule 6 leaves it to a person.
+# before the close. When the close fails the run fails and the issue stays
+# open; the next run finds the comment and no close after it, and closes
+# without a second comment.
+#
+# The job shares the reports' concurrency group (the trunk-red jobs of
+# check.yml and macos-postmerge.yml), so no red report is written while it
+# reads and closes. It also reads the issue again just before it comments
+# and closes, and applies rule 4 to what it finds.
 #
 # Schedules and workflow_run start the default branch's (main's) copy, so
 # this workflow closes nothing until it reaches main. A manual run is a dry
@@ -41,9 +47,6 @@ on:
         type: boolean
         default: true
 permissions: {}
-concurrency:
-  group: trunk-red-close
-  cancel-in-progress: false
 jobs:
   # A workflow_run of the Rust checks or Windows runs on trunk; macOS
   # post-merge runs on a schedule, so its head is main. Only this
@@ -65,6 +68,9 @@ jobs:
       actions: read # the check runs and the macOS marker artifacts
       contents: read
       issues: write # comment on a trunk-red issue and close it
+    concurrency:
+      group: trunk-red
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,6 +126,11 @@ jobs:
           # What github-actions wrote, as the land gate reads it; text
           # people wrote in the issue is ignored.
           bot='def bot: (.author.login // "") | IN("app/github-actions", "github-actions", "github-actions[bot]");'
+          reported_red() {
+            jq -r "$bot"'
+              ., .comments[] | select(bot) | .body // ""
+              | scan("Hold promotion at `([0-9a-f]{7,40})`") | .[0]' <<< "$1"
+          }
 
           for n in $issues; do
             grep -Eqx '[0-9]+' <<< "$n" || { echo "unexpected issue number: $n" >&2; exit 1; }
@@ -131,12 +142,7 @@ jobs:
               continue
             fi
             issue=$(gh issue view "$n" --json author,body,comments)
-            reds=$(jq -r "$bot"'
-              ., .comments[] | select(bot) | .body // ""
-              | scan("Hold promotion at `([0-9a-f]{7,40})`") | .[0]' <<< "$issue")
-            closed_for=$(jq -r "$bot"'
-              .comments[] | select(bot) | .body // ""
-              | scan("<!-- trunk-red-close ([0-9a-f]{40}) -->") | .[0]' <<< "$issue")
+            reds=$(reported_red "$issue")
             red_commits=
             unknown=
             for red in $reds; do
@@ -150,11 +156,24 @@ jobs:
 
             closing=
             green=
+            commented=
             for fix in $fixes; do
-              # Rule 6.
-              if grep -Fqx "$fix" <<< "$closed_for"; then
-                say "#$n: already closed once for $fix and open again; left open. Land a new fixing commit or close it by hand."
-                continue
+              # Rule 6: this workflow's comment for the fix, and whether the
+              # issue was closed after it. A comment with no close after it
+              # is a close that failed, so this run closes.
+              commented=$(jq -r --arg fix "$fix" "$bot"'
+                [.comments[] | select(bot)
+                 | select((.body // "") | contains("<!-- trunk-red-close \($fix) -->"))
+                 | .createdAt | if type == "string" then . else error("a comment without createdAt") end]
+                | max // empty' <<< "$issue")
+              if [ -n "$commented" ]; then
+                closes=$(gh api "repos/$GH_REPO/issues/$n/events?per_page=100" --paginate \
+                  --jq '.[] | select(.event == "closed") | .created_at')
+                closed=$(sort <<< "$closes" | tail -n 1)
+                if [ -n "$closed" ] && [[ ! "$closed" < "$commented" ]]; then
+                  say "#$n: already closed once for $fix and open again; left open. Land a new fixing commit or close it by hand."
+                  continue
+                fi
               fi
               # Rule 5.
               reverted=$(git log --format=%H -F --grep="This reverts commit $fix." "$fix..$trunk")
@@ -204,11 +223,37 @@ jobs:
               printf 'If trunk is still red, reopen this issue. It then stays open until a new fixing commit is green or someone closes it.\n'
             } > "$body"
             if [ "$DRY_RUN" = true ]; then
-              say "Dry run: would close #$n (fixing commit $closing, green commit $green) with this comment:"
-              cat "$body"
+              if [ -n "$commented" ]; then
+                say "Dry run: would close #$n (fixing commit $closing, green commit $green) without a second comment."
+              else
+                say "Dry run: would close #$n (fixing commit $closing, green commit $green) with this comment:"
+                cat "$body"
+              fi
               continue
             fi
-            gh issue comment "$n" --body-file "$body"
+
+            # Rule 4 again, on the issue as it is now: a report written
+            # since the first read keeps it open.
+            issue=$(gh issue view "$n" --json author,body,comments)
+            reds=$(reported_red "$issue")
+            arrived=
+            for red in $reds; do
+              commit=$(git rev-parse --verify -q "$red^{commit}") || { arrived=$red; break; }
+              if [ "$commit" = "$green" ] || ! git merge-base --is-ancestor "$commit" "$green"; then
+                arrived=$red
+                break
+              fi
+            done
+            if [ -n "$arrived" ]; then
+              say "#$n: $arrived was reported red while this run checked, and does not come before the green commit $green; left open."
+              continue
+            fi
+
+            if [ -n "$commented" ]; then
+              say "#$n: the comment for $closing is there and no close followed it, so closing without a second comment."
+            else
+              gh issue comment "$n" --body-file "$body"
+            fi
             gh issue close "$n"
             say "Closed #$n: fixing commit $closing, green commit $green."
           done

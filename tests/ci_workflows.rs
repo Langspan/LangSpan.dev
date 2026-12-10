@@ -938,7 +938,14 @@ listed() { case " $1 " in *" $2 "*) echo 1 ;; *) echo 0 ;; esac; }
 macos='{"path":".github/workflows/macos-postmerge.yml","head_repository":{"full_name":"o/r"},"head_branch":"main","event":"schedule","status":"completed","conclusion":"success"}'
 case "$call" in
   "issue list "*) json=$STUB_ISSUES ;;
-  "issue view "*) json=$(cat "$STUB_DIR/issue-$number.json") ;;
+  "issue view "*)
+    file="$STUB_DIR/issue-$number.json"
+    if [ -e "$STUB_DIR/viewed-$number" ] && [ -e "$STUB_DIR/issue-$number.late.json" ]; then
+      file="$STUB_DIR/issue-$number.late.json"
+    fi
+    : > "$STUB_DIR/viewed-$number"
+    json=$(cat "$file") ;;
+  "api "*"/issues/$STUB_EVENTS_OF/events?per_page=100 --paginate"*) json=${STUB_EVENTS:-[]} ;;
   "issue comment "*)
     cat "$body" >> "$STUB_DIR/comments-$number"
     echo "comment $number" >> "$STUB_DIR/writes"
@@ -999,16 +1006,31 @@ impl RedTrunk {
     }
 
     fn report(&self, logins_and_bodies: &[(&str, &str)]) {
+        self.report_as("issue-7.json", logins_and_bodies);
+    }
+
+    fn report_once_the_run_has_read_the_issue(&self, logins_and_bodies: &[(&str, &str)]) {
+        self.report_as("issue-7.late.json", logins_and_bodies);
+    }
+
+    fn report_as(&self, file: &str, logins_and_bodies: &[(&str, &str)]) {
         let comments: Vec<serde_json::Value> = logins_and_bodies
             .iter()
-            .map(|(login, body)| serde_json::json!({"author": {"login": login}, "body": body}))
+            .enumerate()
+            .map(|(second, (login, body))| {
+                serde_json::json!({
+                    "author": {"login": login},
+                    "body": body,
+                    "createdAt": format!("2026-12-01T00:00:{second:02}Z"),
+                })
+            })
             .collect();
         let issue = serde_json::json!({
             "author": {"login": "app/github-actions"},
             "body": red_report(&self.red, "Linux failure"),
             "comments": comments,
         });
-        fs::write(self.bin.join("issue-7.json"), issue.to_string()).unwrap();
+        fs::write(self.bin.join(file), issue.to_string()).unwrap();
     }
 
     fn run(&self, green: &[&str], env: &[(&str, &str)]) -> std::process::Output {
@@ -1029,6 +1051,7 @@ impl RedTrunk {
             .env("REF", "refs/heads/main")
             .env("STUB_DIR", &self.bin)
             .env("STUB_ISSUES", OPEN_TRUNK_RED_7)
+            .env("STUB_EVENTS_OF", "7")
             .env("STUB_LINUX", &green)
             .env("STUB_WINDOWS", &green)
             .env("STUB_MACOS", &green)
@@ -1199,14 +1222,21 @@ fn trunk_red_close_fails_closed_when_an_api_call_fails() {
     let out = trunk.run(&[&fix], &[("STUB_FAIL", "issue close")]);
     assert!(!out.status.success(), "{out:?}");
     assert_eq!(trunk.writes(), "comment 7\n");
-    trunk.report(&[("github-actions", &trunk.comments())]);
-    let stdout = trunk.ran(&[&fix], &[]);
-    assert!(stdout.contains("close it by hand"), "{stdout}");
+    let posted = trunk.comments();
+    trunk.report(&[("github-actions", &posted)]);
+    let out = trunk.run(&[&fix], &[("STUB_FAIL", "issues/7/events")]);
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(trunk.writes(), "comment 7\n");
+
+    let closed_before_the_comment = r#"[{"event":"closed","created_at":"2026-11-30T00:00:00Z"},{"event":"reopened","created_at":"2026-11-30T00:01:00Z"}]"#;
+    let stdout = trunk.ran(&[&fix], &[("STUB_EVENTS", closed_before_the_comment)]);
+    assert!(stdout.contains("without a second comment"), "{stdout}");
     assert_eq!(
         trunk.writes(),
-        "comment 7\n",
-        "after a failed close the next run neither comments again nor closes"
+        "comment 7\nclose 7\n",
+        "after a failed close the next run closes"
     );
+    assert_eq!(trunk.comments(), posted);
 }
 
 #[test]
@@ -1219,13 +1249,17 @@ fn trunk_red_close_posts_no_second_comment_and_leaves_a_reopened_issue_to_a_new_
     let first = trunk.comments();
     let reopened_with_the_first_runs_comment = [("github-actions", first.as_str())];
     trunk.report(&reopened_with_the_first_runs_comment);
-    let stdout = trunk.ran(&[&fix], &[]);
+    let closed_then_reopened = (
+        "STUB_EVENTS",
+        r#"[{"event":"closed","created_at":"2026-12-01T00:00:00Z"},{"event":"reopened","created_at":"2026-12-01T00:05:00Z"}]"#,
+    );
+    let stdout = trunk.ran(&[&fix], &[closed_then_reopened]);
     assert!(stdout.contains("already closed once"), "{stdout}");
     assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
     assert_eq!(trunk.comments(), first);
 
     let again = trunk.land("fix: repair trunk again\n\nFixes-trunk-red: #7");
-    trunk.ran(&[&fix, &again], &[]);
+    trunk.ran(&[&fix, &again], &[closed_then_reopened]);
     assert_eq!(trunk.writes(), "comment 7\nclose 7\ncomment 7\nclose 7\n");
     assert!(
         trunk
@@ -1313,6 +1347,45 @@ fn trunk_red_close_does_not_count_a_fix_that_trunk_reverted() {
 }
 
 #[test]
+fn trunk_red_close_keeps_the_issue_open_when_a_red_report_arrives_while_it_runs() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    let broken = trunk.land("feat: break trunk again");
+    let arrived = red_report(&broken, "macOS post-merge failure");
+    trunk.report_once_the_run_has_read_the_issue(&[("github-actions", &arrived)]);
+    let stdout = trunk.ran(&[&fix], &[]);
+    assert!(stdout.contains("while this run checked"), "{stdout}");
+    assert_eq!(trunk.writes(), "", "{stdout}");
+}
+
+#[test]
+fn trunk_red_close_reads_the_fixing_commit_and_the_29_newest_trunk_commits_after_it() {
+    let trunk = RedTrunk::new();
+    let fix = trunk.land(REPAIR);
+    let later: Vec<String> = (1..=30)
+        .map(|n| trunk.land(&format!("docs: {n}")))
+        .collect();
+    trunk.ran(&[&later[0]], &[]);
+    assert_eq!(trunk.writes(), "", "the 30th commit back is past the cap");
+    trunk.ran(&[&later[1]], &[]);
+    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
+    assert!(
+        trunk
+            .comments()
+            .contains(&format!("Green commit: `{}`", later[1]))
+    );
+
+    let trunk = RedTrunk::new();
+    let fix_far_behind = trunk.land(REPAIR);
+    for n in 1..=30 {
+        trunk.land(&format!("docs: {n}"));
+    }
+    trunk.ran(&[&fix_far_behind], &[]);
+    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
+    assert_ne!(fix, fix_far_behind);
+}
+
+#[test]
 fn trunk_red_close_reads_trunk_alone_with_issues_write_and_the_green_rule_next_uses() {
     let name = "trunk-red-close.yml";
     let text = workflow(name);
@@ -1325,9 +1398,29 @@ fn trunk_red_close_reads_trunk_alone_with_issues_write_and_the_green_rule_next_u
     assert!(text.contains(
         "\n  workflow_dispatch:\n    inputs:\n      dry_run:\n        description: Print what would be closed and close nothing\n        type: boolean\n        default: true\n"
     ));
-    assert!(
-        text.contains("\nconcurrency:\n  group: trunk-red-close\n  cancel-in-progress: false\n")
+    let job_concurrency = |file: &str, id: &str| {
+        let text = job(&workflow(file), id);
+        let (_, block) = text
+            .split_once("\n    concurrency:\n")
+            .unwrap_or_else(|| panic!("{file}: job {id} has no concurrency block"));
+        block
+            .lines()
+            .take_while(|line| line.starts_with("      "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let reporters = job_concurrency("check.yml", "trunk-red");
+    assert_eq!(reporters, "      group: trunk-red\n      queue: max");
+    assert_eq!(
+        job_concurrency("macos-postmerge.yml", "trunk-red"),
+        reporters
     );
+    assert_eq!(
+        job_concurrency(name, "close"),
+        reporters,
+        "the close waits its turn behind each red report, and a report behind it"
+    );
+    assert!(!text.contains("\nconcurrency:"), "{name}: one group only");
     for trigger in [
         "pull_request",
         "push:",
@@ -1352,8 +1445,13 @@ fn trunk_red_close_reads_trunk_alone_with_issues_write_and_the_green_rule_next_u
         "github.event.workflow_run.head_repository.full_name == github.repository",
     ] {
         assert!(kick.contains(condition), "next.yml: {condition}");
-        assert!(close.contains(condition), "{name}: {condition}");
     }
+    assert!(
+        close.contains(
+            "\n    if: >-\n      github.repository == 'Langspan/LangSpan.dev'\n      && (github.event_name == 'schedule'\n          || github.event_name == 'workflow_dispatch'\n          || (github.event_name == 'workflow_run'\n              && github.event.workflow_run.conclusion == 'success'\n              && contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)\n              && github.event.workflow_run.head_repository.full_name == github.repository))\n    runs-on: "
+        ),
+        "{close}"
+    );
     let permissions: Vec<&str> = close
         .lines()
         .skip_while(|line| *line != "    permissions:")

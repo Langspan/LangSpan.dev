@@ -226,8 +226,8 @@ Tier 1 refuses a landing while the repository it lands to has an open issue
 labeled `trunk-red`. It reads the repository from the URL of the remote that
 `.langspan/land.json` names (`origin` by default) and asks `gh issue list`.
 The check runs beside the other lanes and has 10 s in all, so it adds no time
-to a passing gate, and an open issue stops the gate at once. Until the owner
-closes the issue, only reverts may land. Every commit in the landing must:
+to a passing gate, and an open issue stops the gate at once. Until the issue
+is closed, only reverts may land. Every commit in the landing must:
 
 - carry a line `Fixes-trunk-red: #N` naming an open `trunk-red` issue;
 - say `This reverts commit SHA.`, as `git revert` writes it, for a commit
@@ -469,18 +469,30 @@ directory contains the candidate. The check record names both trees.
 
 Every push to `trunk` starts the full Linux lane on GitHub. A failed run
 opens or updates one issue labeled `trunk-red`. The owner chooses a repair
-or revert and closes the issue after the repaired postsubmit passes.
+or revert. `.github/workflows/trunk-red-close.yml` closes the issue once the
+repair is green.
 
-`.github/workflows/trunk-red-close.yml` closes the issue for a repair that
-carries `Fixes-trunk-red: #N`. It waits until that commit, or a later trunk
-commit that contains it, has passed Linux, Windows and macOS post-merge, and
-until every commit reported red in the issue comes before that green commit.
-Its comment names both commits. It closes only an open issue labeled
-`trunk-red`, and it skips a repair that trunk reverted. If you reopen the
-issue, it stays open until a new repair is green or you close it. The
-workflow runs from `main`, so it starts closing issues after the promotion
-that carries it. Dispatch it by hand for a dry run that prints what it would
-close.
+The workflow closes the issue for a repair that carries
+`Fixes-trunk-red: #N`. It waits until that commit, or a later trunk commit
+that contains it, has passed Linux, Windows and macOS post-merge, and until
+every commit reported red in the issue comes before that green commit. Its
+comment names both commits. It closes only an open issue labeled
+`trunk-red`. The workflow runs from `main`, so it starts closing issues
+after the promotion that carries it. Dispatch it by hand for a dry run that
+prints what it would close.
+
+Four cases leave the issue open on a green trunk. Each run's summary says
+which one applies:
+
+- The green commit was itself reported red in the issue, for example after
+  a rerun passed. The issue closes when a later trunk commit is green, or
+  you close it.
+- Trunk reverted the repair and a later commit landed it again without the
+  line. Land a commit that carries `Fixes-trunk-red: #N`, or close the
+  issue.
+- A report in the issue names a commit that trunk lacks. Close the issue.
+- You reopened the issue after the workflow closed it. Land a new commit
+  that carries the line, or close the issue.
 
 Claude Code sessions in this repository can close an issue as completed only
 on green trunk CI. A `PreToolUse` hook in `.claude/settings.json` runs
