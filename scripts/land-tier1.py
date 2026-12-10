@@ -26,7 +26,7 @@ STEPS = (
     ("always", 2, "python3 -I -B scripts/model-refs.py"),
     ("always", 2, "python3 -I -B scripts/skill-size.py"),
 )
-SOLO_STEPS = (
+FIXTURE_STEPS_WITHOUT_GATE_CHECKS = (
     ("always", 20, "python3 -I -B scripts/ratchets.py --check ."),
     ("always", 24, "python3 -I -B scripts/content-check.py --committed ."),
 )
@@ -279,7 +279,7 @@ def plan(paths):
 
     seconds, cmd = CARGO_CHECK
     cargo = [(seconds, cmd.split() + package_args(rust))] if rust else []
-    solo = gate_checks_lanes() or [[step] for step in selected(SOLO_STEPS)]
+    solo = gate_checks_lanes() or [[step] for step in selected(FIXTURE_STEPS_WITHOUT_GATE_CHECKS)]
     return [list(selected(STEPS)), cargo] + solo + [[step] for step in contract_steps(paths)]
 
 
