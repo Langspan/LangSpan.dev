@@ -4,6 +4,8 @@ name: Prune landed branches
 # - it is not trunk, main, cla-signatures or a dependabot/* branch;
 # - `git cherry origin/trunk <branch>` lists at least one commit already on
 #   trunk (`-`) and none missing from it (`+`);
+# - it holds no merge commit trunk lacks, since `git cherry` skips merges and a
+#   merge can carry content of its own;
 # - its tip commit is at least 24 hours old;
 # - no open pull request has it as head or base;
 # - its tip is still the commit checked when the deletion is sent.
@@ -66,6 +68,9 @@ jobs:
             on_trunk=$(grep -c '^-' <<< "$cherry" || true)
             off_trunk=$(grep -c '^+' <<< "$cherry" || true)
             if [ "$on_trunk" -lt 1 ] || [ "$off_trunk" -ne 0 ]; then
+              continue
+            fi
+            if [ -n "$(git rev-list --merges "origin/trunk..$tip")" ]; then
               continue
             fi
             as_head=$(gh pr list --state open --head "$branch" --json number --jq length)

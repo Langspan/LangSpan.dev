@@ -5742,6 +5742,7 @@ fn prune_landed_branches_writes_only_contents_reads_pull_requests_and_runs_no_py
         "cutoff=$(( $(date +%s) - 86400 ))",
         "cherry=$(git cherry origin/trunk \"$tip\")",
         "if [ \"$on_trunk\" -lt 1 ] || [ \"$off_trunk\" -ne 0 ]; then",
+        "if [ -n \"$(git rev-list --merges \"origin/trunk..$tip\")\" ]; then",
         "gh pr list --state open --head \"$branch\" --json number --jq length",
         "line=\"DELETED $branch $tip\"",
         ">> \"$GITHUB_STEP_SUMMARY\"",
@@ -5832,6 +5833,19 @@ fn prune_landed_branches_deletes_only_old_branches_whose_every_commit_is_on_trun
         }
         tips.insert(branch, prune_git(&work, &["rev-parse", "HEAD"], date));
     }
+    prune_git(&work, &["checkout", "-q", "--detach", "trunk"], old);
+    let side = prune_commit(&work, "merged-side", old);
+    prune_git(&work, &["checkout", "-q", "-b", "merged", "trunk"], old);
+    let mainline = prune_commit(&work, "merged-mainline", old);
+    prune_git(&work, &["merge", "--no-ff", "--no-commit", &side], old);
+    fs::write(work.join("merged-unlanded"), "only in the merge\n").unwrap();
+    prune_git(&work, &["add", "merged-unlanded"], old);
+    prune_git(
+        &work,
+        &["commit", "-q", "-m", "merge with new content"],
+        old,
+    );
+    landed_on_trunk.extend([side, mainline]);
     prune_git(&work, &["checkout", "-q", "trunk"], old);
     for sha in &landed_on_trunk {
         prune_git(&work, &["cherry-pick", sha], old + 60);
