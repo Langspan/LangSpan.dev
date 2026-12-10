@@ -1089,7 +1089,7 @@ fn codex_tables_appended_inside_the_block_are_recognized_and_kept_by_install() {
     home.ok(&["uninstall", "--hosts", "codex", "--apply"]);
     assert_eq!(
         fs::read_to_string(&path).unwrap(),
-        format!("{CODEX_CONFIG}{appended}")
+        format!("{CODEX_CONFIG}\n{appended}")
     );
 }
 

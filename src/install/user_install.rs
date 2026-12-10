@@ -509,11 +509,17 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
         )),
         (Some(block), None) => {
             let mut before = lines[..block.begin].concat();
-            let after = foreign + &lines[block.end + 1..].concat();
-            if before.ends_with("\n\n") && (after.is_empty() || after.starts_with(['\n', '\r'])) {
+            let rest = lines[block.end + 1..].concat();
+            let drop_blank = before.ends_with("\n\n")
+                && if foreign.is_empty() {
+                    rest.is_empty()
+                } else {
+                    foreign.starts_with(['\n', '\r'])
+                };
+            if drop_blank {
                 before.pop();
             }
-            Ok(before + &after)
+            Ok(before + &foreign + &rest)
         }
         (None, Some(server)) => {
             let mut out = text.to_owned();
@@ -921,6 +927,16 @@ mod tests {
         );
         assert!(parse_codex(&doubled).is_err());
         assert!(plan_codex(Some(&doubled), Some(&server("/s"))).is_err());
+
+        let block = server("/s").toml_block();
+        for tail in ["\n[foo]\nx = 1\n", "\n# tail\n", "[foo]\nx = 1\n"] {
+            let text = format!("{original}\n{block}{tail}");
+            assert_eq!(
+                plan_codex(Some(&text), None).unwrap(),
+                format!("{original}\n{tail}"),
+                "{tail:?}"
+            );
+        }
     }
 
     #[test]
