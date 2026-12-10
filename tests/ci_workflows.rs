@@ -3427,7 +3427,7 @@ fn linux_test_shards_run_the_parse_engine_cases_of_test_integrity_and_fail_witho
     );
     assert!(
         !job(&check, "macos-tests").contains("LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV"),
-        "the parser wheels are pinned for manylinux only"
+        "only the Linux shards require the parse engine venv"
     );
 }
 

@@ -415,8 +415,8 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       # The parse engine's venv for the cases of tests/test_integrity.py that
       # need it; with LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV they fail, rather
-      # than skip, when it is missing. Its wheels are pinned for manylinux,
-      # so the macOS shards skip those cases.
+      # than skip, when it is missing. Only the Linux shards install it (the
+      # owner's answer to open question 4), so the macOS shards skip them.
       - name: Install the parse engine for tests/test_integrity.py
         env:
           LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
