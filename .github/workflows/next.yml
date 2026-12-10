@@ -30,9 +30,15 @@ name: next pre-release
 # X.Y.Z is the target's Cargo.toml version. evaluate and publish both refuse
 # a version that is not above the last @next.
 #
-# Concurrency: each job before publish has a group that cancels the job of
-# an older run, so a burst of landings collapses into one cut. publish has
-# its own group that never cancels: a publish in progress always finishes.
+# Concurrency: only evaluate cancels an older run's evaluate, so a burst of
+# triggers collapses into one evaluation. Every later job has a group that
+# never cancels a running job: a newer run replaces only one still waiting,
+# so a started cut always finishes. evaluate also stops when an unfinished
+# run is cutting the same target (its next-cut-<sha> artifact), so the
+# macOS post-merge run that ends every 30 minutes starts no second cut.
+# evaluate refuses policy_reviewed_through unless next-policy-review has
+# required reviewers, and a publishing run unless the next environment has
+# a deployment branch policy.
 #
 # A manual run is a dry run unless dry_run is unchecked. A dry run does
 # everything but publish: it evaluates, builds, packs, runs the smoke tests
@@ -71,10 +77,15 @@ jobs:
   evaluate:
     name: Evaluate the @next gates
     # A workflow_run of the Rust checks or Windows runs on trunk; macOS
-    # post-merge runs on a schedule, so its head is main.
+    # post-merge runs on a schedule, so its head is main. Only this
+    # repository's own push, schedule and manual runs start an evaluation:
+    # a fork's pull request from a branch named trunk does not.
     if: >-
       github.repository == 'Langspan/LangSpan.dev'
-      && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+      && (github.event_name != 'workflow_run'
+          || (github.event.workflow_run.conclusion == 'success'
+              && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event)
+              && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -152,34 +163,54 @@ jobs:
           red=$(gh issue list --state open --label trunk-red --limit 1 --json url --jq '.[0].url // empty')
           [ -z "$red" ] || stop "a trunk-red issue is open: $red"
 
-          # Gate 2: the newest candidate green on all three platforms.
+          # Gate 2: the newest candidate green on all three platforms. Each
+          # API call runs as an assignment, so a failed call fails the step
+          # rather than reading as "not green".
           passed() {
             gh api "repos/$GH_REPO/actions/workflows/$1/runs?event=push&branch=trunk&head_sha=$2&status=success&per_page=1" \
               --jq '.total_count'
           }
+          # A green macos-postmerge run of trunk or main, started by its
+          # schedule or a dispatch, as scripts/trunk-hold.py requires: a run
+          # from another branch proves nothing.
           macos_passed() {
             ids=$(gh api "repos/$GH_REPO/actions/artifacts?name=macos-postmerge-$1&per_page=100" \
-              --jq '.artifacts[] | select(.expired == false and .workflow_run.id != null) | .workflow_run.id')
+              --jq '.artifacts[] | select(.expired == false and .workflow_run.id != null) | .workflow_run.id') || exit 1
             for id in $ids; do
               ok=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '
                 .path == ".github/workflows/macos-postmerge.yml"
                 and ((.head_repository.full_name // "") | ascii_downcase) == (env.GH_REPO | ascii_downcase)
-                and .status == "completed" and .conclusion == "success"')
-              [ "$ok" = true ] && return 0
+                and (.head_branch == "main" or .head_branch == "trunk")
+                and (.event == "schedule" or .event == "workflow_dispatch")
+                and .status == "completed" and .conclusion == "success"') || exit 1
+              if [ "$ok" = true ]; then echo true; return; fi
             done
-            return 1
+            echo false
           }
           target=
           for candidate in $candidates; do
-            [ "$(passed check.yml "$candidate")" -gt 0 ] || continue
-            [ "$(passed windows.yml "$candidate")" -gt 0 ] || continue
-            macos_passed "$candidate" || continue
+            linux=$(passed check.yml "$candidate")
+            [ "$linux" -gt 0 ] || continue
+            windows=$(passed windows.yml "$candidate")
+            [ "$windows" -gt 0 ] || continue
+            macos=$(macos_passed "$candidate")
+            [ "$macos" = true ] || continue
             target=$candidate
             break
           done
           [ -n "$target" ] || stop "none of the $(printf '%s\n' "$candidates" | wc -l) trunk commits since the last @next passed Linux, Windows and macOS post-merge"
           out target "$target"
           say "Target: $target, the newest trunk commit since ${previous:-the start} that passed Linux, Windows and macOS post-merge."
+
+          # One cut per target: an unfinished run that marked this target
+          # (the next-cut artifact below) is cutting it already.
+          cuts=$(gh api "repos/$GH_REPO/actions/artifacts?name=next-cut-$target&per_page=100" \
+            --jq '.artifacts[] | select(.workflow_run.id != null) | .workflow_run.id')
+          for id in $cuts; do
+            [ "$id" != "${GITHUB_RUN_ID:-}" ] || continue
+            status=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '.status')
+            [ "$status" = completed ] || stop "run $id is cutting $target already"
+          done
 
           # Gate 4: the hosted policy pause.
           base=$previous
@@ -242,10 +273,33 @@ jobs:
               exit 1
             fi
           fi
+
+          # The environments the approvals rely on must exist and protect;
+          # GitHub would create a missing one unprotected. A failed call fails.
+          if [ -n "$REVIEWED" ]; then
+            reviewers=$(gh api "repos/$GH_REPO/environments/next-policy-review" \
+              --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length')
+            [ "$reviewers" -gt 0 ] ||
+              { echo "policy_reviewed_through needs the next-policy-review environment with required reviewers" >&2; exit 1; }
+          fi
+          if [ "$DRY_RUN" != true ]; then
+            branches=$(gh api "repos/$GH_REPO/environments/next" --jq '.deployment_branch_policy != null')
+            [ "$branches" = true ] ||
+              { echo "publishing needs the next environment with a deployment branch policy" >&2; exit 1; }
+          fi
           out version "$version"
+          printf '%s\n' "$target" > "$RUNNER_TEMP/next-cut"
           out reverts "$(git rev-list --count --since='7 days ago' --grep='^Revert "' "$target")"
           out eligible true
           say "Eligible: $version from $target."
+      # The mark the one-cut-per-target check above reads.
+      - if: steps.gates.outputs.eligible == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: next-cut-${{ steps.gates.outputs.target }}
+          path: ${{ runner.temp }}/next-cut
+          if-no-files-found: error
+          retention-days: 7
 
   # One owner-review issue for the hosted policy pause: opened, or
   # commented on once per target while it is open. A dry run prints it.
@@ -319,7 +373,7 @@ jobs:
       contents: read
     concurrency:
       group: next-build
-      cancel-in-progress: true
+      cancel-in-progress: false
     uses: ./.github/workflows/release-build.yml # zizmor: ignore[self-repository] - run this commit's build
     with:
       ref: ${{ needs.evaluate.outputs.target }}
@@ -338,7 +392,7 @@ jobs:
       contents: read
     concurrency:
       group: next-pack
-      cancel-in-progress: true
+      cancel-in-progress: false
     env:
       VERSION: ${{ needs.evaluate.outputs.version }}
       TARGET_SHA: ${{ needs.evaluate.outputs.target }}
@@ -409,7 +463,7 @@ jobs:
       contents: read
     concurrency:
       group: next-smoke-${{ matrix.platform }}
-      cancel-in-progress: true
+      cancel-in-progress: false
     env:
       VERSION: ${{ needs.evaluate.outputs.version }}
       TARGET: ${{ matrix.target }}
@@ -477,7 +531,7 @@ jobs:
       contents: read
     concurrency:
       group: next-notes
-      cancel-in-progress: true
+      cancel-in-progress: false
     env:
       VERSION: ${{ needs.evaluate.outputs.version }}
       TARGET_SHA: ${{ needs.evaluate.outputs.target }}
@@ -529,9 +583,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The only job that writes. It checks out trunk for git alone and runs
-  # nothing from it. npm trusted publishing (OIDC) and provenance, as
-  # npm-publish.yml; no npm token.
+  # The only job that writes. It checks out nothing and runs only gh and npm
+  # on the downloaded files. npm trusted publishing (OIDC) and provenance,
+  # as npm-publish.yml; no npm token.
   publish:
     name: Publish the @next pre-release
     needs: [evaluate, pack, smoke, notes, policy-review]
