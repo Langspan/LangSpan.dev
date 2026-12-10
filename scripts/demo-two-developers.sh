@@ -79,6 +79,14 @@ until_seen() {
   for _ in $(seq 300); do out=$("$@" 2>&1 || true); case "$out" in *"$needle"*) ok "$what"; return;; esac; sleep 0.2; done
   printf '%s\n' "$out" >&2; fail "$what (never saw: $needle)"
 }
+peer_ref() { printf 'refs/langspan/peers/%s' "$(cat "$BASE/$1-state/participant")"; }
+hub_publication() { g -C "$BASE/hub.git" rev-parse -q --verify "$(peer_ref "$1")" || true; }
+has_read() {
+  local published; published=$(hub_publication "$2")
+  [ -n "$published" ] && [ "$published" = "$(g -C "$BASE/$1" rev-parse -q --verify \
+    "refs/langspan/remote/origin/$(cat "$BASE/$2-state/participant")" || true)" ] && echo read
+}
+published_after() { [ "$(hub_publication "$1")" != "$2" ] && echo published; }
 
 step "Setup: one repository, a shared remote, two developers with their own coordinators"
 g init -q --bare --initial-branch=main "$BASE/hub.git"
@@ -167,6 +175,12 @@ codex_edit bob codex-9 y1 CHANGELOG.md 'changes, rewritten by bob
 owner_grants bob true
 cli bob remote enable app --name Bob --request-id en-b >/dev/null
 owner_grants bob false
+until_seen "bob's coordinator has read alice's current publication" read has_read bob alice
+until_seen "alice's coordinator has read bob's" read has_read alice bob
+ok "a teammate appears once their publication rises while you watch: a first read may be days old"
+hook alice claude-code "$(lifecycle alice claude-1 UserPromptSubmit 'prompt: keep the retries while bob watches')" >/dev/null
+codex_edit bob codex-9 y1b RELEASING.md 'release notes, by bob
+'
 until_seen "bob's coordinator receives alice's publication" 'Teammate "Alice"' cli bob status
 until_seen "alice's coordinator receives bob's" 'Teammate "Bob"' cli alice status
 out=$(hook bob codex "$(lifecycle bob codex-9 SessionStart)")
@@ -206,6 +220,7 @@ g -C "$BASE/hub.git" show main:src/upload.rs | grep -q retries || fail "alice's 
 ok "main on the shared remote holds both changes"
 
 step "8. A coordinator restarts"
+before=$(hub_publication bob)
 kill "$PID_bob"; wait "$PID_bob" 2>/dev/null || true
 r=$(hook bob codex "$(codex_event bob codex-9 PreToolUse y3 NOTES.md)")
 expect "with no coordinator the hook gives no decision and the host proceeds" unavailable "${r%%$'\t'*}"
@@ -213,9 +228,12 @@ expect "with no coordinator the hook gives no decision and the host proceeds" un
 start bob
 out=$(cli bob doctor || true)
 expect "after restart, earlier sessions are reported as not coordinated until they act" 'from before it restarted' "$out"
-until_seen "and bob's coordinator hears alice again" 'Teammate "Alice"' cli bob status
 r=$(hook bob codex "$(codex_event bob codex-9 PreToolUse y4 NOTES.md)")
 expect "bob's session is coordinated again as soon as it acts" admitted "${r%%$'\t'*}"
+until_seen "bob's restarted coordinator publishes, after reading alice's unchanged publication" published published_after bob "$before"
+refute "which it does not show as current" 'Teammate "Alice"' "$(cli bob status)"
+hook alice claude-code "$(lifecycle alice claude-1 UserPromptSubmit 'prompt: carry on while bob restarts')" >/dev/null
+until_seen "and bob's coordinator hears alice again once her publication rises" 'Teammate "Alice"' cli bob status
 
 step "9. The network goes away and comes back"
 mv "$BASE/hub.git" "$BASE/hub-away.git"
