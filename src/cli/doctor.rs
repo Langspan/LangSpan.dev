@@ -386,6 +386,22 @@ pub fn findings(
 
 /// Per-workspace coordinator status findings: directory existence, scan state,
 /// index coverage and remote publication.
+fn stale_episode(id: &str, root: &str) -> String {
+    use crate::ids::sha256::{digest, hex};
+    let digest = digest(format!("{id}\0{root}").as_bytes());
+    hex(digest.first_chunk::<4>().unwrap_or(&[0; 4]))
+}
+
+#[cfg(test)]
+#[test]
+fn a_stale_episode_follows_the_workspace_id_and_root_and_nothing_else() {
+    let first = stale_episode("app", "/work/app");
+    assert_eq!(first.len(), 8);
+    assert_eq!(first, stale_episode("app", "/work/app"));
+    assert_ne!(first, stale_episode("app", "/work/app-again"));
+    assert_ne!(first, stale_episode("other", "/work/app"));
+}
+
 fn workspace_status_findings(
     state_dir: &std::path::Path,
     state: &langspan_core::State,
@@ -396,17 +412,13 @@ fn workspace_status_findings(
         let id = &workspace.workspace_id;
         if !std::path::Path::new(&workspace.root).is_dir() {
             let quoted = crate::install::quote(id);
-            let episode: String = crate::time::clock::utc(crate::store::wall_now_ms())
-                .chars()
-                .filter(char::is_ascii_digit)
-                .take(8)
-                .collect();
+            let episode = stale_episode(id, &workspace.root);
             let move_id = crate::install::quote(&format!("move-{id}-{episode}"));
             let request_id = crate::install::quote(&format!("remove-{id}-{episode}"));
             note(
                 false,
                 format!(
-                    "Workspace {id}: its root {:?} no longer exists, so the workspace is stale. If it moved or its volume is unmounted, run `langspan workspace move {quoted} NEW_ROOT --request-id {move_id}` or mount it. Otherwise remove it, which ends its sessions, notes and messages: `langspan workspace remove {quoted} --apply --request-id {request_id}`.",
+                    "Workspace {id}: its root {:?} no longer exists, so the workspace is stale. If it moved or its volume is unmounted, run `langspan workspace move {quoted} NEW_ROOT --request-id {move_id}` or mount it. Otherwise remove it, which ends its sessions, notes and messages: `langspan workspace remove {quoted} --apply --request-id {request_id}`; if the reply says it was replayed, run it again with a new request ID.",
                     workspace.root
                 ),
             );

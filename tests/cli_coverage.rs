@@ -44,6 +44,9 @@ impl Base {
         assert!(output.status.success(), "{args:?}: {output:?}");
         String::from_utf8(output.stdout).unwrap()
     }
+    fn stdout_any(&self, args: &[&str]) -> String {
+        String::from_utf8(self.langspan(args).stdout).unwrap()
+    }
 }
 
 impl Drop for Base {
@@ -166,23 +169,75 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
     let text = String::from_utf8(output.stdout).unwrap();
     let line = line_with(&text, "Workspace app: its root");
     assert!(line.contains("no longer exists"), "{line}");
-    let move_at = line
-        .find("`langspan workspace move 'app' ")
-        .unwrap_or_else(|| panic!("doctor suggests moving a workspace whose root may be unmounted (issue #1267): {line}"));
-    let remove_at = line
-        .find("`langspan workspace remove 'app' --apply --request-id 'remove-app-")
-        .unwrap_or_else(|| panic!("doctor names the exact command that removes a stale workspace (issue #1267): {line}"));
-    assert!(move_at < remove_at, "{line}");
-    let suffix: String = line[remove_at..]
-        .trim_start_matches("`langspan workspace remove 'app' --apply --request-id 'remove-app-")
-        .chars()
-        .take_while(|c| *c != '\'')
-        .collect();
-    assert!(
-        suffix.len() == 8 && suffix.chars().all(|c| c.is_ascii_digit()),
-        "a stale episode gets its own request ID, so it never replays an earlier removal: {line}"
-    );
+    let first = assert_stale_suggestion_follows_id_and_root(line, "app");
     assert!(!line.starts_with("ok "), "{line}");
+    assert_eq!(
+        line,
+        line_with(&base.stdout_any(&["doctor"]), "Workspace app: its root"),
+        "the suggestion holds no clock, so every doctor run names the same request IDs"
+    );
+
+    support::owner_grants(&base.state(), true);
+    base.stdout(&[
+        "workspace",
+        "remove",
+        "app",
+        "--apply",
+        "--request-id",
+        &format!("remove-app-{first}"),
+    ]);
+    let elsewhere = base.0.join("gone-elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    base.stdout(&[
+        "workspace",
+        "add",
+        "app",
+        elsewhere.to_str().unwrap(),
+        "--request-id",
+        "r-app-again",
+    ]);
+    fs::remove_dir(&elsewhere).unwrap();
+    let text = base.stdout_any(&["doctor"]);
+    let second = assert_stale_suggestion_follows_id_and_root(
+        line_with(&text, "Workspace app: its root"),
+        "app",
+    );
+    assert_ne!(
+        first, second,
+        "a workspace re-added at another root gets new request IDs"
+    );
+}
+
+fn id_and_root_hash(id: &str, root: &str) -> String {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(format!("{id}\0{root}").as_bytes());
+    digest
+        .iter()
+        .take(4)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+#[track_caller]
+fn assert_stale_suggestion_follows_id_and_root(line: &str, id: &str) -> String {
+    let root = line
+        .split_once("its root \"")
+        .and_then(|(_, rest)| rest.split_once('"'))
+        .map(|(root, _)| root)
+        .unwrap_or_else(|| panic!("{line}"));
+    let hash = id_and_root_hash(id, root);
+    let move_at = line
+        .find(&format!("`langspan workspace move '{id}' NEW_ROOT --request-id 'move-{id}-{hash}'`"))
+        .unwrap_or_else(|| panic!("doctor suggests moving first, with a request ID from the workspace's ID and root (issue #1267): {line}"));
+    let remove_at = line
+        .find(&format!("`langspan workspace remove '{id}' --apply --request-id 'remove-{id}-{hash}'`"))
+        .unwrap_or_else(|| panic!("doctor names the removal, with a request ID from the workspace's ID and root (issue #1267): {line}"));
+    assert!(move_at < remove_at, "{line}");
+    assert!(
+        line.contains("replayed"),
+        "doctor says what to do when the reply is a replay: {line}"
+    );
+    hash
 }
 
 #[test]
