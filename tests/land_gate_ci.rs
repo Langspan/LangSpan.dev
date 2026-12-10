@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use std::{fs, process::Command};
+use std::{fs, process::Command, sync::OnceLock};
 
 #[path = "land_gate_ci/contracts.rs"]
 mod contracts;
@@ -82,6 +82,18 @@ fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
     );
 }
 
+fn existing_sdk_path_full_xcode_shim_accepts() -> &'static str {
+    static SDK: OnceLock<String> = OnceLock::new();
+    SDK.get_or_init(|| {
+        let found = cfg!(target_os = "macos")
+            .then(|| Command::new("xcrun").arg("--show-sdk-path").output().ok())
+            .flatten()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
+        found.unwrap_or_else(|| "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk".into())
+    })
+}
+
 fn caller_env(python: &str, env: &[(&str, &str)]) -> Value {
     let output = Command::new(python)
         .args([
@@ -106,7 +118,7 @@ print(json.dumps({k: env.get(k) for k in ("SDKROOT", "CPATH", "LIBRARY_PATH")}))
 
 #[test]
 fn tier1_removes_only_the_sdk_paths_the_xcode_python_shim_added() {
-    let sdk = "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk";
+    let sdk = existing_sdk_path_full_xcode_shim_accepts();
     let unset = json!({"SDKROOT": null, "CPATH": null, "LIBRARY_PATH": null});
     let shim_like = [
         ("SDKROOT", sdk),
@@ -141,8 +153,8 @@ fn tier1_removes_only_the_sdk_paths_the_xcode_python_shim_added() {
         ),
         (shim_like.to_vec(), unset.clone()),
         (
-            vec![("SDKROOT", "/opt/sdk"), ("CPATH", "/opt/include")],
-            json!({"SDKROOT": "/opt/sdk", "CPATH": "/opt/include", "LIBRARY_PATH": null}),
+            vec![("SDKROOT", sdk), ("CPATH", "/opt/include")],
+            json!({"SDKROOT": sdk, "CPATH": "/opt/include", "LIBRARY_PATH": null}),
         ),
     ] {
         assert_eq!(caller_env("python3", &given), expected, "{given:?}");
@@ -208,14 +220,18 @@ printf '%s|%s|%s|%s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-
     let path = format!("{}:/usr/bin:/bin", bin.display());
     let log = root.join("cargo-env.log");
     let homebrew = [
-        ("SDKROOT", "/opt/sdk"),
+        ("SDKROOT", existing_sdk_path_full_xcode_shim_accepts()),
         ("CPATH", "/usr/local/include"),
         ("LIBRARY_PATH", "/usr/local/lib"),
     ];
+    let exported = format!(
+        "{}|/usr/local/include|/usr/local/lib",
+        existing_sdk_path_full_xcode_shim_accepts()
+    );
     for (given, expected) in [
         (&[][..], "unset|unset|unset"),
         (&[("SDKROOT", "")][..], "|unset|unset"),
-        (&homebrew[..], "/opt/sdk|/usr/local/include|/usr/local/lib"),
+        (&homebrew[..], exported.as_str()),
     ] {
         let _ = fs::remove_file(&log);
         let output = Command::new("sh")
