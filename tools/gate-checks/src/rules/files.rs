@@ -94,7 +94,7 @@ fn load(root: &str) -> Result<Option<Rows>, String> {
     Ok(Some(rows))
 }
 
-fn bases(root: &str) -> Vec<(String, String)> {
+fn bases(root: &str) -> (Vec<(String, String)>, bool) {
     let commit = |rev: &str| {
         git(
             root,
@@ -113,26 +113,13 @@ fn bases(root: &str) -> Vec<(String, String)> {
         .into_iter()
         .collect();
     targets.extend(
-        git(
-            root,
-            &[
-                "rev-parse",
-                "--verify",
-                "-q",
-                "--symbolic-full-name",
-                "@{upstream}",
-            ],
-        )
-        .map(|upstream| py::strip(&upstream).to_string())
-        .filter(|upstream| !upstream.is_empty()),
-    );
-    targets.extend(
         [
             "refs/langspan/land/origin/trunk",
             "refs/remotes/origin/trunk",
         ]
         .map(str::to_string),
     );
+    let mut resolved = false;
     for target in targets {
         let Some(base) = git(root, &["merge-base", "HEAD", &target])
             .map(|sha| py::strip(&sha).to_string())
@@ -140,38 +127,71 @@ fn bases(root: &str) -> Vec<(String, String)> {
         else {
             continue;
         };
+        resolved = true;
         if !out.iter().any(|(_, rev)| *rev == base) {
             out.push((format!("the merge base with {target}"), base));
         }
     }
-    out
+    (out, resolved)
 }
 
-fn ceilings_at(root: &str, rev: &str) -> Vec<(String, i64)> {
-    let text = git(root, &["show", &format!("{rev}:{FILE_CEILINGS}")]).unwrap_or_default();
-    text.lines()
-        .filter(|line| !line.starts_with('#'))
-        .filter_map(|line| line.split_once('\t'))
-        .filter(|(_, cap)| is_digits(cap))
-        .map(|(key, cap)| (key.to_string(), cap.parse().unwrap_or(0)))
-        .collect()
+const NO_BASE: &str = "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch trunk";
+
+fn ceilings_at(root: &str, rev: &str) -> Option<Vec<(String, i64)>> {
+    let text = git(root, &["show", &format!("{rev}:{FILE_CEILINGS}")])?;
+    Some(
+        text.lines()
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.split_once('\t'))
+            .filter(|(_, cap)| is_digits(cap))
+            .map(|(key, cap)| (key.to_string(), cap.parse().unwrap_or(0)))
+            .collect(),
+    )
+}
+
+fn restore_from(label: &str, rev: &str) -> String {
+    if label == "HEAD" {
+        "HEAD".to_string()
+    } else {
+        rev.chars().take(12).collect()
+    }
+}
+
+fn deleted_table(root: &str) -> Vec<String> {
+    let (bases, _) = bases(root);
+    let had = bases
+        .iter()
+        .find(|(_, rev)| ceilings_at(root, rev).is_some());
+    match had {
+        Some((label, rev)) => vec![format!(
+            "{FILE_CEILINGS}: missing, but {label} has it; ceilings only go down: restore it with `git checkout {} -- {FILE_CEILINGS}`",
+            restore_from(label, rev)
+        )],
+        None => Vec::new(),
+    }
 }
 
 fn raised(root: &str, rows: &Rows) -> Vec<String> {
+    let (bases, resolved) = bases(root);
+    if !resolved {
+        return vec![format!("{FILE_CEILINGS}: {NO_BASE}")];
+    }
     let mut failures: Vec<(String, String)> = Vec::new();
-    for (label, rev) in bases(root) {
-        for (key, before) in ceilings_at(root, &rev) {
-            let now = rows.iter().find(|(name, _, _)| *name == key);
-            if let Some((_, _, cap)) = now.filter(|row| row.2 > before)
-                && !failures.iter().any(|(seen, _)| *seen == key)
-            {
-                failures.push((
-                    key.clone(),
-                    format!(
-                        "{FILE_CEILINGS}: {key} ceiling {cap} is higher than {before} at {label}; ceilings only go down: set it back to {before} or lower, and shrink what it measures instead"
-                    ),
-                ));
+    for (label, rev) in bases {
+        for (key, before) in ceilings_at(root, &rev).unwrap_or_default() {
+            if failures.iter().any(|(seen, _)| *seen == key) {
+                continue;
             }
+            let failure = match rows.iter().find(|(name, _, _)| *name == key) {
+                None => format!(
+                    "{FILE_CEILINGS}: {key} has a ceiling of {before} at {label} and no row now; ceilings only go down: restore the row `{key}\t{before}`, or a lower ceiling"
+                ),
+                Some((_, _, cap)) if *cap > before => format!(
+                    "{FILE_CEILINGS}: {key} ceiling {cap} is higher than {before} at {label}; ceilings only go down: set it back to {before} or lower, and shrink what it measures instead"
+                ),
+                Some(_) => continue,
+            };
+            failures.push((key, failure));
         }
     }
     failures.into_iter().map(|(_, failure)| failure).collect()
@@ -212,7 +232,7 @@ fn python_files(root: &str) -> Result<Vec<String>, String> {
 
 pub fn check(root: &str) -> Outcome {
     let Some(rows) = load(root)? else {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok((deleted_table(root), Vec::new()));
     };
     let (mut failures, mut improvements) = (raised(root, &rows), Vec::new());
     for (key, measure, cap) in rows {
