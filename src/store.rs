@@ -27,6 +27,12 @@ pub fn wall_now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+pub(crate) fn anchored_now_ms(anchor: Option<ClockAnchor>) -> u64 {
+    anchor.map_or_else(wall_now_ms, |anchor| {
+        anchor.wall(crate::time::clock::now_ms())
+    })
+}
+
 /// A read answer's body stops before this many bytes, leaving the rest of
 /// the 64 KiB frame for the envelope and JSON escaping of the envelope.
 pub const PAGE_BUDGET_BYTES: usize = 48 * 1024;
@@ -549,6 +555,10 @@ impl Store {
         &self.state
     }
 
+    pub(crate) fn anchored_now_ms(&self) -> u64 {
+        anchored_now_ms(self.state.clock_anchor())
+    }
+
     /// From now on, keep each committed event `keep` accepts, for
     /// `take_tapped`. Events replayed when the store opened are not kept.
     pub fn tap(&mut self, keep: fn(&Event) -> bool) {
@@ -755,7 +765,12 @@ impl Store {
             Command::Today {
                 workspace_id,
                 from_ms,
-            } => self.today(workspace_id.as_deref(), *from_ms, wall_now_ms(), now_ms)?,
+            } => self.today(
+                workspace_id.as_deref(),
+                *from_ms,
+                self.anchored_now_ms(),
+                now_ms,
+            )?,
             Command::GitTrouble { workspace_id } => self.git_trouble(workspace_id)?,
             Command::Collisions {
                 workspace_id,
@@ -769,7 +784,7 @@ impl Store {
             Command::Report {
                 workspace_id,
                 from_ms,
-            } => self.report(workspace_id, *from_ms, wall_now_ms())?,
+            } => self.report(workspace_id, *from_ms, self.anchored_now_ms())?,
             Command::Count { days } => self.count(days)?,
             Command::Usage {
                 workspace_id,
@@ -1203,6 +1218,231 @@ mod tests {
     fn anchored_now_ms(store: &Store) -> u64 {
         let anchor = store.state.clock_anchor().unwrap();
         anchor.wall(crate::time::clock::now_ms())
+    }
+
+    #[test]
+    fn a_since_start_after_the_anchor_but_before_the_wall_clock_is_not_refused() {
+        let directory = std::env::temp_dir().join(format!(
+            "langspan-window-start-behind-wall-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let mut store = Store::open_with_wall_clock(
+            &directory.join("state.sqlite"),
+            Box::new(|| wall_now_ms() - ANCHOR_AHEAD_OF_WALL_CLOCK_MS),
+        )
+        .unwrap();
+        let mut run = |id: &str, command: Command| {
+            let now = crate::time::clock::now_ms();
+            store.execute(id, &command, &command, now).unwrap().outcome
+        };
+        run(
+            "w",
+            Command::WorkspaceRegister {
+                workspace_id: "work".into(),
+                root: "/repos/work".into(),
+            },
+        );
+        let thirty_seconds_ago_on_the_wall_clock = wall_now_ms() - 30_000;
+        let outcomes = [
+            run(
+                "today",
+                Command::Today {
+                    workspace_id: Some("work".into()),
+                    from_ms: thirty_seconds_ago_on_the_wall_clock,
+                },
+            ),
+            run(
+                "report",
+                Command::Report {
+                    workspace_id: "work".into(),
+                    from_ms: thirty_seconds_ago_on_the_wall_clock,
+                },
+            ),
+            run(
+                "usage",
+                Command::Usage {
+                    workspace_id: Some("work".into()),
+                    from_ms: Some(thirty_seconds_ago_on_the_wall_clock),
+                },
+            ),
+        ];
+        drop(run);
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+        for outcome in outcomes {
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        }
+    }
+
+    #[test]
+    fn report_and_today_until_now_include_an_event_placed_after_a_stall_at_open() {
+        let directory = std::env::temp_dir().join(format!(
+            "langspan-report-until-now-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
+        let run = |store: &mut Store, id: &str, command: Command| {
+            let now = crate::time::clock::now_ms();
+            let outcome = store.execute(id, &command, &command, now).unwrap().outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+            outcome
+        };
+        let alice = "claude-code.alice";
+        run(
+            &mut store,
+            "w",
+            Command::WorkspaceRegister {
+                workspace_id: "work".into(),
+                root: "/repos/work".into(),
+            },
+        );
+        run(
+            &mut store,
+            "s",
+            Command::SessionRegister {
+                session_id: alice.into(),
+                workspace_id: "work".into(),
+                parent: None,
+                headless: false,
+            },
+        );
+        run(
+            &mut store,
+            "p",
+            Command::SessionPrompt {
+                session_id: alice.into(),
+                summary: "carry on".into(),
+                line_digests: Vec::new(),
+            },
+        );
+        run(
+            &mut store,
+            "read",
+            Command::ObserveSource {
+                session_id: alice.into(),
+                files: vec![langspan_core::ObservedFile {
+                    path: "src/lib.rs".into(),
+                    state: langspan_core::FileState::Missing,
+                }],
+                origin: langspan_core::SourceOrigin::Read,
+            },
+        );
+        let report = run(
+            &mut store,
+            "report",
+            Command::Report {
+                workspace_id: "work".into(),
+                from_ms: 0,
+            },
+        );
+        let today = run(
+            &mut store,
+            "today",
+            Command::Today {
+                workspace_id: Some("work".into()),
+                from_ms: 0,
+            },
+        );
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+        let Outcome::Report { report } = report else {
+            panic!("{report:?}");
+        };
+        let reads = report
+            .sessions
+            .iter()
+            .find(|row| row.session_id == alice)
+            .map(|row| row.counts.reads_reported);
+        assert_eq!(reads, Some(1), "{report:#?}");
+        let Outcome::Today { today } = today else {
+            panic!("{today:?}");
+        };
+        let prompts = today
+            .sessions
+            .iter()
+            .find(|row| row.session_id == alice)
+            .map(|row| row.prompts);
+        assert_eq!(prompts, Some(1), "{today:#?}");
+    }
+
+    #[test]
+    fn a_removed_workspace_keeps_no_member_when_no_registration_follows() {
+        let directory = std::env::temp_dir().join(format!(
+            "langspan-report-removed-member-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
+        let run = |store: &mut Store, id: &str, command: Command| {
+            let now = crate::time::clock::now_ms();
+            let outcome = store.execute(id, &command, &command, now).unwrap().outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        };
+        let (alice, bob) = ("claude-code.alice", "claude-code.bob");
+        let workspace = |workspace_id: &str| Command::WorkspaceRegister {
+            workspace_id: workspace_id.into(),
+            root: format!("/repos/{workspace_id}"),
+        };
+        let register = |session: &str| Command::SessionRegister {
+            session_id: session.into(),
+            workspace_id: "work".into(),
+            parent: None,
+            headless: false,
+        };
+        run(&mut store, "w-work", workspace("work"));
+        run(&mut store, "w-elsewhere", workspace("elsewhere"));
+        run(&mut store, "s-alice", register(alice));
+        run(
+            &mut store,
+            "r",
+            Command::WorkspaceRemove {
+                workspace_id: "work".into(),
+                apply: true,
+            },
+        );
+        run(&mut store, "w-work-again", workspace("work"));
+        run(&mut store, "s-bob", register(bob));
+        let window_after_registrations_ms = anchored_now_ms(&store) + 1;
+        let usage_a_second_later_ms = crate::time::clock::now_ms() + 1000;
+        let generation = store.state.generation();
+        let usage = |session: &str| Event::UsageRecorded {
+            session_id: session.into(),
+            workspace_id: "elsewhere".into(),
+            model: None,
+            tokens: langspan_core::TokenCounts {
+                input: 1,
+                output: 1,
+                cache_write: 0,
+                cache_read: 0,
+            },
+            at_ms: usage_a_second_later_ms,
+            generation,
+        };
+        store.commit(&[usage(alice), usage(bob)], None).unwrap();
+        let usage_wall_ms = store
+            .state
+            .clock_anchor()
+            .unwrap()
+            .wall(usage_a_second_later_ms);
+        let outcome = store
+            .report("work", window_after_registrations_ms, usage_wall_ms)
+            .unwrap();
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+        let Outcome::Report { report } = outcome else {
+            panic!("{outcome:?}");
+        };
+        let listed: Vec<&str> = report
+            .sessions
+            .iter()
+            .map(|row| row.session_id.as_str())
+            .collect();
+        assert_eq!(listed, [bob], "{report:#?}");
     }
 
     /// Review 4704154106: Alice registers in `work` before the newest

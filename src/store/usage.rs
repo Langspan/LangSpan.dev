@@ -43,7 +43,7 @@ impl Store {
                 message: "no workspace has this ID; `langspan status` lists them".into(),
             });
         }
-        if from_ms.is_some_and(|from_ms| from_ms > wall_now_ms()) {
+        if from_ms.is_some_and(|from_ms| from_ms > wall_now_ms().max(self.anchored_now_ms())) {
             return Ok(Outcome::Error {
                 code: "invalid_window".into(),
                 message: "the window starts after now; give a --since time in the past".into(),

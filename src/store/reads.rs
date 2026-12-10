@@ -200,7 +200,7 @@ impl Store {
                 message: "no workspace has this ID; `langspan status` lists them".into(),
             });
         }
-        (from_ms > wall_ms).then(|| Outcome::Error {
+        (from_ms > wall_ms.max(wall_now_ms())).then(|| Outcome::Error {
             code: "invalid_window".into(),
             message: "the window starts after now; give a --since time in the past".into(),
         })
