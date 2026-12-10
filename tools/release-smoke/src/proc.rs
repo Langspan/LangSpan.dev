@@ -1,0 +1,226 @@
+use std::io::{BufRead, BufReader, Read};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+pub struct Ran {
+    pub shown: String,
+    pub status: ExitStatus,
+    pub stdout: String,
+    pub stderr: String,
+    pub elapsed: Duration,
+}
+
+impl Ran {
+    pub fn text(&self) -> String {
+        format!("{}{}", self.stdout, self.stderr)
+    }
+
+    pub fn require_success(&self) -> Result<&Self, String> {
+        if self.status.success() {
+            return Ok(self);
+        }
+        Err(format!(
+            "{} exited with {}:\n{}",
+            self.shown,
+            self.status,
+            tail(&self.text(), 40)
+        ))
+    }
+}
+
+pub fn tail(text: &str, lines: usize) -> String {
+    let all: Vec<&str> = text.lines().collect();
+    all[all.len().saturating_sub(lines)..].join("\n")
+}
+
+fn drain(source: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut source) = source {
+            let _ = source.read_to_end(&mut bytes);
+        }
+        let _ = sender.send(bytes);
+    });
+    receiver
+}
+
+fn waiter(mut child: Child) -> Receiver<std::io::Result<ExitStatus>> {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(child.wait());
+    });
+    receiver
+}
+
+pub fn signal_group(pid: u32, signal: &str) {
+    let _ = Command::new("kill")
+        .args(["-s", signal, "--", &format!("-{pid}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+fn remaining(deadline: Instant) -> Duration {
+    deadline.saturating_duration_since(Instant::now())
+}
+
+pub fn run(command: &mut Command, limit: Duration) -> Result<Ran, String> {
+    let shown = format!("{:?}", command.get_program()).replace('"', "")
+        + &command
+            .get_args()
+            .map(|arg| format!(" {}", arg.to_string_lossy()))
+            .collect::<String>();
+    let started = Instant::now();
+    let deadline = started + limit;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .map_err(|error| format!("could not start {shown}: {error}"))?;
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let pid = child.id();
+    let status = match waiter(child).recv_timeout(limit) {
+        Ok(status) => status.map_err(|error| format!("waiting for {shown}: {error}"))?,
+        Err(_) => {
+            signal_group(pid, "KILL");
+            return Err(format!(
+                "{shown} ran past its {limit:?} limit; its process group was killed"
+            ));
+        }
+    };
+    let elapsed = started.elapsed();
+    let collect = |receiver: Receiver<Vec<u8>>, name: &str| {
+        receiver
+            .recv_timeout(remaining(deadline).max(Duration::from_secs(5)))
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .map_err(|_| {
+                signal_group(pid, "KILL");
+                format!("{shown} exited but a process it started kept its {name} open")
+            })
+    };
+    Ok(Ran {
+        stdout: collect(stdout, "stdout")?,
+        stderr: collect(stderr, "stderr")?,
+        shown,
+        status,
+        elapsed,
+    })
+}
+
+pub struct Background {
+    pid: u32,
+    exited: Receiver<std::io::Result<ExitStatus>>,
+    lines: Receiver<String>,
+    seen: Vec<String>,
+    stopped: bool,
+}
+
+impl Background {
+    pub fn start(
+        command: &mut Command,
+        ready: &str,
+        limit: Duration,
+    ) -> Result<Background, String> {
+        let shown = format!("{command:?}");
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .map_err(|error| format!("could not start {shown}: {error}"))?;
+        let (sender, lines) = mpsc::channel();
+        let stderr = child.stderr.take();
+        std::thread::spawn(move || {
+            if let Some(stderr) = stderr {
+                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                    if sender.send(line).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        let pid = child.id();
+        let mut background = Background {
+            pid,
+            exited: waiter(child),
+            lines,
+            seen: Vec::new(),
+            stopped: false,
+        };
+        let deadline = Instant::now() + limit;
+        loop {
+            match background.lines.recv_timeout(remaining(deadline)) {
+                Ok(line) => {
+                    let found = line.contains(ready);
+                    background.seen.push(line);
+                    if found {
+                        return Ok(background);
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(format!(
+                        "{shown} did not report {ready} within {limit:?}:\n{}",
+                        background.output()
+                    ));
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    let status = match background.exited.recv_timeout(Duration::from_secs(5)) {
+                        Ok(status) => {
+                            background.stopped = true;
+                            format!("{status:?}")
+                        }
+                        Err(_) => "an unknown status, with its stderr closed".into(),
+                    };
+                    return Err(format!(
+                        "{shown} exited with {status} before it reported {ready}:\n{}",
+                        background.output()
+                    ));
+                }
+            }
+        }
+    }
+
+    pub fn everything(&mut self) -> String {
+        self.seen.extend(self.lines.try_iter());
+        self.seen.join("\n")
+    }
+
+    pub fn output(&mut self) -> String {
+        tail(&self.everything(), 40)
+    }
+
+    pub fn stop(&mut self, limit: Duration) -> Result<(), String> {
+        if self.stopped {
+            return Ok(());
+        }
+        self.stopped = true;
+        signal_group(self.pid, "TERM");
+        match self.exited.recv_timeout(limit) {
+            Ok(_) => Ok(()),
+            Err(_) => {
+                signal_group(self.pid, "KILL");
+                let pid = self.pid;
+                Err(format!(
+                    "process {pid} did not stop within {limit:?} of SIGTERM; its group was killed:\n{}",
+                    self.output()
+                ))
+            }
+        }
+    }
+}
+
+impl Drop for Background {
+    fn drop(&mut self) {
+        if !self.stopped {
+            signal_group(self.pid, "KILL");
+        }
+    }
+}
