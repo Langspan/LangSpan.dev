@@ -245,20 +245,20 @@ fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
         ),
     });
     if !(inline_code || runner || executable_arg) {
-        let wrapped_interpreter = |rest: &[Word]| {
-            !text_options
-                && rest.first().is_some_and(|word| {
-                    let name = word.text.rsplit('/').next().unwrap_or_default();
-                    INTERPRETERS
-                        .contains(&name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'))
-                })
-                && unread(rest, named, has_input)
-        };
+        let first_interpreter = args.iter().position(|word| {
+            let name = word.text.rsplit('/').next().unwrap_or_default();
+            INTERPRETERS.contains(&name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'))
+        });
+        let wrapped_interpreter = !text_options
+            && first_interpreter
+                .and_then(|at| args.get(at..))
+                .is_some_and(|rest| unread(rest, named, has_input));
         let expands = named && words.iter().any(|word| word.expanded);
         return (interpreter && expands)
+            || wrapped_interpreter
             || (0..args.len())
                 .filter_map(|at| args.get(at..))
-                .any(|rest| push_at(rest).is_some() || wrapped_interpreter(rest));
+                .any(|rest| push_at(rest).is_some());
     }
     let texts: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
     names_a_push(&texts.join(" ")) || (named && words.iter().any(|word| word.expanded))
@@ -378,6 +378,14 @@ mod tests {
             .into_iter()
             .map(str::to_owned)
             .collect()
+    }
+
+    #[test]
+    fn a_long_chain_of_interpreter_words_is_read_once_each() {
+        let command = format!("{}x; bash -c 'git push'", "sh ".repeat(40));
+        assert!(git_push(&command).is_err(), "{command}");
+        let command = format!("{}x # git push", "sh ".repeat(40));
+        assert_eq!(git_push(&command), Ok(None), "{command}");
     }
 
     #[test]
