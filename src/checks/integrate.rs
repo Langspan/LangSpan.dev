@@ -97,8 +97,33 @@ fn unique_tag(prefix: &str) -> String {
     format!("langspan-{prefix}-{}-{n}", std::process::id())
 }
 
-fn temp_path(prefix: &str) -> PathBuf {
-    std::env::temp_dir().join(unique_tag(prefix))
+struct OwnTempDir(PathBuf);
+
+impl OwnTempDir {
+    fn new(prefix: &str) -> Result<Self, crate::Error> {
+        use std::hash::{BuildHasher, RandomState};
+        let parent = std::env::temp_dir();
+        let mut created = Err(std::io::ErrorKind::AlreadyExists.into());
+        for _ in 0..16 {
+            let salt = RandomState::new().hash_one(()) as u32;
+            let path = parent.join(format!("{}-{salt:08x}", unique_tag(prefix)));
+            created = crate::fs::local::new_private_directory(&path).map(|()| Self(path));
+            if !matches!(&created, Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists) {
+                break;
+            }
+        }
+        Ok(created.map_err(|e| format!("cannot create a temporary directory: {e}"))?)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for OwnTempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 /// The exact tree of the working directory as it is now: every tracked and
@@ -648,7 +673,8 @@ pub(crate) fn side_wins(
             files: Vec::new(),
         });
     }
-    let index = temp_path("side-wins");
+    let temp = OwnTempDir::new("side-wins")?;
+    let index = temp.path().join("index");
     let env = [("GIT_INDEX_FILE", index.as_os_str())];
     let result = (|| -> Result<String, crate::Error> {
         let run = |args: &[&str]| -> Result<Vec<u8>, crate::Error> {
@@ -685,7 +711,7 @@ pub(crate) fn side_wins(
         let written = run(&["write-tree"])?;
         Ok(oid(String::from_utf8_lossy(&written).trim().to_owned())?)
     })();
-    let _ = fs::remove_file(&index);
+    drop(temp);
     Ok(Merge::Clean(result?))
 }
 
@@ -1050,10 +1076,9 @@ fn side_lines(
     if String::from_utf8_lossy(&own).lines().eq(resolved.lines()) {
         return Ok(Some(Vec::new()));
     }
-    let dir = temp_path("hunks");
+    let temp = OwnTempDir::new("hunks").map_err(|e| e.to_string())?;
+    let dir = temp.path();
     let result = (|| {
-        crate::fs::local::new_private_directory(&dir)
-            .map_err(|e| format!("cannot create a temporary directory: {e}"))?;
         fs::write(dir.join("side"), &own).map_err(|e| e.to_string())?;
         fs::write(dir.join("resolved"), resolved).map_err(|e| e.to_string())?;
         let args = [
@@ -1069,7 +1094,7 @@ fn side_lines(
             "resolved",
         ];
         let (status, output) =
-            git::run_with_env(&dir, &args, &[], deadline, 4 * CONFLICT_FILE_BYTES)?;
+            git::run_with_env(dir, &args, &[], deadline, 4 * CONFLICT_FILE_BYTES)?;
         if !matches!(status.code(), Some(0 | 1)) {
             return Err("Git could not compare a conflicted file with its side".to_owned());
         }
@@ -1093,7 +1118,7 @@ fn side_lines(
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Some(hunks))
     })();
-    let _ = fs::remove_dir_all(&dir);
+    drop(temp);
     result
 }
 
@@ -1310,20 +1335,25 @@ pub(crate) fn with_checkout<T>(
     deadline: Instant,
     body: impl FnOnce(&Path) -> Result<T, crate::Error>,
 ) -> Result<T, crate::Error> {
-    let dir = temp_path("check");
+    let own = OwnTempDir::new("check")?;
+    let dir = own.path();
     let path = dir.to_str().ok_or("temporary directory is not UTF-8")?;
-    let status = git::run_network(
+    let added = git::network(
         root,
         &["worktree", "add", "--detach", "--quiet", path, commit],
         deadline,
-    )?;
-    if !status.success() {
-        return Err("Git could not create a temporary checkout of the combined result".into());
-    }
-    let result = body(&dir);
+    );
+    let result = match added {
+        Ok((status, _)) if status.success() => body(dir),
+        Ok((_, said)) => Err(format!(
+            "Git could not create a temporary checkout of the combined result. Git said: \"{said}\""
+        )
+        .into()),
+        Err(e) => Err(e.into()),
+    };
     let removal = Instant::now() + Duration::from_secs(30);
     let _ = git::run_network(root, &["worktree", "remove", "--force", path], removal);
-    let _ = fs::remove_dir_all(&dir);
+    drop(own);
     let _ = git::run_network(root, &["worktree", "prune"], removal);
     result
 }
@@ -1353,4 +1383,37 @@ pub(crate) fn remote_branch_tip(
         .find_map(|line| line.split_once('\t').filter(|(_, name)| *name == branch))
         .map(|(id, _)| oid(id.to_owned()))
         .transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::hash::{BuildHasher, RandomState};
+
+    #[test]
+    fn a_checkout_git_refuses_names_gits_own_reason() {
+        let repo = std::env::temp_dir().join(format!(
+            "ls-integrate-checkout-{:016x}",
+            RandomState::new().hash_one(())
+        ));
+        fs::create_dir(&repo).unwrap();
+        let git = |args: &[&str]| {
+            let ran = Command::new("git").arg("-C").arg(&repo).args(args).output();
+            assert!(ran.unwrap().status.success(), "git {args:?}");
+        };
+        git(&["init", "--quiet"]);
+        let missing = "1".repeat(40);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let refused = with_checkout(&repo, &missing, deadline, |_| -> Result<(), crate::Error> {
+            panic!("no checkout to run in")
+        });
+        let _ = fs::remove_dir_all(&repo);
+        let said = refused.unwrap_err().to_string();
+        assert!(
+            said.contains("Git could not create a temporary checkout"),
+            "{said}"
+        );
+        let git_said = said.split_once("Git said: ").map_or("", |(_, rest)| rest);
+        assert!(git_said.contains(&missing), "{said}");
+    }
 }
