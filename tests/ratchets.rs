@@ -72,11 +72,34 @@ fn defines_fn_ignores_messages_and_doc_comments() {
 
 #[test]
 fn no_ratchet_grows_past_its_baseline() {
-    let (passed, report) = python(&["scripts/ratchets.py", "--check", "."]);
-    eprintln!("{report}");
-    assert!(passed, "{report}");
-
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let reference = Command::new("python3")
+        .args(["-I", "-B", "scripts/ratchets.py", "--check", "."])
+        .current_dir(root)
+        .output()
+        .expect("the ratchet check needs python3 on PATH");
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&reference.stdout),
+        String::from_utf8_lossy(&reference.stderr)
+    );
+    eprintln!("{report}");
+    assert!(reference.status.success(), "{report}");
+    let rust = Command::new(shared_gate_checks())
+        .args(["ratchets", "--check", "."])
+        .current_dir(root)
+        .output()
+        .expect("run gate-checks ratchets");
+    assert_eq!(
+        (rust.status.code(), &rust.stdout, &rust.stderr),
+        (
+            reference.status.code(),
+            &reference.stdout,
+            &reference.stderr
+        ),
+        "gate-checks ratchets --check . must print exactly what scripts/ratchets.py --check . prints"
+    );
+
     let mut sources = Vec::new();
     test_sources(&root.join("tests"), &mut sources);
     let mut own: Vec<String> = sources
@@ -170,8 +193,54 @@ fn the_top_level_modules_are_the_listed_namespaces() {
     );
 }
 
-#[test]
-fn the_ratchet_checker_passes_its_own_tests() {
+const PLANTED_MODULES: [&str; 15] = [
+    "test_comments",
+    "test_exec_modes",
+    "test_indexing",
+    "test_io_and_clock",
+    "test_interface",
+    "test_lib_aliases",
+    "test_namespaces",
+    "test_planted_slices",
+    "test_registries",
+    "test_restricted_apis",
+    "test_scripts_owners",
+    "test_signatures",
+    "test_size_and_surface",
+    "test_src_top_level",
+    "test_suppressions",
+];
+const SHARDED_MODULE: &str = "test_test_integrity";
+const SHARDED_MODULE_TESTS: usize = 70;
+const SHARDS: usize = 8;
+const FIRST_MODULES: [&str; 3] = [
+    "test_land_precheck",
+    "test_pr_wip_limit",
+    "test_fixed_sleeps",
+];
+const RATCHET_TESTS_ARE_SLOW_BECAUSE: &str =
+    "they build throwaway repositories and run the Python checkers over them";
+const SHARD: &str = "import sys, unittest
+sys.path.insert(0, 'scripts/ratchets')
+name, index, count = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+
+
+def flat(suite):
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from flat(test)
+        else:
+            yield test
+
+
+tests = sorted(flat(unittest.TestLoader().loadTestsFromName(name)), key=lambda t: t.id())
+mine = tests[index::count]
+print(f'shard {index} of {count}: {len(mine)} of {len(tests)} tests', file=sys.stderr)
+sys.exit(0 if unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(mine)).wasSuccessful() else 1)
+";
+
+fn ratchet_module(module: &str) {
+    let pattern = format!("{module}.py");
     let (passed, report) = python(&[
         "-m",
         "unittest",
@@ -179,16 +248,144 @@ fn the_ratchet_checker_passes_its_own_tests() {
         "-s",
         "scripts/ratchets",
         "-p",
-        "test_*.py",
+        &pattern,
     ]);
     eprintln!("{report}");
-    assert!(passed, "{report}");
+    assert!(
+        passed,
+        "slow because {RATCHET_TESTS_ARE_SLOW_BECAUSE}: {report}"
+    );
     // Python before 3.12 passes a run that found no tests.
-    assert!(!report.contains("Ran 0 tests"), "{report}");
+    assert!(!report.contains("Ran 0 tests"), "{module}: {report}");
 }
 
-fn gate_checks_suite(filter: &str, classes: &[(&str, usize)]) {
-    let (passed, report) = python(&[
+fn ratchet_shard(index: usize) {
+    let (shard, shards) = (index.to_string(), SHARDS.to_string());
+    let (passed, report) = python(&["-c", SHARD, SHARDED_MODULE, &shard, &shards]);
+    eprintln!("{report}");
+    assert!(
+        passed,
+        "slow because {RATCHET_TESTS_ARE_SLOW_BECAUSE}: {report}"
+    );
+    let mine = (SHARDED_MODULE_TESTS - index).div_ceil(SHARDS);
+    let expected = format!("shard {index} of {SHARDS}: {mine} of {SHARDED_MODULE_TESTS} tests");
+    assert!(report.contains(&expected), "{expected}: {report}");
+}
+
+#[test]
+fn slow_ratchet_checker_first_modules_pass() {
+    for module in FIRST_MODULES {
+        ratchet_module(module);
+    }
+}
+
+#[test]
+fn slow_ratchet_checker_remaining_modules_pass() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let parity = fs::read_to_string(root.join("scripts/ratchets/parity_gate_checks.py"))
+        .expect("read the parity suite");
+    for module in PLANTED_MODULES {
+        assert!(
+            parity.contains(&format!("\"{module}\"")),
+            "{module} is left to the planted parity tests, which no longer list it"
+        );
+    }
+    let mut rest: Vec<String> = fs::read_dir(root.join("scripts/ratchets"))
+        .expect("read scripts/ratchets")
+        .map(|entry| {
+            entry
+                .expect("read an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter_map(|name| name.strip_suffix(".py").map(str::to_string))
+        .filter(|name| name.starts_with("test_"))
+        .filter(|name| {
+            !PLANTED_MODULES.contains(&name.as_str())
+                && !FIRST_MODULES.contains(&name.as_str())
+                && name != SHARDED_MODULE
+        })
+        .collect();
+    rest.sort();
+    assert!(!rest.is_empty());
+    for module in &rest {
+        ratchet_module(module);
+    }
+}
+
+#[test]
+fn slow_ratchet_checker_integrity_shard_0_passes() {
+    ratchet_shard(0);
+}
+
+#[test]
+fn slow_ratchet_checker_integrity_shard_1_passes() {
+    ratchet_shard(1);
+}
+
+#[test]
+fn slow_ratchet_checker_integrity_shard_2_passes() {
+    ratchet_shard(2);
+}
+
+#[test]
+fn slow_ratchet_checker_integrity_shard_3_passes() {
+    ratchet_shard(3);
+}
+
+#[test]
+fn slow_ratchet_checker_integrity_shard_4_passes() {
+    ratchet_shard(4);
+}
+
+#[test]
+fn slow_ratchet_checker_integrity_shard_5_passes() {
+    ratchet_shard(5);
+}
+
+#[test]
+fn slow_ratchet_checker_integrity_shard_6_passes() {
+    ratchet_shard(6);
+}
+
+#[test]
+fn slow_ratchet_checker_integrity_shard_7_passes() {
+    ratchet_shard(7);
+}
+
+fn shared_parity_cache() -> std::path::PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks-parity")
+}
+
+fn shared_gate_checks() -> String {
+    let script = "import sys\nsys.path.insert(0, 'scripts/ratchets')\nimport parity_gate_checks\nprint(parity_gate_checks.binary())\n";
+    let output = Command::new("python3")
+        .args(["-I", "-B", "-c", script])
+        .env("GATE_CHECKS_PARITY_CACHE", shared_parity_cache())
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("building gate-checks needs python3 on PATH");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "build gate-checks: {stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    stdout.lines().last().unwrap_or_default().to_string()
+}
+
+const PARITY_IS_SLOW_BECAUSE: &str =
+    "it runs the Python checks and the gate-checks binary over the same trees and compares them";
+const BUILDS_ARE_SLOW_BECAUSE: &str =
+    "each case builds its own variant of tools/gate-checks with cargo";
+
+fn gate_checks_suite(filters: &[&str], class: &str, count: usize, why: &str) {
+    let shared = shared_parity_cache();
+    let isolated = class == "GateChecksBuild";
+    let mut args = vec![
+        "-I",
+        "-B",
         "-m",
         "unittest",
         "discover",
@@ -197,24 +394,131 @@ fn gate_checks_suite(filter: &str, classes: &[(&str, usize)]) {
         "scripts/ratchets",
         "-p",
         "parity_gate_checks.py",
-        "-k",
-        filter,
-    ]);
-    eprintln!("{report}");
-    assert!(passed, "{report}");
-    let total: usize = classes.iter().map(|c| c.1).sum();
-    assert!(report.contains(&format!("Ran {total} tests")), "{report}");
-    for (class, count) in classes {
-        let ran = report
-            .matches(&format!("(parity_gate_checks.{class}"))
-            .count();
-        assert_eq!(ran, *count, "{class}: {report}");
+    ];
+    for filter in filters {
+        args.extend(["-k", filter]);
     }
+    let mut command = Command::new("python3");
+    command.args(&args).current_dir(env!("CARGO_MANIFEST_DIR"));
+    if isolated {
+        command.env_remove("GATE_CHECKS_PARITY_CACHE");
+    } else {
+        command.env("GATE_CHECKS_PARITY_CACHE", shared);
+    }
+    let output = command
+        .output()
+        .expect("the gate-checks parity suite needs python3 on PATH");
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    eprintln!("{report}");
+    assert!(output.status.success(), "slow because {why}: {report}");
+    let plural = if count == 1 { "" } else { "s" };
+    let ran_line = format!("Ran {count} test{plural} in ");
+    assert!(report.contains(&ran_line), "{ran_line}: {report}");
+    let ran = report
+        .matches(&format!("(parity_gate_checks.{class}"))
+        .count();
+    assert_eq!(ran, count, "{class}: {report}");
 }
 
 #[test]
-fn gate_checks_matches_the_python_ratchets_and_content_check() {
-    gate_checks_suite("Parity", &[("GateChecksParity", 6), ("ContentParity", 5)]);
+fn slow_gate_checks_planted_namespace_cases_match_python() {
+    gate_checks_suite(
+        &["planted_namespaces"],
+        "PlantedParity",
+        1,
+        PARITY_IS_SLOW_BECAUSE,
+    );
+}
+
+#[test]
+fn slow_gate_checks_planted_exec_mode_comment_and_suppression_cases_match_python() {
+    gate_checks_suite(
+        &[
+            "planted_exec_modes",
+            "planted_comments",
+            "planted_suppressions",
+        ],
+        "PlantedParity",
+        3,
+        PARITY_IS_SLOW_BECAUSE,
+    );
+}
+
+#[test]
+fn slow_gate_checks_other_planted_ratchet_cases_match_python() {
+    gate_checks_suite(
+        &[
+            "pinned_comparison_count",
+            "planted_indexing",
+            "planted_interface",
+            "planted_io_and_clock",
+            "planted_lib_aliases",
+            "planted_planted_slices",
+            "planted_registries",
+            "planted_restricted_apis",
+            "planted_scripts_owners",
+            "planted_signatures",
+            "planted_size_and_surface",
+            "planted_src_top_level",
+        ],
+        "PlantedParity",
+        12,
+        PARITY_IS_SLOW_BECAUSE,
+    );
+}
+
+#[test]
+fn slow_gate_checks_ratchets_match_python_on_fixtures_and_comment_lines() {
+    gate_checks_suite(
+        &[
+            "parity_binary_is_built_outside_the_user_cache",
+            "lexer_fixtures_match_python",
+            "non_ascii_neighbours_of_word_boundaries",
+            "comment_lines_of_every_counted_file",
+        ],
+        "GateChecksParity",
+        4,
+        PARITY_IS_SLOW_BECAUSE,
+    );
+}
+
+#[test]
+fn slow_gate_checks_content_matches_python_on_the_real_tree_in_tree_mode() {
+    gate_checks_suite(
+        &["test_the_real_tree_matches_python_in_tree_mode"],
+        "ContentParity",
+        1,
+        PARITY_IS_SLOW_BECAUSE,
+    );
+}
+
+#[test]
+fn slow_gate_checks_content_matches_python_on_the_real_tree_in_committed_mode() {
+    gate_checks_suite(
+        &["test_the_real_tree_matches_python_in_committed_mode"],
+        "ContentParity",
+        1,
+        PARITY_IS_SLOW_BECAUSE,
+    );
+}
+
+#[test]
+fn slow_gate_checks_content_matches_python_on_planted_trees() {
+    gate_checks_suite(
+        &[
+            "every_category_matches",
+            "clean_trees_licences",
+            "requires_a_blocklist",
+            "non_ascii_neighbours_and_case_folding",
+        ],
+        "ContentParity",
+        4,
+        PARITY_IS_SLOW_BECAUSE,
+    );
 }
 
 const GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE: &str =
@@ -273,9 +577,40 @@ fn slow_gate_checks_unit_tests_pass_after_a_cold_build() {
     }
 }
 
+fn gate_checks_build_case(name: &str) {
+    gate_checks_suite(&[name], "GateChecksBuild", 1, BUILDS_ARE_SLOW_BECAUSE);
+}
+
 #[test]
-fn gate_checks_builds_and_caches_its_binary_safely() {
-    gate_checks_suite("GateChecksBuild", &[("GateChecksBuild", 6)]);
+fn slow_gate_checks_build_runs_its_own_tree_and_prunes_stale_keys() {
+    gate_checks_build_case("test_an_older_tree_runs_its_own_code_and_stale_keys_are_pruned");
+}
+
+#[test]
+fn slow_gate_checks_build_drops_ad_hoc_cargo_settings() {
+    gate_checks_build_case("test_the_build_env_drops_ad_hoc_cargo_settings");
+}
+
+#[test]
+fn slow_gate_checks_build_past_its_deadline_leaves_no_cargo() {
+    gate_checks_build_case("test_a_build_past_its_deadline_stops_its_group_and_leaves_no_cargo");
+}
+
+#[test]
+fn slow_gate_checks_killed_build_step_leaves_no_cargo() {
+    gate_checks_build_case("test_killing_the_build_step_group_mid_build_leaves_no_cargo");
+}
+
+#[test]
+fn slow_gate_checks_reuse_waits_for_the_build_lock_within_its_deadline() {
+    gate_checks_build_case(
+        "test_reuse_waits_for_the_build_lock_and_a_lock_wait_respects_the_deadline",
+    );
+}
+
+#[test]
+fn slow_gate_checks_build_holds_only_its_own_key() {
+    gate_checks_build_case("test_a_build_holds_only_its_own_key");
 }
 
 #[test]

@@ -28,18 +28,32 @@ ORIGINAL_MAIN = ratchets.main
 BINARY = []
 REFUSED = []
 PLANTED_REFUSALS = 0
+PLANTED_COMPARISONS = {
+    "test_comments": 11, "test_exec_modes": 19, "test_indexing": 27, "test_interface": 10, "test_io_and_clock": 69,
+    "test_lib_aliases": 8, "test_namespaces": 252, "test_planted_slices": 47, "test_registries": 23,
+    "test_restricted_apis": 49, "test_scripts_owners": 22, "test_signatures": 13, "test_size_and_surface": 43,
+    "test_src_top_level": 13, "test_suppressions": 20,
+}
 NEIGHBOURS = tuple(map(chr, (0x301, 0x345, 0xb2, 0xbd, 0x4e2d, 0x2160, 0x2167, 0x1f600, 0xa0, 0x200d, 0x203f,
                              0x24b6, 0x3000, 0x10107)))
 TIER1 = runpy.run_path(str(SCRIPTS / "land-tier1.py"))
 
 
+def parity_cache():
+    shared = os.environ.get("GATE_CHECKS_PARITY_CACHE")
+    if shared:
+        return Path(shared)
+    cache = tempfile.TemporaryDirectory(prefix="gate-checks-parity-")
+    atexit.register(cache.cleanup)
+    return Path(cache.name)
+
+
 def binary():
     if not BINARY:
-        cache = tempfile.TemporaryDirectory(prefix="gate-checks-parity-")
-        atexit.register(cache.cleanup)
+        cache = parity_cache()
         with contextlib.redirect_stdout(sys.stderr):
-            TIER1["build_gate_checks"](cache=Path(cache.name), timeout=600)
-        BINARY.append(str(TIER1["gate_checks_binary"](cache=Path(cache.name))))
+            TIER1["build_gate_checks"](cache=cache, timeout=600)
+        BINARY.append(str(TIER1["gate_checks_binary"](cache=cache)))
     return BINARY[0]
 
 
@@ -119,8 +133,13 @@ def ratchets_parity(argv, copy=True):
     return None
 
 
-class GateChecksParity(unittest.TestCase):
-    def test_every_planted_ratchet_case_matches_python(self):
+class PlantedParity(unittest.TestCase):
+    def test_every_planted_module_has_a_pinned_comparison_count(self):
+        self.assertEqual(sorted(PLANTED_COMPARISONS), sorted(PLANTED))
+        self.assertGreater(sum(PLANTED_COMPARISONS.values()), 150)
+        self.assertEqual(PLANTED_REFUSALS, 0)
+
+    def planted(self, name):
         mismatches, compared = [], []
         Workspace = ratchet_testlib.Workspace
         saved = (Workspace.check, Workspace.record, Workspace.tighten)
@@ -152,17 +171,25 @@ class GateChecksParity(unittest.TestCase):
         REFUSED.clear()
         try:
             loader = unittest.TestLoader()
-            suite = unittest.TestSuite(loader.loadTestsFromName(name) for name in PLANTED)
+            suite = loader.loadTestsFromName(name)
             stream = io.StringIO()
             result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
         finally:
             Workspace.check, Workspace.record, Workspace.tighten = saved
             ratchets.main = ORIGINAL_MAIN
         self.assertTrue(result.wasSuccessful(), stream.getvalue())
-        self.assertGreater(len(compared), 150)
+        self.assertGreater(result.testsRun, 0, name)
+        self.assertEqual(len(compared), PLANTED_COMPARISONS.get(name), name)
         self.assertEqual(mismatches, [], f"{len(mismatches)} of {len(compared)} differ:\n" + "\n".join(mismatches[:5]))
         self.assertEqual(len(REFUSED), PLANTED_REFUSALS, REFUSED)
 
+
+for _name in PLANTED:
+    setattr(PlantedParity, f"test_planted_{_name[len('test_'):]}_cases_match_python",
+            lambda self, name=_name: self.planted(name))
+
+
+class GateChecksParity(unittest.TestCase):
     def test_the_real_tree_matches_python(self):
         self.assertIsNone(ratchets_parity(["ratchets.py", "--check", str(REPO)], copy=False))
 
@@ -278,11 +305,11 @@ class ContentParity(unittest.TestCase):
         self.assertEqual(actual, expected, args)
         return expected[0]
 
-    def test_the_real_tree_matches_python_in_tree_and_committed_mode(self):
-        blocklist = str(SCRIPTS / "content-blocklist.txt")
-        for args in (["--blocklist", blocklist, str(REPO)], ["--committed", "--blocklist", blocklist, str(REPO)]):
-            with self.subTest(args=args[0]):
-                self.compare(args)
+    def test_the_real_tree_matches_python_in_tree_mode(self):
+        self.compare(["--blocklist", str(SCRIPTS / "content-blocklist.txt"), str(REPO)])
+
+    def test_the_real_tree_matches_python_in_committed_mode(self):
+        self.compare(["--committed", "--blocklist", str(SCRIPTS / "content-blocklist.txt"), str(REPO)])
 
     def test_every_category_matches_in_tree_and_committed_mode(self):
         self.plant()
