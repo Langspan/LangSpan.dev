@@ -21,6 +21,7 @@ fn with_no_inputs_every_item_reads_unavailable() {
          - **Artifacts (SHA-256):** unavailable\n\
          - **Packaged-binary smoke:** unavailable\n\
          - **Upgrade smoke:** unavailable\n\
+         - **Upgrade from `langspan@latest`:** unavailable\n\
          - **Perf ratchets:** `startup` unavailable; `gate-checks` unavailable; `replay` unavailable\n\
          - **State chart (stateright) diff:** unavailable\n\
          - **`ledger-nightly` flake rate:** unavailable\n\
@@ -40,6 +41,7 @@ fn a_full_set_of_inputs_renders_each_item() {
             step("packaged", "total", Status::Pass, 93_250, "langspan 1.2.3"),
             step("upgrade", "doctor", Status::Fail, 900, "doctor found 1 problem(s)"),
             step("upgrade", "total", Status::Fail, 1_200, "doctor: found 1"),
+            step("upgrade-npm-latest", "total", Status::Skip, 3, "no registry"),
         ]))
         .unwrap(),
         perf: summary::perf(
@@ -59,6 +61,7 @@ fn a_full_set_of_inputs_renders_each_item() {
              - **Artifacts (SHA-256):**\n  - `{digest}` langspan-v1.2.3-x.tar.gz\n\
              - **Packaged-binary smoke:** pass in 93.2 s\n\
              - **Upgrade smoke:** **fail** in 1.2 s at `doctor`: doctor found 1 problem(s)\n\
+             - **Upgrade from `langspan@latest`:** skipped: no registry\n\
              - **Perf ratchets:** `startup` 12 ms of 40 ms ceiling; `gate-checks` 5.1 s, **over** its 4.0 s ceiling; `replay` 300 ms (record only; no ceiling yet)\n\
              - **State chart (stateright) diff:** unchanged\n\
              - **`ledger-nightly` flake rate:** 0.4% (2 of 500)\n\

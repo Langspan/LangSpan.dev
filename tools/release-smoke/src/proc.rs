@@ -4,6 +4,8 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+pub const PAST_LIMIT: &str = "ran past its";
+
 pub struct Ran {
     pub shown: String,
     pub status: ExitStatus,
@@ -91,7 +93,7 @@ pub fn run(command: &mut Command, limit: Duration) -> Result<Ran, String> {
         Err(_) => {
             signal_group(pid, "KILL");
             return Err(format!(
-                "{shown} ran past its {limit:?} limit; its process group was killed"
+                "{shown} {PAST_LIMIT} {limit:?} limit; its process group was killed"
             ));
         }
     };

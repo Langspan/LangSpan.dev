@@ -9,6 +9,11 @@ Usage:
   release-smoke summary [--target-sha SHA] [--previous-sha SHA] [--checksums SHA256SUMS]
                         [--smoke REPORT]... [--perf FILE] [--stateright changed|unchanged]
                         [--flake-rate TEXT] [--reverts N]
+  release-smoke upgrade --binary FILE [--fixture DIR] [--report FILE] [--keep]
+  release-smoke upgrade --binary FILE --from-npm-latest [--npm-registry URL] [--report FILE] [--keep]
+  release-smoke perf --binary FILE [--gate-checks FILE] [--fixture DIR] [--ceilings FILE]
+                     [--runs N] [--out FILE]
+  release-smoke golden --binary RELEASED --out DIR
 
 packaged installs the candidate the way the npm package does, into a fresh HOME
 with a scrubbed environment, and runs --version, the coordinator, doctor, a
@@ -22,6 +27,18 @@ scratch directory, which a failed run always keeps.
 
 summary prints the compact verification block for a pre-release from those
 reports. Every input is optional; a missing one reads \"unavailable\".
+
+upgrade restores a golden store an earlier release wrote (default:
+fixtures/golden-0.56.0) and runs events verify, replay, the coordinator, doctor
+and replay on it with the candidate. --from-npm-latest instead installs
+langspan@latest from npm, records state with it and runs the candidate on that;
+without the registry it reports skip and exits 0.
+
+perf prints the median of --runs (default 5) timings of --version, gate-checks
+ratchets --check on a fixed repository, and replay on the golden store, each
+against perf-ceilings.tsv. It fails only on an enforced ceiling.
+
+golden records a store with a released binary and writes it as a fixture.
 ";
 
 struct Flags {
@@ -188,6 +205,153 @@ fn packaged(args: &[String]) -> Result<ExitCode, String> {
     }
 }
 
+#[cfg(unix)]
+fn emit(
+    command: &str,
+    outcome: release_smoke::packaged::Outcome,
+    report_path: Option<&str>,
+) -> Result<ExitCode, String> {
+    let lines = report::render(&outcome.steps);
+    print!("{lines}");
+    if let Some(path) = report_path {
+        std::fs::write(path, &lines).map_err(|error| format!("write {path}: {error}"))?;
+    }
+    match outcome.error {
+        None => Ok(ExitCode::SUCCESS),
+        Some(error) => {
+            eprintln!(
+                "release-smoke {command}: FAILED: {error}\nScratch directory kept for inspection: {}",
+                outcome.base.display()
+            );
+            Ok(ExitCode::from(1))
+        }
+    }
+}
+
+#[cfg(unix)]
+fn absolute(path: &str) -> Result<PathBuf, String> {
+    std::path::absolute(path).map_err(|error| format!("resolve {path}: {error}"))
+}
+
+#[cfg(unix)]
+fn golden(args: &[String]) -> Result<ExitCode, String> {
+    let flags = Flags::parse(args, &[], &["--binary", "--out"])?;
+    let binary = flags
+        .one("--binary")?
+        .ok_or("golden needs --binary RELEASED")?;
+    let out = flags.one("--out")?.ok_or("golden needs --out DIR")?;
+    let outcome = release_smoke::upgrade::golden(&absolute(binary)?, &absolute(out)?);
+    emit("golden", outcome, None)
+}
+
+#[cfg(unix)]
+fn upgrade(args: &[String]) -> Result<ExitCode, String> {
+    use release_smoke::upgrade::{self, Options};
+    let flags = Flags::parse(
+        args,
+        &["--keep", "--from-npm-latest"],
+        &["--binary", "--fixture", "--report", "--npm-registry"],
+    )?;
+    if flags.one("--npm-registry")?.is_some() && !flags.has("--from-npm-latest") {
+        return Err("--npm-registry applies only with --from-npm-latest".into());
+    }
+    let options = Options {
+        npm_registry: flags.one("--npm-registry")?.map(str::to_owned),
+        candidate: absolute(
+            flags
+                .one("--binary")?
+                .ok_or("upgrade needs --binary CANDIDATE")?,
+        )?,
+        fixture: match flags.one("--fixture")? {
+            Some(dir) => absolute(dir)?,
+            None => upgrade::default_fixture(),
+        },
+        from_npm_latest: flags.has("--from-npm-latest"),
+        keep: flags.has("--keep"),
+    };
+    let outcome = if options.from_npm_latest {
+        upgrade::run_from_npm_latest(&options)
+    } else {
+        upgrade::run(&options)
+    };
+    emit("upgrade", outcome, flags.one("--report")?)
+}
+
+#[cfg(unix)]
+fn perf(args: &[String]) -> Result<ExitCode, String> {
+    use release_smoke::perf::{self, Options};
+    let flags = Flags::parse(
+        args,
+        &[],
+        &[
+            "--binary",
+            "--gate-checks",
+            "--fixture",
+            "--ceilings",
+            "--runs",
+            "--out",
+        ],
+    )?;
+    let runs = match flags.one("--runs")? {
+        Some(count) => count
+            .parse()
+            .ok()
+            .filter(|count| (1..=100).contains(count))
+            .ok_or_else(|| format!("--runs takes a whole number from 1 to 100, not {count:?}"))?,
+        None => 5,
+    };
+    let measured = perf::measure(&Options {
+        candidate: absolute(
+            flags
+                .one("--binary")?
+                .ok_or("perf needs --binary CANDIDATE")?,
+        )?,
+        gate_checks: flags.one("--gate-checks")?.map(absolute).transpose()?,
+        fixture: match flags.one("--fixture")? {
+            Some(dir) => absolute(dir)?,
+            None => release_smoke::upgrade::default_fixture(),
+        },
+        ceilings: match flags.one("--ceilings")? {
+            Some(file) => absolute(file)?,
+            None => perf::default_ceilings(),
+        },
+        runs,
+    })?;
+    let lines = perf::render(&measured.rows);
+    print!("{lines}");
+    for note in &measured.notes {
+        eprintln!("release-smoke perf: {note}");
+    }
+    if let Some(path) = flags.one("--out")? {
+        std::fs::write(path, &lines).map_err(|error| format!("write {path}: {error}"))?;
+    }
+    if measured.over.is_empty() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    for over in &measured.over {
+        eprintln!("release-smoke perf: FAILED: {over}");
+    }
+    Ok(ExitCode::from(1))
+}
+
+#[cfg(not(unix))]
+fn golden(_: &[String]) -> Result<ExitCode, String> {
+    Err("golden runs on macOS and Linux".into())
+}
+
+#[cfg(not(unix))]
+fn upgrade(_: &[String]) -> Result<ExitCode, String> {
+    Err("the upgrade smoke test runs on macOS and Linux".into())
+}
+
+#[cfg(not(unix))]
+fn perf(_: &[String]) -> Result<ExitCode, String> {
+    Err(
+        "perf runs on macOS and Linux for now; Windows needs a port of the bounded process runner"
+            .into(),
+    )
+}
+
 #[cfg(not(unix))]
 fn packaged(_: &[String]) -> Result<ExitCode, String> {
     Err(
@@ -201,6 +365,9 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("packaged") => packaged(&args[1..]),
         Some("summary") => summary(&args[1..]),
+        Some("golden") => golden(&args[1..]),
+        Some("upgrade") => upgrade(&args[1..]),
+        Some("perf") => perf(&args[1..]),
         Some("--help" | "-h") => {
             print!("{USAGE}");
             Ok(ExitCode::SUCCESS)

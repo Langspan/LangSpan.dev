@@ -5,6 +5,7 @@ pub const UNAVAILABLE: &str = "unavailable";
 pub const SMOKE_SUITES: &[(&str, &str)] = &[
     ("packaged", "Packaged-binary smoke"),
     ("upgrade", "Upgrade smoke"),
+    ("upgrade-npm-latest", "Upgrade from `langspan@latest`"),
 ];
 pub const PERF_METRICS: &[&str] = &["startup", "gate-checks", "replay"];
 

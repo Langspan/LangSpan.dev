@@ -172,3 +172,108 @@ mod installed {
         assert!(!host_home_leak("nothing personal here", home, &[]));
     }
 }
+
+fn put(block: &mut [u8], at: usize, text: &str) {
+    block[at..at + text.len()].copy_from_slice(text.as_bytes());
+}
+
+fn tar_entry(name: &str, kind: u8, uname: &str, gname: &str, data: &[u8]) -> Vec<u8> {
+    let mut block = vec![0u8; 512];
+    put(&mut block, 0, name);
+    put(&mut block, 108, "0000000");
+    put(&mut block, 116, "0000000");
+    put(&mut block, 124, &format!("{:011o}", data.len()));
+    block[156] = kind;
+    put(&mut block, 257, "ustar");
+    put(&mut block, 265, uname);
+    put(&mut block, 297, gname);
+    let mut padded = data.to_vec();
+    padded.resize(data.len().div_ceil(512) * 512, 0);
+    block.extend(padded);
+    block
+}
+
+fn tar_of(entries: &[Vec<u8>]) -> Vec<u8> {
+    let mut tar: Vec<u8> = entries.concat();
+    tar.extend([0u8; 1024]);
+    tar
+}
+
+fn pax(key: &str, value: &str) -> Vec<u8> {
+    let body = format!(" {key}={value}\n");
+    let mut length = body.len() + 1;
+    while format!("{length}{body}").len() != length {
+        length += 1;
+    }
+    format!("{length}{body}").into_bytes()
+}
+
+#[test]
+fn a_tar_with_numeric_or_empty_owners_has_no_owner_problem() {
+    let tar = tar_of(&[
+        tar_entry("state.sqlite3", b'0', "", "", &[1; 700]),
+        tar_entry("config.json", b'0', "0", "0", b"{}"),
+    ]);
+    assert_eq!(
+        contents::tar_owner_problems(&tar, "someone"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_tar_naming_an_owner_or_group_is_reported() {
+    let tar = tar_of(&[
+        tar_entry("a", b'0', "", "", &[1; 600]),
+        tar_entry("b", b'0', "someone", "", b""),
+        tar_entry("c", b'0', "", "somegroup", b""),
+    ]);
+    let problems = contents::tar_owner_problems(&tar, "");
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert!(problems[0].starts_with("b: owner name"));
+    assert!(problems[1].starts_with("c: group name"));
+}
+
+#[test]
+fn a_pax_header_naming_an_owner_or_holding_the_login_is_reported() {
+    let named = tar_of(&[
+        tar_entry("PaxHeader/a", b'x', "", "", &pax("uname", "someone")),
+        tar_entry("a", b'0', "", "", b""),
+    ]);
+    let problems = contents::tar_owner_problems(&named, "");
+    assert!(problems[0].contains("extended owner name"), "{problems:?}");
+    let login = tar_of(&[
+        tar_entry("PaxHeader/a", b'x', "", "", &pax("comment", "someone")),
+        tar_entry("a", b'0', "", "", b""),
+    ]);
+    assert_eq!(contents::tar_owner_problems(&login, "").len(), 0);
+    assert!(
+        contents::tar_owner_problems(&login, "someone")[0].contains("equals the current login")
+    );
+}
+
+#[test]
+fn a_header_field_equal_to_the_login_is_reported_even_when_numeric() {
+    let tar = tar_of(&[tar_entry("1234", b'0', "1234", "", b"")]);
+    assert_eq!(contents::tar_owner_problems(&tar, "").len(), 0);
+    let problems = contents::tar_owner_problems(&tar, "1234");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("equals the current login"));
+}
+
+#[test]
+fn an_empty_archive_is_reported() {
+    assert_eq!(
+        contents::tar_owner_problems(&[0u8; 1024], ""),
+        vec!["the archive holds no tar header".to_owned()]
+    );
+}
+
+#[test]
+fn owner_flags_follow_the_tar_flavour() {
+    let bsd = contents::anonymous_owner_flags("bsdtar 3.5.3 - libarchive 3.7.4").unwrap();
+    assert!(bsd.windows(2).any(|pair| pair == ["--uname", ""]));
+    assert!(bsd.windows(2).any(|pair| pair == ["--uid", "0"]));
+    let gnu = contents::anonymous_owner_flags("tar (GNU tar) 1.35\nCopyright").unwrap();
+    assert!(gnu.contains(&"--numeric-owner") && gnu.contains(&"--owner=0"));
+    assert!(contents::anonymous_owner_flags("busybox tar").is_err());
+}

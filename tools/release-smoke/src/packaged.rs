@@ -11,9 +11,9 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 pub const SUITE: &str = "packaged";
-const QUICK: Duration = Duration::from_secs(120);
-const SLOW: Duration = Duration::from_secs(600);
-const READY: &str = "\"event\":\"daemon_ready\"";
+pub(crate) const QUICK: Duration = Duration::from_secs(120);
+pub(crate) const SLOW: Duration = Duration::from_secs(600);
+pub(crate) const READY: &str = "\"event\":\"daemon_ready\"";
 
 const LOCAL_INSTALL: &str = r#"
 const http = require('node:http');
@@ -38,8 +38,8 @@ server.listen(0, '127.0.0.1', async () => {
 });
 "#;
 
-const GATE: &str = "#!/bin/sh\ntest -f base.txt\n";
-const POLICY: &str = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"]}"#;
+pub(crate) const GATE: &str = "#!/bin/sh\ntest -f base.txt\n";
+pub(crate) const POLICY: &str = r#"{"version": 1, "onto": "trunk", "gate": ["sh", "gate.sh"]}"#;
 
 pub enum Candidate {
     Binary(PathBuf),
@@ -123,23 +123,23 @@ pub fn sha256(path: &Path) -> Result<String, String> {
         .collect())
 }
 
-fn private_dir(path: &Path) -> Result<(), String> {
+pub(crate) fn private_dir(path: &Path) -> Result<(), String> {
     fs::create_dir_all(path).map_err(|error| format!("create {}: {error}", path.display()))?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o700))
         .map_err(|error| format!("chmod {}: {error}", path.display()))
 }
 
-fn write(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write(path: &Path, text: &str) -> Result<(), String> {
     fs::write(path, text).map_err(|error| format!("write {}: {error}", path.display()))
 }
 
-fn copy(from: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn copy(from: &Path, to: &Path) -> Result<(), String> {
     fs::copy(from, to)
         .map(drop)
         .map_err(|error| format!("copy {} to {}: {error}", from.display(), to.display()))
 }
 
-fn scratch_base() -> Result<PathBuf, String> {
+pub(crate) fn scratch_base() -> Result<PathBuf, String> {
     let tmp = fs::canonicalize("/tmp").map_err(|error| format!("resolve /tmp: {error}"))?;
     for attempt in 0..1000 {
         let base = tmp.join(format!("rs-{}-{attempt}", std::process::id()));
@@ -213,7 +213,7 @@ pub fn outside(text: &str, base: &Path) -> Vec<String> {
     found
 }
 
-fn problems(doctor_json: &str) -> Option<u64> {
+pub(crate) fn problems(doctor_json: &str) -> Option<u64> {
     let after = doctor_json.split_once("\"problems\":")?.1.trim_start();
     let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
     digits.parse().ok()
