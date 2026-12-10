@@ -471,6 +471,17 @@ Every push to `trunk` starts the full Linux lane on GitHub. A failed run
 opens or updates one issue labeled `trunk-red`. The owner chooses a repair
 or revert and closes the issue after the repaired postsubmit passes.
 
+`.github/workflows/trunk-red-close.yml` closes the issue for a repair that
+carries `Fixes-trunk-red: #N`. It waits until that commit, or a later trunk
+commit that contains it, has passed Linux, Windows and macOS post-merge, and
+until every commit reported red in the issue comes before that green commit.
+Its comment names both commits. It closes only an open issue labeled
+`trunk-red`, and it skips a repair that trunk reverted. If you reopen the
+issue, it stays open until a new repair is green or you close it. The
+workflow runs from `main`, so it starts closing issues after the promotion
+that carries it. Dispatch it by hand for a dry run that prints what it would
+close.
+
 Claude Code sessions in this repository can close an issue as completed only
 on green trunk CI. A `PreToolUse` hook in `.claude/settings.json` runs
 `.claude/hooks/issue-close.py` before each Bash call. It reads each command

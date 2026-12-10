@@ -1,0 +1,214 @@
+name: trunk-red close
+# Closes a trunk-red issue once its repair is green, so the owner or lead no
+# longer closes it by hand. The land gate refuses every landing but a repair
+# while such an issue is open (scripts/land-tier1.py), and next.yml cuts no
+# @next.
+#
+# An issue is closed when all of this holds:
+#   1. it is open and labelled trunk-red. A trailer naming any other issue
+#      is ignored, so a commit message can close nothing else;
+#   2. a commit on trunk carries the line `Fixes-trunk-red: #N` (or the
+#      issue's link), as the land gate reads it. Only trunk is checked out;
+#   3. that commit, or a later trunk commit that contains it, passed Rust
+#      checks (Linux), Windows and macOS post-merge. The rule is next.yml's,
+#      and its macOS half is scripts/trunk-hold.py's;
+#   4. every commit github-actions reported red in the issue (`Hold promotion
+#      at SHA`) comes before that green commit, and is not it;
+#   5. trunk has not reverted the fixing commit;
+#   6. this workflow has not closed the issue for that fixing commit before.
+#      A reopened issue therefore stays open until a new fixing commit is
+#      green or someone closes it.
+# The comment names the fixing commit and the green commit. It is posted
+# before the close: when the close fails the run fails, the issue stays open
+# and rule 6 leaves it to a person.
+#
+# Schedules and workflow_run start the default branch's (main's) copy, so
+# this workflow closes nothing until it reaches main. A manual run is a dry
+# run unless dry_run is unchecked; a dry run prints what it would close.
+on:
+  # The completion of each check the rule reads. workflow_run starts this
+  # default-branch copy; it checks out trunk, never the run that started it.
+  workflow_run: # zizmor: ignore[dangerous-triggers] - reads trunk only; nothing from the triggering run is checked out or run
+    workflows: ["Rust checks", "macOS post-merge", "Windows"]
+    types: [completed]
+    branches: [trunk, main]
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print what would be closed and close nothing
+        type: boolean
+        default: true
+permissions: {}
+concurrency:
+  group: trunk-red-close
+  cancel-in-progress: false
+jobs:
+  # A workflow_run of the Rust checks or Windows runs on trunk; macOS
+  # post-merge runs on a schedule, so its head is main. Only this
+  # repository's own push, schedule and manual runs count, as in next.yml: a
+  # fork's pull request from a branch named trunk does not.
+  close:
+    name: Close repaired trunk-red issues
+    if: >-
+      github.repository == 'Langspan/LangSpan.dev'
+      && (github.event_name == 'schedule'
+          || github.event_name == 'workflow_dispatch'
+          || (github.event_name == 'workflow_run'
+              && github.event.workflow_run.conclusion == 'success'
+              && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event)
+              && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read # the check runs and the macOS marker artifacts
+      contents: read
+      issues: write # comment on a trunk-red issue and close it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: trunk
+          fetch-depth: 0 # every trunk commit
+          persist-credentials: false
+      - id: close
+        name: Close each trunk-red issue whose repair is green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" != true ] && [ "$REF" != refs/heads/main ] && [ "$REF" != refs/heads/trunk ]; then
+            echo "only a run of main's or trunk's trunk-red-close.yml closes an issue; this run is on $REF, so run it as a dry run" >&2
+            exit 1
+          fi
+          say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          trunk=$(git rev-parse HEAD)
+
+          # Rule 1. Each API call runs as an assignment, so a failed call
+          # fails the step rather than reading as "nothing to close".
+          issues=$(gh issue list --state open --label trunk-red --limit 100 --json number,state,labels --jq '
+            .[] | select(.state == "OPEN" and any(.labels[]; .name == "trunk-red")) | .number')
+          if [ -z "$issues" ]; then
+            say "No trunk-red issue is open."
+            exit 0
+          fi
+
+          passed() {
+            gh api "repos/$GH_REPO/actions/workflows/$1/runs?event=push&branch=trunk&head_sha=$2&status=success&per_page=1" \
+              --jq '.total_count'
+          }
+          # A green macos-postmerge run of trunk or main, started by its
+          # schedule or a dispatch, as scripts/trunk-hold.py requires: a run
+          # from another branch proves nothing.
+          macos_passed() {
+            ids=$(gh api "repos/$GH_REPO/actions/artifacts?name=macos-postmerge-$1&per_page=100" \
+              --jq '.artifacts[] | select(.expired == false and .workflow_run.id != null) | .workflow_run.id') || exit 1
+            for id in $ids; do
+              ok=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '
+                .path == ".github/workflows/macos-postmerge.yml"
+                and ((.head_repository.full_name // "") | ascii_downcase) == (env.GH_REPO | ascii_downcase)
+                and (.head_branch == "main" or .head_branch == "trunk")
+                and (.event == "schedule" or .event == "workflow_dispatch")
+                and .status == "completed" and .conclusion == "success"') || exit 1
+              if [ "$ok" = true ]; then echo true; return; fi
+            done
+            echo false
+          }
+          # What github-actions wrote, as the land gate reads it; text
+          # people wrote in the issue is ignored.
+          bot='def bot: (.author.login // "") | IN("app/github-actions", "github-actions", "github-actions[bot]");'
+
+          for n in $issues; do
+            grep -Eqx '[0-9]+' <<< "$n" || { echo "unexpected issue number: $n" >&2; exit 1; }
+            # Rule 2: the fixing commits on trunk, newest first.
+            fixes=$(git log --format=%H -i -E \
+              --grep="^Fixes-trunk-red:[[:space:]]*(#|[^[:space:]]*/issues/)${n}[[:space:]]*\$" "$trunk")
+            if [ -z "$fixes" ]; then
+              say "#$n: no trunk commit carries \`Fixes-trunk-red: #$n\`; left open."
+              continue
+            fi
+            issue=$(gh issue view "$n" --json author,body,comments)
+            reds=$(jq -r "$bot"'
+              ., .comments[] | select(bot) | .body // ""
+              | scan("Hold promotion at `([0-9a-f]{7,40})`") | .[0]' <<< "$issue")
+            closed_for=$(jq -r "$bot"'
+              .comments[] | select(bot) | .body // ""
+              | scan("<!-- trunk-red-close ([0-9a-f]{40}) -->") | .[0]' <<< "$issue")
+            red_commits=
+            unknown=
+            for red in $reds; do
+              commit=$(git rev-parse --verify -q "$red^{commit}") || { unknown=$red; break; }
+              red_commits="$red_commits $commit"
+            done
+            if [ -n "$unknown" ]; then
+              say "#$n: its report names the red commit $unknown, which trunk lacks; left open."
+              continue
+            fi
+
+            closing=
+            green=
+            for fix in $fixes; do
+              # Rule 6.
+              if grep -Fqx "$fix" <<< "$closed_for"; then
+                say "#$n: already closed once for $fix and open again; left open. Land a new fixing commit or close it by hand."
+                continue
+              fi
+              # Rule 5.
+              reverted=$(git log --format=%H -F --grep="This reverts commit $fix." "$fix..$trunk")
+              if [ -n "$reverted" ]; then
+                say "#$n: trunk reverted the fixing commit $fix; left open."
+                continue
+              fi
+              # Rule 3: the newest of the fixing commit and the trunk
+              # commits that contain it, green on all three platforms.
+              later=$(git rev-list --max-count=29 --ancestry-path "$fix..$trunk")
+              green=
+              for candidate in $later $fix; do
+                case " $red_commits " in *" $candidate "*) continue ;; esac
+                linux=$(passed check.yml "$candidate")
+                [ "$linux" -gt 0 ] || continue
+                windows=$(passed windows.yml "$candidate")
+                [ "$windows" -gt 0 ] || continue
+                macos=$(macos_passed "$candidate")
+                [ "$macos" = true ] || continue
+                green=$candidate
+                break
+              done
+              if [ -z "$green" ]; then
+                say "#$n: neither the fixing commit $fix nor a later trunk commit has passed Linux, Windows and macOS post-merge yet; left open."
+                continue
+              fi
+              # Rule 4.
+              newer=
+              for red in $red_commits; do
+                git merge-base --is-ancestor "$red" "$green" || { newer=$red; break; }
+              done
+              if [ -n "$newer" ]; then
+                say "#$n: $newer was reported red and does not come before the green commit $green; left open."
+                continue
+              fi
+              closing=$fix
+              break
+            done
+            [ -n "$closing" ] || continue
+
+            body="$RUNNER_TEMP/trunk-red-close-$n.md"
+            {
+              printf '<!-- trunk-red-close %s -->\n' "$closing"
+              printf 'Closed automatically: the repair passed Linux, Windows and macOS post-merge on trunk. [Closing run](%s/%s/actions/runs/%s)\n\n' "$GITHUB_SERVER_URL" "$GH_REPO" "$GITHUB_RUN_ID"
+              printf -- '- Fixing commit: `%s` (carries `Fixes-trunk-red: #%s`)\n' "$closing" "$n"
+              printf -- '- Green commit: `%s`\n\n' "$green"
+              printf 'If trunk is still red, reopen this issue. It then stays open until a new fixing commit is green or someone closes it.\n'
+            } > "$body"
+            if [ "$DRY_RUN" = true ]; then
+              say "Dry run: would close #$n (fixing commit $closing, green commit $green) with this comment:"
+              cat "$body"
+              continue
+            fi
+            gh issue comment "$n" --body-file "$body"
+            gh issue close "$n"
+            say "Closed #$n: fixing commit $closing, green commit $green."
+          done
