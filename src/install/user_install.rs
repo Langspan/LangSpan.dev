@@ -219,7 +219,7 @@ pub fn parse_claude_entry(entry: &Value) -> Option<McpServer> {
     claude_entry_naming(entry).map(|(server, _)| server)
 }
 
-fn claude_entry_naming(entry: &Value) -> Option<(McpServer, bool)> {
+pub(crate) fn claude_entry_naming(entry: &Value) -> Option<(McpServer, bool)> {
     let entry = entry.as_object()?;
     for (key, value) in entry {
         let fits = match key.as_str() {

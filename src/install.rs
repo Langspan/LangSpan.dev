@@ -647,7 +647,10 @@ pub(crate) fn user_hook_names_default(vendor: Vendor, hook: &Value) -> bool {
     })
 }
 
-fn parse_user_hook_naming(vendor: Vendor, hook: &Value) -> Option<(UserRegistration, bool)> {
+pub(crate) fn parse_user_hook_naming(
+    vendor: Vendor,
+    hook: &Value,
+) -> Option<(UserRegistration, bool)> {
     if hook.get("type").and_then(Value::as_str) != Some("command") {
         return None;
     }

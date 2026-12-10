@@ -12,6 +12,7 @@ use std::path::PathBuf;
 mod build_report;
 mod in_use;
 mod stale_copy;
+mod state_split;
 
 const REQUIRED_STATUS_PARTS: &[&str] = &[
     "workspaces",
@@ -369,6 +370,7 @@ pub fn findings(
     for (ok, text) in user_level
         .into_iter()
         .chain(hermes_finding(state_dir, home))
+        .chain(state_split::finding(home))
     {
         note(ok, text);
     }
