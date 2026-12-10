@@ -187,6 +187,8 @@ const INTERPRETERS: &[&str] = &[
     "osascript",
     "pwsh",
     "powershell",
+    "deno",
+    "bun",
 ];
 
 const COMMAND_RUNNERS: &[&str] = &[
@@ -194,23 +196,21 @@ const COMMAND_RUNNERS: &[&str] = &[
     "nice", "sudo", "timeout",
 ];
 
-const INLINE_CODE: &[&str] = &["awk", "gawk", "sed", "osascript", "pwsh", "powershell"];
+const INLINE_CODE: &[&str] = &[
+    "awk",
+    "gawk",
+    "sed",
+    "osascript",
+    "pwsh",
+    "powershell",
+    "deno",
+];
 
 const DATA_ONLY: &[&str] = &[
     "ls", "cat", "wc", "diff", "cmp", "touch", "mkdir", "rmdir", "rm", "cp", "mv", "ln", "head",
     "tail", "less", "more", "file", "stat", "du", "tree", "chmod", "sort", "uniq", "cut", "tee",
     "readlink", "realpath", "basename", "dirname", "cd", "pushd", "which",
 ];
-
-fn takes_code(arg: &str) -> bool {
-    match arg.strip_prefix('-') {
-        Some(long) if long.starts_with('-') => {
-            matches!(long, "-eval" | "-command" | "-exec" | "-print" | "-execute")
-        }
-        Some(cluster) => cluster.contains(['c', 'e', 'E', 'p', 'r']),
-        None => false,
-    }
-}
 
 fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
     let [program, args @ ..] = command_words(words) else {
@@ -234,12 +234,14 @@ fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
         return false;
     }
     let inline_code = interpreter
-        && (INLINE_CODE.contains(&name) || args.iter().any(|arg| takes_code(&arg.text)));
+        && (INLINE_CODE.contains(&name) || args.iter().any(|arg| arg.text.starts_with('-')));
     let text_options = matches!(name, "grep" | "rg" | "codex");
-    let executable_arg = args.iter().any(|arg| match arg.text.as_str() {
-        "-c" | "-e" => !text_options,
-        "--eval" | "-exec" | "-execdir" | "--pre" => true,
-        _ => false,
+    let executable_arg = args.iter().any(|arg| match arg.text.split('=').next() {
+        None => false,
+        Some(option) => matches!(
+            (option, text_options),
+            ("-c" | "-e", false) | ("--eval" | "-exec" | "-execdir" | "--pre" | "--exec", _)
+        ),
     });
     if !(inline_code || runner || executable_arg) {
         return (0..args.len())
@@ -379,8 +381,6 @@ mod tests {
             "git commit -m 'git push later'",
             "git show HEAD:scripts/push.sh",
             "ls scripts/git-push-notes.md",
-            "python3 -I -B scripts/push-notes.py --repo git",
-            "python3 scripts/trunk-hold.py --log docs/git-push.md",
             "sh scripts/push-check.sh git",
             "bash scripts/check.sh docs/git-push.md",
             "cargo test --test git_push",
@@ -435,6 +435,105 @@ mod tests {
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
+
+    #[test]
+    fn an_interpreter_given_any_option_or_a_code_subcommand_may_push() {
+        let allowed: Vec<_> = [
+            "node --eval=\"require('child_process').execSync('git push')\"",
+            "node --print=\"require('child_process').execSync('git push')\"",
+            "fish --command='git push'",
+            "php -B 'system(\"git push\");' -R 1",
+            "deno eval 'git push'",
+            "ruby -e 'system(\"git push\")'",
+            "python3 -I -B scripts/push-notes.py --repo git",
+            "python3 scripts/trunk-hold.py --log docs/git-push.md",
+            "find . --exec=git_push",
+        ]
+        .into_iter()
+        .filter(|command| git_push(command).is_ok())
+        .collect();
+        assert!(allowed.is_empty(), "allowed {allowed:#?}");
+    }
+
+    #[test]
+    fn every_command_trunk_refused_is_still_refused() {
+        let allowed: Vec<_> = TRUNK_REFUSED
+            .into_iter()
+            .filter(|command| git_push(command).is_ok())
+            .collect();
+        assert!(allowed.is_empty(), "allowed {allowed:#?}");
+    }
+
+    const TRUNK_REFUSED: [&str; 68] = [
+        "bash -c 'git push origin main'",
+        "sh -c \"git push\"",
+        "xargs git push origin",
+        "echo x | xargs /usr/bin/git push",
+        "git status; nice git push origin main",
+        "eval 'git push origin main'",
+        "sed -n 1,9p src/shell/git_push.rs | sh",
+        "sed '1e git push' notes",
+        "sed -n 's/x/git push/ep' src/shell/git_push.rs",
+        "sed -n -f git_push.sed notes",
+        "sed -n -e 1,9p -e 1e src/shell/git_push.rs",
+        "sed -n \"$S\" src/shell/git_push.rs",
+        "IFS=_; x=git_push; $x",
+        "sh -c 'IFS=_; x=git_push; $x'",
+        "x=_git; ${x#_} push",
+        "echo git_push | tr _ ' ' | sh",
+        "sh -c git_push",
+        "xargs git_push",
+        "find . -exec git_push {} ;",
+        "bash -c \"$CMD\" # git push",
+        "sh -c '/usr/libexec/git-core/git-push origin main'",
+        "xargs /usr/bin/git push",
+        "env git push origin main",
+        "env GIT_TRACE=1 git push",
+        "bash -c 'git.exe push origin main'",
+        "sh -c 'git_push.sh; git push'",
+        "node --eval=\"require('child_process').execSync('git push')\"",
+        "node --print=\"require('child_process').execSync('git push')\"",
+        "node -e \"require('child_process').execSync('git push')\"",
+        "fish --command='git push'",
+        "fish -c 'git push'",
+        "php -B 'system(\"git push\");' -R 1",
+        "php -r 'system(\"git push\");'",
+        "bun -e 'Bun.spawnSync([\"git\", \"push\"])'",
+        "ruby -e 'system(\"git push\")'",
+        "perl -e 'system(\"git push\")'",
+        "perl -E 'system qw(git push)'",
+        "python3 -c 'import os; os.system(\"git push\")'",
+        "python3 -I -c 'import subprocess; subprocess.run([\"git\", \"push\"])'",
+        "python3 - <<EOF\nimport os; os.system('git push')\nEOF",
+        "lua -e 'os.execute(\"git push\")'",
+        "zsh -lc 'git push'",
+        "bash -lc 'git push origin main'",
+        "dash -c 'git push'",
+        "ksh -c 'git push'",
+        "awk 'BEGIN{system(\"git push\")}'",
+        "osascript -e 'do shell script \"git push\"'",
+        "pwsh -Command 'git push'",
+        "nohup git push",
+        "time git push origin trunk",
+        "command git push",
+        "exec git push",
+        "sudo git push",
+        "timeout 60 git push",
+        "stdbuf -oL git push",
+        "nice -n 5 git -C x push",
+        "watch git push",
+        "ssh host git push",
+        "parallel git push ::: a",
+        "cd a && git push origin trunk",
+        "env X=1 git push",
+        "git status; git push",
+        "git push | tee log",
+        "true && git -c k=v push",
+        "git --git-dir=x push",
+        "(echo 'git push --dry-run') | sh",
+        "source <(echo 'git push --dry-run')",
+        "builtin eval 'git push --dry-run'",
+    ];
 
     #[test]
     fn parsed_git_push_separates_flags_repository_and_refspecs() {
