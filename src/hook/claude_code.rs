@@ -377,11 +377,11 @@ fn shell(
         .and_then(|input| input.get("command"))
         .and_then(Value::as_str)
         .ok_or_else(|| unsupported("Bash input has no command"))?;
-    let (config, host_session, parent) = crate::hook::resolve_and_enter(
+    let ((config, host_session, parent), cwd) = crate::hook::resolve_shell(
         config,
         SOURCE,
         event.cwd.as_deref(),
-        None,
+        command,
         (host_session, parent),
         crate::hook_workspace::HookDeadline::new(deadline, matches!(phase, Phase::Pre)),
     )?;
@@ -397,7 +397,7 @@ fn shell(
         parent,
         tool_use_id,
         command,
-        event.cwd.as_deref(),
+        cwd,
         matches!(phase, Phase::Pre),
         background,
         &config.root,
