@@ -4,9 +4,9 @@
 # run built nothing (BUILT below): a check that failed before the test
 # build (format, or a new advisory in the nightly run) leaves a target
 # directory of nothing this run compiled, and an entry, once saved, is
-# never replaced. Otherwise
-# drops what the next run rebuilds anyway (the workspace's own crates, the
-# release build, test reports) and leaves the size check to
+# never replaced. Otherwise drops what the next run rebuilds anyway (every
+# workspace member's build, the release build, test reports), so the entry
+# holds dependencies only, and leaves the size check to
 # scripts/ci-cache-size.sh, with the same CACHE_PATHS and LIMIT_MB.
 #
 # Usage: bash scripts/ci-cache-prune.sh [BUILT]
@@ -28,6 +28,6 @@ if ! compgen -G "$built" >/dev/null; then
   echo "save=false" >> "$GITHUB_OUTPUT"
   exit 0
 fi
-cargo clean --locked -p langspan -p langspan-core -p langspan-graph
+cargo clean --locked --workspace
 rm -rf "$target/release" "$target/nextest"
 bash "$(dirname "$0")/ci-cache-size.sh"

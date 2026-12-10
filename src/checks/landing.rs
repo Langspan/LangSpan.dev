@@ -1366,7 +1366,7 @@ fn attempt(
             &merged.commit,
             Instant::now() + push_budget(),
         ) {
-            Ok(refusal) => refusal,
+            Ok(refusal) => refusal.map(|r| (r.stale(), r.cause)),
             Err(error) => match integrate::remote_branch_tip(
                 root,
                 &target.remote,
@@ -1410,47 +1410,57 @@ fn attempt(
                 }
             },
         };
-        let Some(error) = refusal else {
-            record(attempts, &tip, commit, AttemptResult::Landed {});
-            let recorded = batch.confirmed(state_dir, root, &push);
-            return Ok(match recorded {
-                Ok(landing) => Landed::Landed {
-                    landing,
-                    attempts: attempts.clone(),
-                    notes: merged.notes,
-                    renames: merged.renames,
-                    waited_ms: 0,
-                    replayed: false,
-                    unfinished_push,
-                },
-                Err(error) => Landed::PushedNotRecorded {
-                    remote: target.remote.clone(),
-                    onto: target.onto.clone(),
-                    target_oid: tip,
+        if let Some((stale, error)) = refusal {
+            let now = integrate::remote_tip(
+                root,
+                &target.remote,
+                &target.onto,
+                Instant::now() + GIT_BUDGET,
+            )?;
+            if now == tip {
+                record(attempts, &tip, commit, AttemptResult::Refused {});
+                return Ok(Landed::Refused {
                     combined: merged,
-                    check_id: check.check_id,
-                    error: error.to_string(),
-                    verify,
+                    error,
                     attempts: attempts.clone(),
-                },
-            });
-        };
-        let now = integrate::remote_tip(
-            root,
-            &target.remote,
-            &target.onto,
-            Instant::now() + GIT_BUDGET,
-        )?;
-        if now == tip {
-            record(attempts, &tip, commit, AttemptResult::Refused {});
-            return Ok(Landed::Refused {
-                combined: merged,
-                error,
-                attempts: attempts.clone(),
-            });
+                });
+            }
+            let on_remote =
+                integrate::is_ancestor(root, &merged.commit, &now, Instant::now() + GIT_BUDGET);
+            if !matches!(on_remote, Ok(true)) {
+                // Unknown ancestry retries as before #1385, keeping the pending write.
+                if on_remote.is_ok() && stale {
+                    batch.refused(&error)?;
+                }
+                record(attempts, &tip, commit, AttemptResult::Moved {});
+                moved = true;
+                continue;
+            }
+            unfinished_push = Some(error);
         }
-        record(attempts, &tip, commit, AttemptResult::Moved {});
-        moved = true;
+        record(attempts, &tip, commit, AttemptResult::Landed {});
+        let recorded = batch.confirmed(state_dir, root, &push);
+        return Ok(match recorded {
+            Ok(landing) => Landed::Landed {
+                landing,
+                attempts: attempts.clone(),
+                notes: merged.notes,
+                renames: merged.renames,
+                waited_ms: 0,
+                replayed: false,
+                unfinished_push,
+            },
+            Err(error) => Landed::PushedNotRecorded {
+                remote: target.remote.clone(),
+                onto: target.onto.clone(),
+                target_oid: tip,
+                combined: merged,
+                check_id: check.check_id,
+                error: error.to_string(),
+                verify,
+                attempts: attempts.clone(),
+            },
+        });
     }
     Ok(Landed::GaveUp {
         attempts: attempts.clone(),

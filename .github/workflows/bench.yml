@@ -22,8 +22,6 @@ on:
 # and only issues.
 permissions: {}
 env:
-  # As in check.yml, so the build cache restored below matches.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   CARGO_INCREMENTAL: 0
   # No retry on a pull request, so a flaky dry run shows; two elsewhere.
   NEXTEST_RETRIES: ${{ github.event_name == 'pull_request' && '0' || '2' }}
@@ -90,7 +88,7 @@ jobs:
             ~/.cargo/git/db
             target
             ~/.cache/langspan-ci-tools/cargo-nextest
-          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.platform }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.platform }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.platform }}-${{ hashFiles('rust-toolchain.toml') }}-
       - name: Install the test runner
         if: steps.run.outcome == 'success'

@@ -28,7 +28,14 @@ if [ -n "${LANGSPAN_GATE_TARGET_DIR:-}" ]; then
   export CARGO_TARGET_DIR
 fi
 case "${1:-}" in
-  tier1) exec python3 -I -B "$policy_scripts/land-tier1.py" ;;
+  tier1)
+    case ${SDKROOT+x}${SDKROOT:+y} in
+      xy) LANGSPAN_CALLER_SDKROOT=set ;;
+      x) LANGSPAN_CALLER_SDKROOT=empty ;;
+      *) LANGSPAN_CALLER_SDKROOT= ;;
+    esac
+    export LANGSPAN_CALLER_SDKROOT
+    exec python3 -I -B "$policy_scripts/land-tier1.py" ;;
   '') ;;
   *) echo "land-gate: unknown mode $1" >&2; exit 2 ;;
 esac

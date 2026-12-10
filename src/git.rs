@@ -262,8 +262,7 @@ pub fn run_network_output(
     network_run(cwd, args, deadline, limit).map(|(status, output, _)| (status, output))
 }
 
-/// As `run_network_output`, also with the end of Git's standard error, as
-/// `said` gives it.
+/// As `run_network_output`, also with the end of Git's standard error, as `said` gives it.
 pub(crate) fn network_output(
     cwd: &Path,
     args: &[&str],
@@ -271,6 +270,23 @@ pub(crate) fn network_output(
     limit: usize,
 ) -> Result<(std::process::ExitStatus, Vec<u8>, String), GitError> {
     network_run(cwd, args, deadline, limit)
+        .map(|(status, output, errors)| (status, output, said(&errors)))
+}
+
+/// As `network_output` in the C locale, which also reaches the hooks, credential helpers and ssh it runs.
+pub(crate) fn network_output_in_c(
+    cwd: &Path,
+    args: &[&str],
+    deadline: Instant,
+    limit: usize,
+) -> Result<(std::process::ExitStatus, Vec<u8>, String), GitError> {
+    let mut env = network_env(cwd, deadline)?;
+    env.extend([
+        ("LC_ALL", "C".as_ref()),
+        ("LANG", "C".as_ref()),
+        ("LANGUAGE", "".as_ref()),
+    ]);
+    run(cwd, args, &env, deadline, limit)
         .map(|(status, output, errors)| (status, output, said(&errors)))
 }
 

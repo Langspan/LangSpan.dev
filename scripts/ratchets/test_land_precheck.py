@@ -97,6 +97,17 @@ class LandingPolicy(unittest.TestCase):
         result = self.precheck("exception")
         self.assertEqual(result.returncode, 0, result.stdout)
 
+    def test_static_lanes_run_at_the_same_time(self):
+        waits = ("import pathlib, sys, time\npathlib.Path('{mine}').touch()\nend = time.monotonic() + 10\n"
+                 "while not pathlib.Path('{other}').exists():\n    if time.monotonic() > end:\n"
+                 "        sys.exit('{other} never appeared')\n    time.sleep(0.05)\n")
+        self.write("scripts/content-check.py", waits.format(mine="content.ready", other="small.ready"))
+        self.write("scripts/model-refs.py", waits.format(mine="small.ready", other="content.ready"))
+        self.commit("make content-check and model-refs wait for each other")
+        self.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+        result = self.precheck("HEAD")
+        self.assertEqual(result.returncode, 0, result.stdout)
+
     def test_removing_a_launch_and_lowering_its_count_together_passes(self):
         self.write("src/legacy.rs", "fn launch() {}\n")
         self.write(COUNTS, "")

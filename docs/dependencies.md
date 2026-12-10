@@ -10,6 +10,7 @@ from another coordination tool is copied.
 | `serde` 1.0.230 | Typed, versioned JSON contracts and persisted events | MIT OR Apache-2.0 | Derive macros plus serialization traits; release footprint not measured yet | Hand-written parsing increases contract drift; another serializer could replace the adapter and derives. |
 | `serde_json` 1.0.157, `preserve_order` | Bounded JSON messages and SQLite event/receipt encoding; `preserve_order` keeps a user's key order when hook installation rewrites their settings file | MIT OR Apache-2.0 | JSON parser/encoder. The feature links `indexmap` and `foldhash`, which were already in the lockfile through other dependencies; release footprint not measured yet | Keeps one encoding for all surfaces; replace behind the protocol and store adapters. |
 | `proptest` 1.12.0, dev-only, `std` feature only | Property tests over generated inputs: the core's `decide` and `apply` over command sequences ([issue #336](https://github.com/Langspan/LangSpan.dev/issues/336)), and the redactor, the Codex patch parser and the shell tokenizer ([issue #337](https://github.com/Langspan/LangSpan.dev/issues/337)) | MIT OR Apache-2.0 | A development dependency of `langspan-core` and `langspan`, never linked into a release build; the runtime dependencies are unchanged. Default features are off, so no `fork`, `timeout` or `tempfile`. It added `chacha20`, `core_detect`, `rand` 0.10, `rand_core` 0.10, `rand_xorshift` and `unarray` to the lockfile; `bit-set`, `num-traits` and `regex-syntax` were already there. Makes no network request and collects no telemetry; a failing case is written to the crate's `proptest-regressions/` | Generation and shrinking to a minimal failing case are most of a property-test library, and a hand-written one would be as large and less tested. The properties are plain functions of their inputs; another library (`quickcheck`) could drive them with new generators. |
+| `stateright` 0.31.0, dev-only | Model checking: every reachable state of the landing push turn, run through the real core's `decide` and `apply`, with safety, liveness and reachability properties and a deterministic counterexample trace ([issue #1385](https://github.com/Langspan/LangSpan.dev/issues/1385), [crates/langspan-models](../crates/langspan-models/README.md)) | MIT | A development dependency of the `langspan-models` crate only, never linked into a release build or into `langspan-core`'s tests; it adds about 0.5 s to a cold `cargo check --workspace --all-targets` and nothing to a check of `langspan-core` or `langspan` alone. It added `ahash`, `ascii`, `choice`, `chunked_transfer`, `crossbeam-utils`, `dashmap`, `getrandom` 0.3, `hashbrown` 0.14, `httpdate`, `id-set`, `nohash-hasher`, `ppv-lite86`, `r-efi`, `rand` 0.9, `rand_chacha`, `rand_core` 0.9, `tiny_http`, `version_check`, `wasip2`, `wit-bindgen`, `zerocopy` and `zerocopy-derive` to the lockfile, all under licenses `deny.toml` already allows. `tiny_http` serves stateright's optional web explorer, which the tests never start; the checks make no network request and collect no telemetry | A breadth-first checker with fingerprinted states, `eventually` properties and path reconstruction is most of a model-checking library; the hand-written search in `crates/langspan-core/tests/interface_hold_model.rs` checks no liveness. The model is plain `init_states`, `actions` and `next_state` functions, so TLA+ (as in `docs/evidence/models/`) or another checker could replace it. |
 | `rusqlite` 0.43.0, bundled | Local transactional event log and durable request receipts | MIT | Links SQLite through `libsqlite3-sys`; SQLite is public domain; release footprint not measured yet | Atomic event/outcome commits and recovery need a mature database; the store API is the replacement boundary. |
 | `rmcp` 3.11.0 | Official MCP lifecycle, tools and bounded stdio transport | Apache-2.0 | Server/macros/stdio features; client/process transport only for tests; release footprint not measured yet | Avoid maintaining a partial MCP implementation; replace the MCP adapter with a conformant SDK. |
 | `signal-hook` 0.3.18 (Unix) | Restore terminal state on external shutdown | MIT OR Apache-2.0 | Already used by Crossterm | Scoped signal handlers let the terminal event loop exit cleanly. |
@@ -67,6 +68,21 @@ source file uses; it reads the sources only and makes no network request.
 `zizmor` 1.33.1 (MIT) audits `.github/` for workflow security problems; CI
 installs it from PyPI with `pipx`, and its online audits query the GitHub API
 with the job's read-only token.
+
+The parse engine of `scripts/test-integrity.py diff` uses two Python wheels
+from PyPI, `tree-sitter` 0.27.0 (MIT, the parser runtime) and
+`tree-sitter-rust` 0.24.2 (MIT, the same Rust grammar version
+`langspan-graph` links). `python3 -I -B scripts/test-integrity.py setup`
+installs them, binary wheels only and each checked against the SHA-256 hashes
+in `scripts/ratchets/test-integrity-requirements.txt` (macOS arm64 and
+manylinux x86_64, CPython 3.11 to 3.15), into a venv under the repository's Git
+common directory; neither has a runtime dependency, and together they take
+about 1.6 MB. Nothing in LangSpan's build links them. The install is their one
+network access; they make no request at run time and collect no telemetry.
+Without the venv the diff exits 2 and names the setup command; there is no
+fallback engine. Python's own `ast` cannot read Rust, and matching changed
+diff lines is what the retired text engine's false positives came from;
+another Rust parser could replace them behind `RustModel` in the script.
 
 The fuzz targets in `fuzz/` (`.github/workflows/fuzz.yml`,
 [issue #338](https://github.com/Langspan/LangSpan.dev/issues/338)) are a

@@ -1,0 +1,841 @@
+use super::read_json;
+use crate::support;
+use serde_json::{Value, json};
+use std::{fs, path::Path, path::PathBuf, process::Command};
+
+const HOOK: &str = ".claude/hooks/issue-close.py";
+
+struct Fixture {
+    root: PathBuf,
+    head: String,
+    landed: String,
+    side: String,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let root = support::scratch_dir("ls-issue-close");
+        fs::create_dir(root.join("bin")).unwrap();
+        support::write_prewarmed_executable(
+            root.join("bin/gh"),
+            r#"#!/bin/sh
+if [ "$1 $2" = "issue view" ]; then
+  printf '%s\n' "$*" >> "${FAKE_VIEW_LOG:-/dev/null}"
+  if [ -n "${FAKE_VIEW_ERROR:-}" ]; then echo "$FAKE_VIEW_ERROR" >&2; exit 1; fi
+  if [ -z "${FAKE_LABELS:-}" ]; then echo '{"labels":[]}'; else printf '%s\n' "$FAKE_LABELS"; fi
+  exit 0
+fi
+printf '%s\n' "$*" >> "$FAKE_GH_LOG"
+if [ -n "${FAKE_GH_ERROR:-}" ]; then echo "$FAKE_GH_ERROR" >&2; exit 1; fi
+if [ -n "${FAKE_GH_HANG:-}" ]; then exec sleep 30; fi
+printf '%s\n' "$FAKE_RUNS"
+"#,
+        );
+        support::write_prewarmed_executable(
+            root.join("bin/git"),
+            r#"#!/bin/sh
+if [ -n "${FAKE_GIT_LOG:-}" ]; then printf '%s\n' "$*" >> "$FAKE_GIT_LOG"; fi
+exec /usr/bin/git "$@"
+"#,
+        );
+        let repo = root.join("repo");
+        fs::create_dir(&repo).unwrap();
+        support::git(&repo, &["init", "-q", "-b", "trunk"]);
+        let commit = |name: &str| {
+            fs::write(repo.join(name), name).unwrap();
+            support::git(&repo, &["add", name]);
+            support::git(&repo, &["commit", "-qm", name]);
+            support::git(&repo, &["rev-parse", "HEAD"])
+                .trim()
+                .to_owned()
+        };
+        let landed = commit("landed");
+        let head = commit("head");
+        support::git(&repo, &["update-ref", "refs/remotes/origin/trunk", &head]);
+        support::git(&repo, &["checkout", "-qb", "side", &landed]);
+        let side = commit("side");
+        Fixture {
+            root,
+            head,
+            landed,
+            side,
+        }
+    }
+
+    fn run(&self, command: &str, runs: Value, gh_error: Option<&str>) -> (String, Vec<String>) {
+        let mut env = vec![("FAKE_RUNS", runs.to_string())];
+        if let Some(error) = gh_error {
+            env.push(("FAKE_GH_ERROR", error.to_owned()));
+        }
+        self.run_raw(
+            &self.event(command, &self.root.join("repo")).to_string(),
+            &env,
+        )
+    }
+
+    fn event(&self, command: &str, cwd: &Path) -> Value {
+        json!({
+            "session_id": "s",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+            "cwd": cwd,
+        })
+    }
+
+    fn run_raw(&self, stdin: &str, env: &[(&str, String)]) -> (String, Vec<String>) {
+        let log = self.root.join("gh.log");
+        let _ = fs::remove_file(&log);
+        let mut child = Command::new("python3")
+            .args(["-I", "-B"])
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join(HOOK))
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", self.root.join("bin").display()),
+            )
+            .env("FAKE_GH_LOG", &log)
+            .envs(env.iter().map(|(k, v)| (k, v)))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), stdin.as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let calls = fs::read_to_string(&log).unwrap_or_default();
+        (
+            String::from_utf8(output.stdout).unwrap(),
+            calls.lines().map(str::to_owned).collect(),
+        )
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn denial(stdout: &str) -> String {
+    let value: Value = serde_json::from_str(stdout).unwrap_or_else(|e| panic!("{e}: {stdout}"));
+    let output = &value["hookSpecificOutput"];
+    assert_eq!(output["hookEventName"], "PreToolUse");
+    assert_eq!(output["permissionDecision"], "deny");
+    output["permissionDecisionReason"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn run(name: &str, status: &str, conclusion: &str) -> Value {
+    json!({"name": name, "status": status, "conclusion": conclusion})
+}
+
+fn green() -> Value {
+    json!([
+        run("Check", "completed", "success"),
+        run("Content", "completed", "success")
+    ])
+}
+
+#[test]
+fn the_repository_settings_run_the_issue_close_guard_before_every_bash_call() {
+    let settings = read_json(".claude/settings.json");
+    let groups = settings["hooks"]["PreToolUse"].as_array().unwrap();
+    let commands: Vec<&str> = groups
+        .iter()
+        .filter(|group| group["matcher"] == "Bash")
+        .flat_map(|group| group["hooks"].as_array().unwrap())
+        .filter_map(|hook| hook["command"].as_str())
+        .collect();
+    assert!(
+        commands.iter().any(|command| command.contains(HOOK)),
+        "{commands:?}"
+    );
+}
+
+#[test]
+fn closing_as_not_planned_reads_only_the_labels_and_passes_without_trunk_red() {
+    let f = Fixture::new();
+    for command in [
+        r#"gh issue close 12 --reason "not planned""#,
+        "gh issue close 12 -r 'not planned' -c 'Superseded by #13.'",
+        r#"gh issue close --reason="not planned" 12"#,
+    ] {
+        let (stdout, calls) = f.run(command, json!([]), Some("unreachable"));
+        assert_eq!(stdout, "", "{command}");
+        assert!(calls.is_empty(), "{command}: {calls:?}");
+    }
+}
+
+#[test]
+fn commands_that_close_no_issue_pass_untouched_without_asking_github() {
+    let f = Fixture::new();
+    for command in [
+        "git status",
+        "gh issue view 12",
+        "gh issue list --label trunk-red",
+        "gh pr close 12",
+        "gh issue comment 12 --body 'close soon'",
+    ] {
+        let (stdout, calls) = f.run(command, json!([]), Some("unreachable"));
+        assert_eq!(stdout, "", "{command}");
+        assert!(calls.is_empty(), "{command}: {calls:?}");
+    }
+}
+
+#[test]
+fn a_completed_close_passes_only_when_every_trunk_run_on_the_head_succeeded() {
+    let f = Fixture::new();
+    for command in [
+        "gh issue close 12",
+        "gh issue close 12 --reason completed --comment 'Fixed.'",
+    ] {
+        let (stdout, calls) = f.run(command, green(), None);
+        assert_eq!(stdout, "", "{command}");
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        assert!(
+            calls[0].starts_with(&format!("run list --branch trunk --commit {} ", f.head)),
+            "{calls:?}"
+        );
+        assert!(
+            calls[0].contains("--json status,conclusion,name"),
+            "{calls:?}"
+        );
+    }
+}
+
+#[test]
+fn a_completed_close_is_denied_while_trunk_is_red_running_or_unrun() {
+    let f = Fixture::new();
+    let command = "gh issue close 12 --reason completed";
+    let cases = [
+        (
+            json!([
+                run("Check", "completed", "success"),
+                run("Workflows", "completed", "failure")
+            ]),
+            "Workflows: failure",
+        ),
+        (
+            json!([
+                run("Check", "completed", "success"),
+                run("Workflows", "in_progress", "")
+            ]),
+            "still running (Workflows)",
+        ),
+        (
+            json!([run("Check", "completed", "cancelled")]),
+            "Check: cancelled",
+        ),
+        (json!([]), "no workflow runs"),
+    ];
+    for (runs, expected) in cases {
+        let (stdout, calls) = f.run(command, runs.clone(), None);
+        let reason = denial(&stdout);
+        assert!(reason.contains(expected), "{runs}: {reason}");
+        assert!(reason.contains(&f.head[..12]), "{reason}");
+        assert_eq!(calls.len(), 1, "{calls:?}");
+    }
+}
+
+#[test]
+fn a_completed_close_is_denied_when_gh_fails() {
+    let f = Fixture::new();
+    let (stdout, _) = f.run(
+        "gh issue close 12",
+        green(),
+        Some("HTTP 401: Bad credentials"),
+    );
+    let reason = denial(&stdout);
+    assert!(reason.contains("HTTP 401: Bad credentials"), "{reason}");
+    assert!(reason.contains("gh auth status"), "{reason}");
+}
+
+#[test]
+fn the_comment_names_the_landing_commit_when_it_is_on_trunk() {
+    let f = Fixture::new();
+    let on_trunk = format!(
+        "gh issue close 12 --reason completed --comment 'Landed on trunk as {}.'",
+        &f.landed[..9]
+    );
+    let (stdout, calls) = f.run(&on_trunk, green(), None);
+    assert_eq!(stdout, "");
+    assert!(
+        calls[0].contains(&format!("--commit {} ", f.landed)),
+        "{calls:?}"
+    );
+
+    let off_trunk = format!("gh issue close 12 -c \"Fixed in {}\"", f.side);
+    let (_, calls) = f.run(&off_trunk, green(), None);
+    assert!(
+        calls[0].contains(&format!("--commit {} ", f.head)),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn the_repository_comes_from_the_repo_flag_or_the_issue_url() {
+    let f = Fixture::new();
+    for (command, repo) in [
+        (
+            "cd /tmp && gh issue close -R Langspan/LangSpan.dev 12 --reason completed",
+            "Langspan/LangSpan.dev",
+        ),
+        ("gh issue close --repo=acme/widgets 12", "acme/widgets"),
+        (
+            "gh issue close https://github.com/acme/widgets/issues/7 --comment 'done'",
+            "acme/widgets",
+        ),
+    ] {
+        let (stdout, calls) = f.run(command, json!([run("Check", "completed", "failure")]), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert!(
+            calls[0].ends_with(&format!("-R {repo}")),
+            "{command}: {calls:?}"
+        );
+    }
+    let (stdout, calls) = f.run(
+        "gh issue close https://github.com/acme/widgets/issues/7 --reason 'not planned'",
+        json!([]),
+        None,
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty());
+}
+
+fn red_runs() -> Value {
+    json!([run("Check", "completed", "failure")])
+}
+
+#[test]
+fn every_line_of_a_multi_line_command_is_its_own_close() {
+    let f = Fixture::new();
+    for command in [
+        "gh issue close 12 -c fixed\ngh issue close 13 --reason 'not planned'",
+        "gh issue close 13 --reason 'not planned'\ngh issue close 12 -c fixed",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command:?}");
+        assert_eq!(calls.len(), 1, "{command:?}: {calls:?}");
+    }
+}
+
+#[test]
+fn a_repo_flag_before_the_subcommand_or_a_gh_repo_prefix_names_the_repository() {
+    let f = Fixture::new();
+    for command in [
+        "gh -R acme/widgets issue close 12",
+        "gh issue -R acme/widgets close 12",
+        "gh issue --repo=acme/widgets close 12 --reason completed",
+        "GH_REPO=acme/widgets gh issue close 12",
+        "env GH_REPO=acme/widgets gh issue close 12",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert!(
+            calls[0].ends_with("-R acme/widgets"),
+            "{command}: {calls:?}"
+        );
+    }
+    let (stdout, calls) = f.run(
+        "gh -R acme/widgets issue close 12 --reason 'not planned'",
+        red_runs(),
+        None,
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty());
+}
+
+#[test]
+fn gh_api_setting_an_issue_closed_is_a_completed_close() {
+    let f = Fixture::new();
+    for (command, repo) in [
+        (
+            "gh api -X PATCH repos/acme/widgets/issues/12 -f state=closed",
+            Some("acme/widgets"),
+        ),
+        (
+            "gh api --method=PATCH /repos/acme/widgets/issues/12 --field 'state=closed'",
+            Some("acme/widgets"),
+        ),
+        (
+            "gh api repos/{owner}/{repo}/issues/12 --raw-field=state=closed -X PATCH",
+            None,
+        ),
+        (
+            "gh api -XPATCH repos/acme/widgets/issues/12 -Fstate=closed",
+            Some("acme/widgets"),
+        ),
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+        match repo {
+            Some(repo) => assert!(calls[0].ends_with(&format!("-R {repo}")), "{calls:?}"),
+            None => assert!(!calls[0].contains("-R"), "{calls:?}"),
+        }
+    }
+    for command in [
+        "gh api -X PATCH repos/acme/widgets/issues/12 -f state=closed -f state_reason=not_planned",
+        "gh api -X PATCH repos/acme/widgets/issues/12 -f state=open",
+        "gh api repos/acme/widgets/issues/12",
+        "gh api -X PATCH repos/acme/widgets/pulls/12 -f state=closed",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert_eq!(stdout, "", "{command}");
+        assert!(calls.is_empty(), "{command}: {calls:?}");
+    }
+}
+
+#[test]
+fn a_guard_failure_denies_the_close_instead_of_letting_it_run() {
+    let f = Fixture::new();
+    let gone = f.root.join("removed-worktree");
+    let event = f.event("gh issue close 12", &gone).to_string();
+    let (stdout, _) = f.run_raw(&event, &[("FAKE_RUNS", green().to_string())]);
+    assert!(denial(&stdout).contains("issue-close guard"), "{stdout}");
+
+    let (stdout, _) = f.run("gh issue close 12", json!({"runs": []}), None);
+    assert!(denial(&stdout).contains("issue-close guard"), "{stdout}");
+
+    let (stdout, _) = f.run_raw(
+        "{\"tool_input\": {\"command\": \"gh issue close 12\"",
+        &[("FAKE_RUNS", green().to_string())],
+    );
+    assert!(denial(&stdout).contains("issue-close guard"), "{stdout}");
+
+    let (stdout, _) = f.run_raw("not json at all", &[]);
+    assert_eq!(stdout, "");
+}
+
+#[test]
+fn a_gh_call_past_the_deadline_denies_the_close() {
+    let f = Fixture::new();
+    let event = f
+        .event("gh issue close 12", &f.root.join("repo"))
+        .to_string();
+    let started = std::time::Instant::now();
+    let (stdout, _) = f.run_raw(
+        &event,
+        &[
+            ("FAKE_RUNS", green().to_string()),
+            ("FAKE_GH_HANG", "1".to_owned()),
+            ("ISSUE_CLOSE_GUARD_DEADLINE_S", "1".to_owned()),
+        ],
+    );
+    assert!(denial(&stdout).contains("in time"), "{stdout}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(15));
+}
+
+#[test]
+fn one_repository_and_commit_is_checked_once() {
+    let f = Fixture::new();
+    let (stdout, calls) = f.run(
+        "gh issue close 12\ngh issue close 13 && gh issue close 14",
+        green(),
+        None,
+    );
+    assert_eq!(stdout, "");
+    assert_eq!(calls.len(), 1, "{calls:?}");
+}
+
+#[test]
+fn a_continued_line_keeps_its_flags_with_the_close() {
+    let f = Fixture::new();
+    let (stdout, calls) = f.run(
+        "gh issue close 5 \\\n  --reason \"not planned\"",
+        red_runs(),
+        None,
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty(), "{calls:?}");
+
+    let (stdout, calls) = f.run("gh issue close 5 \\\n  -R acme/widgets", red_runs(), None);
+    assert!(denial(&stdout).contains("Check: failure"));
+    assert!(calls[0].ends_with("-R acme/widgets"), "{calls:?}");
+
+    let command = format!("gh issue close 5 \\\n  --comment \"fixed in {}\"", f.landed);
+    let (stdout, calls) = f.run(&command, green(), None);
+    assert_eq!(stdout, "");
+    assert!(
+        calls[0].contains(&format!("--commit {} ", f.landed)),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn gh_api_sending_an_issue_a_json_body_is_a_completed_close() {
+    let f = Fixture::new();
+    for command in [
+        "gh api repos/acme/widgets/issues/5 -X PATCH --input - <<'EOF'\n{\"state\":\"closed\"}\nEOF",
+        "echo '{\"state\":\"closed\"}' | gh api repos/acme/widgets/issues/5 --method PATCH --input -",
+        "gh api repos/acme/widgets/issues/5 --input body.json",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert!(
+            calls[0].ends_with("-R acme/widgets"),
+            "{command}: {calls:?}"
+        );
+    }
+    for command in [
+        "gh api repos/acme/widgets/issues/5/comments --input body.json",
+        "gh api -X GET repos/acme/widgets/issues/5 --input body.json",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert_eq!(stdout, "", "{command}");
+        assert!(calls.is_empty(), "{command}: {calls:?}");
+    }
+}
+
+#[test]
+fn full_api_urls_placeholders_upper_case_states_and_hashes_are_read() {
+    let f = Fixture::new();
+    for (command, repo) in [
+        (
+            "gh api -X PATCH https://api.github.com/repos/acme/widgets/issues/5 -f state=closed",
+            Some("acme/widgets"),
+        ),
+        (
+            "gh api -X PATCH repos/acme/widgets/issues/5 -f state=CLOSED",
+            Some("acme/widgets"),
+        ),
+        (
+            "gh api -X PATCH repos/:owner/:repo/issues/5 -f state=closed",
+            None,
+        ),
+        (
+            "gh api graphql -f query='mutation { updateIssue(input: {id: \"I_1\", state: CLOSED}) { issue { id } } }'",
+            None,
+        ),
+        (
+            "GH api graphql -f query='mutation { CLOSEISSUE(input: {issueId: \"I_1\"}) { clientMutationId } }'",
+            None,
+        ),
+        (
+            "gh issue close 5 -c done#3 -R acme/widgets",
+            Some("acme/widgets"),
+        ),
+        (
+            "gh issue close 5 -c \"#12 covers it\" -R acme/widgets",
+            Some("acme/widgets"),
+        ),
+        ("gh issue close 5 # --reason \"not planned\"", None),
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+        match repo {
+            Some(repo) => assert!(
+                calls[0].ends_with(&format!("-R {repo}")),
+                "{command}: {calls:?}"
+            ),
+            None => assert!(!calls[0].contains("-R"), "{command}: {calls:?}"),
+        }
+    }
+}
+
+#[test]
+fn an_expired_deadline_starts_no_child() {
+    let f = Fixture::new();
+    let git_log = f.root.join("git.log");
+    let event = f
+        .event("gh issue close 12", &f.root.join("repo"))
+        .to_string();
+    let (stdout, calls) = f.run_raw(
+        &event,
+        &[
+            ("FAKE_RUNS", green().to_string()),
+            ("FAKE_GIT_LOG", git_log.display().to_string()),
+            ("ISSUE_CLOSE_GUARD_DEADLINE_S", "0".to_owned()),
+        ],
+    );
+    assert!(denial(&stdout).contains("in time"), "{stdout}");
+    assert!(calls.is_empty(), "{calls:?}");
+    support::holds_for(
+        "no git started past the deadline",
+        std::time::Duration::from_secs(1),
+        || !git_log.exists(),
+    );
+}
+
+#[test]
+fn a_backslash_newline_joins_the_words_it_splits() {
+    let f = Fixture::new();
+    let (stdout, calls) = f.run("gh issue cl\\\nose 5", red_runs(), None);
+    assert!(denial(&stdout).contains("Check: failure"), "{stdout}");
+    assert_eq!(calls.len(), 1, "{calls:?}");
+
+    let (stdout, calls) = f.run(
+        "gh issue close 5 --re\\\nason \"not planned\"",
+        red_runs(),
+        None,
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn graphql_bodies_from_files_or_variables_are_completed_closes() {
+    let f = Fixture::new();
+    for command in [
+        "gh api graphql --input mutation.json",
+        "gh api graphql -F query=@m.graphql",
+        "gh api graphql -f query='mutation($s: IssueState!) { updateIssue(input: {id: \"I_1\", state: $s}) { issue { id } } }' -f s=CLOSED",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+    }
+    let (stdout, calls) = f.run(
+        "gh api graphql -f query='query { viewer { login } }'",
+        red_runs(),
+        None,
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn short_flags_with_an_equals_sign_keep_their_values() {
+    let f = Fixture::new();
+    let (stdout, calls) = f.run(
+        "gh api -X PATCH repos/acme/widgets/issues/5 -f=state=closed",
+        red_runs(),
+        None,
+    );
+    assert!(denial(&stdout).contains("Check: failure"), "{stdout}");
+    assert!(calls[0].ends_with("-R acme/widgets"), "{calls:?}");
+
+    let (stdout, calls) = f.run(
+        "gh api -X=GET repos/acme/widgets/issues/5 --input body.json",
+        red_runs(),
+        None,
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn heredoc_bodies_and_unparsed_text_that_runs_no_gh_pass() {
+    let f = Fixture::new();
+    for command in [
+        "cat <<'EOF' > notes.md\nWe can't use gh api to close issues here.\nEOF",
+        "cat <<-EOF\n\tDon't run gh issue close yet.\n\tEOF\necho done",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert_eq!(stdout, "", "{command}");
+        assert!(calls.is_empty(), "{command}: {calls:?}");
+    }
+    for command in [
+        "cat <<'EOF' > notes.md\nWe can't use gh api here.\nEOF\ngh issue close 5",
+        "gh api repos/acme/widgets/issues/5 -f state=closed -f note='oops",
+        "echo don't run gh api here",
+    ] {
+        let (stdout, _) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("issue-close guard"), "{command}");
+    }
+}
+
+#[test]
+fn a_heredoc_inside_a_command_substitution_is_part_of_the_argument() {
+    let f = Fixture::new();
+    for command in [
+        "gh api graphql -f query=\"$(cat <<'EOF'\nmutation { closeIssue(input: {issueId: \"I_1\"}) { issue { id } } }\nEOF\n)\"",
+        "gh api graphql -f query=\"$(cat <<'EOF'\nmutation { updateIssue(input: {id: \"I_1\", state: CLOSED}) { issue { id } } }\nEOF\n)\"",
+        "gh api graphql -f query=\"$(cat m.graphql)\"",
+        "gh api graphql -f query=`cat m.graphql`",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+    }
+    let command = format!(
+        "gh issue close 5 --comment \"$(cat <<'EOF'\nFixed in {} on trunk.\nEOF\n)\"",
+        &f.landed[..12]
+    );
+    let (stdout, calls) = f.run(&command, green(), None);
+    assert_eq!(stdout, "");
+    assert!(
+        calls[0].contains(&format!("--commit {} ", f.landed)),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn an_unreadable_command_naming_gh_outside_heredoc_data_is_denied() {
+    let f = Fixture::new();
+    for prefix in [
+        "sudo -u bot gh issue close 5",
+        "timeout 30 gh issue close 5",
+        "nice gh issue close 5",
+        "echo 5 | xargs gh issue close",
+        "( gh issue close 5 )",
+        "{ gh issue close 5; }",
+        "! gh issue close 5",
+        "if true; then gh issue close 5; fi",
+        "for i in 5; do gh issue close $i; done",
+        "GH_REPO=acme/widgets gh issue close 5",
+        "/opt/homebrew/bin/gh issue close 5",
+    ] {
+        let command = format!("{prefix}\necho \"oops");
+        let (stdout, calls) = f.run(&command, green(), None);
+        assert!(
+            denial(&stdout).contains("can't read the command"),
+            "{command}"
+        );
+        assert!(calls.is_empty(), "{command}: {calls:?}");
+    }
+}
+
+#[test]
+fn a_heredoc_fed_to_a_shell_is_read_as_commands() {
+    let f = Fixture::new();
+    for command in [
+        "bash <<'EOF'\ngh issue close 5\nEOF",
+        "sh <<EOF\ngh issue close 5 -c 'done'\nEOF",
+        "ssh host <<'EOF'\necho don't\ngh issue close 5\nEOF",
+    ] {
+        let (stdout, _) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("issue-close guard"), "{command}");
+    }
+}
+
+#[test]
+fn apostrophes_in_heredoc_prose_cannot_hide_a_close_between_heredocs() {
+    let f = Fixture::new();
+    for command in [
+        "gh issue comment 5 --body-file - <<'EOF'\nI can't reproduce this on trunk.\nEOF\ngh issue close 5\ngh issue comment 6 --body-file - <<'EOF'\nWon't fix: out of scope.\nEOF",
+        "gh issue comment 5 --body \"$(cat <<'EOF'\nDidn't reproduce.\nEOF\n)\"\ngh issue close 5\ngh issue comment 6 --body \"$(cat <<'EOF'\nWon't fix.\nEOF\n)\"",
+        "cat <<'EOF' \\\n  | bash\ngh issue close 5\nEOF",
+        "\"$SHELL\" -s <<'EOF'\ngh issue close 5\nEOF",
+        "cat <<EOF > notes.md\nclosed: $(gh issue close 5)\nEOF",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert!(denial(&stdout).contains("Check: failure"), "{command}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+    }
+}
+
+#[test]
+fn heredoc_prose_beside_a_command_that_closes_nothing_or_not_planned_passes() {
+    let f = Fixture::new();
+    for command in [
+        "gh issue comment 5 --body-file - <<'EOF'\nCan't reproduce; closing.\nEOF\ngh issue close 5 -r \"not planned\"",
+        "gh pr create --title \"Close leaked fds\" --body-file - <<'EOF'\nIt's fixed.\nEOF",
+        "gh pr create --title \"Close stale sockets\" --body \"$(cat <<'EOF'\nAdds a \"grace period.\nEOF\n)\"",
+        "gh api graphql -f query='query($o:String!){ repository(owner:$o,name:\"r\"){ id } }' -f o=\"$(gh repo view --json owner -q .owner.login)\"",
+    ] {
+        let (stdout, calls) = f.run(command, red_runs(), None);
+        assert_eq!(stdout, "", "{command}");
+        assert!(calls.is_empty(), "{command}: {calls:?}");
+    }
+    let command = format!(
+        "gh issue close 5 --comment \"$(cat <<'EOF'\nFixed in {}; it's on trunk.\nEOF\n)\"",
+        &f.landed[..10]
+    );
+    let (stdout, calls) = f.run(&command, green(), None);
+    assert_eq!(stdout, "");
+    assert!(
+        calls[0].contains(&format!("--commit {} ", f.landed)),
+        "{calls:?}"
+    );
+}
+
+fn labeled_trunk_red() -> String {
+    json!({"labels": [{"name": "bug"}, {"name": "trunk-red"}]}).to_string()
+}
+
+#[test]
+fn closing_a_trunk_red_issue_needs_green_trunk_ci_whatever_the_reason() {
+    let f = Fixture::new();
+    let views = f.root.join("views.log");
+    for command in [
+        "gh issue close 7 --reason \"not planned\"",
+        "gh issue close 7 -R acme/widgets -r 'not planned'",
+        "gh api -X PATCH repos/acme/widgets/issues/7 -f state=closed -f state_reason=not_planned",
+    ] {
+        let event = f.event(command, &f.root.join("repo")).to_string();
+        let red_env = [
+            ("FAKE_RUNS", red_runs().to_string()),
+            ("FAKE_LABELS", labeled_trunk_red()),
+            ("FAKE_VIEW_LOG", views.display().to_string()),
+        ];
+        let (stdout, calls) = f.run_raw(&event, &red_env);
+        let reason = denial(&stdout);
+        assert!(
+            reason.contains("#7 is labeled trunk-red"),
+            "{command}: {reason}"
+        );
+        assert!(reason.contains("Check: failure"), "{command}: {reason}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+        let viewed = fs::read_to_string(&views).unwrap();
+        assert!(
+            viewed.lines().last().unwrap().starts_with("issue view 7 "),
+            "{viewed}"
+        );
+        if command.contains("acme/widgets") {
+            assert!(
+                viewed.lines().last().unwrap().ends_with("-R acme/widgets"),
+                "{viewed}"
+            );
+        }
+
+        let green_env = [
+            ("FAKE_RUNS", green().to_string()),
+            ("FAKE_LABELS", labeled_trunk_red()),
+        ];
+        let (stdout, calls) = f.run_raw(&event, &green_env);
+        assert_eq!(stdout, "", "{command}");
+        assert_eq!(calls.len(), 1, "{command}: {calls:?}");
+    }
+}
+
+#[test]
+fn a_not_planned_close_denies_when_the_labels_cannot_be_read_and_passes_without_trunk_red() {
+    let f = Fixture::new();
+    let event = f
+        .event(
+            "gh issue close 7 --reason 'not planned'",
+            &f.root.join("repo"),
+        )
+        .to_string();
+    let (stdout, calls) = f.run_raw(
+        &event,
+        &[
+            ("FAKE_RUNS", green().to_string()),
+            ("FAKE_VIEW_ERROR", "HTTP 401: Bad credentials".to_owned()),
+        ],
+    );
+    assert!(denial(&stdout).contains("HTTP 401"), "{stdout}");
+    assert!(calls.is_empty(), "{calls:?}");
+
+    let (stdout, calls) = f.run_raw(
+        &event,
+        &[
+            ("FAKE_RUNS", red_runs().to_string()),
+            (
+                "FAKE_LABELS",
+                json!({"labels": [{"name": "bug"}]}).to_string(),
+            ),
+        ],
+    );
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty(), "{calls:?}");
+}
+
+#[test]
+fn a_not_planned_graphql_close_of_an_unknown_issue_needs_green_trunk_ci() {
+    let f = Fixture::new();
+    let (stdout, calls) = f.run(
+        "gh api graphql -f query='mutation { closeIssue(input: {issueId: \"I_1\", stateReason: NOT_PLANNED}) { issue { id } } }'",
+        red_runs(),
+        None,
+    );
+    assert!(denial(&stdout).contains("Check: failure"), "{stdout}");
+    assert_eq!(calls.len(), 1, "{calls:?}");
+}

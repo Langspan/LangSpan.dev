@@ -1,0 +1,211 @@
+name: Nightly DST
+# The deterministic simulations at 100,000 seeds each, and the stateright
+# landing model with three landings, every night on main or when started by
+# hand. The simulations are the lib's `sim_tests` (src/store/sim_tests.rs,
+# src/daemon/unix/owner_sim_tests.rs, src/daemon/liveness_worker/sim_tests.rs);
+# the landing gate and the full lane run each at its default 16 to 24 seeds.
+# A pull request that changes the landing code or the model runs the model
+# with two landings, since the fast lane never builds langspan-models (the
+# owner's decision, 9 Dec). Not a required check.
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Seeds per simulation, split evenly across the shards
+        type: string
+        default: "100000"
+  pull_request:
+    paths:
+      - crates/langspan-models/**
+      - crates/langspan-core/src/checks.rs
+      - crates/langspan-core/src/checks/**
+      - src/checks/landing.rs
+      - src/checks/landing/**
+      - src/checks/integrate/transport.rs
+      - .github/workflows/dst-nightly.yml
+# No token permission unless a job asks for it; only nightly-report writes,
+# and only issues.
+permissions: {}
+env:
+  CARGO_INCREMENTAL: 0
+concurrency:
+  group: dst-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  # Builds the lib's unit tests once and archives them for the shards, which
+  # build nothing. It restores main's Linux build cache from check.yml, read
+  # only (docs/security/threat-model.md#ci-build-cache).
+  build:
+    name: DST build
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+      - name: Restore the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+            ~/.cache/langspan-ci-tools/cargo-nextest
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Install the test runner
+        run: |
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
+          echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
+      - name: Archive the lib's unit tests
+        run: |
+          cargo nextest archive --locked -p langspan --lib --archive-file "$RUNNER_TEMP/dst.tar.zst"
+          cp "$HOME/.cache/langspan-ci-tools/cargo-nextest" "$RUNNER_TEMP/cargo-nextest"
+          ls -l "$RUNNER_TEMP/dst.tar.zst"
+      - name: Keep the archive for the shards
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dst-tests
+          path: |
+            ${{ runner.temp }}/dst.tar.zst
+            ${{ runner.temp }}/cargo-nextest
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  # Shard K of N runs every simulation on its own seed range, K-th of N
+  # equal parts of the total, through LANGSPAN_DST_SEED_START and
+  # LANGSPAN_DST_SEEDS (src/time.rs). Measured on an Apple M5 Max debug
+  # build at 1,000 seeds: the store crash sim takes 40 ms a seed, the owner
+  # sim 8.8, the store writer sim 7.6 and the liveness sim 5.2, so the crash
+  # sim sets a shard's time (about 11 minutes locally for 16,667 seeds;
+  # expect two to three times that on a standard runner). A failing seed
+  # names itself and the command that reruns it alone.
+  sims:
+    name: DST seeds ${{ matrix.shard }}
+    needs: [build]
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dst-tests
+          path: ${{ runner.temp }}
+      # An artifact keeps no file mode.
+      - name: Put the test runner on PATH
+        run: |
+          chmod 0755 "$RUNNER_TEMP/cargo-nextest"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Run this shard's seeds
+        env:
+          SEEDS: ${{ inputs.seeds || '100000' }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          set -euo pipefail
+          [[ "$SEEDS" =~ ^[1-9][0-9]{0,8}$ ]] || { echo "seeds must be a positive integer, got $SEEDS" >&2; exit 2; }
+          per=$(( (SEEDS + SHARDS - 1) / SHARDS ))
+          start=$(( (SHARD - 1) * per ))
+          count=$(( SEEDS - start < per ? SEEDS - start : per ))
+          if [ "$count" -le 0 ]; then
+            echo "Shard $SHARD of $SHARDS: no seeds left of $SEEDS." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Shard $SHARD of $SHARDS: seeds $start to $((start + count - 1)) of every simulation." | tee -a "$GITHUB_STEP_SUMMARY"
+          LANGSPAN_DST_SEED_START=$start LANGSPAN_DST_SEEDS=$count \
+            cargo nextest run --archive-file "$RUNNER_TEMP/dst.tar.zst" --workspace-remap . --profile dst
+      - name: Keep the JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-dst-${{ matrix.shard }}
+          path: target/nextest/dst/junit.xml
+          if-no-files-found: warn
+          retention-days: 14
+  # The stateright model of the landing turn (crates/langspan-models/README.md):
+  # two landings explore every reachable state in about 1 s, three in about
+  # 23 s (1.56M states, Apple M5 Max debug build). Nightly and manual runs
+  # check three; a pull request checks the default two.
+  models:
+    name: Landing model
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+      - name: Restore the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+            ~/.cache/langspan-ci-tools/cargo-nextest
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Install the test runner
+        run: |
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-nextest
+          echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
+      - name: Check the landing model
+        env:
+          LANGSPAN_MODEL_LANDERS: ${{ github.event_name == 'pull_request' && '2' || '3' }}
+        run: cargo nextest run --locked -p langspan-models --profile ci --no-capture
+  # A failed nightly run opens one issue, or comments on it while it is open.
+  # Only this job can write, and only issues; it checks out nothing and runs
+  # no repository code. The body is only the commit and the run's link.
+  nightly-report:
+    name: Nightly DST report
+    needs: [build, sims, models]
+    if: github.event_name == 'schedule' && failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the nightly DST issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Nightly DST on main failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHA: ${{ github.sha }}
+        run: |
+          body=$(printf 'The nightly DST run failed on main at %s: a simulation seed or the landing model failed, or the build did not finish.\n\nRun: %s\n\nA failing seed prints the command that reruns it alone (LANGSPAN_DST_SEED_START=N LANGSPAN_DST_SEEDS=1). Keep the seed as a regression and fix it the same day (docs/development-process.md).' "$SHA" "$RUN_URL")
+          number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi

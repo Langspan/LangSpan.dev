@@ -1,0 +1,17 @@
+# The parse engine of scripts/test-integrity.py; `python3 -I -B scripts/test-integrity.py setup`
+# installs these with --only-binary=:all: --require-hashes. Hashes: macOS arm64 and manylinux
+# x86_64 wheels, CPython 3.11 to 3.15 (tree-sitter-rust ships one abi3 wheel per platform).
+tree-sitter==0.27.0 \
+    --hash=sha256:ace1eb2d1235827d4478faefac81ad42f9802ae7182921d45d6c04e4ea4f604d \
+    --hash=sha256:5fd60905d44b4aeb4c8e60ebdc60afba0eb5023cfc826b8c0a60ddc40e75225f \
+    --hash=sha256:c55ffe41a33e4dfa1995f66489aab2e21112e16db3ebc2140f1efbbb26193c26 \
+    --hash=sha256:646e716cc256497e76a86b7651e2aa32c01c15b8e2ff703fa19d2fb952f0a368 \
+    --hash=sha256:c0c37c91339c61f5fc19443f879e4ac7b627a4f1160f2bb0df5a2e068c8fe296 \
+    --hash=sha256:94403572638a71500da80b3d001b17f36c503c158ead38f118bbc7994cd3baa9 \
+    --hash=sha256:c1a2113437feee15352bfc5cbb0758fa0aeaae20c75e4f281655a885d0a061f1 \
+    --hash=sha256:691f917b6e8d4273cfb7756bdf96ced872bca99cfd0b93563c13177effe1ddc6 \
+    --hash=sha256:ad52e16a0a66b13b7be2dcd9a14495d89ae02fe1e6ee62e471285a2737b041ac \
+    --hash=sha256:3e2e533c5ea05ecf9c453a6760e3de01cd6c0afa36a8c35f0a17abbcdfe5d059
+tree-sitter-rust==0.24.2 \
+    --hash=sha256:01a46622735498493f29f3e628a90de95c96a07bfbeb88996243eb986b1cee36 \
+    --hash=sha256:e033c5a93b57c88e0a835880de39fc802909ff69f57aaff6000211c196ea5190

@@ -42,7 +42,11 @@ fn process_exit_is_recorded_without_releasing_admission_authority() {
     child.kill().unwrap();
     child.wait().unwrap();
     let (owner_tx, _owner_rx) = mpsc::sync_channel(4);
-    let mut worker = LivenessWorker::start(owner_tx).unwrap();
+    let mut worker = LivenessWorker::start(
+        owner_tx,
+        std::sync::Arc::new(crate::process::HostProcessTable),
+    )
+    .unwrap();
     let mut after = None;
     worker.poll_periodic(store.state(), &mut after);
     assert_eq!(after.as_deref(), Some("session"));

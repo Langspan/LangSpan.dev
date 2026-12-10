@@ -1,7 +1,9 @@
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -11,19 +13,56 @@ import time
 
 TOTAL = 59
 DISCOVERY = 3
-TEST_INTEGRITY_SECONDS = 2
+TEST_INTEGRITY_SECONDS = 3.5
+TRUNK_RED_SECONDS = 10
+MACOS_LOOKBACK = 30
 STEPS = (
     ("always", 2, "python3 -I -B scripts/gen-docs.py --check --root ."),
     ("always", 2, "python3 -I -B scripts/knowledge-check.py --check"),
     ("always", 2, "python3 -I -B scripts/fixed-sleeps.py tests"),
     ("workflows", 2, "actionlint -shellcheck="),
     ("rust", 9, "cargo fmt --all --check"),
-    ("always", 10, "python3 -I -B scripts/ratchets.py --check ."),
-    ("always", 24, "python3 -I -B scripts/content-check.py --committed ."),
     ("always", 2, "python3 -I -B scripts/model-refs.py"),
     ("always", 2, "python3 -I -B scripts/skill-size.py"),
 )
+SOLO_STEPS = (
+    ("always", 20, "python3 -I -B scripts/ratchets.py --check ."),
+    ("always", 24, "python3 -I -B scripts/content-check.py --committed ."),
+)
 CARGO_CHECK = (55, "cargo check --locked --all-targets")
+
+
+def without_xcode_shim_paths(env):
+    """The environment the caller gave, before macOS's /usr/bin/python3 shim added to it.
+
+    When SDKROOT is unset the shim sets it and appends /usr/local/include to CPATH and
+    /usr/local/lib to LIBRARY_PATH. Build scripts rerun when those change, so a cargo
+    run here would rebuild what the caller's own cargo runs built, and back again.
+    The shim treats an empty SDKROOT as unset. land-gate.sh sets LANGSPAN_CALLER_SDKROOT
+    to `set` when the caller's SDKROOT was non-empty and `empty` when it was empty;
+    without it (an older land-gate.sh) those three values are taken as the shim's.
+    """
+    env = dict(env)
+    caller_sdkroot = env.pop("LANGSPAN_CALLER_SDKROOT", None)
+    if caller_sdkroot == "set":
+        return env
+    env = _without_shim_values(env)
+    if caller_sdkroot == "empty":
+        env["SDKROOT"] = ""
+    return env
+
+
+def _without_shim_values(env):
+    cpath, libs = env.get("CPATH", "").split(":"), env.get("LIBRARY_PATH", "").split(":")
+    if "SDKROOT" not in env or cpath[-1] != "/usr/local/include" or libs[-1] != "/usr/local/lib":
+        return env
+    del env["SDKROOT"]
+    for name, parts in (("CPATH", cpath), ("LIBRARY_PATH", libs)):
+        if len(parts) > 1:
+            env[name] = ":".join(parts[:-1])
+        else:
+            del env[name]
+    return env
 
 
 def resolve_base():
@@ -93,22 +132,24 @@ def contract_steps(paths):
 def plan(paths):
     rust = [path for path in paths if rust_input(path)]
     workflows = any(p.startswith(".github/workflows/") or p == ".github/actionlint.yaml" for p in paths)
-    static = []
-    for scope, seconds, cmd in STEPS:
-        if (scope == "rust" and not rust) or (scope == "workflows" and not workflows):
-            continue
-        args = cmd.split()
-        if args[0] == "python3":
-            if sys.platform == "darwin" and args[3] == "scripts/gen-docs.py":
-                args[3:] = ["scripts/doc-read-set.py", "--generated-docs"]
-            args[3] = str(Path(__file__).with_name(Path(args[3]).name))
-        if args[0] == "actionlint":
-            args += sorted(str(p) for p in Path(".github/workflows").glob("*.yml")
-                           if not p.name.endswith(".lock.yml"))
-        static.append((seconds, args))
+    def selected(steps):
+        for scope, seconds, cmd in steps:
+            if (scope == "rust" and not rust) or (scope == "workflows" and not workflows):
+                continue
+            args = cmd.split()
+            if args[0] == "python3":
+                if sys.platform == "darwin" and args[3] == "scripts/gen-docs.py":
+                    args[3:] = ["scripts/doc-read-set.py", "--generated-docs"]
+                args[3] = str(Path(__file__).with_name(Path(args[3]).name))
+            if args[0] == "actionlint":
+                args += sorted(str(p) for p in Path(".github/workflows").glob("*.yml")
+                               if not p.name.endswith(".lock.yml"))
+            yield seconds, args
+
     seconds, cmd = CARGO_CHECK
     cargo = [(seconds, cmd.split() + package_args(rust))] if rust else []
-    return [static, cargo] + [[step] for step in contract_steps(paths)]
+    solo = [[step] for step in selected(SOLO_STEPS)]
+    return [list(selected(STEPS)), cargo] + solo + [[step] for step in contract_steps(paths)]
 
 
 def stop(message):
@@ -149,7 +190,8 @@ def test_integrity_record(base):
         with tempfile.TemporaryDirectory(prefix="ls-tier1-integrity-") as tmpdir:
             out_path = Path(tmpdir) / "findings.json"
             result = subprocess.run(
-                [sys.executable, "-I", "-B", str(script), "diff", "--base", base, "--json", str(out_path)],
+                [sys.executable, "-I", "-B", str(script), "diff", "--base", base,
+                 "--deadline", str(TEST_INTEGRITY_SECONDS - 0.5), "--json", str(out_path)],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -164,6 +206,8 @@ def test_integrity_record(base):
                     "head": data["head"],
                     "findings": data["findings"],
                 }
+                keys = ("engine", "parse_verdict", "renamed_tests", "engine_warning")
+                record.update({key: data[key] for key in keys if key in data})
             else:
                 detail = (result.stderr or "").strip().splitlines()
                 record = {
@@ -176,22 +220,320 @@ def test_integrity_record(base):
     return json.dumps(record, separators=(",", ":"))
 
 
+class TrunkRed(ValueError):
+    """The landing may not go: trunk is red, or GitHub couldn't say whether it is."""
+
+
+class OpenTrunkRed(TrunkRed):
+    """Trunk is red: a verdict no other lane can change, so the gate stops at once."""
+
+
+def time_left(deadline):
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TrunkRed(f"the trunk-red check took over {TRUNK_RED_SECONDS}s. Check the network and land again.")
+    return left
+
+
+def github_repo(deadline):
+    """OWNER/REPO of the remote .langspan/land.json lands to (default origin)."""
+    config = Path(__file__).resolve().parents[1] / ".langspan" / "land.json"
+    remote = json.loads(config.read_text(encoding="utf-8")).get("remote", "origin") if config.is_file() else "origin"
+    result = subprocess.run(["git", "remote", "get-url", "--", remote], capture_output=True, text=True,
+                            timeout=time_left(deadline))
+    url = result.stdout.strip()
+    found = re.search(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", url)
+    if result.returncode != 0 or not found:
+        raise TrunkRed(f"can't tell which GitHub repository remote {remote} ({url or 'unset'}) is, so the "
+                       "trunk-red check can't run. Point it at github.com/OWNER/REPO.")
+    return f"{found.group(1)}/{found.group(2)}"
+
+
+def gh_executable():
+    found = shutil.which("gh")
+    if found:
+        return found
+    for path in ("/opt/homebrew/bin/gh", "/usr/local/bin/gh"):
+        if os.access(path, os.X_OK):
+            return path
+    raise TrunkRed("gh is not installed or not on PATH, so the trunk-red check can't run. "
+                   "Install GitHub CLI, run `gh auth login`, and land again.")
+
+
+BOTS = {"app/github-actions", "github-actions", "github-actions[bot]"}
+RED_REPORT = re.compile(r"Hold promotion at `([0-9a-f]{7,40})`")
+
+
+def gh_json(repo, deadline, argv, what):
+    """ARGV's JSON output, or TrunkRed naming WHAT when gh fails, is slow or prints something else."""
+    try:
+        result = subprocess.run([gh_executable(), *argv], capture_output=True, text=True,
+                                timeout=time_left(deadline))
+    except subprocess.TimeoutExpired:
+        raise TrunkRed(f"gh didn't list {repo}'s {what} within the check's {TRUNK_RED_SECONDS}s. "
+                       "Check the network and land again.") from None
+    if result.returncode != 0:
+        detail = (result.stderr.strip().splitlines() or [f"exit {result.returncode}"])[-1]
+        raise TrunkRed(f"gh couldn't list {repo}'s {what} ({detail}). "
+                       "Run `gh auth status`, fix what it reports, and land again.")
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        raise TrunkRed(f"gh's list of {repo}'s {what} is unreadable; land again.") from None
+
+
+def red_reports(issue):
+    """(red commit, reporter) for each report github-actions wrote in ISSUE's body or comments.
+
+    check.yml and macos-postmerge.yml both write `Hold promotion at SHA`, then
+    "Linux ..." or "macOS post-merge ..."; text people wrote is ignored.
+    """
+    texts = [issue.get("body") or ""] if (issue.get("author") or {}).get("login") in BOTS else []
+    texts += [c.get("body") or "" for c in issue.get("comments") or []
+              if (c.get("author") or {}).get("login") in BOTS]
+    reports = []
+    for text in texts:
+        found = RED_REPORT.search(text)
+        if found:
+            reporter = ("macos" if re.search(r"^macOS post-merge ", text, re.M)
+                        else "linux" if re.search(r"^Linux ", text, re.M) else None)
+            reports.append((found.group(1), reporter))
+    return reports
+
+
+def open_trunk_red(repo, deadline):
+    issues = gh_json(repo, deadline, ["issue", "list", "-R", repo, "--state", "open", "--label", "trunk-red",
+                                      "--limit", "20", "--json", "number,title,url,body,author,comments"],
+                     "trunk-red issues")
+    try:
+        return [{"number": int(i["number"]), "title": str(i["title"]), "url": str(i["url"]),
+                 "reds": red_reports(i)} for i in issues]
+    except (TypeError, KeyError, AttributeError):
+        raise TrunkRed(f"gh's list of {repo}'s trunk-red issues is unreadable; land again.") from None
+
+
+def repaired(message):
+    """The issue numbers MESSAGE's `Fixes-trunk-red: #N` lines name."""
+    return {int(n) for n in re.findall(r"(?im)^fixes-trunk-red:\s*(?:\S*/issues/|#)(\d+)\s*$", message)}
+
+
+def trunk_red_check(base):
+    """Refuse the landing while REPO has an open trunk-red issue, unless it only reverts.
+
+    See declared_repair for what a landing must be to go while an issue is
+    open. The whole check, every git and gh call in it, has TRUNK_RED_SECONDS.
+    """
+    print(f"land-gate: trunk-red check (limit {TRUNK_RED_SECONDS}s)", flush=True)
+    start = time.monotonic()
+    deadline = start + TRUNK_RED_SECONDS
+    try:
+        repo = github_repo(deadline)
+        issues = open_trunk_red(repo, deadline)
+        if issues:
+            declared_repair(repo, issues, base, deadline)
+    except TrunkRed:
+        raise
+    except subprocess.TimeoutExpired:
+        raise TrunkRed(f"the trunk-red check took over {TRUNK_RED_SECONDS}s. Check the network and land again.") from None
+    except Exception as error:
+        raise TrunkRed(f"the trunk-red check failed ({type(error).__name__}: {error}).") from None
+    print(f"land-gate: trunk-red check passed in {time.monotonic() - start:.2f}s", flush=True)
+
+
+REVERT = re.compile(r"^This reverts commit ([0-9a-f]{40})\.", re.M)
+
+
+def git_out(deadline, *args):
+    return subprocess.run(["git", *args], capture_output=True, text=True, timeout=time_left(deadline))
+
+
+def is_ancestor(deadline, older, newer):
+    return git_out(deadline, "merge-base", "--is-ancestor", older, newer).returncode == 0
+
+
+def known(deadline, commit):
+    found = git_out(deadline, "rev-parse", "--verify", "--quiet", commit + "^{commit}")
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
+def linux_floor(repo, deadline):
+    """The newest trunk commit whose trunk workflow runs all finished with success."""
+    runs = gh_json(repo, deadline, ["run", "list", "-R", repo, "--branch", "trunk", "--limit", "100",
+                                    "--json", "headSha,status,conclusion"], "trunk runs")
+    verdicts = {}
+    for run in runs:
+        ok = run["status"] == "completed" and run["conclusion"] == "success"
+        verdicts.setdefault(str(run["headSha"]), []).append(ok)
+    green = next((sha for sha, oks in verdicts.items() if all(oks)), None)
+    if green is None or not known(deadline, green):
+        raise TrunkRed(f"no green trunk run is known here among {repo}'s last 100 trunk runs, "
+                       "so no revert can be checked. Fetch trunk and land again.")
+    return known(deadline, green)
+
+
+def macos_floor(repo, deadline):
+    """The trunk commit the newest successful macOS post-merge run tested.
+
+    That workflow runs on main, so its head is a main merge; the trunk commit it
+    tested is in its `macos-postmerge-SHA` artifact's name. A scheduled run that
+    found trunk's head already tested succeeds without that artifact, so up to
+    MACOS_LOOKBACK successful runs are read, their artifacts fetched in parallel,
+    and runs without one are skipped.
+    """
+    runs = gh_json(repo, deadline, ["run", "list", "-R", repo, "--workflow", "macos-postmerge.yml",
+                                    "--status", "success", "--limit", str(MACOS_LOOKBACK),
+                                    "--json", "databaseId,status,conclusion"], "macOS post-merge runs")
+    passed = [run["databaseId"] for run in runs
+              if run["status"] == "completed" and run["conclusion"] == "success"][:MACOS_LOOKBACK]
+    workers = ThreadPoolExecutor(max_workers=8)
+    try:
+        fetches = [workers.submit(gh_json, repo, deadline, ["api", f"repos/{repo}/actions/runs/{run_id}/artifacts"],
+                                  f"macOS post-merge run {run_id}'s artifacts") for run_id in passed]
+        for fetch in fetches:
+            for artifact in fetch.result()["artifacts"]:
+                tested = re.fullmatch(r"macos-postmerge-([0-9a-f]{40})", str(artifact["name"]))
+                if tested and known(deadline, tested.group(1)):
+                    return tested.group(1)
+    finally:
+        workers.shutdown(wait=False, cancel_futures=True)
+    raise TrunkRed(f"none of the newest {MACOS_LOOKBACK} successful macOS post-merge runs of {repo} tested a "
+                   "trunk commit known here, so no revert of a macOS failure can be checked. Fetch trunk; if "
+                   "that doesn't help, dispatch macos-postmerge.yml with sha=<a known-green trunk commit> "
+                   f"(`gh workflow run macos-postmerge.yml -R {repo} -f sha=SHA`), wait for it to pass, "
+                   "then land again.")
+
+
+def git_version_at_least(deadline, wanted):
+    found = re.search(r"(\d+)\.(\d+)", git_out(deadline, "version").stdout)
+    return bool(found) and (int(found.group(1)), int(found.group(2))) >= wanted
+
+
+def exact_revert(deadline, commit, target):
+    """Whether COMMIT's tree is exactly TARGET reverted onto COMMIT's parent, with no conflict."""
+    rebuilt = git_out(deadline, "merge-tree", "--write-tree", f"--merge-base={target}",
+                      f"{commit}^", f"{target}^")
+    tree = git_out(deadline, "rev-parse", "--verify", "--quiet", f"{commit}^{{tree}}")
+    return (rebuilt.returncode == 0 and tree.returncode == 0
+            and rebuilt.stdout.split("\n", 1)[0].strip() == tree.stdout.strip())
+
+
+def declared_repair(repo, issues, base, deadline):
+    """Let the landing through only if each commit is an exact revert of a commit that broke trunk.
+
+    Each commit names an open trunk-red issue in a `Fixes-trunk-red: #N` line, says
+    `This reverts commit X.` for a commit X on trunk, and holds exactly X reverted
+    onto its parent. X broke trunk when it is at or before a red commit the bot
+    reported in that issue and after the last commit green on that reporter's
+    runs: trunk runs for a Linux report, the commit a successful macOS post-merge
+    run tested for a macOS one, either for an unknown one. An issue with no bot
+    report keeps the trunk-runs rule alone. Merge commits, merge reverts and
+    `revert.reference` messages are refused. The message alone is never enough.
+    """
+    open_issues = {issue["number"]: issue for issue in issues}
+    log = git_out(deadline, "log", "-z", "--format=%H %P%n%s%n%B", f"{base}..HEAD", "--")
+    if log.returncode != 0:
+        raise TrunkRed("git couldn't list the landing's commits.")
+    entries = [entry for entry in log.stdout.split("\0") if entry.strip()]
+    wanted = [entry for entry in entries if repaired(entry) & set(open_issues) and REVERT.search(entry)]
+    workers = ThreadPoolExecutor(max_workers=2)
+    floors = {"linux": workers.submit(linux_floor, repo, deadline),
+              "macos": workers.submit(macos_floor, repo, deadline)} if wanted else {}
+    new_git = git_version_at_least(deadline, (2, 40)) if wanted else True
+    problems, accepted = [], []
+    try:
+        for entry in entries:
+            head, _, rest = entry.partition("\n")
+            commit, *parents = head.split()
+            subject = rest.split("\n", 1)[0]
+            label = f"{commit[:12]} {subject}"
+            problem = repair_problem(entry, commit, parents, base, open_issues, floors, new_git, deadline)
+            if isinstance(problem, str):
+                problems.append(f"{label}: {problem}")
+            else:
+                accepted.append((commit,) + problem)
+    finally:
+        workers.shutdown(wait=False, cancel_futures=True)
+    if problems or not entries:
+        listed = "; ".join(f"#{i['number']} {i['title']} ({i['url']})" for i in issues)
+        first = issues[0]["number"]
+        raise OpenTrunkRed(
+            f"trunk is red: {repo} has an open trunk-red issue: {listed}. Until the owner closes it, only a "
+            f"revert (an exact `git revert`) of a commit that broke trunk may land, each commit with the line "
+            f"`Fixes-trunk-red: #{first}`. A repair that isn't such a revert needs the owner's explicit "
+            f"approval. Refused commits: {'; '.join(problems) or 'none (the landing is empty)'}")
+    for commit, target, named in accepted:
+        print(f"land-gate: TRUNK-RED REPAIR: {commit[:12]} reverts {target[:12]} for "
+              f"{', '.join(f'#{n}' for n in sorted(named))}", flush=True)
+
+
+def repair_problem(entry, commit, parents, base, open_issues, floors, new_git, deadline):
+    """Why ENTRY's commit can't land while trunk is red, or (reverted commit, issues) when it can."""
+    if len(parents) > 1:
+        return "is a merge; a trunk-red repair must be plain revert commits"
+    named = repaired(entry) & set(open_issues)
+    if not named:
+        return "no `Fixes-trunk-red` line for an open trunk-red issue"
+    reverted = REVERT.search(entry)
+    if not reverted:
+        return "isn't a git revert (no `This reverts commit SHA.` line)"
+    target = known(deadline, reverted.group(1))
+    if not target or not is_ancestor(deadline, target, base):
+        return f"reverts {reverted.group(1)[:12]}, which is not on trunk"
+    reports = [report for n in sorted(named) for report in open_issues[n]["reds"]]
+    if reports:
+        broke = False
+        for red, reporter in reports:
+            full = known(deadline, red)
+            if not full or not is_ancestor(deadline, full, base):
+                raise TrunkRed(f"the red commit {red} the bot reported isn't on trunk here. "
+                               "Fetch trunk and land again.")
+            if not is_ancestor(deadline, target, full):
+                continue
+            kinds = [reporter] if reporter else ["linux", "macos"]
+            if any(not is_ancestor(deadline, target, floors[kind].result()) for kind in kinds):
+                broke = True
+                break
+        if not broke:
+            if not any(is_ancestor(deadline, target, known(deadline, red)) for red, _ in reports):
+                return f"reverts {target[:12]}, which isn't at or before a red commit the bot reported"
+            return f"reverts {target[:12]}, which landed before the last green run of the failing checks"
+    elif is_ancestor(deadline, target, floors["linux"].result()):
+        return f"reverts {target[:12]}, which landed before trunk's last green run"
+    if not new_git:
+        return "git 2.40+ needed to verify a revert"
+    if not exact_revert(deadline, commit, target):
+        return f"is not an exact revert of {target[:12]} (it changes more, less, or resolves a conflict)"
+    return target, named
+
+
 def main():
     if os.getpgrp() != os.getpid():
         os.setpgid(0, 0)
+    if sys.platform == "darwin":
+        caller = without_xcode_shim_paths(os.environ)
+        os.environ.clear()
+        os.environ.update(caller)
     start = time.monotonic()
     signal.signal(signal.SIGALRM, lambda *_: stop("path selection timed out"))
     signal.alarm(DISCOVERY)
     base = resolve_base()
     lanes = plan(changed_paths(base))
-    if any(DISCOVERY + sum(seconds for seconds, _ in lane) > TOTAL for lane in lanes):
+    if DISCOVERY + TRUNK_RED_SECONDS > TOTAL or any(
+            DISCOVERY + sum(seconds for seconds, _ in lane) > TOTAL for lane in lanes):
         raise ValueError("declared tier1 lanes exceed the landing budget")
     signal.signal(signal.SIGALRM, lambda *_: stop("tier1 timed out"))
     signal.setitimer(signal.ITIMER_REAL, TOTAL - (time.monotonic() - start))
-    with ThreadPoolExecutor(max_workers=len(lanes) + 1) as workers:
+    with ThreadPoolExecutor(max_workers=len(lanes) + 2) as workers:
         integrity = workers.submit(test_integrity_record, base)
+        red = workers.submit(trunk_red_check, base)
+        running = [workers.submit(run_lane, lane) for lane in lanes]
         try:
-            list(workers.map(run_lane, lanes))
+            wait([red, *running], return_when=FIRST_EXCEPTION)
+            if red.done() and isinstance(red.exception(), OpenTrunkRed):
+                stop(f"refused: {red.exception()}")
+            for lane in running:
+                lane.result()
+            red.result()
         finally:
             record = integrity.result()
             if record is not None:
@@ -202,5 +544,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+    except TrunkRed as error:
+        sys.exit(f"land-gate: refused: {error}")
+    except (ValueError, OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         sys.exit(f"land-gate: failed: {error}")

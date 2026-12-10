@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/langspan-core", "crates/langspan-graph", "crates/langspan-windows"]
+members = ["crates/langspan-core", "crates/langspan-graph", "crates/langspan-models", "crates/langspan-windows"]
 resolver = "3"
 
 [workspace.package]
@@ -98,6 +98,11 @@ path = "tests/live/claude_skill_general.rs"
 name = "claude_revert_hold"
 path = "tests/live/claude_revert_hold.rs"
 
+# Issue #22 (ADR 0049): wake starts Claude Code headless for an owner message nobody took; ignored.
+[[test]]
+name = "claude_wake"
+path = "tests/live/claude_wake.rs"
+
 # Issue #865: a write bringing back a line a standing decision avoids is held once; ignored.
 [[test]]
 name = "claude_decision_hold"
@@ -166,6 +171,9 @@ path = "tests/live/claude_message_paths.rs"
 [[test]]
 name = "claude_plan_work"
 path = "tests/live/claude_plan_work.rs"
+
+[profile.dev]
+debug = "line-tables-only"
 
 [profile.release]
 lto = "thin"

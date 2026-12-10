@@ -58,6 +58,23 @@ pub(crate) fn now_ms() -> u64 {
     seconds.saturating_mul(1000).saturating_add(millis)
 }
 
+pub(crate) trait Clock {
+    fn instant(&self) -> std::time::Instant;
+    fn now_ms(&self) -> u64;
+}
+
+pub(crate) struct HostClock;
+
+impl Clock for HostClock {
+    fn instant(&self) -> std::time::Instant {
+        std::time::Instant::now()
+    }
+
+    fn now_ms(&self) -> u64 {
+        now_ms()
+    }
+}
+
 /// `+HHMM` or `-HHMM` as minutes east of UTC.
 pub(crate) fn parse_offset(text: &str) -> Option<i32> {
     let (sign, digits) = match text.as_bytes().first()? {

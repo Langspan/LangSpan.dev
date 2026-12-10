@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use std::{fs, process::Command};
+use std::{fs, process::Command, sync::OnceLock};
 
 #[path = "land_gate_ci/contracts.rs"]
 mod contracts;
@@ -10,6 +10,10 @@ mod doc_reads;
 
 #[cfg(unix)]
 mod support;
+
+#[cfg(unix)]
+#[path = "land_gate_ci/trunk_red.rs"]
+mod trunk_red;
 
 #[cfg(unix)]
 #[test]
@@ -78,6 +82,182 @@ fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
     );
 }
 
+fn existing_sdk_path_full_xcode_shim_accepts() -> &'static str {
+    static SDK: OnceLock<String> = OnceLock::new();
+    SDK.get_or_init(|| {
+        let found = cfg!(target_os = "macos")
+            .then(|| Command::new("xcrun").arg("--show-sdk-path").output().ok())
+            .flatten()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
+        found.unwrap_or_else(|| "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk".into())
+    })
+}
+
+fn caller_env(python: &str, env: &[(&str, &str)]) -> Value {
+    let output = Command::new(python)
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            r#"
+import json, os, runpy
+gate = runpy.run_path("scripts/land-tier1.py")
+env = gate["without_xcode_shim_paths"](os.environ)
+print(json.dumps({k: env.get(k) for k in ("SDKROOT", "CPATH", "LIBRARY_PATH")}))
+"#,
+        ])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn tier1_removes_only_the_sdk_paths_the_xcode_python_shim_added() {
+    let sdk = existing_sdk_path_full_xcode_shim_accepts();
+    let unset = json!({"SDKROOT": null, "CPATH": null, "LIBRARY_PATH": null});
+    let shim_like = [
+        ("SDKROOT", sdk),
+        ("CPATH", "/usr/local/include"),
+        ("LIBRARY_PATH", "/usr/local/lib"),
+    ];
+    let with_marker = |marker, given: &[(&'static str, &'static str)]| {
+        let mut env = vec![("LANGSPAN_CALLER_SDKROOT", marker)];
+        env.extend_from_slice(given);
+        env
+    };
+    for (given, expected) in [
+        (with_marker("", &shim_like), unset.clone()),
+        (
+            with_marker(
+                "",
+                &[
+                    ("SDKROOT", sdk),
+                    ("CPATH", "/opt/include:/usr/local/include"),
+                    ("LIBRARY_PATH", "/opt/lib:/usr/local/lib"),
+                ],
+            ),
+            json!({"SDKROOT": null, "CPATH": "/opt/include", "LIBRARY_PATH": "/opt/lib"}),
+        ),
+        (
+            with_marker("set", &shim_like),
+            json!({"SDKROOT": sdk, "CPATH": "/usr/local/include", "LIBRARY_PATH": "/usr/local/lib"}),
+        ),
+        (
+            with_marker("empty", &shim_like),
+            json!({"SDKROOT": "", "CPATH": null, "LIBRARY_PATH": null}),
+        ),
+        (shim_like.to_vec(), unset.clone()),
+        (
+            vec![("SDKROOT", sdk), ("CPATH", "/opt/include")],
+            json!({"SDKROOT": sdk, "CPATH": "/opt/include", "LIBRARY_PATH": null}),
+        ),
+    ] {
+        assert_eq!(caller_env("python3", &given), expected, "{given:?}");
+    }
+    if cfg!(target_os = "macos") && fs::metadata("/usr/bin/python3").is_ok() {
+        assert_eq!(caller_env("/usr/bin/python3", &[]), unset);
+        assert_eq!(
+            caller_env("/usr/bin/python3", &[("CPATH", "/opt/include")]),
+            json!({"SDKROOT": null, "CPATH": "/opt/include", "LIBRARY_PATH": null})
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_tier1_gate_gives_cargo_the_sdk_paths_its_caller_gave() {
+    let root = support::scratch_dir("ls-tier1-sdk");
+    let bin = root.join("bin");
+    fs::create_dir_all(root.join("scripts")).unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(&bin).unwrap();
+    for name in ["land-gate.sh", "land-tier1.py"] {
+        fs::copy(format!("scripts/{name}"), root.join("scripts").join(name)).unwrap();
+    }
+    for check in [
+        "gen-docs",
+        "doc-read-set",
+        "knowledge-check",
+        "fixed-sleeps",
+        "ratchets",
+        "content-check",
+        "model-refs",
+        "skill-size",
+    ] {
+        fs::write(root.join(format!("scripts/{check}.py")), "").unwrap();
+    }
+    support::write_prewarmed_executable(
+        bin.join("cargo"),
+        r#"#!/bin/sh
+if [ "$1" = metadata ]; then
+  printf '{"workspace_root":"%s","packages":[{"name":"fixture","manifest_path":"%s/Cargo.toml"}]}\n' "$PWD" "$PWD"
+  exit 0
+fi
+printf '%s|%s|%s|%s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-unset}" >> "$CARGO_ENV_LOG"
+"#,
+    );
+    support::write_prewarmed_executable(bin.join("gh"), "#!/bin/sh\necho '[]'\n");
+    fs::write(root.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
+    support::git(&root, &["init", "-q"]);
+    support::git(
+        &root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/widgets.git",
+        ],
+    );
+    support::git(&root, &["add", "."]);
+    support::git(&root, &["commit", "-qm", "fixture"]);
+    fs::write(root.join("src/lib.rs"), "pub fn b() {}\n").unwrap();
+    support::git(&root, &["commit", "-qam", "change rust"]);
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let log = root.join("cargo-env.log");
+    let sdk = existing_sdk_path_full_xcode_shim_accepts();
+    let homebrew = [
+        ("SDKROOT", sdk),
+        ("CPATH", "/usr/local/include"),
+        ("LIBRARY_PATH", "/usr/local/lib"),
+    ];
+    let exported = format!("{sdk}|/usr/local/include|/usr/local/lib");
+    for (given, expected) in [
+        (&[][..], "unset|unset|unset"),
+        (&[("SDKROOT", "")][..], "|unset|unset"),
+        (&homebrew[..], exported.as_str()),
+    ] {
+        let _ = fs::remove_file(&log);
+        let output = Command::new("sh")
+            .args(["scripts/land-gate.sh", "tier1"])
+            .current_dir(&root)
+            .env_clear()
+            .env("PATH", &path)
+            .env("HOME", &root)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("LANGSPAN_GATE_BASE", "HEAD^")
+            .env("CARGO_ENV_LOG", &log)
+            .envs(given.iter().copied())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let seen = fs::read_to_string(&log).unwrap();
+        let mut commands: Vec<_> = seen.lines().map(|l| l.split_once('|').unwrap()).collect();
+        commands.sort();
+        assert_eq!(
+            commands,
+            [("check", expected), ("fmt", expected)],
+            "{given:?}"
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn gate_plan(paths: &[&str]) -> Value {
     let output = Command::new("python3")
         .args([
@@ -134,6 +314,16 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
         assert_eq!(stamp.len(), 20, "{log}");
         assert_eq!(log.lines().nth(1), Some("ran"));
     }
+}
+
+fn ratchets_and_content_lanes() -> [Value; 2] {
+    let script = |name: &str, flag: &str| {
+        json!(["python3", "-I", "-B", format!("scripts/{name}"), flag, "."])
+    };
+    [
+        json!([[20, script("ratchets.py", "--check")]]),
+        json!([[24, script("content-check.py", "--committed")]]),
+    ]
 }
 
 fn lane_seconds(lane: &Value) -> u64 {
@@ -198,11 +388,22 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     assert_eq!(config["timeout_s"], 60);
     assert_eq!(config["quarantine"], ".langspan/quarantine.json");
     let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
-    assert!(gate.contains("tier1) exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"));
+    assert!(gate.contains(
+        "  tier1)
+    case ${SDKROOT+x}${SDKROOT:+y} in
+      xy) LANGSPAN_CALLER_SDKROOT=set ;;
+      x) LANGSPAN_CALLER_SDKROOT=empty ;;
+      *) LANGSPAN_CALLER_SDKROOT= ;;
+    esac
+    export LANGSPAN_CALLER_SDKROOT
+    exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"
+    ));
     let plan = gate_plan(&["src/lib.rs", ".github/workflows/check.yml"]);
     let lanes = plan[2].as_array().unwrap();
-    assert_eq!(lanes.len(), 2);
-    assert_eq!(lanes[1].as_array().unwrap().len(), 1);
+    assert_eq!(lanes.len(), 4);
+    for lane in &lanes[1..] {
+        assert_eq!(lane.as_array().unwrap().len(), 1);
+    }
     for lane in lanes {
         let mut total = plan[0].as_u64().unwrap();
         for step in lane.as_array().unwrap() {
@@ -225,7 +426,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
                 .join(" ")
         })
         .collect();
-    assert_eq!(commands.len(), 9);
+    assert_eq!(commands.len(), 7);
     assert!(commands[3].starts_with("actionlint -shellcheck= "));
     for (index, expected) in [
         (
@@ -239,13 +440,12 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
         (1, "python3 -I -B scripts/knowledge-check.py --check"),
         (2, "python3 -I -B scripts/fixed-sleeps.py tests"),
         (4, "cargo fmt --all --check"),
-        (5, "python3 -I -B scripts/ratchets.py --check ."),
-        (6, "python3 -I -B scripts/content-check.py --committed ."),
-        (7, "python3 -I -B scripts/model-refs.py"),
-        (8, "python3 -I -B scripts/skill-size.py"),
+        (5, "python3 -I -B scripts/model-refs.py"),
+        (6, "python3 -I -B scripts/skill-size.py"),
     ] {
         assert_eq!(commands[index], expected);
     }
+    assert_eq!(lanes[2..], ratchets_and_content_lanes());
     assert_eq!(
         lanes[1][0][1],
         json!([
@@ -272,7 +472,11 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         let plan = gate_plan(paths);
         assert!(plan[2][1].as_array().unwrap().is_empty());
         let checks = plan[2][0].as_array().unwrap();
-        assert_eq!(checks.len(), 7);
+        assert_eq!(checks.len(), 5);
+        assert_eq!(
+            plan[2].as_array().unwrap()[2..],
+            ratchets_and_content_lanes()
+        );
         assert!(checks.iter().all(|step| step[1][0] == "python3"));
         assert!(
             checks

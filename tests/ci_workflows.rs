@@ -123,6 +123,31 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
 }
 
 #[test]
+fn hosted_policy_holds_the_agent_guard_hooks_as_literal_paths_that_exist() {
+    let policy: serde_json::Value =
+        serde_json::from_str(&read(".langspan/promotion.json")).unwrap();
+    let paths: Vec<&str> = policy["hosted_policy"]
+        .as_array()
+        .expect("hosted_policy is a list")
+        .iter()
+        .map(|path| path.as_str().expect("each hosted path is a string"))
+        .collect();
+    for guard in [".claude/settings.json", ".claude/hooks"] {
+        assert!(paths.contains(&guard), "hosted_policy lacks {guard}");
+    }
+    for path in paths {
+        assert!(
+            !path.contains(['*', '?', '[']) && !path.ends_with('/'),
+            "{path}: trunk-hold.py and promotion admission compare hosted paths with --literal-pathspecs, so name a file or directory, not a glob"
+        );
+        assert!(
+            root().join(path).exists(),
+            "{path} is hosted policy but missing, so every merge group and promotion would be refused"
+        );
+    }
+}
+
+#[test]
 fn required_check_workflows_run_on_merge_queue_commits() {
     for name in ["check.yml", "content.yml", "test-integrity.yml"] {
         let text = workflow(name);
@@ -828,6 +853,8 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
     }
 }
 
+const NOT_IN_FAST_LANE: &[&str] = &["langspan-models"];
+
 /// The fast lane builds only what the `ci-fast` filter can select: every
 /// library and binary, every test target of the two pure crates and each
 /// langspan test the filter names. The targets come from `cargo metadata`,
@@ -865,6 +892,26 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let metadata: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let fast = profile(&read(".config/nextest.toml"), "ci-fast");
+    assert_eq!(fast.matches("package(").count(), 2, "{fast}");
+    for term in [
+        "rdeps(",
+        "all()",
+        "kind(test)",
+        "package(~",
+        "package(/",
+        "binary(",
+    ] {
+        assert!(
+            !fast.contains(term),
+            "the ci-fast filter has {term}: {fast}"
+        );
+    }
+    assert_eq!(
+        fast.matches("binary_id(").count(),
+        fast.matches("binary_id(langspan::").count(),
+        "the ci-fast filter names another package's binary: {fast}"
+    );
     let mut langspan_tests = Vec::new();
     for package in metadata["packages"].as_array().unwrap() {
         let name = package["name"].as_str().unwrap();
@@ -875,6 +922,11 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
             let test = target["name"].as_str().unwrap();
             if name == "langspan" {
                 langspan_tests.push(test.to_owned());
+            } else if NOT_IN_FAST_LANE.contains(&name) {
+                assert!(
+                    !fast.contains(name),
+                    "the ci-fast filter names {name}: build its tests in the fast lane and remove it from NOT_IN_FAST_LANE"
+                );
             } else {
                 assert!(
                     built.contains(&test),
@@ -884,7 +936,6 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
         }
     }
 
-    let fast = profile(&read(".config/nextest.toml"), "ci-fast");
     let named: Vec<&str> = fast
         .split("binary_id(langspan::")
         .skip(1)
@@ -1476,10 +1527,6 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
         !text.contains("Swatinem/rust-cache"),
         "the build cache has one owner"
     );
-    assert!(
-        !text.contains("mozilla-actions/sccache-action"),
-        "sccache must not introduce an unapproved third-party action"
-    );
     for (id, built) in [
         ("linux", ""),
         (
@@ -1495,7 +1542,7 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
             .unwrap_or_else(|| panic!("{id} restores no build cache"));
         for part in [
             "BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
-            "BUILD_HASH: ${{ hashFiles('Cargo.lock', 'scripts/install-ci-tools.sh') }}\n",
+            "BUILD_HASH: ${{ hashFiles('Cargo.lock') }}\n",
             "echo \"build-prefix=$BUILD_PREFIX\"\n",
             "echo \"build=$BUILD_PREFIX$BUILD_HASH\"\n",
         ] {
@@ -1615,29 +1662,47 @@ fn ci_downloads_cargo_nextest_checked_against_a_pinned_digest_for_each_platform(
 }
 
 #[test]
-fn ci_downloads_sccache_checked_against_a_pinned_digest_for_each_platform() {
-    let script = read("scripts/install-ci-tools.sh");
-    assert!(
-        script.contains("https://github.com/mozilla/sccache/releases/download/v$sccache"),
-        "the installer doesn't download sccache's upstream release"
-    );
-    for platform in ["  Linux-x86_64)\n", "  Darwin-arm64)\n"] {
-        let block = script
-            .split(platform)
-            .nth(1)
-            .and_then(|rest| rest.split(";;").next())
-            .unwrap_or_else(|| panic!("the installer has no {platform:?} case"));
-        let sha = block
-            .split("sccache_sha=")
-            .nth(1)
-            .and_then(|rest| rest.lines().next())
-            .unwrap_or_else(|| panic!("{platform:?} pins no sccache_sha"));
-        assert!(
-            sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()),
-            "{platform:?} sccache_sha {sha:?} isn't a SHA-256"
-        );
+fn ci_has_one_compile_cache_and_takes_debug_info_from_cargo_toml() {
+    for path in [
+        ".github/workflows/check.yml",
+        ".github/workflows/macos-postmerge.yml",
+        ".github/workflows/bench.yml",
+        "scripts/install-ci-tools.sh",
+    ] {
+        let text = read(path);
+        for word in ["sccache", "SCCACHE", "RUSTC_WRAPPER"] {
+            assert!(!text.contains(word), "{path} still names {word}");
+        }
     }
-    assert!(script.contains("\"$sccache_sha\""));
+    let mut workflows = 0;
+    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .extension()
+            .is_some_and(|ext| ext == "yml" || ext == "yaml")
+        {
+            workflows += 1;
+            assert!(
+                !fs::read_to_string(&path)
+                    .unwrap()
+                    .contains("CARGO_PROFILE_DEV_DEBUG"),
+                "{} sets debug info in the environment",
+                path.display()
+            );
+        }
+    }
+    assert!(workflows > 10, "found only {workflows} workflows");
+    let manifest = read("Cargo.toml");
+    let dev = manifest
+        .split("\n[profile.dev]\n")
+        .nth(1)
+        .map(|rest| rest.split("\n[").next().unwrap_or(rest))
+        .expect("Cargo.toml has no [profile.dev]; check.yml relies on it for line-tables-only debug info");
+    assert!(
+        dev.lines()
+            .any(|line| line.trim() == "debug = \"line-tables-only\""),
+        "Cargo.toml [profile.dev] must set debug = \"line-tables-only\": {dev}"
+    );
 }
 
 #[test]
@@ -1690,49 +1755,6 @@ fn check_yml_wires_test_selection_into_the_pull_request_lane_only() {
     assert!(!read("scripts/test-foreign-home.sh").contains("LANGSPAN_SELECT"));
 }
 
-#[test]
-fn sccache_uses_local_disk_with_trusted_ref_saves_and_stats_summary() {
-    let text = workflow("check.yml");
-    for id in ["linux", "macos"] {
-        let job = job(&text, id);
-        for part in [
-            "SCCACHE_PREFIX: sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
-            "SCCACHE_HASH: ${{ hashFiles('Cargo.lock') }}\n",
-            "echo \"sccache-prefix=$SCCACHE_PREFIX\"\n",
-            "echo \"sccache=$SCCACHE_PREFIX$SCCACHE_HASH-$(date -u +%Y%m%d)\"\n",
-            "path: ~/.cache/sccache\n",
-            "key: ${{ steps.keys.outputs.sccache }}\n",
-            "restore-keys: ${{ steps.keys.outputs.sccache-prefix }}\n",
-            "echo \"SCCACHE_DIR=$HOME/.cache/sccache\" >> \"$GITHUB_ENV\"\n",
-            "RUSTC_WRAPPER: sccache\n",
-            "sccache --show-stats\n",
-            "sccache --stop-server",
-            "if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.tools.outcome == 'success' && steps.sccache-cache.outputs.cache-hit != 'true' }}\n",
-            "if: ${{ !cancelled() && steps.sccache-size.outputs.save == 'true' }}\n        uses: actions/cache/save@",
-        ] {
-            assert!(job.contains(part), "{id} lacks {part}");
-        }
-        let restore = steps(&job)
-            .into_iter()
-            .find(|step| step.contains("id: sccache-cache\n"))
-            .unwrap_or_else(|| panic!("{id} has no sccache-cache restore step"));
-        assert!(
-            restore.contains("if: steps.changes.outputs.code == 'true' && !inputs.cold\n"),
-            "{id} restores sccache on a cold run: {restore}"
-        );
-    }
-    let threat = read("docs/security/threat-model.md");
-    assert!(
-        threat.contains("refs/heads/trunk") && threat.contains("sccache"),
-        "threat-model.md must document trunk cache saves and sccache"
-    );
-    assert!(
-        threat.contains("the lockfile and the UTC day")
-            && !threat.contains("the toolchain and the commit SHA"),
-        "threat-model.md must name the sccache key's parts"
-    );
-}
-
 /// The steps of a job, each from its `- ` line to the next.
 fn steps(job: &str) -> Vec<String> {
     job.split("\n      - ")
@@ -1753,9 +1775,9 @@ fn a_cold_run_on_main_saves_under_keys_the_skipped_restores_did_not_name() {
         "a save reads a key from a restore that a cold run skips"
     );
     for (id, kinds) in [
-        ("linux", &["build", "audit", "sccache"][..]),
+        ("linux", &["build", "audit"][..]),
         ("linux-lint", &["build"][..]),
-        ("macos", &["build", "sccache"][..]),
+        ("macos", &["build"][..]),
     ] {
         let job = job(&text, id);
         let steps = steps(&job);
@@ -1798,9 +1820,9 @@ fn macos_runs_lint_build_and_tests_and_leaves_the_portable_checks_to_linux() {
     let macos = job(&text, "macos");
     assert!(
         macos.contains(
-            "bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest sccache\n"
+            "bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest\n"
         ),
-        "macOS installs more than the test runner and sccache"
+        "macOS installs more than the test runner"
     );
     assert!(!macos.contains("cargo-audit"), "{macos}");
     assert!(macos.contains(
@@ -2116,6 +2138,55 @@ fn cache_prune(dir: &Path) -> (String, String) {
 }
 
 #[test]
+fn the_build_cache_holds_dependencies_and_is_keyed_by_platform_toolchain_and_lockfile() {
+    let prune = read("scripts/ci-cache-prune.sh");
+    assert!(
+        prune.contains("\ncargo clean --locked --workspace\n"),
+        "{prune}"
+    );
+    assert!(!prune.contains("cargo clean --locked -p"), "{prune}");
+    let text = workflow("check.yml");
+    for id in ["linux", "linux-lint", "macos"] {
+        let job = job(&text, id);
+        assert!(
+            job.contains("BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n")
+                && job.contains("BUILD_HASH: ${{ hashFiles('Cargo.lock') }}\n"),
+            "{id}'s build cache key changed"
+        );
+    }
+    let prefix = "rust-v1-${{ runner.os }}-${{ runner.arch }}-";
+    let toolchain = "-${{ hashFiles('rust-toolchain.toml') }}-";
+    let lockfile = "${{ hashFiles('Cargo.lock') }}";
+    for (name, keys) in [
+        ("check.yml", 3),
+        ("macos-postmerge.yml", 1),
+        ("bench.yml", 1),
+        ("typescript-client.yml", 1),
+        ("dst-nightly.yml", 2),
+    ] {
+        let text = workflow(name);
+        let lines: Vec<&str> = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| {
+                line.starts_with("BUILD_HASH: ") || line.starts_with(&format!("key: {prefix}"))
+            })
+            .collect();
+        assert_eq!(lines.len(), keys, "{name}: {lines:?}");
+        for line in lines {
+            assert!(
+                line.ends_with(lockfile) && !line.contains("install-ci-tools"),
+                "{name}: the build cache key is OS, arch, job, toolchain and Cargo.lock only: {line}"
+            );
+            assert!(
+                line.starts_with("BUILD_HASH: ") || line.contains(toolchain),
+                "{name}: {line}"
+            );
+        }
+    }
+}
+
+#[test]
 fn main_saves_no_build_cache_from_a_run_that_built_no_tests() {
     let dir = temp_dir("cache-prune");
     fs::create_dir_all(dir.join("target/debug/deps")).unwrap();
@@ -2218,6 +2289,22 @@ fn the_build_cache_is_saved_only_within_its_size_limit() {
     let (output, stdout) = cache_size(&paths, "64");
     assert_eq!(output, "save=true\n", "{stdout}");
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_ci_test_archive_uses_long_distance_matching() {
+    let script = read("scripts/test-foreign-home.sh");
+    assert!(
+        script.contains(
+            "cargo nextest archive --workspace --locked --zstd-long --archive-file \"$archive\"\n"
+        ),
+        "{script}"
+    );
+    assert_eq!(
+        script.matches("cargo nextest archive").count(),
+        1,
+        "{script}"
+    );
 }
 
 #[test]
@@ -3318,6 +3405,33 @@ fn check_sh_ignores_a_process_it_did_not_start_that_names_the_target_directory()
 }
 
 #[test]
+fn linux_test_shards_run_the_parse_engine_cases_of_test_integrity_and_fail_without_its_venv() {
+    let check = workflow("check.yml");
+    let shard = job(&check, "linux-tests");
+    for line in [
+        "        env:\n          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv\n        run: python3 -I -B scripts/test-integrity.py setup\n",
+        "      - name: Run this shard of the tests\n        env:\n          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv\n          LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV: \"1\"\n",
+    ] {
+        assert!(shard.contains(line), "linux-tests lacks {line}");
+    }
+    let setup = shard.find("scripts/test-integrity.py setup").unwrap();
+    assert!(
+        setup < shard.find("name: Run this shard of the tests").unwrap(),
+        "linux-tests installs the parse engine after its tests ran"
+    );
+    let tests = read("tests/test_integrity.py");
+    assert!(
+        tests.contains("os.environ.get(\"LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV\") == \"1\"")
+            && tests.contains("@unittest.skipIf(VENV is None and not REQUIRE_VENV, NO_VENV)"),
+        "tests/test_integrity.py no longer fails its parse engine cases when CI requires the venv"
+    );
+    assert!(
+        !job(&check, "macos-tests").contains("LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV"),
+        "only the Linux shards require the parse engine venv"
+    );
+}
+
+#[test]
 fn ci_installs_the_runners_the_real_tool_tests_need_and_requires_them() {
     let text = workflow("check.yml");
     assert!(
@@ -3386,6 +3500,166 @@ fn coverage_runs_nightly_reports_a_drop_and_is_not_a_required_check() {
         "python3 -I -B scripts/coverage-report.py --prepare . \"$out\"\n",
     ] {
         assert!(script.contains(line), "coverage.sh lacks {line}");
+    }
+}
+
+#[test]
+fn the_nightly_ledger_reads_only_and_never_gates() {
+    let text = workflow("ledger-nightly.yml");
+    let on = text
+        .split("\non:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\npermissions:").next())
+        .expect("ledger-nightly.yml has a top-level `on:` block");
+    assert_eq!(
+        on.lines()
+            .filter(|line| !line.starts_with("    "))
+            .collect::<Vec<_>>(),
+        vec!["  schedule:", "  workflow_dispatch:"],
+        "the ledger runs on a schedule or by hand, never as a check"
+    );
+    assert!(text.contains("\npermissions: {}\n"));
+    let ledger = job(&text, "ledger");
+    assert!(
+        !ledger.contains(": write"),
+        "the ledger writes nothing:\n{ledger}"
+    );
+    for part in [
+        "      actions: read\n",
+        "      contents: read\n",
+        "      issues: read\n",
+        "ref: trunk\n",
+        "fetch-depth: 0\n",
+    ] {
+        assert!(ledger.contains(part), "ledger lacks {part}");
+    }
+    assert!(
+        ledger.contains(
+            "python3 -I -B scripts/delivery_report/ledger.py --since \"$SINCE\" --rev HEAD"
+        ),
+        "{ledger}"
+    );
+    assert!(ledger.ends_with("retention-days: 90"), "{ledger}");
+}
+
+#[test]
+fn nightly_dst_shards_every_simulation_and_checks_the_landing_model() {
+    let text = workflow("dst-nightly.yml");
+    let on = text
+        .split("\non:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\npermissions:").next())
+        .expect("dst-nightly.yml has a top-level `on:` block");
+    assert!(
+        on.contains("  schedule:\n    - cron: \"41 4 * * *\"\n"),
+        "{on}"
+    );
+    assert!(on.contains("  workflow_dispatch:\n"), "{on}");
+    let paths = on
+        .split("  pull_request:\n    paths:\n")
+        .nth(1)
+        .expect("the pull request trigger is path-filtered");
+    for path in [
+        "crates/langspan-models/**",
+        "src/checks/landing/**",
+        "src/checks/landing.rs",
+    ] {
+        assert!(paths.contains(&format!("      - {path}\n")), "{paths}");
+    }
+    assert!(
+        !on.contains("merge_group") && !on.contains("  push:"),
+        "{on}"
+    );
+    assert!(text.contains("\npermissions: {}\n"));
+
+    let build = job(&text, "build");
+    assert!(
+        build.contains("if: github.event_name != 'pull_request'\n"),
+        "{build}"
+    );
+    assert!(
+        build.contains("cargo nextest archive --locked -p langspan --lib --archive-file"),
+        "{build}"
+    );
+    assert!(
+        !build.contains("actions/cache/save@"),
+        "only check.yml saves the build cache"
+    );
+
+    let sims = job(&text, "sims");
+    assert!(sims.contains("needs: [build]\n"), "{sims}");
+    assert!(
+        sims.contains("        shard: [1, 2, 3, 4, 5, 6]\n"),
+        "{sims}"
+    );
+    for part in [
+        "SEEDS: ${{ inputs.seeds || '100000' }}\n",
+        "SHARDS: ${{ strategy.job-total }}\n",
+        "[[ \"$SEEDS\" =~ ^[1-9][0-9]{0,8}$ ]]",
+        "LANGSPAN_DST_SEED_START=$start LANGSPAN_DST_SEEDS=$count \\\n",
+        "--profile dst\n",
+    ] {
+        assert!(sims.contains(part), "sims lacks {part}");
+    }
+    assert!(
+        !sims.contains("NEXTEST_RETRIES"),
+        "a failing seed must not retry"
+    );
+
+    let models = job(&text, "models");
+    assert!(
+        models.contains("cargo nextest run --locked -p langspan-models"),
+        "{models}"
+    );
+    assert!(
+        models.contains(
+            "LANGSPAN_MODEL_LANDERS: ${{ github.event_name == 'pull_request' && '2' || '3' }}\n"
+        ),
+        "{models}"
+    );
+
+    let report = job(&text, "nightly-report");
+    assert!(
+        report.contains("needs: [build, sims, models]\n"),
+        "{report}"
+    );
+    assert!(
+        report.contains("if: github.event_name == 'schedule' && failure()\n"),
+        "{report}"
+    );
+    assert!(!report.contains("actions/checkout"), "{report}");
+    assert!(report.contains("      issues: write\n"), "{report}");
+
+    let config = read(".config/nextest.toml");
+    let dst = profile(&config, "dst");
+    assert!(dst.contains("inherits = \"ci\""), "{dst}");
+    assert!(
+        dst.contains("default-filter = \"package(=langspan) & kind(lib) & test(/(^|::)(owner_)?sim_tests::/)\""),
+        "{dst}"
+    );
+    for (path, test) in [
+        (
+            "src/store/sim_tests.rs",
+            "fn the_store_refuses_a_pre_floor_or_unfinished_writer_without_writing()",
+        ),
+        (
+            "src/store/sim_tests.rs",
+            "fn a_crash_midway_through_store_init_never_loses_or_lowers_anything()",
+        ),
+        (
+            "src/daemon/unix/owner_sim_tests.rs",
+            "fn owner_steps_never_block_on_probes_and_stop_for_the_logged_reason()",
+        ),
+        (
+            "src/daemon/liveness_worker/sim_tests.rs",
+            "fn slow_probe_never_stalls_owner_and_stale_batch_never_wins()",
+        ),
+    ] {
+        let source = read(path);
+        assert!(
+            source.contains(test) && source.contains("run_dst_seeds("),
+            "{path} lacks {test}"
+        );
     }
 }
 
@@ -5056,6 +5330,201 @@ printf '%s\n' "$json" | jq -r "$filter"
     }
 
     fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
+    let text = workflow("test-integrity.yml");
+    let check = job(&text, "test-integrity");
+    let steps = steps(&check);
+    let position = |needle: &str| {
+        steps
+            .iter()
+            .position(|step| step.contains(needle))
+            .unwrap_or_else(|| panic!("test-integrity has no step with {needle:?}:\n{check}"))
+    };
+    let choose = position("name: Choose the checker\n");
+    let setup = position("name: Install the parse engine\n");
+    let diff = position("id: diff\n");
+    assert!(choose < setup && setup < diff, "{check}");
+    for part in [
+        "git show \"$BASE_SHA:scripts/test-integrity.py\" > \"$checker\"",
+        "git show \"$BASE_SHA:scripts/ratchets/test-integrity-requirements.txt\" > \"$requirements\"",
+        "has '--require-parse'",
+        "echo \"mode=$mode\" >> \"$GITHUB_OUTPUT\"",
+    ] {
+        assert!(steps[choose].contains(part), "{}", steps[choose]);
+    }
+    assert!(
+        steps[setup].contains(
+            "run: python3 -I -B \"$RUNNER_TEMP/test-integrity/test-integrity.py\" setup\n"
+        ),
+        "{}",
+        steps[setup]
+    );
+    for step in [setup, diff] {
+        assert!(
+            steps[step]
+                .contains("LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv\n"),
+            "{}",
+            steps[step]
+        );
+    }
+    assert!(
+        steps[setup].contains("if: steps.checker.outputs.mode == 'parse'\n"),
+        "{}",
+        steps[setup]
+    );
+    for part in [
+        "MODE: ${{ steps.checker.outputs.mode }}\n",
+        "strict=--require-parse\n",
+        "if [ \"$MODE\" = legacy ]; then strict=; fi\n",
+        "diff --base \"$BASE_SHA\" $strict --json \"$out\"",
+    ] {
+        assert!(steps[diff].contains(part), "{}", steps[diff]);
+    }
+    assert!(
+        steps[diff]
+            .contains("if [ \"$rc\" -ne 0 ] && [ \"$rc\" -ne 1 ]; then\n            exit \"$rc\"")
+    );
+    let script = read("scripts/test-integrity.py");
+    for marker in ["--json", "author_association", "--require-parse"] {
+        assert!(
+            steps[choose].contains(&format!("has '{marker}'")) && script.contains(marker),
+            "the checker no longer contains {marker:?}, so CI would refuse every pull request's base"
+        );
+    }
+    let requirements = read("scripts/ratchets/test-integrity-requirements.txt");
+    assert!(requirements.contains("--hash=sha256:"), "{requirements}");
+    let tier1 = read("scripts/land-tier1.py");
+    assert!(
+        !tier1.contains("require-parse") && !tier1.contains("REQUIRE_PARSE"),
+        "Tier 1 passes --require-parse"
+    );
+}
+
+fn run_choose_checker_step_over_base(
+    base: Option<&str>,
+    requirements: bool,
+    unfetched_base: bool,
+) -> (bool, String, String, String) {
+    let text = workflow("test-integrity.yml");
+    let check = job(&text, "test-integrity");
+    let step = steps(&check)
+        .into_iter()
+        .find(|step| step.contains("name: Choose the checker\n"))
+        .expect("test-integrity chooses its checker");
+    let script: String = step
+        .split_once("        run: |\n")
+        .expect("the step runs a script")
+        .1
+        .lines()
+        .map(|line| line.strip_prefix("          ").unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let repo = Repo::new();
+    if let Some(body) = base {
+        fs::create_dir_all(repo.0.join("scripts/ratchets")).unwrap();
+        fs::write(repo.0.join("scripts/test-integrity.py"), body).unwrap();
+        if requirements {
+            fs::write(
+                repo.0
+                    .join("scripts/ratchets/test-integrity-requirements.txt"),
+                "pinned at the base\n",
+            )
+            .unwrap();
+        }
+    }
+    let base_sha = repo.commit("README");
+    fs::create_dir_all(repo.0.join("scripts/ratchets")).unwrap();
+    fs::write(
+        repo.0.join("scripts/test-integrity.py"),
+        "the pull request's own copy --require-parse --json author_association\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.0
+            .join("scripts/ratchets/test-integrity-requirements.txt"),
+        "pull request\n",
+    )
+    .unwrap();
+    let temp = repo.0.join("runner-temp");
+    fs::create_dir_all(&temp).unwrap();
+    let output = temp.join("output");
+    let out = Command::new("bash")
+        .arg("-c")
+        .arg(&script)
+        .current_dir(&repo.0)
+        .env(
+            "BASE_SHA",
+            if unfetched_base {
+                "0123456789abcdef0123456789abcdef01234567"
+            } else {
+                &base_sha
+            },
+        )
+        .env("RUNNER_TEMP", &temp)
+        .env("GITHUB_OUTPUT", &output)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    let mode = fs::read_to_string(&output).unwrap_or_default();
+    let chosen =
+        fs::read_to_string(temp.join("test-integrity/test-integrity.py")).unwrap_or_default();
+    let log = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.success(), mode.trim().to_owned(), chosen, log)
+}
+
+#[test]
+fn test_integrity_never_judges_a_pull_request_with_its_own_checker_when_the_base_has_one() {
+    let new = "base parse checker --json author_association --require-parse\n";
+    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(Some(new), true, false);
+    assert!(
+        ok && mode == "mode=parse" && chosen == new,
+        "{mode} {chosen} {log}"
+    );
+
+    let old = "base union checker --json --src-prefix=a/ author_association\n";
+    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(Some(old), false, false);
+    assert!(
+        ok && mode == "mode=legacy" && chosen == old,
+        "{mode} {chosen} {log}"
+    );
+    assert!(
+        log.contains("::warning title=Test integrity on the base's older checker::"),
+        "{log}"
+    );
+
+    let unusable = "a checker with none of the options\n";
+    let (ok, mode, _, log) = run_choose_checker_step_over_base(Some(unusable), false, false);
+    assert!(!ok && mode.is_empty(), "{mode} {log}");
+    assert!(
+        log.contains("::error title=Test integrity checker unusable::"),
+        "{log}"
+    );
+    assert!(!log.contains("own copy runs"), "{log}");
+
+    let (ok, mode, _, log) = run_choose_checker_step_over_base(None, false, true);
+    assert!(!ok && mode.is_empty(), "{mode} {log}");
+    assert!(
+        log.contains("::error title=Test integrity base missing::"),
+        "{log}"
+    );
+
+    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(None, false, false);
+    assert!(
+        ok && mode == "mode=parse" && chosen.starts_with("the pull request's own copy"),
+        "{mode} {log}"
+    );
+    assert!(
+        log.contains("::warning title=Test integrity on this commit's checker::"),
+        "{log}"
+    );
 }
 
 #[test]

@@ -72,6 +72,10 @@ waits (also in `status` and on the dashboard). `langspan land-cancel WORKSPACE
 If the push is refused because the target moved, it combines again and
 retries, at most three attempts, and lands a new tree only with a passing check
 for it. A refusal by a hook or a protection rule is not retried.
+When Git reports the push as stale and the target does not hold the
+candidate, a submission clears its saved push candidate, so a later run lands
+again instead of ending `push_unknown`. A failed push whose candidate is on the
+target anyway is recorded as landed, once.
 
 | Exit | Meaning |
 | --- | --- |
@@ -212,9 +216,243 @@ It also checks that each rendered task skill fits in 4,096 bytes.
 Workflow changes also run actionlint.
 Rust changes run format and `cargo check --all-targets` for the changed
 packages, so a test that no longer compiles is refused too.
-Docs-only and scripts-only changes skip Cargo. A timeout refuses the push.
+Docs-only and scripts-only changes skip Cargo. The checks run in parallel
+lanes: ratchets, the content check, format with the other small checks, and
+Cargo. A timeout refuses the push. On macOS, Tier 1 runs Cargo without the
+`SDKROOT`, `CPATH` and `LIBRARY_PATH` that `/usr/bin/python3` adds, so the
+gate and your own Cargo runs reuse one another's build in a shared target
+directory.
+Tier 1 refuses a landing while the repository it lands to has an open issue
+labeled `trunk-red`. It reads the repository from the URL of the remote that
+`.langspan/land.json` names (`origin` by default) and asks `gh issue list`.
+The check runs beside the other lanes and has 10 s in all, so it adds no time
+to a passing gate, and an open issue stops the gate at once. Until the owner
+closes the issue, only reverts may land. Every commit in the landing must:
+
+- carry a line `Fixes-trunk-red: #N` naming an open `trunk-red` issue;
+- say `This reverts commit SHA.`, as `git revert` writes it, for a commit
+  on trunk;
+- hold exactly that commit reverted onto its parent, with no conflict, so
+  it changes nothing else;
+- revert a commit that broke trunk (see below).
+
+While the issue is open, a landing with a merge commit is refused: a
+trunk-red repair must be plain revert commits.
+
+Which commits broke trunk comes from the reports the `github-actions` bot
+wrote in the issue's body and comments (`Hold promotion at SHA`, then
+which checks failed); text people wrote there is ignored. A reverted
+commit qualifies when it is one of those red commits or comes before one,
+and came after the last commit that was green on the checks that failed:
+
+- for a Linux report, the newest trunk commit whose trunk runs all passed;
+- for a macOS report, the trunk commit the newest successful macOS
+  post-merge run tested (named in its `macos-postmerge-SHA` artifact,
+  since that workflow runs on `main`). A scheduled run that finds trunk's
+  head already tested passes without that artifact, so the gate reads up
+  to the 30 newest successful runs and skips those without one;
+- for a report that names neither, either one.
+
+A report counts as macOS only when one of its lines starts with
+`macOS post-merge `, and as Linux when one starts with `Linux `; a failed
+test's name elsewhere in the report doesn't change that.
+
+If none of those 30 runs tested a trunk commit your clone knows, the
+gate can't check a revert of a macOS failure and refuses it. Fetch trunk
+first. If that doesn't help, dispatch `macos-postmerge.yml` with
+`sha=` set to a trunk commit known to be green (`gh workflow run
+macos-postmerge.yml -f sha=SHA`), wait for it to pass, then land again.
+
+When the issue has no bot report, the reverted commit must have landed
+after trunk's last green run. The gate fetches these with `gh` calls
+that run side by side inside the check's 10 s; a failed call refuses the
+landing. Checking a revert needs Git 2.40 or later (`git merge-tree
+--merge-base`); an older Git refuses it with that reason. If someone edits
+the bot's own issue body, the gate can't tell and reads the edited text.
+
+The message alone is never enough: the gate rebuilds the revert itself.
+Merge reverts (`git revert -m 1`) and reverts made with `revert.reference`
+write other messages and are refused. A repair that isn't such a revert
+needs the owner's explicit
+approval. The refusal names the issue and each refused commit with its
+reason, and the gate log marks each revert it lets through with
+`TRUNK-RED REPAIR: COMMIT reverts SHA for #N`. The gate doesn't comment on
+the issue, since a comment would add a GitHub call that can fail on the
+landing path. When `gh`
+is missing, isn't signed in, runs out of time or fails, or the remote isn't
+on GitHub, Tier 1 refuses the landing too and says why; run `gh auth status`,
+fix what it reports and land again. No setting turns the check off. Tests
+that run the gate put a fake `gh` first on `PATH`.
+`scripts/land-precheck.py` leaves this check out, since it doesn't decide a
+landing.
 Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
-and appends one JSON line per run to the gate log. On pull requests,
+and appends one JSON line per run to the gate log. It reads Rust with its
+parse engine, which reads the files with tree-sitter, so it tells a string or
+comment opened on an unchanged line, a moved test, and code that never
+compiles (under `cfg(any())`, or in a file no crate root reaches through
+`mod`) apart from a weakened test. The record holds `findings`, `engine`
+(`parse`), `parse_verdict` and `renamed_tests`. A parse engine that runs out
+of time leaves only the file-level findings (deleted or renamed test files,
+golden files, CI and test selection) in the record, with `engine_warning`.
+
+The parse engine needs its venv; create it once per clone with
+
+```sh
+python3 -I -B scripts/test-integrity.py setup
+```
+
+which installs the hash-pinned wheels in
+`scripts/ratchets/test-integrity-requirements.txt` into
+`langspan/test-integrity-venv` under the repository's Git common directory, so
+every worktree and gate checkout shares it. Run it with CPython 3.11 to 3.15
+(not free-threaded) on macOS arm64 or Linux x86_64 with glibc, the only
+interpreters with a pinned wheel; any other is refused before the venv is
+touched. Setup builds the new venv beside the old one and swaps it in only
+after the install and import check pass, so a failed setup leaves an
+existing venv as it was; in the rare case that the old venv cannot be moved
+back, setup says where it kept it. The venv and its cache of `mod`
+declarations are trusted inputs, like `.git/hooks`;
+`LANGSPAN_TEST_INTEGRITY_VENV` overrides the location. Without the venv, or
+with parser versions other than the pinned ones, `diff` exits 2 and names the
+setup command; Tier 1 records that as an `error` without blocking.
+`--require-parse` (or `LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1`) makes a parse
+engine that times out or fails fail closed: `findings` gains a
+`parse_engine_incomplete` finding (not in `parse_verdict`) and the run exits
+1, so the change goes to review instead of passing on the file-level findings
+alone.
+Tier 1 must never pass `--require-parse`: its 3.0 s deadline and a cold cache
+would turn a large diff into a `parse_engine_incomplete` finding. Use it where
+the deadline is generous. `--deadline SECONDS` bounds the parse engine; Tier 1
+passes 3.0 s, and without the flag it is 60 s, because a CI run starts with a
+cold cache and a large diff must not time out at random under
+`--require-parse`.
+The text engine, which matched changed diff lines, is retired; `--engine` is
+still accepted for one release (`parse`, `auto` and `both` run the parse
+engine, `text` exits 2). The pull request workflow below passes
+`--require-parse`.
+
+Besides removed tests and assertions, the parse engine keeps an assertion or a
+helper call only if it runs under no condition it lacked before. A new `if`,
+`else`, `match` arm or loop around it flags, as does the right side of `&&` or
+`||`, a closure not known to run, or an earlier `if c { return; }`,
+`let ... else { return }` or statement whose macro arguments hold a `return`;
+a reformatted or removed condition is fine. A closure, or a function passed by name, runs when
+it is called in place, bound to a name the function then calls, or passed to a
+known invoker: `for_each`, `try_for_each`, `fold`, `try_fold`, `any`, `all`,
+`find`, `find_map`, `position`, `rposition`, `retain`, `retain_mut`, the
+`sort_by`/`sort_unstable_by` and `max_by`/`min_by` families, `reduce`,
+`partition`, `unwrap_or_else`, `map_or_else`, `map_or`, `or_else`, `and_then`,
+`get_or_insert_with`, `or_insert_with(_key)`, `spawn`, `scope` and
+`catch_unwind`. A lazy adapter (`map`, `filter`, `filter_map`, `flat_map`,
+`inspect`, `take_while`, `skip_while`, `map_while`, `scan`, `from_fn`,
+`repeat_with`, `successors`) counts only when the same chain ends in a consumer
+(`collect`, `count`, `sum`, `product`, `last`, `nth`, an eager invoker, `max`,
+`min`, `unzip`), is passed to `extend` or a consumer, or is what a `for` loop
+iterates. These names are trusted only when no function anywhere in the
+repository's Rust, at the base or head, could be the one called: one of the
+same name taking `self` and as many other arguments, for a method call, or as
+many arguments in all, for a path call, and any `fn` of that name the parser
+does not see as a function (one a `macro_rules!` writes). One `git grep` per
+revision finds them, cached by tree, and the files are parsed, cached by blob.
+A repository's own `for_each` or `and_then` may never call its closure, so a
+closure passed to it is a condition, as is every closure when the lookup fails
+(`engine_warning` says so). An assertion inside a macro other than `assert!`
+and its kin (`assert_eq!`, `assert_ne!`, `assert_matches!` and the
+`prop_assert` family), `vec!`, `format!`, `format_args!`, `print!`,
+`println!`, `eprint!`, `eprintln!`, `write!`, `writeln!`, `matches!`, `dbg!`,
+`panic!`, `todo!`, `unimplemented!`, `unreachable!` and `proptest!` is under
+that macro as a condition: a macro may drop its input. `debug_assert!` and
+its kin are not on that list, since release builds skip them. A listed name,
+the assertion macros included, that the repository defines or imports at that
+revision is not trusted either: `macro_rules ! NAME` (also `r#NAME`), a rename
+`as NAME`, or a one-line `use` of a non-std `...::NAME` (found by the same
+`git grep`; if it fails, every listed macro counts as not running its input).
+So an `assert_eq!` redefined at the head flags, and one redefined at both the
+base and head does not. A listed macro's arguments are read as tokens, not
+expressions, so an argument counts as run only when it is a whole listed macro
+call, such as `vec![assert_eq!(x, 1)]` or `&format!(..)`; anything else in it
+(a closure, `if`, `match`, `&&`, `||`, a block) is under that macro as a
+condition, and an assertion's message arguments (after its condition, or after
+both operands) run only when it fails. Anything else is a condition.
+
+A test that stops calling a helper that asserts flags, including a helper in an
+unchanged file of the same crate directory (looked up with `git grep` only for
+the dropped names and cached by blob; if the lookup fails, the dropped call
+flags and `engine_warning` says so), unless the helper's assertions moved into
+the test under the call's conditions; a local variable of the helper's name
+does not keep the call. An assertion moved out of the test into a function it
+calls always flags, as does an edited assertion, even one that only gained an
+argument when a function's signature grew. In a 50-commit sample, excusing
+either changed no commit's verdict, and each excuse could hide a weakening: a
+vacuous or mutated operand in the callee, or an inserted tolerance or mode.
+
+A `cfg` newly gating a test or its module that does not always hold flags
+(`new_cfg_gate`, such as `feature = "x"`, a platform, or a name `build.rs`
+declares). A test renamed with an unchanged body is listed under
+`renamed_tests` and is not a finding, unless a `::`-suffix of its full nextest
+name (module path from the file, then the inline modules) matches a
+`test(...)` filter in `.config/nextest.toml` (such as the `slow_` prefix the
+fast lane skips) or an entry of the quarantine named in `.langspan/land.json`
+(its full test name, in the same test binary when the file tells which), at
+the base or head, or either file cannot be read: then it is a
+`renamed_into_filter` finding, or `renamed_into_quarantine`, naming the
+quarantine file, for a quarantine entry. It ignores assertions after a
+statement that always leaves the block (so moving assertions after the
+`panic!` of a `#[should_panic]` test flags): `return`; `panic!`, `todo!`,
+`unimplemented!` or `unreachable!`, with any delimiters or path;
+`std::process::exit`, `std::panic::panic_any` or `std::panic::resume_unwind`,
+written with `std::` or `::std::`, from `process::` or `panic::`, or through a
+`use std::process::exit` (in braces too) and its `as` alias; a block holding
+one; an `if true` around one, or an `if`/`else` with one in every branch; or a
+`let` whose value is one. It also ignores assertions inside a nested `fn`, under `if false` or `if !true`, under a
+`cfg` that cannot hold, and in a `#[test]` that also carries
+`#[cfg(not(test))]`.
+
+Known limits:
+
+- Data flow: an assertion kept word for word whose operands changed meaning
+  (a value computed differently, a variable rebound earlier), or a condition
+  that is false but not written as a literal (`if 1 == 2`).
+- Early exits: `?`, `loop {}`, `break`, `continue` or a `match` arm that
+  returns.
+- Panics in helpers or under conditions: a `panic!` or exit inside a called
+  function, under an `if` that is not literally `true`, or written another way
+  (an exit function imported under another path or a glob, a `use` split over
+  lines, a `match` whose every arm panics, a constant that is `true`).
+- Runtime gates: a test that returns early on `cfg!(feature = ...)`, an
+  environment variable or a skip flag, and features or targets CI never
+  builds.
+- Selection by name outside `.config/nextest.toml` and the quarantine: a CLI
+  `-E` filter in a script or workflow, `ci-test-times.tsv`, or a shard list.
+- A loop whose header changed to iterate nothing (`0..0`), since a loop
+  counts by its pattern; a lazy iterator stored in a variable and
+  consumed later, which counts as not run (and flags); an invoker on the list
+  that skips its closure (`unwrap_or_else` on `Some`); a macro redefinition
+  through a `use` spread over several lines; and dropped method calls, which
+  are not tracked.
+- Extra flags (noise): the redefinition lookup reads the whole repository, so a comment that says `as dbg` (or `as` before any listed
+  macro name) anywhere, or a `use` that imports a listed name into one file,
+  makes that macro untrusted in every file; and a `return` inside a closure in
+  a macro's arguments guards the statements after it.
+
+To measure the parse engine on history,
+
+```sh
+python3 -I -B scripts/test-integrity.py sample OUT.json --count 50 --rev origin/trunk
+```
+
+runs it over the last 50 first-parent commits that touch Rust, each with the
+gate's 3.0 s parse deadline, and writes its counts per commit and in total. A
+commit whose parse engine timed out or failed counts as incomplete, never as
+clean, and stays out of the `denominator` of `parse_flag_rate`. With
+`--labels FILE` (JSON `{"COMMIT": "genuine|benign|noise"}` or TSV
+`COMMIT<TAB>LABEL`; a third TSV column, the old text-only label, is ignored)
+it also reports the noise rate (noise-labeled flagged commits over the
+denominator) beside the raw flag rate, lists the flagged commits that still
+need a label, and says whether criterion 4 is met: noise under 5% and nothing
+left unlabeled.
+
+On pull requests,
 `.github/workflows/test-integrity.yml` escalates flagged test, golden-file or
 CI-selection changes to human review. The `Test integrity` check fails until an
 `OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the
@@ -232,6 +470,61 @@ directory contains the candidate. The check record names both trees.
 Every push to `trunk` starts the full Linux lane on GitHub. A failed run
 opens or updates one issue labeled `trunk-red`. The owner chooses a repair
 or revert and closes the issue after the repaired postsubmit passes.
+
+Claude Code sessions in this repository can close an issue as completed only
+on green trunk CI. A `PreToolUse` hook in `.claude/settings.json` runs
+`.claude/hooks/issue-close.py` before each Bash call. It reads each command
+on each line and between shell operators, with continued lines joined and
+`#` comments left out. A here-document's body inside `"$(cat <<'EOF' ...
+EOF)"` is part of that argument. A body fed to a shell such as `bash`, or an
+unquoted delimiter's body holding `$(` or a backtick, is read as commands.
+Any other body is data and is left out, so apostrophes in prose can't pair
+quotes across bodies. When a command doesn't parse, such as one with an
+unclosed quote, the hook denies it if `gh` appears outside that data. A close is
+`gh issue close`; `gh api` on `repos/OWNER/REPO/issues/N` with
+`state=closed`, or with a JSON body (`--input`), whose state the hook can't
+read; or `gh api graphql` with `closeIssue`, `updateIssue` to `CLOSED`, a
+field set to `CLOSED`, or a query it can't read (`--input`, an `@file`
+field, or `$(...)` or backticks in a field). A command
+that closes no issue passes at once, without a `gh` call. A close with
+reason "not planned" passes unless the issue is labeled `trunk-red`, which
+the hook reads with one `gh issue view`, or the close names no issue number
+(a GraphQL close). Those need green trunk CI like any other close, so closing
+the red issue can't unblock the gate; a `gh issue view` failure denies the
+call. For any other close the hook picks a
+commit: the first 7 to 40 digit hex ID in `--comment` that is on
+`origin/trunk`, or else the head of `origin/trunk`. It lists that commit's
+workflow runs on `trunk` with `gh run list --branch trunk --commit SHA`, and
+denies the call, with the reason, unless every run finished with conclusion
+`success`. No runs, a run still in progress, a `gh` failure, an unknown
+`origin/trunk`, an error in the hook or a check that takes over 20 s deny it
+as well, because Claude Code runs a call whose hook fails or times out. Only
+the head of each update to `trunk` gets runs, so name that head in the
+comment, or leave the ID out to use the head of `origin/trunk`. The hook
+takes the repository from `-R`/`--repo` (before or after `issue close`), an
+issue URL, the API path or a `GH_REPO=` prefix. It checks only the Bash
+tool's commands. This repository's `.langspan/land.json` sets no
+`close_issue`, so `langspan land` leaves fixed issues open; close each one
+after trunk CI on its landing commit is green.
+The hook guards against slips, not evasion. It doesn't see a close in:
+
+- a command run through `bash -c`, `eval` or backticks;
+- words split by quotes, such as `"g"h` or `clo""se`;
+- a script written from a here-document and run later
+  (`cat > fix.sh <<'EOF' ... EOF`, then `sh fix.sh`);
+- a here-document fed to a shell it doesn't name, such as
+  `"$CMD" -s <<'EOF'`;
+- a double-quoted command substitution, such as `x="$(gh issue close 5)"`,
+  even when a here-document inside it feeds a shell, or when it sits inside
+  a here-document's argument.
+
+It also denies some commands that close nothing, because it can't read them:
+
+- an apostrophe in a `#` comment before a here-document;
+- a double-quoted `$( )` inside another one, with an apostrophe in its
+  here-document body;
+- a quoted here-document delimiter whose line ends in a carriage return
+  (CRLF line endings).
 
 Repositories opt into promotion checks with `.langspan/promotion.json`,
 alongside the version 1 landing configuration. It identifies the push workflow,

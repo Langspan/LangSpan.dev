@@ -2443,3 +2443,66 @@ fn doctor_reports_below_floor_store_as_not_ok_without_modifying_it() {
     assert!(fs::read(&wal_path).unwrap() == before_wal);
     let _ = fs::remove_dir_all(&base);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_refused_wal_mode_store_without_sidecars_gains_none() {
+    use std::os::unix::fs::PermissionsExt;
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/store-0.52.0/alice.sqlite3");
+    let base = support::scratch_dir("langspan-refused-no-sidecars");
+    let state_dir = base.join("state");
+    support::private_dir(&state_dir);
+    let store_path = state_dir.join("state.sqlite3");
+    fs::copy(&fixture, &store_path).unwrap();
+    fs::set_permissions(&store_path, fs::Permissions::from_mode(0o600)).unwrap();
+    let mode: String = Connection::open(&store_path)
+        .unwrap()
+        .query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))
+        .unwrap();
+    assert!(mode.eq_ignore_ascii_case("wal"));
+    let wal = state_dir.join("state.sqlite3-wal");
+    let shm = state_dir.join("state.sqlite3-shm");
+    assert!(!wal.exists() && !shm.exists());
+    let before = fs::read(&store_path).unwrap();
+
+    let mut daemon = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    daemon.env("LANGSPAN_AUTOSTART", "off");
+    support::in_home(&mut daemon, &base.join("home"));
+    let output = daemon
+        .args(["daemon", "--state-dir"])
+        .arg(&state_dir)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_upgrade_floor_refusal(stderr.trim(), "LangSpan 0.52.0", &store_path);
+    assert_eq!(fs::read(&store_path).unwrap(), before);
+    assert!(!wal.exists(), "daemon refusal created -wal");
+    assert!(!shm.exists(), "daemon refusal created -shm");
+
+    let mut doctor = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    doctor.env("LANGSPAN_AUTOSTART", "off");
+    support::in_home(&mut doctor, &base.join("home"));
+    let output = doctor
+        .args(["doctor", "--json", "--state-dir"])
+        .arg(&state_dir)
+        .output()
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let writers = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| {
+            item["detail"]
+                .as_str()
+                .is_some_and(|detail| detail.starts_with("Store writers:"))
+        })
+        .unwrap_or_else(|| panic!("expected Store writers finding in {json}"));
+    assert_eq!(writers["ok"].as_bool(), Some(false), "{writers}");
+    assert_eq!(fs::read(&store_path).unwrap(), before);
+    assert!(!wal.exists(), "doctor created -wal");
+    assert!(!shm.exists(), "doctor created -shm");
+    let _ = fs::remove_dir_all(&base);
+}
