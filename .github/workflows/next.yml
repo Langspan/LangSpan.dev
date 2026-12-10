@@ -1,0 +1,599 @@
+name: next pre-release
+# Cuts an @next pre-release from a trunk commit that passed everything, with
+# no approval (issue #1409, Part B). `latest` and main stay manual: this
+# workflow never moves npm's `latest` tag, never marks a GitHub release
+# latest and never touches main.
+#
+# evaluate picks the target and checks every eligibility gate, reading only:
+#   1. the target is a trunk commit after the last @next one (npm's `next`
+#      dist-tag names that version, and its tag vX.Y.Z-next.* its commit);
+#   2. Rust checks (Linux), Windows and macOS post-merge all passed on that
+#      exact commit; it takes the newest of the last 30 trunk commits since
+#      the last @next that has all three;
+#   3. no trunk-red issue is open;
+#   4. no hosted policy path changed since the last @next. The paths are
+#      .langspan/promotion.json, its `workflow` and its `hosted_policy` list,
+#      read from the last @next commit's promotion.json, exactly as
+#      scripts/trunk-hold.py reads them; none is repeated here. When one
+#      changed, policy-notice opens or updates one owner-review issue and
+#      nothing is built.
+# build then builds the four targets with release-build.yml, the build
+# release.yml uses, at the @next version. pack writes SHA256SUMS and packs
+# the npm tarball with packaging/npm/stage.js, the same staging
+# npm-publish.yml uses. smoke runs gate 5 on that exact artifact on Linux and
+# macOS: tools/release-smoke's packaged, upgrade and perf commands. notes
+# renders the pre-release body with `release-smoke summary`. publish creates
+# the GitHub pre-release with the artifact and its provenance, then publishes
+# the same tarball to npm under `next`.
+#
+# The version is X.Y.(Z+1)-next.<UTC YYYYMMDDHHMMSS>.<short sha>, where
+# X.Y.Z is the target's Cargo.toml version. evaluate and publish both refuse
+# a version that is not above the last @next.
+#
+# Concurrency: each job before publish has a group that cancels the job of
+# an older run, so a burst of landings collapses into one cut. publish has
+# its own group that never cancels: a publish in progress always finishes.
+#
+# A manual run is a dry run unless dry_run is unchecked. A dry run does
+# everything but publish: it evaluates, builds, packs, runs the smoke tests
+# and prints the pre-release body, and a paused run prints the owner-review
+# issue instead of filing it. dry_run_previous makes a dry run evaluate as
+# if that commit were the last @next, to show the hosted policy pause on an
+# older commit. After the owner reviews a hosted policy change, a run that
+# is not a dry run, with policy_reviewed_through set to the reviewed commit,
+# checks the policy diff from that commit instead; its publish waits for the
+# approval of the `next-policy-review` environment.
+on:
+  # The completion of each check the gate reads. workflow_run starts this
+  # default-branch copy; it checks out trunk, never the run that started it.
+  workflow_run: # zizmor: ignore[dangerous-triggers] - reads trunk only; nothing from the triggering run is checked out or run
+    workflows: ["Rust checks", "macOS post-merge", "Windows"]
+    types: [completed]
+    branches: [trunk, main]
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Do everything except publish (and print the owner-review issue instead of filing it)
+        type: boolean
+        default: true
+      dry_run_previous:
+        description: "Dry run only: evaluate as if this 40-character trunk commit were the last @next"
+        type: string
+        default: ""
+      policy_reviewed_through:
+        description: "The 40-character trunk commit through which the owner reviewed hosted policy changes"
+        type: string
+        default: ""
+permissions: {}
+jobs:
+  evaluate:
+    name: Evaluate the @next gates
+    # A workflow_run of the Rust checks or Windows runs on trunk; macOS
+    # post-merge runs on a schedule, so its head is main.
+    if: >-
+      github.repository == 'Langspan/LangSpan.dev'
+      && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read # the check runs and the macOS marker artifacts
+      contents: read
+      issues: read # open trunk-red issues
+    concurrency:
+      group: next-evaluate
+      cancel-in-progress: true
+    outputs:
+      eligible: ${{ steps.gates.outputs.eligible }}
+      paused: ${{ steps.gates.outputs.paused }}
+      changed: ${{ steps.gates.outputs.changed }}
+      reason: ${{ steps.gates.outputs.reason }}
+      target: ${{ steps.gates.outputs.target }}
+      previous: ${{ steps.gates.outputs.previous }}
+      previous_version: ${{ steps.gates.outputs.previous_version }}
+      policy_base: ${{ steps.gates.outputs.policy_base }}
+      reviewed: ${{ steps.gates.outputs.reviewed }}
+      version: ${{ steps.gates.outputs.version }}
+      reverts: ${{ steps.gates.outputs.reverts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: trunk
+          fetch-depth: 0 # every trunk commit and tag
+          persist-credentials: false
+      - id: gates
+        name: Check the eligibility gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          DRY_RUN_PREVIOUS: ${{ inputs.dry_run_previous }}
+          REVIEWED: ${{ inputs.policy_reviewed_through }}
+        run: |
+          set -euo pipefail
+          out() { printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"; }
+          say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          stop() { say "Not eligible: $1"; out reason "$1"; exit 0; }
+          sha() {
+            printf '%s\n' "$2" | grep -Eqx '[0-9a-f]{40}' || { echo "$1 must be 40 lowercase hex characters; got: $2" >&2; exit 1; }
+          }
+          out eligible false
+          out paused false
+          trunk=$(git rev-parse HEAD)
+
+          # Gate 1: the last @next, from npm's dist-tag and its git tag.
+          previous_version=$(npm view langspan dist-tags.next)
+          previous=
+          if [ -n "$previous_version" ]; then
+            printf '%s\n' "$previous_version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]{14}\.[0-9a-z]+' ||
+              { echo "npm's next tag names $previous_version, which this workflow did not cut" >&2; exit 1; }
+            previous=$(git rev-parse --verify -q "refs/tags/v$previous_version^{commit}") ||
+              { echo "@next is $previous_version but the tag v$previous_version is missing" >&2; exit 1; }
+          fi
+          if [ "$DRY_RUN" = true ] && [ -n "$DRY_RUN_PREVIOUS" ]; then
+            sha dry_run_previous "$DRY_RUN_PREVIOUS"
+            say "Dry run: evaluating as if $DRY_RUN_PREVIOUS were the last @next (it is ${previous:-none})."
+            previous=$DRY_RUN_PREVIOUS
+          fi
+          out previous "$previous"
+          out previous_version "$previous_version"
+          if [ -n "$previous" ]; then
+            git merge-base --is-ancestor "$previous" "$trunk" ||
+              { echo "the last @next commit $previous is not on trunk" >&2; exit 1; }
+            range="$previous..$trunk"
+          else
+            range=$trunk
+          fi
+          candidates=$(git rev-list --first-parent --max-count=30 "$range")
+          [ -n "$candidates" ] || stop "trunk has no commit after the last @next ($previous)"
+
+          # Gate 3: no open trunk-red issue.
+          red=$(gh issue list --state open --label trunk-red --limit 1 --json url --jq '.[0].url // empty')
+          [ -z "$red" ] || stop "a trunk-red issue is open: $red"
+
+          # Gate 2: the newest candidate green on all three platforms.
+          passed() {
+            gh api "repos/$GH_REPO/actions/workflows/$1/runs?event=push&branch=trunk&head_sha=$2&status=success&per_page=1" \
+              --jq '.total_count'
+          }
+          macos_passed() {
+            ids=$(gh api "repos/$GH_REPO/actions/artifacts?name=macos-postmerge-$1&per_page=100" \
+              --jq '.artifacts[] | select(.expired == false and .workflow_run.id != null) | .workflow_run.id')
+            for id in $ids; do
+              ok=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '
+                .path == ".github/workflows/macos-postmerge.yml"
+                and ((.head_repository.full_name // "") | ascii_downcase) == (env.GH_REPO | ascii_downcase)
+                and .status == "completed" and .conclusion == "success"')
+              [ "$ok" = true ] && return 0
+            done
+            return 1
+          }
+          target=
+          for candidate in $candidates; do
+            [ "$(passed check.yml "$candidate")" -gt 0 ] || continue
+            [ "$(passed windows.yml "$candidate")" -gt 0 ] || continue
+            macos_passed "$candidate" || continue
+            target=$candidate
+            break
+          done
+          [ -n "$target" ] || stop "none of the $(printf '%s\n' "$candidates" | wc -l) trunk commits since the last @next passed Linux, Windows and macOS post-merge"
+          out target "$target"
+          say "Target: $target, the newest trunk commit since ${previous:-the start} that passed Linux, Windows and macOS post-merge."
+
+          # Gate 4: the hosted policy pause.
+          base=$previous
+          if [ -n "$REVIEWED" ]; then
+            sha policy_reviewed_through "$REVIEWED"
+            git merge-base --is-ancestor "$REVIEWED" "$target" ||
+              { echo "policy_reviewed_through $REVIEWED is not an ancestor of the target $target" >&2; exit 1; }
+            if [ -n "$previous" ]; then
+              git merge-base --is-ancestor "$previous" "$REVIEWED" ||
+                { echo "policy_reviewed_through $REVIEWED is older than the last @next $previous" >&2; exit 1; }
+            fi
+            base=$REVIEWED
+            out reviewed "$REVIEWED"
+            say "The owner reviewed hosted policy through $REVIEWED; publishing waits for the next-policy-review environment."
+          fi
+          out policy_base "$base"
+          if [ -z "$base" ]; then
+            out paused true
+            out changed "(no @next has been published, so nothing bounds the hosted policy changes)"
+            stop "no @next has been published and no policy_reviewed_through was given"
+          fi
+          policy=$(git show "$base:.langspan/promotion.json")
+          workflow=$(jq -er '.workflow | strings' <<< "$policy")
+          hosted=$(jq -er '.hosted_policy | if type == "array" and length > 0 and all(type == "string") then .[] else error("hosted_policy must be a list of paths") end' <<< "$policy")
+          paths=()
+          while IFS= read -r path; do paths+=("$path"); done <<< "$hosted"
+          changed=$(git --literal-pathspecs diff --name-only "$base" "$target" -- \
+            .langspan/promotion.json ".github/workflows/$workflow" "${paths[@]}")
+          if [ -n "$changed" ]; then
+            out paused true
+            {
+              echo "changed<<CHANGED_EOF"
+              printf '%s\n' "$changed"
+              echo "CHANGED_EOF"
+            } >> "$GITHUB_OUTPUT"
+            printf 'Hosted policy changed between %s and %s:\n%s\n' "$base" "$target" "$changed"
+            stop "hosted policy changed since $base; owner review needed"
+          fi
+
+          # The version, strictly above the last @next.
+          current=$(git show "$target:Cargo.toml" | awk '
+            /^\[/ { inside = ($0 == "[package]") }
+            inside && /^version = "/ { gsub(/^version = "|"$/, ""); print; exit }')
+          printf '%s\n' "$current" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' ||
+            { echo "the target's Cargo.toml version is not X.Y.Z: $current" >&2; exit 1; }
+          IFS=. read -r major minor patch <<< "$current"
+          core="$major.$minor.$((patch + 1))"
+          stamp=$(date -u +%Y%m%d%H%M%S)
+          short=$(git rev-parse --short=7 "$target")
+          # An all-digit identifier is numeric in SemVer, and one with a
+          # leading zero is invalid, so such a short sha takes a letter.
+          case $short in *[!0-9]*) ;; *) short="g$short" ;; esac
+          version="$core-next.$stamp.$short"
+          if [ -n "$previous_version" ]; then
+            previous_core=${previous_version%%-*}
+            previous_stamp=$(cut -d. -f4 <<< "$previous_version")
+            highest=$(printf '%s\n%s\n' "$previous_core" "$core" | sort -V | tail -n 1)
+            if [ "$highest" != "$core" ] || { [ "$core" = "$previous_core" ] && [ "$stamp" -le "$previous_stamp" ]; }; then
+              echo "$version would not be above the last @next $previous_version" >&2
+              exit 1
+            fi
+          fi
+          out version "$version"
+          out reverts "$(git rev-list --count --since='7 days ago' --grep='^Revert "' "$target")"
+          out eligible true
+          say "Eligible: $version from $target."
+
+  # One owner-review issue for the hosted policy pause: opened, or
+  # commented on once per target while it is open. A dry run prints it.
+  policy-notice:
+    name: Report the hosted policy pause
+    needs: evaluate
+    if: needs.evaluate.outputs.paused == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    concurrency:
+      group: next-policy-notice
+      cancel-in-progress: false
+    steps:
+      - name: Open or update the owner-review issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: "@next paused: hosted policy changed since the last @next"
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          TARGET: ${{ needs.evaluate.outputs.target }}
+          BASE: ${{ needs.evaluate.outputs.policy_base }}
+          CHANGED: ${{ needs.evaluate.outputs.changed }}
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/next.yml
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/notice.md"
+          {
+            printf 'The @next pre-release is paused at `%s`: these hosted policy paths changed since `%s`, the last commit whose hosted policy was published or reviewed.\n\n' "$TARGET" "${BASE:-none}"
+            printf '%s\n' "$CHANGED" | cut -c1-200 | sed 's/^/    /'
+            printf '\nReview the changes. To resume, run [next.yml](%s) with dry_run unchecked and policy_reviewed_through set to the commit you reviewed through; its publish waits for the next-policy-review environment. Run: %s\n' "$WORKFLOW_URL" "$RUN_URL"
+          } > "$body"
+          if [ "$DRY_RUN" = true ]; then
+            echo "Dry run: the issue \"$TITLE\" would say:"
+            cat "$body"
+            exit 0
+          fi
+          number=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -z "$number" ]; then
+            gh issue create --title "$TITLE" --body-file "$body"
+          elif gh issue view "$number" --json body,comments --jq '[.body, .comments[].body] | join("\n")' | grep -qF "$TARGET"; then
+            echo "Issue #$number already names $TARGET."
+          else
+            gh issue comment "$number" --body-file "$body"
+          fi
+
+  # The owner's approval of a policy_reviewed_through run, through the
+  # next-policy-review environment's required reviewers.
+  policy-review:
+    name: Owner approves the reviewed hosted policy
+    needs: evaluate
+    if: needs.evaluate.outputs.eligible == 'true' && needs.evaluate.outputs.reviewed != '' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: next-policy-review
+    permissions: {}
+    steps:
+      - name: Record the approval
+        env:
+          REVIEWED: ${{ needs.evaluate.outputs.reviewed }}
+        run: echo "Approved hosted policy reviewed through $REVIEWED."
+
+  build:
+    name: Build
+    needs: evaluate
+    if: needs.evaluate.outputs.eligible == 'true'
+    permissions:
+      contents: read
+    concurrency:
+      group: next-build
+      cancel-in-progress: true
+    uses: ./.github/workflows/release-build.yml # zizmor: ignore[self-repository] - run this commit's build
+    with:
+      ref: ${{ needs.evaluate.outputs.target }}
+      tag: v${{ needs.evaluate.outputs.version }}
+      stamp: true
+
+  # SHA256SUMS and the npm tarball, staged as npm-publish.yml stages a
+  # release, plus the provenance manifest. Smoke tests and publish use
+  # exactly these files.
+  pack:
+    name: Checksums, npm tarball and manifest
+    needs: [evaluate, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: next-pack
+      cancel-in-progress: true
+    env:
+      VERSION: ${{ needs.evaluate.outputs.version }}
+      TARGET_SHA: ${{ needs.evaluate.outputs.target }}
+      PREVIOUS_SHA: ${{ needs.evaluate.outputs.previous }}
+      PREVIOUS_VERSION: ${{ needs.evaluate.outputs.previous_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.evaluate.outputs.target }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: next
+          pattern: "*-*-*"
+          merge-multiple: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.18"
+          package-manager-cache: false
+      - name: Checksums, stage and pack
+        run: |
+          set -euo pipefail
+          cp scripts/install.sh next/install.sh
+          cd next
+          set -- langspan-*.tar.gz
+          [ "$#" -eq 4 ] || { echo "expected 4 archives, found $#: $*" >&2; exit 1; }
+          sha256sum langspan-*.tar.gz install.sh > SHA256SUMS
+          node ../packaging/npm/stage.js SHA256SUMS "$RUNNER_TEMP/langspan-npm"
+          got=$(jq -r .version "$RUNNER_TEMP/langspan-npm/package.json")
+          [ "$got" = "$VERSION" ] || { echo "the staged package is $got, not $VERSION" >&2; exit 1; }
+          npm pack "$RUNNER_TEMP/langspan-npm" --json > "$RUNNER_TEMP/pack.json"
+          tarball=$(jq -r '.[0].filename' "$RUNNER_TEMP/pack.json")
+          [ "$tarball" = "langspan-$VERSION.tgz" ] || { echo "npm packed $tarball" >&2; exit 1; }
+          sha256sum "$tarball" >> SHA256SUMS
+          jq -n --arg version "$VERSION" --arg target "$TARGET_SHA" --arg previous "$PREVIOUS_SHA" \
+            --arg previous_version "$PREVIOUS_VERSION" --arg tarball "$tarball" \
+            --arg sha256 "$(sha256sum "$tarball" | cut -d' ' -f1)" \
+            --arg integrity "$(jq -r '.[0].integrity' "$RUNNER_TEMP/pack.json")" \
+            --arg workflow "$GITHUB_WORKFLOW_REF" --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '{package: "langspan", version: $version, npm_dist_tag: "next", target_sha: $target,
+              previous_sha: $previous, previous_version: $previous_version,
+              tarball: $tarball, tarball_sha256: $sha256, npm_integrity: $integrity,
+              workflow: $workflow, run: $run}' > next-manifest.json
+          sha256sum next-manifest.json >> SHA256SUMS
+          cat SHA256SUMS next-manifest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: next-dist
+          path: next/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Gate 5 on the packed artifact itself: the packaged-binary end-to-end
+  # run installs the npm tarball above and its archive, and the upgrade and
+  # perf runs use the binary from that archive.
+  smoke:
+    name: Smoke ${{ matrix.platform }}
+    needs: [evaluate, pack]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { platform: macos, os: macos-26, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    concurrency:
+      group: next-smoke-${{ matrix.platform }}
+      cancel-in-progress: true
+    env:
+      VERSION: ${{ needs.evaluate.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      SMOKE: tools/release-smoke/target/release/release-smoke
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.evaluate.outputs.target }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: next-dist
+          path: ${{ runner.temp }}/next
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.18"
+          package-manager-cache: false
+      - name: Build release-smoke and gate-checks
+        run: |
+          rustup toolchain install
+          cargo build --release --locked --manifest-path tools/release-smoke/Cargo.toml
+          cargo build --release --locked --manifest-path tools/gate-checks/Cargo.toml
+      - id: unpack
+        name: Unpack this platform's binary
+        run: |
+          set -euo pipefail
+          stem="langspan-v$VERSION-$TARGET"
+          tar -xzf "$RUNNER_TEMP/next/$stem.tar.gz" -C "$RUNNER_TEMP" "$stem/langspan"
+          mkdir -p "$RUNNER_TEMP/reports"
+          {
+            echo "CANDIDATE=$RUNNER_TEMP/$stem/langspan"
+            echo "REPORTS=$RUNNER_TEMP/reports"
+          } >> "$GITHUB_ENV"
+      # Each suite runs even when an earlier one failed, so every report is
+      # kept; any failure fails the job and so the gate.
+      - name: Packaged-binary smoke
+        run: $SMOKE packaged --release-dir "$RUNNER_TEMP/next" --npm-tarball "$RUNNER_TEMP/next/langspan-$VERSION.tgz" --report "$REPORTS/packaged.tsv"
+      - name: Upgrade smoke on the golden store
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
+        run: $SMOKE upgrade --binary "$CANDIDATE" --report "$REPORTS/upgrade.tsv"
+      - name: Upgrade smoke from langspan@latest
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
+        run: $SMOKE upgrade --binary "$CANDIDATE" --from-npm-latest --report "$REPORTS/upgrade-npm-latest.tsv"
+      - name: Perf ratchets
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
+        run: |
+          $SMOKE perf --binary "$CANDIDATE" --gate-checks tools/gate-checks/target/release/gate-checks \
+            --runs 9 --out "$REPORTS/perf.tsv"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' }}
+        with:
+          name: next-smoke-${{ matrix.platform }}
+          path: ${{ runner.temp }}/reports/
+          if-no-files-found: error
+          retention-days: 14
+
+  # The pre-release body: release-smoke summary for each platform's reports.
+  # A dry run prints it in the job summary and stops here.
+  notes:
+    name: Pre-release notes
+    needs: [evaluate, pack, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    concurrency:
+      group: next-notes
+      cancel-in-progress: true
+    env:
+      VERSION: ${{ needs.evaluate.outputs.version }}
+      TARGET_SHA: ${{ needs.evaluate.outputs.target }}
+      PREVIOUS_SHA: ${{ needs.evaluate.outputs.previous }}
+      REVERTS: ${{ needs.evaluate.outputs.reverts }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.evaluate.outputs.target }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: next-dist
+          path: ${{ runner.temp }}/next
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: next-smoke-*
+          path: ${{ runner.temp }}/smoke
+      - name: Write the verification summary
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          cargo build --release --locked --manifest-path tools/release-smoke/Cargo.toml
+          smoke=tools/release-smoke/target/release/release-smoke
+          summarize() {
+            reports="$RUNNER_TEMP/smoke/next-smoke-$1"
+            set -- --target-sha "$TARGET_SHA" --checksums "$RUNNER_TEMP/next/SHA256SUMS" \
+              --smoke "$reports/packaged.tsv" --smoke "$reports/upgrade.tsv" \
+              --smoke "$reports/upgrade-npm-latest.tsv" --perf "$reports/perf.tsv" --reverts "$REVERTS"
+            if [ -n "$PREVIOUS_SHA" ]; then set -- "$@" --previous-sha "$PREVIOUS_SHA"; fi
+            "$smoke" summary "$@"
+          }
+          {
+            printf 'An automatic @next pre-release of trunk: `npm install langspan@next`. Not a release; `latest` is unchanged.\n\n'
+            summarize linux
+            printf '\n<details><summary>macOS (Apple silicon)</summary>\n\n'
+            summarize macos
+            printf '\n</details>\n'
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DRY_RUN" = true ]; then
+            echo "Dry run: would create the GitHub pre-release v$VERSION at $TARGET_SHA and publish langspan $VERSION to npm under next." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: next-notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+          retention-days: 14
+
+  # The only job that writes. It checks out trunk for git alone and runs
+  # nothing from it. npm trusted publishing (OIDC) and provenance, as
+  # npm-publish.yml; no npm token.
+  publish:
+    name: Publish the @next pre-release
+    needs: [evaluate, pack, smoke, notes, policy-review]
+    if: >-
+      always()
+      && needs.evaluate.outputs.eligible == 'true'
+      && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+      && needs.pack.result == 'success' && needs.smoke.result == 'success' && needs.notes.result == 'success'
+      && (needs.policy-review.result == 'success'
+          || (needs.policy-review.result == 'skipped' && needs.evaluate.outputs.reviewed == ''))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: next
+    permissions:
+      contents: write # create the pre-release and its tag
+      id-token: write # npm trusted publishing and provenance
+    concurrency:
+      group: next-publish
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.evaluate.outputs.version }}
+      TARGET_SHA: ${{ needs.evaluate.outputs.target }}
+      PREVIOUS_VERSION: ${{ needs.evaluate.outputs.previous_version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: next-dist
+          path: next
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: next-notes
+          path: notes
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.18"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      # As npm-publish.yml: npm 11.5.1 is the first that publishes through OIDC.
+      - name: Install npm 11.5.1
+        run: npm install -g npm@11.5.1 --ignore-scripts --no-audit --no-fund # zizmor: ignore[adhoc-packages] - one pinned npm release, which trusted publishing needs; Node 22 ships npm 10
+      # Publishes are serial; one that finished since evaluate supersedes
+      # this cut, which then publishes nothing.
+      - id: current
+        name: Check @next has not moved and the files match SHA256SUMS
+        run: |
+          set -euo pipefail
+          now=$(npm view langspan dist-tags.next)
+          if [ "$now" != "$PREVIOUS_VERSION" ]; then
+            echo "@next moved from ${PREVIOUS_VERSION:-nothing} to $now since this run evaluated; $VERSION is superseded." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          (cd next && sha256sum --check --strict SHA256SUMS)
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - name: Create the GitHub pre-release
+        if: steps.current.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" next/* --target "$TARGET_SHA" --prerelease --latest=false \
+            --title "langspan $VERSION (@next)" --notes-file notes/notes.md
+      - name: Publish to npm under next
+        if: steps.current.outputs.publish == 'true'
+        run: npm publish "next/langspan-$VERSION.tgz" --provenance --access public --tag next

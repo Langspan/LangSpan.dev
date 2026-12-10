@@ -369,6 +369,17 @@ jobs:
           cargo fmt --manifest-path tools/gate-checks/Cargo.toml --all -- --check
           cargo clippy --manifest-path tools/gate-checks/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path tools/gate-checks/Cargo.toml --locked
+      # tools/release-smoke, the packaged, upgrade and perf checks next.yml
+      # runs on each @next cut, is a workspace of its own too. Its fast
+      # tests run here; release-smoke below runs its end-to-end tests.
+      - name: Check tools/release-smoke
+        if: steps.changes.outputs.code == 'true'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/release-smoke
+        run: |
+          cargo fmt --manifest-path tools/release-smoke/Cargo.toml --all -- --check
+          cargo clippy --manifest-path tools/release-smoke/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path tools/release-smoke/Cargo.toml --locked
       # As the build job, except that clippy builds no langspan binary: what
       # shows this run linted is langspan-core's lint output.
       - name: Prune the build cache and check its size
@@ -734,6 +745,43 @@ jobs:
           BUILD: ${{ needs.macos.result }}
           TESTS: ${{ needs.macos-tests.result }}
         run: bash scripts/ci-shard-results.sh "$RUNNER_TEMP/junit"
+  # tools/release-smoke's end-to-end tests (`--ignored`) against a release
+  # build of langspan, on Linux and macOS: an intact package installs and
+  # runs, a broken one fails where it should, the golden store upgrades and
+  # the perf ceilings hold. A release build takes minutes, so they run on
+  # main, nightly and on a manual run, not in the merge queue; next.yml runs
+  # the same commands on every @next cut before it publishes. Not a required
+  # check, and nightly-report does not wait for it: a failure shows in the
+  # run, and next.yml's own smoke job blocks the cut.
+  release-smoke:
+    name: release-smoke ${{ matrix.platform }}
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ${{ matrix.platform == 'Linux' && (vars.LINUX_RUNNER || 'ubuntu-24.04') || (vars.MACOS_RUNNER || 'macos-26') }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [Linux, macOS]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.18"
+          package-manager-cache: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+      - name: Build the release binary
+        run: cargo build --release --locked --bin langspan
+      - name: Run the end-to-end tests
+        env:
+          LANGSPAN_SMOKE_BINARY: ${{ github.workspace }}/target/release/langspan
+        run: cargo test --locked --manifest-path tools/release-smoke/Cargo.toml -- --ignored
   # A test that passed only on retry on main opens one issue, or comments
   # on it while it is open, naming the tests. Only this job can write, and
   # only issues; it checks out nothing and runs no repository code. The

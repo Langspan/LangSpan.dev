@@ -180,6 +180,8 @@ if [ "$portable" = true ]; then
   cargo audit --deny warnings $audit_flags
   # shellcheck disable=SC2086 # each flag and id is one word
   cargo audit --deny warnings $audit_flags --file tools/gate-checks/Cargo.lock
+  # shellcheck disable=SC2086 # each flag and id is one word
+  cargo audit --deny warnings $audit_flags --file tools/release-smoke/Cargo.lock
   # The advisory dry run (check.yml's advisory_dry_run input): the same
   # audit on a lockfile with a known advisory, so the lane fails here as it
   # would on a new one, without one on main.
