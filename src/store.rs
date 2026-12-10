@@ -323,10 +323,12 @@ fn create_fresh_schema(connection: &mut Connection, build_version: &str) -> Stor
     Ok(())
 }
 
-/// A release version's three numbers; `None` for anything else. A
-/// pre-release or build suffix is ignored.
+const MAX_VERSION_BYTES: usize = 64;
+
+/// A release version's three numbers, at most `MAX_VERSION_BYTES` long;
+/// `None` for anything else. A pre-release or build suffix is ignored.
 fn release(version: &str) -> Option<[u64; 3]> {
-    if version.len() > 32 {
+    if version.len() > MAX_VERSION_BYTES {
         return None;
     }
     let core = version.split(['-', '+']).next()?;
@@ -2309,5 +2311,53 @@ mod tests {
             assert!(!newest_exists, "newest_writer table must roll back");
         }
         std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn an_at_next_build_reopens_the_store_it_created() {
+        for build_version in [
+            "0.56.1-next.20261210153000.ab12cd3",
+            "0.56.1-next.20261210153000.g1234567",
+        ] {
+            let directory = std::env::temp_dir().join(format!(
+                "langspan-at-next-{}-{}-{}",
+                build_version.len(),
+                std::process::id(),
+                wall_now_ms()
+            ));
+            std::fs::create_dir(&directory).unwrap();
+            let path = directory.join("state.sqlite3");
+            let open = || {
+                Store::open_with(
+                    &path,
+                    StoreEnv {
+                        wall_ms: Box::new(|| 1_000),
+                        faults: &faults::NoFaults,
+                        build_version,
+                    },
+                )
+            };
+            drop(open().expect("a fresh store opens"));
+            let reopened = open().unwrap_or_else(|error| {
+                panic!("{build_version} must reopen its own store: {error}")
+            });
+            assert_eq!(reopened.state().generation(), 2, "{build_version}");
+            drop(reopened);
+            let newest: String = Connection::open(&path)
+                .unwrap()
+                .query_row("SELECT version FROM newest_writer", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(newest, build_version);
+            assert_eq!(release(build_version), Some([0, 56, 1]));
+            std::fs::remove_dir_all(&directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn release_refuses_a_version_past_the_bound() {
+        let at_bound = format!("0.56.1-{}", "a".repeat(MAX_VERSION_BYTES - 7));
+        assert_eq!(at_bound.len(), MAX_VERSION_BYTES);
+        assert_eq!(release(&at_bound), Some([0, 56, 1]));
+        assert_eq!(release(&format!("{at_bound}a")), None);
     }
 }
