@@ -307,14 +307,15 @@ fn json_value() -> &'static Regex {
 
 fn typed_at(
     re: &Regex,
-    s: &str,
+    hay: &py::Hay,
     from: usize,
     anchored: bool,
 ) -> Option<(usize, usize, String, String)> {
+    let s = hay.text();
     let ahead = |e: usize| !re_at!(r"\s*(?:::|[(!])").is_match(&s[e..]);
     let mut at = from;
     while at <= s.len() {
-        let c = re.captures_at(s, at)?;
+        let c = re.captures_in(hay, at)?;
         let (st, en) = (start(&c), end(&c));
         if anchored && st != from {
             return None;
@@ -340,7 +341,8 @@ const TYPED: &str = r"\b(\w+)\s*:\s*&?\s*(?:'\w+\s+)?(mut\s+)?((?:\w+\s*::\s*)*\
 fn all_typed(s: &str) -> Vec<(usize, String, String)> {
     let mut out = Vec::new();
     let mut at = 0;
-    while let Some((st, en, name, path)) = typed_at(re!(TYPED), s, at, false) {
+    let hay = py::Hay::new(s);
+    while let Some((st, en, name, path)) = typed_at(re!(TYPED), &hay, at, false) {
         out.push((st, name, path));
         at = if en > st { en } else { py::next_char(s, st) };
     }
@@ -463,7 +465,7 @@ pub fn sites(source: &Source) -> Vec<usize> {
         let pos = start(m);
         if let Some(note) = m.get(2) {
             let text = format!("{}:{}", &m[1], note.as_str());
-            if let Some(found) = typed_at(re!(TYPED), &text, 0, true)
+            if let Some(found) = typed_at(re!(TYPED), &py::Hay::new(&text), 0, true)
                 && site.serde_value(&found.3, pos)
             {
                 continue;
@@ -555,4 +557,16 @@ pub fn check(ws: &Workspace) -> Outcome {
     );
     failures.extend(pattern_check(&ws.root, &macro_uses, &second)?.0);
     Ok((failures, Vec::new()))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn typed_bindings_view_the_source_once() {
+        let (few, many) = crate::py::scans_grow(|n| {
+            let src = "fn f(a: &str, b: Vec<e\u{301}>, c: io::Stderr) {}\n".repeat(n);
+            super::all_typed(&src).len()
+        });
+        assert_eq!(few, many);
+    }
 }

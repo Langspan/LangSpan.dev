@@ -1,5 +1,5 @@
 use crate::lex::{self, Keep, block_end, matching_brace, strip};
-use crate::py::{self, char_before, finds, finds_where, is_space, is_word};
+use crate::py::{self, char_before, finds, is_space, is_word};
 use crate::{re, re_at};
 use std::cell::OnceCell;
 use std::collections::HashSet;
@@ -275,6 +275,7 @@ impl Source {
         );
         let id = re!(r"(?:workspace_id|session_id)\s*:\s*&\s*(?:'\w+\s+)?str\b");
         let mut count = 0;
+        let whole = py::Hay::new(s);
         for m in finds(fn_re, s, 0) {
             let Some(start) = py::find_from(s, "(", m.get(0).map_or(0, |x| x.end())) else {
                 continue;
@@ -292,7 +293,7 @@ impl Source {
                 j += 1;
             }
             let hay = &s[..j];
-            let hit = finds_where(id, hay, start, |c| {
+            let hit = py::finds_in(id, &whole.slice(0..j), start, |c| {
                 !char_before(hay, c.get(0).map_or(0, |x| x.start())).is_some_and(is_word)
             });
             if !hit.is_empty() {
@@ -470,4 +471,16 @@ fn index_counts(s: &str) -> (usize, usize) {
         }
     }
     (index, slice)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn str_ids_view_the_source_once() {
+        let (few, many) = crate::py::scans_grow(|n| {
+            let src = "fn f(session_id: &str, x: e\u{301}) {}\n".repeat(n);
+            super::Source::new(&src).str_ids()
+        });
+        assert_eq!(few, many);
+    }
 }

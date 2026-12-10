@@ -180,3 +180,15 @@ pub fn matching_brace(s: &[u8], i: usize) -> usize {
     }
     s.len().saturating_sub(1)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn stripping_does_not_rescan_the_source_per_token() {
+        let (few, many) = crate::py::scans_grow(|n| {
+            let src = "let s = \"e\u{301}\"; // c\u{b2}\nlet t = 'x';\n".repeat(n);
+            super::strip(&src, super::PLAIN).matches("let").count()
+        });
+        assert_eq!(few, many);
+    }
+}

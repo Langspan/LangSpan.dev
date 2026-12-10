@@ -32,7 +32,45 @@ static DISAGREE: LazyLock<Regex> = LazyLock::new(|| {
 static PY_WORD_CHAR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}_]$").unwrap_or_else(|e| panic!("{e}")));
 
-pub struct Re(Regex);
+pub struct Re {
+    re: Regex,
+    bounded: bool,
+}
+
+pub struct Hay<'h> {
+    text: &'h str,
+    seen: Cow<'h, str>,
+}
+
+impl<'h> Hay<'h> {
+    pub fn new(text: &'h str) -> Self {
+        Hay {
+            text,
+            seen: view(text),
+        }
+    }
+
+    pub fn text(&self) -> &'h str {
+        self.text
+    }
+
+    pub fn slice(&self, range: std::ops::Range<usize>) -> Hay<'_> {
+        Hay {
+            text: &self.text[range.clone()],
+            seen: Cow::Borrowed(&self.seen[range]),
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static VIEW_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub fn view_scans() -> usize {
+    VIEW_SCANS.with(std::cell::Cell::get)
+}
 
 #[derive(Clone, Copy)]
 pub struct M<'h> {
@@ -89,6 +127,8 @@ impl std::ops::Index<usize> for Caps<'_> {
 }
 
 fn view(hay: &str) -> Cow<'_, str> {
+    #[cfg(test)]
+    VIEW_SCANS.with(|n| n.set(n.get() + 1));
     if hay.is_ascii() || !DISAGREE.is_match(hay) {
         return Cow::Borrowed(hay);
     }
@@ -121,8 +161,20 @@ fn caps<'h>(hay: &'h str, c: &regex::Captures) -> Caps<'h> {
 }
 
 impl Re {
+    fn seen<'s>(&self, hay: &'s str) -> Cow<'s, str> {
+        if self.bounded {
+            view(hay)
+        } else {
+            Cow::Borrowed(hay)
+        }
+    }
+
+    fn on<'s>(&self, hay: &'s Hay<'_>) -> &'s str {
+        if self.bounded { &hay.seen } else { hay.text }
+    }
+
     pub fn is_match(&self, hay: &str) -> bool {
-        self.0.is_match(&view(hay))
+        self.re.is_match(&self.seen(hay))
     }
 
     pub fn find<'h>(&self, hay: &'h str) -> Option<M<'h>> {
@@ -130,8 +182,8 @@ impl Re {
     }
 
     pub fn find_at<'h>(&self, hay: &'h str, at: usize) -> Option<M<'h>> {
-        let seen = view(hay);
-        let m = self.0.find_at(&seen, at)?;
+        let seen = self.seen(hay);
+        let m = self.re.find_at(&seen, at)?;
         Some(M {
             hay,
             start: m.start(),
@@ -140,10 +192,10 @@ impl Re {
     }
 
     pub fn split<'h>(&self, hay: &'h str) -> impl Iterator<Item = &'h str> {
-        let seen = view(hay);
+        let seen = self.seen(hay);
         let mut pieces = Vec::new();
         let mut last = 0;
-        for m in self.0.find_iter(&seen) {
+        for m in self.re.find_iter(&seen) {
             pieces.push(&hay[last..m.start()]);
             last = m.end();
         }
@@ -156,27 +208,47 @@ impl Re {
     }
 
     pub fn captures_at<'h>(&self, hay: &'h str, at: usize) -> Option<Caps<'h>> {
-        Some(caps(hay, &self.0.captures_at(&view(hay), at)?))
+        Some(caps(hay, &self.re.captures_at(&self.seen(hay), at)?))
+    }
+
+    pub fn captures_in<'h>(&self, hay: &Hay<'h>, at: usize) -> Option<Caps<'h>> {
+        Some(caps(hay.text, &self.re.captures_at(self.on(hay), at)?))
     }
 }
 
 pub fn compile(pattern: &str) -> Re {
-    let translated = translate(pattern);
-    Re(Regex::new(&translated).unwrap_or_else(|e| panic!("bad pattern {pattern}: {e}")))
+    let (translated, bounded) =
+        translate(pattern).unwrap_or_else(|e| panic!("unsupported pattern {pattern}: {e}"));
+    let re = Regex::new(&translated).unwrap_or_else(|e| panic!("bad pattern {pattern}: {e}"));
+    Re { re, bounded }
 }
 
-fn flags_at(rest: &str) -> Option<(usize, bool)> {
-    let body = rest.strip_prefix("(?")?;
-    let end = body.find([')', ':'])?;
+fn flags_at(rest: &str) -> Result<Option<(usize, bool)>, String> {
+    let Some(body) = rest.strip_prefix("(?") else {
+        return Ok(None);
+    };
+    let Some(end) = body.find([')', ':']) else {
+        return Ok(None);
+    };
     let flags = &body[..end];
-    (!flags.is_empty() && flags.chars().all(|c| c.is_ascii_alphabetic() || c == '-'))
-        .then(|| (end + 2, flags.split('-').next().unwrap_or("").contains('i')))
+    if flags.is_empty() || !flags.chars().all(|c| c.is_ascii_alphabetic() || c == '-') {
+        return Ok(None);
+    }
+    let ignore = flags.contains('i');
+    if flags.contains('-') {
+        return Err(format!("flag removal (?{flags}) is not supported"));
+    }
+    if ignore && body[end..].starts_with(':') {
+        return Err(format!("scoped (?{flags}:...) is not supported"));
+    }
+    Ok(Some((end + 2, ignore)))
 }
 
-pub fn translate(pattern: &str) -> String {
+pub fn translate(pattern: &str) -> Result<(String, bool), String> {
     let mut out = String::with_capacity(pattern.len() + 16);
     let mut chars = pattern.char_indices().peekable();
     let (mut in_class, mut class_start, mut fold, mut class_has_i) = (false, false, false, false);
+    let mut bounded = false;
     while let Some((at, c)) = chars.next() {
         if c == '\\' {
             let next = chars.next().map_or('\\', |n| n.1);
@@ -189,6 +261,13 @@ pub fn translate(pattern: &str) -> String {
                 ('W', false) => write!(out, "[^{PY_WORD}]").unwrap_or(()),
                 ('W', true) => write!(out, "[^{PY_WORD}]").unwrap_or(()),
                 ('Z', false) => out.push_str(r"\z"),
+                ('S' | 'b' | 'B', true) => return Err(format!(r"\{next} inside a class")),
+                ('p' | 'P', _) if fold => return Err(format!(r"\{next}{{...}} under (?i)")),
+                ('b' | 'B', false) => {
+                    bounded = true;
+                    out.push('\\');
+                    out.push(next);
+                }
                 _ => {
                     out.push('\\');
                     out.push(next);
@@ -197,7 +276,7 @@ pub fn translate(pattern: &str) -> String {
             class_start = false;
             continue;
         }
-        if !in_class && let Some((skip, ignore)) = flags_at(&pattern[at..]) {
+        if !in_class && let Some((skip, ignore)) = flags_at(&pattern[at..])? {
             fold |= ignore;
             out.push_str(&pattern[at..at + skip]);
             for _ in 1..skip {
@@ -205,7 +284,24 @@ pub fn translate(pattern: &str) -> String {
             }
             continue;
         }
+        if !in_class && fold && c == '(' {
+            let rest = &pattern[at..];
+            if rest.starts_with("(?P<")
+                || (rest.starts_with("(?<")
+                    && !rest.starts_with("(?<=")
+                    && !rest.starts_with("(?<!"))
+            {
+                return Err("a named group under (?i)".to_string());
+            }
+        }
         if in_class {
+            let pair = chars.peek().map(|&(_, n)| n);
+            if c == '[' {
+                return Err("an unescaped [ inside a class".to_string());
+            }
+            if matches!(c, '-' | '&' | '~') && pair == Some(c) {
+                return Err(format!("{c}{c} inside a class"));
+            }
             if c == ']' && !class_start {
                 in_class = false;
                 if fold && class_has_i {
@@ -241,7 +337,7 @@ pub fn translate(pattern: &str) -> String {
         }
         out.push(c);
     }
-    out
+    Ok((out, bounded))
 }
 
 pub fn is_space(c: char) -> bool {
@@ -337,11 +433,30 @@ pub fn finds_where<'h>(
     pos: usize,
     keep: impl Fn(&Caps<'h>) -> bool,
 ) -> Vec<Caps<'h>> {
-    let seen = view(hay);
+    let seen = re.seen(hay);
+    finds_on(re, hay, &seen, pos, keep)
+}
+
+pub fn finds_in<'h>(
+    re: &Re,
+    hay: &Hay<'h>,
+    pos: usize,
+    keep: impl Fn(&Caps<'h>) -> bool,
+) -> Vec<Caps<'h>> {
+    finds_on(re, hay.text, re.on(hay), pos, keep)
+}
+
+fn finds_on<'h>(
+    re: &Re,
+    hay: &'h str,
+    seen: &str,
+    pos: usize,
+    keep: impl Fn(&Caps<'h>) -> bool,
+) -> Vec<Caps<'h>> {
     let mut out = Vec::new();
     let mut at = pos;
     while at <= hay.len() {
-        let Some(found) = re.0.captures_at(&seen, at) else {
+        let Some(found) = re.re.captures_at(seen, at) else {
             break;
         };
         let c = caps(hay, &found);
@@ -473,4 +588,181 @@ pub fn write_text(path: &Path, text: &str) -> Result<(), String> {
 
 pub fn join(root: &str, rel: &str) -> std::path::PathBuf {
     Path::new(root).join(rel)
+}
+
+#[cfg(test)]
+pub fn scans_grow(run: impl Fn(usize) -> usize) -> (usize, usize) {
+    let count = |n: usize| {
+        let before = view_scans();
+        assert!(
+            run(n) >= n,
+            "the fixture with {n} items found fewer than {n}"
+        );
+        view_scans() - before
+    };
+    (count(4), count(64))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SOURCES: &[&str] = &[
+        include_str!("content.rs"),
+        include_str!("lex.rs"),
+        include_str!("paths.rs"),
+        include_str!("pylex.rs"),
+        include_str!("ratchets.rs"),
+        include_str!("source.rs"),
+        include_str!("tables.rs"),
+        include_str!("ws.rs"),
+        include_str!("rules/comments.rs"),
+        include_str!("rules/common.rs"),
+        include_str!("rules/exec_modes.rs"),
+        include_str!("rules/registries.rs"),
+        include_str!("rules/restricted.rs"),
+        include_str!("rules/simple.rs"),
+        include_str!("rules/stderr_json.rs"),
+        include_str!("rules/suppressions.rs"),
+    ];
+
+    fn literal(src: &str) -> Option<String> {
+        let rest = src.strip_prefix('r')?;
+        let hashes = rest.len() - rest.trim_start_matches('#').len();
+        let body = rest[hashes..].strip_prefix('"')?;
+        let close = format!("\"{}", "#".repeat(hashes));
+        Some(body[..body.find(&close)?].to_string())
+    }
+
+    fn constant(file: &str, name: &str) -> Option<String> {
+        let decl = format!("const {name}: &str = ");
+        literal(&file[file.find(&decl)? + decl.len()..])
+    }
+
+    fn fill(file: &str, template: &str) -> String {
+        let (mut out, mut rest) = (String::new(), template);
+        while let Some(i) = rest.find(['{', '}']) {
+            out.push_str(&rest[..i]);
+            let tail = &rest[i..];
+            if tail.starts_with("{{") || tail.starts_with("}}") {
+                out.push_str(&tail[..1]);
+                rest = &tail[2..];
+            } else if let (true, Some(e)) = (tail.starts_with('{'), tail.find('}')) {
+                out.push_str(&constant(file, &tail[1..e]).unwrap_or_else(|| "abc".to_string()));
+                rest = &tail[e + 1..];
+            } else {
+                out.push_str(&tail[..1]);
+                rest = &tail[1..];
+            }
+        }
+        out + rest
+    }
+
+    fn patterns() -> Vec<String> {
+        let mut out = Vec::new();
+        for file in SOURCES {
+            for site in ["re!(", "re_at!(", "py::compile("] {
+                for (at, _) in file.match_indices(site) {
+                    let mut rest = file[at + site.len()..].trim_start();
+                    let formatted = rest.starts_with("&format!(");
+                    if formatted {
+                        rest = rest["&format!(".len()..].trim_start();
+                    }
+                    let pattern = match literal(rest) {
+                        Some(text) if formatted => fill(file, &text),
+                        Some(text) => text,
+                        None => {
+                            let name: String = rest
+                                .chars()
+                                .take_while(|c| c.is_ascii_uppercase() || *c == '_')
+                                .collect();
+                            constant(file, &name).unwrap_or_else(|| {
+                                panic!("unparsed site {site}{}", &rest[..rest.len().min(40)])
+                            })
+                        }
+                    };
+                    out.push(if site == "re_at!(" {
+                        format!("^(?:{pattern})")
+                    } else {
+                        pattern
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_pattern_in_the_tool_translates_and_compiles() {
+        let all = patterns();
+        assert_eq!(all.len(), 109, "{all:#?}");
+        for pattern in &all {
+            translate(pattern).unwrap_or_else(|e| panic!("{pattern}: {e}"));
+            compile(pattern);
+        }
+    }
+
+    #[test]
+    fn syntax_the_translation_does_not_model_is_refused() {
+        for pattern in [
+            r"(?-i)a",
+            r"(?i:a)b",
+            r"(?i)\p{L}",
+            r"(?i)a\P{Lu}",
+            r"(?i)(?P<n>a)",
+            r"(?i)(?<n>a)",
+            r"[\S]",
+            r"[\b]",
+            r"x[\B]",
+            r"[a--b]",
+            r"[a&&b]",
+            r"[a~~b]",
+            r"[[a]]",
+            r"[a[b]",
+        ] {
+            assert!(translate(pattern).is_err(), "{pattern}");
+        }
+        for pattern in [
+            r"(?i)(?<=a)b",
+            r"(?i)(?<!a)b",
+            r"(?:a)",
+            r"(?ms)^a.",
+            r"[a-]",
+            r"[-a]",
+            r"[]a]",
+            r"\p{L}",
+            r"(?P<n>a)",
+            r"[\s\w\W]",
+            r"\[\]",
+        ] {
+            assert!(translate(pattern).is_ok(), "{pattern}");
+        }
+    }
+
+    #[test]
+    fn only_patterns_with_a_word_boundary_view_the_haystack() {
+        let text = "e\u{301} x\u{b2} word";
+        let before = view_scans();
+        compile(r"\w+").find(text);
+        compile(r"(?i)X").is_match(text);
+        assert_eq!(view_scans(), before);
+        compile(r"\bword\b").find(text);
+        assert_eq!(view_scans(), before + 1);
+    }
+
+    #[test]
+    fn a_hay_views_once_however_many_searches_and_slices_use_it() {
+        let text = "e\u{301}x word ".repeat(200);
+        let hay = Hay::new(&text);
+        let before = view_scans();
+        let re = compile(r"\bword\b");
+        assert_eq!(finds_in(&re, &hay, 0, |_| true).len(), 200);
+        for end in (0..text.len()).step_by(97) {
+            if text.is_char_boundary(end) {
+                finds_in(&re, &hay.slice(0..end), 0, |_| true);
+            }
+        }
+        assert!(re.captures_in(&hay, 5).is_some());
+        assert_eq!(view_scans(), before);
+    }
 }

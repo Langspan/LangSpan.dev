@@ -125,18 +125,17 @@ def build_gate_checks(tool=GATE_CHECKS, cache=None, timeout=GATE_CHECKS_CARGO):
     cache = cache or gate_checks_cache()
     binary = gate_checks_binary(tool, cache)
     cache.mkdir(parents=True, exist_ok=True)
-    with open(cache / "build.lock", "a") as lock:
-        gate_checks_lock(lock, fcntl.LOCK_SH, deadline)
+    with open(cache / "build.lock", "a") as shared:
+        gate_checks_lock(shared, fcntl.LOCK_SH, deadline)
+        binary.parent.mkdir(exist_ok=True)
+        os.utime(binary.parent)
         if binary.is_file():
-            os.utime(binary.parent)
             return
-        fcntl.flock(lock, fcntl.LOCK_UN)
-        gate_checks_lock(lock, fcntl.LOCK_EX, deadline)
+    with open(binary.parent / "build.lock", "a") as own:
+        gate_checks_lock(own, fcntl.LOCK_EX, deadline)
         if binary.is_file():
-            os.utime(binary.parent)
             return
         target = binary.parent / "target"
-        binary.parent.mkdir(parents=True, exist_ok=True)
         cargo_build(tool, target, deadline)
         fd, temp = tempfile.mkstemp(dir=binary.parent, prefix=".gate-checks-")
         os.close(fd)
@@ -147,6 +146,11 @@ def build_gate_checks(tool=GATE_CHECKS, cache=None, timeout=GATE_CHECKS_CARGO):
             if os.path.exists(temp):
                 os.unlink(temp)
         shutil.rmtree(target, ignore_errors=True)
+    with open(cache / "build.lock", "a") as shared:
+        try:
+            fcntl.flock(shared, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
         prune_gate_checks(cache, binary.parent)
 
 

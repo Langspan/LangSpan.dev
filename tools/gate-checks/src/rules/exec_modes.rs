@@ -78,6 +78,7 @@ fn scan_writes(raw: &str) -> (Hits, Hits) {
     let b = code.as_bytes();
     let starts = line_starts(&code);
     let (mut hard, mut bins) = (Vec::new(), Vec::new());
+    let viewed = py::Hay::new(&code);
     for m in py::finds(
         re!(r"\b(fs\s*::\s*write|File\s*::\s*create)\s*\("),
         &code,
@@ -95,8 +96,9 @@ fn scan_writes(raw: &str) -> (Hits, Hits) {
         for pm in py::finds(set_perm(), window, (close + 1).min(window.len())) {
             let pend = pm.get(0).map_or(0, |x| x.end());
             let (p_arg1_end, p_close) = call_span(b, pend - 1);
-            let hay = code.get(..p_close).unwrap_or(&code);
-            let has_mode = !py::finds(exec_mode(), hay, pend.min(hay.len())).is_empty();
+            let hay = viewed.slice(0..p_close.min(code.len()));
+            let has_mode =
+                !py::finds_in(exec_mode(), &hay, pend.min(hay.text().len()), |_| true).is_empty();
             if has_mode {
                 let target = no_comments.get(pend..p_arg1_end).unwrap_or("");
                 if pm.get(1).is_some() || norm_target(arg1) == norm_target(target) {
@@ -272,4 +274,17 @@ pub fn tighten_bin_writes(root: &str) -> Result<(), String> {
         .map(|(p, h)| (p, h.len()))
         .collect();
     tighten_two_col(root, TEST_BIN_WRITES, &counts)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn write_scans_view_each_file_a_fixed_number_of_times() {
+        let (few, many) = crate::py::scans_grow(|n| {
+            let src = "fn t() {\n    let p = \"bin/e\u{301}\";\n    fs::write(&p, \"x\").unwrap();\n    fs::set_permissions(&p, Permissions::from_mode(0o755)).unwrap();\n}\n".repeat(n);
+            let (hard, bins) = super::scan_writes(&src);
+            hard.len() + bins.len()
+        });
+        assert_eq!(few, many);
+    }
 }

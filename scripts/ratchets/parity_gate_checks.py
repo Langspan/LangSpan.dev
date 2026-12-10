@@ -1,3 +1,4 @@
+import atexit
 import contextlib
 import io
 import os
@@ -34,9 +35,11 @@ TIER1 = runpy.run_path(str(SCRIPTS / "land-tier1.py"))
 
 def binary():
     if not BINARY:
+        cache = tempfile.TemporaryDirectory(prefix="gate-checks-parity-")
+        atexit.register(cache.cleanup)
         with contextlib.redirect_stdout(sys.stderr):
-            TIER1["build_gate_checks"](timeout=600)
-        BINARY.append(str(TIER1["gate_checks_binary"]()))
+            TIER1["build_gate_checks"](cache=Path(cache.name), timeout=600)
+        BINARY.append(str(TIER1["gate_checks_binary"](cache=Path(cache.name))))
     return BINARY[0]
 
 
@@ -162,6 +165,9 @@ class GateChecksParity(unittest.TestCase):
 
     def test_the_real_tree_matches_python(self):
         self.assertIsNone(ratchets_parity(["ratchets.py", "--check", str(REPO)], copy=False))
+
+    def test_the_parity_binary_is_built_outside_the_user_cache(self):
+        self.assertFalse(Path(binary()).is_relative_to(TIER1["gate_checks_cache"]()))
 
     def test_the_lexer_fixtures_match_python(self):
         fixtures = sorted((SCRIPTS / "ratchets" / "fixtures").glob("*"))
@@ -386,7 +392,7 @@ class GateChecksBuild(unittest.TestCase):
             TIER1["build_gate_checks"](self.tool, self.cache, 600)
             self.assertIn("usage: gate-checks-first ", self.usage())
             first = TIER1["gate_checks_binary"](self.tool, self.cache).parent
-            self.assertEqual(sorted(p.name for p in first.iterdir()), ["gate-checks"])
+            self.assertEqual(sorted(p.name for p in first.iterdir()), ["build.lock", "gate-checks"])
             stale, fresh = self.cache / ("0" * 20), self.cache / ("1" * 20)
             stale.mkdir()
             fresh.mkdir()
@@ -397,7 +403,7 @@ class GateChecksBuild(unittest.TestCase):
         self.assertFalse(stale.exists())
         self.assertTrue(fresh.exists() and first.exists())
         second = TIER1["gate_checks_binary"](self.tool, self.cache).parent
-        self.assertEqual(sorted(p.name for p in second.iterdir()), ["gate-checks"])
+        self.assertEqual(sorted(p.name for p in second.iterdir()), ["build.lock", "gate-checks"])
         self.assertEqual(sorted(p.name for p in self.cache.rglob("target")), [])
 
     def test_the_build_env_drops_ad_hoc_cargo_settings(self):
@@ -467,3 +473,24 @@ class GateChecksBuild(unittest.TestCase):
             self.assertIsNone(reuse.poll())
         reuse.communicate(timeout=60)
         self.assertEqual(reuse.returncode, 0)
+
+    def test_a_build_holds_only_its_own_key(self):
+        import fcntl
+        self.variant("ready")
+        with contextlib.redirect_stdout(sys.stderr):
+            TIER1["build_gate_checks"](self.tool, self.cache, 600)
+        ready = TIER1["gate_checks_binary"](self.tool, self.cache)
+        self.variant("building")
+        building = TIER1["gate_checks_binary"](self.tool, self.cache).parent
+        building.mkdir()
+        with open(building / "build.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            late = self.build_step(0.5)
+            _, err = late.communicate(timeout=60)
+            self.assertEqual(late.returncode, -signal.SIGKILL, err)
+            self.assertIn("waited past its deadline for the build lock", err)
+            self.variant("ready")
+            reuse = self.build_step(600)
+            _, err = reuse.communicate(timeout=60)
+            self.assertEqual(reuse.returncode, 0, err)
+            self.assertTrue(ready.is_file())
