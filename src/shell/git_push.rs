@@ -204,6 +204,7 @@ const INLINE_CODE: &[&str] = &[
     "pwsh",
     "powershell",
     "deno",
+    "bun",
 ];
 
 const DATA_ONLY: &[&str] = &[
@@ -234,7 +235,7 @@ fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
         return false;
     }
     let inline_code = interpreter
-        && (INLINE_CODE.contains(&name) || args.iter().any(|arg| arg.text.starts_with('-')));
+        && (INLINE_CODE.contains(&name) || args.iter().any(|arg| arg.text.starts_with(['-', '+'])));
     let text_options = matches!(name, "grep" | "rg" | "codex");
     let executable_arg = args.iter().any(|arg| match arg.text.split('=').next() {
         None => false,
@@ -244,9 +245,20 @@ fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
         ),
     });
     if !(inline_code || runner || executable_arg) {
-        return (0..args.len())
-            .filter_map(|at| args.get(at..))
-            .any(|rest| push_at(rest).is_some());
+        let wrapped_interpreter = |rest: &[Word]| {
+            !text_options
+                && rest.first().is_some_and(|word| {
+                    let name = word.text.rsplit('/').next().unwrap_or_default();
+                    INTERPRETERS
+                        .contains(&name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'))
+                })
+                && unread(rest, named, has_input)
+        };
+        let expands = named && words.iter().any(|word| word.expanded);
+        return (interpreter && expands)
+            || (0..args.len())
+                .filter_map(|at| args.get(at..))
+                .any(|rest| push_at(rest).is_some() || wrapped_interpreter(rest));
     }
     let texts: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
     names_a_push(&texts.join(" ")) || (named && words.iter().any(|word| word.expanded))
@@ -448,6 +460,10 @@ mod tests {
             "python3 -I -B scripts/push-notes.py --repo git",
             "python3 scripts/trunk-hold.py --log docs/git-push.md",
             "find . --exec=git_push",
+            "bun exec 'git push'",
+            "nohup bash +c 'git push'",
+            "time sh -c 'git push'",
+            "stdbuf -oL python3 -c 'import os; os.system(\"git push\")'",
         ]
         .into_iter()
         .filter(|command| git_push(command).is_ok())
@@ -464,7 +480,7 @@ mod tests {
         assert!(allowed.is_empty(), "allowed {allowed:#?}");
     }
 
-    const TRUNK_REFUSED: [&str; 68] = [
+    const TRUNK_REFUSED: [&str; 104] = [
         "bash -c 'git push origin main'",
         "sh -c \"git push\"",
         "xargs git push origin",
@@ -533,6 +549,42 @@ mod tests {
         "(echo 'git push --dry-run') | sh",
         "source <(echo 'git push --dry-run')",
         "builtin eval 'git push --dry-run'",
+        "bash +c 'git push'",
+        "sh +c 'git push'",
+        "zsh +c 'git push'",
+        "dash +c 'git push'",
+        "ksh +c 'git push'",
+        "bash +xc 'git push'",
+        "bash +ec 'git push'",
+        "bash ''+c 'git push'",
+        "bash \\+c 'git push'",
+        "env bash +c 'git push'",
+        "sudo bash +c 'git push'",
+        "python3 +c 'import os; os.system(\"git push\")'",
+        "/bin/bash +c 'git push'",
+        "bash '-c' 'git push'",
+        "bash \"-c\" 'git push'",
+        "bash \\-c 'git push'",
+        "bash '+c' 'git push'",
+        "bash \"+\"c 'git push'",
+        "bash -- -c 'git push'",
+        "bash -xc 'git push'",
+        "sh -ec 'git push'",
+        "bash -lxc 'git push'",
+        "bash -o errexit -c 'git push'",
+        "bash +o errexit -c 'git push'",
+        "bash <<< 'git push'",
+        "'bash' -c 'git push'",
+        "b\\ash -c 'git push'",
+        "python3.12 -c 'import os; os.system(\"git push\")'",
+        "node -- -e \"require('child_process').execSync('git push')\"",
+        "find . '-exec' git push ';'",
+        "find . \\-exec git push ';'",
+        "xargs -- git push",
+        "env -- git push",
+        "S=push; bash \"$S\" git",
+        "timeout 5 bash +c 'git push'",
+        "command bash +c 'git push'",
     ];
 
     #[test]
