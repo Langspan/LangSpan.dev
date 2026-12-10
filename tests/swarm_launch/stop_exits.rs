@@ -92,7 +92,7 @@ fn stop_records_no_exit_for_a_member_whose_pane_it_leaves() {
     }
     let f = Fixture::new();
     f.install_hooks();
-    let run = f.start(&[], &f.env()).unwrap();
+    let run = super::add::start_with_paused_control(&f);
     super::add::joined(&f, 1);
     let tagged = &run.members[0];
     let request = f.call(
@@ -148,7 +148,7 @@ fn a_refused_pane_closed_report_still_stops_the_swarm_and_closes_the_control_pan
     }
     let f = Fixture::new();
     f.install_hooks();
-    let run = f.start(&[], &f.env()).unwrap();
+    let run = super::add::start_with_paused_control(&f);
     super::add::joined(&f, 1);
     let (paused, go) = (f.base.join("paused"), f.base.join("go"));
     let real = langspan::install::quote(f.base.join("tools/tmux").to_str().unwrap());
