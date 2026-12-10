@@ -76,6 +76,7 @@ fn slow_stop_waits_for_the_control_pane_to_finish_opening_a_requested_pane() {
     let stopped = stopping.wait_with_output().unwrap();
 
     assert!(stopped.status.success(), "{stopped:?}");
+    assert!(waiting.is_file(), "the stop never waited for the pane lock");
     let stopped: Value = serde_json::from_slice(&stopped.stdout).unwrap();
     let killed = stopped["killed"].as_array().unwrap();
     assert_eq!(killed.len(), 3, "{stopped}");
@@ -99,7 +100,7 @@ fn slow_stop_refuses_naming_the_control_pane_when_its_hold_outlasts_the_wait() {
         "#{pane_pid}",
     ]);
     let refused = stop_command(&f, &run.swarm_id)
-        .env("LANGSPAN_TEST_SWARM_CALL_MS", "200")
+        .env("LANGSPAN_TEST_STOP_LOCK_WAIT_MS", "200")
         .output()
         .unwrap();
     f.tmux_text(&["wait-for", "-S", "split-released"]);

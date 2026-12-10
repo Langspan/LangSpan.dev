@@ -868,7 +868,7 @@ mod unix {
             )
             .into());
         }
-        let wait = super::stop::STOP_LOCK_WAIT.min(env.tmux.call_timeout());
+        let wait = super::stop::stop_lock_wait();
         let _panes = super::stop::lock_panes(state_dir, &swarm_id, "stop", wait)?;
         let swarm = get_swarm(state_dir, workspace_id, Some(&swarm_id))?;
         for member in &swarm.members {

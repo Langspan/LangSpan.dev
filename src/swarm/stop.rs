@@ -8,7 +8,16 @@ use langspan_core::{ProcessIdentity, Swarm, SwarmMemberState, SwarmPane};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-pub(super) const STOP_LOCK_WAIT: Duration = Duration::from_secs(5);
+pub(super) fn stop_lock_wait() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("LANGSPAN_TEST_STOP_LOCK_WAIT_MS")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+    {
+        return Duration::from_millis(ms);
+    }
+    Duration::from_secs(5)
+}
 
 pub(super) fn lock_panes(
     state: &Path,
@@ -16,7 +25,6 @@ pub(super) fn lock_panes(
     role: &str,
     wait: Duration,
 ) -> Result<std::fs::File, crate::Error> {
-    use std::os::unix::fs::FileExt;
     let dir = state.join("swarm").join("panes");
     crate::fs::local::private_directory(&dir)?;
     let path = dir.join(crate::ids::wire_id("pane-lock", &[swarm]));
@@ -50,15 +58,20 @@ pub(super) fn lock_panes(
             .into());
         }
     }
-    let identity = crate::process::identify(std::process::id())?;
+    let _unrecorded_holder_reads_as_unknown = record_holder(&file, role);
+    Ok(file)
+}
+
+fn record_holder(file: &std::fs::File, role: &str) -> Result<(), crate::Error> {
+    use std::os::unix::fs::FileExt;
+    file.set_len(0)?;
     let record = serde_json::json!({
-        "identity": identity,
+        "identity": crate::process::identify(std::process::id())?,
         "role": role,
         "since_ms": crate::store::wall_now_ms(),
     });
-    file.set_len(0)?;
     file.write_all_at(&serde_json::to_vec(&record)?, 0)?;
-    Ok(file)
+    Ok(())
 }
 
 fn holder_while_locked(path: &Path) -> String {
@@ -67,14 +80,17 @@ fn holder_while_locked(path: &Path) -> String {
         .flatten()
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
     let field = |name: &str| record.as_ref().and_then(|r| r.get(name));
-    let pid = field("identity").and_then(|i| i.get("pid")?.as_u64());
+    let identity = field("identity")
+        .and_then(|i| serde_json::from_value::<ProcessIdentity>(i.clone()).ok())
+        .filter(|i| crate::process::probe(i) == langspan_core::LivenessStatus::Alive);
     let role = field("role").and_then(serde_json::Value::as_str);
     let since = field("since_ms").and_then(serde_json::Value::as_u64);
-    match (role, pid, since) {
-        (Some(role), Some(pid), Some(since)) => {
+    match (role, identity, since) {
+        (Some(role), Some(identity), Some(since)) => {
             let held = Duration::from_millis(crate::store::wall_now_ms().saturating_sub(since));
             format!(
-                "the {role} process (pid {pid}) has held its pane lock for {} s",
+                "the {role} process (pid {}) has held its pane lock for {} s",
+                identity.pid,
                 held.as_secs()
             )
         }
@@ -342,6 +358,31 @@ mod tests {
         let path = dir.join(crate::ids::wire_id("pane-lock", &["s"]));
         let older = crate::fs::local::private_file(&path, true).unwrap();
         older.try_lock().unwrap();
+        assert_eq!(
+            lock_panes(&state, "s", "stop", Duration::ZERO)
+                .unwrap_err()
+                .to_string(),
+            "Cannot change panes for swarm s: an unknown process holds its pane lock. Retry after its pane operation finishes."
+        );
+        std::fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
+    fn a_pane_lock_whose_recorded_holder_is_gone_has_an_unknown_holder() {
+        use std::os::unix::fs::FileExt;
+        let state = lock_state("gone");
+        let dir = state.join("swarm").join("panes");
+        crate::fs::local::private_directory(&dir).unwrap();
+        let path = dir.join(crate::ids::wire_id("pane-lock", &["s"]));
+        let held = crate::fs::local::private_file(&path, true).unwrap();
+        held.try_lock().unwrap();
+        let gone = serde_json::json!({
+            "identity": {"pid": std::process::id(), "start_token": "an earlier process"},
+            "role": "control pane",
+            "since_ms": 0,
+        });
+        held.write_all_at(&serde_json::to_vec(&gone).unwrap(), 0)
+            .unwrap();
         assert_eq!(
             lock_panes(&state, "s", "stop", Duration::ZERO)
                 .unwrap_err()
