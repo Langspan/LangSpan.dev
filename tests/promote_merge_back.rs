@@ -314,6 +314,101 @@ fn a_merge_back_reuses_the_gates_passed_or_failed_record_for_exactly_its_tree_is
     assert!(log.contains("already failed"), "{log}");
 }
 
+const GATE_TOOL: &str = "langspan-merge-back-gate-tool";
+
+fn gate_calling_a_tool(announces_steps_like_land_tier1_without_cargo: bool) -> Value {
+    let count =
+        "d=$(git rev-parse --path-format=absolute --git-common-dir); echo run >> \"$d/gate-runs\"";
+    let script = if announces_steps_like_land_tier1_without_cargo {
+        format!(
+            "{count}; command -v {GATE_TOOL} >/dev/null || {{ echo \"land-gate: failed: [Errno 2] No such file or directory: '{GATE_TOOL}'\" >&2; exit 1; }}; echo \"land-gate: 2026-12-10T09:00:00Z {GATE_TOOL} (limit 5s)\"; {GATE_TOOL}"
+        )
+    } else {
+        format!("{count}; {GATE_TOOL}")
+    };
+    json!(["sh", "-c", script])
+}
+
+fn install_gate_tool_failing_while_fail_exists(w: &World) {
+    support::write_executable(
+        w.base.join("bin").join(GATE_TOOL),
+        "#!/bin/sh\nd=$(git rev-parse --path-format=absolute --git-common-dir)\ntest ! -e \"$d/fail\"\n",
+    );
+}
+
+#[test]
+fn a_merge_back_gate_that_could_not_start_its_tool_runs_again_once_it_can_issue_1361() {
+    for steps in [true, false] {
+        let w = World::gated(false, gate_calling_a_tool(steps));
+        let trunk = w.hub(&["rev-parse", "trunk"]);
+        let (code, first) = w.promote(&[]);
+        assert_eq!(code, 0, "{first}");
+        assert_eq!(w.hub(&["rev-parse", "trunk"]), trunk, "nothing was pushed");
+
+        install_gate_tool_failing_while_fail_exists(&w);
+        let (code, said) = w.promote(&[]);
+        assert_eq!(code, 0, "{said}");
+        assert_eq!(
+            said["merged_back"]["result"], "merged",
+            "steps {steps}: a retry with the tool reused the first run: {said}"
+        );
+        assert_eq!(gate_runs(&w), 2, "steps {steps}: the gate ran again");
+        w.hub(&["merge-base", "--is-ancestor", "main", "trunk"]);
+
+        let merged = &first["merged_back"];
+        assert_eq!(merged["result"], "not_now", "steps {steps}: {first}");
+        let reason = merged["reason"].as_str().unwrap();
+        for words in [
+            "the gate could not start",
+            &format!("`{GATE_TOOL}` is missing"),
+            "no check ran",
+            "a retry runs the gate again",
+        ] {
+            assert!(reason.contains(words), "steps {steps}: {reason}");
+        }
+    }
+}
+
+#[test]
+fn a_merge_back_gate_that_failed_a_check_it_started_is_still_reused_issue_1361() {
+    let count =
+        "d=$(git rev-parse --path-format=absolute --git-common-dir); echo run >> \"$d/gate-runs\"";
+    let step_running_a_missing_binary = json!([
+        "sh",
+        "-c",
+        format!("{count}; echo \"land-gate: 2026-12-10T09:00:00Z {GATE_TOOL}\"; {GATE_TOOL}")
+    ]);
+    for (case, gate, tool_fails) in [
+        ("a started step failed", gate_calling_a_tool(true), true),
+        (
+            "a started step ran a missing binary (exit 127)",
+            step_running_a_missing_binary,
+            false,
+        ),
+    ] {
+        let w = World::gated(false, gate);
+        if tool_fails {
+            install_gate_tool_failing_while_fail_exists(&w);
+            fs::write(w.base.join("work/.git/fail"), "").unwrap();
+        }
+        let trunk = w.hub(&["rev-parse", "trunk"]);
+        for _ in 0..2 {
+            let (code, said) = w.promote(&[]);
+            assert_eq!(code, 0, "{case}: {said}");
+            assert_eq!(
+                said["merged_back"]["result"], "gate_failed",
+                "{case}: {said}"
+            );
+        }
+        assert_eq!(gate_runs(&w), 1, "{case}: the failed record answered");
+        assert_eq!(
+            w.hub(&["rev-parse", "trunk"]),
+            trunk,
+            "{case}: nothing was pushed"
+        );
+    }
+}
+
 /// A merge that leaves trunk's tree as it is, as merging back a snapshot
 /// promotion does, is pushed without running the gate again.
 #[test]

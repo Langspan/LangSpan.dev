@@ -44,6 +44,15 @@ The older fast-gate plan's “newest tip covers every landing” and “restart 
 
 Keep ADR 0007's tree binding, bounded turn renewal, non-forced push and moved-base retries. Keep ADR 0026's owned-hunk commit, ADR 0030's after-edit feedback and ADR 0046's shared workspace and explicit isolation exceptions. ADR 0031's SemVer, native archives, draft, provenance, installation check and withdrawal address properties a source test cannot check. Keep ADR 0055's Windows lane and ADR 0058's fixtures before merge, bounded release-app authority and tag recheck. ADRs 0047, 0059 and 0063 govern choosing and dispatching agent work. The landing queue orders submitted work only. The parallel 4 December shared-checkout work already records the merge choice in 0054. This status amendment also covers the older branch text. (REV-005, EXE-007, ORG-016, PAR-003.)
 
+## A gate that ran no check
+
+The owner decided on 10 December 2026 ([#1361](https://github.com/Langspan/LangSpan.dev/issues/1361)) how the merge-back gate's record counts as evidence. A record binds a verdict to a tree. `promote` reuses a passed or failed record for the same tree, gate and policy (#1178), so an unchanged tree is not retried until it passes by chance. A gate that fails before any check runs says nothing about the tree. Such a run is recorded as inconclusive and not reused:
+
+- a gate that reports its steps as `land-gate:` lines exits non-zero before any line that starts a step. A step line starts with a UTC time or ends with its limit, as `scripts/land-gate.sh` and `scripts/land-tier1.py` print them. A unit test reads both scripts and fails when those lines change;
+- a gate that prints no `land-gate:` lines exits 127 or 126, the shell's codes for a command it could not find or run.
+
+The first rule covers the case that started it: `promote` ran without `cargo` on `PATH`, and `land-tier1.py` stopped while choosing its steps. Once a step line appears, a failure is a verdict whatever its exit code, so a step that runs a missing binary is reused. A gate that prints no `land-gate:` lines and fails with another code keeps the old rule, so its failure is reused. A gate that cannot be started at all returns an error and records nothing. `promote` reports such a run as `not_now`. It says the gate could not start, names the missing tool when the output does, and says a retry runs the gate again. A failure after a step started is still reused, even when a tool was missing inside that step. A pre-step failure caused by the tree, such as an unreadable `Cargo.toml`, runs again on each retry. It still never counts as a pass. Tier 1 `langspan land` reuses only a passing record, so its records were not affected. (REV-005, VER-011.)
+
 ## Promotion cutover
 
 On 4 December 2026 the owner chose GitHub’s merge queue for main, with merge
