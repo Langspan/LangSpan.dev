@@ -122,31 +122,141 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
     assert_eq!(release_revision, ci_revision);
 }
 
-#[test]
-fn hosted_policy_holds_the_agent_guard_hooks_and_gate_checks_as_literal_paths_that_exist() {
+const HOSTED_PUBLISH: [&str; 10] = [
+    ".github/workflows/next.yml",
+    ".github/workflows/release.yml",
+    ".github/workflows/npm-publish.yml",
+    ".github/workflows/release-build.yml",
+    "tools/release-smoke",
+    "packaging/npm/stage.js",
+    "packaging/npm/install.js",
+    "packaging/npm/test/package.test.js",
+    "scripts/install.sh",
+    "scripts/homebrew-formula.sh",
+];
+
+const HOSTED_GATE: [&str; 20] = [
+    "tools/gate-checks",
+    "scripts/land-tier1.py",
+    "scripts/content-blocklist.txt",
+    "scripts/ratchets/file-ceilings.tsv",
+    "scripts/trunk-hold.py",
+    "scripts/watch-merge-queue.py",
+    "scripts/queue-receipts.py",
+    ".github/workflows/trunk-hold-watch.yml",
+    ".github/workflows/decision-oracle.yml",
+    "scripts/frozen-decision-oracle.sh",
+    ".langspan/decision-approvals.json",
+    ".langspan/decision-approvals/swarm.golden",
+    ".claude/settings.json",
+    ".claude/hooks",
+    "scripts/check.sh",
+    "scripts/test-foreign-home.sh",
+    "scripts/ci-shards.py",
+    ".config/nextest.toml",
+    "scripts/demo-two-developers.sh",
+    ".github/workflows/trunk-red-close.yml",
+];
+
+fn hosted_policy() -> Vec<String> {
     let policy: serde_json::Value =
         serde_json::from_str(&read(".langspan/promotion.json")).unwrap();
-    let paths: Vec<&str> = policy["hosted_policy"]
+    policy["hosted_policy"]
         .as_array()
         .expect("hosted_policy is a list")
         .iter()
-        .map(|path| path.as_str().expect("each hosted path is a string"))
-        .collect();
-    for guard in [
-        ".claude/settings.json",
-        ".claude/hooks",
-        "tools/gate-checks",
-        "scripts/land-tier1.py",
-        "scripts/content-blocklist.txt",
-        "scripts/ratchets/file-ceilings.tsv",
-        "tools/release-smoke",
-        ".github/workflows/next.yml",
-        ".github/workflows/release-build.yml",
-        ".github/workflows/trunk-red-close.yml",
-    ] {
-        assert!(paths.contains(&guard), "hosted_policy lacks {guard}");
+        .map(|path| path.as_str().expect("each hosted path is a string").into())
+        .collect()
+}
+
+fn repository_paths_run_by(name: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for line in workflow(name).lines() {
+        if line.trim_start().starts_with('#') {
+            continue;
+        }
+        for word in line.split(|c: char| !(c.is_ascii_alphanumeric() || "/._-".contains(c))) {
+            let word = word.trim_end_matches('.');
+            let parts: Vec<&str> = word.split('/').collect();
+            for at in 0..parts.len() {
+                match &parts[at..] {
+                    ["scripts", file, ..] => found.push(format!("scripts/{file}")),
+                    ["tools", tool, ..] => found.push(format!("tools/{tool}")),
+                    ["packaging", "npm", file] => found.push(format!("packaging/npm/{file}")),
+                    _ => {}
+                }
+            }
+        }
     }
-    for path in paths {
+    found
+}
+
+#[test]
+fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
+    let hosted = hosted_policy();
+    let writes_fixtures_without_a_write_token =
+        ["scripts/release-fixtures.sh", "scripts/golden-stores.sh"];
+    for name in [
+        "next.yml",
+        "release.yml",
+        "npm-publish.yml",
+        "release-build.yml",
+    ] {
+        let file = format!(".github/workflows/{name}");
+        assert!(hosted.contains(&file), "hosted_policy lacks {file}");
+        let run = repository_paths_run_by(name);
+        assert!(!run.is_empty(), "{name} names no repository file");
+        for path in run {
+            assert!(
+                hosted.contains(&path)
+                    || writes_fixtures_without_a_write_token.contains(&path.as_str()),
+                "{name} runs {path}, which is not hosted policy: a change to it would publish without the owner's review"
+            );
+        }
+    }
+    for path in HOSTED_PUBLISH {
+        assert!(
+            hosted.iter().any(|p| p == path),
+            "hosted_policy lacks {path}"
+        );
+    }
+    let npm = workflow("npm-publish.yml");
+    assert!(
+        npm.contains(
+            "working-directory: packaging/npm\n        run: node --test test/package.test.js"
+        ),
+        "npm-publish.yml runs the package's test, which is why it is hosted policy"
+    );
+    assert!(
+        read("release-please-config.json").contains("\"path\": \"packaging/npm/package.json\"")
+            && !hosted
+                .iter()
+                .any(|p| p == "packaging/npm" || p == "packaging"),
+        "release-please bumps packaging/npm/package.json in every release pull request, and the trunk hold refuses a merge group that changes a hosted path, so list files there, never the directory"
+    );
+}
+
+#[test]
+fn hosted_policy_is_the_publishing_and_gate_sets_as_literal_paths_that_exist() {
+    let paths = hosted_policy();
+    let mut expected: Vec<&str> = HOSTED_PUBLISH.into_iter().chain(HOSTED_GATE).collect();
+    expected.sort_unstable();
+    let mut listed: Vec<&str> = paths.iter().map(String::as_str).collect();
+    listed.sort_unstable();
+    assert_eq!(
+        listed, expected,
+        "hosted_policy must hold each publishing and gate path once and nothing else"
+    );
+    for implied in [".langspan/promotion.json", ".github/workflows/check.yml"] {
+        assert!(
+            !paths.iter().any(|p| p == implied),
+            "{implied}: every reader adds it itself, so listing it says nothing"
+        );
+    }
+    assert!(read("scripts/trunk-hold.py").contains(
+        r#"paths = [".langspan/promotion.json", ".github/workflows/" + policy["workflow"], *policy["hosted_policy"]]"#
+    ));
+    for path in paths.iter().map(String::as_str) {
         assert!(
             !path.contains(['*', '?', '[']) && !path.ends_with('/'),
             "{path}: trunk-hold.py and promotion admission compare hosted paths with --literal-pathspecs, so name a file or directory, not a glob"
