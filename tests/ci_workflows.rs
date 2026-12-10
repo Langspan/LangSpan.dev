@@ -5713,3 +5713,233 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
         "expected pinned actions in test-integrity.yml"
     );
 }
+
+#[test]
+fn prune_landed_branches_runs_with_contents_write_only_and_no_python() {
+    let text = workflow("prune-landed-branches.yml");
+    assert!(text.contains("\non:\n  schedule:\n"), "{text}");
+    assert!(
+        text.contains(
+            "  workflow_dispatch:\n    inputs:\n      dry_run:\n        description: List the branches that would be deleted, without deleting them\n        type: boolean\n        default: true\n"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("\npermissions: {}\n"), "{text}");
+    let prune = job(&text, "prune");
+    assert!(
+        prune.contains(
+            "    permissions:\n      contents: write # delete branch refs through the API\n    steps:\n"
+        ),
+        "{prune}"
+    );
+    assert_eq!(text.matches("permissions:").count(), 2, "{text}");
+    assert!(prune.contains("    if: github.repository == 'Langspan/LangSpan.dev'\n"));
+    assert!(prune.contains("    timeout-minutes: 15\n"));
+    assert!(prune.contains("          persist-credentials: false\n"));
+    assert!(!text.to_lowercase().contains("python"), "{text}");
+    for guard in [
+        "HEAD | trunk | main | cla-signatures | dependabot/*) continue ;;",
+        "cutoff=$(( $(date +%s) - 86400 ))",
+        "cherry=$(git cherry origin/trunk \"$tip\")",
+        "if [ \"$on_trunk\" -lt 1 ] || [ \"$off_trunk\" -ne 0 ]; then",
+        "gh pr list --state open --head \"$branch\" --json number --jq length",
+        "line=\"DELETED $branch $tip\"",
+        ">> \"$GITHUB_STEP_SUMMARY\"",
+    ] {
+        assert!(prune.contains(guard), "prune lacks the guard {guard}");
+    }
+}
+
+fn prune_git(dir: &Path, args: &[&str], date: i64) -> String {
+    let stamp = format!("@{date} +0000");
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=Prune",
+            "-c",
+            "user.email=prune@example.invalid",
+        ])
+        .args([
+            "-c",
+            "init.defaultBranch=trunk",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_AUTHOR_DATE", &stamp)
+        .env("GIT_COMMITTER_DATE", &stamp)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+fn prune_commit(dir: &Path, name: &str, date: i64) -> String {
+    fs::write(dir.join(name), format!("{name}\n")).unwrap();
+    prune_git(dir, &["add", name], date);
+    prune_git(dir, &["commit", "-q", "-m", name], date);
+    prune_git(dir, &["rev-parse", "HEAD"], date)
+}
+
+#[test]
+fn prune_landed_branches_deletes_only_old_branches_whose_every_commit_is_on_trunk() {
+    let text = workflow("prune-landed-branches.yml");
+    let prune = job(&text, "prune");
+    let (_, after_run) = prune
+        .split_once("        run: |\n")
+        .expect("the prune job has a run block");
+    let script: String = after_run
+        .lines()
+        .map(|line| line.strip_prefix("          ").unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let (old, fresh) = (now - 3 * 86400, now - 60);
+    let base = support::scratch_dir("ls-prune-landed");
+    let work = base.join("work");
+    fs::create_dir_all(&work).unwrap();
+    prune_git(&work, &["init", "-q"], old);
+    prune_commit(&work, "base", old);
+
+    let mut tips = std::collections::BTreeMap::new();
+    let mut landed_on_trunk = Vec::new();
+    for (branch, date, commits) in [
+        ("landed", old, &["landed"][..]),
+        ("fresh", fresh, &["fresh"][..]),
+        ("unlanded", old, &["unlanded"][..]),
+        ("partial", old, &["partial-on", "partial-off"][..]),
+        ("dependabot/cargo/x", old, &["bot"][..]),
+        ("main", old, &["main"][..]),
+        ("cla-signatures", old, &["cla"][..]),
+        ("has-pr", old, &["has-pr"][..]),
+        ("is-base", old, &["is-base"][..]),
+        ("moved", old, &["moved"][..]),
+        ("empty", old, &[][..]),
+    ] {
+        prune_git(&work, &["checkout", "-q", "-b", branch, "trunk"], date);
+        for name in commits {
+            let sha = prune_commit(&work, name, date);
+            if *name != "unlanded" && *name != "partial-off" {
+                landed_on_trunk.push(sha);
+            }
+        }
+        tips.insert(branch, prune_git(&work, &["rev-parse", "HEAD"], date));
+    }
+    prune_git(&work, &["checkout", "-q", "trunk"], old);
+    for sha in &landed_on_trunk {
+        prune_git(&work, &["cherry-pick", sha], old + 60);
+    }
+    let origin = base.join("origin.git");
+    prune_git(
+        &base,
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            work.to_str().unwrap(),
+            "origin.git",
+        ],
+        old,
+    );
+    prune_git(
+        &base,
+        &[
+            "clone",
+            "-q",
+            "--branch",
+            "trunk",
+            origin.to_str().unwrap(),
+            "checkout",
+        ],
+        old,
+    );
+
+    let fake_gh = r#"#!/bin/sh
+set -eu
+case "$1 $2" in
+  "pr list")
+    case "$5:$6" in
+      --head:has-pr | --base:is-base) echo 1 ;;
+      *) echo 0 ;;
+    esac ;;
+  "api repos/Langspan/LangSpan.dev/git/ref/heads/moved")
+    echo ffffffffffffffffffffffffffffffffffffffff ;;
+  "api repos/Langspan/LangSpan.dev/git/ref/heads/"*)
+    git -C "$ORIGIN" rev-parse "refs/heads/${2#repos/Langspan/LangSpan.dev/git/ref/heads/}" ;;
+  "api --method")
+    echo "$3 $4" >> "$FAKE_LOG" ;;
+  *)
+    echo "stub gh: unexpected $*" >&2
+    exit 1 ;;
+esac
+"#;
+    fs::create_dir_all(base.join("bin")).unwrap();
+    support::write_executable(base.join("bin/gh"), fake_gh);
+    let path = format!(
+        "{}:{}",
+        base.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let run = |dry_run: &str| {
+        let (log, summary) = (base.join("gh.log"), base.join("summary.md"));
+        let _ = fs::remove_file(&log);
+        let _ = fs::remove_file(&summary);
+        let out = Command::new("bash")
+            .args(["-c", &script])
+            .current_dir(base.join("checkout"))
+            .env("PATH", &path)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GH_REPO", "Langspan/LangSpan.dev")
+            .env("GH_TOKEN", "dummy")
+            .env("DRY_RUN", dry_run)
+            .env("ORIGIN", &origin)
+            .env("FAKE_LOG", &log)
+            .env("GITHUB_STEP_SUMMARY", &summary)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        (
+            String::from_utf8(out.stdout).unwrap(),
+            fs::read_to_string(&log).unwrap_or_default(),
+            fs::read_to_string(&summary).unwrap(),
+        )
+    };
+    let (landed, moved) = (&tips["landed"], &tips["moved"]);
+
+    let (stdout, deletions, summary) = run("false");
+    assert_eq!(
+        stdout,
+        format!(
+            "DELETED landed {landed}\nSKIPPED moved: it moved from {moved} to {}\n",
+            "f".repeat(40)
+        )
+    );
+    assert_eq!(
+        deletions,
+        "DELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed\n"
+    );
+    assert!(summary.starts_with("## Prune landed branches\n\nDry run: false\n"));
+    assert!(
+        summary.ends_with(&format!("- `DELETED landed {landed}`\n")),
+        "{summary}"
+    );
+
+    let (stdout, deletions, summary) = run("true");
+    assert!(
+        stdout.starts_with(&format!("WOULD DELETE landed {landed}\n")),
+        "{stdout}"
+    );
+    assert_eq!(deletions, "");
+    assert!(
+        summary.ends_with(&format!("- `WOULD DELETE landed {landed}`\n")),
+        "{summary}"
+    );
+    let _ = fs::remove_dir_all(&base);
+}
