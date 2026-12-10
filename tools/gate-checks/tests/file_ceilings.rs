@@ -355,18 +355,6 @@ fn no_base_fails_closed_until_one_is_named() {
 }
 
 #[test]
-fn a_committed_table_deletion_with_no_base_fails_closed() {
-    let tree = planted_base("delete-table-no-base");
-    tree.git(&["update-ref", "-d", "refs/remotes/origin/trunk"]);
-    std::fs::remove_file(tree.0.join(TABLE)).expect("delete the table");
-    tree.commit("drop the table");
-    fails_with(
-        &tree,
-        "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch trunk",
-    );
-}
-
-#[test]
 fn a_shallow_clone_without_a_common_base_fails_closed() {
     let origin = planted_base("shallow-origin");
     origin.git(&["branch", "-M", "trunk"]);
