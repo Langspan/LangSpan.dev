@@ -14,6 +14,43 @@ enum Joins {
     AtFirstPrompt { flag: Option<&'static str> },
 }
 
+pub(super) struct Lead {
+    argv: &'static [&'static str],
+    pub(super) notice: &'static str,
+}
+
+const CLAUDE_LEAD: Lead = Lead {
+    argv: &[
+        "--tools",
+        "Bash,Glob,Grep,Read",
+        "--disallowedTools",
+        "ListAgents",
+        "SendMessage",
+        "Task",
+        "Agent",
+        "Workflow",
+        "ToolSearch",
+        "WebSearch",
+        "WebFetch",
+        "RemoteTrigger",
+        "ScheduleWakeup",
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "PushNotification",
+        "Monitor",
+        "TaskStop",
+        "EnterWorktree",
+        "ExitWorktree",
+        "DesignSync",
+        "McpTaskCheck",
+        "NotebookEdit",
+        "Edit",
+        "Write",
+    ],
+    notice: "The Claude Code lead starts with built-in tools limited to Bash, Glob, Grep and Read; the mechanism is verified in print mode only, and its effect on MCP tools is unverified. Its shell stays for langspan commands; your Claude Code permissions decide any other command.",
+};
+
 type Preflight =
     fn(&str, &Path, &Path, &str, &Env, &mut Vec<String>) -> Result<Option<PathBuf>, crate::Error>;
 
@@ -26,6 +63,7 @@ pub(super) struct Host {
     joins: Joins,
     preflight: Preflight,
     argv: fn(&Path, &str, &Path) -> Vec<OsString>,
+    pub(super) lead: Lead,
 }
 
 pub(super) const CLAUDE: Host = Host {
@@ -48,6 +86,7 @@ pub(super) const CLAUDE: Host = Host {
             settings.into(),
         ]
     },
+    lead: CLAUDE_LEAD,
 };
 
 const HOSTS: &[Host] = &[
@@ -74,6 +113,10 @@ const HOSTS: &[Host] = &[
             Ok(program)
         },
         argv: |program, _, _| vec![program.into(), "--no-daemon".into()],
+        lead: Lead {
+            argv: &[],
+            notice: "LangSpan can't remove a Codex lead's edit and shell tools: Codex's workspace-write sandbox also blocks LangSpan's socket, and no other Codex setting is verified. Nothing stops the lead from doing the work itself.",
+        },
     },
     Host {
         id: langspan_core::ANTIGRAVITY_HOST,
@@ -90,6 +133,10 @@ const HOSTS: &[Host] = &[
             Ok(program)
         },
         argv: |program, _, _| vec![program.into()],
+        lead: Lead {
+            argv: &[],
+            notice: "LangSpan can't remove an Antigravity lead's edit and shell tools: no Antigravity setting that removes them is verified. Nothing stops the lead from doing the work itself.",
+        },
     },
 ];
 
@@ -288,6 +335,9 @@ impl Host {
             argv.extend(flag.map(OsString::from));
             argv.push(FIRST_PROMPT.into());
         }
+        if member.lead {
+            argv.extend(self.lead.argv.iter().map(OsString::from));
+        }
         Ok((
             uuid,
             PaneSpec {
@@ -347,11 +397,15 @@ mod tests {
     }
 
     fn pane_argv(host: &Host) -> Vec<OsString> {
+        role_argv(host, false)
+    }
+
+    fn role_argv(host: &Host, lead: bool) -> Vec<OsString> {
         let member = SwarmReservation {
             name: "member".into(),
             host: host.id.into(),
             session_id: format!("{}abc", host.session_prefix),
-            lead: false,
+            lead,
         };
         host.pane(
             Path::new("program"),
@@ -415,6 +469,60 @@ mod tests {
             expected.extend(flag);
             expected.push(FIRST_PROMPT);
             assert_eq!(pane_argv(&host), expected);
+        }
+    }
+
+    #[test]
+    fn only_the_lead_gets_its_hosts_tool_restriction() {
+        let denied = [
+            "ListAgents",
+            "SendMessage",
+            "Task",
+            "Agent",
+            "Workflow",
+            "ToolSearch",
+            "WebSearch",
+            "WebFetch",
+            "RemoteTrigger",
+            "ScheduleWakeup",
+            "CronCreate",
+            "CronDelete",
+            "CronList",
+            "PushNotification",
+            "Monitor",
+            "TaskStop",
+            "EnterWorktree",
+            "ExitWorktree",
+            "DesignSync",
+            "McpTaskCheck",
+            "NotebookEdit",
+            "Edit",
+            "Write",
+        ]
+        .map(OsString::from);
+        let claude = get(CLAUDE_CODE_HOST).unwrap();
+        let mut expected = pane_argv(claude);
+        expected
+            .extend(["--tools", "Bash,Glob,Grep,Read", "--disallowedTools"].map(OsString::from));
+        expected.extend(denied.iter().cloned());
+        assert_eq!(role_argv(claude, true), expected);
+        let prompted = Host {
+            joins: Joins::AtFirstPrompt { flag: Some("-i") },
+            ..CLAUDE
+        };
+        let mut tail = vec![OsString::from("--disallowedTools")];
+        tail.extend(denied);
+        for host in [claude, &prompted] {
+            let argv = role_argv(host, true);
+            assert!(argv.ends_with(&tail), "{argv:?}");
+        }
+        for id in [CODEX_HOST, langspan_core::ANTIGRAVITY_HOST] {
+            let host = get(id).unwrap();
+            assert_eq!(role_argv(host, true), pane_argv(host), "{id}");
+            assert!(
+                host.lead.notice.starts_with("LangSpan can't remove"),
+                "{id}"
+            );
         }
     }
 

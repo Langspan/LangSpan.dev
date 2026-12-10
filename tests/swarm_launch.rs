@@ -20,6 +20,8 @@ mod codex_sandbox;
 mod end;
 #[path = "swarm_launch/interruption.rs"]
 mod interruption;
+#[path = "swarm_launch/lead.rs"]
+mod lead;
 #[path = "swarm_launch/start_order.rs"]
 mod start_order;
 #[path = "swarm_launch/stop.rs"]
@@ -388,16 +390,26 @@ fn a_started_swarm_joins_and_stops() {
         .map(|(i, m)| {
             assert_eq!(m.name, format!("claude-{}", i + 1));
             assert_eq!(m.host, "claude-code");
-            vec![
+            let mut log = vec![
                 format!("cwd={}", fixture.root().canonicalize().unwrap().display()),
                 "arg=--session-id".to_owned(),
                 format!("arg={}", m.session_id.strip_prefix("claude-code.").unwrap()),
                 "arg=--settings".to_owned(),
                 format!("arg={settings}"),
+            ];
+            if m.lead {
+                log.extend(
+                    lead::CLAUDE_LEAD_ARGS
+                        .iter()
+                        .map(|arg| format!("arg={arg}")),
+                );
+            }
+            log.extend([
                 format!("env=LANGSPAN_SWARM={}", launched.swarm_id),
                 format!("env=LANGSPAN_SWARM_MEMBER={}", m.name),
                 format!("env=LANGSPAN_STATE_DIR={}", fixture.state().display()),
-            ]
+            ]);
+            log
         })
         .collect();
     expected.sort();
@@ -1434,7 +1446,11 @@ fn assert_version_launch(answer: &str, notice: Option<&str>) {
     let notices = json["notices"].as_array().cloned().unwrap_or_default();
     assert_eq!(
         notices,
-        notice.into_iter().map(Value::from).collect::<Vec<_>>()
+        notice
+            .into_iter()
+            .chain([lead::CLAUDE_LEAD])
+            .map(Value::from)
+            .collect::<Vec<_>>()
     );
 }
 

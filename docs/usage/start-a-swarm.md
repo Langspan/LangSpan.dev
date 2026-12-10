@@ -69,6 +69,24 @@ At 120 columns or wider, the control pane appears at the top with the
 agent panes side by side below it. Narrower windows use the tiled layout.
 Give the lead your task in the lead's pane.
 
+### The lead's tools
+
+On trunk (unreleased) as of 10 December 2026, the lead starts without work
+tools where its host can remove them, so it hands work to the other agents.
+The start screen and `langspan swarm start` say what applies to your lead:
+
+- **Claude Code:** the lead starts with `--tools Bash,Glob,Grep,Read` and a
+  `--disallowedTools` list that includes `Agent`, `Task`, `Edit`, `Write` and
+  `NotebookEdit`. Its built-in tools are limited to Bash, Glob, Grep and Read.
+  The shell stays for `langspan` commands. Your Claude Code permissions decide
+  any other command it runs. The mechanism is verified in Claude Code's print
+  mode only, and its effect on MCP tools is unverified.
+- **Codex and Antigravity:** LangSpan can't remove the lead's edit and shell
+  tools, and the start says so. Nothing stops that lead from doing the work
+  itself.
+
+Other members keep their host's usual tools.
+
 ## Registration, the brief and waiting on you
 
 Each agent pane waits for the coordinator to record its pane ID and process ID.

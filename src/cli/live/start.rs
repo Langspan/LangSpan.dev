@@ -160,6 +160,7 @@ impl View {
                 let cursor = if i == selected { "›" } else { " " };
                 rows.push(format!("{cursor} {role}: {name}"));
             }
+            notices.extend(crate::swarm::lead_notice(&choice.lead));
             rows.extend(notices.into_iter().map(str::to_owned));
             format!(
                 "{}\n\nHow far: until checks pass\nMode: Your settings",

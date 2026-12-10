@@ -45,9 +45,10 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
         fs::create_dir_all(&codex).unwrap();
         fs::write(codex.join("config.toml"), config).unwrap();
         let launch = f.start(&["codex".into()], &f.env()).unwrap();
-        assert_eq!(launch.notices.len(), 2);
+        assert_eq!(launch.notices.len(), 3);
         assert_eq!(launch.notices[0], "not verified with Codex 9.9.9");
         assert!(launch.notices[1].starts_with(warning));
+        assert_eq!(launch.notices[2], super::lead::CLAUDE_LEAD);
         support::wait_until("Codex pane argv", Duration::from_secs(8), || {
             fs::read(f.root().join("pane-command"))
                 .ok()
@@ -98,6 +99,7 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
                     .join(" ");
                 text.contains(warning)
                     && text.contains("not verified with Codex 9.9.9")
+                    && text.contains(super::lead::CODEX_LEAD)
                     && text.contains("To allow it, set sandbox_mode = \"danger-full-access\" in Codex's config.toml (in the active profile if it sets one).")
             },
         );

@@ -131,7 +131,7 @@ fn fake_agy(f: &Fixture, version: &str) {
     );
 }
 
-fn agy_launch(lead: &str, version: &str, warnings: &[&str]) {
+pub(super) fn agy_launch(lead: &str, version: &str, warnings: &[&str]) {
     if !require_tmux() {
         return;
     }
@@ -170,7 +170,7 @@ fn agy_launch(lead: &str, version: &str, warnings: &[&str]) {
 
 #[test]
 fn agy_member_uses_fixed_prompt() {
-    agy_launch("claude-code", "1.5.25", &[]);
+    agy_launch("claude-code", "1.5.25", &[super::lead::CLAUDE_LEAD]);
 }
 
 fn global_preflight(mode: &str) {
@@ -244,7 +244,10 @@ fn global_preflight(mode: &str) {
             );
             replay_separate_coordinators(&f, &result, &path, &other);
         } else {
-            assert!(result["notices"].as_array().is_none_or(Vec::is_empty));
+            assert_eq!(
+                result["notices"],
+                serde_json::json!([super::lead::AGY_LEAD])
+            );
         }
     } else {
         assert!(
@@ -423,7 +426,10 @@ fn agy_lead_uses_fixed_prompt_and_warns_on_unverified_version() {
     agy_launch(
         "antigravity",
         "1.5.26",
-        &["not verified with Antigravity 1.5.26"],
+        &[
+            "not verified with Antigravity 1.5.26",
+            super::lead::AGY_LEAD,
+        ],
     );
 }
 

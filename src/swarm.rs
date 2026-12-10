@@ -226,6 +226,16 @@ pub(crate) fn installed_notices(id: &str, cancel: &std::sync::atomic::AtomicBool
 }
 
 #[cfg(unix)]
+pub(crate) fn lead_notice(id: &str) -> Option<&'static str> {
+    hosts::get(id).ok().map(|host| host.lead.notice)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn lead_notice(_id: &str) -> Option<&'static str> {
+    None
+}
+
+#[cfg(unix)]
 pub use unix::*;
 
 #[cfg(unix)]
@@ -362,6 +372,7 @@ mod unix {
             notices.extend(host.notices(Some(&program), None, env.home.as_deref()));
             programs.insert(host.id, program);
         }
+        notices.extend(hosts.first().map(|lead| lead.lead.notice.to_owned()));
         let exe = std::path::absolute(request.exe)?;
         let root = std::fs::canonicalize(request.root)?;
         let state_dir = std::path::absolute(request.state_dir)?;

@@ -290,6 +290,61 @@ asking you” for hosts without a permission hook. Neither run showed an
 idle or `Stop` event. Whether to offer agy without an idle signal remains
 open under section 5(d). [Slice 4 plan](../plans/0063-slice-4-more-harnesses.md)
 
+### The lead starts without work tools
+
+**Amended 10 December 2026
+([issue #1207](https://github.com/Langspan/LangSpan.dev/issues/1207), slice 1).**
+Item 6's brief only *tells* the lead to delegate. Prose is the weakest
+layer; a tool restriction is stronger. So the launcher now starts the lead
+without work tools where its host can remove them. Other members keep their
+host's usual tools.
+
+In SRC-010's trial, a stock lead handed off 0 of 5 tasks and reported all five
+fixed, though no test group fully passed. A lead without work tools handed off
+all 5 and fully passed one group. That was one run per design, so the benefit
+across harnesses is not yet measured.
+
+The lead still needs its shell: the brief's `langspan message`, `handoff`,
+`task` and `swarm add` are shell commands, and the MCP server has no task or
+`swarm add` tool. Per host:
+
+- **Claude Code:** the lead's command adds `--tools Bash,Glob,Grep,Read` and
+  `--disallowedTools` with K1's 21 denied tools (`DENIED_TOOLS` in
+  `benchmarks/coordination/driver.py`) plus `Edit` and `Write`, as separate
+  arguments at the end of the command. This limits the lead's built-in tools
+  to Bash, Glob, Grep and Read.
+  - What is verified: the K1 runs used `--tools` together with that deny list,
+    with Claude Code 2.1.332 in print mode, and checked the tool list before
+    turn 1 ([K1 rework](../evidence/k1-rework/README.md)). Their `--tools` set
+    also included Edit and Write.
+  - What is not verified: this exact list, Claude Code 2.1.337, an interactive
+    pane, and the effect on MCP tools. The start notice says the mechanism is
+    verified in print mode only and that its effect on MCP tools is
+    unverified.
+  - The shell stays: Claude Code can't deny every shell command except
+    `langspan`, because a deny rule beats an allow rule. The person's Claude
+    Code permissions therefore decide any other command, and the notice says
+    that too.
+- **Codex:** no restriction. Under `workspace-write`, the shell could not reach
+  the coordinator socket ([capture](../evidence/swarm-host-codex-socket/README.md)),
+  and no other setting is verified. The start says LangSpan can't remove the
+  lead's edit and shell tools.
+- **Antigravity:** no restriction. No setting that removes agy's tools is
+  verified, and the start says so.
+
+The notice is in the launch's `notices` and on the start screen for the chosen
+lead. Codex and Antigravity remain offered as leads; refusing them would remove
+documented starts.
+
+Later slices of #1207 are not built yet:
+
+- a refusal that names the worker to hand an edit to, from LangSpan's hook;
+- recording the enforcement in the run;
+- counts of tasks the lead handed off and did itself;
+- a native interactive capture showing the lead delegated rather than edited.
+  It also records the lead's launched tool list, including whether LangSpan's
+  MCP tools are still offered under `--tools`.
+
 ### In slices
 
 1. `langspan` opens the terminal interface; the "Live" name goes;
