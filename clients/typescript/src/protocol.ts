@@ -44,6 +44,7 @@ export const CAPABILITIES = [
   "interface_notices",
   "landing_held",
   "landing_rewrites",
+  "lead_writes",
   "message_paths",
   "notice_recipients",
   "observed_unadmitted",

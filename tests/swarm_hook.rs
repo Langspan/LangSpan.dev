@@ -8,6 +8,8 @@
 
 #[path = "support/golden.rs"]
 mod golden;
+#[path = "swarm_hook/lead_edit.rs"]
+mod lead_edit;
 mod support;
 
 use langspan::protocol::Request;
@@ -205,6 +207,9 @@ impl Fixture {
     /// Reserve the lead and one member in this workspace, as the launcher
     /// does before it opens the panes.
     fn start_swarm(&self) {
+        self.start_with(roster());
+    }
+    fn start_with(&self, members: Vec<SwarmReservation>) {
         let root = self.root().to_str().unwrap().to_owned();
         let registered = self.call(
             "workspace",
@@ -222,7 +227,7 @@ impl Fixture {
             Command::SwarmStart {
                 swarm_id: SWARM.into(),
                 workspace_id: WORKSPACE.into(),
-                members: roster(),
+                members,
             },
         );
         assert!(matches!(started, Outcome::Swarm { .. }), "{started:?}");
@@ -231,6 +236,9 @@ impl Fixture {
     /// set to `swarm` or unset, as a transcript with this run's paths
     /// replaced by fixed names.
     fn send(&self, name: &str, swarm: Option<&str>) -> (String, Value) {
+        self.send_as(name, LEAD, swarm)
+    }
+    fn send_as(&self, name: &str, session: &str, swarm: Option<&str>) -> (String, Value) {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("fixtures/claude-code-2.1.336-swarm")
             .join(format!("{name}.json"));
@@ -240,7 +248,7 @@ impl Fixture {
                 .replace("/work/demo", self.root().to_str().unwrap()),
         )
         .unwrap();
-        body["session_id"] = LEAD.trim_start_matches("claude-code.").into();
+        body["session_id"] = session.trim_start_matches("claude-code.").into();
         let mut command =
             support::hook_command(&self.state(), "claude-code", WORKSPACE, &self.root(), &[]);
         support::in_home(&mut command, &self.base.join("home")).env_remove("LANGSPAN_SWARM");

@@ -180,7 +180,7 @@ class Wait(unittest.TestCase):
         select("Claude Code")
         self.assertNotIn("not verified", screen())
         select("Codex")
-        self.assertEqual(self.launch.get("notices"), ["not verified with Codex 9.9.9", "LangSpan can't remove a Codex lead's edit and shell tools: Codex's workspace-write sandbox also blocks LangSpan's socket, and no other Codex setting is verified. Nothing stops the lead from doing the work itself."])
+        self.assertEqual(self.launch.get("notices"), ["not verified with Codex 9.9.9", "LangSpan can't remove a Codex lead's edit and shell tools: Codex's workspace-write sandbox also blocks LangSpan's socket, and no other Codex setting is verified. LangSpan's hooks refuse the lead's edits and named shell writes of files the repository keeps, naming a worker to hand them to; other shell commands can still change files."])
 
     def test_pane_command(self):
         member, = self.launch["members"]

@@ -353,9 +353,49 @@ The notice is in the launch's `notices` and on the start screen for the chosen
 lead. Codex and Antigravity remain offered as leads; refusing them would remove
 documented starts.
 
+**Amended 10 December 2026 (#1207, slice 2): the edit refusal.** On every
+host, admission refuses the lead's write of a file the repository keeps, as
+the `lead_write` outcome of `admit_tool`. That covers Edit, Write,
+NotebookEdit, `apply_patch`, Antigravity's edit tools and a shell command's
+named targets. It is the only enforcement for Codex and Antigravity leads and
+a backstop for Claude Code.
+
+- **Who is the lead:** the coordinator matches the session to the live lead
+  of the running swarm in its workspace (`swarm::lead_write`, crate-private).
+  An ended or stopped run, a worker and a session outside the swarm are
+  admitted as before. The hook reads no roster.
+- **Which files:** paths that Git doesn't ignore. That means tracked files
+  and new files the repository would keep. Only a pane the launcher started
+  (`LANGSPAN_SWARM`) runs `git check-ignore` and sends the ignored paths as
+  `git_ignored` (capability `lead_writes`). Without that field the
+  coordinator refuses nothing, so other sessions pay no Git call. Ignored
+  files, such as `.context-audit` or scratch notes, stay the lead's. A path
+  outside the root never reaches admission.
+- **Literal paths:** the hook passes each path to `git check-ignore` as
+  `./PATH`, so a file named like pathspec magic, such as `:/foo`, is checked
+  as itself. A path Git would quote in its output is checked alone, by exit
+  status.
+- **When Git can't answer:** if the batch check fails or warns (an
+  unreadable ignore file, a path Git rejects, or a timeout), the hook checks
+  each path alone within the same budget. A path still unchecked counts as
+  kept, and the refusal names it as unchecked. The coordinator doesn't
+  canonicalize `git_ignored`, so a mismatch can only refuse more, never
+  admit a kept file.
+- **What it says:** the joined workers, idle ones first, then working ones,
+  then ones waiting on the owner. Then any worker still starting. Then
+  `langspan message WORKSPACE "TASK" --to SESSION --request-id ID` for the
+  first and `langspan task add TITLE --session LEAD --request-id ID`. A test
+  runs each printed command through the CLI.
+- **No worker:** refused with `langspan swarm add --session LEAD --host
+  claude-code --request-id ID`, which the lead's shell can always run. When
+  the run has used its 16 members, no add can succeed, so the write is
+  admitted rather than leaving the lead stuck.
+- **Not covered:** a shell command whose targets LangSpan can't read, a lead
+  session without the pane's variable, and the lead's host subagents, which
+  are sessions of their own.
+
 Later slices of #1207 are not built yet:
 
-- a refusal that names the worker to hand an edit to, from LangSpan's hook;
 - recording the enforcement in the run;
 - counts of tasks the lead handed off and did itself;
 - a native interactive capture showing the lead delegated rather than edited.

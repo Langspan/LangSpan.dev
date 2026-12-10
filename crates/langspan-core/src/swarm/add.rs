@@ -1,7 +1,7 @@
 use crate::swarm::*;
 
 const REQUEST_MS: u64 = 30_000;
-const MAX_MEMBERS_OVER_RUN: usize = 16;
+pub(super) const MAX_MEMBERS_OVER_RUN: usize = 16;
 
 impl SwarmMember {
     pub(super) fn live(&self) -> bool {
@@ -73,6 +73,10 @@ pub(crate) fn expired_requests(state: &State, now: u64) -> impl Iterator<Item = 
 
 pub(super) fn has_room(swarm: &Swarm) -> bool {
     swarm.members.iter().filter(|m| m.live()).count() < MAX_SWARM
+}
+
+pub(super) fn can_add(swarm: &Swarm) -> bool {
+    swarm.members.len() < MAX_MEMBERS_OVER_RUN && has_room(swarm)
 }
 
 pub(super) fn request(

@@ -1,0 +1,349 @@
+use super::*;
+use serde_json::json;
+
+const SECOND: &str = "claude-code.5d0c3a52-0b9e-4f43-9a51-2f3c6c1b7e10";
+const OUTSIDER: &str = "claude-code.0c2f9f6e-8a4d-4a43-b7a1-61d3c3c0f001";
+
+const REPO: [(&str, &str); 3] = [
+    ("a.txt", "hello\n"),
+    ("README.md", "# demo\n"),
+    (".gitignore", "notes/\n"),
+];
+
+fn three() -> Vec<SwarmReservation> {
+    let mut members = roster();
+    members.push(SwarmReservation {
+        name: "claude-3".into(),
+        host: "claude-code".into(),
+        session_id: SECOND.into(),
+        lead: false,
+    });
+    members
+}
+
+impl Fixture {
+    fn hook(&self, swarm: Option<&str>, body: &Value) -> Value {
+        self.host_hook("claude-code", swarm, body)
+    }
+
+    fn host_hook(&self, host: &str, swarm: Option<&str>, body: &Value) -> Value {
+        let mut command = support::hook_command(&self.state(), host, WORKSPACE, &self.root(), &[]);
+        support::in_home(&mut command, &self.base.join("home")).env_remove("LANGSPAN_SWARM");
+        if let Some(swarm) = swarm {
+            command.env("LANGSPAN_SWARM", swarm);
+        }
+        let output = support::hook_output(&mut command, body);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice(&output.stdout).unwrap_or(Value::Null)
+    }
+
+    fn edit(&self, session: &str, swarm: Option<&str>, path: &str, call: &str) -> Value {
+        self.hook(
+            swarm,
+            &json!({"hook_event_name":"PreToolUse","tool_name":"Edit","tool_use_id":call,
+                "session_id":session.trim_start_matches("claude-code."),"cwd":self.root(),
+                "tool_input":{"file_path":self.root().join(path),"old_string":"hello","new_string":"bye"}}),
+        )
+    }
+
+    fn join(&self, sessions: &[&str]) {
+        for session in sessions {
+            self.send_as("session-start", session, Some(SWARM));
+        }
+        assert_eq!(self.joined(), sessions.len());
+    }
+
+    fn admitted(&self, session: &str) -> usize {
+        self.events()
+            .iter()
+            .filter(|e| matches!(e, Event::LeaseGranted { lease } if lease.session_id == session))
+            .count()
+    }
+}
+
+fn printed_commands(reason: &str) -> Vec<Vec<String>> {
+    reason
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter_map(|quoted| quoted.strip_prefix("langspan "))
+        .enumerate()
+        .map(|(n, command)| {
+            command
+                .split_whitespace()
+                .map(|word| match word.trim_matches('"') {
+                    "TASK" | "TITLE" => "Ship the parser".to_owned(),
+                    "ID" => format!("printed-{n}"),
+                    word => word.to_owned(),
+                })
+                .collect()
+        })
+        .collect()
+}
+
+impl Fixture {
+    fn run_printed(&self, reason: &str) -> Vec<(Vec<String>, std::process::Output)> {
+        let commands = printed_commands(reason);
+        assert!(commands.len() >= 2, "{reason}");
+        commands
+            .into_iter()
+            .map(|words| {
+                let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+                support::in_home(&mut command, &self.base.join("home"))
+                    .env("LANGSPAN_AUTOSTART", "off")
+                    .env_remove("LANGSPAN_SWARM")
+                    .arg("--state-dir")
+                    .arg(self.state())
+                    .args(&words);
+                let output = command.output().unwrap();
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                for parse_error in [
+                    "unknown or incomplete command",
+                    "unknown option",
+                    "needs a value",
+                    "mutation requires",
+                ] {
+                    assert!(!stderr.contains(parse_error), "{words:?}: {stderr}");
+                }
+                (words, output)
+            })
+            .collect()
+    }
+}
+
+fn refusal(reply: &Value) -> Option<&str> {
+    (reply["hookSpecificOutput"]["permissionDecision"] == "deny").then(|| {
+        reply["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+    })
+}
+
+#[test]
+fn a_leads_edit_of_a_kept_file_is_refused_naming_an_idle_worker_first() {
+    let f = Fixture::new(&REPO);
+    f.start_with(three());
+    f.join(&[LEAD, MEMBER, SECOND]);
+    f.send_as("stop", SECOND, Some(SWARM));
+
+    let reply = f.edit(LEAD, Some(SWARM), "a.txt", "lead-edit-1");
+    let reason =
+        refusal(&reply).unwrap_or_else(|| panic!("the lead's edit was not refused: {reply}"));
+    let idle = reason.find(SECOND).unwrap_or_else(|| panic!("{reason}"));
+    let busy = reason.find(MEMBER).unwrap_or_else(|| panic!("{reason}"));
+    assert!(idle < busy, "the idle worker is not named first: {reason}");
+    for part in [
+        "claude-3".to_owned(),
+        "claude-2".to_owned(),
+        "\"a.txt\"".to_owned(),
+        format!("langspan message {WORKSPACE} "),
+        format!("--to {SECOND} --request-id ID`"),
+        format!("langspan task add TITLE --session {LEAD} --request-id ID`"),
+    ] {
+        assert!(reason.contains(&part), "{part:?} is missing: {reason}");
+    }
+    let again = f.edit(LEAD, Some(SWARM), "a.txt", "lead-edit-1");
+    assert_eq!(
+        refusal(&again),
+        Some(reason),
+        "a retry is refused the same way"
+    );
+    assert_eq!(f.admitted(LEAD), 0, "the refused edit was admitted");
+    assert_eq!(
+        fs::read_to_string(f.root().join("a.txt")).unwrap(),
+        "hello\n"
+    );
+
+    fs::create_dir_all(f.root().join("notes")).unwrap();
+    fs::write(f.root().join("notes/plan.md"), "hello\n").unwrap();
+    let notes = f.edit(LEAD, Some(SWARM), "notes/plan.md", "lead-notes");
+    assert_eq!(
+        refusal(&notes),
+        None,
+        "an ignored file is the lead's own: {notes}"
+    );
+    for (words, output) in f.run_printed(reason) {
+        assert!(output.status.success(), "{words:?}: {output:?}");
+    }
+}
+
+#[test]
+fn a_leads_shell_write_of_a_kept_file_is_refused_too() {
+    let f = Fixture::new(&REPO);
+    f.start_swarm();
+    f.join(&[LEAD, MEMBER]);
+    let reply = f.hook(
+        Some(SWARM),
+        &json!({"hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"lead-shell",
+            "session_id":LEAD.trim_start_matches("claude-code."),"cwd":f.root(),
+            "tool_input":{"command":"printf 'bye\\n' > a.txt"}}),
+    );
+    let reason = refusal(&reply)
+        .unwrap_or_else(|| panic!("the lead's shell write was not refused: {reply}"));
+    assert!(reason.contains(MEMBER), "{reason}");
+}
+
+#[test]
+fn a_codex_leads_patch_is_refused() {
+    const CODEX_LEAD: &str = "codex.6f1e2d3c-4b5a-4968-8776-655443322110";
+    let f = Fixture::new(&REPO);
+    let mut members = roster();
+    members[0].host = "codex".into();
+    members[0].session_id = CODEX_LEAD.into();
+    f.start_with(members);
+    f.join(&[MEMBER]);
+    let reply = f.host_hook(
+        "codex",
+        Some(SWARM),
+        &json!({
+            "session_id": CODEX_LEAD.trim_start_matches("codex."), "turn_id": "turn",
+            "transcript_path": null, "cwd": f.root(), "hook_event_name": "PreToolUse",
+            "model": "example", "permission_mode": "default", "tool_name": "apply_patch",
+            "tool_use_id": "codex-lead-patch",
+            "tool_input": {"command": "*** Begin Patch\n*** Update File: a.txt\n@@\n-hello\n+hi\n*** End Patch"},
+        }),
+    );
+    let reason = refusal(&reply)
+        .unwrap_or_else(|| panic!("the Codex lead's patch was not refused: {reply}"));
+    assert!(reason.contains(&format!("--to {MEMBER}")), "{reason}");
+    assert_eq!(f.admitted(CODEX_LEAD), 0);
+}
+
+#[test]
+fn a_workers_edit_is_admitted() {
+    let f = Fixture::new(&REPO);
+    f.start_swarm();
+    f.join(&[LEAD, MEMBER]);
+    let reply = f.edit(MEMBER, Some(SWARM), "a.txt", "worker-edit");
+    assert_eq!(refusal(&reply), None, "{reply}");
+    assert_eq!(f.admitted(MEMBER), 1);
+}
+
+#[test]
+fn a_lead_with_no_worker_is_told_to_add_one() {
+    let f = Fixture::new(&REPO);
+    f.start_with(roster().into_iter().filter(|m| m.lead).collect());
+    f.join(&[LEAD]);
+    let reply = f.edit(LEAD, Some(SWARM), "a.txt", "alone");
+    let reason =
+        refusal(&reply).unwrap_or_else(|| panic!("the lead's edit was not refused: {reply}"));
+    assert!(
+        reason.contains(&format!(
+            "langspan swarm add --session {LEAD} --host claude-code"
+        )),
+        "{reason}"
+    );
+    assert!(reason.contains("--to SESSION --request-id ID`"), "{reason}");
+    f.run_printed(reason);
+    assert_eq!(f.admitted(LEAD), 0);
+}
+
+#[test]
+fn a_path_git_cannot_check_is_kept_and_named_without_sinking_the_others() {
+    use std::os::unix::fs::PermissionsExt;
+    const CODEX_LEAD: &str = "codex.6f1e2d3c-4b5a-4968-8776-655443322110";
+    let f = Fixture::new(&REPO);
+    fs::create_dir_all(f.root().join("bad")).unwrap();
+    fs::write(f.root().join("bad/.gitignore"), "x\n").unwrap();
+    let mut members = roster();
+    members[0].host = "codex".into();
+    members[0].session_id = CODEX_LEAD.into();
+    f.start_with(members);
+    f.join(&[MEMBER]);
+    fs::set_permissions(
+        f.root().join("bad/.gitignore"),
+        fs::Permissions::from_mode(0o000),
+    )
+    .unwrap();
+    let reply = f.host_hook(
+        "codex",
+        Some(SWARM),
+        &json!({
+            "session_id": CODEX_LEAD.trim_start_matches("codex."), "turn_id": "turn",
+            "transcript_path": null, "cwd": f.root(), "hook_event_name": "PreToolUse",
+            "model": "example", "permission_mode": "default", "tool_name": "apply_patch",
+            "tool_use_id": "codex-lead-unreadable",
+            "tool_input": {"command": "*** Begin Patch\n*** Add File: notes/plan.md\n+a\n*** Add File: bad/c.txt\n+c\n*** End Patch"},
+        }),
+    );
+    fs::set_permissions(
+        f.root().join("bad/.gitignore"),
+        fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    let reason = refusal(&reply)
+        .unwrap_or_else(|| panic!("the Codex lead's patch was not refused: {reply}"));
+    assert!(
+        reason.contains("couldn't check whether Git ignores \"bad/c.txt\", so it counts as kept"),
+        "{reason}"
+    );
+    assert!(
+        !reason.contains("notes/plan.md"),
+        "an ignored file was refused: {reason}"
+    );
+}
+
+#[test]
+fn names_git_would_read_as_pathspecs_or_quote_are_checked_literally() {
+    let f = Fixture::new(&REPO);
+    fs::create_dir_all(f.root().join("notes")).unwrap();
+    f.start_swarm();
+    f.join(&[LEAD, MEMBER]);
+    let reply = f.hook(
+        Some(SWARM),
+        &json!({"hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"lead-magic",
+            "session_id":LEAD.trim_start_matches("claude-code."),"cwd":f.root(),
+            "tool_input":{"command":"printf 'a\\n' > notes/plan.md && printf 'b\\n' > ':!b.txt'"}}),
+    );
+    let reason = refusal(&reply)
+        .unwrap_or_else(|| panic!("the lead's shell write was not refused: {reply}"));
+    assert!(reason.contains("\":!b.txt\""), "{reason}");
+    assert!(
+        !reason.contains("couldn't check"),
+        "a name with pathspec magic was not checked literally: {reason}"
+    );
+    assert!(
+        !reason.contains("notes/plan.md"),
+        "an ignored file was refused: {reason}"
+    );
+
+    let quoted = f.hook(
+        Some(SWARM),
+        &json!({"hook_event_name":"PreToolUse","tool_name":"Bash","tool_use_id":"lead-quoted",
+            "session_id":LEAD.trim_start_matches("claude-code."),"cwd":f.root(),
+            "tool_input":{"command":"printf 'a\\n' > 'notes/say \"hi\".md'"}}),
+    );
+    assert_eq!(
+        refusal(&quoted),
+        None,
+        "an ignored path Git quotes was refused: {quoted}"
+    );
+    assert_eq!(f.admitted(LEAD), 1, "{quoted}");
+}
+
+#[test]
+fn a_kept_file_whose_name_is_pathspec_magic_is_refused() {
+    let f = Fixture::new(&REPO);
+    fs::write(f.root().join(".gitignore"), "/foo\n").unwrap();
+    fs::create_dir_all(f.root().join(":")).unwrap();
+    fs::write(f.root().join(":/foo"), "hello\n").unwrap();
+    support::git_fixed_date(&f.root(), &["add", "."]);
+    support::git_fixed_date(&f.root(), &["commit", "--quiet", "-m", "magic"]);
+    f.start_swarm();
+    f.join(&[LEAD, MEMBER]);
+    let reply = f.edit(LEAD, Some(SWARM), ":/foo", "lead-magic-name");
+    let reason = refusal(&reply)
+        .unwrap_or_else(|| panic!("the lead's edit of a kept file was admitted: {reply}"));
+    assert!(reason.contains("\":/foo\""), "{reason}");
+    assert_eq!(f.admitted(LEAD), 0);
+}
+
+#[test]
+fn a_session_outside_the_swarm_is_unaffected() {
+    let f = Fixture::new(&REPO);
+    f.start_swarm();
+    f.join(&[LEAD, MEMBER]);
+    let reply = f.edit(OUTSIDER, None, "a.txt", "outsider-edit");
+    assert_eq!(refusal(&reply), None, "{reply}");
+    assert_eq!(f.admitted(OUTSIDER), 1);
+}

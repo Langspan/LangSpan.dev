@@ -339,6 +339,7 @@ impl Run {
                         whole_file: Vec::new(),
                         keys: Vec::new(),
                         called: Vec::new(),
+                        git_ignored: None,
                     }
                 } else {
                     Command::Admit {
@@ -1212,6 +1213,7 @@ fn run_bound_step(run: &mut Run, step: &BoundStep) -> Result<(), TestCaseError> 
                 whole_file: Vec::new(),
                 keys: Vec::new(),
                 called: Vec::new(),
+                git_ignored: None,
             })?;
         }
         BoundStep::SettleRefusals { session } => {

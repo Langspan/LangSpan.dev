@@ -5,9 +5,11 @@ use crate::*;
 
 mod add;
 mod end;
+mod handoff;
 mod notices;
 mod rebind;
 pub(crate) use add::expired_requests;
+pub(crate) use handoff::lead_write;
 pub(crate) use notices::{confirm_notices, wait_notice};
 pub(crate) use rebind::{check_replaced, message_recipient};
 

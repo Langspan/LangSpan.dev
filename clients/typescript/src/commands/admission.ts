@@ -79,6 +79,7 @@ export interface AdmitToolCommand {
   keys?: KeyedWrite[];
   /** The names the written text calls; capability `interface_calls`. */
   called?: string[];
+  git_ignored?: string[];
 }
 
 export interface ObserveSourceCommand {

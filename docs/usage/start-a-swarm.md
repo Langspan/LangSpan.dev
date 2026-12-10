@@ -82,10 +82,21 @@ The start screen and `langspan swarm start` say what applies to your lead:
   any other command it runs. The mechanism is verified in Claude Code's print
   mode only, and its effect on MCP tools is unverified.
 - **Codex and Antigravity:** LangSpan can't remove the lead's edit and shell
-  tools, and the start says so. Nothing stops that lead from doing the work
-  itself.
+  tools. The start says so and names the refusal below, the only enforcement
+  for these leads.
 
 Other members keep their host's usual tools.
+
+On every host, LangSpan's hooks also refuse the lead's edit of a file the
+repository keeps: a tracked file, or a new file Git doesn't ignore. A shell
+command that names the file it writes is refused the same way. The refusal
+names the workers to hand the task to, an idle one first, with the
+`langspan message` and `langspan task add` commands to use. With no worker
+in the swarm, it gives the `langspan swarm add` command instead. If the run
+has used all 16 members, the edit goes ahead so the lead isn't stuck. Files Git
+ignores, such as the lead's notes, stay the lead's to write. Only a pane the
+swarm started is checked, and a shell command that doesn't name its files can
+still change them.
 
 ## Registration, the brief and waiting on you
 

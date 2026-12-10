@@ -529,6 +529,7 @@ impl StoreHarness {
                         whole_file: Vec::new(),
                         keys: Vec::new(),
                         called: Vec::new(),
+                        git_ignored: None,
                     }
                 } else {
                     Command::Admit {
@@ -1061,6 +1062,7 @@ fn gen_command() -> impl Strategy<Value = Command> {
                 whole_file: Vec::new(),
                 keys: Vec::new(),
                 called: Vec::new(),
+                git_ignored: None,
             }
         ),
         (s.clone(), p.clone(), 0_u8..4).prop_map(|(session, path, tag)| Command::IntentSet {

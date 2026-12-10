@@ -542,6 +542,7 @@ async fn the_mcp_answer_stays_within_a_briefing_with_forty_sessions() {
                         keys: Vec::new(),
                         ttl_ms: 60_000,
                         called: Vec::new(),
+                        git_ignored: None,
                     },
                 );
                 assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");

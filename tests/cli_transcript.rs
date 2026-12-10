@@ -252,6 +252,7 @@ cases! {
     StaleBase => "admit tool, stale base",
     UnreadLines => "admit tool, unread lines",
     InterfaceHeld => "admit tool, interface held",
+    LeadWrite => "admit tool, lead write",
     SourceObserved => "observe source",
     KeysReported => "report keys",
     RemoteLink => "remote enable",
@@ -354,7 +355,7 @@ fn exit_code_of(response: &Value) -> i32 {
     match response["outcome"]["type"].as_str() {
         Some("error") => 1,
         Some("conflict") => 2,
-        Some("stale_base" | "unread_lines" | "interface_held") => 4,
+        Some("stale_base" | "unread_lines" | "interface_held" | "lead_write") => 4,
         Some("admitted") if response["lease_valid"] != Value::Bool(true) => 3,
         _ => 0,
     }
@@ -962,6 +963,15 @@ fn transcript_of_the_remaining_outcomes() {
             }
         }
     }
+    let refused = t.request(
+        "admit tool, lead write",
+        "r-lead-write",
+        json!({"op": "admit_tool", "session_id": lead, "paths": ["src/lib.rs"], "ttl_ms": 30000,
+            "operation": {"operation_id": "op-lead", "source": "cli", "tool": "Write",
+                "input_digest": "c".repeat(64)},
+            "git_ignored": []}),
+    );
+    assert_eq!(refused["paths"], json!(["src/lib.rs"]), "{refused}");
     t.swarm = Some("s1".into());
     let ended = t.case(
         "end swarm for review",

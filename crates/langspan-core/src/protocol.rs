@@ -54,6 +54,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("interface_notices", Some(PROTOCOL_VERSION_5)),
     ("landing_held", None),
     ("landing_rewrites", Some(PROTOCOL_VERSION_6)),
+    ("lead_writes", None),
     ("message_paths", None),
     ("notice_recipients", None),
     ("observed_unadmitted", None),

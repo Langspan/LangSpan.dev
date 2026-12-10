@@ -12,7 +12,7 @@ import type {
   Reservation,
   StaleFile,
 } from "../records.ts";
-import type { KeyVersion, StaleKey, WrittenLines } from "../values.ts";
+import type { KeyVersion, StaleKey, SwarmReservation, SwarmWaitingMember, WrittenLines } from "../values.ts";
 
 export interface IntentOutcome {
   type: "intent";
@@ -101,6 +101,15 @@ export interface UnreadLinesOutcome {
 export interface InterfaceHeldOutcome {
   type: "interface_held";
   changes: InterfaceImpact[];
+}
+
+export interface LeadWriteOutcome {
+  type: "lead_write";
+  swarm_id: string;
+  paths: string[];
+  workers: SwarmReservation[];
+  waits?: SwarmWaitingMember[];
+  starting?: SwarmReservation[];
 }
 
 export interface SourceObservedOutcome {

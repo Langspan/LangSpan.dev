@@ -29,8 +29,8 @@ pub(super) const CLAUDE_LEAD_ARGS: &[&str] = &[
     "Edit",
     "Write",
 ];
-pub(super) const CODEX_LEAD: &str = "LangSpan can't remove a Codex lead's edit and shell tools: Codex's workspace-write sandbox also blocks LangSpan's socket, and no other Codex setting is verified. Nothing stops the lead from doing the work itself.";
-pub(super) const AGY_LEAD: &str = "LangSpan can't remove an Antigravity lead's edit and shell tools: no Antigravity setting that removes them is verified. Nothing stops the lead from doing the work itself.";
+pub(super) const CODEX_LEAD: &str = "LangSpan can't remove a Codex lead's edit and shell tools: Codex's workspace-write sandbox also blocks LangSpan's socket, and no other Codex setting is verified. LangSpan's hooks refuse the lead's edits and named shell writes of files the repository keeps, naming a worker to hand them to; other shell commands can still change files.";
+pub(super) const AGY_LEAD: &str = "LangSpan can't remove an Antigravity lead's edit and shell tools: no Antigravity setting that removes them is verified. LangSpan's hooks refuse the lead's edits and named shell writes of files the repository keeps, naming a worker to hand them to; other shell commands can still change files.";
 
 fn args(log: &[String]) -> Vec<&str> {
     log.iter()

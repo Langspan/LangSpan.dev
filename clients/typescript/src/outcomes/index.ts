@@ -34,6 +34,7 @@ import type {
   StaleBaseOutcome,
   UnreadLinesOutcome,
   InterfaceHeldOutcome,
+  LeadWriteOutcome,
   SourceObservedOutcome,
   KeysReportedOutcome,
 } from "./admission.ts";
@@ -192,6 +193,7 @@ export const OUTCOME_TYPES = [
   "interface_observed",
   "keys_reported",
   "landed",
+  "lead_write",
   "message_acknowledged",
   "message_output_confirmed",
   "message_retracted",
@@ -295,6 +297,7 @@ export type Outcome =
   | StaleBaseOutcome
   | UnreadLinesOutcome
   | InterfaceHeldOutcome
+  | LeadWriteOutcome
   | SourceObservedOutcome
   | KeysReportedOutcome
   | StatusOutcome

@@ -45,7 +45,7 @@ In **Choose agents**, use Space to select your host and Enter to review its hook
 
 A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work.
 On trunk, a Claude Code lead starts without built-in edit, write or subagent tools; its effect on MCP tools is unverified.
-For Codex and Antigravity leads, the start says LangSpan can't remove them.
+On trunk, hooks refuse a lead's edits to kept files, naming a worker.
 
 1. In LangSpan, press `n` for **Start a swarm**. To return here later, run `langspan` in your checkout.
 2. Start with a lead and one member. Use up and down to select each role and Space to pick the host you configured. Press Enter to open their panes.

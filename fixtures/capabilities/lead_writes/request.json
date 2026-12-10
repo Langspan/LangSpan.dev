@@ -1,0 +1,1 @@
+{"version":10,"request_id":"admit-lead-1","command":{"op":"admit_tool","session_id":"claude-code.lead","paths":["notes/plan.md","src/zoom.rs"],"ttl_ms":30000,"operation":{"operation_id":"op-1","source":"claude-code","tool":"Write","input_digest":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},"git_ignored":["notes/plan.md"]}}

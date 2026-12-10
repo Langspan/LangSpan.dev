@@ -945,7 +945,15 @@ pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
         Command::SendMessage { sender_source, .. } if !granted.has("sender_source") => {
             *sender_source = None;
         }
-        Command::AdmitTool { keys, called, .. } => {
+        Command::AdmitTool {
+            keys,
+            called,
+            git_ignored,
+            ..
+        } => {
+            if !granted.has("lead_writes") {
+                *git_ignored = None;
+            }
             // Decided per file, as ADR 0043 keeps a request without keys.
             if !granted.has("versioned_keys") {
                 keys.clear();

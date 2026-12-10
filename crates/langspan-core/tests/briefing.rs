@@ -2183,6 +2183,7 @@ fn admit(state: &mut State, id: &str, session: &str, path: &str, now: u64) -> Ou
             keys: Vec::new(),
             ttl_ms: 30_000,
             called: Vec::new(),
+            git_ignored: None,
         },
         now,
     )

@@ -12,6 +12,25 @@ fn call(state: &Path, key: &str, op: Value) -> Outcome {
 }
 
 pub(super) fn reserve(state: &Path, root: &Path) {
+    reserve_with(
+        state,
+        root,
+        json!([{"name":"agy-1","host":"antigravity","session_id":"antigravity.reserved","lead":true}]),
+    );
+}
+
+fn reserve_worker(state: &Path, root: &Path) {
+    reserve_with(
+        state,
+        root,
+        json!([
+            {"name":"claude-1","host":"claude-code","session_id":"claude-code.lead","lead":true},
+            {"name":"agy-1","host":"antigravity","session_id":"antigravity.reserved","lead":false},
+        ]),
+    );
+}
+
+fn reserve_with(state: &Path, root: &Path, members: Value) {
     call(
         state,
         "workspace",
@@ -20,8 +39,7 @@ pub(super) fn reserve(state: &Path, root: &Path) {
     call(
         state,
         "start",
-        json!({"op":"swarm_start","workspace_id":"work","swarm_id":"s1","members":[
-        {"name":"agy-1","host":"antigravity","session_id":"antigravity.reserved","lead":true}]}),
+        json!({"op":"swarm_start","workspace_id":"work","swarm_id":"s1","members":members}),
     );
     call(
         state,
@@ -102,7 +120,7 @@ fn both_groups(separate: bool) {
     let user = read(home.join(".gemini/config/hooks.json"));
     let mut loaded = project.as_object().unwrap().clone();
     loaded.extend(user.as_object().unwrap().clone());
-    reserve(&state, &f.root());
+    reserve_worker(&state, &f.root());
     let start = captured_event("session-start.json", &f.root());
     let mut post = captured_event("post-edit-file.json", &f.root());
     post["conversationId"] = start["conversationId"].clone();
