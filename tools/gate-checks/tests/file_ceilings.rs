@@ -130,13 +130,77 @@ fn a_deleted_python_file_tightens_the_ceiling_and_never_raises_it() {
 
 #[test]
 fn a_malformed_row_stops_the_check() {
-    let tree = Tree::new("py-malformed", "python_files 3\n");
+    for row in [
+        "python_files 3",
+        "AGENTS.md:words\t3",
+        "../AGENTS.md:bytes\t3",
+        "/AGENTS.md:lines\t3",
+        "CLAUDE.md:bytes\t-1",
+    ] {
+        let tree = Tree::new("malformed", &format!("{row}\n"));
+        let output = tree.ratchets(&["--check"]);
+        assert_eq!(output.status.code(), Some(2), "{row}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(&format!(
+                "ratchets: {TABLE}:1: expected `python_files\\tN`, `FILE:bytes\\tN` or `FILE:lines\\tN`"
+            )),
+            "{row}: {output:?}"
+        );
+    }
+}
+
+const PROSE: &str =
+    "AGENTS.md:bytes\t12\nAGENTS.md:lines\t2\nCLAUDE.md:bytes\t5\nCLAUDE.md:lines\t1\n";
+
+#[test]
+fn root_prose_at_its_ceiling_passes() {
+    let tree = Tree::new("prose-at", PROSE);
+    tree.write("AGENTS.md", "# Agents\nok\n");
+    tree.write("CLAUDE.md", "See.\n");
     let output = tree.ratchets(&["--check"]);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(stdout(&output).ends_with("ratchets: 0 failed, 0 can be tightened\n"));
+}
+
+#[test]
+fn root_prose_past_its_byte_or_line_ceiling_fails_naming_the_file() {
+    let tree = Tree::new("prose-grows", PROSE);
+    tree.write("AGENTS.md", "# Agents\nok\nmore\n");
+    tree.write("CLAUDE.md", "See it\n");
+    let output = tree.ratchets(&["--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let report = stdout(&output);
+    for failure in [
+        "AGENTS.md has 17 bytes, ceiling 12",
+        "AGENTS.md has 3 lines, ceiling 2",
+        "CLAUDE.md has 7 bytes, ceiling 5",
+    ] {
+        assert!(
+            report.contains(&format!("FAILED: {TABLE}: {failure}; ")),
+            "{failure}: {report}"
+        );
+    }
+    assert!(report.contains("keep it to pointers"), "{report}");
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains(&format!(
-            "ratchets: {TABLE}:1: expected `python_files\\tN`, tab-separated"
-        )),
-        "{output:?}"
+        report.ends_with("ratchets: 3 failed, 0 can be tightened\n"),
+        "{report}"
+    );
+}
+
+#[test]
+fn shorter_root_prose_tightens_its_ceiling() {
+    let tree = Tree::new("prose-shrinks", PROSE);
+    tree.write("AGENTS.md", "# A\n");
+    let output = tree.ratchets(&["--check"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(stdout(&output).ends_with("ratchets: 0 failed, 4 can be tightened\n"));
+    let tightened = Command::new(BINARY)
+        .args(["ratchets", "--tighten", "--all", "--root", path(&tree.0)])
+        .output()
+        .expect("run --tighten --all");
+    assert_eq!(tightened.status.code(), Some(0), "{tightened:?}");
+    assert_eq!(
+        tree.table(),
+        "AGENTS.md:bytes\t4\nAGENTS.md:lines\t1\nCLAUDE.md:bytes\t0\nCLAUDE.md:lines\t0\n"
     );
 }

@@ -4,7 +4,64 @@ use crate::py::{self, is_digits, read_text, repr, write_text};
 pub const FILE_CEILINGS: &str = "scripts/ratchets/file-ceilings.tsv";
 const PYTHON_FILES: &str = "python_files";
 
-type Rows = Vec<(String, i64)>;
+enum Measure {
+    PythonFiles,
+    Bytes(String),
+    Lines(String),
+}
+
+impl Measure {
+    fn parse(key: &str) -> Option<Measure> {
+        if key == PYTHON_FILES {
+            return Some(Measure::PythonFiles);
+        }
+        let (file, unit) = key.rsplit_once(':')?;
+        let plain = !file.is_empty()
+            && !file.starts_with('/')
+            && file
+                .split('/')
+                .all(|part| !part.is_empty() && part != "." && part != "..");
+        match unit {
+            "bytes" if plain => Some(Measure::Bytes(file.to_string())),
+            "lines" if plain => Some(Measure::Lines(file.to_string())),
+            _ => None,
+        }
+    }
+
+    fn take(&self, root: &str) -> Result<(i64, String), String> {
+        match self {
+            Measure::PythonFiles => {
+                let files = python_files(root)?;
+                Ok((files.len() as i64, files.join(", ")))
+            }
+            Measure::Bytes(file) => Ok((prose(root, file)?.len() as i64, String::new())),
+            Measure::Lines(file) => {
+                let text = prose(root, file)?;
+                Ok((
+                    text.iter().filter(|&&b| b == b'\n').count() as i64,
+                    String::new(),
+                ))
+            }
+        }
+    }
+
+    fn failure(&self, actual: i64, cap: i64, named: &str) -> String {
+        let (file, unit) = match self {
+            Measure::PythonFiles => {
+                return format!(
+                    "{FILE_CEILINGS}: {actual} Python files, ceiling {cap}; write new tooling in Rust (tools/gate-checks or a langspan subcommand), or port or delete a Python file for each one you add: {named}"
+                );
+            }
+            Measure::Bytes(file) => (file, "bytes"),
+            Measure::Lines(file) => (file, "lines"),
+        };
+        format!(
+            "{FILE_CEILINGS}: {file} has {actual} {unit}, ceiling {cap}; {file} is loaded into every agent session, so keep it to pointers: put the detail in the doc that owns it (docs/engineering/catalog.md routes topics) and link it"
+        )
+    }
+}
+
+type Rows = Vec<(String, Measure, i64)>;
 
 fn load(root: &str) -> Result<Option<Rows>, String> {
     let path = py::join(root, FILE_CEILINGS);
@@ -18,18 +75,31 @@ fn load(root: &str) -> Result<Option<Rows>, String> {
         }
         let at = format!("{FILE_CEILINGS}:{}", number + 1);
         let fields: Vec<&str> = line.split('\t').collect();
-        if fields.len() != 2 || fields[0] != PYTHON_FILES || !is_digits(fields[1]) {
+        let measure = fields.first().and_then(|key| Measure::parse(key));
+        let Some(measure) = measure.filter(|_| fields.len() == 2 && is_digits(fields[1])) else {
             return Err(format!(
-                "{at}: expected `{PYTHON_FILES}\\tN`, tab-separated; got {}",
+                "{at}: expected `{PYTHON_FILES}\\tN`, `FILE:bytes\\tN` or `FILE:lines\\tN`, tab-separated, FILE relative to the root; got {}",
                 repr(line)
             ));
-        }
-        if rows.iter().any(|(key, _)| key == fields[0]) {
+        };
+        if rows.iter().any(|(key, _, _)| key == fields[0]) {
             return Err(format!("{at}: duplicate key {}", repr(fields[0])));
         }
-        rows.push((fields[0].to_string(), fields[1].parse().unwrap_or(0)));
+        rows.push((
+            fields[0].to_string(),
+            measure,
+            fields[1].parse().unwrap_or(0),
+        ));
     }
     Ok(Some(rows))
+}
+
+fn prose(root: &str, file: &str) -> Result<Vec<u8>, String> {
+    let path = py::join(root, file);
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    std::fs::read(&path).map_err(|e| format!("{FILE_CEILINGS}: {file}: {e}"))
 }
 
 fn python_files(root: &str) -> Result<Vec<String>, String> {
@@ -62,14 +132,10 @@ pub fn check(root: &str) -> Outcome {
         return Ok((Vec::new(), Vec::new()));
     };
     let (mut failures, mut improvements) = (Vec::new(), Vec::new());
-    for (key, cap) in rows {
-        let files = python_files(root)?;
-        let actual = files.len() as i64;
+    for (key, measure, cap) in rows {
+        let (actual, named) = measure.take(root)?;
         if actual > cap {
-            failures.push(format!(
-                "{FILE_CEILINGS}: {actual} Python files, ceiling {cap}; write new tooling in Rust (tools/gate-checks or a langspan subcommand), or port or delete a Python file for each one you add: {}",
-                files.join(", ")
-            ));
+            failures.push(measure.failure(actual, cap, &named));
         } else if actual < cap {
             improvements.push(format!(
                 "{FILE_CEILINGS}: {key} is {actual}, ceiling {cap}; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {FILE_CEILINGS}`"
@@ -87,9 +153,9 @@ pub fn tighten(root: &str) -> Result<(), String> {
     let mut text = String::new();
     for line in read_text(&path)?.lines() {
         let key = line.split('\t').next().filter(|_| !line.starts_with('#'));
-        match rows.iter().find(|(name, _)| Some(name.as_str()) == key) {
-            Some((name, cap)) => {
-                let actual = python_files(root)?.len() as i64;
+        match rows.iter().find(|(name, _, _)| Some(name.as_str()) == key) {
+            Some((name, measure, cap)) => {
+                let (actual, _) = measure.take(root)?;
                 text.push_str(&format!("{name}\t{}\n", (*cap).min(actual)));
             }
             None => {
