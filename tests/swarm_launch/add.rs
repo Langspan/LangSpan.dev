@@ -5,11 +5,12 @@ pub(super) fn start_with_paused_control(f: &Fixture) -> Launched {
     let script = format!(
         r#"#!/bin/sh
 if [ "$1" = swarm ] && [ "$2" = view ]; then
-    tmux wait-for allow-control || exit 1
+    {tmux} wait-for allow-control || exit 1
 fi
 exec {} "$@"
 "#,
-        langspan::install::quote(env!("CARGO_BIN_EXE_langspan"))
+        langspan::install::quote(env!("CARGO_BIN_EXE_langspan")),
+        tmux = langspan::install::quote(f.base.join("tools/tmux").to_str().unwrap()),
     );
     support::write_executable(&wrapper, script);
     swarm::start_with(
