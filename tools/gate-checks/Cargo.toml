@@ -1,0 +1,21 @@
+[package]
+name = "gate-checks"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "Apache-2.0"
+description = "The ratchet and content checks of the landing gate, as one binary"
+
+[dependencies]
+regex = { version = "=1.13.2", default-features = false, features = ["std", "unicode", "perf"] }
+sha2 = { version = "=0.11.1", default-features = false }
+
+[profile.release]
+opt-level = 3
+debug = false
+strip = true
+lto = false
+codegen-units = 16
+incremental = false
+panic = "abort"

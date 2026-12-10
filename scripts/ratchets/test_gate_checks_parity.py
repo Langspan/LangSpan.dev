@@ -1,0 +1,278 @@
+import contextlib
+import io
+import os
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import ratchet_testlib
+from ratchet_testlib import git, ratchets
+
+SCRIPTS = Path(ratchet_testlib.HERE).parent
+REPO = SCRIPTS.parent
+PLANTED = (
+    "test_comments", "test_exec_modes", "test_indexing", "test_io_and_clock", "test_interface",
+    "test_lib_aliases", "test_namespaces", "test_planted_slices", "test_registries",
+    "test_restricted_apis", "test_scripts_owners", "test_signatures", "test_size_and_surface",
+    "test_src_top_level", "test_suppressions",
+)
+ORIGINAL_MAIN = ratchets.main
+BINARY = []
+
+
+def binary():
+    if not BINARY:
+        tier1 = runpy.run_path(str(SCRIPTS / "land-tier1.py"))
+        with contextlib.redirect_stdout(sys.stderr):
+            tier1["build_gate_checks"]()
+        BINARY.append(str(tier1["gate_checks_binary"]()))
+    return BINARY[0]
+
+
+def rust(args, cwd, env=None):
+    done = subprocess.run([binary(), *args], cwd=cwd, capture_output=True, text=True, env=env)
+    return done.returncode, done.stdout, done.stderr
+
+
+def python_main(argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = ORIGINAL_MAIN(argv)
+        except Exception as error:
+            return None, out.getvalue(), f"{type(error).__name__}: {error}"
+    return code, out.getvalue(), err.getvalue()
+
+
+def snapshot(root):
+    files = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d != ".git"]
+        for name in filenames:
+            full = os.path.join(dirpath, name)
+            files[os.path.relpath(full, root)] = None if os.path.islink(full) else Path(full).read_bytes()
+    return files
+
+
+def normalized(result, roots):
+    code, out, err = result
+    for root in roots:
+        for form in {root, os.path.realpath(root)}:
+            out, err = out.replace(form, "<root>"), err.replace(form, "<root>")
+    return code, out, err
+
+
+def ratchet_root(args):
+    if "--root" in args and args.index("--root") + 1 < len(args):
+        return args.index("--root") + 1
+    if args[:1] == ["--check"] and len(args) == 2:
+        return 1
+    return None
+
+
+def ratchets_parity(argv, copy=True):
+    args = list(argv[1:])
+    at = ratchet_root(args)
+    with tempfile.TemporaryDirectory() as left, tempfile.TemporaryDirectory() as right:
+        if at is not None and os.path.isdir(args[at]) and copy:
+            source = args[at]
+            mine, theirs = list(args), list(args)
+            shutil.copytree(source, os.path.join(left, "t"), symlinks=True)
+            shutil.copytree(source, os.path.join(right, "t"), symlinks=True)
+            mine[at], theirs[at] = os.path.join(left, "t"), os.path.join(right, "t")
+            cwd = left
+        else:
+            mine = theirs = args
+            cwd = left if copy else str(REPO)
+        before = os.getcwd()
+        os.chdir(cwd)
+        try:
+            expected = python_main(["ratchets.py", *mine])
+        finally:
+            os.chdir(before)
+        actual = rust(["ratchets", *theirs], cwd if mine is theirs else right)
+        expected = normalized(expected, [os.path.join(left, "t"), left])
+        actual = normalized(actual, [os.path.join(right, "t"), right, left])
+        if expected[0] is None:
+            if actual[0] != 2 or not actual[2].startswith("ratchets: "):
+                return f"{argv}: Python raised {expected[2]!r}, Rust gave {actual!r}"
+            return None
+        if expected != actual:
+            return f"{argv}:\n python {expected!r}\n rust   {actual!r}"
+        if mine is not theirs and snapshot(mine[at]) != snapshot(theirs[at]):
+            return f"{argv}: the trees differ after the run"
+    return None
+
+
+class GateChecksParity(unittest.TestCase):
+    def test_every_planted_ratchet_case_matches_python(self):
+        mismatches, compared = [], []
+        Workspace = ratchet_testlib.Workspace
+        saved = (Workspace.check, Workspace.record, Workspace.tighten)
+
+        def compare(argv):
+            compared.append(argv)
+            problem = ratchets_parity(argv)
+            if problem:
+                mismatches.append(problem)
+
+        def check(ws):
+            compare(["ratchets.py", "--check", ws.root])
+            return saved[0](ws)
+
+        def record(ws, *paths):
+            if paths:
+                compare(["ratchets.py", "--record", *paths, "--root", ws.root])
+            return saved[1](ws, *paths)
+
+        def tighten(ws, path):
+            compare(["ratchets.py", "--tighten", path, "--root", ws.root])
+            return saved[2](ws, path)
+
+        def main(argv):
+            compare(list(argv))
+            return ORIGINAL_MAIN(argv)
+
+        Workspace.check, Workspace.record, Workspace.tighten, ratchets.main = check, record, tighten, main
+        try:
+            suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromName(name) for name in PLANTED)
+            stream = io.StringIO()
+            result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+        finally:
+            Workspace.check, Workspace.record, Workspace.tighten = saved
+            ratchets.main = ORIGINAL_MAIN
+        self.assertTrue(result.wasSuccessful(), stream.getvalue())
+        self.assertGreater(len(compared), 150)
+        self.assertEqual(mismatches, [], f"{len(mismatches)} of {len(compared)} differ:\n" + "\n".join(mismatches[:5]))
+
+    def test_the_real_tree_matches_python(self):
+        self.assertIsNone(ratchets_parity(["ratchets.py", "--check", str(REPO)], copy=False))
+
+    def test_the_lexer_fixtures_match_python(self):
+        fixtures = sorted((SCRIPTS / "ratchets" / "fixtures").glob("*"))
+        self.assertTrue(fixtures)
+        for fixture in fixtures:
+            ws = ratchet_testlib.Workspace(self)
+            ws.write("src/a.rs", fixture.read_text(encoding="utf-8"))
+            ws.write("src/b.rs", "pub fn b() {}\n")
+            git(ws.root, "init", "-q")
+            git(ws.root, "add", "-A")
+            git(ws.root, "commit", "-qm", "fixture")
+            for argv in (["ratchets.py", "--check", ws.root], ["ratchets.py", "--record", "src/a.rs", "--root", ws.root],
+                         ["ratchets.py", "--tighten", "--all", "--root", ws.root]):
+                with self.subTest(fixture=fixture.name, argv=argv[1]):
+                    self.assertIsNone(ratchets_parity(argv))
+
+    def test_comment_lines_of_every_counted_file_match_python(self):
+        paths = list(ratchets.counted_sources(str(REPO)))
+        paths += [str(p.relative_to(REPO)) for p in sorted((SCRIPTS / "ratchets" / "fixtures").glob("*.rs"))]
+        self.assertGreater(len(paths), 100)
+        expected = []
+        for path in paths:
+            try:
+                text = (REPO / path).read_text(encoding="utf-8")
+                expected += [f"{path}:{line}:{kind}" for line, kind in ratchets.comment_lines(path, text)]
+            except (ratchets.RatchetError, UnicodeDecodeError, OSError):
+                expected.append(f"{path}: error")
+        code, out, _ = rust(["comment-lines", *paths], REPO)
+        actual = [line.split(": error: ")[0] + ": error" if ": error: " in line else line for line in out.splitlines()]
+        self.assertEqual(code, 0)
+        self.assertEqual(actual, expected)
+
+
+def term(*parts):
+    return "".join(parts)
+
+
+class ContentParity(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = os.path.join(self.dir.name, "tree")
+        self.lists = os.path.join(self.dir.name, "lists")
+        os.makedirs(self.lists)
+        os.makedirs(self.root)
+        entry = runpy.run_path(str(SCRIPTS / "content-check.py"))["entry"]
+        self.blocklist = self.list("blocklist.txt", f"{entry('zorblax')}\n{entry('quux frobnicate')}\n")
+
+    def list(self, name, text):
+        path = os.path.join(self.lists, name)
+        Path(path).write_text(text, encoding="utf-8")
+        return path
+
+    def write(self, path, data):
+        full = os.path.join(self.root, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        Path(full).write_bytes(data.encode() if isinstance(data, str) else data)
+
+    def plant(self):
+        self.write("home.txt", term("see /", "Users", "/zed", "dy/x and /", "home", "/owner/y\n"))
+        self.write("links.txt", term("claude", ".ai/code/session_abc\n", "cursor", ".com/agents\n", "grok", ".bot/r\n"))
+        self.write("name.txt", term("lang", "span/", "lang", "span.git here\n"))
+        self.write("wording.txt", term("repository access is ", "required\n"))
+        self.write("keys.txt", term("gh", "p_", "a1b2c3d4e5f6\n", "sk", "_live_", "abcdefgh12\n"))
+        self.write("terms.txt", "one xxzorblaxyy two\nsay quux\nfrobnicate now\nquux frob\n")
+        self.write("big.txt", "a" * (1024 * 1024 + 1))
+        self.write("blob.bin", b"\0" + term("claude", ".ai/code/session_").encode())
+        self.write("docs/README.md", "[ok](../home.txt) [gone](missing.md) [web](https://x.test)\n```\n[f](nope.md)\n```\n")
+        self.write("docs/CLAUDE.md", "@missing.md\n@../home.txt\n")
+        self.write("utf.txt", b"caf\xe9 zorblax\r\nnext\rline\n")
+        os.symlink("/etc/hosts", os.path.join(self.root, "abs-link"))
+        os.symlink("home.txt", os.path.join(self.root, "rel-link"))
+
+    def commit(self, message, *extra):
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", message, *extra)
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.root, capture_output=True, text=True).stdout.strip()
+
+    def compare(self, args, env=None, combined=False):
+        env = {**os.environ, "LANGSPAN_GATE_BASE": "", "LANGSPAN_GATE_TIP": "", **(env or {})}
+        python = [sys.executable, "-I", "-B", str(SCRIPTS / "content-check.py"), *args]
+        rust_args = [binary(), "content", *args]
+        if combined:
+            ran = [subprocess.run(cmd, cwd=self.dir.name, env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True) for cmd in (python, rust_args)]
+            self.assertEqual((ran[1].returncode, ran[1].stdout), (ran[0].returncode, ran[0].stdout))
+            return ran[0].returncode
+        ran = [subprocess.run(cmd, cwd=self.dir.name, env=env, capture_output=True, text=True) for cmd in (python, rust_args)]
+        expected, actual = [(r.returncode, r.stdout, r.stderr) for r in ran]
+        self.assertEqual(actual, expected, args)
+        return expected[0]
+
+    def test_every_category_matches_in_tree_and_committed_mode(self):
+        self.plant()
+        git(self.root, "init", "-q")
+        self.write("LICENSE", "MIT\n")
+        base = self.commit("fix(x): start")
+        self.write("LICENSE", "Apache License\nVersion 2.0\n")
+        self.commit(term("bad subject\n\nClaude-", "Session: x\n", "claude", ".ai/code/session_q\n"))
+        self.write("late.txt", "fine\n")
+        self.commit("docs: ok", "--allow-empty")
+        self.write("untracked.txt", term("/Users", "/zelda/a\n"))
+        for args in (["--blocklist", self.blocklist, self.root], ["--committed", "--blocklist", self.blocklist, self.root]):
+            with self.subTest(args=args[0]):
+                self.assertEqual(self.compare(args, {"LANGSPAN_GATE_BASE": base}), 1)
+                self.compare(args, {"LANGSPAN_GATE_BASE": base}, combined=True)
+        variable = term("x /", "Users", "/zork/q\nClaude-", "Session: y\nquux\nfrobnicate\n")
+        self.assertEqual(self.compare(["--text-env", "PLANTED", "--text-env", "PLANTED", "--blocklist", self.blocklist,
+                                       self.root], {"PLANTED": variable}), 1)
+        self.assertEqual(self.compare(["--text-env", "UNSET_FOR_PARITY", "--blocklist", self.blocklist, self.root]), 2)
+        self.assertEqual(self.compare(["--committed", "--blocklist", self.blocklist, self.root]), 1)
+
+    def test_clean_trees_licences_and_arguments_match(self):
+        self.write("ok.txt", "plain words\n")
+        self.assertEqual(self.compare(["--blocklist", self.blocklist, self.root]), 1)
+        self.write("LICENSE", "Apache License\nVersion 2.0\n")
+        self.assertEqual(self.compare(["--blocklist", self.blocklist, self.root]), 0)
+        self.compare(["--blocklist", self.blocklist, self.root], combined=True)
+        for args in ([], [self.root, self.root], ["--blocklist", self.blocklist], ["--nope", self.root],
+                     ["--blocklist", self.list("empty.txt", "# none\n"), self.root],
+                     ["--blocklist", self.list("bad.txt", "1 x y\n"), self.root],
+                     ["--blocklist", os.path.join(self.lists, "absent.txt"), self.root],
+                     ["--entry", "Quux  Frobnicate!"], ["--entry", "zorblax"]):
+            with self.subTest(args=args):
+                self.compare(args)

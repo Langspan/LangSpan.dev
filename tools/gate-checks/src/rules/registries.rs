@@ -1,0 +1,259 @@
+use super::common::Outcome;
+use crate::lex::{self, block_end, matching_brace, strip};
+use crate::py::{self, char_before, finds, finds_where, is_word, read_text, repr, write_text};
+use crate::pylex::Tokenizer;
+use crate::re;
+use crate::source::Source;
+use std::collections::{BTreeMap, HashSet};
+
+pub const REGISTRIES: &str = "scripts/ratchets/registries.tsv";
+const METRICS: [&str; 6] = [
+    "mcp_tool_names",
+    "host_literals",
+    "vendor_match_arms",
+    "check_rule_calls",
+    "role_and_allow_rows",
+    "non_blank_lines",
+];
+
+fn label(metric: &str) -> &'static str {
+    match metric {
+        "mcp_tool_names" => "`\"langspan_` MCP tool name occurrences",
+        "host_literals" => "production `Host {` struct literals",
+        "vendor_match_arms" => "`Vendor` match-arm occurrences",
+        "check_rule_calls" => "rule calls inside `check()`",
+        "role_and_allow_rows" => "`role` and `allow` rows",
+        _ => "non-blank lines",
+    }
+}
+
+fn host_literals(text: &str) -> usize {
+    let clean = Source::new(text).text;
+    let open = re!(r"Host\s*\{");
+    finds_where(open, &clean, 0, |c| {
+        !char_before(&clean, c.get(0).map_or(0, |m| m.start())).is_some_and(is_word)
+    })
+    .iter()
+    .filter(|m| {
+        let before = py::strip_end(&clean[..m.get(0).map_or(0, |x| x.start())]);
+        let word = re!(r"\b(\w+)\z").captures(before).map(|c| c[1].to_string());
+        !word.is_some_and(|w| ["struct", "impl", "for"].contains(&w.as_str()))
+    })
+    .count()
+}
+
+fn match_keyword(body: &str) -> Vec<usize> {
+    finds_where(re!(r"\bmatch\b"), body, 0, |c| {
+        let at = c.get(0).map_or(0, |m| m.start());
+        let before = &body[..at];
+        !(before.ends_with('.') || before.ends_with("::") || before.ends_with('#'))
+    })
+    .iter()
+    .map(|m| m.get(0).map_or(0, |x| x.end()))
+    .collect()
+}
+
+fn vendor_match_arms(text: &str) -> usize {
+    let clean = strip(text, lex::PLAIN);
+    let mut total = 0;
+    let variant = re!(r"\b(?:Vendor|Self)\s*::\s*[A-Z]\w*\b");
+    for imp in finds(re!(r"\bimpl\s+Vendor\s*\{"), &clean, 0) {
+        let open = imp.get(0).map_or(0, |m| m.end()) - 1;
+        let body = &clean[open..matching_brace(clean.as_bytes(), open)];
+        let b = body.as_bytes();
+        for after in match_keyword(body) {
+            let Some(brace) = block_end(b, after) else {
+                continue;
+            };
+            if b[brace] != b'{' {
+                continue;
+            }
+            let end = matching_brace(b, brace);
+            let (mut i, mut arm, mut depth, mut rhs, mut rhs_block) =
+                (brace + 1, brace + 1, 0i64, false, false);
+            while i < end {
+                let c = b[i];
+                if b"([{".contains(&c) {
+                    if depth == 0 && rhs && c == b'{' && py::strip(&body[arm..i]).is_empty() {
+                        rhs_block = true;
+                    }
+                    depth += 1;
+                } else if b")]}".contains(&c) {
+                    depth -= 1;
+                    if depth == 0 && rhs && rhs_block && c == b'}' {
+                        (rhs, rhs_block, arm) = (false, false, i + 1);
+                    }
+                } else if depth == 0 && !rhs && b[i..].starts_with(b"=>") {
+                    total += finds(variant, &body[arm..i], 0).len();
+                    (rhs, rhs_block, arm) = (true, false, i + 2);
+                    i += 1;
+                } else if depth == 0 && c == b',' {
+                    (rhs, rhs_block, arm) = (false, false, i + 1);
+                }
+                i += 1;
+            }
+        }
+    }
+    total
+}
+
+fn check_rule_calls(text: &str) -> Result<usize, String> {
+    let tokens = Tokenizer::tokenize(text)
+        .map_err(|e| format!("cannot parse Python for check_rule_calls: {e}"))?;
+    let def = re!(r"^def\s+check\s*\(");
+    let mut tops = tokens.statements.iter().filter(|s| s.1 == 0).map(|s| s.0);
+    let Some(first) = tops.by_ref().find(|&l| def.is_match(tokens.line(l))) else {
+        return Ok(0);
+    };
+    let next = tops.next().unwrap_or(usize::MAX);
+    let last = tokens
+        .code
+        .iter()
+        .copied()
+        .filter(|&l| l >= first && l < next)
+        .max()
+        .unwrap_or(first);
+    let call = re!(
+        r"^\s*failures\s*(?:\+=|,\s*improvements\s*=\s*\(?\s*failures\s*\+.*,\s*improvements\s*\+)"
+    );
+    Ok(py::splitlines(text)
+        .iter()
+        .skip(first - 1)
+        .take(last + 1 - first)
+        .filter(|l| call.is_match(l))
+        .count())
+}
+
+fn count(metric: &str, text: &str) -> Result<usize, String> {
+    Ok(match metric {
+        "mcp_tool_names" => text.matches("\"langspan_").count(),
+        "host_literals" => host_literals(text),
+        "vendor_match_arms" => vendor_match_arms(text),
+        "check_rule_calls" => check_rule_calls(text)?,
+        "role_and_allow_rows" => text
+            .split('\n')
+            .filter(|line| {
+                let row = py::words(line);
+                !row.is_empty()
+                    && !row[0].starts_with('#')
+                    && (row[0] == "role" || row[0] == "allow")
+            })
+            .count(),
+        _ => py::splitlines(text)
+            .iter()
+            .filter(|l| !py::strip(l).is_empty())
+            .count(),
+    })
+}
+
+type Row = (String, String, i64);
+
+fn load_caps(root: &str) -> Result<Option<Vec<Row>>, String> {
+    let full = py::join(root, REGISTRIES);
+    if !full.exists() {
+        return Ok(None);
+    }
+    let (mut rows, mut seen) = (Vec::new(), HashSet::new());
+    for (number, line) in read_text(&full)?.split_inclusive('\n').enumerate() {
+        let stripped = py::strip(line);
+        if stripped.is_empty() || stripped.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<&str> = line
+            .strip_suffix('\n')
+            .unwrap_or(line)
+            .split('\t')
+            .collect();
+        let at = format!("{REGISTRIES}:{}", number + 1);
+        if fields.len() != 3 || !METRICS.contains(&fields[1]) || !py::is_digits(fields[2]) {
+            return Err(format!(
+                "{at}: expected `PATH\\tMETRIC\\tN`, tab-separated with metric in ({}); got {}",
+                METRICS.join(", "),
+                repr(py::strip_end(line))
+            ));
+        }
+        let key = (fields[0].to_string(), fields[1].to_string());
+        if !seen.insert(key) {
+            return Err(format!(
+                "{at}: duplicate registry row {} {}",
+                repr(fields[0]),
+                repr(fields[1])
+            ));
+        }
+        rows.push((
+            fields[0].to_string(),
+            fields[1].to_string(),
+            fields[2].parse().unwrap_or(0),
+        ));
+    }
+    Ok(Some(rows))
+}
+
+fn actual(root: &str, path: &str, metric: &str) -> Result<Option<i64>, String> {
+    let full = py::join(root, path);
+    if !full.is_file() {
+        return Ok(None);
+    }
+    Ok(Some(count(metric, &read_text(&full)?)? as i64))
+}
+
+pub fn check(root: &str) -> Outcome {
+    let Some(rows) = load_caps(root)? else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let (mut failures, mut improvements) = (Vec::new(), Vec::new());
+    for (path, metric, cap) in rows {
+        let Some(actual) = actual(root, &path, &metric)? else {
+            failures.push(format!(
+                "{REGISTRIES}: watched file {path} is missing (metric {metric}, ceiling {cap}); restore {path} or update {REGISTRIES}"
+            ));
+            continue;
+        };
+        let what = label(&metric);
+        if actual > cap {
+            failures.push(format!(
+                "{path}: {actual} {what}, ceiling {cap}; put the new item in its own file/module instead of growing this catch-all registry"
+            ));
+        } else if actual < cap {
+            improvements.push(format!(
+                "{path}: {actual} {what}, ceiling {cap}; run `python3 -I -B scripts/ratchets.py --tighten {REGISTRIES}`"
+            ));
+        }
+    }
+    Ok((failures, improvements))
+}
+
+pub fn tighten(root: &str) -> Result<(), String> {
+    let Some(rows) = load_caps(root)? else {
+        return Err(format!("{REGISTRIES}: file not found"));
+    };
+    let mut counts = BTreeMap::new();
+    for (path, metric, cap) in rows {
+        let Some(actual) = actual(root, &path, &metric)? else {
+            return Err(format!(
+                "{REGISTRIES}: watched file {path} is missing; cannot tighten"
+            ));
+        };
+        counts.insert((path, metric), cap.min(actual));
+    }
+    let table = py::join(root, REGISTRIES);
+    let text = read_text(&table)?;
+    let mut lines = Vec::new();
+    for line in text.split('\n') {
+        let stripped = py::strip(line);
+        if stripped.is_empty() || stripped.starts_with('#') {
+            lines.push(line.to_string());
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        let [path, metric, _] = fields[..] else {
+            return Err(format!("too many values to unpack: {}", repr(line)));
+        };
+        let n = counts
+            .get(&(path.to_string(), metric.to_string()))
+            .copied()
+            .unwrap_or(0);
+        lines.push(format!("{path}\t{metric}\t{n}"));
+    }
+    write_text(&table, &lines.join("\n"))
+}

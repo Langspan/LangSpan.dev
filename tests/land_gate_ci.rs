@@ -317,12 +317,66 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
 }
 
 fn ratchets_and_content_lanes() -> [Value; 2] {
-    let script = |name: &str, flag: &str| {
-        json!(["python3", "-I", "-B", format!("scripts/{name}"), flag, "."])
+    let output = Command::new("python3")
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            r#"
+import json, runpy, sys
+from pathlib import Path
+gate = runpy.run_path("scripts/land-tier1.py")
+print(json.dumps([sys.executable, str(Path("scripts").resolve()), str(gate["gate_checks_binary"]())]))
+"#,
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let found: Vec<String> = serde_json::from_slice(&output.stdout).unwrap();
+    let [python, scripts, binary] = &found[..] else {
+        panic!("{found:?}")
     };
+    let key = std::path::Path::new(binary)
+        .parent()
+        .and_then(|dir| dir.file_name())
+        .and_then(|name| name.to_str())
+        .unwrap();
+    assert!(binary.ends_with(&format!("/langspan/gate-checks/{key}/gate-checks")));
+    assert!(
+        key.len() == 20 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{binary}"
+    );
+    assert!(
+        !binary.starts_with(scripts.trim_end_matches("/scripts")),
+        "{binary}"
+    );
+    let build = json!([
+        20,
+        [
+            python,
+            "-I",
+            "-B",
+            format!("{scripts}/land-tier1.py"),
+            "--build-gate-checks"
+        ]
+    ]);
+    let blocklist = format!("{scripts}/content-blocklist.txt");
     [
-        json!([[20, script("ratchets.py", "--check")]]),
-        json!([[24, script("content-check.py", "--committed")]]),
+        json!([build, [5, [binary, "ratchets", "--check", "."]]]),
+        json!([
+            build,
+            [
+                5,
+                [
+                    binary,
+                    "content",
+                    "--committed",
+                    "--blocklist",
+                    blocklist,
+                    "."
+                ]
+            ]
+        ]),
     ]
 }
 
@@ -401,8 +455,9 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     let plan = gate_plan(&["src/lib.rs", ".github/workflows/check.yml"]);
     let lanes = plan[2].as_array().unwrap();
     assert_eq!(lanes.len(), 4);
-    for lane in &lanes[1..] {
-        assert_eq!(lane.as_array().unwrap().len(), 1);
+    assert_eq!(lanes[1].as_array().unwrap().len(), 1);
+    for lane in &lanes[2..] {
+        assert_eq!(lane.as_array().unwrap().len(), 2);
     }
     for lane in lanes {
         let mut total = plan[0].as_u64().unwrap();

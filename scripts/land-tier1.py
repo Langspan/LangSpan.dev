@@ -1,4 +1,5 @@
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,6 +31,70 @@ SOLO_STEPS = (
     ("always", 24, "python3 -I -B scripts/content-check.py --committed ."),
 )
 CARGO_CHECK = (55, "cargo check --locked --all-targets")
+GATE_CHECKS = Path(__file__).resolve().parents[1] / "tools" / "gate-checks"
+GATE_CHECKS_BUILD = 20
+GATE_CHECKS_RUNS = ((5, ["ratchets", "--check", "."]),
+                    (5, ["content", "--committed", "--blocklist",
+                         str(Path(__file__).resolve().with_name("content-blocklist.txt")), "."]))
+
+
+def gate_checks_key():
+    digest = hashlib.sha256()
+    inputs = [GATE_CHECKS / "Cargo.toml", GATE_CHECKS / "Cargo.lock", GATE_CHECKS.parents[1] / "rust-toolchain.toml"]
+    inputs += sorted((GATE_CHECKS / "src").rglob("*.rs"))
+    for path in inputs:
+        data = path.read_bytes() if path.is_file() else b""
+        digest.update(f"{path.relative_to(GATE_CHECKS.parents[1])}\0{len(data)}\0".encode())
+        digest.update(data)
+    return digest.hexdigest()[:20]
+
+
+def gate_checks_cache():
+    if os.environ.get("XDG_CACHE_HOME"):
+        base = Path(os.environ["XDG_CACHE_HOME"])
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Caches"
+    else:
+        base = Path.home() / ".cache"
+    return base / "langspan" / "gate-checks"
+
+
+def gate_checks_binary():
+    return gate_checks_cache() / gate_checks_key() / "gate-checks"
+
+
+def build_gate_checks():
+    import fcntl
+    binary = gate_checks_binary()
+    if binary.is_file():
+        return
+    cache = gate_checks_cache()
+    cache.mkdir(parents=True, exist_ok=True)
+    with open(cache / "build.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if binary.is_file():
+            return
+        target = cache / "target"
+        subprocess.run(["cargo", "build", "--release", "--locked", "--manifest-path",
+                        str(GATE_CHECKS / "Cargo.toml"), "--target-dir", str(target)],
+                       cwd=GATE_CHECKS, check=True)
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp = tempfile.mkstemp(dir=binary.parent, prefix=".gate-checks-")
+        os.close(fd)
+        try:
+            shutil.copy2(target / "release" / "gate-checks", temp)
+            os.replace(temp, binary)
+        finally:
+            if os.path.exists(temp):
+                os.unlink(temp)
+
+
+def gate_checks_lanes():
+    if not (GATE_CHECKS / "Cargo.toml").is_file():
+        return None
+    build = (GATE_CHECKS_BUILD, [sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--build-gate-checks"])
+    binary = str(gate_checks_binary())
+    return [[build, (seconds, [binary, *args])] for seconds, args in GATE_CHECKS_RUNS]
 
 
 def without_xcode_shim_paths(env):
@@ -148,7 +213,7 @@ def plan(paths):
 
     seconds, cmd = CARGO_CHECK
     cargo = [(seconds, cmd.split() + package_args(rust))] if rust else []
-    solo = [[step] for step in selected(SOLO_STEPS)]
+    solo = gate_checks_lanes() or [[step] for step in selected(SOLO_STEPS)]
     return [list(selected(STEPS)), cargo] + solo + [[step] for step in contract_steps(paths)]
 
 
@@ -543,6 +608,8 @@ def main():
 
 if __name__ == "__main__":
     try:
+        if sys.argv[1:] == ["--build-gate-checks"]:
+            sys.exit(build_gate_checks())
         main()
     except TrunkRed as error:
         sys.exit(f"land-gate: refused: {error}")
