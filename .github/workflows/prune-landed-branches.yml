@@ -9,6 +9,8 @@ name: Prune landed branches
 # - its tip commit is at least 24 hours old;
 # - no open pull request has it as head or base;
 # - its tip is still the commit checked when the deletion is sent.
+# At most MAX_DELETIONS (25) branches are deleted a run; past that the job
+# logs that it stopped at the cap, and the next run takes the rest.
 # Each deletion is logged as `DELETED <branch> <tip sha>` in the job output and
 # the job summary, so a wrongly deleted branch can be pushed back from that sha.
 # A branch name with characters outside [A-Za-z0-9._/-] is skipped, not
@@ -47,9 +49,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          MAX_DELETIONS: 25
         run: |
           set -euo pipefail
           cutoff=$(( $(date +%s) - 86400 ))
+          deleted=0
           printf '## Prune landed branches\n\nDry run: %s\n\n' "$DRY_RUN" >> "$GITHUB_STEP_SUMMARY"
           echo 'A branch landed by fast-forward shows nothing in `git cherry`, so it is never deleted here; delete it by hand.' >> "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"
@@ -83,6 +87,13 @@ jobs:
               echo "SKIPPED $branch: it moved from $tip to $current"
               continue
             fi
+            if [ "$deleted" -ge "$MAX_DELETIONS" ]; then
+              line="STOPPED at the cap of $MAX_DELETIONS deletions a run; the next run takes the rest"
+              echo "$line"
+              echo "- $line" >> "$GITHUB_STEP_SUMMARY"
+              break
+            fi
+            deleted=$((deleted + 1))
             if [ "$DRY_RUN" = true ]; then
               line="WOULD DELETE $branch $tip"
             else

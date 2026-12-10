@@ -5748,6 +5748,8 @@ fn prune_landed_branches_writes_only_contents_reads_pull_requests_and_runs_no_py
         "if [ -n \"$(git rev-list --merges \"origin/trunk..$tip\")\" ]; then",
         "gh pr list --state open --head \"$branch\" --json number --jq length",
         "line=\"DELETED $branch $tip\"",
+        "MAX_DELETIONS: 25\n",
+        "if [ \"$deleted\" -ge \"$MAX_DELETIONS\" ]; then",
         ">> \"$GITHUB_STEP_SUMMARY\"",
     ] {
         assert!(prune.contains(guard), "prune lacks the guard {guard}");
@@ -5816,6 +5818,7 @@ fn prune_landed_branches_deletes_only_old_branches_whose_every_commit_is_on_trun
     let mut landed_on_trunk = Vec::new();
     for (branch, date, commits) in [
         ("landed", old, &["landed"][..]),
+        ("landed-too", old, &["landed-too"][..]),
         ("fresh", fresh, &["fresh"][..]),
         ("unlanded", old, &["unlanded"][..]),
         ("partial", old, &["partial-on", "partial-off"][..]),
@@ -5904,7 +5907,7 @@ esac
         base.join("bin").display(),
         std::env::var("PATH").unwrap()
     );
-    let run = |dry_run: &str| {
+    let run = |dry_run: &str, cap: &str| {
         let (log, summary) = (base.join("gh.log"), base.join("summary.md"));
         let _ = fs::remove_file(&log);
         let _ = fs::remove_file(&summary);
@@ -5916,6 +5919,7 @@ esac
             .env("GH_REPO", "Langspan/LangSpan.dev")
             .env("GH_TOKEN", "dummy")
             .env("DRY_RUN", dry_run)
+            .env("MAX_DELETIONS", cap)
             .env("ORIGIN", &origin)
             .env("FAKE_LOG", &log)
             .env("GITHUB_STEP_SUMMARY", &summary)
@@ -5928,19 +5932,19 @@ esac
             fs::read_to_string(&summary).unwrap(),
         )
     };
-    let (landed, moved) = (&tips["landed"], &tips["moved"]);
+    let (landed, landed_too, moved) = (&tips["landed"], &tips["landed-too"], &tips["moved"]);
 
-    let (stdout, deletions, summary) = run("false");
+    let (stdout, deletions, summary) = run("false", "25");
     assert_eq!(
         stdout,
         format!(
-            "DELETED landed {landed}\nSKIPPED moved: it moved from {moved} to {}\n",
+            "DELETED landed {landed}\nDELETED landed-too {landed_too}\nSKIPPED moved: it moved from {moved} to {}\n",
             "f".repeat(40)
         )
     );
     assert_eq!(
         deletions,
-        "DELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed\n"
+        "DELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed\nDELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed-too\n"
     );
     assert!(
         summary.starts_with(
@@ -5949,18 +5953,30 @@ esac
         "{summary}"
     );
     assert!(
-        summary.ends_with(&format!("- `DELETED landed {landed}`\n")),
+        summary.ends_with(&format!("- `DELETED landed-too {landed_too}`\n")),
         "{summary}"
     );
 
-    let (stdout, deletions, summary) = run("true");
+    let (stdout, deletions, summary) = run("false", "1");
+    let cap = "STOPPED at the cap of 1 deletions a run; the next run takes the rest";
+    assert_eq!(stdout, format!("DELETED landed {landed}\n{cap}\n"));
+    assert_eq!(
+        deletions,
+        "DELETE repos/Langspan/LangSpan.dev/git/refs/heads/landed\n"
+    );
+    assert!(
+        summary.ends_with(&format!("- `DELETED landed {landed}`\n- {cap}\n")),
+        "{summary}"
+    );
+
+    let (stdout, deletions, summary) = run("true", "25");
     assert!(
         stdout.starts_with(&format!("WOULD DELETE landed {landed}\n")),
         "{stdout}"
     );
     assert_eq!(deletions, "");
     assert!(
-        summary.ends_with(&format!("- `WOULD DELETE landed {landed}`\n")),
+        summary.ends_with(&format!("- `WOULD DELETE landed-too {landed_too}`\n")),
         "{summary}"
     );
     let _ = fs::remove_dir_all(&base);
