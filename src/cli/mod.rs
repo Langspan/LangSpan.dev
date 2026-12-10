@@ -26,7 +26,7 @@ use crate::hook::{self, Config};
 use crate::install::Vendor;
 use langspan_core::{Command, Outcome};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 pub fn run_demo(executable: &Path, out: &mut dyn std::io::Write) -> Result<(), crate::Error> {
     crate::cli::demo::run(executable, out, |input, config| {
@@ -61,7 +61,7 @@ pub fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
         return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055). On native Windows, start each agent by hand.".into());
     }
     let cwd = std::env::current_dir()?.canonicalize()?;
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + crate::tmux::TmuxEnv::current().call_timeout();
     let git = if cwd.ancestors().any(|dir| dir.join(".git").exists()) {
         Some(crate::git::identity(&cwd, deadline)?)
     } else {
