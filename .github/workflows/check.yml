@@ -356,6 +356,19 @@ jobs:
         env:
           LANGSPAN_CHECK_LANE: lint
         run: sh scripts/check.sh
+      # tools/gate-checks, the landing gate's ratchet and content checks, is
+      # a workspace of its own (Cargo.toml excludes it), so the workspace's
+      # format, lint and tests never reach it. check.sh audits its lockfile
+      # in the build job. Its target directory is its own, outside the
+      # checkout and the cache.
+      - name: Check tools/gate-checks
+        if: steps.changes.outputs.code == 'true'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/gate-checks
+        run: |
+          cargo fmt --manifest-path tools/gate-checks/Cargo.toml --all -- --check
+          cargo clippy --manifest-path tools/gate-checks/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path tools/gate-checks/Cargo.toml --locked
       # As the build job, except that clippy builds no langspan binary: what
       # shows this run linted is langspan-core's lint output.
       - name: Prune the build cache and check its size

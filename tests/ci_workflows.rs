@@ -1975,6 +1975,44 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
 }
 
 #[test]
+fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outside_the_workspace() {
+    let text = workflow("check.yml");
+    let lint = job(&text, "linux-lint");
+    let step = steps(&lint)
+        .into_iter()
+        .find(|step| step.contains("- name: Check tools/gate-checks\n"))
+        .expect("linux-lint has a Check tools/gate-checks step");
+    for line in [
+        "if: steps.changes.outputs.code == 'true'\n",
+        "CARGO_TARGET_DIR: ${{ runner.temp }}/gate-checks\n",
+        "cargo fmt --manifest-path tools/gate-checks/Cargo.toml --all -- --check\n",
+        "cargo clippy --manifest-path tools/gate-checks/Cargo.toml --all-targets --locked -- -D warnings\n",
+        "cargo test --manifest-path tools/gate-checks/Cargo.toml --locked\n",
+    ] {
+        assert!(
+            step.contains(line),
+            "the gate-checks step lacks {line}:\n{step}"
+        );
+    }
+    let check = read("scripts/check.sh");
+    let portable = check
+        .split("if [ \"$portable\" = true ]; then\n")
+        .nth(1)
+        .expect("check.sh has a portable block");
+    let real = portable
+        .find("  cargo audit --deny warnings $audit_flags\n")
+        .expect("check.sh audits Cargo.lock");
+    let tool = portable
+        .find("  cargo audit --deny warnings $audit_flags --file tools/gate-checks/Cargo.lock\n")
+        .expect("check.sh audits tools/gate-checks/Cargo.lock in its portable block");
+    assert!(real < tool && tool < portable.find("\nfi\n").unwrap());
+    assert!(
+        read("Cargo.toml").contains("exclude = [\"tools/gate-checks\"]"),
+        "tools/gate-checks joined the workspace; drop its separate checks"
+    );
+}
+
+#[test]
 fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     let text = workflow("check.yml");
     assert!(text.contains(

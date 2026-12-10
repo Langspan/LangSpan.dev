@@ -173,6 +173,8 @@ if [ "$portable" = true ]; then
   audit_flags=$(python3 -I -B "$policy_scripts/advisory-ignores.py" --audit-flags)
   # shellcheck disable=SC2086 # each flag and id is one word
   cargo audit --deny warnings $audit_flags
+  # shellcheck disable=SC2086 # each flag and id is one word
+  cargo audit --deny warnings $audit_flags --file tools/gate-checks/Cargo.lock
   # The advisory dry run (check.yml's advisory_dry_run input): the same
   # audit on a lockfile with a known advisory, so the lane fails here as it
   # would on a new one, without one on main.
