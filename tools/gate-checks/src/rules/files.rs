@@ -158,15 +158,23 @@ fn restore_from(label: &str, rev: &str) -> String {
 }
 
 fn deleted_table(root: &str) -> Vec<String> {
-    let (bases, _) = bases(root);
+    let (bases, resolved) = bases(root);
     let had = bases
         .iter()
         .find(|(_, rev)| ceilings_at(root, rev).is_some());
+    let in_history = || {
+        git(
+            root,
+            &["log", "-1", "--format=%H", "HEAD", "--", FILE_CEILINGS],
+        )
+        .is_some_and(|sha| !py::strip(&sha).is_empty())
+    };
     match had {
         Some((label, rev)) => vec![format!(
             "{FILE_CEILINGS}: missing, but {label} has it; ceilings only go down: restore it with `git checkout {} -- {FILE_CEILINGS}`",
             restore_from(label, rev)
         )],
+        None if !resolved && in_history() => vec![format!("{FILE_CEILINGS}: {NO_BASE}")],
         None => Vec::new(),
     }
 }
