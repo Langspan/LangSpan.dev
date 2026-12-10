@@ -219,15 +219,13 @@ printf '%s|%s|%s|%s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-
     support::git(&root, &["commit", "-qam", "change rust"]);
     let path = format!("{}:/usr/bin:/bin", bin.display());
     let log = root.join("cargo-env.log");
+    let sdk = existing_sdk_path_full_xcode_shim_accepts();
     let homebrew = [
-        ("SDKROOT", existing_sdk_path_full_xcode_shim_accepts()),
+        ("SDKROOT", sdk),
         ("CPATH", "/usr/local/include"),
         ("LIBRARY_PATH", "/usr/local/lib"),
     ];
-    let exported = format!(
-        "{}|/usr/local/include|/usr/local/lib",
-        existing_sdk_path_full_xcode_shim_accepts()
-    );
+    let exported = format!("{sdk}|/usr/local/include|/usr/local/lib");
     for (given, expected) in [
         (&[][..], "unset|unset|unset"),
         (&[("SDKROOT", "")][..], "|unset|unset"),
