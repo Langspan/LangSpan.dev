@@ -1,6 +1,7 @@
 pub mod comments;
 pub mod common;
 pub mod exec_modes;
+pub mod files;
 pub mod registries;
 pub mod restricted;
 pub mod simple;
@@ -26,6 +27,7 @@ pub fn run_all(ws: &Workspace) -> Outcome {
         suppressions::check(ws)?,
         comments::check(root)?,
         registries::check(root)?,
+        files::check(root)?,
     ];
     let (mut failures, mut improvements) = (Vec::new(), Vec::new());
     for (f, i) in results {
@@ -37,7 +39,7 @@ pub fn run_all(ws: &Workspace) -> Outcome {
 
 type Tighten = fn(&str) -> Result<(), String>;
 
-pub const TIGHTEN: [(&str, Tighten); 13] = [
+pub const TIGHTEN: [(&str, Tighten); 14] = [
     (simple::SRC_TOP_LEVEL, simple::tighten_src_top_level),
     (simple::LIB_ALIASES, simple::tighten_lib_aliases),
     (simple::SCRIPTS_OWNERS, simple::tighten_scripts_owners),
@@ -51,6 +53,7 @@ pub const TIGHTEN: [(&str, Tighten); 13] = [
     (suppressions::SUPPRESSIONS, suppressions::tighten),
     (comments::COMMENTS, comments::tighten),
     (registries::REGISTRIES, registries::tighten),
+    (files::FILE_CEILINGS, files::tighten),
 ];
 
 fn tighten_string_errors(root: &str) -> Result<(), String> {

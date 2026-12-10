@@ -1,0 +1,142 @@
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const BINARY: &str = env!("CARGO_BIN_EXE_gate-checks");
+const TABLE: &str = "scripts/ratchets/file-ceilings.tsv";
+
+struct Tree(PathBuf);
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl Tree {
+    fn new(name: &str, table: &str) -> Tree {
+        let root = std::env::temp_dir().join(format!("gate-checks-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("scripts/ratchets")).expect("make the tree");
+        let tree = Tree(root);
+        tree.write(TABLE, table);
+        tree.write("Cargo.toml", "[package]\nname = \"planted\"\n");
+        tree.git(&["init", "-q"]);
+        tree
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let full = self.0.join(path);
+        std::fs::create_dir_all(full.parent().expect("a parent")).expect("make the parent");
+        std::fs::write(full, text).expect("write the file");
+    }
+
+    fn git(&self, args: &[&str]) {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(&self.0)
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .status()
+            .expect("run git");
+        assert!(status.success(), "git {args:?}");
+    }
+
+    fn ratchets(&self, args: &[&str]) -> Output {
+        Command::new(BINARY)
+            .arg("ratchets")
+            .args(args)
+            .arg(path(&self.0))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .expect("run gate-checks ratchets")
+    }
+
+    fn table(&self) -> String {
+        std::fs::read_to_string(self.0.join(TABLE)).expect("read the table")
+    }
+}
+
+fn path(root: &Path) -> &str {
+    root.to_str().expect("a UTF-8 temp dir")
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn a_python_file_past_the_ceiling_fails_naming_every_python_file() {
+    let tree = Tree::new("py-grows", "# shrink only\npython_files\t1\n");
+    tree.write("scripts/old.py", "print(1)\n");
+    tree.git(&["add", "scripts/old.py"]);
+    let at_ceiling = tree.ratchets(&["--check"]);
+    assert_eq!(at_ceiling.status.code(), Some(0), "{at_ceiling:?}");
+    assert!(stdout(&at_ceiling).ends_with("ratchets: 0 failed, 0 can be tightened\n"));
+
+    tree.write("tools/new.py", "print(2)\n");
+    let grown = tree.ratchets(&["--check"]);
+    assert_eq!(grown.status.code(), Some(1), "{grown:?}");
+    let report = stdout(&grown);
+    assert!(
+        report.contains(&format!(
+            "FAILED: {TABLE}: 2 Python files, ceiling 1; write new tooling in Rust"
+        )),
+        "{report}"
+    );
+    assert!(report.contains("scripts/old.py, tools/new.py"), "{report}");
+}
+
+#[test]
+fn ignored_and_non_python_files_do_not_count() {
+    let tree = Tree::new("py-ignored", "python_files\t0\n");
+    tree.write(".gitignore", "build/\n");
+    tree.write("build/generated.py", "print(1)\n");
+    tree.write("scripts/tool.pyc", "\n");
+    tree.write("scripts/check.sh", "true\n");
+    let output = tree.ratchets(&["--check"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
+fn a_deleted_python_file_tightens_the_ceiling_and_never_raises_it() {
+    let tree = Tree::new("py-shrinks", "# keep me\npython_files\t3\n");
+    tree.write("a.py", "\n");
+    let loose = tree.ratchets(&["--check"]);
+    assert_eq!(loose.status.code(), Some(0), "{loose:?}");
+    assert!(
+        stdout(&loose).contains(&format!(
+            "improved: {TABLE}: python_files is 1, ceiling 3; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten {TABLE}`"
+        )),
+        "{loose:?}"
+    );
+    let tightened = Command::new(BINARY)
+        .args(["ratchets", "--tighten", TABLE, "--root", path(&tree.0)])
+        .output()
+        .expect("run --tighten");
+    assert_eq!(tightened.status.code(), Some(0), "{tightened:?}");
+    assert_eq!(tree.table(), "# keep me\npython_files\t1\n");
+
+    tree.write("b.py", "\n");
+    tree.write("c.py", "\n");
+    let raised = Command::new(BINARY)
+        .args(["ratchets", "--tighten", TABLE, "--root", path(&tree.0)])
+        .output()
+        .expect("run --tighten");
+    assert_eq!(raised.status.code(), Some(0), "{raised:?}");
+    assert_eq!(tree.table(), "# keep me\npython_files\t1\n");
+}
+
+#[test]
+fn a_malformed_row_stops_the_check() {
+    let tree = Tree::new("py-malformed", "python_files 3\n");
+    let output = tree.ratchets(&["--check"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(&format!(
+            "ratchets: {TABLE}:1: expected `python_files\\tN`, tab-separated"
+        )),
+        "{output:?}"
+    );
+}
