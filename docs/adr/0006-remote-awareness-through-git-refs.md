@@ -76,14 +76,19 @@ ago, so it is not shown. A publication's age is the time since this daemon
 saw the number rise.
 
 Each publishing workspace keeps, in memory only, one baseline per sender: the
-number its last successful pass read and when, on this machine's
+number its last successful fetch read and when, on this machine's
 sleep-inclusive monotonic clock. A publication is passed on only when its
 number is higher than the baseline and the baseline was read no more than 10
 minutes earlier; otherwise the read only sets the baseline. So the first read
 after the daemon starts, after the workspace enables sharing again or is
 removed and added again, after the remote's URL changes, or after a gap of
-more than 10 minutes without a successful pass (an outage, or the machine
-asleep) shows nothing, and a rise made meanwhile is not shown. A sender whose
+more than 10 minutes without a successful fetch (an outage, or the machine
+asleep) shows nothing, and a rise made meanwhile is not shown. A disabled
+workspace's baselines are cleared at every pass, even while a failure backoff
+holds its fetches, so enabling again always starts over. A disable and
+enable that both fall inside one pass interval (5 seconds by default) may go
+unseen; a rise made in between then shows an age understated by at most
+about that interval. A sender whose
 ref is gone from a complete listing loses its baseline. The cost is that a
 live sender appears one publication later, within the 2-minute republication
 interval. A machine whose participant ID changed reads its old participant's

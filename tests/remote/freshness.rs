@@ -203,6 +203,52 @@ fn an_advance_made_while_sharing_was_off_is_not_shown_after_enabling_again() {
 }
 
 #[test]
+fn disabling_and_enabling_again_during_a_fetch_backoff_still_resets_the_baseline() {
+    let mut w = World::new();
+    join(&w.alice, "Alice", "en-a");
+    edit_and_wait_for_the_publish_pass(&w, &w.alice, "alice-1", "src/api.rs");
+    join(&w.bob, "Bob", "en-b");
+    edit_and_wait_for_the_publish_pass(&w, &w.bob, "bob-1", "src/one.rs");
+    edit_and_wait_for_the_publish_pass(&w, &w.alice, "alice-1", "src/later.rs");
+    w.bob
+        .wait_for("Alice after her sequence advanced", |state| {
+            names_in_current_generation(state) == ["Alice"]
+        });
+
+    git(
+        &w.bob.clone,
+        &["config", "remote.origin.uploadpack", "false"],
+    );
+    w.bob
+        .wait_for_log("Bob's fetch backing off for 30 s", |log| {
+            log.contains("\"retry_in_ms\":30000")
+        });
+    git(
+        &w.bob.clone,
+        &["config", "--unset", "remote.origin.uploadpack"],
+    );
+    let (code, text) = w
+        .bob
+        .cli(&["remote", "disable", "app", "--request-id", "dis-b"]);
+    assert_eq!(code, 0, "{text}");
+    edit_and_wait_for_the_publish_pass(&w, &w.alice, "alice-1", "src/while-bob-was-off.rs");
+    stop_after_last_push_recorded(&mut w, |w| &mut w.alice);
+    join(&w.bob, "Bob", "en-b2");
+    assert_eq!(
+        w.bob.status()["remote_links"]["app"]["withdrawn"],
+        false,
+        "the re-enable landed inside the backoff, before any withdrawal pass"
+    );
+
+    edit_and_wait_for_the_publish_pass(&w, &w.bob, "bob-1", "src/two.rs");
+    edit_and_wait_for_the_publish_pass(&w, &w.bob, "bob-1", "src/three.rs");
+
+    let state = w.bob.status();
+    assert!(names_in_current_generation(&state).is_empty(), "{state:#}");
+    assert_not_briefed_about_alice(&w.bob, "bob-1");
+}
+
+#[test]
 fn a_machine_whose_participant_changed_is_not_briefed_about_its_old_one() {
     let mut w = World::new();
     join(&w.alice, "Alice", "en-a");

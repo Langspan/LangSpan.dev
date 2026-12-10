@@ -314,18 +314,6 @@ pub struct Received {
 /// it, within the horizon (ADR 0006). An unreadable publication is skipped;
 /// one bad teammate does not hide the others. Both namespaces are read; a
 /// participant found in both is taken at the higher sequence.
-pub fn fetch(
-    root: &Path,
-    link: &RemoteLink,
-    baselines: &mut Baselines,
-    deadline: Instant,
-) -> Result<Received, String> {
-    fetch_for_pass(root, link, baselines, deadline).map_err(|error| match error {
-        git::ref_lock::FetchError::Git(error) => error.to_string(),
-        git::ref_lock::FetchError::Locked(lock) => lock.detail(),
-    })
-}
-
 pub(crate) fn fetch_for_pass(
     root: &Path,
     link: &RemoteLink,
@@ -400,20 +388,6 @@ pub(crate) fn fetch_for_pass(
             }
         }
     }
-    let remote_url = line(git::output(
-        root,
-        &["remote", "get-url", &link.remote],
-        deadline,
-        4096,
-    )?)
-    .ok()
-    .flatten();
-    if baselines.remote_url != remote_url {
-        *baselines = Baselines {
-            remote_url,
-            ..Baselines::default()
-        };
-    }
     let publications = baselines.advanced(held.into_values(), crate::time::clock::now_ms());
     if complete {
         baselines
@@ -428,7 +402,7 @@ pub(crate) fn fetch_for_pass(
 }
 
 #[derive(Debug, Default)]
-pub struct Baselines {
+pub(crate) struct Baselines {
     remote_url: Option<String>,
     read: std::collections::BTreeMap<String, BaselineRead>,
 }
@@ -440,6 +414,29 @@ struct BaselineRead {
 }
 
 impl Baselines {
+    pub(crate) fn follow_remote_url(
+        &mut self,
+        root: &Path,
+        link: &RemoteLink,
+        deadline: Instant,
+    ) -> Result<(), String> {
+        let said = git::output(root, &["remote", "get-url", &link.remote], deadline, 4096)
+            .map_err(|error| {
+                format!(
+                    "could not read the URL of Git remote {:?}: {error}",
+                    link.remote
+                )
+            })?;
+        let remote_url = line(said)?;
+        if self.remote_url != remote_url {
+            *self = Self {
+                remote_url,
+                ..Self::default()
+            };
+        }
+        Ok(())
+    }
+
     fn advanced(
         &mut self,
         read_now: impl Iterator<Item = Publication>,

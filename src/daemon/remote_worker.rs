@@ -204,6 +204,7 @@ fn remote_pass(
         super::coordinator_wire_id(kind, &[&link.workspace_id, subject, &generation])
     };
     let deadline = Instant::now() + REMOTE_DEADLINE;
+    baselines.follow_remote_url(root, link, deadline)?;
     let received = crate::git::remote::fetch_for_pass(root, link, baselines, deadline)?;
     let mut rejected = Vec::new();
     for publication in received.publications {
@@ -439,6 +440,9 @@ pub(super) fn remote_worker(
             };
             let root = Path::new(&workspace.root);
             let entry = linked.entry(workspace_id.clone()).or_default();
+            if !link.enabled {
+                entry.baselines = Default::default();
+            }
             if !entry.backoff.due(Instant::now()) {
                 continue;
             }
@@ -448,7 +452,6 @@ pub(super) fn remote_worker(
                 continue;
             } else {
                 entry.seen.clear();
-                entry.baselines = Default::default();
                 entry.last_publish = None;
                 remote_withdraw(
                     &sender,
