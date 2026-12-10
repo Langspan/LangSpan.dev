@@ -2013,6 +2013,52 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
 }
 
 #[test]
+fn every_caller_runs_gate_checks_built_by_the_tier1_entry_point_and_no_python_check() {
+    let build = "tier1 = runpy.run_path(sys.argv[1]); tier1[\"build_gate_checks\"](timeout=600); print(tier1[\"gate_checks_binary\"]())";
+    let blocklist = "--blocklist \"$policy_scripts/content-blocklist.txt\" .";
+    for (path, runs) in [
+        (
+            "scripts/check.sh",
+            vec![format!("gate_checks content --committed {blocklist}")],
+        ),
+        (
+            "scripts/land-gate.sh",
+            vec![
+                format!("step \"content check\" gate_checks content --committed {blocklist}"),
+                "run_step \"ratchets\" gate_checks ratchets --check .".to_owned(),
+            ],
+        ),
+        (
+            ".github/workflows/content.yml",
+            vec!["\"$gate_checks\" content --committed --text-env PR_TITLE --text-env PR_BODY --blocklist scripts/content-blocklist.txt .".to_owned()],
+        ),
+        (
+            ".github/workflows/ratchet-tighten.yml",
+            vec!["\"$gate_checks\" ratchets --tighten --all".to_owned()],
+        ),
+    ] {
+        let text = read(path);
+        assert!(text.contains(build), "{path} does not build gate-checks through land-tier1.py");
+        for run in runs {
+            assert!(text.contains(&run), "{path} lacks {run}");
+        }
+        for python in ["ratchets.py", "content-check.py"] {
+            assert!(!text.contains(python), "{path} still runs {python}");
+        }
+    }
+    for name in ["content.yml", "ratchet-tighten.yml"] {
+        let text = workflow(name);
+        let install = text
+            .find("rustup toolchain install\n")
+            .unwrap_or_else(|| panic!("{name} installs no toolchain"));
+        assert!(
+            install < text.find(build).unwrap(),
+            "{name} builds before it installs"
+        );
+    }
+}
+
+#[test]
 fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     let text = workflow("check.yml");
     assert!(text.contains(

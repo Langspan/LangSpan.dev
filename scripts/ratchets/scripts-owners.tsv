@@ -24,7 +24,7 @@ scripts/ci-trunk-sync.py	checks	.github/workflows/trunk-sync.yml
 scripts/cla.py	git	.github/workflows/cla.yml
 scripts/claims.py	checks	tests/claims.rs
 scripts/content-blocklist.txt	checks	scripts/content-check.py
-scripts/content-check.py	checks	.github/workflows/content.yml
+scripts/content-check.py	checks	tests/content_check.rs
 scripts/coverage-baseline.tsv	checks	scripts/coverage-report.py
 scripts/coverage-report.py	checks	scripts/coverage.sh
 scripts/coverage.sh	checks	.github/workflows/coverage.yml

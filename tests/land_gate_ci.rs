@@ -289,10 +289,16 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
     fs::create_dir_all(&root).unwrap();
     fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
     fs::write(
-        root.join("content-check.py"),
-        "print('ran')\nraise SystemExit(3)\n",
+        root.join("land-tier1.py"),
+        "from pathlib import Path\n\
+         def build_gate_checks(timeout):\n    pass\n\
+         def gate_checks_binary():\n    return Path(__file__).with_name('gate-checks')\n",
     )
     .unwrap();
+    support::write_prewarmed_executable(
+        root.join("gate-checks"),
+        "#!/bin/sh\n[ \"$1 $2\" = 'content --committed' ] || exit 9\necho ran\nexit 3\n",
+    );
     let full = Command::new("sh")
         .arg("land-gate.sh")
         .current_dir(&root)
