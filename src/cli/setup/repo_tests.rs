@@ -135,6 +135,12 @@ fn an_accepted_quarantine_offer_names_the_file_and_creates_an_empty_list() {
     fs::write(case.0.join(QUARANTINE), kept).unwrap();
     assert!(!create::quarantine(&case.0).unwrap());
     assert_eq!(fs::read(case.0.join(QUARANTINE)).unwrap(), kept);
+    let mut left: Vec<_> = fs::read_dir(case.0.join(".langspan"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["land.json", "quarantine.json"]);
 }
 
 #[test]

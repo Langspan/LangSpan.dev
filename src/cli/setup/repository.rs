@@ -288,7 +288,7 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
             println!("Created {POLICY} and {QUARANTINE}. Review and commit both on {onto}.");
         } else {
             println!(
-                "Created {POLICY} and kept the existing {QUARANTINE}. Review and commit both on {onto}."
+                "Created {POLICY} and kept the existing {QUARANTINE}; check that it lists version 1 entries before you commit both on {onto}."
             );
         }
     }

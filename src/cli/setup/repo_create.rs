@@ -13,13 +13,18 @@ pub(super) fn policy(root: &Path, bytes: &[u8]) -> Result<(), Error> {
 }
 
 pub(super) fn quarantine(root: &Path) -> Result<bool, Error> {
-    let path = root.join(".langspan").join("quarantine.json");
-    if fs::symlink_metadata(&path).is_ok() {
-        return Ok(false);
-    }
     let empty = crate::install::json_bytes(&serde_json::json!({"version": 1, "tests": []}))?;
-    new_file(root, "quarantine.json", &empty)?;
-    Ok(true)
+    match new_file(root, "quarantine.json", &empty) {
+        Ok(()) => Ok(true),
+        Err(error) if already_exists(&error) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn already_exists(error: &Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|error| error.kind() == std::io::ErrorKind::AlreadyExists)
 }
 
 fn temporary() -> String {
@@ -60,7 +65,7 @@ fn new_file(root: &Path, file: &str, bytes: &[u8]) -> Result<(), Error> {
     let result = (|| -> Result<(), Error> {
         stage.write_all(bytes)?;
         stage.sync_all()?;
-        linkat(&dir, name.as_str(), &dir, file, AtFlags::empty())?;
+        linkat(&dir, name.as_str(), &dir, file, AtFlags::empty()).map_err(std::io::Error::from)?;
         Ok(())
     })();
     let cleanup = unlinkat(&dir, name.as_str(), AtFlags::empty());
