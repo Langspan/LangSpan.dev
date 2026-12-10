@@ -208,6 +208,56 @@ fn queue_cancel_and_doctor_against_a_coordinator() {
     );
 }
 
+#[test]
+fn doctor_suggests_request_ids_within_the_cap_for_a_128_character_workspace_id() {
+    let base = Base::new();
+    let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut daemon, &base.home())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("daemon")
+        .arg("--state-dir")
+        .arg(support::socket_fits(base.state()))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let _daemon = support::Owned::spawn(&mut daemon);
+    support::daemon_ready(&base.state());
+    let id = "w".repeat(128);
+    let gone = base.0.join("gone-long");
+    fs::create_dir(&gone).unwrap();
+    base.stdout(&[
+        "workspace",
+        "add",
+        &id,
+        gone.to_str().unwrap(),
+        "--request-id",
+        "r-long",
+    ]);
+    fs::remove_dir(&gone).unwrap();
+    let text = base.stdout_any(&["doctor"]);
+    let line = line_with(&text, &format!("Workspace {id}: its root"));
+    let suggested: Vec<&str> = line
+        .split("--request-id '")
+        .skip(1)
+        .filter_map(|rest| rest.split_once('\'').map(|(request_id, _)| request_id))
+        .collect();
+    assert_eq!(suggested.len(), 2, "{line}");
+    for request_id in &suggested {
+        assert!(
+            (1..=128).contains(&request_id.len()),
+            "a suggested request ID must pass the 128-character cap: {request_id}"
+        );
+    }
+    support::owner_grants(&base.state(), true);
+    base.stdout(&[
+        "workspace",
+        "remove",
+        &id,
+        "--apply",
+        "--request-id",
+        suggested[1],
+    ]);
+}
+
 fn id_and_root_hash(id: &str, root: &str) -> String {
     use sha2::Digest;
     let digest = sha2::Sha256::digest(format!("{id}\0{root}").as_bytes());

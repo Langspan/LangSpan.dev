@@ -557,19 +557,43 @@ fn typed_at_a_script_pseudo_terminal_after_the_prompt(
         .spawn()
         .unwrap();
     let (mut stdin, mut stdout) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-    let mut shown = Vec::new();
-    let mut chunk = [0u8; 4096];
-    loop {
-        let read = std::io::Read::read(&mut stdout, &mut chunk).unwrap();
-        shown.extend_from_slice(&chunk[..read]);
-        if read == 0 || String::from_utf8_lossy(&shown).contains("as the owner: ") {
-            break;
+    let (chunks, received) = std::sync::mpsc::channel::<Vec<u8>>();
+    let reader = std::thread::spawn(move || {
+        let mut chunk = [0u8; 4096];
+        while let Ok(read @ 1..) = std::io::Read::read(&mut stdout, &mut chunk) {
+            if chunks.send(chunk[..read].to_vec()).is_err() {
+                break;
+            }
         }
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let mut shown = Vec::new();
+    let mut read_until = |done: &dyn Fn(&[u8]) -> bool, shown: &mut Vec<u8>| loop {
+        if done(shown) {
+            return true;
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match received.recv_timeout(left) {
+            Ok(chunk) => shown.extend_from_slice(&chunk),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return false,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                let _ = child.kill();
+                panic!(
+                    "the command under `script` did not finish within 60 s; its terminal showed:\n{}",
+                    String::from_utf8_lossy(shown)
+                );
+            }
+        }
+    };
+    let prompted = |shown: &[u8]| String::from_utf8_lossy(shown).contains("as the owner: ");
+    if read_until(&prompted, &mut shown) {
+        let _ = stdin.write_all(answer);
+        let _ = stdin.flush();
     }
-    let _ = stdin.write_all(answer);
-    let _ = stdin.flush();
-    std::io::Read::read_to_end(&mut stdout, &mut shown).unwrap();
-    drop(stdin);
+    let stdin_open_until_exit_because_macos_script_passes_eof_before_the_answer = stdin;
+    read_until(&|_: &[u8]| false, &mut shown);
+    drop(stdin_open_until_exit_because_macos_script_passes_eof_before_the_answer);
+    reader.join().unwrap();
     child.wait().unwrap();
     String::from_utf8_lossy(&shown).into_owned()
 }

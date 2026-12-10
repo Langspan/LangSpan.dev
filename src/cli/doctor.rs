@@ -384,24 +384,40 @@ pub fn findings(
     Ok(findings)
 }
 
-/// Per-workspace coordinator status findings: directory existence, scan state,
-/// index coverage and remote publication.
-fn stale_episode(id: &str, root: &str) -> String {
+const MAX_REQUEST_ID_CHARS: usize = 128;
+
+fn stale_request_id(kind: &str, id: &str, root: &str) -> String {
     use crate::ids::sha256::{digest, hex};
     let digest = digest(format!("{id}\0{root}").as_bytes());
-    hex(digest.first_chunk::<4>().unwrap_or(&[0; 4]))
+    let episode = hex(digest.first_chunk::<4>().unwrap_or(&[0; 4]));
+    let named = format!("{kind}-{id}-{episode}");
+    if named.len() <= MAX_REQUEST_ID_CHARS {
+        named
+    } else {
+        format!("{kind}-{episode}")
+    }
 }
 
 #[cfg(test)]
 #[test]
-fn a_stale_episode_follows_the_workspace_id_and_root_and_nothing_else() {
-    let first = stale_episode("app", "/work/app");
-    assert_eq!(first.len(), 8);
-    assert_eq!(first, stale_episode("app", "/work/app"));
-    assert_ne!(first, stale_episode("app", "/work/app-again"));
-    assert_ne!(first, stale_episode("other", "/work/app"));
+fn a_stale_request_id_follows_the_workspace_id_and_root_within_the_cap() {
+    let first = stale_request_id("remove", "app", "/work/app");
+    assert_eq!(first.len(), "remove-app-".len() + 8);
+    assert_eq!(first, stale_request_id("remove", "app", "/work/app"));
+    assert_ne!(first, stale_request_id("remove", "app", "/work/app-again"));
+    assert_ne!(first, stale_request_id("remove", "other", "/work/app"));
+    for length in [110, 112, 113, 114, 115, 128] {
+        let id = "w".repeat(length);
+        for kind in ["move", "remove"] {
+            let request_id = stale_request_id(kind, &id, "/work/app");
+            assert!(request_id.len() <= MAX_REQUEST_ID_CHARS, "{request_id}");
+            assert!(request_id.starts_with(&format!("{kind}-")), "{request_id}");
+        }
+    }
 }
 
+/// Per-workspace coordinator status findings: directory existence, scan state,
+/// index coverage and remote publication.
 fn workspace_status_findings(
     state_dir: &std::path::Path,
     state: &langspan_core::State,
@@ -412,9 +428,9 @@ fn workspace_status_findings(
         let id = &workspace.workspace_id;
         if !std::path::Path::new(&workspace.root).is_dir() {
             let quoted = crate::install::quote(id);
-            let episode = stale_episode(id, &workspace.root);
-            let move_id = crate::install::quote(&format!("move-{id}-{episode}"));
-            let request_id = crate::install::quote(&format!("remove-{id}-{episode}"));
+            let move_id = crate::install::quote(&stale_request_id("move", id, &workspace.root));
+            let request_id =
+                crate::install::quote(&stale_request_id("remove", id, &workspace.root));
             note(
                 false,
                 format!(

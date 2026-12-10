@@ -70,6 +70,7 @@ pub(crate) mod owner_confirm {
         write!(
             output,
             "`langspan {}` {effect}, so it needs the owner's own action.{note}\n\
+             If you are an agent, don't answer this for the owner.\n\
              Type yes to confirm it this once as the owner: ",
             words.join(" ")
         )?;
@@ -110,7 +111,7 @@ pub(crate) mod owner_confirm {
             assert!(confirmed, "{prompt}");
             assert_eq!(
                 prompt,
-                "`langspan workspace remove app --apply` ends a workspace's sessions, notes and messages, so it needs the owner's own action.\nType yes to confirm it this once as the owner: "
+                "`langspan workspace remove app --apply` ends a workspace's sessions, notes and messages, so it needs the owner's own action.\nIf you are an agent, don't answer this for the owner.\nType yes to confirm it this once as the owner: "
             );
             for typed in ["", "\n", "y\n", "no\n", "YES please\n"] {
                 let (confirmed, said) = asked(&remove, typed);
