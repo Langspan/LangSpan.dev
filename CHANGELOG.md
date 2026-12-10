@@ -1,5 +1,69 @@
 # Changelog
 
+## [0.56.0](https://github.com/Langspan/LangSpan.dev/compare/v0.55.0...v0.56.0) (2026-12-10)
+
+
+### Features
+
+* **claude:** close a trunk-red issue only on green trunk CI ([e7eea45](https://github.com/Langspan/LangSpan.dev/commit/e7eea459b4c7e13f076eccd6cad3aa91b7d77b26))
+* **claude:** close issues as completed only on green trunk CI ([ae390ab](https://github.com/Langspan/LangSpan.dev/commit/ae390ab3961cdc1a80faeae19131bc8dffde1832))
+* **land-gate:** let only real reverts land while trunk is red ([3136237](https://github.com/Langspan/LangSpan.dev/commit/3136237965f8856d731fe4d25f36b338ca5100ea))
+* **land-gate:** refuse a Tier 1 landing while trunk-red is open ([8cd211c](https://github.com/Langspan/LangSpan.dev/commit/8cd211ccf1969f895cde1ad3b20e6f0ebf3de747))
+* **ratchets:** fail only when a count rises; tighten nightly ([4562cd5](https://github.com/Langspan/LangSpan.dev/commit/4562cd504b537b717ea004270d836ae0ed598228))
+* **ratchets:** tighten ceiling tables and lib-aliases; fix docstring ([8ac0349](https://github.com/Langspan/LangSpan.dev/commit/8ac034957bdbddc64141b86d296f38adc06c37ff))
+* **test-integrity:** add a tree-sitter parse engine for Rust diffs ([1038d8e](https://github.com/Langspan/LangSpan.dev/commit/1038d8ecb8af1f3bffa356ac803430a5833f465a))
+* **test-integrity:** close the parse engine's misses and fail closed when it is required ([50b207f](https://github.com/Langspan/LangSpan.dev/commit/50b207f4a96c307145be325e2f4c883572955792))
+* **test-integrity:** close the parse engine's remaining holes and measure noise ([f7c4cf1](https://github.com/Langspan/LangSpan.dev/commit/f7c4cf1e7f5bdc0a05bbdb2b8d1f90e95eb946e8))
+* **test-integrity:** require human approval of flagged changes ([2182cb5](https://github.com/Langspan/LangSpan.dev/commit/2182cb53f80fd922cddb79e1e0dcc852af39e971))
+
+
+### Bug fixes
+
+* **claude:** close no issue past the guard by newline, flags or a crash ([455e9b4](https://github.com/Langspan/LangSpan.dev/commit/455e9b413fdf8de72327557be3493cf0d8aa00fd))
+* **claude:** join split words, read GraphQL files and skip heredoc data ([2ef0de9](https://github.com/Langspan/LangSpan.dev/commit/2ef0de94f97b7b915c713d50f97971cd21e4ebcf))
+* **claude:** parse heredoc bodies as part of the command again ([95ffafc](https://github.com/Langspan/LangSpan.dev/commit/95ffafcf1763eaed8e85474c1558cae0463a8e2b))
+* **claude:** read continued lines, JSON bodies and comments in closes ([2a0aff7](https://github.com/Langspan/LangSpan.dev/commit/2a0aff7a36e7b74e6bd8a0d9acb5b28e46cb3b46))
+* **claude:** resolve heredoc bodies once, by where each one goes ([3597cb3](https://github.com/Langspan/LangSpan.dev/commit/3597cb34ec07153958c7b9f659f91f12cd63fe80))
+* **land-gate:** accept only exact reverts of the commit the issue names ([71cb887](https://github.com/Langspan/LangSpan.dev/commit/71cb8874b2f6b20bacf53d048515f9f51e45a801))
+* **land-gate:** give cargo the caller's empty SDKROOT back ([5bbb228](https://github.com/Langspan/LangSpan.dev/commit/5bbb2281bdb41abd9430655e005fdd648b05bb5f))
+* **land-gate:** judge trunk-red reverts by the bot's reports and real floors ([be7e1c1](https://github.com/Langspan/LangSpan.dev/commit/be7e1c1201eb9b82e39f2261bc513f3c69d13133))
+* **land-gate:** keep SDK paths a Tier 1 caller exported itself ([34a16fd](https://github.com/Langspan/LangSpan.dev/commit/34a16fd6069b4fb1085f57e3597b615b11fe31a6))
+* **land-gate:** look past macOS runs that tested no trunk commit ([15e91aa](https://github.com/Langspan/LangSpan.dev/commit/15e91aa707ffe41bfcd0378358dc5aebdd8f2353))
+* **land-gate:** precheck ratchets and content-check from their own lanes ([b9ee6e9](https://github.com/Langspan/LangSpan.dev/commit/b9ee6e9066f9e9e34f1f7af7bf278ddd886cc926))
+* **land-gate:** stop at once on trunk-red and mark declared repairs ([bdb6e57](https://github.com/Langspan/LangSpan.dev/commit/bdb6e576648b2b4e5cc7d49cc8069fea07eda083))
+* **land-gate:** stop early only on an open trunk-red issue ([0b6455f](https://github.com/Langspan/LangSpan.dev/commit/0b6455f5639dd640afa258e117d5391057f0f801))
+* **land-tier1:** give the parse engine a 3.0 s deadline in Tier 1 ([c7f9a6a](https://github.com/Langspan/LangSpan.dev/commit/c7f9a6a9b2ebf3b74f000ece41c32fce255a5d85))
+* **landing:** classify a refused write from Git's porcelain status ([6a17dd4](https://github.com/Langspan/LangSpan.dev/commit/6a17dd4cc94612919da3aa6b46135a1de8921ccd))
+* **landing:** clear a refused landing's pending write so its retry lands ([#1385](https://github.com/Langspan/LangSpan.dev/issues/1385)) ([bee739c](https://github.com/Langspan/LangSpan.dev/commit/bee739c25f25cde62fb6e0231b205b75da1f7160))
+* **landing:** retry a refused write as before when its ancestry is unknown ([c64e2a0](https://github.com/Langspan/LangSpan.dev/commit/c64e2a0ac39847412ed13b85b0c12c636e1ca6fa))
+* **landing:** trust a porcelain status only when it is the destination's one line ([8bfd0ea](https://github.com/Langspan/LangSpan.dev/commit/8bfd0ea790d688de597905a09509acc0a16f5896))
+* **store:** leave a refused WAL-mode store without new sidecar files ([97ea086](https://github.com/Langspan/LangSpan.dev/commit/97ea0862436fa18416d6d41c4dbbc00c43640c82))
+* **test-integrity:** condition macro arguments, && and ||, redefinitions, exits ([c420f91](https://github.com/Langspan/LangSpan.dev/commit/c420f9150944789c56a358029cb92e0f012a3311))
+* **test-integrity:** distrust redefined macros, macro conditions, divergence ([b1ef970](https://github.com/Langspan/LangSpan.dev/commit/b1ef970a317f1e50386c44fae9a6752f4d679925))
+* **test-integrity:** drop callee excuse, look up invokers repo-wide, guard macros ([97fa294](https://github.com/Langspan/LangSpan.dev/commit/97fa294753b0ac8e62bf35846440d699d6aa07fc))
+* **test-integrity:** flag renames that a nextest name filter can see ([0356cac](https://github.com/Langspan/LangSpan.dev/commit/0356cac0d39467822ebd42504cb6c7403c1b1fd9))
+* **test-integrity:** match crate-defined invokers by call style and arity ([41115bd](https://github.com/Langspan/LangSpan.dev/commit/41115bdbea227f4af00206a262b7b5e7bf611ab6))
+* **test-integrity:** never delete a venv setup could not put back ([d30406c](https://github.com/Langspan/LangSpan.dev/commit/d30406ccef66ae0514e4f2ec131d186278fd9f60))
+* **test-integrity:** refuse setup on an interpreter without a pinned wheel ([b17ef44](https://github.com/Langspan/LangSpan.dev/commit/b17ef44c737ca64337f66dc4f87225a85eddae84))
+* **test-integrity:** stage the setup venv and refuse more unsupported interpreters ([34d7dd9](https://github.com/Langspan/LangSpan.dev/commit/34d7dd9aa3346b815f10426dcbfd8ea925e87bca))
+* **test-integrity:** stop excusing weakened moves and edits, run closures by allowlist ([8c4dc2a](https://github.com/Langspan/LangSpan.dev/commit/8c4dc2acad24613138b705750d1b10937b2e5756))
+* **test-integrity:** trust moves and invokers only when the callee is the one meant ([ded3398](https://github.com/Langspan/LangSpan.dev/commit/ded3398b699cc8e9ca50a976a6f9424989885e73))
+* **test-integrity:** union both engines and make the parse engine deterministic ([a4562d4](https://github.com/Langspan/LangSpan.dev/commit/a4562d43873900af7d0224a535a4328560b3e1f6))
+
+
+### Performance
+
+* **land-gate:** give ratchets 20 s in Tier 1 ([766e181](https://github.com/Langspan/LangSpan.dev/commit/766e181d2e72ac116be025badc4ba39a589ed8e6))
+* **land-gate:** run gate cargo without the Xcode python shim's SDK paths ([6fbf5b9](https://github.com/Langspan/LangSpan.dev/commit/6fbf5b90937835edebcc77dd8f7f710194e54b8b))
+* **land-gate:** run ratchets and content-check in lanes of their own ([77b7263](https://github.com/Langspan/LangSpan.dev/commit/77b72637e8fed3935eec75a21e6d26818d769b40))
+* **land-gate:** run the precheck's static lanes in parallel ([7d371a5](https://github.com/Langspan/LangSpan.dev/commit/7d371a59b431a0a4c93bf10fc8bd8d0240d0c44a))
+* **test-integrity:** skip the macro-return walk for statements without return ([18b9163](https://github.com/Langspan/LangSpan.dev/commit/18b9163ab1ab3c687557edfd3ac758637f4d4bff))
+
+
+### Build and dependencies
+
+* **cargo:** keep only line tables in dev debug info ([733c35e](https://github.com/Langspan/LangSpan.dev/commit/733c35e9d8bc229f18568ae07d95f7ddeddc6a89))
+
 ## [0.55.0](https://github.com/Langspan/LangSpan.dev/compare/v0.54.0...v0.55.0) (2026-12-09)
 
 
