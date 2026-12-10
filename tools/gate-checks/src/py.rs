@@ -1,12 +1,14 @@
-use regex::{Captures, Regex};
+use regex::Regex;
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::io;
 use std::path::Path;
+use std::sync::LazyLock;
 
 #[macro_export]
 macro_rules! re {
     ($p:expr) => {{
-        static R: std::sync::LazyLock<regex::Regex> =
+        static R: std::sync::LazyLock<$crate::py::Re> =
             std::sync::LazyLock::new(|| $crate::py::compile($p));
         &*R
     }};
@@ -15,28 +17,177 @@ macro_rules! re {
 #[macro_export]
 macro_rules! re_at {
     ($p:expr) => {{
-        static R: std::sync::LazyLock<regex::Regex> =
+        static R: std::sync::LazyLock<$crate::py::Re> =
             std::sync::LazyLock::new(|| $crate::py::compile(&format!("^(?:{})", $p)));
         &*R
     }};
 }
 
-pub fn compile(pattern: &str) -> Regex {
-    Regex::new(&translate(pattern)).unwrap_or_else(|e| panic!("bad pattern {pattern}: {e}"))
+const PY_WORD: &str = r"\p{L}\p{N}_";
+const DOTTED_I: &str = r"\x{130}\x{131}";
+
+static DISAGREE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[\w--[\p{L}\p{N}_]]|[[\p{L}\p{N}]--\w]").unwrap_or_else(|e| panic!("{e}"))
+});
+static PY_WORD_CHAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}_]$").unwrap_or_else(|e| panic!("{e}")));
+
+pub struct Re(Regex);
+
+#[derive(Clone, Copy)]
+pub struct M<'h> {
+    hay: &'h str,
+    start: usize,
+    end: usize,
 }
 
-fn translate(pattern: &str) -> String {
+impl<'h> M<'h> {
+    pub fn start(&self) -> usize {
+        self.start
+    }
+
+    pub fn end(&self) -> usize {
+        self.end
+    }
+
+    pub fn range(&self) -> std::ops::Range<usize> {
+        self.start..self.end
+    }
+
+    pub fn as_str(&self) -> &'h str {
+        &self.hay[self.start..self.end]
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.start == self.end
+    }
+}
+
+pub struct Caps<'h> {
+    hay: &'h str,
+    spans: Vec<Option<(usize, usize)>>,
+}
+
+impl<'h> Caps<'h> {
+    pub fn get(&self, i: usize) -> Option<M<'h>> {
+        let (start, end) = (*self.spans.get(i)?)?;
+        Some(M {
+            hay: self.hay,
+            start,
+            end,
+        })
+    }
+}
+
+impl std::ops::Index<usize> for Caps<'_> {
+    type Output = str;
+
+    fn index(&self, i: usize) -> &str {
+        self.get(i)
+            .map_or_else(|| panic!("no group {i}"), |m| m.as_str())
+    }
+}
+
+fn view(hay: &str) -> Cow<'_, str> {
+    if hay.is_ascii() || !DISAGREE.is_match(hay) {
+        return Cow::Borrowed(hay);
+    }
+    let mut out = String::with_capacity(hay.len());
+    let mut buf = [0u8; 4];
+    for c in hay.chars() {
+        let text: &str = c.encode_utf8(&mut buf);
+        if c.is_ascii() || !DISAGREE.is_match(text) {
+            out.push(c);
+            continue;
+        }
+        let word = PY_WORD_CHAR.is_match(text);
+        out.push(match (c.len_utf8(), word) {
+            (2, false) => '\u{a7}',
+            (3, false) => '\u{203b}',
+            (_, false) => '\u{10100}',
+            (2, true) => '\u{aa}',
+            (3, true) => '\u{3041}',
+            (_, true) => '\u{10000}',
+        });
+    }
+    Cow::Owned(out)
+}
+
+fn caps<'h>(hay: &'h str, c: &regex::Captures) -> Caps<'h> {
+    let spans = (0..c.len())
+        .map(|i| c.get(i).map(|m| (m.start(), m.end())))
+        .collect();
+    Caps { hay, spans }
+}
+
+impl Re {
+    pub fn is_match(&self, hay: &str) -> bool {
+        self.0.is_match(&view(hay))
+    }
+
+    pub fn find<'h>(&self, hay: &'h str) -> Option<M<'h>> {
+        self.find_at(hay, 0)
+    }
+
+    pub fn find_at<'h>(&self, hay: &'h str, at: usize) -> Option<M<'h>> {
+        let seen = view(hay);
+        let m = self.0.find_at(&seen, at)?;
+        Some(M {
+            hay,
+            start: m.start(),
+            end: m.end(),
+        })
+    }
+
+    pub fn split<'h>(&self, hay: &'h str) -> impl Iterator<Item = &'h str> {
+        let seen = view(hay);
+        let mut pieces = Vec::new();
+        let mut last = 0;
+        for m in self.0.find_iter(&seen) {
+            pieces.push(&hay[last..m.start()]);
+            last = m.end();
+        }
+        pieces.push(&hay[last..]);
+        pieces.into_iter()
+    }
+
+    pub fn captures<'h>(&self, hay: &'h str) -> Option<Caps<'h>> {
+        self.captures_at(hay, 0)
+    }
+
+    pub fn captures_at<'h>(&self, hay: &'h str, at: usize) -> Option<Caps<'h>> {
+        Some(caps(hay, &self.0.captures_at(&view(hay), at)?))
+    }
+}
+
+pub fn compile(pattern: &str) -> Re {
+    let translated = translate(pattern);
+    Re(Regex::new(&translated).unwrap_or_else(|e| panic!("bad pattern {pattern}: {e}")))
+}
+
+fn flags_at(rest: &str) -> Option<(usize, bool)> {
+    let body = rest.strip_prefix("(?")?;
+    let end = body.find([')', ':'])?;
+    let flags = &body[..end];
+    (!flags.is_empty() && flags.chars().all(|c| c.is_ascii_alphabetic() || c == '-'))
+        .then(|| (end + 2, flags.split('-').next().unwrap_or("").contains('i')))
+}
+
+pub fn translate(pattern: &str) -> String {
     let mut out = String::with_capacity(pattern.len() + 16);
-    let mut chars = pattern.chars().peekable();
-    let mut in_class = false;
-    let mut class_start = false;
-    while let Some(c) = chars.next() {
+    let mut chars = pattern.char_indices().peekable();
+    let (mut in_class, mut class_start, mut fold, mut class_has_i) = (false, false, false, false);
+    while let Some((at, c)) = chars.next() {
         if c == '\\' {
-            let next = chars.next().unwrap_or('\\');
+            let next = chars.next().map_or('\\', |n| n.1);
             match (next, in_class) {
                 ('s', false) => out.push_str(r"[\s\x1c-\x1f]"),
                 ('s', true) => out.push_str(r"\s\x1c-\x1f"),
                 ('S', false) => out.push_str(r"[^\s\x1c-\x1f]"),
+                ('w', false) => write!(out, "[{PY_WORD}]").unwrap_or(()),
+                ('w', true) => out.push_str(PY_WORD),
+                ('W', false) => write!(out, "[^{PY_WORD}]").unwrap_or(()),
+                ('W', true) => write!(out, "[^{PY_WORD}]").unwrap_or(()),
                 ('Z', false) => out.push_str(r"\z"),
                 _ => {
                     out.push('\\');
@@ -46,14 +197,47 @@ fn translate(pattern: &str) -> String {
             class_start = false;
             continue;
         }
+        if !in_class && let Some((skip, ignore)) = flags_at(&pattern[at..]) {
+            fold |= ignore;
+            out.push_str(&pattern[at..at + skip]);
+            for _ in 1..skip {
+                chars.next();
+            }
+            continue;
+        }
         if in_class {
             if c == ']' && !class_start {
                 in_class = false;
+                if fold && class_has_i {
+                    out.push_str(DOTTED_I);
+                }
+                out.push(c);
+                continue;
+            }
+            if fold && (c == 'i' || c == 'I') {
+                class_has_i = true;
+            }
+            if fold
+                && c == '-'
+                && !class_start
+                && let (Some(lo), Some(&(_, hi))) = (out.chars().last(), chars.peek())
+                && hi != ']'
+                && ((lo..=hi).contains(&'i') || (lo..=hi).contains(&'I'))
+            {
+                class_has_i = true;
+            }
+            if c == '-' && !class_start && chars.peek().is_some_and(|&(_, n)| n == ']') {
+                out.push_str(r"\-");
+                continue;
             }
             class_start = class_start && c == '^';
         } else if c == '[' {
             in_class = true;
             class_start = true;
+            class_has_i = false;
+        } else if fold && (c == 'i' || c == 'I') {
+            write!(out, "[iI{DOTTED_I}]").unwrap_or(());
+            continue;
         }
         out.push(c);
     }
@@ -65,7 +249,16 @@ pub fn is_space(c: char) -> bool {
 }
 
 pub fn is_word(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+    c == '_' || is_alnum(c)
+}
+
+pub fn is_alnum(c: char) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric();
+    }
+    let mut buf = [0u8; 4];
+    let text: &str = c.encode_utf8(&mut buf);
+    PY_WORD_CHAR.is_match(text) && c != '_'
 }
 
 pub fn strip(s: &str) -> &str {
@@ -134,22 +327,24 @@ pub fn find_from(s: &str, needle: &str, from: usize) -> Option<usize> {
     s.get(from..)?.find(needle).map(|i| i + from)
 }
 
-pub fn finds<'h>(re: &Regex, hay: &'h str, pos: usize) -> Vec<Captures<'h>> {
+pub fn finds<'h>(re: &Re, hay: &'h str, pos: usize) -> Vec<Caps<'h>> {
     finds_where(re, hay, pos, |_| true)
 }
 
 pub fn finds_where<'h>(
-    re: &Regex,
+    re: &Re,
     hay: &'h str,
     pos: usize,
-    keep: impl Fn(&Captures<'h>) -> bool,
-) -> Vec<Captures<'h>> {
+    keep: impl Fn(&Caps<'h>) -> bool,
+) -> Vec<Caps<'h>> {
+    let seen = view(hay);
     let mut out = Vec::new();
     let mut at = pos;
     while at <= hay.len() {
-        let Some(c) = re.captures_at(hay, at) else {
+        let Some(found) = re.0.captures_at(&seen, at) else {
             break;
         };
+        let c = caps(hay, &found);
         let m = c.get(0).map_or(at..at, |m| m.range());
         if !keep(&c) {
             at = next_char(hay, m.start);

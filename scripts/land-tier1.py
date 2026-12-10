@@ -1,5 +1,4 @@
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
-import contextlib
 import hashlib
 import json
 import os
@@ -74,16 +73,33 @@ def gate_checks_binary(tool=GATE_CHECKS, cache=None):
     return (cache or gate_checks_cache()) / gate_checks_key(tool) / "gate-checks"
 
 
-def cargo_build(tool, target, timeout):
+def gate_checks_expired(why):
+    print(f"land-gate: building tools/gate-checks {why}; stopping the gate", file=sys.stderr, flush=True)
+    os.killpg(os.getpgrp(), signal.SIGKILL)
+
+
+def gate_checks_lock(lock, mode, deadline):
+    import fcntl
+    while True:
+        try:
+            fcntl.flock(lock, mode | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                gate_checks_expired("waited past its deadline for the build lock")
+            time.sleep(0.05)
+
+
+def cargo_build(tool, target, deadline):
     cargo = subprocess.Popen(["cargo", "build", "--release", "--locked", "--manifest-path",
                               str(tool / "Cargo.toml"), "--target-dir", str(target)],
-                             cwd=tool, env=gate_checks_build_env(os.environ), start_new_session=True)
+                             cwd=tool, env=gate_checks_build_env(os.environ))
     try:
-        code = cargo.wait(timeout=timeout)
+        code = cargo.wait(timeout=max(0.0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        gate_checks_expired("passed its deadline")
     except BaseException:
-        os.killpg(cargo.pid, signal.SIGKILL)
-        cargo.wait()
-        raise
+        gate_checks_expired("was interrupted")
     if code:
         raise subprocess.CalledProcessError(code, cargo.args)
 
@@ -105,20 +121,23 @@ def prune_gate_checks(cache, keep):
 
 def build_gate_checks(tool=GATE_CHECKS, cache=None, timeout=GATE_CHECKS_CARGO):
     import fcntl
+    deadline = time.monotonic() + timeout
     cache = cache or gate_checks_cache()
     binary = gate_checks_binary(tool, cache)
-    with contextlib.suppress(FileNotFoundError):
-        os.utime(binary.parent)
-    if binary.is_file():
-        return
     cache.mkdir(parents=True, exist_ok=True)
     with open(cache / "build.lock", "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        gate_checks_lock(lock, fcntl.LOCK_SH, deadline)
         if binary.is_file():
+            os.utime(binary.parent)
+            return
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        gate_checks_lock(lock, fcntl.LOCK_EX, deadline)
+        if binary.is_file():
+            os.utime(binary.parent)
             return
         target = binary.parent / "target"
         binary.parent.mkdir(parents=True, exist_ok=True)
-        cargo_build(tool, target, timeout)
+        cargo_build(tool, target, deadline)
         fd, temp = tempfile.mkstemp(dir=binary.parent, prefix=".gate-checks-")
         os.close(fd)
         try:

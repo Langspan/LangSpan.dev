@@ -428,11 +428,11 @@ pub const STDOUT_RULE: PatternRule = PatternRule {
     fix: "Write logs to stderr with crate::text::log_line::log_json for a JSON record or log_text for a plain line, and keep stdout for CLI and protocol output under src/cli/",
 };
 
-fn wall_clock_re() -> &'static regex::Regex {
+fn wall_clock_re() -> &'static crate::py::Re {
     re!(r"\bSystemTime\s*::\s*now\s*\(")
 }
 
-fn stdout_re() -> &'static regex::Regex {
+fn stdout_re() -> &'static crate::py::Re {
     re!(r"\b(?:print|println)\s*!|\bstdout\s*\(\s*\)")
 }
 

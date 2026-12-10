@@ -1,10 +1,10 @@
 use super::common::{Outcome, PatternRule, pattern_check, pattern_uses, regex_starts};
 use crate::lex::{block_end, matching_brace};
 use crate::py::{self, char_before, finds, finds_where, is_word};
+use crate::py::{Caps as Captures, Re as Regex};
 use crate::source::Source;
 use crate::ws::Workspace;
 use crate::{re, re_at};
-use regex::{Captures, Regex};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 type Span = Option<(usize, usize)>;

@@ -94,7 +94,7 @@ fn starts_regex(src: &str, i: usize) -> bool {
     }
     let mut start = k;
     while let Some(c) =
-        char_before(src, start).filter(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+        char_before(src, start).filter(|c| py::is_alnum(*c) || *c == '_' || *c == '$')
     {
         start -= c.len_utf8();
     }

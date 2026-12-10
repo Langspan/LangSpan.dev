@@ -340,7 +340,7 @@ impl Source {
     }
 }
 
-fn suppression_re() -> &'static regex::Regex {
+fn suppression_re() -> &'static crate::py::Re {
     re!(r"#\s*!?\s*\[\s*(allow|expect|cfg_attr)\s*\(")
 }
 

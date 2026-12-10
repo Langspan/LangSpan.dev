@@ -19,7 +19,7 @@ pub fn is_owner(path: &str, owners: &[&str]) -> bool {
     })
 }
 
-pub fn regex_starts(re: &regex::Regex) -> impl Fn(&Source) -> Vec<usize> + '_ {
+pub fn regex_starts(re: &crate::py::Re) -> impl Fn(&Source) -> Vec<usize> + '_ {
     move |s: &Source| {
         py::finds(re, &s.text, 0)
             .iter()

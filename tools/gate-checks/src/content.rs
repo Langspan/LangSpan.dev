@@ -1,6 +1,6 @@
+use crate::py::Re as Regex;
 use crate::py::{self, finds};
 use crate::re;
-use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -546,12 +546,6 @@ fn check_messages(checker: &mut Checker, root: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn default_blocklist(tree: &str) -> String {
-    py::join(tree, "scripts/content-blocklist.txt")
-        .to_string_lossy()
-        .into_owned()
-}
-
 pub fn main(argv: &[String]) -> i32 {
     let mut args: Vec<String> = argv[1..].to_vec();
     if args.len() == 2 && args[0] == "--entry" {
@@ -584,14 +578,19 @@ pub fn main(argv: &[String]) -> i32 {
         return 2;
     }
     let root = args[0].clone();
-    let (singles, phrases) =
-        match load_blocklist(&blocklist.unwrap_or_else(|| default_blocklist(&root))) {
-            Ok(lists) => lists,
-            Err(e) => {
-                eprintln!("content-check: cannot read the blocklist: {e}");
-                return 2;
-            }
-        };
+    let Some(blocklist) = blocklist else {
+        eprintln!(
+            "gate-checks content: --blocklist FILE is required; pass the blocklist of the checkout whose checker runs, never one from the tree being checked"
+        );
+        return 2;
+    };
+    let (singles, phrases) = match load_blocklist(&blocklist) {
+        Ok(lists) => lists,
+        Err(e) => {
+            eprintln!("content-check: cannot read the blocklist: {e}");
+            return 2;
+        }
+    };
     let mut checker = Checker {
         singles: singles.into_iter().collect(),
         phrases: phrases.into_iter().collect(),

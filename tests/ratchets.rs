@@ -187,6 +187,33 @@ fn the_ratchet_checker_passes_its_own_tests() {
     assert!(!report.contains("Ran 0 tests"), "{report}");
 }
 
+fn gate_checks_suite(classes: &str) {
+    let (passed, report) = python(&[
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts/ratchets",
+        "-p",
+        "parity_gate_checks.py",
+        "-k",
+        classes,
+    ]);
+    eprintln!("{report}");
+    assert!(passed, "{report}");
+    assert!(!report.contains("Ran 0 tests"), "{report}");
+}
+
+#[test]
+fn gate_checks_matches_the_python_ratchets_and_content_check() {
+    gate_checks_suite("Parity");
+}
+
+#[test]
+fn gate_checks_builds_and_caches_its_binary_safely() {
+    gate_checks_suite("GateChecksBuild");
+}
+
 #[test]
 fn tests_have_no_new_raw_sleeps_or_short_wait_deadlines() {
     let (passed, report) = python(&["scripts/test-deadlines.py", "tests"]);

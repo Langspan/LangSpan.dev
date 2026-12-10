@@ -62,11 +62,11 @@ fn bisect(starts: &[usize], at: usize) -> usize {
     starts.partition_point(|&s| s <= at)
 }
 
-fn set_perm() -> &'static regex::Regex {
+fn set_perm() -> &'static crate::py::Re {
     re!(r"(\.)?\s*(?:\w+\s*::\s*)*set_permissions\s*\(")
 }
 
-fn exec_mode() -> &'static regex::Regex {
+fn exec_mode() -> &'static crate::py::Re {
     re!(r"\b0o7[0-7]{2}\b")
 }
 
