@@ -136,6 +136,9 @@ fn hosted_policy_holds_the_agent_guard_hooks_and_gate_checks_as_literal_paths_th
         ".claude/settings.json",
         ".claude/hooks",
         "tools/gate-checks",
+        "scripts/land-tier1.py",
+        "scripts/content-blocklist.txt",
+        "scripts/ratchets/file-ceilings.tsv",
     ] {
         assert!(paths.contains(&guard), "hosted_policy lacks {guard}");
     }
