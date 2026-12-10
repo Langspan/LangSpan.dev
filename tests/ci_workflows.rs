@@ -123,7 +123,7 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
 }
 
 #[test]
-fn hosted_policy_holds_the_agent_guard_hooks_as_literal_paths_that_exist() {
+fn hosted_policy_holds_the_agent_guard_hooks_and_gate_checks_as_literal_paths_that_exist() {
     let policy: serde_json::Value =
         serde_json::from_str(&read(".langspan/promotion.json")).unwrap();
     let paths: Vec<&str> = policy["hosted_policy"]
@@ -132,7 +132,11 @@ fn hosted_policy_holds_the_agent_guard_hooks_as_literal_paths_that_exist() {
         .iter()
         .map(|path| path.as_str().expect("each hosted path is a string"))
         .collect();
-    for guard in [".claude/settings.json", ".claude/hooks"] {
+    for guard in [
+        ".claude/settings.json",
+        ".claude/hooks",
+        "tools/gate-checks",
+    ] {
         assert!(paths.contains(&guard), "hosted_policy lacks {guard}");
     }
     for path in paths {
