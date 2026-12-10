@@ -69,8 +69,19 @@ serialized; the overlap is reported to both.
 **Ordering.** A sender numbers its publications; the number only rises. A
 receiver keeps one publication per sender and replaces it only with a higher
 number, so a replay or a late arrival changes nothing. No clock is compared
-across machines: a publication's age is the time since this daemon received
-it.
+across machines, and neither the sender's clock nor the commit's timestamp is
+read. A receiver shows a sender only after it has watched the sender's number
+rise: a publication it reads for the first time, whether it has just enabled
+sharing or just restarted, may have been written days ago, so it is not shown.
+A publication's age is the time since this daemon saw the number rise. The
+number each pass read is kept in memory only, for the life of the daemon: the
+first pass after a start reads every sender's number as a baseline and shows
+none of them, and a rise counts only against that run's baseline. A rise made
+while the receiver was stopped is therefore not shown. The cost is that a
+live sender appears to a newly started receiver one publication later, within
+the 2-minute republication interval. A machine whose participant ID changed never
+read its old participant's ref as a sender's, so it is not briefed about its
+own abandoned work.
 
 **Identity.** The ref name is the identity the remote vouches for. A payload
 that names a different participant than its ref is discarded.
@@ -80,9 +91,9 @@ that names a different participant than its ref is discarded.
 | Situation | Behavior |
 | --- | --- |
 | Remote unreachable | Logged once. Local admission, briefing and observation are unaffected. Publication and receipt resume on the next successful pass. |
-| A teammate stops publishing (offline, daemon stopped) | Their last publication is shown with its age for 10 minutes after it was received, then dropped as disconnected. A sender with listed work republishes every 2 minutes so that quiet is distinguishable from gone. |
+| A teammate stops publishing (offline, daemon stopped) | Their last publication is shown with its age for 10 minutes after this receiver saw its number rise, then dropped as disconnected. A sender with listed work republishes every 2 minutes so that quiet is distinguishable from gone. |
 | A teammate disables publication | Their daemon deletes their ref and keeps trying, across restarts, until the remote confirms it is gone. Receivers see the ref gone and drop them at the next pass. The sequence is kept, so enabling again never reuses a number. If the host refuses the delete, the ref is replaced with a withdrawn publication and receivers drop them on reading it; see below. |
-| Receiving daemon restarts | Everything received earlier is discarded and received again. |
+| Receiving daemon restarts | Everything received earlier is discarded. A sender is shown again once its number rises above the one the restarted daemon first read; a ref that never changes again is never shown again. |
 | Publishing daemon restarts, or its state is reset | The sequence continues from the event log. With a reset state directory the participant ID changes, so it is a new participant; the old ref ages out. |
 | A push is rejected | Nothing is recorded as published; the next pass tries again. |
 | A push succeeds but recording it fails | The same sequence is pushed again next pass, replacing the ref with the same content. |

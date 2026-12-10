@@ -309,11 +309,11 @@ pub struct Received {
     pub complete: bool,
 }
 
-/// Bring teammates' refs up to date and return what each currently says. A
-/// publication that cannot be read or parsed is skipped; one bad teammate
-/// does not hide the others. Both namespaces are read, so a teammate who
-/// publishes as a branch and one who does not see each other; a participant
-/// found in both is taken at the higher sequence.
+/// Bring teammates' refs up to date and return each withdrawal and each
+/// publication whose sequence rose above the one this run last read for it
+/// (ADR 0006). An unreadable publication is skipped; one bad teammate does
+/// not hide the others. Both namespaces are read; a participant found in
+/// both is taken at the higher sequence.
 pub fn fetch(root: &Path, link: &RemoteLink, deadline: Instant) -> Result<Received, String> {
     fetch_for_pass(root, link, deadline).map_err(|error| match error {
         git::ref_lock::FetchError::Git(error) => error.to_string(),
@@ -395,10 +395,32 @@ pub(crate) fn fetch_for_pass(
         }
     }
     Ok(Received {
-        publications: held.into_values().collect(),
+        publications: advanced_while_watched(link, held.into_values()),
         present,
         complete,
     })
+}
+
+static SEQUENCES_READ_IN_THIS_RUN: std::sync::Mutex<
+    std::collections::BTreeMap<(String, String), std::collections::BTreeMap<String, u64>>,
+> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn advanced_while_watched(
+    link: &RemoteLink,
+    read_now: impl Iterator<Item = Publication>,
+) -> Vec<Publication> {
+    let mut runs = SEQUENCES_READ_IN_THIS_RUN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let read_before = runs
+        .entry((link.workspace_id.clone(), link.remote.clone()))
+        .or_default();
+    read_now
+        .filter(|publication| {
+            let before = read_before.insert(publication.participant.clone(), publication.sequence);
+            publication.withdrawn || before.is_some_and(|before| before < publication.sequence)
+        })
+        .collect()
 }
 
 /// The publication a tracking ref's commit holds, if it is a valid one from
