@@ -10,6 +10,28 @@ use std::path::Path;
 
 const POLICY: &str = ".langspan/land.json";
 const SCRIPT: &str = "scripts/land-gate.sh";
+const QUARANTINE: &str = ".langspan/quarantine.json";
+
+fn policy_bytes(
+    onto: &str,
+    remote: &str,
+    gate: &[String],
+    quarantine: bool,
+) -> Result<Vec<u8>, Error> {
+    let mut policy = serde_json::json!({"version":1,"onto":onto,"remote":remote,"gate":gate});
+    if quarantine {
+        policy["quarantine"] = QUARANTINE.into();
+    }
+    crate::install::json_bytes(&policy)
+}
+
+fn choose_quarantine() -> Result<bool, Error> {
+    println!("A quarantine lets landings continue while a listed flaky test fails.");
+    println!(
+        "Each entry names the test, an open issue for its fix and a last day at most 14 days ahead."
+    );
+    yes(&format!("Add an empty quarantine at {QUARANTINE}? [y/N] "))
+}
 
 fn input(prompt: &str, limit: usize) -> Result<String, Error> {
     super::input(prompt, limit)?
@@ -239,9 +261,8 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
     let Some(argv) = choose_gate(root, &revision)? else {
         return Ok(());
     };
-    let bytes = crate::install::json_bytes(
-        &serde_json::json!({"version":1,"onto":onto,"remote":remote,"gate":argv}),
-    )?;
+    let quarantine = choose_quarantine()?;
+    let bytes = policy_bytes(&onto, &remote, &argv, quarantine)?;
     let config = gate::parse(&bytes)?;
     println!("  Create         {POLICY}");
     println!(
@@ -250,14 +271,26 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
         literal(&config.onto)
     );
     println!("  Landing check  {}", literal(check_text(&config.gate)?));
+    match &config.quarantine {
+        Some(path) => println!("  Quarantine     {}", literal(path)),
+        None => println!("  Quarantine     Off"),
+    }
     println!("  Auto-promote   Off");
     if yes("Create this landing policy? [y/N] ")? {
         create::policy(root, &bytes)
             .map_err(|error| format!("Could not create {POLICY}. {error}"))?;
-        println!(
-            "Created {POLICY}. Review and commit it on {} to use it.",
-            literal(&config.onto)
-        );
+        let onto = literal(&config.onto);
+        if !quarantine {
+            println!("Created {POLICY}. Review and commit it on {onto} to use it.");
+        } else if create::quarantine(root)
+            .map_err(|error| format!("Created {POLICY}, but not {QUARANTINE}. {error}"))?
+        {
+            println!("Created {POLICY} and {QUARANTINE}. Review and commit both on {onto}.");
+        } else {
+            println!(
+                "Created {POLICY} and kept the existing {QUARANTINE}. Review and commit both on {onto}."
+            );
+        }
     }
     Ok(())
 }

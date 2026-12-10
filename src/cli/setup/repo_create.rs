@@ -1,4 +1,4 @@
-//! Publish a complete new policy. A concurrent creator wins without being overwritten.
+//! Publish complete new policy files. A concurrent creator wins without being overwritten.
 use crate::Error;
 use std::{
     fs,
@@ -7,6 +7,20 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 static NEXT: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn policy(root: &Path, bytes: &[u8]) -> Result<(), Error> {
+    new_file(root, "land.json", bytes)
+}
+
+pub(super) fn quarantine(root: &Path) -> Result<bool, Error> {
+    let path = root.join(".langspan").join("quarantine.json");
+    if fs::symlink_metadata(&path).is_ok() {
+        return Ok(false);
+    }
+    let empty = crate::install::json_bytes(&serde_json::json!({"version": 1, "tests": []}))?;
+    new_file(root, "quarantine.json", &empty)?;
+    Ok(true)
+}
 
 fn temporary() -> String {
     format!(
@@ -17,7 +31,7 @@ fn temporary() -> String {
 }
 
 #[cfg(unix)]
-pub(super) fn policy(root: &Path, bytes: &[u8]) -> Result<(), Error> {
+fn new_file(root: &Path, file: &str, bytes: &[u8]) -> Result<(), Error> {
     use rustix::{
         fs::{AtFlags, Mode, OFlags, linkat, mkdirat, openat, unlinkat},
         io::Errno,
@@ -46,7 +60,7 @@ pub(super) fn policy(root: &Path, bytes: &[u8]) -> Result<(), Error> {
     let result = (|| -> Result<(), Error> {
         stage.write_all(bytes)?;
         stage.sync_all()?;
-        linkat(&dir, name.as_str(), &dir, "land.json", AtFlags::empty())?;
+        linkat(&dir, name.as_str(), &dir, file, AtFlags::empty())?;
         Ok(())
     })();
     let cleanup = unlinkat(&dir, name.as_str(), AtFlags::empty());
@@ -56,7 +70,7 @@ pub(super) fn policy(root: &Path, bytes: &[u8]) -> Result<(), Error> {
 }
 
 #[cfg(windows)]
-pub(super) fn policy(root: &Path, bytes: &[u8]) -> Result<(), Error> {
+fn new_file(root: &Path, file: &str, bytes: &[u8]) -> Result<(), Error> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     let dir = root.join(".langspan");
     match fs::create_dir(&dir) {
@@ -84,7 +98,7 @@ pub(super) fn policy(root: &Path, bytes: &[u8]) -> Result<(), Error> {
         stage.write_all(bytes)?;
         stage.sync_all()?;
         drop(stage);
-        fs::hard_link(&name, dir.join("land.json"))
+        fs::hard_link(&name, dir.join(file))
     })();
     let cleanup = fs::remove_file(name);
     result?;
