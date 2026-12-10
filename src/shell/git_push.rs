@@ -194,6 +194,24 @@ const COMMAND_RUNNERS: &[&str] = &[
     "nice", "sudo", "timeout",
 ];
 
+const INLINE_CODE: &[&str] = &["awk", "gawk", "sed", "osascript", "pwsh", "powershell"];
+
+const DATA_ONLY: &[&str] = &[
+    "ls", "cat", "wc", "diff", "cmp", "touch", "mkdir", "rmdir", "rm", "cp", "mv", "ln", "head",
+    "tail", "less", "more", "file", "stat", "du", "tree", "chmod", "sort", "uniq", "cut", "tee",
+    "readlink", "realpath", "basename", "dirname", "cd", "pushd", "which",
+];
+
+fn takes_code(arg: &str) -> bool {
+    match arg.strip_prefix('-') {
+        Some(long) if long.starts_with('-') => {
+            matches!(long, "-eval" | "-command" | "-exec" | "-print" | "-execute")
+        }
+        Some(cluster) => cluster.contains(['c', 'e', 'E', 'p', 'r']),
+        None => false,
+    }
+}
+
 fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
     let [program, args @ ..] = command_words(words) else {
         return false;
@@ -212,14 +230,21 @@ fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
     if named && has_input && (interpreter || runner) {
         return true;
     }
+    if DATA_ONLY.contains(&name) {
+        return false;
+    }
+    let inline_code = interpreter
+        && (INLINE_CODE.contains(&name) || args.iter().any(|arg| takes_code(&arg.text)));
     let text_options = matches!(name, "grep" | "rg" | "codex");
     let executable_arg = args.iter().any(|arg| match arg.text.as_str() {
         "-c" | "-e" => !text_options,
         "--eval" | "-exec" | "-execdir" | "--pre" => true,
-        _ => is_git(arg),
+        _ => false,
     });
-    if !(interpreter || runner || executable_arg) {
-        return false;
+    if !(inline_code || runner || executable_arg) {
+        return (0..args.len())
+            .filter_map(|at| args.get(at..))
+            .any(|rest| push_at(rest).is_some());
     }
     let texts: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
     names_a_push(&texts.join(" ")) || (named && words.iter().any(|word| word.expanded))
@@ -338,6 +363,77 @@ mod tests {
             .into_iter()
             .map(str::to_owned)
             .collect()
+    }
+
+    #[test]
+    fn only_a_git_invocation_whose_subcommand_is_push_triggers() {
+        let mut wrong = Vec::new();
+        for command in [
+            "cat git/notes.md push/notes.md",
+            "echo \"git push\"",
+            "echo 'run git push after review'",
+            "printf '%s\\n' 'git push origin trunk'",
+            "grep -rn 'git push' docs",
+            "git log --grep=push",
+            "git log --grep push --oneline",
+            "git commit -m 'git push later'",
+            "git show HEAD:scripts/push.sh",
+            "ls scripts/git-push-notes.md",
+            "python3 -I -B scripts/push-notes.py --repo git",
+            "python3 scripts/trunk-hold.py --log docs/git-push.md",
+            "sh scripts/push-check.sh git",
+            "bash scripts/check.sh docs/git-push.md",
+            "cargo test --test git_push",
+            "cargo nextest run -E 'test(/git_push/)'",
+            "cd push && git status",
+            "git status; echo push",
+            "git fetch origin && echo pushed",
+            "git -C push status",
+            "git -C x log --grep=push | head",
+            "ls git push",
+            "cat git push",
+            "wc -l git push.md",
+            "diff git push",
+            "touch git push",
+            "mkdir -p git push",
+        ] {
+            if git_push(command) != Ok(None) {
+                wrong.push(format!("triggered: {command}"));
+            }
+        }
+        for command in [
+            "git push",
+            "git -C x push",
+            "git -C x -C y push origin trunk",
+            "/usr/bin/git push origin trunk",
+        ] {
+            if !matches!(git_push(command), Ok(Some(_))) {
+                wrong.push(format!("not read as a lone push: {command}"));
+            }
+        }
+        for command in [
+            "cd a && git push origin trunk",
+            "env X=1 git push",
+            "git status; git push",
+            "git push | tee log",
+            "true && git -c k=v push",
+            "git --git-dir=x push",
+            "git status && git --git-dir=x push origin trunk",
+            "nohup git push",
+            "time git push origin trunk",
+            "command git push",
+            "exec git push",
+            "sudo git push",
+            "timeout 60 git push",
+            "stdbuf -oL git push",
+            "xargs git push origin",
+            "nice -n 5 git -C x push",
+        ] {
+            if git_push(command).is_ok() {
+                wrong.push(format!("not refused: {command}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]
