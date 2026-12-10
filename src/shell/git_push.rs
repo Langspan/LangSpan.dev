@@ -256,9 +256,12 @@ fn unread(words: &[Word], named: bool, has_input: bool) -> bool {
         let expands = named && words.iter().any(|word| word.expanded);
         return (interpreter && expands)
             || wrapped_interpreter
-            || (0..args.len())
-                .filter_map(|at| args.get(at..))
-                .any(|rest| push_at(rest).is_some());
+            || (0..args.len()).filter_map(|at| args.get(at..)).any(|rest| {
+                push_at(rest).is_some()
+                    || (named
+                        && rest.first().is_some_and(is_git)
+                        && rest.iter().any(|word| word.expanded))
+            });
     }
     let texts: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
     names_a_push(&texts.join(" ")) || (named && words.iter().any(|word| word.expanded))
@@ -492,7 +495,7 @@ mod tests {
         assert!(allowed.is_empty(), "allowed {allowed:#?}");
     }
 
-    const TRUNK_REFUSED: [&str; 104] = [
+    const TRUNK_REFUSED: [&str; 114] = [
         "bash -c 'git push origin main'",
         "sh -c \"git push\"",
         "xargs git push origin",
@@ -597,6 +600,16 @@ mod tests {
         "S=push; bash \"$S\" git",
         "timeout 5 bash +c 'git push'",
         "command bash +c 'git push'",
+        "P=push; stdbuf -oL git \"$P\"",
+        "P=push; strace git \"$P\"",
+        "P=push; setsid git $P",
+        "P=push; flock /tmp/l git $P",
+        "P=push; caffeinate git $P",
+        "P=push; ionice git \"$P\" origin trunk",
+        "stdbuf -oL git $(echo push)",
+        "strace git `echo push`",
+        "stdbuf -oL git $OPT push",
+        "P=push; stdbuf git --git-dir \"$G\" \"$P\"",
     ];
 
     #[test]
