@@ -1190,6 +1190,21 @@ mod tests {
         );
     }
 
+    const ANCHOR_AHEAD_OF_WALL_CLOCK_MS: u64 = 60 * 60 * 1000;
+
+    fn open_with_anchor_ahead_of_wall_clock(path: &Path) -> Store {
+        Store::open_with_wall_clock(
+            path,
+            Box::new(|| wall_now_ms() + ANCHOR_AHEAD_OF_WALL_CLOCK_MS),
+        )
+        .unwrap()
+    }
+
+    fn anchored_now_ms(store: &Store) -> u64 {
+        let anchor = store.state.clock_anchor().unwrap();
+        anchor.wall(crate::time::clock::now_ms())
+    }
+
     /// Review 4704154106: Alice registers in `work` before the newest
     /// events the report reads; among them she reads a file, `work` is
     /// removed and she registers the same session in `elsewhere`. The read
@@ -1204,7 +1219,7 @@ mod tests {
             wall_now_ms()
         ));
         std::fs::create_dir(&directory).unwrap();
-        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
+        let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
         store.today_events = 8;
         let run = |store: &mut Store, id: &str, command: Command| {
             let now = crate::time::clock::now_ms();
@@ -1234,7 +1249,7 @@ mod tests {
             "s-filler",
             register("claude-code.filler", "elsewhere"),
         );
-        let from_ms = wall_now_ms();
+        let from_ms = anchored_now_ms(&store);
         let generation = store.state.generation();
         let filler: Vec<Event> = (0..store.today_events)
             .map(|_| Event::SessionSeen {
@@ -1282,7 +1297,7 @@ mod tests {
                 root: "/repos/work".into(),
             },
         );
-        let to_ms = wall_now_ms() + 1;
+        let to_ms = anchored_now_ms(&store);
         let reads = |store: &Store, workspace: &str| {
             let outcome = store.report(workspace, from_ms, to_ms).unwrap();
             let Outcome::Report { report } = outcome else {
@@ -1329,7 +1344,7 @@ mod tests {
             wall_now_ms()
         ));
         std::fs::create_dir(&directory).unwrap();
-        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
+        let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
         let run = |store: &mut Store, id: &str, command: Command| {
             let now = crate::time::clock::now_ms();
             store.execute(id, &command, &command, now).unwrap();
@@ -1393,7 +1408,7 @@ mod tests {
                 );
             }
         }
-        let from_ms = wall_now_ms();
+        let from_ms = anchored_now_ms(&store);
         let generation = store.state.generation();
         let filler: Vec<Event> = (0..TODAY_EVENTS)
             .map(|_| Event::SessionSeen {
@@ -1420,7 +1435,9 @@ mod tests {
                 trail: None,
             },
         );
-        let outcome = store.report("work", from_ms, wall_now_ms() + 1).unwrap();
+        let outcome = store
+            .report("work", from_ms, anchored_now_ms(&store))
+            .unwrap();
         drop(store);
         std::fs::remove_dir_all(&directory).unwrap();
         let Outcome::Report { report } = outcome else {
