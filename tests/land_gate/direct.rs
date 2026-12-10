@@ -103,6 +103,159 @@ fn saved_receipts(w: &World) -> Vec<Value> {
     .collect()
 }
 
+fn receipt_dirs(w: &World) -> std::collections::BTreeSet<String> {
+    let Ok(dirs) = fs::read_dir(w.base.join("state/land-direct")) else {
+        return Default::default();
+    };
+    dirs.map(|dir| dir.unwrap().file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+fn lands(w: &World, id: &str) {
+    branch_off_the_remote(w, id, id);
+    let r = reply(&direct(w, id, id, &[]).output().unwrap());
+    assert_eq!(r["result"], "landed", "{r}");
+}
+
+fn refused_with_other_arguments(w: &World, id: &str) {
+    branch_off_the_remote(w, &format!("{id}-other"), &format!("{id}-other"));
+    let changed = direct(w, id, &format!("{id}-other"), &[]).output().unwrap();
+    assert_ne!(changed.status.code(), Some(0), "{}", text(&changed));
+    assert!(text(&changed).contains("request ID"), "{}", text(&changed));
+}
+
+#[test]
+fn a_direct_landing_receipt_is_removed_once_its_landing_ages_out_of_the_record() {
+    let w = World::new();
+    lands(&w, "aged-0");
+    let aged = receipt_dirs(&w);
+    assert_eq!(aged.len(), 1, "{aged:?}");
+    for n in 1..=langspan_core::MAX_LANDINGS {
+        lands(&w, &format!("kept-{n}"));
+    }
+    let recorded = recorded_landings(&w);
+    assert_eq!(recorded.len(), langspan_core::MAX_LANDINGS);
+    assert!(
+        recorded.iter().all(|l| !l.starts_with("\"aged-0\"")),
+        "the first landing aged out of the record: {recorded:?}"
+    );
+    lands(&w, "next");
+    let left = receipt_dirs(&w);
+    assert!(
+        aged.is_disjoint(&left),
+        "the aged-out landing's receipt is removed: {left:?}"
+    );
+    assert_eq!(
+        left.len(),
+        langspan_core::MAX_LANDINGS + 1,
+        "every landing still in the record keeps its receipt: {left:?}"
+    );
+    refused_with_other_arguments(&w, "kept-1");
+}
+
+fn rejected_by_the_remote(w: &World, id: &str) -> std::collections::BTreeSet<String> {
+    let before = receipt_dirs(w);
+    let hook = w.hub().join("hooks/pre-receive");
+    support::write_executable(&hook, "#!/bin/sh\nexit 1\n");
+    branch_off_the_remote(w, id, id);
+    let r = reply(&direct(w, id, id, &[]).output().unwrap());
+    assert_eq!(r["result"], "refused", "{r}");
+    fs::remove_file(&hook).unwrap();
+    let rejected: std::collections::BTreeSet<String> =
+        receipt_dirs(w).difference(&before).cloned().collect();
+    assert_eq!(rejected.len(), 1, "{rejected:?}");
+    assert!(
+        saved_receipts(w).iter().all(|r| r["pending"].is_null()),
+        "the rejected push is settled"
+    );
+    rejected
+}
+
+#[test]
+fn a_rejected_direct_push_keeps_its_receipt_until_the_newest_landing_then_ages_out() {
+    let w = World::new();
+    lands(&w, "newest");
+    let rejected = rejected_by_the_remote(&w, "rejected");
+    for n in 1..=langspan_core::MAX_LANDINGS {
+        lands(&w, &format!("later-{n}"));
+        assert!(
+            rejected.is_subset(&receipt_dirs(&w)),
+            "kept while the newest landing at its settling is recorded, at later-{n}"
+        );
+    }
+    let recorded = recorded_landings(&w);
+    assert!(
+        recorded.iter().all(|l| !l.starts_with("\"newest\"")),
+        "{recorded:?}"
+    );
+    lands(&w, "next");
+    assert!(
+        rejected.is_disjoint(&receipt_dirs(&w)),
+        "removed once that landing aged out"
+    );
+    refused_with_other_arguments(&w, "later-1");
+}
+
+#[test]
+fn a_rejected_direct_push_with_an_empty_record_keeps_its_receipt_until_the_record_fills() {
+    let w = World::new();
+    let rejected = rejected_by_the_remote(&w, "rejected");
+    assert!(recorded_landings(&w).is_empty());
+    for n in 1..=langspan_core::MAX_LANDINGS {
+        lands(&w, &format!("later-{n}"));
+        assert!(
+            rejected.is_subset(&receipt_dirs(&w)),
+            "kept until the record fills, at later-{n}"
+        );
+    }
+    assert_eq!(recorded_landings(&w).len(), langspan_core::MAX_LANDINGS);
+    lands(&w, "next");
+    assert!(
+        rejected.is_disjoint(&receipt_dirs(&w)),
+        "removed once the record filled"
+    );
+}
+
+#[test]
+fn a_reused_request_id_with_other_arguments_is_still_refused_after_a_later_landing() {
+    let w = World::new();
+    lands(&w, "direct-1");
+    lands(&w, "direct-2");
+    refused_with_other_arguments(&w, "direct-1");
+    assert_eq!(recorded_landings(&w).len(), 2);
+    let remote = remote_subjects_newest_first(&w);
+    assert!(!remote.contains("direct-1-other"), "{remote}");
+}
+
+#[test]
+fn an_unsettled_direct_landing_receipt_is_never_removed() {
+    let w = World::new();
+    branch_off_the_remote(&w, "feature", "mine");
+    kill_after_the_receipt_before_the_push(&w, "direct-1", "feature", &["--wait-s", "0"]);
+    let pending = receipt_dirs(&w);
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    support::wait_until(
+        "the killed landing's turn to expire",
+        Duration::from_secs(15),
+        || w.queue()["holder"].is_null(),
+    );
+    for n in 1..=langspan_core::MAX_LANDINGS + 1 {
+        lands(&w, &format!("later-{n}"));
+    }
+    assert_eq!(recorded_landings(&w).len(), langspan_core::MAX_LANDINGS);
+    let left = receipt_dirs(&w);
+    assert!(pending.is_subset(&left), "{left:?}");
+    let still = saved_receipts(&w);
+    assert_eq!(
+        still
+            .iter()
+            .filter(|receipt| receipt["pending"].is_object())
+            .count(),
+        1,
+        "the unsettled push keeps its receipt: {still:?}"
+    );
+}
+
 #[test]
 fn a_direct_landing_killed_after_the_ref_update_is_recorded_once_after_the_remote_moves() {
     let w = World::new();

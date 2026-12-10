@@ -535,6 +535,16 @@ index, `HEAD`, local branches or configuration.
   with `turn_lost`, so it pushes nothing. Tests: `tests/land_gate/direct.rs`,
   which kills the landing at a `pre-push` hook after the receipt is saved and
   at a `post-receive` hook after the remote updated the ref.
+  Retention (issue #1413): a settled receipt stays while its landing is in
+  the coordinator's record of the workspace's newest `MAX_LANDINGS` (32)
+  landings, the record a retry under the same request ID replays. Past it, a
+  retry lands again, so the receipt's guard goes with it. A receipt whose
+  push the remote rejected has no landing; it is tied to the newest landing
+  in the record when it is next seen, or kept until the record fills when
+  the record is empty. The next direct landing removes the receipts past
+  their retention. It reads them before the record, rechecks each under its
+  lock, and never removes one whose push is unsettled. Receipts saved before
+  #1413 name no workspace and are kept.
 - The turn coordinates landings made through LangSpan on one machine. It does
   not stop a plain `git push`, a teammate on another machine, or a same-user
   process that ignores it; the remote's non-fast-forward refusal is what keeps
