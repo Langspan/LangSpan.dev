@@ -546,9 +546,8 @@ fn check_messages(checker: &mut Checker, root: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn default_blocklist() -> String {
-    let exe = std::env::current_dir().unwrap_or_default();
-    exe.join("scripts/content-blocklist.txt")
+fn default_blocklist(tree: &str) -> String {
+    py::join(tree, "scripts/content-blocklist.txt")
         .to_string_lossy()
         .into_owned()
 }
@@ -585,13 +584,14 @@ pub fn main(argv: &[String]) -> i32 {
         return 2;
     }
     let root = args[0].clone();
-    let (singles, phrases) = match load_blocklist(&blocklist.unwrap_or_else(default_blocklist)) {
-        Ok(lists) => lists,
-        Err(e) => {
-            eprintln!("content-check: cannot read the blocklist: {e}");
-            return 2;
-        }
-    };
+    let (singles, phrases) =
+        match load_blocklist(&blocklist.unwrap_or_else(|| default_blocklist(&root))) {
+            Ok(lists) => lists,
+            Err(e) => {
+                eprintln!("content-check: cannot read the blocklist: {e}");
+                return 2;
+            }
+        };
     let mut checker = Checker {
         singles: singles.into_iter().collect(),
         phrases: phrases.into_iter().collect(),

@@ -6,7 +6,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import ratchet_testlib
@@ -22,14 +24,16 @@ PLANTED = (
 )
 ORIGINAL_MAIN = ratchets.main
 BINARY = []
+REFUSED = []
+PLANTED_REFUSALS = 0
+TIER1 = runpy.run_path(str(SCRIPTS / "land-tier1.py"))
 
 
 def binary():
     if not BINARY:
-        tier1 = runpy.run_path(str(SCRIPTS / "land-tier1.py"))
         with contextlib.redirect_stdout(sys.stderr):
-            tier1["build_gate_checks"]()
-        BINARY.append(str(tier1["gate_checks_binary"]()))
+            TIER1["build_gate_checks"]()
+        BINARY.append(str(TIER1["gate_checks_binary"]()))
     return BINARY[0]
 
 
@@ -100,6 +104,7 @@ def ratchets_parity(argv, copy=True):
         if expected[0] is None:
             if actual[0] != 2 or not actual[2].startswith("ratchets: "):
                 return f"{argv}: Python raised {expected[2]!r}, Rust gave {actual!r}"
+            REFUSED.append((argv, expected[2]))
             return None
         if expected != actual:
             return f"{argv}:\n python {expected!r}\n rust   {actual!r}"
@@ -138,6 +143,7 @@ class GateChecksParity(unittest.TestCase):
             return ORIGINAL_MAIN(argv)
 
         Workspace.check, Workspace.record, Workspace.tighten, ratchets.main = check, record, tighten, main
+        REFUSED.clear()
         try:
             suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromName(name) for name in PLANTED)
             stream = io.StringIO()
@@ -148,6 +154,7 @@ class GateChecksParity(unittest.TestCase):
         self.assertTrue(result.wasSuccessful(), stream.getvalue())
         self.assertGreater(len(compared), 150)
         self.assertEqual(mismatches, [], f"{len(mismatches)} of {len(compared)} differ:\n" + "\n".join(mismatches[:5]))
+        self.assertEqual(len(REFUSED), PLANTED_REFUSALS, REFUSED)
 
     def test_the_real_tree_matches_python(self):
         self.assertIsNone(ratchets_parity(["ratchets.py", "--check", str(REPO)], copy=False))
@@ -276,3 +283,73 @@ class ContentParity(unittest.TestCase):
                      ["--entry", "Quux  Frobnicate!"], ["--entry", "zorblax"]):
             with self.subTest(args=args):
                 self.compare(args)
+
+    def test_the_default_blocklist_is_the_one_beside_the_checker(self):
+        self.write("scripts/content-blocklist.txt", (SCRIPTS / "content-blocklist.txt").read_text(encoding="utf-8"))
+        self.write("LICENSE", "Apache License\nVersion 2.0\n")
+        self.write("notes.txt", "plain words\n")
+        self.assertEqual(self.compare([self.root]), 0)
+
+
+class GateChecksBuild(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.cache = Path(self.dir.name) / "cache"
+        checkout = Path(self.dir.name) / "checkout"
+        shutil.copytree(REPO / "tools" / "gate-checks", checkout / "tools" / "gate-checks",
+                        ignore=shutil.ignore_patterns("target"))
+        shutil.copy(REPO / "rust-toolchain.toml", checkout / "rust-toolchain.toml")
+        self.tool = checkout / "tools" / "gate-checks"
+        self.main = self.tool / "src" / "main.rs"
+        self.source = self.main.read_text(encoding="utf-8")
+        self.assertIn('"usage: gate-checks ', self.source)
+
+    def variant(self, marker, when=None):
+        self.main.write_text(self.source.replace('"usage: gate-checks ', f'"usage: gate-checks-{marker} '),
+                             encoding="utf-8")
+        if when is not None:
+            for path in self.tool.parent.parent.rglob("*"):
+                os.utime(path, (when, when))
+
+    def usage(self):
+        binary = TIER1["gate_checks_binary"](self.tool, self.cache)
+        return subprocess.run([str(binary)], capture_output=True, text=True).stderr
+
+    def test_an_older_tree_runs_its_own_code_and_stale_keys_are_pruned(self):
+        hostile = {"RUSTC_WRAPPER": "/usr/bin/false", "RUSTFLAGS": "--no-such-flag", "CARGO_TARGET_DIR": "/dev/null"}
+        self.variant("first")
+        with unittest.mock.patch.dict(os.environ, hostile), contextlib.redirect_stdout(sys.stderr):
+            TIER1["build_gate_checks"](self.tool, self.cache, 600)
+            self.assertIn("usage: gate-checks-first ", self.usage())
+            first = TIER1["gate_checks_binary"](self.tool, self.cache).parent
+            self.assertEqual(sorted(p.name for p in first.iterdir()), ["gate-checks"])
+            stale, fresh = self.cache / ("0" * 20), self.cache / ("1" * 20)
+            stale.mkdir()
+            fresh.mkdir()
+            os.utime(stale, (time.time() - 7200, time.time() - 7200))
+            self.variant("second", 946684800)
+            TIER1["build_gate_checks"](self.tool, self.cache, 600)
+            self.assertIn("usage: gate-checks-second ", self.usage())
+        self.assertFalse(stale.exists())
+        self.assertTrue(fresh.exists() and first.exists())
+        second = TIER1["gate_checks_binary"](self.tool, self.cache).parent
+        self.assertEqual(sorted(p.name for p in second.iterdir()), ["gate-checks"])
+        self.assertEqual(sorted(p.name for p in self.cache.rglob("target")), [])
+
+    def test_the_build_env_drops_ad_hoc_cargo_settings(self):
+        given = {"PATH": "/bin", "CARGO_HOME": "/h", "CARGO_BUILD_JOBS": "6", "CARGO_BUILD_TARGET_DIR": "t",
+                 "CARGO_BUILD_RUSTC_WRAPPER": "sccache", "RUSTC_WRAPPER": "sccache", "RUSTC_WORKSPACE_WRAPPER": "w",
+                 "RUSTFLAGS": "-Cx", "CARGO_ENCODED_RUSTFLAGS": "x", "CARGO_PROFILE_RELEASE_LTO": "true",
+                 "CARGO_TARGET_DIR": "t", "RUSTUP_TOOLCHAIN": "nightly", "CARGO_INCREMENTAL": "1",
+                 "SDKROOT": "/sdk", "CPATH": "/a:/usr/local/include", "LIBRARY_PATH": "/b:/usr/local/lib"}
+        self.assertEqual(TIER1["gate_checks_build_env"](given),
+                         {"PATH": "/bin", "CARGO_HOME": "/h", "CARGO_BUILD_JOBS": "6", "CPATH": "/a", "LIBRARY_PATH": "/b"})
+
+    def test_a_build_past_its_deadline_leaves_no_cargo_behind(self):
+        self.variant("slow")
+        target = TIER1["gate_checks_binary"](self.tool, self.cache).parent / "target"
+        with self.assertRaises(subprocess.TimeoutExpired), contextlib.redirect_stdout(sys.stderr):
+            TIER1["build_gate_checks"](self.tool, self.cache, 0.5)
+        left = subprocess.run(["pgrep", "-f", str(target)], capture_output=True, text=True)
+        self.assertEqual(left.stdout, "")
