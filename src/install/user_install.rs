@@ -341,6 +341,50 @@ struct Block {
     end: usize,
 }
 
+fn normal(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_whitespace() && *c != '"' && *c != '\'')
+        .collect()
+}
+
+fn toml_header(line: &str) -> Option<String> {
+    if !line.starts_with('[') {
+        return None;
+    }
+    let header = line.split('#').next().unwrap_or(line);
+    Some(normal(
+        header.trim_matches(|c| c == '[' || c == ']' || c == ' '),
+    ))
+}
+
+fn names_ours(name: &str) -> bool {
+    let prefix = format!("mcp_servers.{SERVER_NAME}");
+    name == prefix || name.starts_with(&format!("{prefix}."))
+}
+
+const TOML_EDITED: &str = "LangSpan's block in config.toml was edited and is no longer recognized; nothing was changed. Remove the block by hand, then run this again";
+
+fn first_appended_line(lines: &[&str], block: &Block) -> Result<usize, String> {
+    let inner = block.begin + 1..block.end;
+    let Some(header) = inner
+        .clone()
+        .find(|&i| toml_header(lines[i].trim()).is_some_and(|name| !names_ours(&name)))
+    else {
+        return Ok(block.end);
+    };
+    if (header..block.end).any(|i| toml_header(lines[i].trim()).is_some_and(|n| names_ours(&n))) {
+        return Err(TOML_EDITED.into());
+    }
+    let mut start = header;
+    while start > inner.start && {
+        let line = lines[start - 1].trim();
+        (line.is_empty() || line.starts_with('#')) && line != TOML_NOTE
+    } {
+        start -= 1;
+    }
+    Ok(start)
+}
+
 /// Find LangSpan's marked block and refuse a `mcp_servers.langspan` defined
 /// anywhere else. The scan is line-oriented: a multi-line string that happens
 /// to contain such a header causes a refusal, never a silent edit.
@@ -348,15 +392,6 @@ fn scan_toml(lines: &[&str]) -> Result<Option<Block>, String> {
     let mut block: Option<Block> = None;
     let mut open: Option<usize> = None;
     let mut table = String::new();
-    let normal = |text: &str| -> String {
-        text.chars()
-            .filter(|c| !c.is_whitespace() && *c != '"' && *c != '\'')
-            .collect()
-    };
-    let names_ours = |name: &str| {
-        let prefix = format!("mcp_servers.{SERVER_NAME}");
-        name == prefix || name.starts_with(&format!("{prefix}."))
-    };
     for (index, raw) in lines.iter().enumerate() {
         let line = raw.trim();
         if line == TOML_BEGIN {
@@ -364,6 +399,7 @@ fn scan_toml(lines: &[&str]) -> Result<Option<Block>, String> {
                 return Err("config.toml has more than one LangSpan block; nothing was changed. Remove the extra one by hand".into());
             }
             open = Some(index);
+            table = format!("mcp_servers.{SERVER_NAME}");
             continue;
         }
         if line == TOML_END {
@@ -374,21 +410,18 @@ fn scan_toml(lines: &[&str]) -> Result<Option<Block>, String> {
                 );
             };
             block = Some(Block { begin, end: index });
-            table = format!("mcp_servers.{SERVER_NAME}");
             continue;
         }
-        if open.is_some() || line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        if line.starts_with('[') {
-            let header = line.split('#').next().unwrap_or(line);
-            let name = normal(header.trim_matches(|c| c == '[' || c == ']' || c == ' '));
-            if names_ours(&name) {
+        if let Some(name) = toml_header(line) {
+            if open.is_none() && names_ours(&name) {
                 return Err(format!(
                     "config.toml already has a `[mcp_servers.{SERVER_NAME}]` table that LangSpan did not write; nothing was changed. Rename or remove it, then run this again"
                 ));
             }
             table = name;
+            continue;
+        }
+        if open.is_some() || line.is_empty() || line.starts_with('#') {
             continue;
         }
         if let Some((key, value)) = line.split_once('=') {
@@ -419,10 +452,16 @@ pub fn parse_codex(text: &str) -> Result<Option<McpServer>, String> {
     let Some(block) = scan_toml(&lines)? else {
         return Ok(None);
     };
+    let own = format!("mcp_servers.{SERVER_NAME}");
+    let mut table = String::new();
     let mut command = None;
     let mut args = None;
-    for line in &lines[block.begin..=block.end] {
-        if let Some(rest) = line.strip_prefix("command = ") {
+    for line in &lines[block.begin..first_appended_line(&lines, &block)?] {
+        if let Some(name) = toml_header(line.trim()) {
+            table = name;
+        } else if table != own {
+            continue;
+        } else if let Some(rest) = line.strip_prefix("command = ") {
             command = parse_toml_string(rest).map(|(value, _)| value);
         } else if let Some(rest) = line.strip_prefix("args = [") {
             let mut values = Vec::new();
@@ -439,7 +478,7 @@ pub fn parse_codex(text: &str) -> Result<Option<McpServer>, String> {
         .and_then(|(command, args)| McpServer::from_args(command.into(), &args))
     {
         Some(server) => Ok(Some(server)),
-        None => Err("LangSpan's block in config.toml was edited and is no longer recognized; nothing was changed. Remove the block by hand, then run this again".into()),
+        None => Err(TOML_EDITED.into()),
     }
 }
 
@@ -453,20 +492,25 @@ pub fn plan_codex(existing: Option<&str>, server: Option<&McpServer>) -> Result<
         .map(|l| l.trim_end_matches(['\n', '\r']))
         .collect();
     let block = scan_toml(&trimmed)?;
-    if block.is_some() {
-        parse_codex(text)?;
-    }
+    let foreign = match &block {
+        Some(block) => {
+            parse_codex(text)?;
+            let start = first_appended_line(&trimmed, block)?;
+            lines.iter().take(block.end).skip(start).copied().collect()
+        }
+        None => String::new(),
+    };
     match (block, server) {
         (Some(block), Some(server)) => Ok(format!(
-            "{}{}{}",
+            "{}{}{foreign}{}",
             lines[..block.begin].concat(),
             server.toml_block(),
             lines[block.end + 1..].concat()
         )),
         (Some(block), None) => {
             let mut before = lines[..block.begin].concat();
-            let after = lines[block.end + 1..].concat();
-            if after.is_empty() && before.ends_with("\n\n") {
+            let after = foreign + &lines[block.end + 1..].concat();
+            if before.ends_with("\n\n") && (after.is_empty() || after.starts_with(['\n', '\r'])) {
                 before.pop();
             }
             Ok(before + &after)
@@ -840,6 +884,43 @@ mod tests {
         let odd = server("/tmp/it's \"quoted\" \\ here\u{1}");
         let text = plan_codex(None, Some(&odd)).unwrap();
         assert_eq!(parse_codex(&text).unwrap(), Some(odd));
+    }
+
+    #[test]
+    fn codex_tables_appended_inside_the_block_are_recognized_and_kept() {
+        let original = "model = \"o3\"\n";
+        let installed = plan_codex(Some(original), Some(&server("/s"))).unwrap();
+        let appended = "\n[mcp_servers.docs]\ncommand = \"npx\"\nargs = [\"-y\", \"docs\"]\n\n# trusted\n[projects.\"/w\"]\ntrust_level = \"trusted\"\n";
+        let drifted =
+            installed.replace(&format!("{TOML_END}\n"), &format!("{appended}{TOML_END}\n"));
+        assert_ne!(drifted, installed);
+        assert_eq!(parse_codex(&drifted).unwrap(), Some(server("/s")));
+
+        let repaired = plan_codex(Some(&drifted), Some(&server("/t"))).unwrap();
+        assert_eq!(
+            repaired,
+            format!(
+                "{}{}{appended}",
+                original.to_owned() + "\n",
+                server("/t").toml_block()
+            )
+        );
+        assert_eq!(parse_codex(&repaired).unwrap(), Some(server("/t")));
+        assert_eq!(
+            plan_codex(Some(&repaired), Some(&server("/t"))).unwrap(),
+            repaired
+        );
+        assert_eq!(
+            plan_codex(Some(&drifted), None).unwrap(),
+            format!("{original}{appended}")
+        );
+
+        let doubled = installed.replace(
+            &format!("{TOML_END}\n"),
+            &format!("[other]\ncommand = \"x\"\nargs = [\"y\"]\n[mcp_servers.langspan.env]\nK = \"v\"\n{TOML_END}\n"),
+        );
+        assert!(parse_codex(&doubled).is_err());
+        assert!(plan_codex(Some(&doubled), Some(&server("/s"))).is_err());
     }
 
     #[test]

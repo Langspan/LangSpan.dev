@@ -1064,6 +1064,36 @@ fn guidance_files_that_are_symlinks_do_not_stop_uninstall_and_are_left_alone() {
 }
 
 #[test]
+fn codex_tables_appended_inside_the_block_are_recognized_and_kept_by_install() {
+    let home = Home::new();
+    home.claude_and_codex();
+    home.ok(&["install", "--hosts", "codex", "--apply"]);
+    let path = home.home().join(".codex/config.toml");
+    let installed = fs::read_to_string(&path).unwrap();
+    let end = "# langspan-managed:mcp:v1 end\n";
+    assert!(installed.ends_with(end), "{installed}");
+    let appended = "\n[mcp_servers.notes]\ncommand = \"uvx\"\nargs = [\"notes\"]\n\n[projects.\"/w\"]\ntrust_level = \"trusted\"\n";
+    home.write(
+        ".codex/config.toml",
+        &installed.replace(end, &format!("{appended}{end}")),
+    );
+
+    let doctor = home.doctor_lines();
+    assert!(!doctor.contains("no longer recognized"), "{doctor}");
+
+    home.ok(&["install", "--hosts", "codex", "--apply"]);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{installed}{appended}")
+    );
+    home.ok(&["uninstall", "--hosts", "codex", "--apply"]);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("{CODEX_CONFIG}{appended}")
+    );
+}
+
+#[test]
 fn doctor_warns_when_codex_would_not_read_the_whole_section() {
     use langspan::{cli::skill, install::Vendor};
     let home = Home::new();
