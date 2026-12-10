@@ -1137,14 +1137,179 @@ fn the_newest_writer_is_kept_by_an_earlier_build_and_raised_by_a_later_one() {
     }
 }
 
+fn message_and_turn() -> [(&'static str, Command); 2] {
+    [
+        (
+            "message",
+            Command::SendMessage {
+                workspace_id: "workspace".into(),
+                from: None,
+                to: Some("session".into()),
+                text: "refresh now returns a new token".into(),
+                paths: vec![],
+                to_paths: vec![],
+                to_symbol: None,
+                remote: false,
+                sender_source: None,
+                now: false,
+            },
+        ),
+        (
+            "turn",
+            Command::TakeTurn {
+                workspace_id: "workspace".into(),
+                onto: "main".into(),
+                session_id: Some("session".into()),
+                ttl_ms: 60_000,
+                turn_id: None,
+                queue: None,
+            },
+        ),
+    ]
+}
+
+fn effects(store: &mut Store, name: &str) -> usize {
+    let Outcome::Events { events } = execute(
+        store,
+        "events",
+        Command::Events {
+            after: 0,
+            limit: 1000,
+        },
+        9,
+    ) else {
+        panic!("expected an event page");
+    };
+    events
+        .iter()
+        .filter(|e| {
+            matches!(
+                (name, &e.event),
+                ("message", langspan_core::Event::MessageSent { .. })
+                    | ("turn", langspan_core::Event::TurnTaken { .. })
+            )
+        })
+        .count()
+}
+
+#[test]
+fn a_retry_after_an_unreadable_receipt_does_not_repeat_an_effect_that_happened() {
+    let mut repeated = Vec::new();
+    let mut unsettled = Vec::new();
+    for (name, command) in message_and_turn() {
+        let database = Database::new();
+        let mut store = Store::open(&database.path()).unwrap();
+        register(&mut store);
+        let original = execute(&mut store, "first", command.clone(), 1);
+        drop(store);
+        database
+            .connection()
+            .execute(
+                "UPDATE receipts SET outcome_json = '{broken' WHERE request_id = 'first'",
+                [],
+            )
+            .unwrap();
+        let mut store = Store::open(&database.path()).unwrap();
+        let retry = store.execute("first", &command, &command, 2).unwrap();
+        if let Outcome::Error { message, .. } = &retry.outcome
+            && message.contains("new request ID")
+        {
+            execute(&mut store, "second", command.clone(), 3);
+        }
+        let effects = effects(&mut store, name);
+        if effects != 1 {
+            repeated.push(format!(
+                "{name}: {effects} effects, retry answered {:?}",
+                retry.outcome
+            ));
+        } else if !retry.replayed || retry.outcome != original {
+            unsettled.push(format!(
+                "{name}: retry answered {:?}, the request answered {original:?}",
+                retry.outcome
+            ));
+        }
+    }
+    assert!(repeated.is_empty(), "{repeated:#?}");
+    assert!(unsettled.is_empty(), "{unsettled:#?}");
+}
+
+#[test]
+fn a_retry_the_log_cannot_settle_is_refused_without_running_again() {
+    let mut failures = Vec::new();
+    for (case, damage) in [
+        (
+            "written before settlement",
+            "UPDATE receipts SET outcome_json = '{broken', prepared_json = NULL, before_seq = NULL,
+             decided_at_ms = NULL, event_count = NULL WHERE request_id = 'first'",
+        ),
+        (
+            "decided again differently",
+            "UPDATE receipts SET outcome_json = '{broken', decided_at_ms = decided_at_ms + 1
+             WHERE request_id = 'first'",
+        ),
+    ] {
+        for (name, command) in message_and_turn() {
+            let database = Database::new();
+            let mut store = Store::open(&database.path()).unwrap();
+            register(&mut store);
+            execute(&mut store, "first", command.clone(), 1);
+            drop(store);
+            database.connection().execute_batch(damage).unwrap();
+            let mut store = Store::open(&database.path()).unwrap();
+            let retry = store.execute("first", &command, &command, 2).unwrap();
+            let effects = effects(&mut store, name);
+            let refused = matches!(
+                &retry.outcome,
+                Outcome::Error { code, message }
+                    if code == "receipt_unreadable"
+                        && message.contains("not run again")
+                        && !message.contains("new request ID")
+            );
+            if effects != 1 || !refused || retry.replayed {
+                failures.push(format!("{case}, {name}: {effects} effects, {retry:?}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn an_unreadable_receipt_of_a_prepared_request_is_settled_in_its_prepared_form() {
+    let database = Database::new();
+    let mut store = Store::open(&database.path()).unwrap();
+    register(&mut store);
+    let original = admission("session", "src/alias.rs", 60_000);
+    let prepared = admission("session", "src/target.rs", 60_000);
+    let first = store.execute("grant", &original, &prepared, 1).unwrap();
+    drop(store);
+    database
+        .connection()
+        .execute(
+            "UPDATE receipts SET outcome_json = '{broken' WHERE request_id = 'grant'",
+            [],
+        )
+        .unwrap();
+    let mut store = Store::open(&database.path()).unwrap();
+    let retry = store.execute("grant", &original, &original, 2).unwrap();
+    assert!(retry.replayed, "{retry:?}");
+    assert_eq!(retry.outcome, first.outcome);
+    assert_eq!(store.state().leases().len(), 1);
+}
+
 /// A receipt only answers a retry of its own request. One this build cannot
 /// read (written by another version, or damaged) leaves the store opening
-/// with its history, and only that request cannot be answered again.
+/// with its history, and only that request's retry is settled.
 #[test]
-fn a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_not_replayed() {
-    for corrupt in [
-        "UPDATE receipts SET outcome_json = '{broken' WHERE request_id = 'session-registration'",
-        r#"UPDATE receipts SET command_json = '{"op":"a_command_from_a_newer_build"}' WHERE request_id = 'session-registration'"#,
+fn a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_settled() {
+    for (corrupt, settled) in [
+        (
+            "UPDATE receipts SET outcome_json = '{broken' WHERE request_id = 'session-registration'",
+            true,
+        ),
+        (
+            r#"UPDATE receipts SET command_json = '{"op":"a_command_from_a_newer_build"}' WHERE request_id = 'session-registration'"#,
+            false,
+        ),
     ] {
         let database = Database::new();
         {
@@ -1164,10 +1329,14 @@ fn a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_not_repla
             headless: false,
         };
         let replayed = store.replay("session-registration", &command, 1).unwrap();
-        match replayed.map(|execution| execution.outcome) {
-            Some(Outcome::Error { code, message }) => {
+        match replayed.map(|execution| (execution.replayed, execution.outcome)) {
+            Some((true, Outcome::Session { session })) if settled => {
+                assert_eq!(session.session_id, "session");
+            }
+            Some((false, Outcome::Error { code, message })) if !settled => {
                 assert_eq!(code, "receipt_unreadable", "{corrupt}");
-                assert!(message.contains("new request ID"), "{message}");
+                assert!(message.contains("not run again"), "{message}");
+                assert!(!message.contains("new request ID"), "{message}");
             }
             other => panic!("{corrupt}: {other:?}"),
         }

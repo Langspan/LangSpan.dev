@@ -26,13 +26,49 @@ records a newer build than this one, it names that build in one line instead
 
 **Receipts that do not parse are skipped.** A receipt only answers a retry of
 its own request. One this build cannot read is counted at open, logged once to
-stderr (`receipts_unreadable`, with the count), and otherwise left as it is. A
-retry of its request is answered with the error `receipt_unreadable`, telling
-the client to send the operation with a new request ID; it is never executed
-again under the same ID, since that request may already have taken effect. The
+stderr (`receipts_unreadable`, with the count), and otherwise left as it is. The
 dashboard's denial search skips such receipts. Test:
-`a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_not_replayed`
+`a_receipt_this_build_cannot_read_is_skipped_and_only_its_request_is_settled`
 (`tests/store.rs`), which failed before the change (the store did not open).
+
+**A retry of an unreadable receipt's request is settled, never run again
+(issue #1352, 9 December 2026).** Until then such a retry was answered
+`receipt_unreadable` and told to send the operation with a new request ID.
+The request had already taken effect, so following that ran a message or a
+push turn twice. A receipt is committed in the same SQLite transaction as the
+events its decision appended, so a receipt row means the decision and all its
+effects are stored, and no row means none are. Each receipt of a request the
+core decides now also keeps the sequence its events follow, their count, the
+time it was decided at, and the command as the daemon prepared it when that
+differs from the command sent. A store written before these columns gets them
+when it opens; its older receipts hold nulls. When the outcome cannot be
+read, the coordinator rebuilds the state just before the request from the
+newest snapshot and the events after it, and decides the request again at
+its recorded time. If that decision gives exactly the events the log holds
+for the request, its outcome is the answer, marked replayed. Otherwise the
+retry is refused with `receipt_unreadable`: the request is not run again,
+and the client is told to check its effect in the current state before
+sending the operation again. That covers a receipt written before the
+columns, a confirmed message output (the store decides it, not the core),
+one whose command cannot be read, one decided in a form only the daemon
+builds (a verified workspace registration or move), which has no stored
+form, one whose events a compaction removed, and one this build decides
+differently, for example one a newer build wrote. Receipts are never read
+leniently to get an answer. The crash windows:
+
+- Before the transaction commits, nothing of the request is stored, and a
+  retry runs it once.
+- After it commits, the receipt and its events are both stored, and a retry
+  is answered from the receipt, or settled as above when it cannot be read.
+- A receipt is never stored apart from its request's events, so there is no
+  torn write between them. A damaged page is SQLite corruption: in a receipt
+  it is settled as above; in an event the store does not open.
+
+Tests: `a_retry_after_an_unreadable_receipt_does_not_repeat_an_effect_that_happened`
+(a message and a push turn, which ran twice before the change),
+`a_retry_the_log_cannot_settle_is_refused_without_running_again` and
+`an_unreadable_receipt_of_a_prepared_request_is_settled_in_its_prepared_form`
+(`tests/store.rs`).
 
 **Golden stores.** `tests/fixtures/store-0.1.0/` holds the two coordinators'
 state files from a run of `scripts/demo-two-developers.sh` on release 0.1.0
@@ -129,7 +165,10 @@ is not built.
 ## Consequences
 
 - A coordinator restarted on another build starts whatever its receipts hold;
-  only retries of unreadable receipts' requests are refused.
+  a retry of an unreadable receipt's request is answered from the event log
+  when the log gives its answer again, and refused otherwise.
+- Receipts are larger by four columns. Settling one replays the log from
+  the newest snapshot, which is slow only on that rare path.
 - A field a newer peer adds is invisible to an older one until it upgrades.
 - On the internal protocol, a client and daemon of different builds agree
   on named capabilities, not one version per feature

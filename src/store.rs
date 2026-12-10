@@ -513,6 +513,7 @@ impl Store {
 
         let (state, snapshot_seq) =
             Self::recover_as_newest_writer(&connection, path, build_version, faults)?;
+        replay::add_settlement_columns(&connection)?;
         let head = chain::start(&connection)?;
         let generation = state
             .generation()
@@ -707,9 +708,14 @@ impl Store {
                         | Command::ObserveNoteAnchors { .. }
                 ) && decision.events.is_empty();
                 if !quiet
-                    && let Err(error) = self.commit(
+                    && let Err(error) = self.commit_receipted(
                         &decision.events,
                         Some((request_id, original, &decision.outcome)),
+                        Some(replay::Settlement {
+                            prepared,
+                            decided_at_ms: now_ms,
+                        }),
+                        None,
                     )
                 {
                     if error.is::<EventTooLargeError>() {
@@ -836,6 +842,16 @@ impl Store {
         receipt: Option<(&str, &Command, &Outcome)>,
         snapshot: Option<(&str, &str, &str)>,
     ) -> StoreResult<()> {
+        self.commit_receipted(events, receipt, None, snapshot)
+    }
+
+    fn commit_receipted(
+        &mut self,
+        events: &[Event],
+        receipt: Option<(&str, &Command, &Outcome)>,
+        settlement: Option<replay::Settlement<'_>>,
+        snapshot: Option<(&str, &str, &str)>,
+    ) -> StoreResult<()> {
         let encoded = encode_events_for_commit(events)?;
         let mut next_state = (*self.state).clone();
         for event in events {
@@ -845,6 +861,10 @@ impl Store {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let before_seq = match (receipt, &settlement) {
+            (Some(_), Some(_)) => Some(replay::last_seq(&transaction)?),
+            _ => None,
+        };
         let mut head = self.head.chained().map(str::to_owned);
         for (event, json) in events.iter().zip(&encoded) {
             head = head.map(|head| chain::link(&head, json));
@@ -865,14 +885,25 @@ impl Store {
             }
         }
         if let Some((request_id, command, outcome)) = receipt {
+            let command_json = serde_json::to_string(command)?;
+            let [prepared, before_seq, decided_at_ms, event_count] = replay::settlement_values(
+                settlement.as_ref().zip(before_seq),
+                &command_json,
+                events.len(),
+            )?;
             transaction.execute(
-                "INSERT INTO receipts(request_id, command_json, outcome_json, recorded_at_ms)
-                 VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO receipts(request_id, command_json, outcome_json, recorded_at_ms,
+                                      prepared_json, before_seq, decided_at_ms, event_count)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     request_id,
-                    serde_json::to_string(command)?,
+                    command_json,
                     serde_json::to_string(outcome)?,
                     recorded_at,
+                    prepared,
+                    before_seq,
+                    decided_at_ms,
+                    event_count,
                 ],
             )?;
         }
@@ -974,7 +1005,7 @@ impl Store {
 
         // Receipts only answer retries. One this build cannot read (written
         // by another version, or damaged) does not stop the store opening:
-        // it is counted, and its request is refused if it is ever retried.
+        // it is counted, and a retry of its request is settled (`replay`).
         let mut statement =
             connection.prepare("SELECT command_json, outcome_json FROM receipts")?;
         let mut rows = statement.query([])?;
@@ -993,7 +1024,7 @@ impl Store {
                 "level": "warn",
                 "event": "receipts_unreadable",
                 "count": unreadable,
-                "detail": "receipts this build cannot read were skipped; their requests cannot be replayed and a retry of one is refused",
+                "detail": "receipts this build cannot read were skipped; a retry of one of their requests is answered from the event log when it can be worked out again, and otherwise refused without running the request again",
             }));
         }
         Ok((state, snapshot_seq))
