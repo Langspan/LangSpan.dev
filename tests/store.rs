@@ -1296,6 +1296,154 @@ fn an_unreadable_receipt_of_a_prepared_request_is_settled_in_its_prepared_form()
     assert_eq!(store.state().leases().len(), 1);
 }
 
+fn settlement_of(database: &Database, request_id: &str) -> (Option<i64>, Option<i64>) {
+    database
+        .connection()
+        .query_row(
+            "SELECT before_seq, event_count FROM receipts WHERE request_id = ?1",
+            [request_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+}
+
+fn break_outcome(database: &Database, request_id: &str) {
+    database
+        .connection()
+        .execute(
+            "UPDATE receipts SET outcome_json = '{broken' WHERE request_id = ?1",
+            [request_id],
+        )
+        .unwrap();
+}
+
+fn refused_unsettled(execution: &langspan::store::Execution) -> bool {
+    !execution.replayed
+        && matches!(
+            &execution.outcome,
+            Outcome::Error { code, message }
+                if code == "receipt_unreadable" && message.contains("not run again")
+        )
+}
+
+#[test]
+fn a_no_effect_request_with_an_unreadable_receipt_is_refused_not_replayed() {
+    let database = Database::new();
+    let mut store = Store::open(&database.path()).unwrap();
+    register(&mut store);
+    let command = Command::SendMessage {
+        workspace_id: "workspace".into(),
+        from: None,
+        to: Some("nobody".into()),
+        text: "no such recipient".into(),
+        paths: vec![],
+        to_paths: vec![],
+        to_symbol: None,
+        remote: false,
+        sender_source: None,
+        now: false,
+    };
+    let first = execute(&mut store, "first", command.clone(), 1);
+    assert!(matches!(first, Outcome::Error { .. }), "{first:?}");
+    drop(store);
+    assert!(matches!(
+        settlement_of(&database, "first"),
+        (Some(_), Some(0))
+    ));
+    break_outcome(&database, "first");
+    let mut store = Store::open(&database.path()).unwrap();
+    let retry = store.execute("first", &command, &command, 2).unwrap();
+    assert!(refused_unsettled(&retry), "{retry:?}");
+}
+
+#[test]
+fn a_prepared_form_that_does_not_read_back_whole_is_not_stored_and_its_retry_is_refused() {
+    let process = |pid| langspan_core::ProcessIdentity {
+        pid,
+        start_token: format!("start-{pid}"),
+    };
+    let resume = |exited| Command::SessionResume {
+        session_id: "session".into(),
+        process: process(2),
+        exited,
+    };
+    let cases = [
+        (
+            "unserializable",
+            Command::WorkspaceRegister {
+                workspace_id: "second".into(),
+                root: "/second-workspace".into(),
+            },
+            Command::WorkspaceRegisterVerified {
+                workspace_id: "second".into(),
+                root: "/second-workspace".into(),
+                verified_overlaps: vec![],
+            },
+        ),
+        ("skipped field", resume(None), resume(Some(process(1)))),
+    ];
+    for (case, original, prepared) in cases {
+        let database = Database::new();
+        let mut store = Store::open(&database.path()).unwrap();
+        register(&mut store);
+        store.execute("first", &original, &prepared, 1).unwrap();
+        drop(store);
+        assert_eq!(settlement_of(&database, "first"), (None, None), "{case}");
+        break_outcome(&database, "first");
+        let mut store = Store::open(&database.path()).unwrap();
+        let retry = store.execute("first", &original, &original, 2).unwrap();
+        assert!(refused_unsettled(&retry), "{case}: {retry:?}");
+    }
+}
+
+#[test]
+fn a_retry_whose_events_a_compaction_removed_is_refused() {
+    const DAY_MS: u64 = 86_400_000;
+    let start = 1_767_225_600_000;
+    let wall = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(start));
+    let open = |path: &Path| {
+        let wall = wall.clone();
+        Store::open_with_wall_clock(
+            path,
+            Box::new(move || wall.load(std::sync::atomic::Ordering::Relaxed)),
+        )
+        .unwrap()
+    };
+    let database = Database::new();
+    let mut store = open(&database.path());
+    register(&mut store);
+    let command = Command::SessionRegister {
+        session_id: "other".into(),
+        workspace_id: "workspace".into(),
+        parent: None,
+        headless: false,
+    };
+    execute(&mut store, "first", command.clone(), 1);
+    database
+        .connection()
+        .execute(
+            "UPDATE receipts SET recorded_at_ms = ?1 WHERE request_id = 'first'",
+            [i64::try_from(start + 1000 * DAY_MS).unwrap()],
+        )
+        .unwrap();
+    wall.store(start + 100 * DAY_MS, std::sync::atomic::Ordering::Relaxed);
+    let Outcome::Compaction { report } = store.compact(30, true).unwrap() else {
+        panic!("expected a compaction report");
+    };
+    drop(store);
+    let (Some(before_seq), Some(1..)) = settlement_of(&database, "first") else {
+        panic!("the receipt keeps its settlement");
+    };
+    assert!(
+        report.snapshot_seq > u64::try_from(before_seq).ok(),
+        "{report:?}"
+    );
+    break_outcome(&database, "first");
+    let mut store = open(&database.path());
+    let retry = store.execute("first", &command, &command, 2).unwrap();
+    assert!(refused_unsettled(&retry), "{retry:?}");
+}
+
 /// A receipt only answers a retry of its own request. One this build cannot
 /// read (written by another version, or damaged) leaves the store opening
 /// with its history, and only that request's retry is settled.

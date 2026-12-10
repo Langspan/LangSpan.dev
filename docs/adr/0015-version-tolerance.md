@@ -45,30 +45,37 @@ when it opens; its older receipts hold nulls. When the outcome cannot be
 read, the coordinator rebuilds the state just before the request from the
 newest snapshot and the events after it, and decides the request again at
 its recorded time. If that decision gives exactly the events the log holds
-for the request, its outcome is the answer, marked replayed. Otherwise the
-retry is refused with `receipt_unreadable`: the request is not run again,
-and the client is told to check its effect in the current state before
-sending the operation again. That covers a receipt written before the
-columns, a confirmed message output (the store decides it, not the core),
-one whose command cannot be read, one decided in a form only the daemon
-builds (a verified workspace registration or move), which has no stored
-form, one whose events a compaction removed, and one this build decides
-differently, for example one a newer build wrote. Receipts are never read
-leniently to get an answer. The crash windows:
+for the request, and it appended at least one, its outcome is the answer,
+marked replayed. Otherwise the retry is refused with `receipt_unreadable`:
+the request is not run again, and the client is told to check its effect in
+the current state before sending the operation again. That covers a receipt
+written before the columns, a confirmed message output (the store decides
+it, not the core), one whose command cannot be read, and one whose request
+appended no events (a refusal or a no-op: matching no events cannot tell it
+apart from another decision). It also covers one decided in a form that does
+not read back whole from JSON, which is not stored: a verified workspace
+registration or move, or a resumed session whose exited process only the
+daemon attests. And it covers one whose events a compaction removed, and one
+this build decides differently, for example one a newer build wrote.
+Receipts are never read leniently to get an answer. The crash windows:
 
 - Before the transaction commits, nothing of the request is stored, and a
   retry runs it once.
 - After it commits, the receipt and its events are both stored, and a retry
   is answered from the receipt, or settled as above when it cannot be read.
 - A receipt is never stored apart from its request's events, so there is no
-  torn write between them. A damaged page is SQLite corruption: in a receipt
-  it is settled as above; in an event the store does not open.
+  torn write between them. A corrupt SQLite page stops the store opening.
+  Only damaged bytes inside an intact page reach a retry: in a receipt the
+  retry is settled as above; in an event the store does not open.
 
-Tests: `a_retry_after_an_unreadable_receipt_does_not_repeat_an_effect_that_happened`
+Tests (`tests/store.rs`):
+`a_retry_after_an_unreadable_receipt_does_not_repeat_an_effect_that_happened`
 (a message and a push turn, which ran twice before the change),
-`a_retry_the_log_cannot_settle_is_refused_without_running_again` and
-`an_unreadable_receipt_of_a_prepared_request_is_settled_in_its_prepared_form`
-(`tests/store.rs`).
+`a_retry_the_log_cannot_settle_is_refused_without_running_again`,
+`an_unreadable_receipt_of_a_prepared_request_is_settled_in_its_prepared_form`,
+`a_no_effect_request_with_an_unreadable_receipt_is_refused_not_replayed`,
+`a_prepared_form_that_does_not_read_back_whole_is_not_stored_and_its_retry_is_refused`
+and `a_retry_whose_events_a_compaction_removed_is_refused`.
 
 **Golden stores.** `tests/fixtures/store-0.1.0/` holds the two coordinators'
 state files from a run of `scripts/demo-two-developers.sh` on release 0.1.0

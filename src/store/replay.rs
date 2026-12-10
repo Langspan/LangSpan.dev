@@ -46,6 +46,9 @@ pub(super) fn settlement_values(
     let Ok(prepared) = serde_json::to_string(settlement.prepared) else {
         return Ok(unsettled);
     };
+    if serde_json::from_str::<Command>(&prepared).ok().as_ref() != Some(settlement.prepared) {
+        return Ok(unsettled);
+    }
     Ok([
         if prepared == command_json {
             Value::Null
@@ -198,7 +201,7 @@ impl Store {
             },
             None => decided.clone(),
         };
-        let (Ok(before), Ok(decided_at), Ok(count)) = (
+        let (Ok(before), Ok(decided_at), Ok(count @ 1..)) = (
             u64::try_from(before_seq),
             u64::try_from(decided_at_ms),
             usize::try_from(event_count),
