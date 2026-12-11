@@ -83,3 +83,31 @@ fn a_land_json_that_requires_this_release_or_an_older_one_lands() {
     assert_eq!(landed.status.code(), Some(0), "{}", text(&landed));
     assert_eq!(w.hub_file("mine.txt").as_deref(), Some("mine\n"));
 }
+
+#[test]
+fn a_landing_names_the_branch_it_pushed_to_when_the_bases_land_json_names_another() {
+    let w = World::new();
+    let work = w.work();
+    git(&work, &["push", "-q", "origin", "trunk:main"]);
+    let trunk = w.hub_trunk();
+    let moved = r#"{"version": 1, "onto": "main", "gate": ["sh", "gate.sh"]}"#;
+    let mine = w.commit("Alice", ".langspan/land.json", moved);
+    let landed = w.land_cli(&["land", &mine], &[]);
+    let said = text(&landed);
+    assert_eq!(landed.status.code(), Some(0), "{said}");
+    let hub = w.hub();
+    let main = git(&hub, &["show", "main:.langspan/land.json"]);
+    assert_eq!(main, moved, "{said}");
+    assert_eq!(w.hub_trunk(), trunk, "{said}");
+    let pushed = git(&hub, &["rev-parse", "main"]);
+    let pushed = pushed.trim();
+    assert!(
+        said.contains(&format!("Landed {pushed} on origin/main,")),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!("LANDED {pushed} on origin/main:")),
+        "{said}"
+    );
+    assert!(!said.contains("origin/trunk"), "{said}");
+}

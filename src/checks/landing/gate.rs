@@ -483,7 +483,11 @@ pub fn land_commits(
     };
     let local = read(&root, "HEAD", deadline)?;
     let base = integrate::remote_tip(&root, &local.remote, &local.onto, deadline)?;
-    let config = read(&root, &base, deadline)?;
+    let config = Config {
+        remote: local.remote.clone(),
+        onto: local.onto.clone(),
+        ..read(&root, &base, deadline)?
+    };
     if let Some(warning) = &config.ignored_warning {
         crate::text::log_line::log_json(
             &serde_json::json!({"level": "warn", "message": format!("{warning} (read at {base})")}),
