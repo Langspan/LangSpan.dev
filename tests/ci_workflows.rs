@@ -137,7 +137,7 @@ const HOSTED_PUBLISH: [&str; 12] = [
     "scripts/homebrew-formula.sh",
 ];
 
-const HOSTED_GATE: [&str; 28] = [
+const HOSTED_GATE: [&str; 31] = [
     "tools/gate-checks",
     "scripts/land-tier1.py",
     "scripts/content-blocklist.txt",
@@ -166,6 +166,9 @@ const HOSTED_GATE: [&str; 28] = [
     "scripts/ci-shard-results.sh",
     ".github/workflows/test-integrity.yml",
     "scripts/test-integrity.py",
+    "scripts/verify-promotion.sh",
+    "scripts/land-gate.sh",
+    "scripts/ratchets/test-integrity-requirements.txt",
 ];
 
 fn hosted_policy() -> Vec<String> {

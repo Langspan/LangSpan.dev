@@ -1074,7 +1074,12 @@ promoted, and what could switch that off:
 - `test-integrity.yml` and `scripts/test-integrity.py`: the required
   `Test integrity` check, its approval rule and the pass it gives a
   promotion already on `trunk`, and the checker the landing gate runs on
-  every landing.
+  every landing;
+- `scripts/ratchets/test-integrity-requirements.txt`: the hash-pinned wheels
+  `test-integrity.py` installs and runs inside the `Test integrity` check;
+- `scripts/verify-promotion.sh` and `scripts/land-gate.sh`: the local full
+  verification `langspan promote` requires, run from the tree of `main`, and
+  the gate it runs, which runs `check.sh`.
 
 The rest of CI is not listed and lands like any other change. A change there
 cannot make a required job pass without its checks; at most it weakens the
