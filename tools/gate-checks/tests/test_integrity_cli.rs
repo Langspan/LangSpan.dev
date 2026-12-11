@@ -171,7 +171,16 @@ fn sample_labels(fx: &Fixture, content: &str) -> Run {
     let out = fx.path("sample.json");
     let labels = fx.path("labels.txt");
     fx.run(&[
-        "sample", &out, "--count", "5", "--rev", "HEAD", "--labels", &labels,
+        "sample",
+        &out,
+        "--count",
+        "5",
+        "--rev",
+        "HEAD",
+        "--deadline",
+        "60",
+        "--labels",
+        &labels,
     ])
 }
 
@@ -959,7 +968,16 @@ fn sample_counts_incomplete_parse_runs_apart() {
     let fx = Fixture::new();
     two_commits(&fx);
     let out = fx.path("sample.json");
-    let run = fx.run(&["sample", &out, "--count", "5", "--rev", "HEAD"]);
+    let run = fx.run(&[
+        "sample",
+        &out,
+        "--count",
+        "5",
+        "--rev",
+        "HEAD",
+        "--deadline",
+        "60",
+    ]);
     assert_eq!(run.code, Some(0), "{}", run.all());
     let data = fx.json("sample.json");
     assert_eq!(data["commits"], json!(2));
@@ -1031,7 +1049,16 @@ fn sample_labels_give_the_noise_rate_and_the_commits_left_to_label() {
     assert_eq!(data["unlabelled_flagged"], json!([]));
     assert_eq!(data["criterion_4"], json!("not met"));
 
-    let run = fx.run(&["sample", &out, "--count", "5", "--rev", "HEAD"]);
+    let run = fx.run(&[
+        "sample",
+        &out,
+        "--count",
+        "5",
+        "--rev",
+        "HEAD",
+        "--deadline",
+        "60",
+    ]);
     assert_eq!(run.code, Some(0), "{}", run.all());
     let data = fx.json("sample.json");
     assert_eq!(
