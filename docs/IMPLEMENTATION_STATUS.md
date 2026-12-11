@@ -51,7 +51,7 @@ recorded the four-live refusal. [Attempt 5 evidence](evidence/swarm-detach/READM
 
 **CI.** `.github/workflows/check.yml` runs a pull request's fast lane on
 Linux, the full Linux suite in six shards in the merge queue and on `trunk`,
-and both Linux and macOS in six shards on promotion pull requests, on `main`
+and both Linux and macOS in six shards on promotion and release pull requests, on `main`
 and every night; the nightly run also builds and runs the release binary
 ([`scripts/check.sh`](../scripts/check.sh)). `.github/workflows/macos-postmerge.yml`
 runs the six macOS shards after merge on every `trunk` push (dispatched on the pushed commit), on a 30-minute schedule and
