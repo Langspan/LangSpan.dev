@@ -414,6 +414,57 @@ fn next_creates_the_pre_release_and_its_tag_as_the_release_app() {
     }
 }
 
+fn npm_operands(text: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for line in text.lines().filter(|line| !line.trim().starts_with('#')) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        for (at, pair) in words.windows(2).enumerate() {
+            if pair[0] != "npm" || !["publish", "install", "i", "pack"].contains(&pair[1]) {
+                continue;
+            }
+            if let Some(operand) = words[at + 2..]
+                .iter()
+                .map(|word| word.trim_matches(|c| c == '"' || c == '\''))
+                .find(|word| !word.starts_with('-'))
+            {
+                found.push((operand.to_owned(), line.trim().to_owned()));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn npm_is_handed_local_tarballs_and_directories_by_unambiguous_paths() {
+    let publish = steps(&job(&workflow("next.yml"), "publish"));
+    let npm = publish
+        .iter()
+        .find(|step| step.contains("npm publish "))
+        .expect("the npm publish step");
+    assert_eq!(
+        npm_operands(npm)
+            .into_iter()
+            .map(|(operand, _)| operand)
+            .collect::<Vec<_>>(),
+        ["./next/langspan-$VERSION.tgz"],
+        "npm reads `next/langspan-….tgz` as the GitHub repository next/langspan-….tgz and runs git ls-remote, as run 48687021745 did: {npm}"
+    );
+    let mut checked = 0;
+    for name in ["next.yml", "npm-publish.yml", "release.yml"] {
+        for (operand, line) in npm_operands(&workflow(name)) {
+            checked += 1;
+            assert!(
+                !operand.contains('/')
+                    || operand.starts_with("./")
+                    || operand.starts_with('/')
+                    || operand.starts_with("$RUNNER_TEMP/"),
+                "{name}: npm would read {operand} as GitHub shorthand: {line}"
+            );
+        }
+    }
+    assert!(checked >= 4, "the scan found the npm commands");
+}
+
 #[test]
 fn release_and_next_share_one_uncached_build() {
     let release = workflow("release.yml");

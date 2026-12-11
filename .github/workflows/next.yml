@@ -727,6 +727,8 @@ jobs:
           set -euo pipefail
           gh release create "v$VERSION" next/* --target "$TARGET_SHA" --prerelease --latest=false \
             --title "langspan $VERSION (@next)" --notes-file notes/notes.md
+      # `./`: npm reads `next/langspan-….tgz` as the GitHub repository
+      # next/langspan-….tgz and runs git instead of reading the file.
       - name: Publish to npm under next
         if: steps.current.outputs.publish == 'true'
-        run: npm publish "next/langspan-$VERSION.tgz" --provenance --access public --tag next
+        run: npm publish "./next/langspan-$VERSION.tgz" --provenance --access public --tag next
