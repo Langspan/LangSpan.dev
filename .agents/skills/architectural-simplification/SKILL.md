@@ -31,8 +31,8 @@ ports and adapters, one contract).
 ## Method
 
 1. **Define the measurement scope** and one command to count it, such as the
-   production group of `python3 -I -B benchmarks/source-footprint/count.py
-   REV`. Count the base and the candidate the same way.
+   production lines from `git diff --shortstat BASE CANDIDATE -- src crates`.
+   Count the base and the candidate the same way.
 2. **Inventory** modules, call paths, duplicate implementations, state owners,
    options nobody uses and dependencies `cargo machete` flags.
 3. **Find removable categories:** a second implementation of one rule, an
@@ -47,9 +47,8 @@ ports and adapters, one contract).
 
 ## Tools
 
-- `python3 -I -B benchmarks/source-footprint/count.py REV`: physical lines at a
-  revision, split into production, verification and other groups. State the
-  groups you compare.
+- `git diff --shortstat BASE CANDIDATE -- PATHS`: lines added and removed
+  between two revisions. State the paths you compare.
 - `cargo machete`: unused dependencies.
 - `python3 -I -B scripts/test-integrity.py diff`: what the change did to the
   tests.

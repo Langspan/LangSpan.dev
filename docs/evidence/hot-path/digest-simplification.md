@@ -6,8 +6,9 @@ A release build of each digest implementation produced the independently expecte
 
 The old and new release CLIs returned byte-identical JSON from `events verify` on the immutable checkpoint with 440,008 events. Both found zero unchained events, no broken sequence, and head 2fe2b5b1da1e0b1bd5c5844983919c1e95561eca4ebee3fce4b8c26a5bc34ef2. Ten event-chain integration tests passed, including compaction, truncated chains and restart. The measurements used an Apple Silicon Mac. Cross-platform runtime parity remains subject to platform CI.
 
+The digest comparison script was removed; see git history at 08735333.
+
 ```sh
-python3 -I -B benchmarks/source-footprint/check-digests.py --old "$BASELINE_ROOT" --new "$CANDIDATE_ROOT" --artifacts "$FRESH_DATA"
 cargo test --release --locked --lib ids::sha256::tests::matches_published_vectors -- --exact
 cargo test --release --locked --test event_chain -- --test-threads=1
 cargo tree --locked --edges normal --target all --prefix none --format '{p} {f}'

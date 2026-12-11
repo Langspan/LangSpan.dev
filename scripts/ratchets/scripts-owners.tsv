@@ -4,7 +4,7 @@
 #   ceiling	N                       shrink-only ceiling on direct entries under scripts/
 #   scripts/NAME	OWNER	CONSUMER    file that invokes or reads scripts/NAME (must mention NAME)
 #   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
-ceiling	61
+ceiling	59
 scripts/advisory-ignores.py	checks	scripts/check.sh
 scripts/capture-codex.sh	hook	tests/capture_codex.rs
 scripts/capture-cursor.sh	hook	manual	docs/adr/0032-cursor-adapter.md
@@ -20,7 +20,6 @@ scripts/ci-shard-results.sh	checks	.github/workflows/check.yml
 scripts/ci-shards.py	checks	.github/workflows/check.yml
 scripts/ci-step-times.sh	checks	manual	docs/evidence/ci/pipeline.md
 scripts/ci-test-times.tsv	checks	scripts/ci-shards.py
-scripts/ci-trunk-sync.py	checks	.github/workflows/trunk-sync.yml
 scripts/cla.py	git	.github/workflows/cla.yml
 scripts/claims.py	checks	tests/claims.rs
 scripts/content-blocklist.txt	checks	.github/workflows/content.yml
@@ -34,7 +33,6 @@ scripts/doc-read-set.py	checks	scripts/land-tier1.py
 scripts/evidence-report	person	tests/evidence_report.rs
 scripts/evidence-report.py	person	tests/evidence_report.rs
 scripts/experiment-ledger.py	checks	tests/engineering_knowledge.rs
-scripts/factory-intake.py	dispatch	manual	docs/factory/README.md
 scripts/fixed-sleeps.py	checks	.github/workflows/check.yml
 scripts/fixed-sleeps.tsv	checks	scripts/fixed-sleeps.py
 scripts/flaky-tests.py	checks	.github/workflows/check.yml

@@ -15,4 +15,4 @@ Issue opening to release publication took 11,455 seconds (3 h 10 min 55 s). Prom
 
 ## Reproduce
 
-With the Git history and release tags present, run `python3 -IB benchmarks/factory/release_trace.py`. The verifier checks the frozen [public metadata](onboarding.json), parentage, tree equality and per-file preservation, then recalculates the durations. Add `--refresh` to independently retrieve public issue, promotion, CI and release records through a signed-in GitHub CLI. The comparison fails if any selected field differs. The checker reads known commits and tags and makes no repository changes.
+The release trace verifier was removed; see git history at 08735333. With the Git history and release tags present, it checked the frozen [public metadata](onboarding.json), parentage, tree equality and per-file preservation, then recalculated the durations. Its `--refresh` option independently retrieved public issue, promotion, CI and release records through a signed-in GitHub CLI. The comparison failed if any selected field differed. The checker read known commits and tags and made no repository changes.

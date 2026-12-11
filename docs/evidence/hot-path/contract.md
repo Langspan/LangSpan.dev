@@ -12,14 +12,13 @@ Use 20 rounds for diagnosis. For a candidate, reverse the order in a second pair
 
 ## Source footprint
 
-Count physical newline characters in Git blobs at the measured commit. Include all supported platforms. Attribute Rust items gated solely to tests, and their external modules, to verification. Include shipped Rust, embedded dashboard JS/CSS/HTML, installed skill and guidance text, the TypeScript client's implementation and package metadata, the installer, npm launcher, plugin registration and formula sources. Read the path rules in `benchmarks/source-footprint/count.py`. Track assets and lockfiles outside the product source figure. Review new product paths at each comparison. A moved implementation, minification, deleting verification, generated replacement or new dependency earns no deletion credit.
+Count physical newline characters in Git blobs at the measured commit. Include all supported platforms. Attribute Rust items gated solely to tests, and their external modules, to verification. Include shipped Rust, embedded dashboard JS/CSS/HTML, installed skill and guidance text, the TypeScript client's implementation and package metadata, the installer, npm launcher, plugin registration and formula sources. The census script that held the path rules was removed; see git history at 08735333. Track assets and lockfiles outside the product source figure. Review new product paths at each comparison. A moved implementation, minification, deleting verification, generated replacement or new dependency earns no deletion credit.
 
 At this revision, the repository-wide denominator is **137,402** lines. The separate #763 series covers 156,116 physical Rust lines in 339 files, including test code in those files. The census assigns 190,138 physical lines to verification, including 24,004 lines in otherwise mixed Rust files. Its standalone tooling category contains 8,171 physical lines. Cargo.lock contains 146 external package versions across all targets and development dependencies. The default product's normal dependency graph across all targets contains 123 external package versions and four workspace crates. These counts establish the baseline. No source reduction has been measured.
 
-Run the census from the repository root with Python, tree-sitter 0.27.0 and tree-sitter-rust 0.24.2.
+The census ran from the repository root with Python, tree-sitter 0.27.0 and tree-sitter-rust 0.24.2. Its script was removed; see git history at 08735333.
 
 ```sh
-python3 -I -B benchmarks/source-footprint/count.py b65d3f87
 git grep -c '^source = ' b65d3f87 -- Cargo.lock
 cargo tree --locked -p langspan --edges normal --target all --no-dedupe --prefix none --format '{p}' | sed -E 's/ \(.*$//' | sort -u
 ```

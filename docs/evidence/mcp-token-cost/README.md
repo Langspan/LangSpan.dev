@@ -141,13 +141,9 @@ proposes no ADR change.
 
 ## Reproduce
 
-```sh
-claude --version          # signed in; the runs use your account
-WORK=/tmp/lsm python3 -I measure.py OUT SKILL.md 3 idle:none idle:skill idle:mcp idle:mcp_nosearch \
-  brief:mcp brief:cli brief:cli_skill brief:mcp_skill message:mcp message:cli message:cli_skill \
-  message:mcp_skill check:mcp check:cli check:cli_skill check:mcp_skill
-python3 -I summarize.py OUT/runs.jsonl
-```
+The measurement and summary scripts were removed; see git history at 08735333.
+They ran three repetitions of each cell: idle, brief, message and check, across
+the none, skill, mcp, mcp_nosearch, cli, cli_skill and mcp_skill arms.
 
 `SKILL.md` is `src/skill.md` behind the front matter `langspan install --skill`
 writes. Each run calls [`setup.sh`](setup.sh) and [`teardown.sh`](teardown.sh),
