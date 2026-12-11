@@ -1440,6 +1440,32 @@ fn no_workflow_or_github_setting_names_the_trunk_hold_or_runs_for_trunk() {
     }
 }
 
+#[test]
+fn no_source_or_promote_fixture_requires_the_trunk_hold() {
+    let mut dirs = vec![
+        root().join("src"),
+        root().join("tests/fixtures"),
+        root().join("tests/promote"),
+    ];
+    let mut read_files = 0;
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if let Ok(text) = fs::read_to_string(&path) {
+                read_files += 1;
+                assert!(
+                    !text.contains("Trunk hold"),
+                    "{} names Trunk hold",
+                    path.display()
+                );
+            }
+        }
+    }
+    assert!(read_files > 100, "{read_files}");
+}
+
 /// Windows and the TypeScript client are signal only: they must not join the
 /// merge queue or the main ruleset, so a release pull request never waits on them.
 #[test]

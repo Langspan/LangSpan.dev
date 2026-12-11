@@ -593,9 +593,9 @@ promotion delivers a repair, the recovery record retains the failed check,
 the verified replacement and the merge receipt.
 After repair, closure and full verification it resumes snapshot publication.
 On the qualified branch the follower enqueues the verified PR at its exact
-head. The qualified ruleset requires a `Trunk hold` check from GitHub
-Actions on the PR and merge group; the repository's own workflow must
-supply it.
+head. The qualified ruleset requires the `Content`, `Linux` and `Workflows`
+checks and a merge queue that merges with merge commits, `ALLGREEN`, one
+entry built and merged at a time.
 
 A restart reads the PR's queue
 entry. The watcher listens for enqueue events on the configured branch.

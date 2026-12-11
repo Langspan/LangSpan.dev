@@ -66,7 +66,7 @@ def create_group(pull):
     assert pull["baseRefName"] == "main"
     assert ref("refs/heads/" + pull["headRefName"]) == pull["headRefOid"]
     assert all(check["conclusion"] == "SUCCESS" for check in pull["statusCheckRollup"])
-    assert {c["name"] for c in pull["statusCheckRollup"]} == {"Linux", "Content", "Workflows", "Trunk hold"}
+    assert {c["name"] for c in pull["statusCheckRollup"]} == {"Linux", "Content", "Workflows"}
     base = ref("main")
     tree = subprocess.check_output(["git", "-C", remote, "merge-tree", "--write-tree", base, pull["headRefOid"]], text=True).strip()
     group = subprocess.check_output(["git", "-C", remote, "-c", "user.name=Queue",

@@ -49,10 +49,10 @@ fn ready() -> (World, String) {
     (w, head)
 }
 
-fn queue_rules(w: &World) -> [&'static str; 4] {
-    let checks = ["Linux", "Content", "Workflows", "Trunk hold"];
+fn queue_rules(w: &World) -> [&'static str; 3] {
+    let checks = ["Linux", "Content", "Workflows"];
     w.github("rules", json!([{"type":"merge_queue","parameters":{"merge_method":"MERGE","grouping_strategy":"ALLGREEN","max_entries_to_build":1,"max_entries_to_merge":1}},
-        {"type":"required_status_checks","parameters":{"required_status_checks":checks.map(|context| if context == "Trunk hold" { json!({"context":context,"integration_id":15368}) } else { json!({"context":context}) })}}]));
+        {"type":"required_status_checks","parameters":{"required_status_checks":checks.map(|context| json!({"context":context}))}}]));
     w.github("queue-branch", json!("main"));
     w.github("entry", json!(null));
     w.github("merged", json!(null));
@@ -340,4 +340,30 @@ fn installing_the_rules_without_qualifying_the_branch_keeps_the_client_held() {
         "{result}"
     );
     assert_eq!(effects(&w, "enqueuePullRequest(input"), 0);
+}
+
+#[test]
+fn rules_without_a_required_check_or_with_a_wider_queue_keep_the_client_held() {
+    let queue = json!({"type":"merge_queue","parameters":{"merge_method":"MERGE","grouping_strategy":"ALLGREEN","max_entries_to_build":1,"max_entries_to_merge":1}});
+    let checks = |names: &[&str]| json!({"type":"required_status_checks","parameters":{"required_status_checks":names.iter().map(|n| json!({"context":n})).collect::<Vec<_>>()}});
+    let wide = json!({"type":"merge_queue","parameters":{"merge_method":"MERGE","grouping_strategy":"ALLGREEN","max_entries_to_build":5,"max_entries_to_merge":1}});
+    for rules in [
+        json!([queue, checks(&["Linux", "Workflows"])]),
+        json!([queue, checks(&["Linux", "Content"])]),
+        json!([queue, checks(&["Content", "Workflows"])]),
+        json!([wide, checks(&["Linux", "Content", "Workflows"])]),
+        json!([checks(&["Linux", "Content", "Workflows"])]),
+    ] {
+        let (w, _) = ready();
+        w.github("rules", rules.clone());
+        let (code, result) = w.promote(&["--merge"]);
+        assert_ne!(code, 0, "{rules}: {result}");
+        assert!(
+            result
+                .to_string()
+                .contains("qualified server-side merge condition"),
+            "{rules}: {result}"
+        );
+        assert_eq!(effects(&w, "enqueuePullRequest(input"), 0, "{rules}");
+    }
 }

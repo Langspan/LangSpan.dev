@@ -91,10 +91,6 @@ fn qualified(rules: &Value) -> bool {
                 .iter()
                 .any(|c| c.get("context").and_then(Value::as_str) == Some(name))
         })
-        && checks.iter().any(|c| {
-            c.get("context").and_then(Value::as_str) == Some("Trunk hold")
-                && c.get("integration_id").and_then(Value::as_u64) == Some(15368)
-        })
 }
 
 pub(super) fn read_pull(hub: Github<'_>, number: u64, deadline: Instant) -> Result<Pull, Error> {
