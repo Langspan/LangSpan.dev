@@ -55,21 +55,10 @@ pub(super) fn host_worker(
     };
     let mut last_failure: Option<String> = None;
     loop {
-        let known = match ask(&sender, "read".into(), Command::Status) {
-            Some(Outcome::Status { state, .. }) => Some((
-                state
-                    .workspaces()
-                    .values()
-                    .map(|workspace| PathBuf::from(&workspace.root))
-                    .collect::<Vec<_>>(),
-                state
-                    .uninstalled_hosts()
-                    .keys()
-                    .cloned()
-                    .collect::<Vec<_>>(),
-            )),
-            _ => None,
-        };
+        let known = known_hosts(|command| {
+            ask(&sender, "read".into(), command)
+                .ok_or_else(|| crate::ipc::client::ClientError::Unavailable("no answer".into()))
+        });
         let failure = match known {
             None => Some("the state owner did not answer".to_owned()),
             Some((roots, held)) => {
@@ -103,6 +92,20 @@ pub(super) fn host_worker(
         }
         crate::process::bounded::wait_for_deadline(Instant::now() + every);
     }
+}
+
+fn known_hosts(
+    read: impl FnMut(Command) -> Result<Outcome, crate::ipc::client::ClientError>,
+) -> Option<(Vec<PathBuf>, Vec<String>)> {
+    let (state, _) = crate::ipc::client::status_with(read, &["workspaces"]).ok()?;
+    Some((
+        state
+            .workspaces()
+            .values()
+            .map(|workspace| PathBuf::from(&workspace.root))
+            .collect(),
+        state.uninstalled_hosts().keys().cloned().collect(),
+    ))
 }
 
 /// Why a remote pass failed. `class` names the network operation for a
@@ -526,6 +529,36 @@ mod tests {
         fn flush(&mut self) -> std::io::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn the_host_check_sees_workspaces_the_status_view_left_out() {
+        use langspan_core::{Command, Outcome, State, StatusRecord, StatusSummary, Workspace};
+        let workspace = Workspace {
+            workspace_id: "docs-freeze".into(),
+            root: "/w/docs-freeze".into(),
+            verified_overlaps: Vec::new(),
+        };
+        let (roots, _) = super::known_hosts(|command| {
+            Ok(match command {
+                Command::Status => Outcome::Status {
+                    state: State::default(),
+                    summary: Some(StatusSummary {
+                        omitted: vec!["workspaces".into()],
+                        ..Default::default()
+                    }),
+                },
+                _ => Outcome::StatusRecords {
+                    records: vec![StatusRecord::Workspace {
+                        key: "docs-freeze".into(),
+                        workspace: workspace.clone(),
+                    }],
+                    next: None,
+                },
+            })
+        })
+        .unwrap();
+        assert_eq!(roots, vec![std::path::PathBuf::from("/w/docs-freeze")]);
     }
 
     #[test]
