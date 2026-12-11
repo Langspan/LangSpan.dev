@@ -8,7 +8,7 @@ ceiling	53
 scripts/advisory-ignores.py	checks	scripts/check.sh
 scripts/capture-codex.sh	hook	tests/capture_codex.rs
 scripts/capture-cursor.sh	hook	manual	docs/adr/0032-cursor-adapter.md
-scripts/capture-swarm-host.sh	swarm	tests/capture_swarm_host/deferral.py
+scripts/capture-swarm-host.sh	swarm	tests/support/capture_swarm_host.rs
 scripts/check.sh	checks	.github/workflows/check.yml
 scripts/ci-cache-prune.sh	checks	.github/workflows/check.yml
 scripts/ci-cache-size.sh	checks	scripts/ci-cache-prune.sh

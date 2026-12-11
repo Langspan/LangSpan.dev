@@ -1,25 +1,21 @@
 #![cfg(unix)]
 
-use std::process::Command;
+#[path = "support/capture_swarm_host.rs"]
+mod capture_swarm_host;
+mod support;
 
 #[test]
 fn capture_hooks_defer_to_the_private_coordinator() {
-    let result = Command::new("python3")
-        .args(["-I", "-B", "tests/capture_swarm_host/deferral.py"])
-        .arg(env!("CARGO_BIN_EXE_langspan"))
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .status()
-        .unwrap();
-    assert!(result.success());
+    capture_swarm_host::deferral();
 }
 
 #[test]
 fn agy_permission_capture_orders_hooks_against_operator_actions() {
-    let status = Command::new("python3")
-        .args(["-I", "-B", "tests/capture_swarm_host/permission.py"])
-        .arg(env!("CARGO_BIN_EXE_langspan"))
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .status()
-        .unwrap();
-    assert!(status.success());
+    capture_swarm_host::permission();
+}
+
+#[test]
+#[ignore = "runs as the fake agy for the permission capture"]
+fn stand_in() {
+    support::stand_in::serve(|_, args| capture_swarm_host::agy(&args));
 }

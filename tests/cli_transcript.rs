@@ -7,6 +7,9 @@
 //! on the wire are pinned once, in `tests/outcome_vectors.rs`.
 
 #[cfg(unix)]
+#[path = "support/hangup.rs"]
+mod hangup;
+#[cfg(unix)]
 mod support;
 
 #[cfg(unix)]
@@ -871,29 +874,15 @@ fn transcript_of_the_remaining_outcomes() {
         "r-ledger-join",
         json!({"op":"swarm_attach","session_id":"claude-code.crew1","swarm_id":"s1"}),
     );
-    let mut python = Command::new("python3");
-    let pane = support::in_home(&mut python, &t.base.join("home"))
+    let mut pane = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut pane, &t.base.join("home"))
         .current_dir(t.work())
         .env("LANGSPAN_AUTOSTART", "off")
-        .args([
-            "-I",
-            "-B",
-            "-c",
-            include_str!("live_terminal/hangup.py"),
-            "swarm",
-        ])
-        .arg(env!("CARGO_BIN_EXE_langspan"))
         .arg("--state-dir")
         .arg(t.base.join("state"))
         .args(["swarm", "view", "s1"])
-        .env("LANGSPAN_NO_ANIMATION", "1")
-        .output()
-        .unwrap();
-    assert!(
-        pane.status.success(),
-        "{}",
-        String::from_utf8_lossy(&pane.stderr)
-    );
+        .env("LANGSPAN_NO_ANIMATION", "1");
+    hangup::drive("swarm", pane, &t.base.join("state"));
     t.case(
         "task ledger",
         &[

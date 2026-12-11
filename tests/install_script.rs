@@ -797,3 +797,9 @@ fn the_threat_model_names_every_release_job_and_each_scope_it_writes() {
         }
     }
 }
+
+#[test]
+#[ignore = "leads a terminal session for the tests here"]
+fn stand_in() {
+    support::stand_in::serve(|role, _| panic!("no {role} stand-in here"));
+}

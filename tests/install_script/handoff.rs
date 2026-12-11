@@ -1,4 +1,54 @@
 use super::*;
+use std::time::{Duration, Instant};
+
+fn in_terminal(mode: &str, install: &Command) -> (std::process::ExitStatus, String) {
+    let script = repo("scripts/install.sh");
+    let mut command = if mode == "direct" {
+        let mut direct = Command::new("/bin/sh");
+        direct.arg(&script);
+        direct
+    } else {
+        let mut piped = Command::new("/bin/sh");
+        piped
+            .args(["-c", "cat \"$1\" | /bin/sh", "sh"])
+            .arg(&script);
+        piped
+    };
+    for (name, value) in install.get_envs() {
+        command.env(name, value.unwrap());
+    }
+    command.env("CHECK_GUIDE_INPUT", "1");
+    match mode {
+        "opt-out" => {
+            command.env("LANGSPAN_NO_SETUP", "1");
+        }
+        "ci" => {
+            command.env("CI", "1");
+        }
+        _ => {}
+    }
+    let role = match mode {
+        "background" => "session-background",
+        "quiet" => "session-quiet",
+        _ => "session",
+    };
+    let mut session = support::terminal::Session::lead_as(role, &command, true, 0, 0);
+    session.send(b"q\n");
+    let deadline = Instant::now() + Duration::from_secs(12);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            !left.is_zero() && support::terminal::readable(&session.master, left),
+            "installer failed to finish in a terminal"
+        );
+        match support::terminal::read_chunk(&mut session.master) {
+            Some(chunk) => session.out.extend(chunk),
+            None => break,
+        }
+    }
+    let status = session.child.child().wait().unwrap();
+    (status, String::from_utf8_lossy(&session.out).into_owned())
+}
 
 #[test]
 fn only_a_foreground_interactive_install_opens_the_guide() {
@@ -8,21 +58,8 @@ fn only_a_foreground_interactive_install_opens_the_guide() {
         fs::remove_file(&bin).unwrap();
         let path = format!("{}:/usr/bin:/bin", fixture.base.join("stubs").display());
         let install = fixture.command("Linux", "x86_64", &[], &path);
-        let mut run = Command::new("python3");
-        run.env_clear();
-        for (name, value) in install.get_envs() {
-            run.env(name, value.unwrap());
-        }
-        let output = run
-            .env("CHECK_GUIDE_INPUT", "1")
-            .args(["-I", "-B"])
-            .arg(repo("tests/install_script/terminal.py"))
-            .arg(mode)
-            .arg(repo("scripts/install.sh"))
-            .output()
-            .unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(output.status.success(), "{mode}: {output:?}");
+        let (status, stdout) = in_terminal(mode, &install);
+        assert!(status.success(), "{mode}: {status} {stdout}");
         assert!(bin.is_file(), "{mode}: installation did not finish");
         let ran = fixture.base.join("home/ran");
         if matches!(mode, "direct" | "pipe") {

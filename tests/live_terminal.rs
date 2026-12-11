@@ -1,6 +1,8 @@
-//! `langspan live` on a real pseudo-terminal. Unix only: it uses Python's pty.
+//! `langspan live` on a real pseudo-terminal. Unix only: it uses a Unix pty.
 #![cfg(unix)]
 
+#[path = "support/hangup.rs"]
+mod hangup;
 mod support;
 
 use std::process::{Command, Stdio};
@@ -58,23 +60,13 @@ fn exercise_terminal_with_daemon(mode: &str) {
             }
         },
     );
-    let mut live_cmd = Command::new("python3");
-    support::in_home(&mut live_cmd, &home);
-    let out = live_cmd
-        .args(["-I", "-B", "-c", include_str!("live_terminal/hangup.py")])
-        .arg(mode)
-        .arg(env!("CARGO_BIN_EXE_langspan"))
+    let mut live = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut live, &home)
         .args(["--state-dir", state.to_str().unwrap(), "live"])
-        .env("LANGSPAN_AUTOSTART", "off")
-        .output()
-        .unwrap();
+        .env("LANGSPAN_AUTOSTART", "off");
+    hangup::drive(mode, live, &state);
     daemon.stop();
     let _ = std::fs::remove_dir_all(&state);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
 }
 
 fn exercise_terminal(mode: &str) {
@@ -87,18 +79,15 @@ fn exercise_terminal(mode: &str) {
             );
         }
     }
-    let out = Command::new("python3")
-        .args(["-I", "-B", "-c", include_str!("live_terminal/hangup.py")])
-        .arg(mode)
-        .arg(env!("CARGO_BIN_EXE_langspan"))
-        .args(["--state-dir", state.to_str().unwrap(), "live"])
-        .env("LANGSPAN_AUTOSTART", "off")
-        .output()
-        .unwrap();
+    let mut live = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    live.args(["--state-dir", state.to_str().unwrap(), "live"])
+        .env("LANGSPAN_AUTOSTART", "off");
+    hangup::drive(mode, live, &state);
     let _ = std::fs::remove_dir_all(&state);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+}
+
+#[test]
+#[ignore = "leads a terminal session for the tests here"]
+fn stand_in() {
+    support::stand_in::serve(|role, _| panic!("no {role} stand-in here"));
 }
