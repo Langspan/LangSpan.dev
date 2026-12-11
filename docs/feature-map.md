@@ -624,14 +624,14 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 
 ### Person-touches per merged change
 
-`person-touches`: How often a person stepped in on each merged pull request, from GitHub, by a script in the source checkout.
+`person-touches`: How often a person stepped in on each merged pull request, from GitHub.
 
 - **Status:** released
-- **Where you meet it:** `python3 scripts/evidence-report.py`
-- **Code:** `scripts/evidence-report.py`, `scripts/evidence-report`
+- **Where you meet it:** `langspan report touches`
+- **Code:** `src/cli/touches.rs`, `src/cli/report.rs`
 - **Docs:** [docs/usage/person-touches-per-merged-change.md](usage/person-touches-per-merged-change.md)
-- **Tests:** `tests/evidence_report.rs`
-- **Verify:** python3 scripts/evidence-report.py --help
+- **Tests:** `tests/report_touches.rs`
+- **Verify:** langspan report touches --from FILE --person LOGIN
 
 ### With and without LangSpan comparison
 

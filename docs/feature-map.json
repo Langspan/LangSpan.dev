@@ -680,13 +680,13 @@
           "id": "person-touches",
           "name": "Person-touches per merged change",
           "status": "released",
-          "summary": "How often a person stepped in on each merged pull request, from GitHub, by a script in the source checkout.",
-          "where": ["`python3 scripts/evidence-report.py`"],
+          "summary": "How often a person stepped in on each merged pull request, from GitHub.",
+          "where": ["`langspan report touches`"],
           "commands": [],
-          "modules": ["scripts/evidence-report.py", "scripts/evidence-report"],
+          "modules": ["src/cli/touches.rs", "src/cli/report.rs"],
           "docs": ["docs/usage/person-touches-per-merged-change.md"],
-          "tests": ["tests/evidence_report.rs"],
-          "verify": "python3 scripts/evidence-report.py --help"
+          "tests": ["tests/report_touches.rs"],
+          "verify": "langspan report touches --from FILE --person LOGIN"
         },
         {
           "id": "stale-comparison",

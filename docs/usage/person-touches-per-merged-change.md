@@ -2,31 +2,30 @@
 
 **For:** teams that want to know how often a person stepped in on each merged
 pull request.
-**Covers:** running `scripts/evidence-report.py`, what counts as a touch, the
+**Covers:** running `langspan report touches`, what counts as a touch, the
 report, and saving and replaying what was read.
-**Before you start:** a LangSpan source checkout (the script is not part of
-the `langspan` binary), `python3` 3.9 or later, and `gh`, signed in.
+**Before you start:** `langspan`, and `gh`, signed in.
 
 ## Run the report
 
-The script counts the touches on each merged pull request of a GitHub
+`langspan report touches` counts the touches on each merged pull request of a GitHub
 repository, by week, and prints the result as Markdown:
 
 ```sh
-python3 -I -B scripts/evidence-report.py --repo OWNER/NAME --person LOGIN \
+langspan report touches --repo OWNER/NAME --person LOGIN \
   --since 2026-11-01 --save touches.json > touches.md
-python3 -I -B scripts/evidence-report.py --from touches.json --person LOGIN
+langspan report touches --from touches.json --person LOGIN
 ```
 
 ```mermaid
 flowchart LR
-    GH["GitHub"] -->|"gh pr list, gh issue list"| Script["evidence-report.py"]
+    GH["GitHub"] -->|"gh pr list, gh issue list"| Script["langspan report touches"]
     Script -->|"--save FILE"| Saved["touches.json<br/>logins and times, no text"]
     Saved -->|"--from FILE"| Script
     Script -->|"Markdown on stdout"| Report["touches.md"]
 ```
 
-*Figure 1. The script reads GitHub through `gh`, or a file it saved earlier,
+*Figure 1. The command reads GitHub through `gh`, or a file it saved earlier,
 and prints the report; the saved file keeps logins and times but no text.*
 
 | Option | Effect |
@@ -73,7 +72,7 @@ request: merged changes, touches, touches per change and each kind's count.
 
 It reads the newest 500 merged pull requests (`--limit`), plus up to 1,000
 `needs-owner` issues. Both are GET requests through `gh pr list` and
-`gh issue list`, with gh's own sign-in; the script reads no token. Reviews,
+`gh issue list`, with gh's own sign-in; `langspan` reads no token. Reviews,
 comments and commits are those gh returns for each pull request.
 
 `--save FILE` writes, for each pull request, its number, merge time, who
@@ -84,8 +83,8 @@ file gives the same report.
 
 | Error | Cause |
 | --- | --- |
-| "save it again with --save" | The file is from another version of the script. |
-| Exit status 2, saying which | gh failed, or a file can't be read. |
+| "save it again with --save" | The file is from another version of the report. |
+| Exit status 1, saying which | gh failed, or a file can't be read. |
 
 ## Check that it worked
 

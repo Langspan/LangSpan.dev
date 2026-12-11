@@ -5,7 +5,8 @@ name: Nightly ledger
 # `Fixes-landed: <SHA>` trailer naming the landed commit it fixes), tests
 # that passed only on a retry (nextest TRY 2 or later), runs that passed on
 # a rerun of the same commit (CI or GitHub infra, kept apart from reverts)
-# and main-red issues opened. It reports to the job summary and keeps the
+# and main-red issues opened, with trunk-red ones apart for history
+# (`langspan report ledger`). It reports to the job summary and keeps the
 # JSON as an artifact for 90 days. It never fails a check or blocks a
 # landing; a failure here means only that the ledger could not be read.
 on:
@@ -20,7 +21,7 @@ jobs:
   ledger:
     name: Revert and flake ledger
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       actions: read
       contents: read
@@ -31,10 +32,26 @@ jobs:
           ref: main
           persist-credentials: false
           fetch-depth: 0
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+      - name: Restore the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-v1-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('rust-toolchain.toml') }}-
+      - name: Build langspan
+        run: cargo build --locked --bin langspan
       # Each main push run of check.yml in the window, and the JUnit report
       # of each Linux shard it kept (14 days). gh reads with the job's
-      # read-only token; the script itself makes no network call.
-      - name: Fetch the day's main runs, their JUnit reports and main-red issues
+      # read-only token; langspan itself makes no network call.
+      - name: Fetch the day's main runs, their JUnit reports and main-red and trunk-red issues
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -49,11 +66,11 @@ jobs:
           for id in $(jq -r '.[].workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | .id' "$RUNNER_TEMP/runs.json"); do
             gh run download "$id" --pattern 'junit-linux-*' --dir "$RUNNER_TEMP/junit/$id" || echo "run $id kept no JUnit report"
           done
-          gh issue list --state all --label main-red --search "created:>=$since" --limit 100 \
-            --json number,state,createdAt > "$RUNNER_TEMP/issues.json"
+          gh issue list --state all --search "label:main-red,trunk-red created:>=$since" --limit 100 \
+            --json number,state,createdAt,labels > "$RUNNER_TEMP/issues.json"
       - name: Count the ledger
         run: |
-          python3 -I -B scripts/delivery_report/ledger.py --since "$SINCE" --rev HEAD \
+          target/debug/langspan report ledger --since "$SINCE" --rev HEAD \
             --runs "$RUNNER_TEMP/runs.json" --junit "$RUNNER_TEMP/junit" \
             --issues "$RUNNER_TEMP/issues.json" --out "$RUNNER_TEMP/ledger.json" \
             | tee -a "$GITHUB_STEP_SUMMARY"

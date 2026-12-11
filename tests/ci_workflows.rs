@@ -5066,13 +5066,14 @@ fn the_nightly_ledger_reads_only_and_never_gates() {
         "      issues: read\n",
         "ref: main\n",
         "fetch-depth: 0\n",
+        "run: cargo build --locked --bin langspan\n",
+        "label:main-red,trunk-red created:>=$since",
+        "--json number,state,createdAt,labels",
     ] {
         assert!(ledger.contains(part), "ledger lacks {part}");
     }
     assert!(
-        ledger.contains(
-            "python3 -I -B scripts/delivery_report/ledger.py --since \"$SINCE\" --rev HEAD"
-        ),
+        ledger.contains("target/debug/langspan report ledger --since \"$SINCE\" --rev HEAD"),
         "{ledger}"
     );
     assert!(ledger.ends_with("retention-days: 90"), "{ledger}");
