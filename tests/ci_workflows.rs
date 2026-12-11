@@ -7320,6 +7320,227 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
     );
 }
 
+struct Approval<'a> {
+    event: &'a str,
+    head_ref: String,
+    head_sha: String,
+    head_repo: &'a str,
+    base_ref: &'a str,
+    compare: &'a str,
+    trunk_ref: &'a str,
+}
+
+const TRUNK_BRANCH_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
+const TRUNK_REF_LOOKUP_FAILS: &str = "fail";
+
+fn run_approval_step(repo: &Repo, base: &str, group: &str, a: &Approval) -> (bool, String, String) {
+    let text = workflow("test-integrity.yml");
+    let step = steps(&job(&text, "test-integrity"))
+        .into_iter()
+        .find(|step| step.contains("name: Require human approval for findings\n"))
+        .expect("test-integrity requires approval for findings");
+    let script: String = step
+        .split_once("        run: |\n")
+        .expect("the step runs a script")
+        .1
+        .lines()
+        .map(|line| line.strip_prefix("          ").unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let temp = repo.0.join("runner-temp");
+    let bin = temp.join("bin");
+    fs::create_dir_all(temp.join("test-integrity")).unwrap();
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(
+        temp.join("test-integrity/test-integrity.py"),
+        "import sys\nif sys.argv[1] == 'fence':\n    print(open(sys.argv[2]).read())\nelif sys.argv[1] == 'merge-group-pr':\n    print(7)\nelse:\n    print('no approval')\n    sys.exit(1)\n",
+    )
+    .unwrap();
+    fs::write(temp.join("test-integrity-findings.txt"), "a flagged test\n").unwrap();
+    let pr = format!(
+        r#"{{"head":{{"sha":"{}","ref":"{}","repo":{{"full_name":"{}"}}}},"base":{{"ref":"{}"}},"user":{{"login":"owner"}}}}"#,
+        a.head_sha, a.head_ref, a.head_repo, a.base_ref
+    );
+    fs::write(temp.join("pr-fixture.json"), pr).unwrap();
+    let log = temp.join("gh.log");
+    support::write_executable(
+        bin.join("gh"),
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \"$*\" in\n  *pulls/7/reviews*) echo '[]' ;;\n  *pulls/7*) cat '{pr}' ;;\n  *repos/acme/shop/git/ref/heads/trunk*) [ '{trunk_ref}' = '{fails}' ] && exit 1; echo '{trunk_ref}' ;;\n  *repos/acme/shop/compare/{trunk_sha}...*) echo '{compare}' ;;\n  *) echo \"unexpected gh call: $*\" >&2; exit 1 ;;\nesac\n",
+            log = log.display(),
+            pr = temp.join("pr-fixture.json").display(),
+            compare = a.compare,
+            trunk_ref = a.trunk_ref,
+            fails = TRUNK_REF_LOOKUP_FAILS,
+            trunk_sha = TRUNK_BRANCH_SHA,
+        ),
+    );
+    let summary = temp.join("summary");
+    let pull_request = a.event != "merge_group";
+    let pick = |value: &str| {
+        if pull_request {
+            value.to_owned()
+        } else {
+            String::new()
+        }
+    };
+    let out = Command::new("bash")
+        .arg("-c")
+        .arg(&script)
+        .current_dir(&repo.0)
+        .env(
+            "PATH",
+            format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+        )
+        .env("RUNNER_TEMP", &temp)
+        .env("GITHUB_STEP_SUMMARY", &summary)
+        .env("GH_REPO", "acme/shop")
+        .env("EVENT_NAME", a.event)
+        .env("PR", pick("7"))
+        .env("PR_HEAD_SHA", pick(&a.head_sha))
+        .env("PR_AUTHOR", pick("owner"))
+        .env("PR_HEAD_REF", pick(&a.head_ref))
+        .env("PR_HEAD_REPO", pick(a.head_repo))
+        .env("PR_BASE_REF", pick(a.base_ref))
+        .env("DEFAULT_BRANCH", "main")
+        .env("BASE_SHA", base)
+        .env("MERGE_GROUP_BASE_SHA", if pull_request { "" } else { base })
+        .env(
+            "MERGE_GROUP_HEAD_SHA",
+            if pull_request { "" } else { group },
+        )
+        .env(
+            "MERGE_GROUP_HEAD_REF",
+            if pull_request {
+                String::new()
+            } else {
+                format!("refs/heads/gh-readonly-queue/main/pr-7-{base}")
+            },
+        )
+        .env("COUNT", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    let written = fs::read_to_string(&summary).unwrap_or_default();
+    let calls = fs::read_to_string(&log).unwrap_or_default();
+    let _ = fs::remove_dir_all(&temp);
+    (
+        out.status.success(),
+        format!(
+            "{written}{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+        calls,
+    )
+}
+
+#[test]
+fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
+    let repo = Repo::new();
+    fs::create_dir_all(repo.0.join(".langspan")).unwrap();
+    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "trunk"}"#).unwrap();
+    let base = repo.commit("README");
+    let promoted = repo.commit("tests/landed.rs");
+    support::git(&repo.0, &["checkout", "-q", "--detach", &base]);
+    support::git(&repo.0, &["merge", "-q", "--no-ff", "--no-edit", &promoted]);
+    let group = support::git(&repo.0, &["rev-parse", "HEAD"])
+        .trim()
+        .to_owned();
+    let other = repo.commit("tests/other.rs");
+    let promotion = |event, compare| Approval {
+        event,
+        head_ref: format!("promote/{promoted}"),
+        head_sha: promoted.clone(),
+        head_repo: "acme/shop",
+        base_ref: "main",
+        compare,
+        trunk_ref: TRUNK_BRANCH_SHA,
+    };
+
+    for compare in ["behind", "identical"] {
+        let (ok, summary, calls) =
+            run_approval_step(&repo, &base, &group, &promotion("pull_request", compare));
+        assert!(ok, "{summary}");
+        assert!(summary.contains("already on `trunk`"), "{summary}");
+        assert!(
+            calls.contains("api repos/acme/shop/git/ref/heads/trunk --jq .object.sha"),
+            "{calls}"
+        );
+        assert!(
+            calls.contains(&format!(
+                "repos/acme/shop/compare/{TRUNK_BRANCH_SHA}...{promoted}"
+            )),
+            "{calls}"
+        );
+        assert!(!calls.contains("/reviews"), "{calls}");
+    }
+    let short = Approval {
+        head_ref: format!("promote/{}", &promoted[..12]),
+        ..promotion("pull_request_review", "behind")
+    };
+    let (ok, summary, _) = run_approval_step(&repo, &base, &group, &short);
+    assert!(ok, "{summary}");
+    let (ok, summary, calls) =
+        run_approval_step(&repo, &base, &group, &promotion("merge_group", "behind"));
+    assert!(ok, "{summary}{calls}");
+    assert!(summary.contains("already on `trunk`"), "{summary}");
+
+    for compare in ["ahead", "diverged", ""] {
+        let (ok, summary, calls) =
+            run_approval_step(&repo, &base, &group, &promotion("pull_request", compare));
+        assert!(!ok, "{compare}: {summary}");
+        assert!(calls.contains("/reviews"), "{calls}");
+    }
+    for trunk_ref in [TRUNK_REF_LOOKUP_FAILS, "", "null", "trunk", &promoted[..12]] {
+        let unresolved = Approval {
+            trunk_ref,
+            ..promotion("pull_request", "behind")
+        };
+        let (ok, summary, calls) = run_approval_step(&repo, &base, &group, &unresolved);
+        assert!(!ok, "{trunk_ref:?}: {summary}");
+        assert!(!calls.contains("/compare/"), "{calls}");
+        assert!(calls.contains("/reviews"), "{calls}");
+    }
+    let unrelated = [
+        Approval {
+            head_ref: format!("promote/{other}"),
+            ..promotion("pull_request", "behind")
+        },
+        Approval {
+            head_repo: "fork/shop",
+            ..promotion("pull_request", "behind")
+        },
+        Approval {
+            base_ref: "trunk",
+            ..promotion("pull_request", "behind")
+        },
+        Approval {
+            head_ref: "release-please--branches--main--components--langspan".into(),
+            ..promotion("pull_request", "behind")
+        },
+        Approval {
+            head_ref: format!("promote/{promoted}-x"),
+            ..promotion("pull_request", "behind")
+        },
+    ];
+    for approval in &unrelated {
+        let (ok, summary, calls) = run_approval_step(&repo, &base, &group, approval);
+        assert!(!ok, "{}: {summary}", approval.head_ref);
+        assert!(!calls.contains("/compare/"), "{calls}");
+    }
+    let merge_group_merging_another_head = Approval {
+        head_ref: format!("promote/{other}"),
+        head_sha: other.clone(),
+        ..promotion("merge_group", "behind")
+    };
+    let (ok, summary, calls) =
+        run_approval_step(&repo, &base, &group, &merge_group_merging_another_head);
+    assert!(!ok, "{summary}");
+    assert!(!calls.contains("/compare/"), "{calls}");
+}
+
 #[test]
 fn prune_landed_branches_writes_only_contents_reads_pull_requests_and_runs_no_python() {
     let text = workflow("prune-landed-branches.yml");
