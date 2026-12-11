@@ -80,7 +80,10 @@ unavailable and one reported the temporary root gone. The daemon also
 warned that it did not recognize an edited Codex configuration block.
 No diagnosis of that separate warning was part of this Claude run.
 
-From the repository root, the recorded invocation was:
+From the repository root, the recorded invocation was as follows. The
+recorder and `scripts/land-precheck.py` were removed later; read them with
+`git show 06106ce2:tests/live/claude_swarm_lifecycle.py` and
+`git show 06106ce2:scripts/land-precheck.py`.
 
 ```sh
 cargo build --locked --bin langspan

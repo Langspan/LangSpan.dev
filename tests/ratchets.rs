@@ -291,12 +291,8 @@ fn the_top_level_modules_are_the_listed_namespaces() {
 const SHARDED_MODULE: &str = "test_test_integrity";
 const SHARDED_MODULE_TESTS: usize = 70;
 const SHARDS: usize = 8;
-const LAND_PRECHECK: &str = "test_land_precheck";
-const LANDING_POLICY: &str = "LandingPolicy";
-const FIRST_MODULES: [(&str, &[&str]); 2] = [
-    (LAND_PRECHECK, &[LANDING_POLICY]),
-    ("test_fixed_sleeps", &[]),
-];
+const LAND_TIER1: &str = "test_land_tier1";
+const FIRST_MODULES: [(&str, &[&str]); 1] = [("test_fixed_sleeps", &[])];
 const RATCHET_TESTS_ARE_SLOW_BECAUSE: &str =
     "they build throwaway repositories and run the Python landing scripts over them";
 const SHARD: &str = "import sys, unittest
@@ -377,7 +373,9 @@ fn slow_ratchet_checker_remaining_modules_pass() {
         .filter_map(|name| name.strip_suffix(".py").map(str::to_string))
         .filter(|name| name.starts_with("test_"))
         .filter(|name| {
-            !FIRST_MODULES.iter().any(|(first, _)| first == name) && name != SHARDED_MODULE
+            !FIRST_MODULES.iter().any(|(first, _)| first == name)
+                && name != SHARDED_MODULE
+                && name != LAND_TIER1
         })
         .collect();
     rest.sort();
@@ -455,8 +453,8 @@ const BUILD_CASES: [&str; 6] = [
     "test_reuse_waits_for_the_build_lock_and_a_lock_wait_respects_the_deadline",
     "test_a_build_holds_only_its_own_key",
 ];
-const LAND_PRECHECK_TESTS: usize = 12;
-const LIST_LAND_PRECHECK_TESTS: &str = "import sys, unittest
+const LAND_TIER1_TESTS: usize = 6;
+const LIST_LAND_TIER1_TESTS: &str = "import sys, unittest
 sys.path.insert(0, 'scripts/ratchets')
 
 
@@ -473,25 +471,24 @@ for test in flat(unittest.TestLoader().loadTestsFromName(sys.argv[1])):
 ";
 
 #[test]
-fn every_land_precheck_test_runs_in_exactly_one_nextest_test() {
-    let (passed, report) = python(&["-c", LIST_LAND_PRECHECK_TESTS, LAND_PRECHECK]);
+fn every_land_tier1_test_runs_in_exactly_one_nextest_test() {
+    let (passed, report) = python(&["-c", LIST_LAND_TIER1_TESTS, LAND_TIER1]);
     assert!(passed, "{report}");
     let ids: Vec<&str> = report
         .lines()
-        .filter(|line| line.starts_with(&format!("{LAND_PRECHECK}.")))
+        .filter(|line| line.starts_with(&format!("{LAND_TIER1}.")))
         .collect();
-    assert_eq!(ids.len(), LAND_PRECHECK_TESTS, "{report}");
+    assert_eq!(ids.len(), LAND_TIER1_TESTS, "{report}");
     for id in &ids {
-        let policy = id.starts_with(&format!("{LAND_PRECHECK}.{LANDING_POLICY}."));
         let builds: Vec<&&str> = BUILD_CASES
             .iter()
             .filter(|case| id.ends_with(&format!(".GateChecksBuild.{case}")))
             .collect();
         assert_eq!(
-            usize::from(policy) + builds.len(),
+            builds.len(),
             1,
             "{id} runs in {} nextest tests",
-            usize::from(policy) + builds.len()
+            builds.len()
         );
     }
 }
@@ -508,7 +505,7 @@ fn gate_checks_build_suite(case: &str) {
             "-s",
             "scripts/ratchets",
             "-p",
-            &format!("{LAND_PRECHECK}.py"),
+            &format!("{LAND_TIER1}.py"),
             "-k",
             case,
         ])
@@ -528,7 +525,7 @@ fn gate_checks_build_suite(case: &str) {
     assert!(report.contains("Ran 1 test in "), "{report}");
     assert_eq!(
         report
-            .matches(&format!("({LAND_PRECHECK}.GateChecksBuild"))
+            .matches(&format!("({LAND_TIER1}.GateChecksBuild"))
             .count(),
         1,
         "{report}"

@@ -10,7 +10,7 @@ fn the_evidence_report_passes_its_own_tests() {
 }
 
 #[test]
-fn delivery_report_traces_observed_stages() {
+fn the_delivery_ledger_passes_its_own_tests() {
     run_report_tests("scripts/delivery_report");
 }
 

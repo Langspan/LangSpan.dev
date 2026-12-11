@@ -19,7 +19,7 @@ A separate four-cell experiment ran both client versions on both server versions
 
 Initial single restarts invalidated all 20 grants in both arms. The two baseline first prompts took 485 and 689 ms. The candidate took 605 ms in one block and timed out at 1,509 ms in the other. These restart samples are separate from the warm measurement.
 
-Run benchmarks/hot-path/prompt_pairs.py as in profile.md. The binary digests for this run were c91f16b80cfc47b94fb86fa536dfdb404d42860c7be94290462bb707a7116ac9 and 0d7d2924dae16ab70ac86828cb64b0a7dd08271c1d4a9ba572d8039e5e5ee57c. The measured prototype differs from its recorded source commit only in the visibility of the crate-private type's validation method. Both releases used the same compiler flags.
+Run benchmarks/hot-path/prompt_pairs.py, restored from commit 06106ce2, as in profile.md. The binary digests for this run were c91f16b80cfc47b94fb86fa536dfdb404d42860c7be94290462bb707a7116ac9 and 0d7d2924dae16ab70ac86828cb64b0a7dd08271c1d4a9ba572d8039e5e5ee57c. The measured prototype differs from its recorded source commit only in the visibility of the crate-private type's validation method. Both releases used the same compiler flags.
 
 ```sh
 cargo test --release --locked --test daemon confirming_registrations_preserves_durable_individual_receipts

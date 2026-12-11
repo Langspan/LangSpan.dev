@@ -284,8 +284,6 @@ is missing, isn't signed in, runs out of time or fails, or the remote isn't
 on GitHub, Tier 1 refuses the landing too and says why; run `gh auth status`,
 fix what it reports and land again. No setting turns the check off. Tests
 that run the gate put a fake `gh` first on `PATH`.
-`scripts/land-precheck.py` leaves this check out, since it doesn't decide a
-landing.
 Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
 and appends one JSON line per run to the gate log. It reads Rust with its
 parse engine, which reads the files with tree-sitter, so it tells a string or
@@ -1372,7 +1370,6 @@ REMOTE/BRANCH`.
 
 ## Next steps
 
-- [Trace a change from submission to release](delivery-report.md)
 - [Commits in a shared checkout](commits-in-a-shared-checkout.md)
 - [Collisions to reconcile](collisions.md)
 - [Refusals this month](refusals-this-month.md)

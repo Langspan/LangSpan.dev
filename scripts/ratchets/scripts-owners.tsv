@@ -48,7 +48,6 @@ scripts/install-ci-tools.sh	checks	.github/workflows/check.yml
 scripts/install.sh	install	.github/workflows/release.yml
 scripts/knowledge-check.py	checks	scripts/land-tier1.py
 scripts/land-gate.sh	checks	.langspan/land.json
-scripts/land-precheck.py	checks	scripts/ratchets/test_land_precheck.py
 scripts/land-tier1.py	checks	scripts/land-gate.sh
 scripts/measure-ci.sh	checks	tests/measure_ci.rs
 scripts/model-refs.py	checks	scripts/land-tier1.py
