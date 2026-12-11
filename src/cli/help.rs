@@ -417,6 +417,19 @@ Usage: langspan --help
                                  reads, intents set/ended/left open, refusals,
                                  unchanged retries, briefings. Counts of recorded
                                  events (all of them without --since). Reads only
+  report ledger --since TIME [--until TIME] [--rev REV] [--runs FILE] [--junit DIR]
+                [--issues FILE] [--out FILE] [--root DIR]
+                                 Landed commits in the window on REV's first parent
+                                 (default origin/main), reverts and Fixes-landed
+                                 fix-ups within 7 days of their landing, retried tests
+                                 in nextest JUnit reports, CI reruns that passed and
+                                 main-red and trunk-red issues opened, from files
+                                 gh saved. Markdown, or the JSON with --out or --json
+  report touches (--repo OWNER/NAME | --from FILE) --person LOGIN... [--since DATE]
+                 [--limit N] [--save FILE]
+                                 Person-touches per merged pull request, by ISO week:
+                                 merges, approvals, reviews, comments, commits and
+                                 needs-owner, read through gh or from a saved file
   count [--month YYYY-MM]        Refusals in one local month (default: this one), by
                                  kind and workspace, once per session, kind and files
                                  a day, and how many were retried and let through.

@@ -14,6 +14,8 @@ mod land;
 mod local;
 #[path = "cli/refactor.rs"]
 mod refactor;
+#[path = "cli/report.rs"]
+mod report;
 #[path = "cli/request.rs"]
 mod request;
 #[path = "cli/run.rs"]

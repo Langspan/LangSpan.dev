@@ -10,6 +10,7 @@ pub mod doctor;
 pub(crate) mod ember;
 #[cfg(unix)]
 pub(crate) mod exit_signals;
+mod ledger;
 pub mod live;
 pub mod options;
 pub mod render;
@@ -18,6 +19,7 @@ mod review;
 pub mod setup;
 pub mod skill;
 pub mod task_skills;
+mod touches;
 
 pub use dispatch_attempts::{dispatch_attempt, dispatch_status};
 pub use review::run as review;
@@ -27,6 +29,19 @@ use crate::install::Vendor;
 use langspan_core::{Command, Outcome};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+pub fn report(
+    kind: &str,
+    options: &mut std::collections::BTreeMap<String, String>,
+    json: bool,
+    now_s: i64,
+) -> Result<String, crate::Error> {
+    if kind == "ledger" {
+        ledger::command(options, json, now_s)
+    } else {
+        touches::command(options, json)
+    }
+}
 
 pub fn run_demo(executable: &Path, out: &mut dyn std::io::Write) -> Result<(), crate::Error> {
     crate::cli::demo::run(executable, out, |input, config| {

@@ -543,6 +543,20 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| words == ["report", "ledger"],
+        values: &[
+            "--since", "--until", "--rev", "--runs", "--junit", "--issues", "--out", "--root",
+        ],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| words == ["report", "touches"],
+        values: &[
+            "--repo", "--from", "--person", "--since", "--limit", "--save",
+        ],
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| matches!(words.first(), Some(&"today" | &"report" | &"usage")),
         values: &["--since"],
         ..Flags::NONE
@@ -682,7 +696,8 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                 if let Some(earlier) = options.get_mut(&arg) {
                     let separator = match arg.as_str() {
                         "--message" => "\n\n",
-                        "--keep" | "--avoid" | "--allow-host" | "--concern" | "--path" => "\n",
+                        "--keep" | "--avoid" | "--allow-host" | "--concern" | "--path"
+                        | "--person" => "\n",
                         _ => return Err(format!("duplicate option {arg}").into()),
                     };
                     earlier.push_str(separator);

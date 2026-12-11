@@ -199,6 +199,9 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["replay"] if command.is_empty() => return replay(&state_dir, &mut options, json),
         ["conformance", form @ ..] => return conformance(form, &command, &options, json),
         ["tokens"] => return tokens(&mut options, json),
+        ["report", kind @ ("ledger" | "touches")] if command.is_empty() => {
+            return crate::report::report(kind, &mut options, json);
+        }
         ["notify", action] if command.is_empty() => {
             return notify(&state_dir, action, &mut options, json);
         }

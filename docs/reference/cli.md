@@ -199,6 +199,8 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan dashboard` | Serves the live, read-only page on loopback; `--open` opens it. | [The live dashboard](../usage/the-live-dashboard.md) |
 | `langspan today` | What each session did since local midnight, refusals, checks, landings, and what is still open. | [The day so far](../usage/the-day-so-far.md) |
 | `langspan report WORKSPACE` | What coordination did, and what each session did after a refusal. | [The coordination report](../usage/the-coordination-report.md) |
+| `langspan report ledger --since TIME` | Over a window of the integration branch: landings, reverts and `Fixes-landed` fix-ups within 7 days, retried tests, CI reruns, and main-red and trunk-red issues, from files `gh` saved. The nightly ledger workflow runs it. | [Nightly ledger workflow](../../.github/workflows/ledger-nightly.yml) |
+| `langspan report touches --person LOGIN` | Person-touches per merged pull request, by week, read through `gh` or from a saved file. | [Person-touches per merged change](../usage/person-touches-per-merged-change.md) |
 | `langspan count` | Refusals in one month. | [Refusals this month](../usage/refusals-this-month.md) |
 | `langspan collisions WORKSPACE` | Refused writes and held commits still to reconcile. | [Collisions](../usage/collisions.md) |
 | `langspan collision resolve WORKSPACE ID` | Mark an open collision resolved by hand. | [Collisions](../usage/collisions.md) |
