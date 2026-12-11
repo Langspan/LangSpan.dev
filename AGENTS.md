@@ -1,7 +1,7 @@
 # LangSpan
 
 ## Branches
-Work on `trunk` in the shared checkout. Commit with `langspan commit --mine`; land with `langspan land`. Only `langspan promote` and release PRs target `main`; sync with `langspan ship trunk --sync`.
+Work on `main` in the shared checkout. Commit with `langspan commit --mine`; land with `langspan land` (refused while a `main-red` issue is open); sync with `langspan ship main --sync`.
 
 ## Constraints
 - One local domain shares one daemon and state dir; distinct worktrees are distinct admission domains.

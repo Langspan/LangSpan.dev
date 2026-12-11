@@ -207,7 +207,7 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 `.langspan/land.json`:
 
 ```json
-{"version": 1, "onto": "trunk", "gate": ["sh", "scripts/land-gate.sh", "tier1"], "timeout_s": 60}
+{"version": 1, "onto": "main", "gate": ["sh", "scripts/land-gate.sh", "tier1"], "timeout_s": 60}
 ```
 
 In this repository, Tier 1 checks content, generated docs, engineering

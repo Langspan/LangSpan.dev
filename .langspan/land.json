@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "onto": "trunk",
+  "onto": "main",
   "remote": "origin",
   "snapshot": true,
   "promote": false,
