@@ -54,7 +54,7 @@ These are **Targets**, not measurements:
   under 1 s. The fast lane runs all of them.
 - An integration test takes under 5 s in the full lane on Linux.
 - A test that must take longer is named `slow_…` with a comment saying
-  why (see [`scripts/fixed-sleeps.py`](../../scripts/fixed-sleeps.py)). The fast
+  why (see [`gate-checks fixed-sleeps`](../../tools/gate-checks/src/cmd/fixed_sleeps.rs)). The fast
   lane leaves it out.
 - A test that waits on a product delay shortens that delay with a
   `LANGSPAN_TEST_*` setting, and one test keeps the production value.

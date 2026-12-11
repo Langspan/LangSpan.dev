@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Every LangSpan feature from the user's side, with one name that people and agents share. scripts/gen-docs.py renders docs/feature-map.md from this file, and tests/tool_count_in_docs.rs fails when a command, a terminal Live section or a dashboard view has no feature here, or when a path here doesn't exist. Status: released is in the latest release, on trunk is built on the integration branch and not released yet, proposed is an open roadmap issue.",
+  "about": "Every LangSpan feature from the user's side, with one name that people and agents share. gate-checks gen-docs renders docs/feature-map.md from this file, and tests/tool_count_in_docs.rs fails when a command, a terminal Live section or a dashboard view has no feature here, or when a path here doesn't exist. Status: released is in the latest release, on trunk is built on the integration branch and not released yet, proposed is an open roadmap issue.",
   "areas": [
     {
       "name": "Getting started",

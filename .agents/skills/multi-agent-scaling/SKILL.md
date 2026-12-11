@@ -65,7 +65,7 @@ SYS-001 Liveness, SYS-002 Deadlock freedom, VER-002, VER-007 and VER-011.
 - `langspan message` and `langspan handoff` for the lead and workers.
 - In Claude Code, `claude --agent lead` starts a lead limited to starting
   `worker` agents and sending messages (`.claude/agents/`).
-- `python3 -I -B scripts/experiment-ledger.py` to compare crew sizes.
+- `bash scripts/gate-checks.sh experiment-ledger` to compare crew sizes.
 
 ## Examples
 

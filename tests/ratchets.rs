@@ -1,7 +1,7 @@
 //! The architecture ratchets (docs/development-process.md#ratchets): file
 //! size, function length, module dependencies and public surface may not
 //! grow past `scripts/ratchets/baseline/`, as tools/gate-checks checks. Needs
-//! `python3` 3.9 or later on `PATH` to build it as Tier 1 does.
+//! `python3` 3.9 or later on `PATH` for the test-integrity checker's suite.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -178,7 +178,7 @@ fn every_ci_job_that_runs_the_ratchets_checks_out_a_base() {
 
 #[test]
 fn no_ratchet_grows_past_its_baseline() {
-    let mut check = Command::new(shared_gate_checks());
+    let mut check = Command::new(support::gate_checks());
     check
         .args(["ratchets", "--check", "."])
         .current_dir(env!("CARGO_MANIFEST_DIR"));
@@ -291,8 +291,6 @@ fn the_top_level_modules_are_the_listed_namespaces() {
 const SHARDED_MODULE: &str = "test_test_integrity";
 const SHARDED_MODULE_TESTS: usize = 70;
 const SHARDS: usize = 8;
-const LAND_TIER1: &str = "test_land_tier1";
-const FIRST_MODULES: [(&str, &[&str]); 1] = [("test_fixed_sleeps", &[])];
 const RATCHET_TESTS_ARE_SLOW_BECAUSE: &str =
     "they build throwaway repositories and run the Python landing scripts over them";
 const SHARD: &str = "import sys, unittest
@@ -314,30 +312,6 @@ print(f'shard {index} of {count}: {len(mine)} of {len(tests)} tests', file=sys.s
 sys.exit(0 if unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(mine)).wasSuccessful() else 1)
 ";
 
-fn ratchet_module(module: &str, only: &[&str]) {
-    let pattern = format!("{module}.py");
-    let mut args = vec![
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "scripts/ratchets",
-        "-p",
-        &pattern,
-    ];
-    for class in only {
-        args.extend(["-k", class]);
-    }
-    let (passed, report) = python(&args);
-    eprintln!("{report}");
-    assert!(
-        passed,
-        "slow because {RATCHET_TESTS_ARE_SLOW_BECAUSE}: {report}"
-    );
-    // Python before 3.12 passes a run that found no tests.
-    assert!(!report.contains("Ran 0 tests"), "{module}: {report}");
-}
-
 fn ratchet_shard(index: usize) {
     let (shard, shards) = (index.to_string(), SHARDS.to_string());
     let (passed, report) = python(&["-c", SHARD, SHARDED_MODULE, &shard, &shards]);
@@ -349,40 +323,6 @@ fn ratchet_shard(index: usize) {
     let mine = (SHARDED_MODULE_TESTS - index).div_ceil(SHARDS);
     let expected = format!("shard {index} of {SHARDS}: {mine} of {SHARDED_MODULE_TESTS} tests");
     assert!(report.contains(&expected), "{expected}: {report}");
-}
-
-#[test]
-fn slow_ratchet_checker_first_modules_pass() {
-    for (module, only) in FIRST_MODULES {
-        ratchet_module(module, only);
-    }
-}
-
-#[test]
-fn slow_ratchet_checker_remaining_modules_pass() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut rest: Vec<String> = fs::read_dir(root.join("scripts/ratchets"))
-        .expect("read scripts/ratchets")
-        .map(|entry| {
-            entry
-                .expect("read an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .filter_map(|name| name.strip_suffix(".py").map(str::to_string))
-        .filter(|name| name.starts_with("test_"))
-        .filter(|name| {
-            !FIRST_MODULES.iter().any(|(first, _)| first == name)
-                && name != SHARDED_MODULE
-                && name != LAND_TIER1
-        })
-        .collect();
-    rest.sort();
-    assert!(!rest.is_empty());
-    for module in &rest {
-        ratchet_module(module, &[]);
-    }
 }
 
 #[test]
@@ -425,113 +365,6 @@ fn slow_ratchet_checker_integrity_shard_7_passes() {
     ratchet_shard(7);
 }
 
-fn shared_gate_checks() -> String {
-    let script = "import runpy, sys\nfrom pathlib import Path\ntier1 = runpy.run_path('scripts/land-tier1.py')\ncache = Path(sys.argv[1])\ntier1['build_gate_checks'](cache=cache, timeout=600)\nprint(tier1['gate_checks_binary'](cache=cache))\n";
-    let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks");
-    let output = Command::new("python3")
-        .args(["-I", "-B", "-c", script])
-        .arg(cache)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("building gate-checks needs python3 on PATH");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        output.status.success(),
-        "build gate-checks: {stdout}{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    stdout.lines().last().unwrap_or_default().to_string()
-}
-
-const BUILDS_ARE_SLOW_BECAUSE: &str =
-    "each case builds its own variant of tools/gate-checks with cargo";
-const BUILD_CASES: [&str; 6] = [
-    "test_an_older_tree_runs_its_own_code_and_stale_keys_are_pruned",
-    "test_the_build_env_drops_ad_hoc_cargo_settings",
-    "test_a_build_past_its_deadline_stops_its_group_and_leaves_no_cargo",
-    "test_killing_the_build_step_group_mid_build_leaves_no_cargo",
-    "test_reuse_waits_for_the_build_lock_and_a_lock_wait_respects_the_deadline",
-    "test_a_build_holds_only_its_own_key",
-];
-const LAND_TIER1_TESTS: usize = 6;
-const LIST_LAND_TIER1_TESTS: &str = "import sys, unittest
-sys.path.insert(0, 'scripts/ratchets')
-
-
-def flat(suite):
-    for test in suite:
-        if isinstance(test, unittest.TestSuite):
-            yield from flat(test)
-        else:
-            yield test
-
-
-for test in flat(unittest.TestLoader().loadTestsFromName(sys.argv[1])):
-    print(test.id())
-";
-
-#[test]
-fn every_land_tier1_test_runs_in_exactly_one_nextest_test() {
-    let (passed, report) = python(&["-c", LIST_LAND_TIER1_TESTS, LAND_TIER1]);
-    assert!(passed, "{report}");
-    let ids: Vec<&str> = report
-        .lines()
-        .filter(|line| line.starts_with(&format!("{LAND_TIER1}.")))
-        .collect();
-    assert_eq!(ids.len(), LAND_TIER1_TESTS, "{report}");
-    for id in &ids {
-        let builds: Vec<&&str> = BUILD_CASES
-            .iter()
-            .filter(|case| id.ends_with(&format!(".GateChecksBuild.{case}")))
-            .collect();
-        assert_eq!(
-            builds.len(),
-            1,
-            "{id} runs in {} nextest tests",
-            builds.len()
-        );
-    }
-}
-
-fn gate_checks_build_suite(case: &str) {
-    let output = Command::new("python3")
-        .args([
-            "-I",
-            "-B",
-            "-m",
-            "unittest",
-            "discover",
-            "-v",
-            "-s",
-            "scripts/ratchets",
-            "-p",
-            &format!("{LAND_TIER1}.py"),
-            "-k",
-            case,
-        ])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("the gate-checks build tests need python3 on PATH");
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    eprintln!("{report}");
-    assert!(
-        output.status.success(),
-        "slow because {BUILDS_ARE_SLOW_BECAUSE}: {report}"
-    );
-    assert!(report.contains("Ran 1 test in "), "{report}");
-    assert_eq!(
-        report
-            .matches(&format!("({LAND_TIER1}.GateChecksBuild"))
-            .count(),
-        1,
-        "{report}"
-    );
-}
-
 const GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE: &str =
     "they compile tools/gate-checks and its dependencies in a fresh target directory";
 
@@ -569,7 +402,7 @@ fn slow_gate_checks_unit_tests_pass_after_a_cold_build() {
         "slow because {GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE}: {report}"
     );
     assert!(
-        report.contains("test result: ok. 8 passed; 0 failed"),
+        report.contains("test result: ok. 24 passed; 0 failed"),
         "{report}"
     );
     for test in [
@@ -589,45 +422,406 @@ fn slow_gate_checks_unit_tests_pass_after_a_cold_build() {
     }
 }
 
-fn gate_checks_build_case(name: &str) {
-    gate_checks_build_suite(name);
+const BUILDS_ARE_SLOW_BECAUSE: &str =
+    "each case builds its own variant of tools/gate-checks with cargo";
+
+#[cfg(unix)]
+struct Builder {
+    dir: std::path::PathBuf,
+    main: std::path::PathBuf,
+    source: String,
 }
 
+#[cfg(unix)]
+impl Drop for Builder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[cfg(unix)]
+impl Builder {
+    fn new() -> Builder {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let dir = support::scratch_dir("ls-gcb");
+        let checkout = dir.join("checkout");
+        let tool = checkout.join("tools/gate-checks");
+        for file in ["Cargo.toml", "Cargo.lock"] {
+            fs::create_dir_all(&tool).unwrap();
+            fs::copy(root.join("tools/gate-checks").join(file), tool.join(file)).unwrap();
+        }
+        copy_tree(&root.join("tools/gate-checks/src"), &tool.join("src"));
+        fs::create_dir_all(checkout.join("scripts")).unwrap();
+        fs::copy(
+            root.join("scripts/gate-checks.sh"),
+            checkout.join("scripts/gate-checks.sh"),
+        )
+        .unwrap();
+        fs::copy(
+            root.join("rust-toolchain.toml"),
+            checkout.join("rust-toolchain.toml"),
+        )
+        .unwrap();
+        fs::create_dir_all(dir.join("fake")).unwrap();
+        support::write_prewarmed_executable(
+            dir.join("fake/cargo"),
+            "#!/bin/sh\nenv > \"$FAKE_CARGO_DIR/env\"\necho $$ > \"$FAKE_CARGO_DIR/pid\"\nwhile [ \"$1\" != --target-dir ]; do shift; done\nif [ -n \"${FAKE_CARGO_HANGS:-}\" ]; then exec tail -f /dev/null; fi\nmkdir -p \"$2/release\"\nprintf '#!/bin/sh\\nenv\\n' > \"$2/release/gate-checks\"\nchmod +x \"$2/release/gate-checks\"\n",
+        );
+        let main = tool.join("src/main.rs");
+        let source = fs::read_to_string(&main).unwrap();
+        assert!(source.contains("\"usage: gate-checks ("));
+        Builder { dir, main, source }
+    }
+
+    fn cache(&self) -> std::path::PathBuf {
+        self.dir.join("cache")
+    }
+
+    fn variant(&self, marker: &str) {
+        let text = self.source.replace(
+            "\"usage: gate-checks (",
+            &format!("\"usage: gate-checks-{marker} ("),
+        );
+        fs::write(&self.main, text).unwrap();
+    }
+
+    fn command(&self, seconds: u64, fake: bool) -> Command {
+        use std::os::unix::process::CommandExt;
+        let mut command = Command::new("bash");
+        command
+            .arg(self.dir.join("checkout/scripts/gate-checks.sh"))
+            .arg("--binary")
+            .env("LANGSPAN_GATE_CHECKS_CACHE", self.cache())
+            .env("LANGSPAN_GATE_CHECKS_BUILD_SECONDS", seconds.to_string())
+            .env("FAKE_CARGO_DIR", &self.dir)
+            .process_group(0);
+        if fake {
+            let path = std::env::var("PATH").unwrap_or_default();
+            command.env(
+                "PATH",
+                format!("{}:{path}", self.dir.join("fake").display()),
+            );
+        }
+        command
+    }
+
+    fn built(&self, seconds: u64, fake: bool) -> std::path::PathBuf {
+        let output = self.command(seconds, fake).output().unwrap();
+        assert!(
+            output.status.success(),
+            "slow because {BUILDS_ARE_SLOW_BECAUSE}: {output:?}"
+        );
+        std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim())
+    }
+
+    fn cargo_pid(&self) -> Option<String> {
+        fs::read_to_string(self.dir.join("pid"))
+            .ok()
+            .map(|pid| pid.trim().to_owned())
+    }
+}
+
+#[cfg(unix)]
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let target = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_tree(&path, &target);
+        } else {
+            fs::copy(&path, &target).unwrap();
+        }
+    }
+}
+
+#[cfg(unix)]
+fn alive(pid: &str) -> bool {
+    Command::new("kill")
+        .args(["-0", pid])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+#[cfg(unix)]
+fn assert_no_cargo(builder: &Builder) {
+    let pid = builder.cargo_pid().expect("the fake cargo started");
+    support::wait_for(
+        "the build's cargo to stop",
+        std::time::Duration::from_secs(10),
+        || {
+            if alive(&pid) {
+                Err(format!("cargo {pid} still runs"))
+            } else {
+                Ok(())
+            }
+        },
+    );
+}
+
+#[cfg(unix)]
+fn entries(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[cfg(unix)]
+fn usage(binary: &Path) -> String {
+    String::from_utf8_lossy(&Command::new(binary).output().unwrap().stderr).into_owned()
+}
+
+#[cfg(unix)]
+fn held_lock(builder: &Builder, marker: &str) -> std::path::PathBuf {
+    builder.variant(marker);
+    let dir = builder.built(600, true).parent().unwrap().to_path_buf();
+    fs::remove_file(dir.join("gate-checks")).unwrap();
+    let lock = dir.join("build.lock");
+    fs::create_dir(&lock).unwrap();
+    fs::write(lock.join("pid"), std::process::id().to_string()).unwrap();
+    lock
+}
+
+#[cfg(unix)]
+fn killed_waiting_for_the_lock(builder: &Builder) {
+    use std::os::unix::process::ExitStatusExt;
+    let late = builder.command(1, true).output().unwrap();
+    assert_eq!(late.status.signal(), Some(9), "{late:?}");
+    assert!(
+        String::from_utf8_lossy(&late.stderr).contains(
+            "land-gate: building tools/gate-checks waited past its deadline for the build lock; stopping the gate"
+        ),
+        "{late:?}"
+    );
+}
+
+#[cfg(unix)]
 #[test]
 fn slow_gate_checks_build_runs_its_own_tree_and_prunes_stale_keys() {
-    gate_checks_build_case(BUILD_CASES[0]);
+    let builder = Builder::new();
+    builder.variant("first");
+    let hostile = [
+        ("RUSTC_WRAPPER", "/usr/bin/false"),
+        ("RUSTFLAGS", "--no-such-flag"),
+        ("CARGO_TARGET_DIR", "/dev/null"),
+    ];
+    let build = |builder: &Builder| {
+        let output = builder.command(600, false).envs(hostile).output().unwrap();
+        assert!(
+            output.status.success(),
+            "slow because {BUILDS_ARE_SLOW_BECAUSE}: {output:?}"
+        );
+        std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim())
+    };
+    let first = build(&builder);
+    assert!(
+        usage(&first).contains("usage: gate-checks-first ("),
+        "{}",
+        usage(&first)
+    );
+    let first_dir = first.parent().unwrap().to_path_buf();
+    assert_eq!(entries(&first_dir), ["gate-checks"]);
+    let cache = builder.cache();
+    let (stale, fresh) = (cache.join("0".repeat(20)), cache.join("1".repeat(20)));
+    fs::create_dir(&stale).unwrap();
+    fs::create_dir(&fresh).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+    fs::File::open(&stale).unwrap().set_modified(old).unwrap();
+    builder.variant("second");
+    let second = build(&builder);
+    assert!(
+        usage(&second).contains("usage: gate-checks-second ("),
+        "{}",
+        usage(&second)
+    );
+    assert!(!stale.exists());
+    assert!(fresh.exists() && first_dir.exists());
+    assert_ne!(first_dir, second.parent().unwrap());
+    assert_eq!(entries(second.parent().unwrap()), ["gate-checks"]);
+    for key in entries(&cache) {
+        assert!(!cache.join(key).join("target").exists());
+    }
 }
 
+#[cfg(unix)]
 #[test]
-fn slow_gate_checks_build_drops_ad_hoc_cargo_settings() {
-    gate_checks_build_case(BUILD_CASES[1]);
+fn gate_checks_build_drops_ad_hoc_cargo_settings_and_runs_with_the_callers() {
+    let builder = Builder::new();
+    let given = [
+        ("CARGO_HOME", "/h"),
+        ("CARGO_BUILD_JOBS", "6"),
+        ("CARGO_BUILD_TARGET_DIR", "t"),
+        ("CARGO_BUILD_RUSTC_WRAPPER", "sccache"),
+        ("RUSTC_WRAPPER", "sccache"),
+        ("RUSTC_WORKSPACE_WRAPPER", "w"),
+        ("RUSTFLAGS", "-Cx"),
+        ("CARGO_ENCODED_RUSTFLAGS", "x"),
+        ("CARGO_PROFILE_RELEASE_LTO", "true"),
+        ("CARGO_TARGET_DIR", "t"),
+        ("RUSTUP_TOOLCHAIN", "nightly"),
+        ("CARGO_INCREMENTAL", "1"),
+        ("SDKROOT", "/sdk"),
+        ("CPATH", "/a:/usr/local/include"),
+        ("LIBRARY_PATH", "/b:/usr/local/lib"),
+    ];
+    let output = builder.command(600, true).envs(given).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let seen = fs::read_to_string(builder.dir.join("env")).unwrap();
+    let set: BTreeSet<&str> = seen.lines().collect();
+    for kept in [
+        "CARGO_HOME=/h",
+        "CARGO_BUILD_JOBS=6",
+        "SDKROOT=/sdk",
+        "CPATH=/a:/usr/local/include",
+        "LIBRARY_PATH=/b:/usr/local/lib",
+    ] {
+        assert!(set.contains(kept), "{kept}: {seen}");
+    }
+    for dropped in [
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_RUSTC_WRAPPER",
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_PROFILE_RELEASE_LTO",
+        "CARGO_TARGET_DIR",
+        "RUSTUP_TOOLCHAIN",
+        "CARGO_INCREMENTAL",
+    ] {
+        assert!(
+            !seen
+                .lines()
+                .any(|line| line.starts_with(&format!("{dropped}="))),
+            "{dropped}: {seen}"
+        );
+    }
+    let ran = Command::new("bash")
+        .arg(builder.dir.join("checkout/scripts/gate-checks.sh"))
+        .arg("ratchets")
+        .env("LANGSPAN_GATE_CHECKS_CACHE", builder.cache())
+        .envs(given)
+        .output()
+        .unwrap();
+    let ran = String::from_utf8_lossy(&ran.stdout);
+    for (name, value) in given {
+        assert!(
+            ran.lines().any(|line| line == format!("{name}={value}")),
+            "{name}: {ran}"
+        );
+    }
 }
 
+#[cfg(unix)]
 #[test]
-fn slow_gate_checks_build_past_its_deadline_leaves_no_cargo() {
-    gate_checks_build_case(BUILD_CASES[2]);
+fn gate_checks_build_past_its_deadline_stops_its_group_and_leaves_no_cargo() {
+    use std::os::unix::process::ExitStatusExt;
+    let builder = Builder::new();
+    builder.variant("slow");
+    let output = builder
+        .command(1, true)
+        .env("FAKE_CARGO_HANGS", "1")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.signal(), Some(9), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(
+            "land-gate: building tools/gate-checks passed its deadline; stopping the gate"
+        ),
+        "{output:?}"
+    );
+    assert_no_cargo(&builder);
+    let key = entries(&builder.cache());
+    assert_eq!(key.len(), 1, "{key:?}");
+    assert!(!builder.cache().join(&key[0]).join("gate-checks").exists());
 }
 
+#[cfg(unix)]
 #[test]
-fn slow_gate_checks_killed_build_step_leaves_no_cargo() {
-    gate_checks_build_case(BUILD_CASES[3]);
+fn gate_checks_killed_build_step_group_leaves_no_cargo() {
+    let builder = Builder::new();
+    builder.variant("killed");
+    let mut step = builder
+        .command(600, true)
+        .env("FAKE_CARGO_HANGS", "1")
+        .spawn()
+        .unwrap();
+    support::wait_for(
+        "the fake cargo to start",
+        std::time::Duration::from_secs(60),
+        || {
+            builder
+                .cargo_pid()
+                .filter(|pid| alive(pid))
+                .ok_or_else(|| "no cargo yet".to_owned())
+        },
+    );
+    let group = format!("-{}", step.id());
+    assert!(
+        Command::new("kill")
+            .args(["-KILL", "--", &group])
+            .status()
+            .unwrap()
+            .success()
+    );
+    step.wait().unwrap();
+    assert_no_cargo(&builder);
+    let key = entries(&builder.cache());
+    assert!(!builder.cache().join(&key[0]).join("gate-checks").exists());
 }
 
+#[cfg(unix)]
 #[test]
-fn slow_gate_checks_reuse_waits_for_the_build_lock_within_its_deadline() {
-    gate_checks_build_case(BUILD_CASES[4]);
+fn gate_checks_build_waits_for_its_key_lock_within_its_deadline() {
+    let builder = Builder::new();
+    let lock = held_lock(&builder, "shared");
+    let mut waiting = builder
+        .command(600, true)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    killed_waiting_for_the_lock(&builder);
+    assert!(
+        waiting.try_wait().unwrap().is_none(),
+        "the build did not wait for the lock"
+    );
+    fs::remove_dir_all(&lock).unwrap();
+    let output = waiting.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let binary = String::from_utf8_lossy(&output.stdout);
+    assert!(Path::new(binary.trim()).is_file(), "{binary}");
 }
 
+#[cfg(unix)]
 #[test]
-fn slow_gate_checks_build_holds_only_its_own_key() {
-    gate_checks_build_case(BUILD_CASES[5]);
+fn gate_checks_build_holds_only_its_own_key() {
+    let builder = Builder::new();
+    builder.variant("ready");
+    let ready = builder.built(600, true);
+    let _lock = held_lock(&builder, "building");
+    killed_waiting_for_the_lock(&builder);
+    builder.variant("ready");
+    assert_eq!(builder.built(600, true), ready);
+    assert!(ready.is_file());
 }
 
 #[test]
 fn tests_have_no_new_raw_sleeps_or_short_wait_deadlines() {
-    let (passed, report) = python(&["scripts/test-deadlines.py", "tests"]);
+    let output = support::gate_checks_command("test-deadlines")
+        .arg("tests")
+        .output()
+        .unwrap();
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     eprintln!("{report}");
-    assert!(passed, "{report}");
+    assert!(output.status.success(), "{report}");
 }
 
 #[test]

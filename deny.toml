@@ -20,7 +20,7 @@ all-features = true
 # default) and yanked versions.
 #
 # This is LangSpan's one list of ignored advisories: scripts/check.sh gives
-# cargo-audit the same ids, through scripts/advisory-ignores.py. Write each
+# cargo-audit the same ids, through `gate-checks advisory-ignores`. Write each
 # ignore on one line with an id and a reason that ends "Review by
 # YYYY-MM-DD."; the check fails without them, and from that date on. Each is
 # also listed in docs/dependencies.md.

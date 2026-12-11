@@ -1,5 +1,5 @@
 # Production line coverage per file, in percent, that the coverage job
-# (scripts/coverage-report.py) holds each file to, within 2 points. Every
+# (gate-checks coverage-report) holds each file to, within 2 points. Every
 # file of 100 production lines or more needs a row. One row per file: path,
 # a tab, the percentage. To raise it, see docs/development-process.md#coverage.
 crates/langspan-core/src/admission.rs	96.7

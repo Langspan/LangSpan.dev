@@ -5395,7 +5395,7 @@ fn keys_of(value: &serde_json::Value, into: &mut std::collections::BTreeSet<Stri
     }
 }
 
-/// The field names of this build, found the way `scripts/wire-fields.py`
+/// The field names of this build, found the way `gate-checks wire-fields`
 /// finds a release's: in each source file that derives `Deserialize`, a
 /// name before a `:` at the start of a line, and each serde rename.
 fn field_names_now(dir: &std::path::Path, into: &mut std::collections::BTreeSet<String>) {
@@ -5434,7 +5434,7 @@ fn field_names_now(dir: &std::path::Path, into: &mut std::collections::BTreeSet<
 /// Issue #412: every response, outcome and event vector, encoded for each
 /// release's requests, holds only field names that release declares
 /// (`fixtures/wire-fields/<release>.txt`, written from its tag by
-/// `scripts/wire-fields.py`). A field added to an existing type without a
+/// `gate-checks wire-fields`). A field added to an existing type without a
 /// capability fails an older client that reads with `deny_unknown_fields`;
 /// here it fails this test, naming the release and the field. A name that
 /// release declares for another type passes, so the lists catch a new name,

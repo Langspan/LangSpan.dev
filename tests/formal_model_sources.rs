@@ -1,6 +1,5 @@
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 mod support;
 
@@ -77,12 +76,7 @@ fn tier1_and_rust_agree_on_model_references() {
         fs::write(model.join("README.md"), markdown).unwrap();
         let rust = std::panic::catch_unwind(|| check_rust_transitions_in(&root, "fixture"));
         assert_eq!(rust.is_ok(), expected);
-        let script = Command::new("python3")
-            .args([
-                "-I",
-                "-B",
-                concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/model-refs.py"),
-            ])
+        let script = support::gate_checks_command("model-refs")
             .current_dir(&root)
             .output()
             .unwrap();

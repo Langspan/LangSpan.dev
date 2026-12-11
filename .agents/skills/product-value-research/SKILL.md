@@ -42,7 +42,7 @@ REV-005, REV-007, REV-009, VER-001 to VER-009 and STO-001. The
 
 - The Value view and `langspan status --json` for the coordinator's records.
 - `gh` for pull requests, issues and releases.
-- `docs/claims.json` and `python3 -I -B scripts/claims.py` for any public
+- `docs/claims.json` and `bash scripts/gate-checks.sh claims` for any public
   number.
 
 ## Examples

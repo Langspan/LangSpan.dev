@@ -25,7 +25,8 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "test-integrity.py"
-TIER1 = REPO_ROOT / "scripts" / "land-tier1.py"
+TIER1 = REPO_ROOT / "tools" / "gate-checks" / "src" / "cmd" / "tier1.rs"
+GATE_CHECKS = REPO_ROOT / "scripts" / "gate-checks.sh"
 
 
 def parse_venv():
@@ -115,10 +116,18 @@ class Fixture(unittest.TestCase):
                 os.environ["LANGSPAN_TEST_INTEGRITY_VENV"] = old_venv
 
     def tier1_record(self, base):
-        tier1 = runpy.run_path(str(TIER1))
-        with self.in_repo():
-            line = tier1["test_integrity_record"](base)
-        self.assertIsNotNone(line)
+        env = dict(os.environ)
+        env["LANGSPAN_TEST_INTEGRITY_VENV"] = self.env["LANGSPAN_TEST_INTEGRITY_VENV"]
+        built = os.environ.get("LANGSPAN_GATE_CHECKS_BINARY")
+        command = [built] if built else ["bash", str(GATE_CHECKS)]
+        env["LANGSPAN_GATE_CHECKS_POLICY"] = str(REPO_ROOT)
+        result = subprocess.run(
+            command + ["tier1", "--integrity-record", base],
+            cwd=self.repo, env=env, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        line = result.stdout.rstrip("\n")
+        self.assertTrue(line, result.stderr)
         self.assertNotIn("\n", line)
         return json.loads(line)
 

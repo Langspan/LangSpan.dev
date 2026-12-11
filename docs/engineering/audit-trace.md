@@ -46,7 +46,7 @@ audit_books = re.findall(r"^\| (PB-[A-Z]+)\b", main, re.MULTILINE)
 assert len(source_books) == len(audit_books) == 13 and set(audit_books) == source_books
 print("82 distinct catalog and coverage rows, 82 distinct audit rows, 13 source playbooks")
 PY
-python3 -IB scripts/knowledge-check.py --check .
+bash scripts/gate-checks.sh knowledge-check --check .
 ```
 
 For context consumption, the shared entry files retained exactly 4,876 bytes (`AGENTS.md`) and 790 bytes (`CLAUDE.md`) from the baseline. The initial inline additions brought the concurrency and scaling playbooks together to 9,444 bytes; moving their worked examples to on-demand references reduced that to 8,266 bytes (baseline 7,814). These are UTF-8 source bytes. Actual loaded tokens depend on the host, task and references selected.

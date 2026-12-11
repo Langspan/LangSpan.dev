@@ -1036,9 +1036,10 @@ executes.
 **Gate enforcement.** What decides whether a commit may land or be
 promoted, and what could switch that off:
 
-- `tools/gate-checks`, `scripts/land-tier1.py`,
+- `tools/gate-checks`, `scripts/gate-checks.sh`,
   `scripts/content-blocklist.txt` and `scripts/ratchets/file-ceilings.tsv`:
-  the ratchet and content checks and the ceilings they enforce;
+  Tier 1, the ratchet, content and docs checks, the script that builds
+  them from the base checkout, and the ceilings they enforce;
 - `decision-oracle.yml`, `scripts/frozen-decision-oracle.sh`,
   `.langspan/decision-approvals.json` and its golden file: the frozen core
   decisions and the approvals that may change them;
@@ -1058,7 +1059,7 @@ promoted, and what could switch that off:
   `trunk-typescript / TypeScript client tests`;
 - `macos-postmerge.yml`: `scripts/green-sha.sh` accepts its passed run as
   the macOS proof of a publish;
-- `scripts/advisory-ignores.py`: it alone decides which advisories
+- `gate-checks advisory-ignores`: it alone decides which advisories
   `cargo audit` ignores for the two tool lockfiles, and it alone refuses an
   ignore whose review date has passed;
 - `scripts/ci-shard-results.sh`: it decides the checks `Linux` and `macOS`
@@ -1084,7 +1085,7 @@ one check its row names:
 | `scripts/ci-test-times.tsv` | Weights only. `ci-shards.py` gives every test nextest lists to one shard whatever the times say. |
 | `scripts/ci-cache-prune.sh` | It runs after the checks and trims the build cache; it cannot change a result. |
 | `scripts/measure-ci.sh` | A read-only report that no workflow runs. |
-| `scripts/fixed-sleeps.py`, `scripts/fixed-sleeps.tsv` | A count of fixed sleeps in tests. Raising it permits a slower or flakier test, not a skipped check. |
+| `gate-checks fixed-sleeps`, `scripts/fixed-sleeps.tsv` | A count of fixed sleeps in tests. Raising it permits a slower or flakier test, not a skipped check. |
 | `content.yml` | `check.sh` and the landing gate run the same content check on the tree and the commit messages. Only the pull request's title and body are checked here alone. |
 | `scripts/ci-main-red.py` | It opens and closes the `main-red` issue that stops landings. A change that stopped it filing would let landings continue on a red `main`, but neither `@next` nor `@latest` publishes a commit `green-sha.sh` does not find green. |
 

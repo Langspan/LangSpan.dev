@@ -13,7 +13,7 @@
 | Source atom | Grade | Where it survived, what is missing or what to do |
 | --- | --- | --- |
 | EXE-001, stretch objective | F | The [performance playbook](../../.agents/skills/performance-engineering/SKILL.md) freezes the target, measures the limiting path and reports the achieved change. A 10% gain on a 100× objective leaves a measurable gap. |
-| EXE-002, hill climbing and escaping a local maximum | F | The performance loop retains rejected trials and switches architecture at a plateau. The [experiment ledger](../../scripts/experiment-ledger.py) records the comparison. |
+| EXE-002, hill climbing and escaping a local maximum | F | The performance loop retains rejected trials and switches architecture at a plateau. The [experiment ledger](../../tools/gate-checks/src/cmd/experiment_ledger.rs) records the comparison. |
 | EXE-003, executable success criteria before editing | F | The performance and [simplification](../../.agents/skills/architectural-simplification/SKILL.md) routes require a pinned baseline, runnable contract and fixed denominator. A changed criterion needs a recorded decision. |
 | EXE-004, research persistence within budget | F | The performance stop rule distinguishes a genuinely different design from another repetition. Record the failed approach, remaining budget and reason to stop. |
 | EXE-005, adversarial challenge | F | The performance playbook asks a fresh reviewer to challenge workload and oracle; [engineering review](../../.agents/skills/engineering-review/SKILL.md) requires concrete findings. A second model using the same oracle can share its blind spot. |

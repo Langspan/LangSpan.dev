@@ -52,7 +52,7 @@ if not types:
 with open(sys.argv[1], "x") as out:
     out.write("".join(f"{name}\n" for name in types))
 EOF
-python3 -I -B scripts/wire-fields.py "$version"
+bash scripts/gate-checks.sh wire-fields "$version"
 }
 
 if [ -n "$check" ]; then
@@ -87,7 +87,7 @@ bash scripts/golden-stores.sh "$version"
 LANGSPAN_UPDATE_GOLDEN=1 cargo test --locked --test golden_stores \
   every_golden_store_replays_to_its_committed_state
 write_lists
-python3 -I -B scripts/gen-docs.py
+bash scripts/gate-checks.sh gen-docs
 echo "wrote tests/fixtures/store-$version, $list and fixtures/wire-fields/$version.txt"
 
 by_hand="add the $version row to RELEASES in tests/protocol.rs by hand, with the protocol version and a NAMED_ list of the capabilities its requests name"

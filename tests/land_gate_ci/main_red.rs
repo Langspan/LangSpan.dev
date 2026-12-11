@@ -9,24 +9,9 @@ struct Gate {
 impl Gate {
     fn new(remote: &str) -> Self {
         let root = support::scratch_dir("ls-tier1-red");
-        fs::create_dir_all(root.join("scripts")).unwrap();
         fs::create_dir_all(root.join("docs")).unwrap();
         fs::create_dir_all(root.join("bin")).unwrap();
-        for name in ["land-gate.sh", "land-tier1.py"] {
-            fs::copy(format!("scripts/{name}"), root.join("scripts").join(name)).unwrap();
-        }
-        for check in [
-            "gen-docs",
-            "doc-read-set",
-            "knowledge-check",
-            "fixed-sleeps",
-            "ratchets",
-            "content-check",
-            "model-refs",
-            "skill-size",
-        ] {
-            fs::write(root.join(format!("scripts/{check}.py")), "").unwrap();
-        }
+        super::shipped_gate(&root, &[], "");
         support::write_prewarmed_executable(
             root.join("bin/gh"),
             r#"#!/bin/sh
@@ -492,11 +477,11 @@ fn tier1_refuses_a_landing_whose_remote_is_not_on_github() {
 #[test]
 fn tier1_refuses_at_once_while_main_is_red_without_waiting_for_the_slow_lanes() {
     let gate = Gate::new("https://github.com/acme/widgets.git");
-    fs::write(
-        gate.root.join("scripts/content-check.py"),
-        "import threading\nthreading.Event().wait(40)\n",
-    )
-    .unwrap();
+    super::shipped_gate(
+        &gate.root,
+        &[],
+        "if [ \"$1\" = content ]; then exec tail -f /dev/null; fi\n",
+    );
     support::git(&gate.root, &["commit", "-qam", "slow content check"]);
     gate.commit("docs: more");
     let started = std::time::Instant::now();

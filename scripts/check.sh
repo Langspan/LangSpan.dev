@@ -33,10 +33,8 @@
 # on the same commit; lint, the build and the tests still run.
 set -eu
 policy_scripts=${LANGSPAN_GATE_POLICY:-.}/scripts
-gate_checks_build='import runpy, sys; tier1 = runpy.run_path(sys.argv[1]); tier1["build_gate_checks"](timeout=600); print(tier1["gate_checks_binary"]())'
 gate_checks() {
-  gate_checks_binary=$(python3 -I -B -c "$gate_checks_build" "$policy_scripts/land-tier1.py")
-  "$gate_checks_binary" "$@"
+  bash "$policy_scripts/gate-checks.sh" "$@"
 }
 lane=${LANGSPAN_CHECK_LANE:-full}
 portable=${LANGSPAN_CHECK_PORTABLE:-true}
@@ -165,7 +163,7 @@ fi
 
 if [ "$portable" = true ]; then
   cargo fmt --all -- --check
-  target=$(python3 -I -B "$policy_scripts/land-tier1.py" --land-target)
+  target=$(gate_checks land-target)
   if [ -n "${LANGSPAN_GATE_BASE:-}" ] || git rev-parse -q --verify "refs/langspan/land/$target" >/dev/null 2>&1 ||
     git rev-parse -q --verify "refs/remotes/$target" >/dev/null 2>&1; then
     gate_checks content --committed --blocklist "$policy_scripts/content-blocklist.txt" .
@@ -176,7 +174,7 @@ if [ "$portable" = true ]; then
   # cargo-audit reads the RustSec database too, with the ignores deny.toml
   # lists (the script checks each has a reason and a review date still ahead).
   # Its warnings (unmaintained, unsound, yanked) fail, as cargo-deny's do.
-  audit_flags=$(python3 -I -B "$policy_scripts/advisory-ignores.py" --audit-flags)
+  audit_flags=$(gate_checks advisory-ignores --audit-flags)
   # shellcheck disable=SC2086 # each flag and id is one word
   cargo audit --deny warnings $audit_flags
   # shellcheck disable=SC2086 # each flag and id is one word

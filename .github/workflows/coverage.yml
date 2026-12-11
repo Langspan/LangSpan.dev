@@ -1,6 +1,6 @@
 name: Coverage
 # Line coverage of the workspace on every push to main and every night,
-# held to a floor (scripts/coverage.sh, scripts/coverage-report.py;
+# held to a floor (scripts/coverage.sh, gate-checks coverage-report;
 # docs/development-process.md#coverage). Not a required check. The push
 # runs give the gate figures for current main, which a baseline row is
 # written from. A pull request that changes the measurement runs it too, so
@@ -15,7 +15,7 @@ on:
     paths:
       - .github/workflows/coverage.yml
       - scripts/coverage.sh
-      - scripts/coverage-report.py
+      - tools/gate-checks/src/cmd/coverage_report.rs
       - scripts/coverage-baseline.tsv
 # No token permission unless a job asks for it; only nightly-report writes,
 # and only issues.

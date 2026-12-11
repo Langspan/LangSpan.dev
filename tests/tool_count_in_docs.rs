@@ -7,14 +7,15 @@
 
 //!
 //! The tool table and ADR 0037's capability table are generated from
-//! `docs/tables/` by `scripts/gen-docs.py`; the last two tests hold them to
-//! their entries and run the generator's own tests. Both run the Python
-//! script as a child process, since the script is what they verify.
+//! `docs/tables/` by `gate-checks gen-docs`; the last test holds them to
+//! their entries by running it as a child process. The generator's own
+//! tests are in `tools/gate-checks/tests/gen_docs.rs`.
+
+mod support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// Written in batches by the maintainers, not by a pull request that adds a
 /// tool; their stated counts are theirs to remove.
@@ -468,7 +469,7 @@ fn the_feature_map_names_every_command_and_view() {
             problems.push(format!(
                 "the {what} {name:?} has no feature: add it to the \"{field}\" of the \
                  feature in {FEATURE_MAP} a user would look for it under, then run \
-                 `python3 scripts/gen-docs.py`"
+                 `bash scripts/gate-checks.sh gen-docs`"
             ));
         }
         for name in unknown {
@@ -541,40 +542,16 @@ fn every_feature_names_a_status_and_paths_that_exist() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-fn python(args: &[&str]) -> (bool, String) {
-    let output = Command::new("python3")
-        .args(["-I", "-B"])
-        .args(args)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+#[test]
+fn the_generated_tables_match_their_entries() {
+    let output = support::gate_checks_command("gen-docs")
+        .args(["--check", "--root", env!("CARGO_MANIFEST_DIR")])
         .output()
-        .expect("the generated docs check needs python3 on PATH");
+        .expect("run gate-checks gen-docs");
     let report = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    (output.status.success(), report)
-}
-
-#[test]
-fn the_generated_tables_match_their_entries() {
-    let (passed, report) = python(&["scripts/gen-docs.py", "--check"]);
-    assert!(passed, "{report}");
-}
-
-#[test]
-fn the_docs_generator_passes_its_own_tests() {
-    let (passed, report) = python(&[
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "scripts/gen-docs",
-        "-p",
-        "test_*.py",
-    ]);
-    eprintln!("{report}");
-    assert!(passed, "{report}");
-    // Python before 3.12 passes a run that found no tests.
-    assert!(!report.contains("Ran 0 tests"), "{report}");
+    assert!(output.status.success(), "{report}");
 }

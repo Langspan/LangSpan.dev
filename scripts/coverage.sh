@@ -69,22 +69,16 @@ export_lcov() {
   local objects=(-object "$CARGO_TARGET_DIR/debug/langspan")
   while IFS= read -r binary; do
     objects+=(-object "$binary")
-  done < <(python3 -I -c '
-import json, sys
-kinds = sys.argv[2:]
-for b in json.load(open(sys.argv[1]))["rust-binaries"].values():
-    if b["kind"] in kinds:
-        print(b["binary-path"])
-' "$out/binaries.json" "$@")
+  done < <(bash scripts/gate-checks.sh coverage-report --binaries "$out/binaries.json" "$@")
   "$LLVM_COV" export -format=lcov -instr-profile "$out/langspan.profdata" \
     -ignore-filename-regex '/(\.cargo|\.rustup|rustc)/' "${objects[@]}" >"$out/$file"
 }
 export_lcov production.lcov test
 export_lcov all.lcov test lib bin proc-macro
-python3 -I -B scripts/coverage-report.py --prepare . "$out"
+bash scripts/gate-checks.sh coverage-report --prepare . "$out"
 
 report=0
-python3 -I -B scripts/coverage-report.py . "$out" >"$out/report.md" || report=$?
+bash scripts/gate-checks.sh coverage-report . "$out" >"$out/report.md" || report=$?
 cat "$out/report.md"
 if [ "$status" -ne 0 ]; then
   echo "coverage.sh: a test failed (exit $status), so the figures above are low" >&2

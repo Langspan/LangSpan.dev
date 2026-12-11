@@ -13,7 +13,7 @@ nextest-version = { required = "0.9.152" }
 experimental = ["wrapper-scripts"]
 
 [scripts.wrapper.doc-reads]
-command = ["sh", "-c", 'exec python3 -I -B "${LANGSPAN_GATE_POLICY:-.}/scripts/doc-read-set.py" "$@"', "doc-reads"]
+command = ["sh", "-c", 'exec bash "${LANGSPAN_GATE_POLICY:-.}/scripts/gate-checks.sh" doc-read-set "$@"', "doc-reads"]
 target-runner = "within-wrapper"
 
 [[profile.default.scripts]]

@@ -1,21 +1,20 @@
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
+
+fn doc_read_set() -> std::process::Command {
+    super::support::gate_checks_command("doc-read-set")
+}
 
 #[test]
 fn model_read_set_follows_the_named_rust_source() {
     let root = super::support::scratch_dir("ls-model-reads");
-    fs::create_dir_all(root.join("scripts")).unwrap();
-    fs::write(root.join("scripts/model-refs.py"), "").unwrap();
     fs::create_dir(root.join("src")).unwrap();
     let first = "src/first.rs";
     let second = "src/second.rs";
     for source in [first, second] {
         fs::write(root.join(source), source).unwrap();
     }
-    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/doc-read-set.py");
     let read = |source: &str| {
-        Command::new("python3")
-            .args(["-I", "-B"])
-            .arg(&runner)
+        doc_read_set()
             .args(["/bin/cat", source])
             .env("NEXTEST_BINARY_ID", "langspan::formal_model_sources")
             .current_dir(&root)
@@ -45,33 +44,32 @@ fn model_read_set_follows_the_named_rust_source() {
 }
 
 #[test]
-fn tier1_refuses_a_generated_docs_child_read_in_either_checkout() {
+fn generated_docs_refuse_a_child_read_in_either_checkout() {
     let policy = super::support::scratch_dir("ls-doc-policy");
-    let scripts = policy.join("scripts");
-    fs::create_dir_all(&scripts).unwrap();
-    for script in ["doc-read-set.py", "land-tier1.py"] {
-        fs::copy(Path::new("scripts").join(script), scripts.join(script)).unwrap();
-    }
     fs::write(policy.join("Cargo.toml"), "policy").unwrap();
-    fs::write(
-        scripts.join("gen-docs.py"),
-        "import os, subprocess\nsubprocess.run(['/bin/cat', os.environ['INPUT']], check=True)\n",
-    )
-    .unwrap();
     let run = |input: &Path| {
-        Command::new("python3")
-            .args(["-I", "-B", "-c", "import runpy, sys; g = runpy.run_path(sys.argv[1]); g['run_lane'](g['plan'](['docs/usage.md'])[0][:1])"])
-            .arg(scripts.join("land-tier1.py"))
-            .env("INPUT", input)
+        doc_read_set()
+            .arg("/bin/cat")
+            .arg(input)
+            .env("NEXTEST_BINARY_ID", "generated-docs")
+            .env("LANGSPAN_GATE_POLICY", &policy)
             .output()
             .unwrap()
     };
-    assert!(run(Path::new("README.md")).status.success());
+    let allowed = run(Path::new("README.md"));
+    assert!(allowed.status.success(), "{allowed:?}");
+    assert_eq!(allowed.stdout, fs::read("README.md").unwrap());
     for input in [Path::new("Cargo.toml"), &policy.join("Cargo.toml")] {
         let output = run(input);
         assert!(!output.status.success(), "{output:?}");
         assert!(String::from_utf8_lossy(&output.stderr).contains("Operation not permitted"));
     }
+    let checked = doc_read_set()
+        .arg("--generated-docs")
+        .env("LANGSPAN_GATE_POLICY", &policy)
+        .output()
+        .unwrap();
+    assert!(checked.status.success(), "{checked:?}");
     fs::remove_dir_all(policy).unwrap();
 }
 
@@ -83,18 +81,14 @@ fn readers_and_children_can_only_open_declared_repository_inputs() {
         "docs/claims.json",
         "docs/evidence/k1-private-decision/README.md",
         "docs/evidence/k1-shared-checkout-n10/README.md",
-        "scripts/claims.py",
         "undeclared.md",
     ] {
         let file = root.join(input);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(file, input).unwrap();
     }
-    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/doc-read-set.py");
     let run = |command: &[&str]| {
-        Command::new("python3")
-            .args(["-I", "-B"])
-            .arg(&runner)
+        doc_read_set()
             .args(command)
             .env("NEXTEST_BINARY_ID", "langspan::claims")
             .current_dir(&root)
@@ -129,23 +123,29 @@ fn readers_and_children_can_only_open_declared_repository_inputs() {
 #[test]
 fn prunable_agent_docs_are_optional_inputs_and_required_inputs_stay_required() {
     let root = super::support::scratch_dir("ls-optional-reads");
-    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/doc-read-set.py");
-    let made = Command::new("python3")
-        .args([
-            "-I",
-            "-B",
-            "-c",
-            "import runpy, sys, pathlib\nfor rel in runpy.run_path(sys.argv[1])['REQUIRED']['langspan::engineering_knowledge']:\n    p = pathlib.Path(sys.argv[2], rel)\n    if p.suffix:\n        p.parent.mkdir(parents=True, exist_ok=True)\n        p.write_text(rel)\n    else:\n        p.mkdir(parents=True, exist_ok=True)\n",
-        ])
-        .arg(&runner)
-        .arg(&root)
-        .status()
+    let listed = doc_read_set()
+        .args(["--required", "langspan::engineering_knowledge"])
+        .output()
         .unwrap();
-    assert!(made.success());
+    assert!(listed.status.success(), "{listed:?}");
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    assert!(
+        listed
+            .lines()
+            .any(|rel| rel == "benchmarks/skills/cases.json"),
+        "{listed}"
+    );
+    for rel in listed.lines() {
+        let path = root.join(rel);
+        if Path::new(rel).extension().is_some() {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, rel).unwrap();
+        } else {
+            fs::create_dir_all(&path).unwrap();
+        }
+    }
     let run = |input: &str| {
-        Command::new("python3")
-            .args(["-I", "-B"])
-            .arg(&runner)
+        doc_read_set()
             .args(["/bin/cat", input])
             .env("NEXTEST_BINARY_ID", "langspan::engineering_knowledge")
             .current_dir(&root)

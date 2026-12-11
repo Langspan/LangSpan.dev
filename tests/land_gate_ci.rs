@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 use std::{fs, process::Command, sync::OnceLock};
 
+#[cfg(unix)]
 #[path = "land_gate_ci/contracts.rs"]
 mod contracts;
 
@@ -16,6 +17,33 @@ mod support;
 mod main_red;
 
 #[cfg(unix)]
+fn fake_gate_checks(scripts: &std::path::Path, real: &[&str], first: &str) {
+    let policy = scripts.parent().unwrap().canonicalize().unwrap();
+    let real: Vec<&str> = ["tier1", "land-target"]
+        .iter()
+        .chain(real)
+        .copied()
+        .collect();
+    support::write_prewarmed_executable(
+        scripts.join("gate-checks.sh"),
+        format!(
+            "#!/bin/sh\n{first}case \"$1\" in\n  {})\n    LANGSPAN_GATE_CHECKS_POLICY='{}'\n    export LANGSPAN_GATE_CHECKS_POLICY\n    exec '{}' \"$@\" ;;\nesac\nexit 0\n",
+            real.join("|"),
+            policy.display(),
+            support::gate_checks().display()
+        ),
+    );
+}
+
+#[cfg(unix)]
+fn shipped_gate(root: &std::path::Path, real: &[&str], first: &str) {
+    let scripts = root.join("scripts");
+    fs::create_dir_all(&scripts).unwrap();
+    fs::copy("scripts/land-gate.sh", scripts.join("land-gate.sh")).unwrap();
+    fake_gate_checks(&scripts, real, first);
+}
+
+#[cfg(unix)]
 #[test]
 fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
     let root = support::scratch_dir("ls-tier1-model");
@@ -23,22 +51,7 @@ fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
     let model = root.join("docs/evidence/models/conflicting-edits");
     fs::create_dir_all(&model).unwrap();
     fs::create_dir_all(root.join("crates/langspan-core/src")).unwrap();
-    fs::create_dir(root.join("scripts")).unwrap();
-    for name in ["land-tier1.py", "model-refs.py"] {
-        let path = format!("scripts/{name}");
-        fs::copy(&path, root.join(&path)).unwrap();
-    }
-    for check in [
-        "gen-docs",
-        "doc-read-set",
-        "knowledge-check",
-        "fixed-sleeps",
-        "ratchets",
-        "content-check",
-        "skill-size",
-    ] {
-        fs::write(root.join(format!("scripts/{check}.py")), "").unwrap();
-    }
+    shipped_gate(&root, &["model-refs"], "");
     fs::write(
         root.join("Cargo.toml"),
         "[workspace]\nmembers = ['crates/langspan-core']\nresolver = '3'\n",
@@ -64,8 +77,8 @@ fn tier1_rejects_a_crate_only_rename_that_breaks_a_model_reference() {
     support::git(&root, &["commit", "-qm", "valid model reference"]);
     fs::write(root.join(source), "pub fn renamed() {}\n").unwrap();
     support::git(&root, &["commit", "-qam", "rename core transition"]);
-    let output = Command::new("python3")
-        .args(["-I", "-B", "scripts/land-tier1.py"])
+    let output = Command::new("sh")
+        .args(["scripts/land-gate.sh", "tier1"])
         .env("LANGSPAN_GATE_BASE", "HEAD^")
         .current_dir(&root)
         .output()
@@ -94,103 +107,14 @@ fn existing_sdk_path_full_xcode_shim_accepts() -> &'static str {
     })
 }
 
-fn caller_env(python: &str, env: &[(&str, &str)]) -> Value {
-    let output = Command::new(python)
-        .args([
-            "-I",
-            "-B",
-            "-c",
-            r#"
-import json, os, runpy
-gate = runpy.run_path("scripts/land-tier1.py")
-env = gate["without_xcode_shim_paths"](os.environ)
-print(json.dumps({k: env.get(k) for k in ("SDKROOT", "CPATH", "LIBRARY_PATH")}))
-"#,
-        ])
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .envs(env.iter().copied())
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    serde_json::from_slice(&output.stdout).unwrap()
-}
-
-#[test]
-fn tier1_removes_only_the_sdk_paths_the_xcode_python_shim_added() {
-    let sdk = existing_sdk_path_full_xcode_shim_accepts();
-    let unset = json!({"SDKROOT": null, "CPATH": null, "LIBRARY_PATH": null});
-    let shim_like = [
-        ("SDKROOT", sdk),
-        ("CPATH", "/usr/local/include"),
-        ("LIBRARY_PATH", "/usr/local/lib"),
-    ];
-    let with_marker = |marker, given: &[(&'static str, &'static str)]| {
-        let mut env = vec![("LANGSPAN_CALLER_SDKROOT", marker)];
-        env.extend_from_slice(given);
-        env
-    };
-    for (given, expected) in [
-        (with_marker("", &shim_like), unset.clone()),
-        (
-            with_marker(
-                "",
-                &[
-                    ("SDKROOT", sdk),
-                    ("CPATH", "/opt/include:/usr/local/include"),
-                    ("LIBRARY_PATH", "/opt/lib:/usr/local/lib"),
-                ],
-            ),
-            json!({"SDKROOT": null, "CPATH": "/opt/include", "LIBRARY_PATH": "/opt/lib"}),
-        ),
-        (
-            with_marker("set", &shim_like),
-            json!({"SDKROOT": sdk, "CPATH": "/usr/local/include", "LIBRARY_PATH": "/usr/local/lib"}),
-        ),
-        (
-            with_marker("empty", &shim_like),
-            json!({"SDKROOT": "", "CPATH": null, "LIBRARY_PATH": null}),
-        ),
-        (shim_like.to_vec(), unset.clone()),
-        (
-            vec![("SDKROOT", sdk), ("CPATH", "/opt/include")],
-            json!({"SDKROOT": sdk, "CPATH": "/opt/include", "LIBRARY_PATH": null}),
-        ),
-    ] {
-        assert_eq!(caller_env("python3", &given), expected, "{given:?}");
-    }
-    if cfg!(target_os = "macos") && fs::metadata("/usr/bin/python3").is_ok() {
-        assert_eq!(caller_env("/usr/bin/python3", &[]), unset);
-        assert_eq!(
-            caller_env("/usr/bin/python3", &[("CPATH", "/opt/include")]),
-            json!({"SDKROOT": null, "CPATH": "/opt/include", "LIBRARY_PATH": null})
-        );
-    }
-}
-
 #[cfg(unix)]
 #[test]
 fn the_tier1_gate_gives_cargo_the_sdk_paths_its_caller_gave() {
     let root = support::scratch_dir("ls-tier1-sdk");
     let bin = root.join("bin");
-    fs::create_dir_all(root.join("scripts")).unwrap();
     fs::create_dir_all(root.join("src")).unwrap();
     fs::create_dir_all(&bin).unwrap();
-    for name in ["land-gate.sh", "land-tier1.py"] {
-        fs::copy(format!("scripts/{name}"), root.join("scripts").join(name)).unwrap();
-    }
-    for check in [
-        "gen-docs",
-        "doc-read-set",
-        "knowledge-check",
-        "fixed-sleeps",
-        "ratchets",
-        "content-check",
-        "model-refs",
-        "skill-size",
-    ] {
-        fs::write(root.join(format!("scripts/{check}.py")), "").unwrap();
-    }
+    shipped_gate(&root, &[], "");
     support::write_prewarmed_executable(
         bin.join("cargo"),
         r#"#!/bin/sh
@@ -258,45 +182,97 @@ printf '%s|%s|%s|%s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-
     fs::remove_dir_all(root).unwrap();
 }
 
+#[cfg(unix)]
+fn policy_root() -> String {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .canonicalize()
+        .unwrap()
+        .display()
+        .to_string()
+}
+
+#[cfg(unix)]
 fn gate_plan(paths: &[&str]) -> Value {
-    let output = Command::new("python3")
-        .args([
-            "-I",
-            "-B",
-            "-c",
-            r#"
-import json, runpy, sys
-gate = runpy.run_path("scripts/land-tier1.py")
-print(json.dumps([gate["DISCOVERY"], gate["TOTAL"], gate["plan"](sys.argv[1:])]))
-"#,
-        ])
+    let output = support::gate_checks_command("tier1")
+        .arg("--plan")
         .args(paths)
+        .env("LANGSPAN_GATE_CHECKS_POLICY", policy_root())
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+#[cfg(unix)]
+fn gate_checks_step(args: &[&str]) -> Value {
+    let mut argv = vec![
+        "bash".to_owned(),
+        format!("{}/scripts/gate-checks.sh", policy_root()),
+    ];
+    argv.extend(args.iter().map(|arg| (*arg).to_owned()));
+    json!(argv)
+}
+
 #[test]
 #[cfg(unix)]
 fn both_lanes_print_a_utc_start_time_before_the_command() {
-    let tier_one = Command::new("python3")
-        .args(["-I", "-B", "-c", "import runpy; runpy.run_path('scripts/land-tier1.py')['run_lane']([(2, ['echo', 'ran'])])"])
+    let tree = support::scratch_dir("ls-tier1-start");
+    shipped_gate(
+        &tree,
+        &[],
+        "if [ \"$1\" = skill-size ]; then echo ran-skill-size; fi\n",
+    );
+    fs::create_dir_all(tree.join("bin")).unwrap();
+    support::write_prewarmed_executable(tree.join("bin/gh"), "#!/bin/sh\necho '[]'\n");
+    fs::write(tree.join("a.md"), "a\n").unwrap();
+    support::git(&tree, &["init", "-q"]);
+    support::git(
+        &tree,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/widgets.git",
+        ],
+    );
+    support::git(&tree, &["add", "."]);
+    support::git(&tree, &["commit", "-qm", "fixture"]);
+    let path = format!("{}:/usr/bin:/bin", tree.join("bin").display());
+    let tier_one = Command::new("sh")
+        .args(["scripts/land-gate.sh", "tier1"])
+        .current_dir(&tree)
+        .env("PATH", path)
+        .env("LANGSPAN_GATE_BASE", "HEAD")
         .output()
         .unwrap();
+    fs::remove_dir_all(&tree).unwrap();
     assert!(tier_one.status.success(), "{tier_one:?}");
+    let log = String::from_utf8(tier_one.stdout).unwrap();
+    let start = log
+        .lines()
+        .position(|line| {
+            line.starts_with("land-gate: ") && line.contains("gate-checks.sh skill-size (limit 2s)")
+        })
+        .unwrap_or_else(|| panic!("{log}"));
+    let ran = log
+        .lines()
+        .position(|line| line == "ran-skill-size")
+        .unwrap_or_else(|| panic!("{log}"));
+    assert!(start < ran, "{log}");
+    let stamp = log
+        .lines()
+        .nth(start)
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap();
+    assert!(stamp.len() == 20 && stamp.ends_with('Z'), "{log}");
+
     let root = support::scratch_dir("ls-gate-start");
     fs::create_dir_all(&root).unwrap();
     fs::copy("scripts/land-gate.sh", root.join("land-gate.sh")).unwrap();
-    fs::write(
-        root.join("land-tier1.py"),
-        "from pathlib import Path\n\
-         def build_gate_checks(timeout):\n    pass\n\
-         def gate_checks_binary():\n    return Path(__file__).with_name('gate-checks')\n",
-    )
-    .unwrap();
     support::write_prewarmed_executable(
-        root.join("gate-checks"),
+        root.join("gate-checks.sh"),
         "#!/bin/sh\n[ \"$1 $2\" = 'content --committed' ] || exit 9\necho ran\nexit 3\n",
     );
     let full = Command::new("sh")
@@ -309,80 +285,26 @@ fn both_lanes_print_a_utc_start_time_before_the_command() {
     fs::remove_dir_all(root).unwrap();
     assert_eq!(full.status.code(), Some(3), "{full:?}");
     assert!(String::from_utf8_lossy(&full.stdout).ends_with("content check failed (exit 3)\n"));
-    for output in [tier_one, full] {
-        let log = String::from_utf8(output.stdout).unwrap();
-        let start = log.lines().next().unwrap();
-        assert!(start.starts_with("land-gate: "), "{log}");
-        let stamp = start
-            .split_whitespace()
-            .find(|s| s.ends_with('Z'))
-            .unwrap_or_else(|| panic!("{log}"));
-        assert_eq!(stamp.len(), 20, "{log}");
-        assert_eq!(log.lines().nth(1), Some("ran"));
-    }
+    let log = String::from_utf8(full.stdout).unwrap();
+    let start = log.lines().next().unwrap();
+    assert!(start.starts_with("land-gate: "), "{log}");
+    let stamp = start
+        .split_whitespace()
+        .find(|s| s.ends_with('Z'))
+        .unwrap_or_else(|| panic!("{log}"));
+    assert_eq!(stamp.len(), 20, "{log}");
+    assert_eq!(log.lines().nth(1), Some("ran"));
 }
 
+#[cfg(unix)]
 fn ratchets_and_content_lanes() -> [Value; 2] {
-    let output = Command::new("python3")
-        .args([
-            "-I",
-            "-B",
-            "-c",
-            r#"
-import json, runpy, sys
-from pathlib import Path
-gate = runpy.run_path("scripts/land-tier1.py")
-print(json.dumps([sys.executable, str(Path("scripts").resolve()), str(gate["gate_checks_binary"]())]))
-"#,
-        ])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let found: Vec<String> = serde_json::from_slice(&output.stdout).unwrap();
-    let [python, scripts, binary] = &found[..] else {
-        panic!("{found:?}")
-    };
-    let key = std::path::Path::new(binary)
-        .parent()
-        .and_then(|dir| dir.file_name())
-        .and_then(|name| name.to_str())
-        .unwrap();
-    assert!(binary.ends_with(&format!("/langspan/gate-checks/{key}/gate-checks")));
-    assert!(
-        key.len() == 20 && key.bytes().all(|b| b.is_ascii_hexdigit()),
-        "{binary}"
-    );
-    assert!(
-        !binary.starts_with(scripts.trim_end_matches("/scripts")),
-        "{binary}"
-    );
-    let build = json!([
-        20,
-        [
-            python,
-            "-I",
-            "-B",
-            format!("{scripts}/land-tier1.py"),
-            "--build-gate-checks"
-        ]
-    ]);
-    let blocklist = format!("{scripts}/content-blocklist.txt");
+    let blocklist = format!("{}/scripts/content-blocklist.txt", policy_root());
     [
-        json!([build, [5, [binary, "ratchets", "--check", "."]]]),
-        json!([
-            build,
-            [
-                5,
-                [
-                    binary,
-                    "content",
-                    "--committed",
-                    "--blocklist",
-                    blocklist,
-                    "."
-                ]
-            ]
-        ]),
+        json!([[5, gate_checks_step(&["ratchets", "--check", "."])]]),
+        json!([[
+            5,
+            gate_checks_step(&["content", "--committed", "--blocklist", &blocklist, "."])
+        ]]),
     ]
 }
 
@@ -394,6 +316,7 @@ fn lane_seconds(lane: &Value) -> u64 {
         .sum()
 }
 
+#[cfg(unix)]
 #[test]
 fn wire_contracts_run_in_langspan_core_within_the_tier1_budget() {
     let config: Value =
@@ -437,6 +360,7 @@ fn wire_contracts_run_in_langspan_core_within_the_tier1_budget() {
     assert_eq!(wire, 1);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     let config: Value =
@@ -450,20 +374,17 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     let gate = fs::read_to_string("scripts/land-gate.sh").unwrap();
     assert!(gate.contains(
         "  tier1)
-    case ${SDKROOT+x}${SDKROOT:+y} in
-      xy) LANGSPAN_CALLER_SDKROOT=set ;;
-      x) LANGSPAN_CALLER_SDKROOT=empty ;;
-      *) LANGSPAN_CALLER_SDKROOT= ;;
-    esac
-    export LANGSPAN_CALLER_SDKROOT
-    exec python3 -I -B \"$policy_scripts/land-tier1.py\" ;;"
+    LANGSPAN_GATE_STARTED=$(date +%s)
+    LANGSPAN_GATE_CHECKS_BUILD_SECONDS=20
+    export LANGSPAN_GATE_STARTED LANGSPAN_GATE_CHECKS_BUILD_SECONDS
+    exec bash \"$policy_scripts/gate-checks.sh\" tier1 ;;"
     ));
     let plan = gate_plan(&["src/lib.rs", ".github/workflows/check.yml"]);
     let lanes = plan[2].as_array().unwrap();
     assert_eq!(lanes.len(), 4);
     assert_eq!(lanes[1].as_array().unwrap().len(), 1);
     for lane in &lanes[2..] {
-        assert_eq!(lane.as_array().unwrap().len(), 2);
+        assert_eq!(lane.as_array().unwrap().len(), 1);
     }
     for lane in lanes {
         let mut total = plan[0].as_u64().unwrap();
@@ -489,20 +410,21 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
         .collect();
     assert_eq!(commands.len(), 7);
     assert!(commands[3].starts_with("actionlint -shellcheck= "));
+    let checks = format!("bash {}/scripts/gate-checks.sh", policy_root());
     for (index, expected) in [
         (
             0,
             if cfg!(target_os = "macos") {
-                "python3 -I -B scripts/doc-read-set.py --generated-docs"
+                format!("{checks} doc-read-set --generated-docs")
             } else {
-                "python3 -I -B scripts/gen-docs.py --check --root ."
+                format!("{checks} gen-docs --check --root .")
             },
         ),
-        (1, "python3 -I -B scripts/knowledge-check.py --check"),
-        (2, "python3 -I -B scripts/fixed-sleeps.py tests"),
-        (4, "cargo fmt --all --check"),
-        (5, "python3 -I -B scripts/model-refs.py"),
-        (6, "python3 -I -B scripts/skill-size.py"),
+        (1, format!("{checks} knowledge-check --check")),
+        (2, format!("{checks} fixed-sleeps tests")),
+        (4, "cargo fmt --all --check".to_owned()),
+        (5, format!("{checks} model-refs")),
+        (6, format!("{checks} skill-size")),
     ] {
         assert_eq!(commands[index], expected);
     }
@@ -520,6 +442,7 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
     for paths in [
@@ -527,7 +450,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         &["README.md"],
         &["docs/roadmap.md"],
         &["scripts/check.sh"],
-        &["scripts/model-refs.py"],
+        &["scripts/gate-checks.sh"],
         &["src/cli/task_skills/land.md"],
     ] {
         let plan = gate_plan(paths);
@@ -538,16 +461,21 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
             plan[2].as_array().unwrap()[2..],
             ratchets_and_content_lanes()
         );
-        assert!(checks.iter().all(|step| step[1][0] == "python3"));
+        let prefix = gate_checks_step(&[]);
         assert!(
             checks
                 .iter()
-                .any(|step| step[1] == json!(["python3", "-I", "-B", "scripts/model-refs.py"]))
+                .all(|step| step[1].as_array().unwrap()[..2] == prefix.as_array().unwrap()[..])
         );
         assert!(
             checks
                 .iter()
-                .any(|step| step[1] == json!(["python3", "-I", "-B", "scripts/skill-size.py"]))
+                .any(|step| step[1] == gate_checks_step(&["model-refs"]))
+        );
+        assert!(
+            checks
+                .iter()
+                .any(|step| step[1] == gate_checks_step(&["skill-size"]))
         );
     }
     let model = gate_plan(&["docs/evidence/models/fixture/README.md"]);
@@ -557,7 +485,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|step| step[1] == json!(["python3", "-I", "-B", "scripts/model-refs.py"]))
+            .any(|step| step[1] == gate_checks_step(&["model-refs"]))
     );
     let plan = gate_plan(&["crates/langspan-core/src/lib.rs", "src/lib.rs"]);
     assert_eq!(
@@ -684,9 +612,9 @@ fn the_gate_runs_its_tests_in_a_short_root_of_its_own_and_checks_only_that_root_
         )
         .unwrap();
         fs::write(
-            root.join("stray-followers.py"),
+            root.join("gate-checks.sh"),
             format!(
-                "import os, sys\nmode, recorded, *dirs = sys.argv[1:]\nassert all(os.path.isdir(d) for d in dirs)\nassert mode == '--record' or os.path.isfile(recorded)\nopen(os.path.join(os.path.dirname(__file__), 'calls'), 'a').write(' '.join(sys.argv[1:]) + '\\n')\nsys.exit(0 if mode == '--record' else {stray_exit})\n"
+                "[ \"$1\" = stray-followers ] || exit 9\nshift\nmode=$1\nrecorded=$2\nshift 2\nfor dir in \"$@\"; do [ -d \"$dir\" ] || exit 7; done\n[ \"$mode\" = --record ] || [ -f \"$recorded\" ] || exit 8\necho \"$mode $recorded $*\" >> \"$(dirname \"$0\")/calls\"\n[ \"$mode\" = --record ] && exit 0\nexit {stray_exit}\n"
             ),
         )
         .unwrap();

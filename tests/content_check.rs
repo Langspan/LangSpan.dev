@@ -35,23 +35,8 @@ fn tree(name: &str) -> Tree {
     Tree(dir)
 }
 
-fn gate_checks() -> &'static Path {
-    static BINARY: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    BINARY.get_or_init(|| {
-        let script = "import runpy, sys\nfrom pathlib import Path\ntier1 = runpy.run_path('scripts/land-tier1.py')\ncache = Path(sys.argv[1])\ntier1['build_gate_checks'](cache=cache, timeout=600)\nprint(tier1['gate_checks_binary'](cache=cache))\n";
-        let output = Command::new("python3")
-            .args(["-I", "-B", "-c", script])
-            .arg(Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks"))
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .output()
-            .expect("building gate-checks needs python3 on PATH");
-        assert!(output.status.success(), "build gate-checks: {output:?}");
-        PathBuf::from(String::from_utf8_lossy(&output.stdout).trim())
-    })
-}
-
 fn content() -> Command {
-    let mut command = Command::new(gate_checks());
+    let mut command = Command::new(support::gate_checks());
     command.arg("content");
     command
 }

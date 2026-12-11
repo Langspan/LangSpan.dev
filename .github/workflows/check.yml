@@ -228,7 +228,7 @@ jobs:
       # lane, on Linux only: the check reads source, not the platform.
       - name: Check for fixed sleeps in tests
         if: steps.changes.outputs.code == 'true'
-        run: python3 -I -B scripts/fixed-sleeps.py tests
+        run: bash scripts/gate-checks.sh fixed-sleeps tests
       - name: Check formatting, dependencies, lint, real integration tests and the demonstration
         if: steps.changes.outputs.code == 'true'
         env:

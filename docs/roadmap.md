@@ -16,8 +16,8 @@ capability against it.
 Items carry an ID, grouped by area (A to J below); each issue carries the
 matching `area:` label. The ADRs refer to capabilities by these IDs. The A
 to J index is generated from the open `roadmap` issues on demand
-(`scripts/gen-docs.py --roadmap`, in
-[`scripts/gen-docs.py`](../scripts/gen-docs.py)), so a
+(`bash scripts/gate-checks.sh gen-docs --roadmap`, in
+[`tools/gate-checks`](../tools/gate-checks/src/cmd/gen_docs/roadmap.rs)), so a
 pull request doesn't edit it: one that finishes a capability says
 "Fixes #N", and closing the issue drops its line at the next regeneration;
 a new item is a new issue. A line's text is the issue's `**Index.**`

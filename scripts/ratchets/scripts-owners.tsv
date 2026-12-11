@@ -4,8 +4,7 @@
 #   ceiling	N                       shrink-only ceiling on direct entries under scripts/
 #   scripts/NAME	OWNER	CONSUMER    file that invokes or reads scripts/NAME (must mention NAME)
 #   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
-ceiling	53
-scripts/advisory-ignores.py	checks	scripts/check.sh
+ceiling	39
 scripts/capture-codex.sh	hook	tests/capture_codex.rs
 scripts/capture-cursor.sh	hook	manual	docs/adr/0032-cursor-adapter.md
 scripts/capture-swarm-host.sh	swarm	tests/support/capture_swarm_host.rs
@@ -21,40 +20,27 @@ scripts/ci-shards.py	checks	.github/workflows/check.yml
 scripts/ci-step-times.sh	checks	manual	docs/evidence/ci/pipeline.md
 scripts/ci-test-times.tsv	checks	scripts/ci-shards.py
 scripts/cla.py	git	.github/workflows/cla.yml
-scripts/claims.py	checks	tests/claims.rs
 scripts/content-blocklist.txt	checks	.github/workflows/content.yml
-scripts/coverage-baseline.tsv	checks	scripts/coverage-report.py
-scripts/coverage-report.py	checks	scripts/coverage.sh
+scripts/coverage-baseline.tsv	checks	tools/gate-checks/src/cmd/coverage_report.rs
 scripts/coverage.sh	checks	.github/workflows/coverage.yml
 scripts/dashboard-browser-check.mjs	dashboard	tests/live/claude_live_view_scenes.rs
 scripts/demo-two-developers.sh	cli	scripts/check.sh
-scripts/doc-read-set.py	checks	scripts/land-tier1.py
-scripts/experiment-ledger.py	checks	tests/engineering_knowledge.rs
-scripts/fixed-sleeps.py	checks	.github/workflows/check.yml
-scripts/fixed-sleeps.tsv	checks	scripts/fixed-sleeps.py
+scripts/fixed-sleeps.tsv	checks	tools/gate-checks/src/cmd/fixed_sleeps.rs
 scripts/flaky-tests.py	checks	.github/workflows/check.yml
 scripts/frozen-decision-oracle.sh	checks	.github/workflows/decision-oracle.yml
+scripts/gate-checks.sh	checks	scripts/land-gate.sh
 scripts/gate-tests.sh	checks	scripts/land-gate.sh
-scripts/gen-docs	cli	tests/tool_count_in_docs.rs
-scripts/gen-docs.py	cli	scripts/land-tier1.py
-scripts/github-drift.py	git	tests/ci_workflows.rs
+scripts/gen-docs.py	cli	README.md
 scripts/golden-stores.sh	store	scripts/release-fixtures.sh
 scripts/green-sha.sh	checks	.github/workflows/next.yml
 scripts/homebrew-formula.sh	install	.github/workflows/release.yml
 scripts/install-ci-tools.sh	checks	.github/workflows/check.yml
 scripts/install.sh	install	.github/workflows/release.yml
-scripts/knowledge-check.py	checks	scripts/land-tier1.py
 scripts/land-gate.sh	checks	.langspan/land.json
-scripts/land-tier1.py	checks	scripts/land-gate.sh
 scripts/measure-ci.sh	checks	tests/measure_ci.rs
-scripts/model-refs.py	checks	scripts/land-tier1.py
 scripts/ratchets	checks	tests/ratchets.rs
 scripts/release-fixtures.sh	protocol	.github/workflows/release.yml
-scripts/skill-size.py	cli	scripts/land-tier1.py
 scripts/slow-tests.py	checks	.github/workflows/check.yml
-scripts/stray-followers.py	checks	scripts/land-gate.sh
-scripts/test-deadlines.py	checks	tests/ratchets.rs
 scripts/test-foreign-home.sh	checks	scripts/check.sh
 scripts/test-integrity.py	checks	scripts/verify-promotion.sh
 scripts/verify-promotion.sh	checks	.langspan/promotion.json
-scripts/wire-fields.py	protocol	scripts/release-fixtures.sh

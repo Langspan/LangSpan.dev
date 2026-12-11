@@ -138,9 +138,9 @@ const HOSTED_PUBLISH: [&str; 13] = [
     "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 26] = [
+const HOSTED_GATE: [&str; 25] = [
     "tools/gate-checks",
-    "scripts/land-tier1.py",
+    "scripts/gate-checks.sh",
     "scripts/content-blocklist.txt",
     "scripts/ratchets/file-ceilings.tsv",
     ".github/workflows/decision-oracle.yml",
@@ -156,7 +156,6 @@ const HOSTED_GATE: [&str; 26] = [
     "scripts/demo-two-developers.sh",
     "scripts/ci-changes.sh",
     "scripts/install-ci-tools.sh",
-    "scripts/advisory-ignores.py",
     ".github/workflows/typescript-client.yml",
     ".github/workflows/macos-postmerge.yml",
     "scripts/ci-shard-results.sh",
@@ -3401,8 +3400,7 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
 }
 
 #[test]
-fn every_caller_runs_gate_checks_built_by_the_tier1_entry_point_and_no_python_check() {
-    let build = "tier1 = runpy.run_path(sys.argv[1]); tier1[\"build_gate_checks\"](timeout=600); print(tier1[\"gate_checks_binary\"]())";
+fn every_caller_runs_gate_checks_built_by_the_builder_script_and_no_python_check() {
     let blocklist = "--blocklist \"$policy_scripts/content-blocklist.txt\" .";
     for (path, runs) in [
         (
@@ -3418,15 +3416,21 @@ fn every_caller_runs_gate_checks_built_by_the_tier1_entry_point_and_no_python_ch
         ),
         (
             ".github/workflows/content.yml",
-            vec!["\"$gate_checks\" content --committed --text-env PR_TITLE --text-env PR_BODY --blocklist scripts/content-blocklist.txt .".to_owned()],
+            vec!["bash scripts/gate-checks.sh content --committed --text-env PR_TITLE --text-env PR_BODY --blocklist scripts/content-blocklist.txt .".to_owned()],
         ),
         (
             ".github/workflows/ratchet-tighten.yml",
-            vec!["\"$gate_checks\" ratchets --tighten --all".to_owned()],
+            vec!["bash scripts/gate-checks.sh ratchets --tighten --all".to_owned()],
         ),
     ] {
         let text = read(path);
-        assert!(text.contains(build), "{path} does not build gate-checks through land-tier1.py");
+        let build = if path.starts_with("scripts/") {
+            "gate_checks() {\n  bash \"$policy_scripts/gate-checks.sh\" \"$@\"\n}"
+        } else {
+            "bash scripts/gate-checks.sh "
+        };
+        assert!(text.contains(build), "{path} does not build gate-checks through scripts/gate-checks.sh");
+        assert!(!text.contains("land-tier1"), "{path} still names land-tier1");
         for run in runs {
             assert!(text.contains(&run), "{path} lacks {run}");
         }
@@ -3440,7 +3444,7 @@ fn every_caller_runs_gate_checks_built_by_the_tier1_entry_point_and_no_python_ch
             .find("rustup toolchain install\n")
             .unwrap_or_else(|| panic!("{name} installs no toolchain"));
         assert!(
-            install < text.find(build).unwrap(),
+            install < text.find("bash scripts/gate-checks.sh ").unwrap(),
             "{name} builds before it installs"
         );
     }
@@ -4631,16 +4635,12 @@ fn a_flood_on_stderr_is_drained_and_its_first_line_reported() {
     );
 }
 
-/// Runs scripts/advisory-ignores.py over `dir` with `args`; returns
-/// (success, stdout, stderr).
 fn advisory_ignores(dir: &Path, args: &[&str]) -> (bool, String, String) {
-    let out = Command::new("python3")
-        .args(["-I", "-B"])
-        .arg(root().join("scripts/advisory-ignores.py"))
+    let out = support::gate_checks_command("advisory-ignores")
         .args(args)
         .arg(dir)
         .output()
-        .expect("python3 runs scripts/advisory-ignores.py");
+        .expect("gate-checks runs advisory-ignores");
     (
         out.status.success(),
         String::from_utf8(out.stdout).unwrap(),
@@ -4678,7 +4678,7 @@ fn cargo_audit_takes_its_ignores_from_deny_toml() {
     let check = read("scripts/check.sh");
     for line in [
         "cargo deny --locked check\n",
-        "audit_flags=$(python3 -I -B \"$policy_scripts/advisory-ignores.py\" --audit-flags)\n",
+        "audit_flags=$(gate_checks advisory-ignores --audit-flags)\n",
         "cargo audit --deny warnings $audit_flags\n",
     ] {
         assert!(check.contains(line), "check.sh lacks {line}");
@@ -5033,7 +5033,7 @@ fn coverage_runs_nightly_reports_a_drop_and_is_not_a_required_check() {
         "cargo nextest run --workspace --locked || status=$?",
         "export_lcov production.lcov test\n",
         "export_lcov all.lcov test lib bin proc-macro\n",
-        "python3 -I -B scripts/coverage-report.py --prepare . \"$out\"\n",
+        "bash scripts/gate-checks.sh coverage-report --prepare . \"$out\"\n",
     ] {
         assert!(script.contains(line), "coverage.sh lacks {line}");
     }
@@ -5269,16 +5269,14 @@ fn coverage_fixture(dir: &Path, files: &[Measured], baseline: &str) -> PathBuf {
     out
 }
 
-/// Runs scripts/coverage-report.py; returns (success, stdout, stderr).
+/// Runs `gate-checks coverage-report`; returns (success, stdout, stderr).
 fn coverage_report(dir: &Path, out: &Path, args: &[&str]) -> (bool, String, String) {
-    let run = Command::new("python3")
-        .args(["-I", "-B"])
-        .arg(root().join("scripts/coverage-report.py"))
+    let run = support::gate_checks_command("coverage-report")
         .args(args)
         .arg(dir)
         .arg(out)
         .output()
-        .expect("python3 runs scripts/coverage-report.py");
+        .expect("run gate-checks coverage-report");
     (
         run.status.success(),
         String::from_utf8(run.stdout).unwrap(),
@@ -5623,7 +5621,7 @@ fn writing_the_coverage_baseline_records_one_row_per_file() {
     assert!(
         stderr.contains("no production lines")
             && stderr.contains("1 source outside the checkout")
-            && stderr.contains("coverage-report.py --prepare"),
+            && stderr.contains("gate-checks coverage-report --prepare"),
         "{stderr}"
     );
     let _ = fs::remove_dir_all(&dir);
@@ -5756,18 +5754,16 @@ fn kept_lines(export: &str, file: &str) -> Vec<usize> {
         .collect()
 }
 
-/// Runs scripts/github-drift.py against a saved observed state; returns
+/// Runs `gate-checks github-drift` against a saved observed state; returns
 /// (exit code, stdout).
 fn github_drift(observed: &Path) -> (i32, String) {
-    let out = Command::new("python3")
-        .args(["-I", "-B"])
-        .arg(root().join("scripts/github-drift.py"))
+    let out = support::gate_checks_command("github-drift")
         .arg("--settings")
         .arg(root().join(".github/desired-settings.json"))
         .arg("--observed")
         .arg(observed)
         .output()
-        .expect("python3 runs scripts/github-drift.py");
+        .expect("run gate-checks github-drift");
     (
         out.status.code().unwrap_or(-1),
         String::from_utf8(out.stdout).unwrap(),
@@ -6975,7 +6971,7 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
     }
     let requirements = read("scripts/ratchets/test-integrity-requirements.txt");
     assert!(requirements.contains("--hash=sha256:"), "{requirements}");
-    let tier1 = read("scripts/land-tier1.py");
+    let tier1 = read("tools/gate-checks/src/cmd/tier1.rs");
     assert!(
         !tier1.contains("require-parse") && !tier1.contains("REQUIRE_PARSE"),
         "Tier 1 passes --require-parse"

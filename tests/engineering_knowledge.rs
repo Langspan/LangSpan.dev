@@ -27,6 +27,19 @@ fn python(args: &[&str]) -> (bool, String) {
     (output.status.success(), report)
 }
 
+fn gate_checks(args: &[&str]) -> (bool, String) {
+    let output = support::gate_checks_command(args[0])
+        .args(&args[1..])
+        .output()
+        .expect("run gate-checks");
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (output.status.success(), report)
+}
+
 #[test]
 fn the_skill_runner_reports_incomplete_host_sessions() {
     let (ok, report) = python(&["benchmarks/skills/test_run.py"]);
@@ -41,7 +54,7 @@ fn independent_engineering_oracles_reject_the_known_defects() {
 
 #[test]
 fn the_catalog_skills_principles_and_coverage_agree() {
-    let (ok, report) = python(&["scripts/knowledge-check.py", "--check", "."]);
+    let (ok, report) = gate_checks(&["knowledge-check", "--check", "."]);
     assert!(ok, "{report}");
 }
 
@@ -110,11 +123,7 @@ fn the_knowledge_check_fails_when_a_principle_disappears() {
         .map(|line| format!("{line}\n"))
         .collect();
     fs::write(&catalog, without).unwrap();
-    let (ok, report) = python(&[
-        "scripts/knowledge-check.py",
-        "--check",
-        root.to_str().unwrap(),
-    ]);
+    let (ok, report) = gate_checks(&["knowledge-check", "--check", root.to_str().unwrap()]);
     let _ = fs::remove_dir_all(&root);
     assert!(!ok, "a removed principle passed the check");
     assert!(report.contains("principle VER-007 disappeared"), "{report}");
@@ -129,11 +138,7 @@ fn the_knowledge_check_names_each_catalog_skill_that_is_missing() {
     let root = knowledge_copy("no-skills");
     fs::remove_dir_all(root.join(".agents/skills")).unwrap();
     fs::remove_dir_all(root.join(".claude/skills")).unwrap();
-    let (ok, report) = python(&[
-        "scripts/knowledge-check.py",
-        "--check",
-        root.to_str().unwrap(),
-    ]);
+    let (ok, report) = gate_checks(&["knowledge-check", "--check", root.to_str().unwrap()]);
     let _ = fs::remove_dir_all(&root);
     assert!(!ok, "a catalog without its skills passed the check");
     assert!(!report.contains("Traceback"), "{report}");
@@ -170,11 +175,7 @@ fn the_knowledge_check_fails_a_description_yaml_would_misread() {
             original.replace(line, &format!("description: {text}")),
         )
         .unwrap();
-        let (ok, report) = python(&[
-            "scripts/knowledge-check.py",
-            "--check",
-            root.to_str().unwrap(),
-        ]);
+        let (ok, report) = gate_checks(&["knowledge-check", "--check", root.to_str().unwrap()]);
         let _ = fs::remove_dir_all(&root);
         assert!(!ok, "{case}: a description YAML misreads passed the check");
         assert!(
@@ -249,8 +250,8 @@ fn the_experiment_ledger_keeps_rejected_trials() {
     let file = dir.join("ledger.jsonl");
     let file = file.to_str().unwrap();
     for verdict in ["kept", "rejected"] {
-        let (ok, report) = python(&[
-            "scripts/experiment-ledger.py",
+        let (ok, report) = gate_checks(&[
+            "experiment-ledger",
             "add",
             "--file",
             file,
@@ -267,23 +268,52 @@ fn the_experiment_ledger_keeps_rejected_trials() {
         ]);
         assert!(ok, "{report}");
     }
-    let (ok, report) = python(&["scripts/experiment-ledger.py", "show", "--file", file]);
+    let (ok, report) = gate_checks(&["experiment-ledger", "show", "--file", file]);
     let _ = fs::remove_dir_all(&dir);
     assert!(ok, "{report}");
     assert!(report.contains("2 trials, 1 kept, 1 rejected"), "{report}");
 }
 
 #[test]
+fn the_experiment_ledger_refuses_an_unknown_verdict_and_a_corrupt_ledger() {
+    let dir = support::scratch_dir("ls-ledger-refuses");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("ledger.jsonl");
+    let (ok, report) = gate_checks(&[
+        "experiment-ledger",
+        "add",
+        "--file",
+        file.to_str().unwrap(),
+        "--hypothesis",
+        "one connection",
+        "--revision",
+        "abc",
+        "--command",
+        "bench",
+        "--verdict",
+        "maybe",
+    ]);
+    assert!(!ok, "{report}");
+    assert!(report.contains("invalid choice: 'maybe'"), "{report}");
+    assert!(!file.exists());
+    fs::write(&file, "{not json\n").unwrap();
+    let (ok, report) = gate_checks(&[
+        "experiment-ledger",
+        "show",
+        "--file",
+        file.to_str().unwrap(),
+    ]);
+    let _ = fs::remove_dir_all(&dir);
+    assert!(!ok, "{report}");
+    assert!(report.contains("not a JSON row"), "{report}");
+}
+
+#[test]
 fn the_knowledge_check_skips_only_when_the_catalog_and_skills_are_both_absent() {
     let root = support::scratch_dir("ls-k-absent");
     fs::create_dir_all(&root).unwrap();
-    let check = |dir: &std::path::Path| {
-        python(&[
-            "scripts/knowledge-check.py",
-            "--check",
-            dir.to_str().unwrap(),
-        ])
-    };
+    let check =
+        |dir: &std::path::Path| gate_checks(&["knowledge-check", "--check", dir.to_str().unwrap()]);
     let (ok, report) = check(&root);
     assert!(ok, "{report}");
     assert!(
@@ -352,22 +382,14 @@ fn the_knowledge_check_requires_each_superseded_principle_to_name_an_active_repl
     ] {
         let root = knowledge_copy(&format!("sup-{case}"));
         replace_ver007(&root, defined);
-        let (ok, report) = python(&[
-            "scripts/knowledge-check.py",
-            "--check",
-            root.to_str().unwrap(),
-        ]);
+        let (ok, report) = gate_checks(&["knowledge-check", "--check", root.to_str().unwrap()]);
         let _ = fs::remove_dir_all(&root);
         assert!(!ok, "{case}: invalid superseded row passed the check");
         assert!(report.contains(expected), "{case}: {report}");
     }
     let root = knowledge_copy("sup-valid");
     replace_ver007(&root, "Superseded by VER-001");
-    let (_, report) = python(&[
-        "scripts/knowledge-check.py",
-        "--check",
-        root.to_str().unwrap(),
-    ]);
+    let (_, report) = gate_checks(&["knowledge-check", "--check", root.to_str().unwrap()]);
     let _ = fs::remove_dir_all(&root);
     assert!(
         !report.contains("VER-007") && !report.contains("superseded"),
@@ -384,11 +406,7 @@ fn the_knowledge_check_requires_each_principle_criterion_to_name_a_check_or_conv
     let original_row = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | Convention: a reviewer judges whether the feedback is noticeable. |";
     let expected = "docs/engineering-standard.md: Hitstop: its criterion names no existing check and isn't marked Convention:; name the file that enforces it or start with \"Convention: <why a person must judge it>\"";
     let clean = knowledge_copy("crit-clean");
-    let (_, report) = python(&[
-        "scripts/knowledge-check.py",
-        "--check",
-        clean.to_str().unwrap(),
-    ]);
+    let (_, report) = gate_checks(&["knowledge-check", "--check", clean.to_str().unwrap()]);
     let _ = fs::remove_dir_all(&clean);
     assert!(
         !report.contains("its criterion names no existing check"),
@@ -407,11 +425,7 @@ fn the_knowledge_check_requires_each_principle_criterion_to_name_a_check_or_conv
             "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | {criterion} |"
         );
         fs::write(&standard, text.replace(original_row, &replacement)).unwrap();
-        let (ok, report) = python(&[
-            "scripts/knowledge-check.py",
-            "--check",
-            root.to_str().unwrap(),
-        ]);
+        let (ok, report) = gate_checks(&["knowledge-check", "--check", root.to_str().unwrap()]);
         let _ = fs::remove_dir_all(&root);
         assert!(!ok, "{case}: invalid criterion passed the check");
         assert!(report.contains(expected), "{case}: {report}");
@@ -419,13 +433,9 @@ fn the_knowledge_check_requires_each_principle_criterion_to_name_a_check_or_conv
     let root = knowledge_copy("crit-script");
     let standard = root.join("docs/engineering-standard.md");
     let text = fs::read_to_string(&standard).unwrap();
-    let replacement = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | `scripts/fixed-sleeps.py`. |";
+    let replacement = "| Hitstop | Give a consequential action a brief, distinct response without blocking input. | `tools/gate-checks/src/cmd/fixed_sleeps.rs`. |";
     fs::write(&standard, text.replace(original_row, replacement)).unwrap();
-    let (_, report) = python(&[
-        "scripts/knowledge-check.py",
-        "--check",
-        root.to_str().unwrap(),
-    ]);
+    let (_, report) = gate_checks(&["knowledge-check", "--check", root.to_str().unwrap()]);
     let _ = fs::remove_dir_all(&root);
     assert!(
         !report.contains("Hitstop") && !report.contains("its criterion names no existing check"),

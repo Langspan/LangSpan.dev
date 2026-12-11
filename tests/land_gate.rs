@@ -883,15 +883,12 @@ fn base_scripts_and_their_delegates_decide_until_a_policy_change_lands() {
     fs::create_dir(work.join("scripts")).unwrap();
     fs::write(
         work.join("gate.sh"),
-        r#"exec python3 -I -B "$(dirname "$0")/scripts/land-tier1.py""#,
+        r#"exec sh "$(dirname "$0")/scripts/tier1.sh""#,
     )
     .unwrap();
     fs::write(
-        work.join("scripts/land-tier1.py"),
-        r#"import subprocess
-from pathlib import Path
-subprocess.run(["sh", str(Path(__file__).with_name("full.sh"))], check=True)
-"#,
+        work.join("scripts/tier1.sh"),
+        r#"exec sh "$(dirname "$0")/full.sh""#,
     )
     .unwrap();
     fs::write(work.join("scripts/full.sh"), GATE).unwrap();
@@ -902,7 +899,7 @@ subprocess.run(["sh", str(Path(__file__).with_name("full.sh"))], check=True)
     let broken = w.commit("Alice", "fail.txt", "broken");
     for (path, body) in [
         ("gate.sh", "exit 0"),
-        ("scripts/land-tier1.py", "pass"),
+        ("scripts/tier1.sh", "exit 0"),
         ("scripts/full.sh", "exit 0"),
     ] {
         let change = w.commit("Alice", path, body);
@@ -964,14 +961,15 @@ fn editing_the_shipped_tier1_selector_cannot_hide_a_generated_docs_failure() {
     let w = World::new();
     let work = w.work();
     fs::create_dir(work.join("scripts")).unwrap();
-    for name in [
-        "land-gate.sh",
-        "land-tier1.py",
-        "doc-read-set.py",
-        "gen-docs.py",
-    ] {
+    for name in ["land-gate.sh", "gate-checks.sh"] {
         let path = Path::new("scripts").join(name);
         fs::copy(path.as_path(), work.join(&path)).unwrap();
+    }
+    let tool = git(Path::new("."), &["ls-files", "--", "tools/gate-checks"]);
+    for input in tool.lines().chain(["rust-toolchain.toml"]) {
+        let to = work.join(input);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(input, to).unwrap();
     }
     let inputs = git(
         Path::new("."),
@@ -996,13 +994,27 @@ fn editing_the_shipped_tier1_selector_cannot_hide_a_generated_docs_failure() {
         fs::copy(input, to).unwrap();
     }
     assert!(
-        Process::new("python3")
-            .args(["-I", "-B", "scripts/gen-docs.py", "--check"])
+        support::gate_checks_command("gen-docs")
+            .arg("--check")
             .current_dir(&work)
             .status()
             .unwrap()
             .success()
     );
+    let cache = support::gate_checks().parent().unwrap().parent().unwrap();
+    fs::create_dir(work.join("src")).unwrap();
+    fs::write(work.join("src/lib.rs"), "").unwrap();
+    fs::write(
+        work.join("Cargo.toml"),
+        "[package]\nname = \"fixture\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    let lock = Process::new("cargo")
+        .args(["generate-lockfile", "--offline"])
+        .current_dir(&work)
+        .status()
+        .unwrap();
+    assert!(lock.success());
     fs::write(
         work.join(".langspan/land.json"),
         r#"{"version":1,"onto":"trunk","gate":["sh","scripts/land-gate.sh","tier1"]}"#,
@@ -1012,10 +1024,20 @@ fn editing_the_shipped_tier1_selector_cannot_hide_a_generated_docs_failure() {
     git(&work, &["commit", "-qm", "run the shipped gate"]);
     git(&work, &["push", "-q", "origin", "trunk"]);
     let base = w.hub_trunk();
-    let selector = w.commit("Alice", "scripts/land-tier1.py", "pass");
-    let checker = w.commit("Alice", "scripts/gen-docs.py", "pass");
+    let selector = w.commit("Alice", "scripts/gate-checks.sh", "exit 0");
+    let checker = w.commit(
+        "Alice",
+        "tools/gate-checks/src/cmd/gen_docs.rs",
+        "pub fn main(_: &[String]) -> i32 {\n    0\n}\n",
+    );
     let stale = w.commit("Alice", "docs/tables/mcp-tools/new-tool.txt", "A new tool.");
-    let result = w.land_cli(&["land", &stale, &selector, &checker], &[]);
+    let result = w.land_cli(
+        &["land", &stale, &selector, &checker],
+        &[
+            ("LANGSPAN_GATE_CHECKS_CACHE", cache),
+            ("CARGO_TARGET_DIR", &w.base.join("target")),
+        ],
+    );
     assert_eq!(result.status.code(), Some(1), "{}", text(&result));
     let log = fs::read_to_string(w.base.join("state/land-gate-app.log")).unwrap();
     assert!(

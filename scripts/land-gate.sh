@@ -29,13 +29,10 @@ if [ -n "${LANGSPAN_GATE_TARGET_DIR:-}" ]; then
 fi
 case "${1:-}" in
   tier1)
-    case ${SDKROOT+x}${SDKROOT:+y} in
-      xy) LANGSPAN_CALLER_SDKROOT=set ;;
-      x) LANGSPAN_CALLER_SDKROOT=empty ;;
-      *) LANGSPAN_CALLER_SDKROOT= ;;
-    esac
-    export LANGSPAN_CALLER_SDKROOT
-    exec python3 -I -B "$policy_scripts/land-tier1.py" ;;
+    LANGSPAN_GATE_STARTED=$(date +%s)
+    LANGSPAN_GATE_CHECKS_BUILD_SECONDS=20
+    export LANGSPAN_GATE_STARTED LANGSPAN_GATE_CHECKS_BUILD_SECONDS
+    exec bash "$policy_scripts/gate-checks.sh" tier1 ;;
   '') ;;
   *) echo "land-gate: unknown mode $1" >&2; exit 2 ;;
 esac
@@ -49,13 +46,11 @@ followers_before=$(mktemp "${TMPDIR:-/tmp}/langspan-followers.XXXXXX") || exit 1
 LANGSPAN_TEST_SCRATCH_ROOT=$(mktemp -d /tmp/lXXX) || exit 1
 export LANGSPAN_TEST_SCRATCH_ROOT
 trap 'rm -f "$followers_before"; rm -rf "$LANGSPAN_TEST_SCRATCH_ROOT"' EXIT
-stray_followers() {
-  python3 -I -B "$policy_scripts/stray-followers.py" "$1" "$followers_before" "$LANGSPAN_TEST_SCRATCH_ROOT"
-}
-gate_checks_build='import runpy, sys; tier1 = runpy.run_path(sys.argv[1]); tier1["build_gate_checks"](timeout=600); print(tier1["gate_checks_binary"]())'
 gate_checks() {
-  gate_checks_binary=$(python3 -I -B -c "$gate_checks_build" "$policy_scripts/land-tier1.py") || return
-  "$gate_checks_binary" "$@"
+  bash "$policy_scripts/gate-checks.sh" "$@"
+}
+stray_followers() {
+  gate_checks stray-followers "$1" "$followers_before" "$LANGSPAN_TEST_SCRATCH_ROOT"
 }
 
 exec 3>&1
@@ -231,7 +226,7 @@ step "content check" gate_checks content --committed --blocklist "$policy_script
 # A developer running the gate directly can use the remote-tracking branch.
 frozen_decisions() (
   HEAD_SHA=$(git rev-parse HEAD) || exit 1
-  target=$(python3 -I -B "$policy_scripts/land-tier1.py" --land-target) || exit 1
+  target=$(gate_checks land-target) || exit 1
   target_ref=refs/langspan/land/$target
   if ! git rev-parse --verify --quiet "$target_ref" >/dev/null; then
     target_ref=refs/remotes/$target
@@ -263,7 +258,7 @@ workflow_lint() (
 # Failures print their log and stop the gate.
 mkdir -p "$target/land-gate-shards"
 (
-  run_step "fixed sleeps" python3 -I -B "$policy_scripts/fixed-sleeps.py" tests
+  run_step "fixed sleeps" gate_checks fixed-sleeps tests
   run_step "ratchets" gate_checks ratchets --check .
   run_step "workflow audit" zizmor --offline .
   run_step "workflow lint" workflow_lint

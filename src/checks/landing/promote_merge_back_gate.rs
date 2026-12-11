@@ -284,10 +284,8 @@ mod tests {
         out
     }
 
-    fn step_starts_printed_by(script: &str) -> (String, Vec<String>) {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("scripts")
-            .join(script);
+    fn step_starts_printed_by(source: &str) -> (String, Vec<String>) {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
         let starts = source
@@ -303,20 +301,23 @@ mod tests {
 
     #[test]
     fn the_gate_scripts_print_step_starts_that_step_started_recognises() {
-        let (tier1, starts) = step_starts_printed_by("land-tier1.py");
+        let (tier1, starts) = step_starts_printed_by("tools/gate-checks/src/cmd/tier1.rs");
         assert!(
-            tier1.contains("utc = time.strftime(\"%Y-%m-%dT%H:%M:%SZ\", time.gmtime())"),
-            "land-tier1.py no longer stamps a step with UTC time; update step_started"
+            tier1.contains("\"{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z\""),
+            "tier1 no longer stamps a step with UTC time; update step_started"
         );
         assert_eq!(
             starts,
-            [
-                "print(f\"land-gate: {utc} {step} (limit {seconds}s)\", flush=True)",
-                "print(f\"land-gate: main-red check (limit {MAIN_RED_SECONDS}s)\", flush=True)",
-            ],
-            "land-tier1.py's step-start lines changed; update step_started so a failure after a step started stays a failure"
+            ["println!(\"land-gate: {utc} {step} (limit {seconds}s)\");"],
+            "tier1's step-start lines changed; update step_started so a failure after a step started stays a failure"
         );
-        let (_, starts) = step_starts_printed_by("land-gate.sh");
+        let (_, starts) = step_starts_printed_by("tools/gate-checks/src/cmd/tier1/main_red.rs");
+        assert_eq!(
+            starts,
+            ["println!(\"land-gate: main-red check (limit {MAIN_RED_SECONDS}s)\");"],
+            "the main-red check's start line changed; update step_started so a failure after a step started stays a failure"
+        );
+        let (_, starts) = step_starts_printed_by("scripts/land-gate.sh");
         assert_eq!(
             starts,
             ["echo \"land-gate: $(date -u +%Y-%m-%dT%H:%M:%SZ) $1\" >&3"],
@@ -327,6 +328,10 @@ mod tests {
     #[test]
     fn the_missing_tool_is_named_from_python_or_the_shell() {
         let named = |line: &str| missing_tool(line);
+        assert_eq!(
+            named("land-gate: failed: No such file or directory: 'cargo'").as_deref(),
+            Some("cargo")
+        );
         assert_eq!(
             named("land-gate: failed: [Errno 2] No such file or directory: 'cargo'").as_deref(),
             Some("cargo")

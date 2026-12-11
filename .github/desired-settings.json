@@ -1,7 +1,7 @@
 {
   "_comment": [
     "The GitHub settings and rulesets the owner chose for this repository.",
-    "scripts/github-drift.py compares them with the live values and changes nothing.",
+    "gate-checks github-drift compares them with the live values and changes nothing.",
     "Change a setting on GitHub and here in the same pull request. No token or secret value belongs here."
   ],
   "actions_permissions": {

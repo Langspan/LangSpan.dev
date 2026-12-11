@@ -51,21 +51,50 @@ fn tier1_selects_the_contracts_that_read_each_path() {
 
 #[test]
 fn selected_mirror_requires_node() {
-    let output = std::process::Command::new("python3")
-        .args([
-            "-I",
-            "-B",
-            "-c",
-            r#"
-import os, runpy
-gate = runpy.run_path("scripts/land-tier1.py")
-os.environ["PATH"] = ""
-for lane in gate["plan"](["clients/typescript/README.md"]):
-    gate["run_lane"]([step for step in lane if step[1][0] == "node"])
-"#,
-        ])
+    let root = super::support::scratch_dir("ls-tier1-node");
+    super::shipped_gate(&root, &[], "");
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(root.join("clients/typescript")).unwrap();
+    super::support::write_prewarmed_executable(bin.join("gh"), "#!/bin/sh\necho '[]'\n");
+    for tool in ["sh", "bash", "git"] {
+        let found = std::process::Command::new("/bin/sh")
+            .args(["-c", &format!("command -v {tool}")])
+            .output()
+            .unwrap();
+        let at = String::from_utf8(found.stdout).unwrap();
+        std::os::unix::fs::symlink(at.trim(), bin.join(tool)).unwrap();
+    }
+    std::fs::write(root.join("clients/typescript/README.md"), "a\n").unwrap();
+    super::support::git(&root, &["init", "-q"]);
+    super::support::git(
+        &root,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/widgets.git",
+        ],
+    );
+    super::support::git(&root, &["add", "."]);
+    super::support::git(&root, &["commit", "-qm", "fixture"]);
+    std::fs::write(root.join("clients/typescript/README.md"), "b\n").unwrap();
+    super::support::git(&root, &["commit", "-qam", "change the mirror"]);
+    let output = super::support::gate_checks_command("tier1")
+        .current_dir(&root)
+        .env_clear()
+        .env("PATH", &bin)
+        .env("HOME", &root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("LANGSPAN_GATE_BASE", "HEAD^")
+        .env("LANGSPAN_GATE_CHECKS_POLICY", &root)
         .output()
         .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Install Node.js"));
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("Install Node.js"),
+        "{output:?}"
+    );
 }

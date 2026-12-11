@@ -156,3 +156,36 @@ pub fn write_prewarmed_executable(path: impl AsRef<std::path::Path>, body: impl 
         assert!(warmed.success(), "pre-warm {}: {warmed}", path.display());
     }
 }
+pub fn gate_checks() -> &'static std::path::Path {
+    static BINARY: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    BINARY.get_or_init(|| {
+        if let Some(built) = std::env::var_os("LANGSPAN_GATE_CHECKS_BINARY") {
+            return std::path::PathBuf::from(built);
+        }
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let output = std::process::Command::new("bash")
+            .arg(root.join("scripts/gate-checks.sh"))
+            .arg("--binary")
+            .env(
+                "LANGSPAN_GATE_CHECKS_CACHE",
+                std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks"),
+            )
+            .current_dir(root)
+            .output()
+            .expect("run scripts/gate-checks.sh");
+        assert!(
+            output.status.success(),
+            "build gate-checks: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim())
+    })
+}
+
+pub fn gate_checks_command(subcommand: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(gate_checks());
+    command
+        .arg(subcommand)
+        .current_dir(env!("CARGO_MANIFEST_DIR"));
+    command
+}

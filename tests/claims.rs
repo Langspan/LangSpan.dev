@@ -1,15 +1,14 @@
-//! The README states figures only in the block `scripts/gen-docs.py`
+//! The README states figures only in the block `gate-checks gen-docs`
 //! renders from `docs/claims.json` (issue #885; that rendering is tested in
-//! `scripts/gen-docs/`). `scripts/claims.py` is the subject here, so these
-//! tests run it as a child process on copies of the real files: a figure
-//! outside that block and a claim whose report command the record doesn't
-//! give must each fail it.
+//! `tools/gate-checks/tests/gen_docs.rs`). `gate-checks claims` is the subject
+//! here, so these tests run it as a child process on copies of the real
+//! files: a figure outside that block and a claim whose report command the
+//! record doesn't give must each fail it.
 
 mod support;
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 const FILES: &[&str] = &[
     "README.md",
@@ -18,8 +17,8 @@ const FILES: &[&str] = &[
     "docs/evidence/k1-shared-checkout-n10/README.md",
 ];
 
-/// Copies the files the script reads into a temporary root, lets `edit`
-/// change one of them, and returns the script's exit code and stderr.
+/// Copies the files the check reads into a temporary root, lets `edit`
+/// change one of them, and returns the check's exit code and stderr.
 fn run(edit: impl Fn(&str, String) -> String) -> (i32, String) {
     let dir = support::scratch_dir("ls-claims");
     for file in FILES {
@@ -29,12 +28,10 @@ fn run(edit: impl Fn(&str, String) -> String) -> (i32, String) {
         fs::create_dir_all(to.parent().expect("parent")).expect("create directory");
         fs::write(to, edit(file, text)).expect("write copy");
     }
-    let out = Command::new("python3")
-        .args(["-I", "-B", "scripts/claims.py"])
+    let out = support::gate_checks_command("claims")
         .arg(&dir)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
-        .expect("python3 runs");
+        .expect("gate-checks claims runs");
     fs::remove_dir_all(&dir).expect("remove copy");
     (
         out.status.code().expect("exit code"),
@@ -42,7 +39,7 @@ fn run(edit: impl Fn(&str, String) -> String) -> (i32, String) {
     )
 }
 
-/// Runs the script with `from` replaced by `to` once in `file`, and
+/// Runs the check with `from` replaced by `to` once in `file`, and
 /// asserts that it fails naming `named`.
 fn fails_after(file: &str, from: &str, to: &str, named: &str) {
     let (code, stderr) = run(|f, text| {

@@ -23,6 +23,25 @@ const WIRE_FIELDS: &str = "name\noutcome:done\n";
 
 struct Repo(PathBuf);
 
+fn gate_checks_sources(root: &Path) -> Vec<PathBuf> {
+    let mut found = vec![
+        PathBuf::from("tools/gate-checks/Cargo.toml"),
+        PathBuf::from("tools/gate-checks/Cargo.lock"),
+    ];
+    let mut dirs = vec![PathBuf::from("tools/gate-checks/src")];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(root.join(&dir)).unwrap() {
+            let name = dir.join(entry.unwrap().file_name());
+            if root.join(&name).is_dir() {
+                dirs.push(name);
+            } else if name.extension().is_some_and(|ext| ext == "rs") {
+                found.push(name);
+            }
+        }
+    }
+    found
+}
+
 impl Drop for Repo {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
@@ -30,14 +49,25 @@ impl Drop for Repo {
 }
 
 impl Repo {
-    /// A repository carrying `version` in its manifest, with the two scripts,
-    /// one event vector and one source file, committed.
+    /// A repository carrying `version` in its manifest, with the scripts and
+    /// the gate-checks sources they build, one event vector and one source
+    /// file, committed.
     fn new(version: &str) -> Repo {
         let dir = support::scratch_dir("ls-release-fixtures");
         let repo = Repo(dir);
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        for script in ["scripts/release-fixtures.sh", "scripts/wire-fields.py"] {
-            repo.write(script, &fs::read_to_string(root.join(script)).unwrap());
+        let scripts = [
+            "scripts/release-fixtures.sh",
+            "scripts/gate-checks.sh",
+            "rust-toolchain.toml",
+        ];
+        for file in scripts
+            .into_iter()
+            .map(PathBuf::from)
+            .chain(gate_checks_sources(root))
+        {
+            let text = fs::read_to_string(root.join(&file)).unwrap();
+            repo.write(&file.to_string_lossy(), &text);
         }
         repo.write(
             ".release-please-manifest.json",
@@ -85,6 +115,10 @@ impl Repo {
             .current_dir(&self.0)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env(
+                "LANGSPAN_GATE_CHECKS_CACHE",
+                Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks"),
+            )
             .env_remove("RELEASE_REF");
         if let Some(release_ref) = release_ref {
             command.env("RELEASE_REF", release_ref);
@@ -137,15 +171,15 @@ fn the_release_pull_request_head_is_taken_for_its_own_version_only() {
     );
 }
 
-/// wire-fields.py reads the commit RELEASE_REF names, so the release pull
-/// request's head gives the list its tag will hold.
+/// `gate-checks wire-fields` reads the commit RELEASE_REF names, so the
+/// release pull request's head gives the list its tag will hold.
 #[test]
 fn the_wire_field_list_is_read_from_the_release_ref() {
     let repo = Repo::new("1.2.0");
     fs::create_dir_all(repo.0.join("fixtures/wire-fields")).unwrap();
     let written = repo.run(
-        "python3",
-        &["-I", "-B", "scripts/wire-fields.py", "1.2.0"],
+        "bash",
+        &["scripts/gate-checks.sh", "wire-fields", "1.2.0"],
         Some("HEAD"),
     );
     assert!(written.status.success(), "{written:?}");
