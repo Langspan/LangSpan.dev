@@ -186,64 +186,6 @@ fn the_knowledge_check_fails_a_description_yaml_would_misread() {
 }
 
 #[test]
-fn a_test_run_that_ran_nothing_is_not_green() {
-    let dir = support::scratch_dir("ls-integrity");
-    fs::create_dir_all(&dir).unwrap();
-    let cases = [
-        (
-            "Summary [   1.2s] 0 tests run: 0 passed, 3 skipped\n",
-            false,
-        ),
-        (
-            "Summary [   1.2s] 12 tests run: 11 passed, 1 failed, 0 skipped\n",
-            false,
-        ),
-        (
-            "Summary [65s] 218 tests run: 218 passed (1 slow), 0 skipped\n",
-            true,
-        ),
-        (
-            "Summary [65s] 218 tests run: 217 passed (1 slow), 1 failed, 0 skipped\n",
-            false,
-        ),
-        ("no summary at all\n", false),
-        (
-            "test result: ok. 1 passed; 0 failed; 0 ignored\nSummary [1s] 0 tests run: 0 passed, 2 skipped\n",
-            false,
-        ),
-        (
-            "test result: FAILED. 1 passed; 0 failed; 0 ignored\n",
-            false,
-        ),
-        (
-            "Summary [   1.2s] 12 tests run: 12 passed, 0 skipped\n",
-            true,
-        ),
-        (
-            "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured\n",
-            true,
-        ),
-    ];
-    for (n, (output, green)) in cases.iter().enumerate() {
-        let file = dir.join(format!("run-{n}.txt"));
-        fs::write(&file, output).unwrap();
-        let (ok, report) = python(&[
-            "scripts/test-integrity.py",
-            "counts",
-            file.to_str().unwrap(),
-        ]);
-        assert_eq!(ok, *green, "{output:?}: {report}");
-    }
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn test_integrity_diff_reports_findings_and_json() {
-    let (ok, report) = python(&["tests/test_integrity.py"]);
-    assert!(ok, "{report}");
-}
-
-#[test]
 fn the_experiment_ledger_keeps_rejected_trials() {
     let dir = support::scratch_dir("ls-ledger");
     fs::create_dir_all(&dir).unwrap();

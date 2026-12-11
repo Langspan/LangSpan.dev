@@ -16,7 +16,7 @@
 # succeeds without linting when nothing is code. DIR holds the shards' JUnit
 # reports, one directory each (missing when no shard ran). Under GitHub
 # Actions it writes the step outputs `flaky` and `failed`, the tests every
-# shard names (scripts/flaky-tests.py, scripts/ci-failed-tests.sh), for
+# shard names (`gate-checks flaky-tests`, scripts/ci-failed-tests.sh), for
 # the issues check.yml opens on main. The reports are this run's own output.
 set -euo pipefail
 dir=${1:?usage: ci-shard-results.sh DIR}
@@ -25,7 +25,7 @@ here=$(dirname "$0")
 flaky="" failed=""
 for junit in "$dir"/*/junit.xml; do
   [ -e "$junit" ] || continue
-  flaky+=$(env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY python3 -I -B "$here/flaky-tests.py" "$junit")$'\n'
+  flaky+=$(env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY bash "$here/gate-checks.sh" flaky-tests "$junit")$'\n'
   failed+=$(env -u GITHUB_OUTPUT bash "$here/ci-failed-tests.sh" "$junit")$'\n'
 done
 flaky=$(printf '%s' "$flaky" | sed '/^$/d')

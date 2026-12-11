@@ -67,7 +67,7 @@ several actors.
 
 - `git log`, `git bisect` and `gh issue list` for mining.
 - `cargo mutants`, if installed, or a hand-made mutation in a scratch copy.
-- `python3 -I -B scripts/test-integrity.py diff` to show nothing was weakened.
+- `bash scripts/gate-checks.sh test-integrity diff` to show nothing was weakened.
 
 ## Examples
 

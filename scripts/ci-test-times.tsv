@@ -1,9 +1,10 @@
-# Measured test time per CI platform, read by scripts/ci-shards.py to
-# balance the full lane's shards. Columns: platform, nextest binary id,
-# test name (* for the binary's other tests), seconds, tests. Rewrite a
-# platform's rows from full runs' JUnit reports, dry runs on (a test in
-# several runs gets its mean):
-#   python3 -I -B scripts/ci-shards.py record --platform linux run-*/junit-linux-*/junit.xml
+# Measured test time per CI platform, read by `gate-checks ci-shards`
+# (tools/gate-checks/src/hosted/ci_shards.rs) to balance the full lane's
+# shards. Columns: platform, nextest binary id, test name (* for the
+# binary's other tests), seconds, tests. Rewrite a platform's rows from
+# full runs' JUnit reports, dry runs on (a test in several runs gets its
+# mean):
+#   bash scripts/gate-checks.sh ci-shards record --platform linux run-*/junit-linux-*/junit.xml
 linux	langspan	*	32.3	489
 linux	langspan	hook::rename_hold::tests::a_rename_check_left_unanswered_leaves_the_admission_half_the_budget	2.0	1
 linux	langspan	store::tests::a_workspace_removed_before_the_events_read_ends_its_intents	3.9	1

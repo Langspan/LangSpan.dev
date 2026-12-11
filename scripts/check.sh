@@ -14,7 +14,7 @@
 # `build` runs everything `full` does except the tests themselves, building
 # them into the nextest archive LANGSPAN_TEST_ARCHIVE instead; `shard` runs
 # only the tests of that archive that the partition LANGSPAN_TEST_PARTITION
-# (`time:K/N`: shard K of N, by measured test time; scripts/ci-shards.py)
+# (`time:K/N`: shard K of N, by measured test time; gate-checks ci-shards)
 # selects. `leftovers` runs only the leftover-process sweep, so the gate can
 # finish several shards then sweep once.
 #
@@ -207,7 +207,7 @@ fi
 # ends with 86 when nothing else failed.
 tests=0
 if [ "$lane" = fast ] && [ "${LANGSPAN_SELECT_MODE:-full}" = selected ] && [ -n "${LANGSPAN_SELECT_TARGETS:-}" ] && [ -n "${LANGSPAN_SELECT_FILTER:-}" ]; then
-  # shellcheck disable=SC2086 # space-separated cargo target flags from ci-shards.py select
+  # shellcheck disable=SC2086 # space-separated cargo target flags from gate-checks ci-shards select
   sh "$policy_scripts/test-foreign-home.sh" $LANGSPAN_SELECT_TARGETS -E "$LANGSPAN_SELECT_FILTER" || tests=$?
 elif [ "$lane" = fast ]; then
   # An assignment, so the script's failure stops the check.

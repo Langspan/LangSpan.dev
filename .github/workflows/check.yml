@@ -156,6 +156,13 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
+      # rustup 1.28 and later no longer install the toolchain on first use;
+      # with no argument this installs the one rust-toolchain.toml names.
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustc --version
       # Whether the change is code at all: the script says why.
       - name: Decide what the change touches
         id: changes
@@ -165,14 +172,6 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: bash scripts/ci-changes.sh
-      # rustup 1.28 and later no longer install the toolchain on first use;
-      # with no argument this installs the one rust-toolchain.toml names.
-      - name: Install the toolchain from rust-toolchain.toml
-        if: steps.changes.outputs.code == 'true'
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
       # The cache keys, named apart from the restores: a cold manual run
       # skips those, and a skipped step has no outputs, so the saves below
       # read their keys from here. Only pushes to main save.
@@ -246,7 +245,7 @@ jobs:
       # The fast lane ran its tests here; the full lane's run in the shards.
       - name: Name the tests that passed only on retry
         if: always() && steps.changes.outputs.code == 'true' && (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository))
-        run: python3 -I -B scripts/flaky-tests.py "target/nextest/$NEXTEST_PROFILE/junit.xml"
+        run: bash scripts/gate-checks.sh flaky-tests "target/nextest/$NEXTEST_PROFILE/junit.xml"
       - name: Keep the JUnit report
         if: always() && steps.changes.outputs.code == 'true' && (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository))
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -318,6 +317,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustc --version
       - name: Decide what the change touches
         id: changes
         env:
@@ -326,12 +330,6 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: bash scripts/ci-changes.sh
-      - name: Install the toolchain from rust-toolchain.toml
-        if: steps.changes.outputs.code == 'true'
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
       - name: Name the cache keys
         id: keys
         if: steps.changes.outputs.code == 'true'
@@ -394,7 +392,7 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
   # The full lane's tests, in shards of the archive the build job made:
-  # scripts/ci-shards.py gives each test to one shard by the measured times
+  # gate-checks ci-shards gives each test to one shard by the measured times
   # in scripts/ci-test-times.tsv, so every test runs exactly once and each
   # shard gets an even share of the measured test time
   # (docs/evidence/ci/balance.md). Six shards with dry runs skipped
@@ -437,14 +435,6 @@ jobs:
         run: |
           chmod 0755 "$RUNNER_TEMP/cargo-nextest"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      # The parse engine's venv for the cases of tests/test_integrity.py that
-      # need it; with LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV they fail, rather
-      # than skip, when it is missing. Only the Linux shards install it (the
-      # owner's answer to open question 4), so the macOS shards skip them.
-      - name: Install the parse engine for tests/test_integrity.py
-        env:
-          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
-        run: python3 -I -B scripts/test-integrity.py setup
       # Go and pytest for the tests in tests/auto_checks.rs that run a real
       # `go test` and pytest; LANGSPAN_REQUIRE_TOOLS fails them without
       # these. Only the full lane runs those tests. pytest goes into a
@@ -469,8 +459,6 @@ jobs:
           tmux -V
       - name: Run this shard of the tests
         env:
-          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
-          LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV: "1"
           LANGSPAN_CHECK_LANE: shard
           LANGSPAN_TEST_ARCHIVE: ${{ runner.temp }}/tests.tar.zst
           LANGSPAN_TEST_PARTITION: time:${{ matrix.shard }}/${{ strategy.job-total }}
@@ -484,10 +472,10 @@ jobs:
       - name: Check that no untagged test took over 10 s
         if: success()
         continue-on-error: true
-        run: python3 -I -B scripts/slow-tests.py target/nextest/ci/junit.xml
+        run: bash scripts/gate-checks.sh slow-tests target/nextest/ci/junit.xml
       - name: Name the tests that passed only on retry
         if: always()
-        run: python3 -I -B scripts/flaky-tests.py "target/nextest/$NEXTEST_PROFILE/junit.xml"
+        run: bash scripts/gate-checks.sh flaky-tests "target/nextest/$NEXTEST_PROFILE/junit.xml"
       - name: Keep the JUnit report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -524,6 +512,12 @@ jobs:
         with:
           pattern: junit-linux-*
           path: ${{ runner.temp }}/junit
+      - name: Install the toolchain from rust-toolchain.toml
+        if: needs.linux-tests.result != 'skipped'
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustc --version
       - name: Pass only when the build and every shard passed
         id: result
         env:
@@ -572,6 +566,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: ${{ github.event_name != 'merge_group' && 2 || 0 }}
+      - name: Install the toolchain from rust-toolchain.toml
+        if: ${{ !(github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustc --version
       - if: ${{ !(github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}
         name: Decide what the change touches
         id: changes
@@ -581,12 +581,6 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: bash scripts/ci-changes.sh
-      - name: Install the toolchain from rust-toolchain.toml
-        if: steps.changes.outputs.code == 'true'
-        run: |
-          rustup --version
-          rustup toolchain install
-          rustc --version
       # As on Linux, apart from the restore, which a cold run skips.
       - name: Name the cache keys
         id: keys
@@ -714,7 +708,7 @@ jobs:
         run: sh scripts/check.sh
       - name: Name the tests that passed only on retry
         if: always()
-        run: python3 -I -B scripts/flaky-tests.py "target/nextest/$NEXTEST_PROFILE/junit.xml"
+        run: bash scripts/gate-checks.sh flaky-tests "target/nextest/$NEXTEST_PROFILE/junit.xml"
       - name: Keep the JUnit report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -744,6 +738,12 @@ jobs:
         with:
           pattern: junit-macos-*
           path: ${{ runner.temp }}/junit
+      - name: Install the toolchain from rust-toolchain.toml
+        if: needs.macos-tests.result != 'skipped'
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustc --version
       - name: Pass only when the build and every shard passed
         id: result
         env:
@@ -876,7 +876,7 @@ jobs:
   # (macos-postmerge.yml, which reports macOS the same way), so a failure
   # can reach main. Linux here counts the frozen decisions, TypeScript and
   # workflow checks too. After every push
-  # to main, for each platform, scripts/ci-main-red.py opens the issue
+  # to main, for each platform, `gate-checks ci-main-red` opens the issue
   # "main-red: <platform> checks failing on main" when that platform's check
   # failed or was cancelled, or comments on it while it is open, and closes
   # it with the green run's link once the check passes. Nothing is reverted.
@@ -911,6 +911,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustc --version
       - name: Open, update or close the platform's main-red issue
         if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform
         env:
@@ -921,7 +927,7 @@ jobs:
           REPO: ${{ github.repository }}
           SERVER_URL: ${{ github.server_url }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
-        run: python3 -I -B scripts/ci-main-red.py
+        run: bash scripts/gate-checks.sh ci-main-red
   trunk-decisions:
     if: github.event_name == 'merge_group' || github.event_name == 'push'
     permissions:

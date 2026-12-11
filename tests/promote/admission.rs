@@ -351,8 +351,8 @@ fn the_shipped_full_verifier_requires_all_six_shard_summaries_in_its_own_target(
     let w = enforced();
     let work = w.work();
     fs::write(
-        work.join("test-integrity.py"),
-        include_str!("../../scripts/test-integrity.py"),
+        work.join("gate-checks.sh"),
+        format!("exec '{}' \"$@\"\n", support::gate_checks().display()),
     )
     .unwrap();
     fs::write(

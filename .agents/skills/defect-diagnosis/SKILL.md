@@ -68,7 +68,7 @@ and REV-006 Regression capture.
 ## Tools
 
 - `proptest`, already a dependency, for a property loop.
-- `python3 -I -B scripts/test-integrity.py diff` to show no existing test was
+- `bash scripts/gate-checks.sh test-integrity diff` to show no existing test was
   weakened.
 
 ## Examples

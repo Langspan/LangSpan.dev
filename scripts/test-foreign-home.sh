@@ -94,14 +94,14 @@ case $stage in
     if [ "${LANGSPAN_BENCH_DRY_RUNS:-}" = skip ]; then skip=--skip-dry-runs; fi
     cargo nextest list "$@" --message-format json >"$nextest_dir/all-tests.json"
     # shellcheck disable=SC2086 # $skip is one flag or none
-    plan=$(python3 -I -B "$policy_scripts/ci-shards.py" assign $skip --shard "$LANGSPAN_TEST_SHARD" \
+    plan=$(bash "$policy_scripts/gate-checks.sh" ci-shards assign $skip --shard "$LANGSPAN_TEST_SHARD" \
       "$nextest_dir/all-tests.json")
     expected=$(printf '%s\n' "$plan" | sed -n 1p)
     filter=$(printf '%s\n' "$plan" | sed -n 2p)
     cargo nextest list "$@" -E "$filter" --message-format json >"$nextest_dir/shard-tests.json"
-    selected=$(python3 -I -B "$policy_scripts/ci-shards.py" count "$nextest_dir/shard-tests.json")
+    selected=$(bash "$policy_scripts/gate-checks.sh" ci-shards count "$nextest_dir/shard-tests.json")
     if [ "$selected" != "$expected" ]; then
-      echo "test-foreign-home.sh: nextest selects $selected tests for shard $LANGSPAN_TEST_SHARD, but scripts/ci-shards.py assigned it $expected; its filterset doesn't mean what the script expects, so fix the script" >&2
+      echo "test-foreign-home.sh: nextest selects $selected tests for shard $LANGSPAN_TEST_SHARD, but gate-checks ci-shards assigned it $expected; its filterset doesn't mean what the command expects, so fix the command" >&2
       exit 1
     fi
     set -- "$@" -E "$filter"

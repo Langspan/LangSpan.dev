@@ -33,7 +33,7 @@ uses your sign-in and spends tokens: a trigger case costs a few cents, and a
 behavior case up to `--max-turns` turns.
 
 A behavior case pre-approves only the commands its tasks need: building and
-testing, the hot-path benchmark, `scripts/test-integrity.py`, `hyperfine`,
+testing, the hot-path benchmark, `gate-checks test-integrity`, `hyperfine`,
 and read-only `git`. Shell reading commands such as `cat` and `sed` are
 left out because they can read outside the copy; the agent reads with its
 Read, Grep and Glob tools. Building and testing still run the checked-out revision's

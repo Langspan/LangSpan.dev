@@ -7,7 +7,7 @@
 # Prints each failed test as "binary test", one per line, at most 50 (then
 # a line saying how many more). Under GitHub Actions it also writes the list
 # as the step output `failed` ($GITHUB_OUTPUT). A test that passed on a
-# retry isn't listed (scripts/flaky-tests.py names those). With no report,
+# retry isn't listed (`gate-checks flaky-tests` names those). With no report,
 # as when the job failed or timed out before the tests ended, it prints
 # nothing and exits 0: the issue then says no test was recorded.
 #

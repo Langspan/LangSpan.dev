@@ -11,5 +11,5 @@ for shard in 1 2 3 4 5 6; do
 done
 sh "$scripts/land-gate.sh"
 for shard in 1 2 3 4 5 6; do
-  python3 -I -B "$scripts/test-integrity.py" counts "$target/land-gate-shards/shard-$shard.log" --summaries 1
+  bash "$scripts/gate-checks.sh" test-integrity counts "$target/land-gate-shards/shard-$shard.log" --summaries 1
 done

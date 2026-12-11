@@ -138,7 +138,7 @@ const HOSTED_PUBLISH: [&str; 13] = [
     "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 25] = [
+const HOSTED_GATE: [&str; 22] = [
     "tools/gate-checks",
     "scripts/gate-checks.sh",
     "scripts/content-blocklist.txt",
@@ -151,7 +151,6 @@ const HOSTED_GATE: [&str; 25] = [
     ".claude/hooks",
     "scripts/check.sh",
     "scripts/test-foreign-home.sh",
-    "scripts/ci-shards.py",
     ".config/nextest.toml",
     "scripts/demo-two-developers.sh",
     "scripts/ci-changes.sh",
@@ -160,10 +159,8 @@ const HOSTED_GATE: [&str; 25] = [
     ".github/workflows/macos-postmerge.yml",
     "scripts/ci-shard-results.sh",
     ".github/workflows/test-integrity.yml",
-    "scripts/test-integrity.py",
     "scripts/verify-promotion.sh",
     "scripts/land-gate.sh",
-    "scripts/ratchets/test-integrity-requirements.txt",
 ];
 
 fn hosted_policy() -> Vec<String> {
@@ -1553,9 +1550,14 @@ impl Repo {
     fn decide(&self, event: &str, base: &str, head: &str) -> (String, String) {
         let output = self.0.with_extension("github-output");
         let _ = fs::remove_file(&output);
+        support::gate_checks();
         let out = Command::new("bash")
             .arg(root().join("scripts/ci-changes.sh"))
             .current_dir(&self.0)
+            .env(
+                "LANGSPAN_GATE_CHECKS_CACHE",
+                Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks"),
+            )
             .env("EVENT", event)
             .env("BEFORE", base)
             .env("BASE_SHA", base)
@@ -1910,6 +1912,11 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
     }
 }
 
+fn gate_checks_cache() -> PathBuf {
+    support::gate_checks();
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks")
+}
+
 /// Runs scripts/ci-shard-results.sh over `dir` with the given results;
 /// returns (success, GITHUB_OUTPUT, stderr).
 fn shard_results(dir: &Path, env: &[(&str, &str)]) -> (bool, String, String) {
@@ -1918,6 +1925,7 @@ fn shard_results(dir: &Path, env: &[(&str, &str)]) -> (bool, String, String) {
     let out = Command::new("bash")
         .arg(root().join("scripts/ci-shard-results.sh"))
         .arg(dir.join("junit"))
+        .env("LANGSPAN_GATE_CHECKS_CACHE", gate_checks_cache())
         .env("GITHUB_OUTPUT", &output)
         .env_remove("GITHUB_STEP_SUMMARY")
         .envs(env.iter().copied())
@@ -2063,6 +2071,7 @@ fn a_platform_check_passes_with_a_notice_only_when_a_newer_head_superseded_its_c
         let output = Command::new("bash")
             .arg(root().join("scripts/ci-shard-results.sh"))
             .arg(dir.join("junit"))
+            .env("LANGSPAN_GATE_CHECKS_CACHE", gate_checks_cache())
             .env_remove("GITHUB_OUTPUT")
             .env_remove("GITHUB_STEP_SUMMARY")
             .envs(env.iter().copied())
@@ -2480,15 +2489,13 @@ fn the_shard_stage_refuses_to_run_without_its_shard_and_checks_what_nextest_sele
     }
 }
 
-/// Runs scripts/ci-shards.py with `args`; returns (success, stdout, stderr).
+/// Runs `gate-checks ci-shards` with `args`; returns (success, stdout, stderr).
 /// It is a child process because CI runs it as one, from the shell.
 fn ci_shards(args: &[&std::ffi::OsStr]) -> (bool, String, String) {
-    let out = Command::new("python3")
-        .args(["-I", "-B"])
-        .arg(root().join("scripts/ci-shards.py"))
+    let out = support::gate_checks_command("ci-shards")
         .args(args)
         .output()
-        .expect("python3 runs scripts/ci-shards.py");
+        .expect("run gate-checks ci-shards");
     (
         out.status.success(),
         String::from_utf8(out.stdout).unwrap(),
@@ -2497,7 +2504,7 @@ fn ci_shards(args: &[&std::ffi::OsStr]) -> (bool, String, String) {
 }
 
 /// `cargo nextest list --message-format json` output for `binaries` of
-/// (binary id, [(test, matches)]): the fields ci-shards.py reads.
+/// (binary id, [(test, matches)]): the fields `gate-checks ci-shards` reads.
 fn nextest_list(binaries: &[(&str, &[(&str, bool)])]) -> String {
     let mut suites = serde_json::Map::new();
     for (binary, tests) in binaries {
@@ -2521,8 +2528,8 @@ fn nextest_list(binaries: &[(&str, &[(&str, bool)])]) -> String {
     serde_json::json!({"test-count": 0, "rust-suites": suites}).to_string()
 }
 
-/// Whether one filterset `ci-shards.py assign` printed selects `test` of
-/// `binary`. It reads only the three forms the script writes, joined by
+/// Whether one filterset `gate-checks ci-shards assign` printed selects `test` of
+/// `binary`. It reads only the three forms the command writes, joined by
 /// ` | `, and `none()` for a shard given nothing, so a form it doesn't know
 /// fails here.
 fn selects(filter: &str, binary: &str, test: &str) -> bool {
@@ -3090,32 +3097,6 @@ fn ci_has_one_compile_cache_and_takes_debug_info_from_cargo_toml() {
             .any(|line| line.trim() == "debug = \"line-tables-only\""),
         "Cargo.toml [profile.dev] must set debug = \"line-tables-only\": {dev}"
     );
-}
-
-#[test]
-fn impacted_target_selector_passes_its_python_unit_and_parity_tests() {
-    let out = Command::new("python3")
-        .args([
-            "-I",
-            "-B",
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "tests/ci_workflows",
-            "-p",
-            "test_*.py",
-        ])
-        .current_dir(root())
-        .output()
-        .expect("python3 runs selector unit tests");
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert!(out.status.success(), "{report}");
-    assert!(!report.contains("Ran 0 tests"), "{report}");
 }
 
 #[test]
@@ -3816,24 +3797,25 @@ fn temp_dir(name: &str) -> PathBuf {
     support::scratch_dir(&format!("c-{label}"))
 }
 
-/// Runs scripts/flaky-tests.py on `junit` and returns (stdout, summary,
+/// Runs `gate-checks flaky-tests` on `junit` and returns (stdout, summary,
 /// GITHUB_OUTPUT).
 fn flaky_report(junit: &Path) -> (String, String, String) {
     let dir = temp_dir("flaky-report");
     let summary = dir.join("summary.md");
     let output = dir.join("output");
-    let out = Command::new("python3")
-        .args(["-I", "-B"])
-        .arg(root().join("scripts/flaky-tests.py"))
+    let out = support::gate_checks_command("flaky-tests")
         .arg(junit)
         .env("GITHUB_STEP_SUMMARY", &summary)
         .env("GITHUB_OUTPUT", &output)
         .output()
-        .expect("python3 runs scripts/flaky-tests.py");
+        .expect("run gate-checks flaky-tests");
     let read_or_empty = |p: &Path| fs::read_to_string(p).unwrap_or_default();
     let result = (read_or_empty(&summary), read_or_empty(&output));
     let _ = fs::remove_dir_all(&dir);
-    assert!(out.status.success(), "flaky-tests.py failed: {out:?}");
+    assert!(
+        out.status.success(),
+        "gate-checks flaky-tests failed: {out:?}"
+    );
     (String::from_utf8(out.stdout).unwrap(), result.0, result.1)
 }
 
@@ -3941,7 +3923,7 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
         "\n          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'macOS' && needs.macos-result.result) || ((needs.trunk-decisions.result == 'failure' || needs.trunk-typescript.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}\n",
         "\n          RUN_ID: ${{ inputs.main_red_run || github.run_id }}\n",
         "\n          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}\n",
-        "\n        run: python3 -I -B scripts/ci-main-red.py",
+        "\n        run: bash scripts/gate-checks.sh ci-main-red",
     ] {
         assert!(report.contains(line), "main-red lacks {line}");
     }
@@ -3951,7 +3933,7 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
                 "if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform"
             )
             .count(),
-        2,
+        3,
         "{report}"
     );
     let permissions = report.split("    permissions:\n").nth(1).unwrap();
@@ -3987,6 +3969,54 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
 }
 
 #[test]
+fn every_job_that_runs_gate_checks_installs_the_toolchain_first() {
+    for (name, jobs) in [
+        (
+            "check.yml",
+            &[
+                "linux",
+                "linux-tests",
+                "linux-result",
+                "macos-tests",
+                "macos-result",
+                "main-red",
+            ][..],
+        ),
+        (
+            "macos-postmerge.yml",
+            &["macos-tests", "macos-result", "main-red"][..],
+        ),
+    ] {
+        let text = workflow(name);
+        for id in jobs {
+            let body = job(&text, id);
+            let first = [
+                "bash scripts/gate-checks.sh ",
+                "bash scripts/ci-shard-results.sh ",
+            ]
+            .iter()
+            .filter_map(|call| body.find(call))
+            .min()
+            .unwrap_or_else(|| panic!("{name} {id} runs no gate-checks"));
+            let install = body
+                .find("rustup toolchain install\n")
+                .unwrap_or_else(|| panic!("{name} {id} installs no toolchain"));
+            assert!(
+                install < first,
+                "{name} {id} runs gate-checks before it installs"
+            );
+            assert!(
+                body.contains("actions/checkout@"),
+                "{name} {id} checks out nothing to build"
+            );
+        }
+        for python in ["flaky-tests.py", "slow-tests.py", "ci-main-red.py"] {
+            assert!(!text.contains(python), "{name} still runs {python}");
+        }
+    }
+}
+
+#[test]
 fn rerun_failed_reruns_a_finished_push_run_on_main_once_and_runs_no_repository_code() {
     let text = workflow("rerun-failed.yml");
     for line in [
@@ -4008,11 +4038,24 @@ fn rerun_failed_reruns_a_finished_push_run_on_main_once_and_runs_no_repository_c
     assert!(!text.contains("actions/checkout"), "{text}");
     assert!(!text.contains("run: ${{"), "{text}");
     assert_eq!(text.matches("${{ inputs.run_id }}").count(), 2, "{text}");
-    let script = fs::read_to_string(root().join("scripts/ci-main-red.py")).unwrap();
-    assert!(script.contains("RERUN_WORKFLOW = \"rerun-failed.yml\"\n"));
+    let run = main_red(
+        "macOS",
+        "failure",
+        false,
+        &[
+            ("api/repos_o_r_actions_jobs_2_logs", &upload_timeout_log()),
+            ("junit-macos-1/junit.xml", PASSING_JUNIT),
+        ],
+    );
+    assert!(
+        run.calls
+            .contains("\nworkflow run rerun-failed.yml --repo o/r --ref main -f run_id=200\n"),
+        "{}",
+        run.calls
+    );
 }
 
-/// What one run of scripts/ci-main-red.py did against the gh stub.
+/// What one run of `gate-checks ci-main-red` did against the gh stub.
 struct MainRed {
     ok: bool,
     stdout: String,
@@ -4045,7 +4088,7 @@ impl MainRed {
     }
 }
 
-/// Runs scripts/ci-main-red.py with tests/fixtures/ci-main-red/gh first on
+/// Runs `gate-checks ci-main-red` with tests/fixtures/ci-main-red/gh first on
 /// PATH, for run 200 of repository o/r. `files` go into the stub's override
 /// directory (the open issues are `issue-list.json`). A process test: what
 /// it verifies is the script driving a child gh and what it hands to it.
@@ -4076,9 +4119,7 @@ fn main_red_with(
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let log = dir.join("calls");
     let summary = dir.join("summary.md");
-    let out = Command::new("python3")
-        .args(["-I", "-B"])
-        .arg(root().join("scripts/ci-main-red.py"))
+    let out = support::gate_checks_command("ci-main-red")
         .env("PATH", path)
         .env("GH_STUB_FIXTURES", &fixtures)
         .env("GH_STUB_OVERRIDE", &over)
@@ -4093,7 +4134,7 @@ fn main_red_with(
         .envs(env.iter().copied())
         .env_remove("GH_TOKEN")
         .output()
-        .expect("python3 runs scripts/ci-main-red.py");
+        .expect("run gate-checks ci-main-red");
     let read_or_empty = |p: &Path| fs::read_to_string(p).unwrap_or_default();
     let run = MainRed {
         ok: out.status.success(),
@@ -4560,9 +4601,7 @@ fn a_report_says_what_it_could_not_find_rather_than_failing() {
     );
     assert!(!run.stdout.contains("No failed test was recorded"));
 
-    let out = Command::new("python3")
-        .args(["-I", "-B"])
-        .arg(root().join("scripts/ci-main-red.py"))
+    let out = support::gate_checks_command("ci-main-red")
         .env("PLATFORM", "macOS")
         .env("RESULT", "failure")
         .env("RUN_ID", "200; rm -rf /")
@@ -4938,33 +4977,6 @@ fn check_sh_ignores_a_process_it_did_not_start_that_names_the_target_directory()
     let _ = peer_shell_running_du_like_command.wait();
     assert_eq!((ok, stderr.as_str()), (true, ""));
     let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn linux_test_shards_run_the_parse_engine_cases_of_test_integrity_and_fail_without_its_venv() {
-    let check = workflow("check.yml");
-    let shard = job(&check, "linux-tests");
-    for line in [
-        "        env:\n          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv\n        run: python3 -I -B scripts/test-integrity.py setup\n",
-        "      - name: Run this shard of the tests\n        env:\n          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv\n          LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV: \"1\"\n",
-    ] {
-        assert!(shard.contains(line), "linux-tests lacks {line}");
-    }
-    let setup = shard.find("scripts/test-integrity.py setup").unwrap();
-    assert!(
-        setup < shard.find("name: Run this shard of the tests").unwrap(),
-        "linux-tests installs the parse engine after its tests ran"
-    );
-    let tests = read("tests/test_integrity.py");
-    assert!(
-        tests.contains("os.environ.get(\"LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV\") == \"1\"")
-            && tests.contains("@unittest.skipIf(VENV is None and not REQUIRE_VENV, NO_VENV)"),
-        "tests/test_integrity.py no longer fails its parse engine cases when CI requires the venv"
-    );
-    assert!(
-        !job(&check, "macos-tests").contains("LANGSPAN_TEST_INTEGRITY_REQUIRE_VENV"),
-        "only the Linux shards require the parse engine venv"
-    );
 }
 
 #[test]
@@ -6676,7 +6688,7 @@ fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_m
         "          WORKFLOW: macos-postmerge.yml\n",
         "          TESTED_SHA: ${{ needs.resolve.outputs.sha }}\n",
         "          DRY_RUN: \"false\"\n",
-        "run: python3 -I -B scripts/ci-main-red.py",
+        "run: bash scripts/gate-checks.sh ci-main-red",
     ] {
         assert!(red.contains(part), "main-red lacks {part}: {red}");
     }
@@ -6920,16 +6932,28 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
     };
     let choose = position("name: Choose the checker\n");
     let setup = position("name: Install the parse engine\n");
+    let build = position("name: Build the base's gate-checks\n");
     let diff = position("id: diff\n");
-    assert!(choose < setup && setup < diff, "{check}");
+    assert!(
+        choose < setup && setup < diff && choose < build && build < diff,
+        "{check}"
+    );
     for part in [
+        "git cat-file -e \"$BASE_SHA:tools/gate-checks/src/hosted/test_integrity.rs\"",
+        "git worktree add --detach \"$root\" \"$BASE_SHA\"",
         "git show \"$BASE_SHA:scripts/test-integrity.py\" > \"$checker\"",
         "git show \"$BASE_SHA:scripts/ratchets/test-integrity-requirements.txt\" > \"$requirements\"",
         "has '--require-parse'",
-        "echo \"mode=$mode\" >> \"$GITHUB_OUTPUT\"",
+        "echo \"mode=$mode\"",
+        "echo \"root=$root\"",
     ] {
-        assert!(steps[choose].contains(part), "{}", steps[choose]);
+        assert!(steps[choose].contains(part), "{part}\n{}", steps[choose]);
     }
+    assert!(
+        !steps[choose].contains("cp scripts/"),
+        "a base with no checker must not run this commit's Python copy:\n{}",
+        steps[choose]
+    );
     assert!(
         steps[setup].contains(
             "run: python3 -I -B \"$RUNNER_TEMP/test-integrity/test-integrity.py\" setup\n"
@@ -6951,26 +6975,44 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
         steps[setup]
     );
     for part in [
+        "if: steps.checker.outputs.mode == 'rust'\n",
+        "ROOT: ${{ steps.checker.outputs.root }}\n",
+        "cd \"$ROOT\"\n",
+        "rustup toolchain install\n",
+        "bash scripts/gate-checks.sh --binary\n",
+    ] {
+        assert!(steps[build].contains(part), "{part}\n{}", steps[build]);
+    }
+    for part in [
         "MODE: ${{ steps.checker.outputs.mode }}\n",
+        "ROOT: ${{ steps.checker.outputs.root }}\n",
         "strict=--require-parse\n",
         "if [ \"$MODE\" = legacy ]; then strict=; fi\n",
         "diff --base \"$BASE_SHA\" $strict --json \"$out\"",
+        "bash \"$ROOT/scripts/gate-checks.sh\" test-integrity diff --base \"$BASE_SHA\" --require-parse --json \"$out\"",
     ] {
-        assert!(steps[diff].contains(part), "{}", steps[diff]);
+        assert!(steps[diff].contains(part), "{part}\n{}", steps[diff]);
     }
     assert!(
         steps[diff]
             .contains("if [ \"$rc\" -ne 0 ] && [ \"$rc\" -ne 1 ]; then\n            exit \"$rc\"")
     );
-    let script = read("scripts/test-integrity.py");
     for marker in ["--json", "author_association", "--require-parse"] {
         assert!(
-            steps[choose].contains(&format!("has '{marker}'")) && script.contains(marker),
+            steps[choose].contains(&format!("has '{marker}'")),
             "the checker no longer contains {marker:?}, so CI would refuse every pull request's base"
         );
     }
-    let requirements = read("scripts/ratchets/test-integrity-requirements.txt");
-    assert!(requirements.contains("--hash=sha256:"), "{requirements}");
+    let rust = read("tools/gate-checks/src/hosted/test_integrity.rs");
+    for marker in [
+        "--require-parse",
+        "--json",
+        "\"approval\"",
+        "\"merge-group-pr\"",
+        "\"fence\"",
+    ] {
+        assert!(rust.contains(marker), "the Rust checker lost {marker:?}");
+    }
     let tier1 = read("tools/gate-checks/src/cmd/tier1.rs");
     assert!(
         !tier1.contains("require-parse") && !tier1.contains("REQUIRE_PARSE"),
@@ -6978,11 +7020,23 @@ fn ci_runs_the_parse_engine_with_require_parse_and_tier1_never_does() {
     );
 }
 
+struct Chosen {
+    ok: bool,
+    mode: String,
+    root: String,
+    rust_checker: String,
+    chosen: String,
+    log: String,
+}
+
+const RUST_CHECKER: &str = "tools/gate-checks/src/hosted/test_integrity.rs";
+
 fn run_choose_checker_step_over_base(
     base: Option<&str>,
     requirements: bool,
     unfetched_base: bool,
-) -> (bool, String, String, String) {
+    rust_base: Option<&str>,
+) -> Chosen {
     let text = workflow("test-integrity.yml");
     let check = job(&text, "test-integrity");
     let step = steps(&check)
@@ -7010,17 +7064,21 @@ fn run_choose_checker_step_over_base(
             .unwrap();
         }
     }
+    if let Some(body) = rust_base {
+        fs::create_dir_all(repo.0.join("tools/gate-checks/src/hosted")).unwrap();
+        fs::write(repo.0.join(RUST_CHECKER), body).unwrap();
+    }
     let base_sha = repo.commit("README");
     fs::create_dir_all(repo.0.join("scripts/ratchets")).unwrap();
+    fs::create_dir_all(repo.0.join("tools/gate-checks/src/hosted")).unwrap();
     fs::write(
         repo.0.join("scripts/test-integrity.py"),
         "the pull request's own copy --require-parse --json author_association\n",
     )
     .unwrap();
     fs::write(
-        repo.0
-            .join("scripts/ratchets/test-integrity-requirements.txt"),
-        "pull request\n",
+        repo.0.join(RUST_CHECKER),
+        "the pull request's own Rust checker\n",
     )
     .unwrap();
     let temp = repo.0.join("runner-temp");
@@ -7044,61 +7102,105 @@ fn run_choose_checker_step_over_base(
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
-    let mode = fs::read_to_string(&output).unwrap_or_default();
-    let chosen =
-        fs::read_to_string(temp.join("test-integrity/test-integrity.py")).unwrap_or_default();
-    let log = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    (out.status.success(), mode.trim().to_owned(), chosen, log)
+    let written = fs::read_to_string(&output).unwrap_or_default();
+    let field = |key: &str| {
+        written
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{key}=")))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let root = field("root");
+    Chosen {
+        ok: out.status.success(),
+        mode: field("mode"),
+        rust_checker: fs::read_to_string(Path::new(&root).join(RUST_CHECKER)).unwrap_or_default(),
+        root,
+        chosen: fs::read_to_string(temp.join("test-integrity/test-integrity.py"))
+            .unwrap_or_default(),
+        log: format!(
+            "{written}{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    }
 }
 
 #[test]
 fn test_integrity_never_judges_a_pull_request_with_its_own_checker_when_the_base_has_one() {
+    let base_rust = "the base's Rust checker\n";
     let new = "base parse checker --json author_association --require-parse\n";
-    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(Some(new), true, false);
+    for python in [None, Some(new)] {
+        let c = run_choose_checker_step_over_base(python, python.is_some(), false, Some(base_rust));
+        assert!(c.ok && c.mode == "rust", "{}", c.log);
+        assert!(
+            c.root.ends_with("/runner-temp/test-integrity-base"),
+            "{}",
+            c.log
+        );
+        assert_eq!(
+            c.rust_checker, base_rust,
+            "the base worktree must hold the base's checker, not the pull request's: {}",
+            c.log
+        );
+        assert!(c.chosen.is_empty(), "{}", c.log);
+        assert!(
+            c.log.contains("gate-checks test-integrity at the base"),
+            "{}",
+            c.log
+        );
+        assert!(!c.log.contains("::warning"), "{}", c.log);
+    }
+
+    let c = run_choose_checker_step_over_base(Some(new), true, false, None);
     assert!(
-        ok && mode == "mode=parse" && chosen == new,
-        "{mode} {chosen} {log}"
+        c.ok && c.mode == "parse" && c.root.is_empty() && c.chosen == new,
+        "{}",
+        c.log
     );
 
     let old = "base union checker --json --src-prefix=a/ author_association\n";
-    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(Some(old), false, false);
+    let c = run_choose_checker_step_over_base(Some(old), false, false, None);
+    assert!(c.ok && c.mode == "legacy" && c.chosen == old, "{}", c.log);
     assert!(
-        ok && mode == "mode=legacy" && chosen == old,
-        "{mode} {chosen} {log}"
-    );
-    assert!(
-        log.contains("::warning title=Test integrity on the base's older checker::"),
-        "{log}"
+        c.log
+            .contains("::warning title=Test integrity on the base's older checker::"),
+        "{}",
+        c.log
     );
 
     let unusable = "a checker with none of the options\n";
-    let (ok, mode, _, log) = run_choose_checker_step_over_base(Some(unusable), false, false);
-    assert!(!ok && mode.is_empty(), "{mode} {log}");
+    let c = run_choose_checker_step_over_base(Some(unusable), false, false, None);
+    assert!(!c.ok && c.mode.is_empty(), "{}", c.log);
     assert!(
-        log.contains("::error title=Test integrity checker unusable::"),
-        "{log}"
+        c.log
+            .contains("::error title=Test integrity checker unusable::"),
+        "{}",
+        c.log
     );
-    assert!(!log.contains("own copy runs"), "{log}");
+    assert!(!c.log.contains("gate-checks runs"), "{}", c.log);
 
-    let (ok, mode, _, log) = run_choose_checker_step_over_base(None, false, true);
-    assert!(!ok && mode.is_empty(), "{mode} {log}");
+    let c = run_choose_checker_step_over_base(None, false, true, None);
+    assert!(!c.ok && c.mode.is_empty(), "{}", c.log);
     assert!(
-        log.contains("::error title=Test integrity base missing::"),
-        "{log}"
+        c.log
+            .contains("::error title=Test integrity base missing::"),
+        "{}",
+        c.log
     );
 
-    let (ok, mode, chosen, log) = run_choose_checker_step_over_base(None, false, false);
-    assert!(
-        ok && mode == "mode=parse" && chosen.starts_with("the pull request's own copy"),
-        "{mode} {log}"
+    let c = run_choose_checker_step_over_base(None, false, false, None);
+    assert!(c.ok && c.mode == "rust" && c.chosen.is_empty(), "{}", c.log);
+    assert_eq!(
+        c.rust_checker, "the pull request's own Rust checker\n",
+        "{}",
+        c.log
     );
     assert!(
-        log.contains("::warning title=Test integrity on this commit's checker::"),
-        "{log}"
+        c.log
+            .contains("::warning title=Test integrity on this commit's checker::"),
+        "{}",
+        c.log
     );
 }
 
@@ -7215,6 +7317,16 @@ const TRUNK_BRANCH_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
 const TRUNK_REF_LOOKUP_FAILS: &str = "fail";
 
 fn run_approval_step(repo: &Repo, base: &str, group: &str, a: &Approval) -> (bool, String, String) {
+    run_approval_step_in("parse", repo, base, group, a)
+}
+
+fn run_approval_step_in(
+    mode: &str,
+    repo: &Repo,
+    base: &str,
+    group: &str,
+    a: &Approval,
+) -> (bool, String, String) {
     let text = workflow("test-integrity.yml");
     let step = steps(&job(&text, "test-integrity"))
         .into_iter()
@@ -7238,12 +7350,22 @@ fn run_approval_step(repo: &Repo, base: &str, group: &str, a: &Approval) -> (boo
     )
     .unwrap();
     fs::write(temp.join("test-integrity-findings.txt"), "a flagged test\n").unwrap();
+    let log = temp.join("gh.log");
+    let root = temp.join("base");
+    fs::create_dir_all(root.join("scripts")).unwrap();
+    fs::write(
+        root.join("scripts/gate-checks.sh"),
+        format!(
+            "[ \"$1\" = test-integrity ] || exit 9\nshift\necho \"gate-checks $1\" >> '{log}'\ncase \"$1\" in\n  fence) cat \"$2\" ;;\n  merge-group-pr) echo 7 ;;\n  *) echo 'no approval'; exit 1 ;;\nesac\n",
+            log = log.display()
+        ),
+    )
+    .unwrap();
     let pr = format!(
         r#"{{"head":{{"sha":"{}","ref":"{}","repo":{{"full_name":"{}"}}}},"base":{{"ref":"{}"}},"user":{{"login":"owner"}}}}"#,
         a.head_sha, a.head_ref, a.head_repo, a.base_ref
     );
     fs::write(temp.join("pr-fixture.json"), pr).unwrap();
-    let log = temp.join("gh.log");
     support::write_executable(
         bin.join("gh"),
         format!(
@@ -7299,6 +7421,8 @@ fn run_approval_step(repo: &Repo, base: &str, group: &str, a: &Approval) -> (boo
             },
         )
         .env("COUNT", "1")
+        .env("MODE", mode)
+        .env("ROOT", &root)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
@@ -7315,6 +7439,36 @@ fn run_approval_step(repo: &Repo, base: &str, group: &str, a: &Approval) -> (boo
         ),
         calls,
     )
+}
+
+#[test]
+fn test_integrity_runs_the_base_gate_checks_for_every_checker_call_in_rust_mode() {
+    let repo = Repo::new();
+    fs::create_dir_all(repo.0.join(".langspan")).unwrap();
+    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "trunk"}"#).unwrap();
+    let base = repo.commit("README");
+    let head = repo.commit("tests/changed.rs");
+    let plain = Approval {
+        event: "pull_request",
+        head_ref: "feature".into(),
+        head_sha: head.clone(),
+        head_repo: "acme/shop",
+        base_ref: "main",
+        compare: "behind",
+        trunk_ref: TRUNK_BRANCH_SHA,
+    };
+    let (ok, summary, calls) = run_approval_step_in("rust", &repo, &base, &head, &plain);
+    assert!(!ok, "{summary}");
+    assert!(
+        summary.contains("failing until a collaborator"),
+        "{summary}"
+    );
+    assert!(summary.contains("a flagged test"), "{summary}");
+    assert!(calls.contains("gate-checks approval\n"), "{calls}");
+    assert!(calls.contains("gate-checks fence\n"), "{calls}");
+    let (ok, summary, calls) = run_approval_step_in("parse", &repo, &base, &head, &plain);
+    assert!(!ok, "{summary}");
+    assert!(!calls.contains("gate-checks"), "{calls}");
 }
 
 #[test]

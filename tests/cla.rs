@@ -1,10 +1,10 @@
 #![cfg(unix)]
 //! The contributor license agreement check (issue #539): .github/workflows/cla.yml
-//! runs for every pull request, forks included, and scripts/cla.py records
+//! runs for every pull request, forks included, and `gate-checks cla` records
 //! each signature on the `cla-signatures` branch and decides the `CLA`
 //! status.
 //!
-//! The script runs here with python3 against a real bare Git repository as
+//! The command runs here against a real bare Git repository as
 //! the remote, since storing a signature is a Git fetch, commit and push;
 //! the pull request, its commits and its comments are written as the files
 //! the workflow fetches with `gh api`.
@@ -27,14 +27,11 @@ fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The sign line, read from the script that owns it.
+const SIGN_LINE: &str =
+    "I have read and agree to the LangSpan Individual Contributor License Agreement.";
+
 fn sign_line() -> String {
-    let script = fs::read_to_string(root().join("scripts/cla.py")).unwrap();
-    let line = script
-        .lines()
-        .find_map(|l| l.strip_prefix("SIGN_LINE = \""))
-        .expect("scripts/cla.py defines SIGN_LINE");
-    line.trim_end_matches('"').to_string()
+    SIGN_LINE.to_string()
 }
 
 struct Remote(PathBuf);
@@ -86,13 +83,13 @@ impl Remote {
         self.0.join("remote.git")
     }
 
-    /// Runs the script once for pull request 7, opened by AUTHOR from outside
+    /// Runs the check once for pull request 7, opened by AUTHOR from outside
     /// the organization.
     fn check(&self, author: Value, commits: &[Value], comments: &[Value]) -> (bool, Value, String) {
         self.run(&pull(author, "NONE", commits.len()), commits, comments, "")
     }
 
-    /// Runs the script once, in a work directory of its own as each CI run
+    /// Runs the check once, in a work directory of its own as each CI run
     /// has. Returns its exit success, the status it printed and stderr.
     fn run(
         &self,
@@ -120,9 +117,7 @@ impl Remote {
         fs::write(run.join("commits.jsonl"), lines(commits)).unwrap();
         fs::write(run.join("comments.jsonl"), lines(comments)).unwrap();
         fs::write(run.join("permission.json"), permission.to_string()).unwrap();
-        let out = Command::new("python3")
-            .args(["-I", "-B"])
-            .arg(root().join("scripts/cla.py"))
+        let out = support::gate_checks_command("cla")
             .arg("--pull")
             .arg(run.join("pull.json"))
             .arg("--commits")
@@ -141,7 +136,7 @@ impl Remote {
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
-            .expect("python3 runs scripts/cla.py");
+            .expect("gate-checks cla runs");
         let stdout = String::from_utf8_lossy(&out.stdout);
         let status = serde_json::from_str(stdout.trim()).unwrap_or(Value::Null);
         (
@@ -403,7 +398,7 @@ fn more_commits_than_were_read_is_an_error_not_a_status() {
 }
 
 /// The workflow's own text, read as data: it runs for fork pull requests,
-/// never on their code, and uses the script's sign line and files.
+/// never on their code, and uses the check's sign line and files.
 #[test]
 fn the_workflow_runs_on_fork_pull_requests_without_their_code() {
     let text = fs::read_to_string(root().join(".github/workflows/cla.yml")).unwrap();
@@ -433,6 +428,8 @@ fn the_workflow_runs_on_fork_pull_requests_without_their_code() {
     assert!(!text.contains(".head.ref") && !text.contains("head_ref"));
     assert!(!text.contains("github.event.pull_request.head"));
     assert!(text.contains("persist-credentials: false"));
+    assert!(text.contains("bash scripts/gate-checks.sh cla --pull"));
+    assert!(!text.contains("cla.py"));
     assert!(text.contains(&format!(
         "contains(github.event.comment.body, '{}')",
         sign_line()
@@ -450,4 +447,40 @@ fn the_workflow_runs_on_fork_pull_requests_without_their_code() {
             "{doc} does not quote the sign line"
         );
     }
+}
+
+#[test]
+fn missing_arguments_or_a_garbled_input_file_exit_non_zero_without_a_status() {
+    let out = support::gate_checks_command("cla")
+        .args(["--pull", "x.json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(out.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("the following arguments are required"),
+        "{out:?}"
+    );
+
+    let remote = Remote::new();
+    let garbled = remote.0.join("garbled.json");
+    fs::write(&garbled, "{\"number\": 7,").unwrap();
+    let out = support::gate_checks_command("cla")
+        .arg("--pull")
+        .arg(&garbled)
+        .args(["--commits", "/dev/null", "--comments", "/dev/null", "--cla"])
+        .arg(remote.0.join("CLA.md"))
+        .arg("--work")
+        .arg(remote.0.join("work"))
+        .arg("--remote")
+        .arg(remote.bare())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(out.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).starts_with("cla: "),
+        "{out:?}"
+    );
+    assert_eq!(remote.stored(), None);
 }

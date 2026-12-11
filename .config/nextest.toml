@@ -6,7 +6,7 @@
 # the JUnit report. Retries come from NEXTEST_RETRIES, which check.yml sets
 # by event: none on a pull request, so a flaky test shows, and 2 in the
 # merge queue and on main, where a test that passes on a later try is named
-# by scripts/flaky-tests.py. A test that fails every try fails the run.
+# by `gate-checks flaky-tests`. A test that fails every try fails the run.
 # The local landing gate and the release proof (scripts/land-gate.sh) set
 # none: there a test runs once, and a flaky one fails the landing.
 nextest-version = { required = "0.9.152" }
@@ -44,7 +44,7 @@ leak-timeout = { period = "1s", result = "fail" }
 # benchmark: the longest took 67 s on an Apple M-series laptop, and they ran
 # several times slower on CI's macOS runner. They are killed after 8 minutes.
 # They start first, with the `slow_` tests, so that a CI shard
-# (scripts/ci-shards.py) doesn't end waiting on one that started last.
+# (gate-checks ci-shards) doesn't end waiting on one that started last.
 [[profile.default.overrides]]
 filter = "binary(benchmark_harness)"
 slow-timeout = { period = "120s", terminate-after = 4 }
@@ -56,7 +56,7 @@ priority = 50
 
 [profile.ci]
 failure-output = "immediate-final"
-# target/nextest/<profile>/junit.xml, read by scripts/flaky-tests.py.
+# target/nextest/<profile>/junit.xml, read by `gate-checks flaky-tests`.
 junit.path = "junit.xml"
 
 # A pull request's fast lane: every unit test, every test of the two pure

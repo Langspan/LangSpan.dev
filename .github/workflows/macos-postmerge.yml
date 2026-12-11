@@ -11,7 +11,7 @@ run-name: macOS post-merge${{ inputs.sha && format(' {0}', inputs.sha) || '' }}
 # that commit. No separate soak job exists; this post-merge macOS full suite is
 # the soak. @next and @latest publish only a commit with a green run here
 # (scripts/green-sha.sh), and job main-red opens, updates or closes the
-# macOS main-red issue (scripts/ci-main-red.py), which stops landings
+# macOS main-red issue (`gate-checks ci-main-red`), which stops landings
 # while it is open.
 on:
   push:
@@ -265,7 +265,7 @@ jobs:
         run: sh scripts/check.sh
       - name: Name the tests that passed only on retry
         if: always()
-        run: python3 -I -B scripts/flaky-tests.py "target/nextest/$NEXTEST_PROFILE/junit.xml"
+        run: bash scripts/gate-checks.sh flaky-tests "target/nextest/$NEXTEST_PROFILE/junit.xml"
       - name: Keep the JUnit report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -295,6 +295,12 @@ jobs:
         with:
           pattern: junit-macos-*
           path: ${{ runner.temp }}/junit
+      - name: Install the toolchain from rust-toolchain.toml
+        if: needs.macos-tests.result != 'skipped'
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustc --version
       - name: Pass only when the build and every shard passed
         id: result
         env:
@@ -332,6 +338,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup --version
+          rustup toolchain install
+          rustc --version
       - name: Open, update or close the macOS main-red issue
         env:
           GH_TOKEN: ${{ github.token }}
@@ -343,4 +354,4 @@ jobs:
           REPO: ${{ github.repository }}
           SERVER_URL: ${{ github.server_url }}
           DRY_RUN: "false"
-        run: python3 -I -B scripts/ci-main-red.py
+        run: bash scripts/gate-checks.sh ci-main-red

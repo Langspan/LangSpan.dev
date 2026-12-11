@@ -77,7 +77,7 @@ select_targets=
 select_filter=
 select_reason="full: conservative fallback to full suite"
 if [ -n "$from" ]; then
-  if sel_out=$(python3 -I -B "$here/ci-shards.py" select --event "$EVENT" --root . --format github --paths-file - <<< "$changed"); then
+  if sel_out=$(bash "$here/gate-checks.sh" ci-shards select --event "$EVENT" --root . --format github --paths-file - <<< "$changed"); then
     while IFS='=' read -r k v; do
       case "$k" in
         select_mode) select_mode=$v ;;
@@ -93,7 +93,7 @@ if [ -n "$from" ]; then
     select_reason="full: selector exited non-zero; conservative fallback to full suite"
   fi
 else
-  if sel_out=$(python3 -I -B "$here/ci-shards.py" select --event "$EVENT" --root . --format github); then
+  if sel_out=$(bash "$here/gate-checks.sh" ci-shards select --event "$EVENT" --root . --format github); then
     while IFS='=' read -r k v; do
       case "$k" in
         select_mode) select_mode=$v ;;

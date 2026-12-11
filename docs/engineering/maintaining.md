@@ -13,7 +13,7 @@ Put each fact in one place and link to it from the others.
 | Principles, with their acceptance criteria | [the engineering standard](../engineering-standard.md) and [engineering practice](../engineering.md) | On demand. |
 | Methods for a kind of task | `.agents/skills/NAME/SKILL.md` | When the task matches the skill's description. |
 | Detailed references for one skill | `.agents/skills/NAME/references/` | When the skill links to them. |
-| Deterministic tools | `scripts/`, such as `scripts/test-integrity.py` | When a skill runs them. |
+| Deterministic tools | `scripts/` and `tools/gate-checks`, such as `gate-checks test-integrity` | When a skill runs them. |
 | Sources and reported figures | [the source registry](sources.md) | On demand. |
 | Evaluations | `benchmarks/skills/` | When someone measures the skills. |
 

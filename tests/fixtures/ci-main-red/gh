@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# A stand-in for gh, for the scripts/ci-main-red.py tests in
-# tests/ci_workflows.rs, which copies it onto PATH. Every call is appended
-# to $GH_STUB_LOG, and what a write reads on stdin to $GH_STUB_LOG.body.
+# A stand-in for gh, for the `gate-checks ci-main-red` tests in
+# tests/ci_workflows.rs and tools/gate-checks/tests/ci_main_red.rs, which
+# copy it onto PATH. Every call is appended to $GH_STUB_LOG, and what a write
+# reads on stdin to $GH_STUB_LOG.body.
 # `gh api PATH` prints the file api/<PATH up to "?", with / . = turned into
 # _>; `gh issue list` prints issue-list.json; `gh run download --pattern P
 # --dir D` copies each fixture directory matching P into D, or fails with

@@ -60,7 +60,7 @@ Changing a shared response or an admission lifecycle? Map what each consumer can
   protocol version's shape; `tests/cli_golden.rs` pins help and usage text.
 - `cargo mutants`, if installed, for mutations; otherwise break the code by
   hand in a scratch copy.
-- `python3 -I -B scripts/test-integrity.py diff`.
+- `bash scripts/gate-checks.sh test-integrity diff`.
 
 ## Examples
 

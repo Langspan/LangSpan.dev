@@ -442,11 +442,7 @@ fn record(fields: &[(&str, Value)]) -> String {
     format!("{{{}}}", body.join(","))
 }
 
-fn integrity_record(base: &str, policy: &Path) -> Option<String> {
-    let script = policy.join("scripts/test-integrity.py");
-    if !script.is_file() {
-        return None;
-    }
+fn integrity_record(base: &str) -> Option<String> {
     let error = |text: String| {
         record(&[
             ("event", json!("test-integrity")),
@@ -463,11 +459,13 @@ fn integrity_record(base: &str, policy: &Path) -> Option<String> {
         return Some(error(e.to_string()));
     }
     let out_path = dir.join("findings.json");
+    let checker = match std::env::current_exe() {
+        Ok(path) => path,
+        Err(e) => return Some(error(e.to_string())),
+    };
     let argv = vec![
-        "python3".to_owned(),
-        "-I".to_owned(),
-        "-B".to_owned(),
-        script.to_string_lossy().into_owned(),
+        checker.to_string_lossy().into_owned(),
+        "test-integrity".to_owned(),
         "diff".to_owned(),
         "--base".to_owned(),
         base.to_owned(),
@@ -566,8 +564,8 @@ fn run() -> Result<(), String> {
     );
     let (remote, _) = land_target(&policy)?;
     let integrity = {
-        let (base, policy) = (base.clone(), policy.clone());
-        std::thread::spawn(move || integrity_record(&base, &policy))
+        let base = base.clone();
+        std::thread::spawn(move || integrity_record(&base))
     };
     let (sender, results) = mpsc::channel();
     {
@@ -634,7 +632,7 @@ pub fn main(args: &[String]) -> i32 {
         [] => failed(run()),
         [flag, paths @ ..] if flag == "--plan" => failed(print_plan(paths)),
         [flag, base] if flag == "--integrity-record" => {
-            if let Some(line) = integrity_record(base, &policy()) {
+            if let Some(line) = integrity_record(base) {
                 println!("{line}");
             }
             0

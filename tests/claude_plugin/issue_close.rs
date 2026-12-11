@@ -3,7 +3,7 @@ use crate::support;
 use serde_json::{Value, json};
 use std::{fs, path::Path, path::PathBuf, process::Command};
 
-const HOOK: &str = ".claude/hooks/issue-close.py";
+const HOOK: &str = ".claude/hooks/issue-close.sh";
 
 struct Fixture {
     root: PathBuf,
@@ -86,9 +86,7 @@ exec /usr/bin/git "$@"
     fn run_raw(&self, stdin: &str, env: &[(&str, String)]) -> (String, Vec<String>) {
         let log = self.root.join("gh.log");
         let _ = fs::remove_file(&log);
-        let mut child = Command::new("python3")
-            .args(["-I", "-B"])
-            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join(HOOK))
+        let mut child = support::gate_checks_command("issue-close")
             .env(
                 "PATH",
                 format!("{}:/usr/bin:/bin", self.root.join("bin").display()),
@@ -106,11 +104,219 @@ exec /usr/bin/git "$@"
         let output = child.wait_with_output().unwrap();
         assert!(output.status.success(), "{output:?}");
         let calls = fs::read_to_string(&log).unwrap_or_default();
-        (
-            String::from_utf8(output.stdout).unwrap(),
-            calls.lines().map(str::to_owned).collect(),
-        )
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        if !stdout.is_empty() || !calls.is_empty() {
+            let probe = self.root.join("probe");
+            fs::create_dir_all(probe.join("scripts")).unwrap();
+            support::write_executable(
+                probe.join("scripts/gate-checks.sh"),
+                "cat >/dev/null\nprintf probe\n",
+            );
+            let (handed, _) = wrapper(&probe, stdin, &[]);
+            assert_eq!(handed, "probe", "the hook wrapper skipped {stdin}");
+        }
+        (stdout, calls.lines().map(str::to_owned).collect())
     }
+}
+
+fn wrapper(project: &Path, stdin: &str, env: &[(&str, &str)]) -> (String, std::time::Duration) {
+    let started = std::time::Instant::now();
+    let mut child = Command::new("bash")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join(HOOK))
+        .env("CLAUDE_PROJECT_DIR", project)
+        .env("PATH", "/usr/bin:/bin")
+        .envs(env.iter().copied())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), stdin.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    (String::from_utf8(output.stdout).unwrap(), started.elapsed())
+}
+
+fn bash_event(command: &str) -> String {
+    json!({"tool_input": {"command": command}, "cwd": "/nonexistent-issue-close-cwd"}).to_string()
+}
+
+#[test]
+fn the_hook_wrapper_hands_every_possible_close_to_gate_checks() {
+    let project = support::scratch_dir("ls-issue-close-wrapper");
+    let log = project.join("handed.log");
+    fs::create_dir_all(project.join("scripts")).unwrap();
+    support::write_executable(
+        project.join("scripts/gate-checks.sh"),
+        format!(
+            "printf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            support::gate_checks().display()
+        ),
+    );
+    for command in ["git status", "echo close the door", "cargo test --api"] {
+        let (stdout, _) = wrapper(&project, &bash_event(command), &[]);
+        assert_eq!(stdout, "", "{command}");
+        assert!(!log.exists(), "{command} reached gate-checks");
+    }
+    for command in [
+        "echo hi\ngh issue close 5",
+        "g\\\nh issue close 5",
+        "\tGH\tapi repos/a/b/issues/1 -f state=closed",
+        "gh issue close 5 # \u{e9}",
+    ] {
+        let (stdout, _) = wrapper(&project, &bash_event(command), &[]);
+        assert!(
+            denial(&stdout).starts_with("issue-close guard: "),
+            "{command}: {stdout}"
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        ["issue-close"; 4]
+    );
+    let _ = fs::remove_dir_all(&project);
+}
+
+#[test]
+fn the_hook_wrapper_denies_a_possible_close_when_gate_checks_fails_or_is_slow() {
+    let project = support::scratch_dir("ls-issue-close-wrapper");
+    let script = project.join("scripts/gate-checks.sh");
+    fs::create_dir_all(project.join("scripts")).unwrap();
+    support::write_executable(&script, "cat >/dev/null\necho broken >&2\nexit 3\n");
+    let (stdout, _) = wrapper(&project, &bash_event("gh issue close 5"), &[]);
+    assert!(
+        denial(&stdout).contains("gate-checks failed (exit 3)"),
+        "{stdout}"
+    );
+    let (stdout, _) = wrapper(&project, &bash_event("ls"), &[]);
+    assert_eq!(stdout, "");
+
+    support::write_executable(&script, "cat >/dev/null\nexec sleep 5\n");
+    let (stdout, took) = wrapper(
+        &project,
+        &bash_event("gh issue close 5"),
+        &[("ISSUE_CLOSE_HOOK_WAIT_S", "1")],
+    );
+    assert!(
+        denial(&stdout).contains("did not answer within 1 seconds"),
+        "{stdout}"
+    );
+    assert!(took < std::time::Duration::from_secs(4), "{took:?}");
+    let (stdout, took) = wrapper(
+        &project,
+        &bash_event("ls"),
+        &[("ISSUE_CLOSE_HOOK_WAIT_S", "1")],
+    );
+    assert_eq!(stdout, "");
+    assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+    let _ = fs::remove_dir_all(&project);
+}
+
+fn stand_ins(project: &Path, grep: &str, cat: &str) -> String {
+    let bin = project.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    support::write_executable(bin.join("grep"), grep);
+    support::write_executable(bin.join("cat"), cat);
+    format!("{}:/usr/bin:/bin", bin.display())
+}
+
+#[test]
+fn the_hook_wrapper_denies_when_a_tool_it_runs_fails() {
+    let project = support::scratch_dir("ls-issue-close-tools");
+    fs::create_dir_all(project.join("scripts")).unwrap();
+    support::write_executable(
+        project.join("scripts/gate-checks.sh"),
+        "/bin/cat >/dev/null\n",
+    );
+    let real_cat = "exec /bin/cat \"$@\"\n";
+    let path = stand_ins(&project, "exit 2\n", real_cat);
+    for command in ["gh issue close 5", "ls"] {
+        let (stdout, _) = wrapper(&project, &bash_event(command), &[("PATH", &path)]);
+        assert!(
+            denial(&stdout).contains("could not read the command (grep failed)"),
+            "{command}: {stdout}"
+        );
+    }
+
+    let real_grep = "exec /usr/bin/grep \"$@\"\n";
+    let path = stand_ins(&project, real_grep, "exit 1\n");
+    let (stdout, _) = wrapper(
+        &project,
+        &bash_event("gh issue close 5"),
+        &[("PATH", &path)],
+    );
+    assert!(
+        denial(&stdout).contains("could not read the hook input"),
+        "{stdout}"
+    );
+
+    let path = stand_ins(
+        &project,
+        real_grep,
+        "case \"${1:-}\" in */issue-close.*) exit 1 ;; esac\nexec /bin/cat \"$@\"\n",
+    );
+    let (stdout, _) = wrapper(
+        &project,
+        &bash_event("gh issue close 5"),
+        &[("PATH", &path)],
+    );
+    assert!(
+        denial(&stdout).contains("could not read gate-checks' answer"),
+        "{stdout}"
+    );
+    let (stdout, _) = wrapper(&project, &bash_event("ls"), &[("PATH", &path)]);
+    assert_eq!(stdout, "");
+    let _ = fs::remove_dir_all(&project);
+}
+
+#[test]
+fn the_hook_wrapper_denies_when_it_stops_before_deciding() {
+    let project = support::scratch_dir("ls-issue-close-stopped");
+    let started = project.join("started");
+    fs::create_dir_all(project.join("scripts")).unwrap();
+    support::write_executable(
+        project.join("scripts/gate-checks.sh"),
+        format!(
+            "cat >/dev/null\n: > '{}'\nexec sleep 3\n",
+            started.display()
+        ),
+    );
+    let mut child = Command::new("bash")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join(HOOK))
+        .env("CLAUDE_PROJECT_DIR", &project)
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(
+        &mut child.stdin.take().unwrap(),
+        bash_event("gh issue close 5").as_bytes(),
+    )
+    .unwrap();
+    support::wait_until(
+        "gate-checks to start",
+        std::time::Duration::from_secs(10),
+        || started.exists(),
+    );
+    let killed = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        denial(&stdout).contains("the guard stopped before it decided"),
+        "{stdout}"
+    );
+    let _ = fs::remove_dir_all(&project);
 }
 
 impl Drop for Fixture {
@@ -152,8 +358,15 @@ fn the_repository_settings_run_the_issue_close_guard_before_every_bash_call() {
         .filter_map(|hook| hook["command"].as_str())
         .collect();
     assert!(
-        commands.iter().any(|command| command.contains(HOOK)),
+        commands
+            .iter()
+            .any(|command| command == &format!("bash \"$CLAUDE_PROJECT_DIR/{HOOK}\"")),
         "{commands:?}"
+    );
+    let wrapper = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(HOOK)).unwrap();
+    assert!(
+        wrapper.contains("bash \"$root/scripts/gate-checks.sh\" issue-close"),
+        "{wrapper}"
     );
 }
 

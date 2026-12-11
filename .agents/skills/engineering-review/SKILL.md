@@ -59,9 +59,9 @@ the [review practices](../../../docs/engineering.md#reviewing-agent-changes). Lo
 ## Tools
 
 - `git diff BASE...HEAD` and `gh pr diff N` for the candidate.
-- `python3 -I -B scripts/test-integrity.py diff --base BASE` for changes to
+- `bash scripts/gate-checks.sh test-integrity diff --base BASE` for changes to
   tests, golden files and test selection.
-- `python3 -I -B scripts/test-integrity.py counts LOG` for each result relied on.
+- `bash scripts/gate-checks.sh test-integrity counts LOG` for each result relied on.
 - `docs/security/threat-model.md` for a moved boundary.
 
 ## Examples

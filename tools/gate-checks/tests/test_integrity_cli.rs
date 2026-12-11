@@ -129,11 +129,12 @@ fn a_base_that_does_not_resolve_writes_no_report_and_fails() {
 
 #[test]
 fn land_tier1_never_requires_the_parse_engine() {
-    let tier1 =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/land-tier1.py");
-    let source = std::fs::read_to_string(&tier1).expect("read scripts/land-tier1.py");
+    let tier1 = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/cmd/tier1.rs");
+    let source = std::fs::read_to_string(&tier1).expect("read src/cmd/tier1.rs");
+    assert!(source.contains("\"test-integrity\".to_owned(),\n        \"diff\".to_owned(),"));
     assert!(!source.contains("--require-parse"));
     assert!(!source.contains("--engine"));
+    assert!(!source.contains("test-integrity.py"));
 }
 
 #[test]

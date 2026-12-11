@@ -19,7 +19,7 @@ jobs:
   test-integrity:
     name: Test integrity
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
       contents: read
       pull-requests: read
@@ -31,14 +31,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # The checker script comes from the base commit, so a pull request
-      # cannot weaken it by editing scripts/test-integrity.py. This workflow
-      # file itself runs from the merge ref, so edits to it need their own
-      # review. An unfetched base fails. A base whose checker has the parse
-      # engine (--require-parse) runs it with its pinned requirements; a base
-      # whose checker predates it runs that checker as it is, with no venv
-      # and no --require-parse; a base checker with neither fails closed.
-      # Only a base with no checker at all uses this commit's copy.
+      # The checker comes from the base commit, so a pull request cannot
+      # weaken it by editing `gate-checks test-integrity` or
+      # scripts/test-integrity.py. This workflow file itself runs from the
+      # merge ref, so edits to it need their own review. An unfetched base
+      # fails. A base with tools/gate-checks/src/hosted/test_integrity.rs is
+      # checked out on its own and its gate-checks built and run. A base with
+      # only scripts/test-integrity.py runs that: with the parse engine
+      # (--require-parse) and its pinned requirements, or, predating it, as
+      # it is, with no venv and no --require-parse; a base script with
+      # neither fails closed. Only a base with no checker at all uses this
+      # commit's gate-checks.
       - name: Choose the checker
         id: checker
         env:
@@ -52,7 +55,13 @@ jobs:
           requirements="$dir/ratchets/test-integrity-requirements.txt"
           has() { grep -q -- "$1" "$checker"; }
           git cat-file -e "$BASE_SHA^{commit}" || { echo "::error title=Test integrity base missing::base $BASE_SHA not fetched"; exit 1; }
-          if git show "$BASE_SHA:scripts/test-integrity.py" > "$checker" 2>/dev/null; then
+          root=
+          if git cat-file -e "$BASE_SHA:tools/gate-checks/src/hosted/test_integrity.rs" 2>/dev/null; then
+            root="$RUNNER_TEMP/test-integrity-base"
+            git worktree add --detach "$root" "$BASE_SHA"
+            mode=rust
+            echo "checker: gate-checks test-integrity at the base, $BASE_SHA"
+          elif git show "$BASE_SHA:scripts/test-integrity.py" > "$checker" 2>/dev/null; then
             if has '--json' && has 'author_association' && has '--require-parse' \
               && git show "$BASE_SHA:scripts/ratchets/test-integrity-requirements.txt" > "$requirements" 2>/dev/null; then
               mode=parse
@@ -65,12 +74,14 @@ jobs:
               exit 1
             fi
           else
-            cp scripts/test-integrity.py "$checker"
-            cp scripts/ratchets/test-integrity-requirements.txt "$requirements"
-            mode=parse
-            echo "::warning title=Test integrity on this commit's checker::the base $BASE_SHA has no scripts/test-integrity.py, so this commit's copy runs"
+            root="$PWD"
+            mode=rust
+            echo "::warning title=Test integrity on this commit's checker::the base $BASE_SHA has no test integrity checker, so this commit's gate-checks runs"
           fi
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          {
+            echo "mode=$mode"
+            echo "root=$root"
+          } >> "$GITHUB_OUTPUT"
       # The parse engine's venv: hash-pinned wheels only, no source builds.
       # Without it the diff below exits 2 and the check fails.
       - name: Install the parse engine
@@ -78,6 +89,18 @@ jobs:
         env:
           LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
         run: python3 -I -B "$RUNNER_TEMP/test-integrity/test-integrity.py" setup
+      # The base's own toolchain and gate-checks, built once here so the
+      # steps below only run it.
+      - name: Build the base's gate-checks
+        if: steps.checker.outputs.mode == 'rust'
+        env:
+          ROOT: ${{ steps.checker.outputs.root }}
+        run: |
+          set -euo pipefail
+          cd "$ROOT"
+          rustup --version
+          rustup toolchain install
+          bash scripts/gate-checks.sh --binary
       # --require-parse: a missing venv exits 2, and a parse engine that
       # times out or fails flags the diff (parse_engine_incomplete), never
       # a silent pass. The local Tier 1 gate never passes it.
@@ -86,6 +109,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           MODE: ${{ steps.checker.outputs.mode }}
+          ROOT: ${{ steps.checker.outputs.root }}
           LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
         run: |
           set -euo pipefail
@@ -96,8 +120,12 @@ jobs:
           set +e
           strict=--require-parse
           if [ "$MODE" = legacy ]; then strict=; fi
-          # shellcheck disable=SC2086 # $strict is one flag or none
-          python3 -I -B "$checker" diff --base "$BASE_SHA" $strict --json "$out" > "$text"
+          if [ "$MODE" = rust ]; then
+            bash "$ROOT/scripts/gate-checks.sh" test-integrity diff --base "$BASE_SHA" --require-parse --json "$out" > "$text"
+          else
+            # shellcheck disable=SC2086 # $strict is one flag or none
+            python3 -I -B "$checker" diff --base "$BASE_SHA" $strict --json "$out" > "$text"
+          fi
           rc=$?
           set -e
           cat "$text"
@@ -140,6 +168,8 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           COUNT: ${{ steps.diff.outputs.count }}
+          MODE: ${{ steps.checker.outputs.mode }}
+          ROOT: ${{ steps.checker.outputs.root }}
         # A promotion (this repository's `promote/<sha>` branch into the
         # default branch, head equal to that sha) whose head GitHub reports
         # as already on trunk (.langspan/land.json "onto" at the base) passes
@@ -149,8 +179,14 @@ jobs:
         # merge group the merged-in parent must be that head too.
         run: |
           set -euo pipefail
-          checker="$RUNNER_TEMP/test-integrity/test-integrity.py"
           text="$RUNNER_TEMP/test-integrity-findings.txt"
+          checker() {
+            if [ "$MODE" = rust ]; then
+              bash "$ROOT/scripts/gate-checks.sh" test-integrity "$@"
+            else
+              python3 -I -B "$RUNNER_TEMP/test-integrity/test-integrity.py" "$@"
+            fi
+          }
           trunk=
           promoted_from_trunk() {
             [[ "$PR_HEAD_REF" =~ ^promote/([0-9a-f]{12,40})$ ]] || return 1
@@ -174,7 +210,7 @@ jobs:
             [[ "$MERGE_GROUP_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected merge_group base sha: $MERGE_GROUP_BASE_SHA" >&2; exit 1; }
             [[ "$MERGE_GROUP_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected merge_group head sha: $MERGE_GROUP_HEAD_SHA" >&2; exit 1; }
             mg_err="$RUNNER_TEMP/merge-group-err.txt"
-            if ! PR=$(python3 -I -B "$checker" merge-group-pr "$MERGE_GROUP_HEAD_REF" --base "$MERGE_GROUP_BASE_SHA" --head "$MERGE_GROUP_HEAD_SHA" 2>"$mg_err"); then
+            if ! PR=$(checker merge-group-pr "$MERGE_GROUP_HEAD_REF" --base "$MERGE_GROUP_BASE_SHA" --head "$MERGE_GROUP_HEAD_SHA" 2>"$mg_err"); then
               cat "$mg_err" >&2
               {
                 echo "### Test integrity"
@@ -197,7 +233,7 @@ jobs:
               echo "### Test integrity"
               echo "Flagged $COUNT item(s); cleared because promotion head \`$PR_HEAD_SHA\` is already on \`$trunk\`, where the land gate checked and signed off its test-integrity findings."
               echo ""
-              python3 -I -B "$checker" fence "$text"
+              checker fence "$text"
             } >> "$GITHUB_STEP_SUMMARY"
             echo "promotion of $trunk commit $PR_HEAD_SHA"
             exit 0
@@ -205,7 +241,7 @@ jobs:
           reviews="$RUNNER_TEMP/reviews.json"
           gh api --paginate --slurp "repos/$GH_REPO/pulls/$PR/reviews" > "$reviews"
           set +e
-          verdict=$(python3 -I -B "$checker" approval --head-sha "$PR_HEAD_SHA" --author "$PR_AUTHOR" --reviews-json "$reviews")
+          verdict=$(checker approval --head-sha "$PR_HEAD_SHA" --author "$PR_AUTHOR" --reviews-json "$reviews")
           rc=$?
           set -e
           {
@@ -216,7 +252,7 @@ jobs:
               echo "Flagged $COUNT item(s); failing until a collaborator (\`OWNER\`, \`MEMBER\` or \`COLLABORATOR\` \`User\` account other than \`$PR_AUTHOR\`) approves commit \`$PR_HEAD_SHA\`."
             fi
             echo ""
-            python3 -I -B "$checker" fence "$text"
+            checker fence "$text"
           } >> "$GITHUB_STEP_SUMMARY"
           echo "$verdict"
           if [ "$rc" -ne 0 ]; then

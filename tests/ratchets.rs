@@ -1,7 +1,6 @@
 //! The architecture ratchets (docs/development-process.md#ratchets): file
 //! size, function length, module dependencies and public surface may not
-//! grow past `scripts/ratchets/baseline/`, as tools/gate-checks checks. Needs
-//! `python3` 3.9 or later on `PATH` for the test-integrity checker's suite.
+//! grow past `scripts/ratchets/baseline/`, as tools/gate-checks checks.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -9,21 +8,6 @@ use std::path::Path;
 use std::process::Command;
 
 mod support;
-
-fn python(args: &[&str]) -> (bool, String) {
-    let output = Command::new("python3")
-        .args(["-I", "-B"])
-        .args(args)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("the ratchet check needs python3 on PATH");
-    let report = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    (output.status.success(), report)
-}
 
 /// The most test files outside `tests/support/` that may define their own
 /// `fn git(` or `fn hook(` (issue #374). Lower it when the count falls.
@@ -288,83 +272,6 @@ fn the_top_level_modules_are_the_listed_namespaces() {
     );
 }
 
-const SHARDED_MODULE: &str = "test_test_integrity";
-const SHARDED_MODULE_TESTS: usize = 70;
-const SHARDS: usize = 8;
-const RATCHET_TESTS_ARE_SLOW_BECAUSE: &str =
-    "they build throwaway repositories and run the Python landing scripts over them";
-const SHARD: &str = "import sys, unittest
-sys.path.insert(0, 'scripts/ratchets')
-name, index, count = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-
-
-def flat(suite):
-    for test in suite:
-        if isinstance(test, unittest.TestSuite):
-            yield from flat(test)
-        else:
-            yield test
-
-
-tests = sorted(flat(unittest.TestLoader().loadTestsFromName(name)), key=lambda t: t.id())
-mine = tests[index::count]
-print(f'shard {index} of {count}: {len(mine)} of {len(tests)} tests', file=sys.stderr)
-sys.exit(0 if unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(mine)).wasSuccessful() else 1)
-";
-
-fn ratchet_shard(index: usize) {
-    let (shard, shards) = (index.to_string(), SHARDS.to_string());
-    let (passed, report) = python(&["-c", SHARD, SHARDED_MODULE, &shard, &shards]);
-    eprintln!("{report}");
-    assert!(
-        passed,
-        "slow because {RATCHET_TESTS_ARE_SLOW_BECAUSE}: {report}"
-    );
-    let mine = (SHARDED_MODULE_TESTS - index).div_ceil(SHARDS);
-    let expected = format!("shard {index} of {SHARDS}: {mine} of {SHARDED_MODULE_TESTS} tests");
-    assert!(report.contains(&expected), "{expected}: {report}");
-}
-
-#[test]
-fn slow_ratchet_checker_integrity_shard_0_passes() {
-    ratchet_shard(0);
-}
-
-#[test]
-fn slow_ratchet_checker_integrity_shard_1_passes() {
-    ratchet_shard(1);
-}
-
-#[test]
-fn slow_ratchet_checker_integrity_shard_2_passes() {
-    ratchet_shard(2);
-}
-
-#[test]
-fn slow_ratchet_checker_integrity_shard_3_passes() {
-    ratchet_shard(3);
-}
-
-#[test]
-fn slow_ratchet_checker_integrity_shard_4_passes() {
-    ratchet_shard(4);
-}
-
-#[test]
-fn slow_ratchet_checker_integrity_shard_5_passes() {
-    ratchet_shard(5);
-}
-
-#[test]
-fn slow_ratchet_checker_integrity_shard_6_passes() {
-    ratchet_shard(6);
-}
-
-#[test]
-fn slow_ratchet_checker_integrity_shard_7_passes() {
-    ratchet_shard(7);
-}
-
 const GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE: &str =
     "they compile tools/gate-checks and its dependencies in a fresh target directory";
 
@@ -402,7 +309,7 @@ fn slow_gate_checks_unit_tests_pass_after_a_cold_build() {
         "slow because {GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE}: {report}"
     );
     assert!(
-        report.contains("test result: ok. 24 passed; 0 failed"),
+        report.contains("test result: ok. 50 passed; 0 failed"),
         "{report}"
     );
     for test in [

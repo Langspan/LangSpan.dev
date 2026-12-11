@@ -6,9 +6,10 @@ name: CLA
 on:
   # pull_request_target, not pull_request: a fork's pull request gets a
   # token that can write the signature and the status. The job runs this
-  # workflow and scripts/cla.py as they are on the base branch and never
-  # checks out, builds or runs the pull request's code; it reads the pull
-  # request, its commits and comments through the API as data.
+  # workflow and `gate-checks cla`, built from tools/gate-checks, as they are
+  # on the base branch and never checks out, builds or runs the pull
+  # request's code; it reads the pull request, its commits and comments
+  # through the API as data.
   pull_request_target: # zizmor: ignore[dangerous-triggers] - checks out only the base branch, runs no pull request code
     types: [opened, reopened, synchronize]
   # A new comment may be a signature. Only comments on a pull request that
@@ -34,7 +35,7 @@ jobs:
           github.event.issue.pull_request &&
           contains(github.event.comment.body, 'I have read and agree to the LangSpan Individual Contributor License Agreement.')))
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       # The cla-signatures branch, the only branch the job pushes.
       contents: write
@@ -56,6 +57,12 @@ jobs:
         if: github.event_name != 'merge_group'
         with:
           persist-credentials: false
+      - name: Install the toolchain and build gate-checks from the base
+        if: github.event_name != 'merge_group'
+        run: |
+          rustup toolchain install
+          rustc --version
+          bash scripts/gate-checks.sh --binary
       - name: Record signatures and set the CLA status
         if: github.event_name != 'merge_group'
         env:
@@ -95,7 +102,7 @@ jobs:
           gh api --paginate "repos/$REPO/compare/$base...$sha?per_page=100" \
             --jq '.commits[]' > "$dir/commits.jsonl"
           gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[]' > "$dir/comments.jsonl"
-          python3 -I -B scripts/cla.py --pull "$dir/pull.json" \
+          bash scripts/gate-checks.sh cla --pull "$dir/pull.json" \
             --commits "$dir/commits.jsonl" --comments "$dir/comments.jsonl" \
             --cla CLA.md --exempt "$CLA_EXEMPT" \
             --opener-permission "$dir/opener-permission.json" \

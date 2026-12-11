@@ -214,5 +214,5 @@ gh run view --repo Langspan/LangSpan.dev --job JOB_ID --log
 
 Each test's line reads `PASS [   6.791s] (n/total) binary test_name`. Each
 full-lane job keeps its JUnit report as the `junit-linux` or `junit-macos`
-artifact for 14 days, and `scripts/slow-tests.py` names the untagged tests
+artifact for 14 days, and `gate-checks slow-tests` names the untagged tests
 over 10 s in the Linux job's summary.

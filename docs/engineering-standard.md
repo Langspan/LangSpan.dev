@@ -81,11 +81,11 @@ Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story
 | Differential testing | Replay identical inputs against baseline and candidate; explain each difference. | `crates/langspan-core/tests/decision_golden.rs`. |
 | Property-based testing | Generate inputs for a stated invariant; keep the seed and minimized case. | `tests/parser_properties.rs`. |
 | Mutation testing | Inject a wrong decision and confirm the intended assertion fails. | Convention: a reviewer checks the mutant is meaningful. |
-| Test integrity | Never weaken or suppress a check to turn it green. | `scripts/test-integrity.py` and `.github/workflows/test-integrity.yml` escalate flagged changes to human review and record the findings. The `Test integrity` check fails until an `OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the current head commit (not required on the `main` ruleset until after the burst proof). The workflow adds the `tier-2` label when it exists in the repository and never removes it automatically. |
+| Test integrity | Never weaken or suppress a check to turn it green. | `gate-checks test-integrity` and `.github/workflows/test-integrity.yml` escalate flagged changes to human review and record the findings. The `Test integrity` check fails until an `OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the current head commit (not required on the `main` ruleset until after the burst proof). The workflow adds the `tier-2` label when it exists in the repository and never removes it automatically. |
 | Oracle independence | Two agreeing implementations can share a defect. | Convention: a reviewer finds an observation outside shared code. |
 | Continuous regression detection | Compare successive candidates with retained baselines. | `tests/store_invariants.rs` for storage. |
 | Disposable implementations | Discard a candidate that misses its criteria after the budget. | Convention: a reviewer weighs complexity against the budget. |
-| Lossless failure summary | A shortened result keeps the exit status, counts and each failure's identity. | `scripts/test-integrity.py` fails a result with no counts. |
+| Lossless failure summary | A shortened result keeps the exit status, counts and each failure's identity. | `gate-checks test-integrity counts` (`tools/gate-checks/src/hosted/test_integrity.rs`) fails a result with no counts. |
 | Protected acceptance criteria | Only the owner authorizes a change to a contract or its reference evidence. | Convention: the owner judges intent. |
 
 ## Principles

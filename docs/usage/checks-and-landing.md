@@ -284,7 +284,7 @@ is missing, isn't signed in, runs out of time or fails, or the remote isn't
 on GitHub, Tier 1 refuses the landing too and says why; run `gh auth status`,
 fix what it reports and land again. No setting turns the check off. Tests
 that run the gate put a fake `gh` first on `PATH`.
-Tier 1 also runs `scripts/test-integrity.py diff` without blocking the landing
+Tier 1 also runs `gate-checks test-integrity diff` without blocking the landing
 and appends one JSON line per run to the gate log. It reads Rust with its
 parse engine, which reads the files with tree-sitter, so it tells a string or
 comment opened on an unchanged line, a moved test, and code that never
@@ -294,26 +294,12 @@ compiles (under `cfg(any())`, or in a file no crate root reaches through
 of time leaves only the file-level findings (deleted or renamed test files,
 golden files, CI and test selection) in the record, with `engine_warning`.
 
-The parse engine needs its venv; create it once per clone with
-
-```sh
-python3 -I -B scripts/test-integrity.py setup
-```
-
-which installs the hash-pinned wheels in
-`scripts/ratchets/test-integrity-requirements.txt` into
-`langspan/test-integrity-venv` under the repository's Git common directory, so
-every worktree and gate checkout shares it. Run it with CPython 3.11 to 3.15
-(not free-threaded) on macOS arm64 or Linux x86_64 with glibc, the only
-interpreters with a pinned wheel; any other is refused before the venv is
-touched. Setup builds the new venv beside the old one and swaps it in only
-after the install and import check pass, so a failed setup leaves an
-existing venv as it was; in the rare case that the old venv cannot be moved
-back, setup says where it kept it. The venv and its cache of `mod`
-declarations are trusted inputs, like `.git/hooks`;
-`LANGSPAN_TEST_INTEGRITY_VENV` overrides the location. Without the venv, or
-with parser versions other than the pinned ones, `diff` exits 2 and names the
-setup command; Tier 1 records that as an `error` without blocking.
+The parse engine is linked into `gate-checks` (the `tree-sitter` and
+`tree-sitter-rust` crates), so there is nothing to install. It keeps a cache of
+`mod` declarations, by blob, in `langspan/test-integrity-cache.json` under the
+repository's Git common directory, so every worktree and gate checkout shares
+it; the cache is a trusted input, like `.git/hooks`, and a cache written by a
+different build of `gate-checks` is ignored.
 `--require-parse` (or `LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1`) makes a parse
 engine that times out or fails fail closed: `findings` gains a
 `parse_engine_incomplete` finding (not in `parse_verdict`) and the run exits
@@ -437,7 +423,7 @@ Known limits:
 To measure the parse engine on history,
 
 ```sh
-python3 -I -B scripts/test-integrity.py sample OUT.json --count 50 --rev origin/trunk
+bash scripts/gate-checks.sh test-integrity sample OUT.json --count 50 --rev origin/trunk
 ```
 
 runs it over the last 50 first-parent commits that touch Rust, each with the
@@ -468,14 +454,20 @@ directory contains the candidate. The check record names both trees.
 
 Every push to `main` starts the full Linux lane on GitHub, and
 `macos-postmerge.yml` runs macOS after merge. When either fails,
-`scripts/ci-main-red.py` opens or updates one issue for that platform,
-labeled `main-red`. The owner chooses a repair or revert. The same script
+`gate-checks ci-main-red` opens or updates one issue for that platform,
+labeled `main-red`. The owner chooses a repair or revert. The same command
 closes the issue once a later run of that platform passes on main, and
 comments with the green commit. Nothing is reverted automatically.
 
 Claude Code sessions in this repository can close an issue as completed only
 on green main CI. A `PreToolUse` hook in `.claude/settings.json` runs
-`.claude/hooks/issue-close.py` before each Bash call. It reads each command
+`.claude/hooks/issue-close.sh` before each Bash call. A command whose text
+names no `gh` with `close` or `api` passes there at once; any other goes to
+`gate-checks issue-close`, built and cached by `scripts/gate-checks.sh`. If
+that build fails or the guard doesn't answer within 25 s (a first build after
+a change to `tools/gate-checks` can take longer), the wrapper denies the
+command, and the build goes on in the background for the next call. The
+guard reads each command
 on each line and between shell operators, with continued lines joined and
 `#` comments left out. A here-document's body inside `"$(cat <<'EOF' ...
 EOF)"` is part of that argument. A body fed to a shell such as `bash`, or an

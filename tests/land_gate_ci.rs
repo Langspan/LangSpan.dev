@@ -552,7 +552,7 @@ fn every_push_runs_the_linux_full_lane_and_main_red_reports_a_failure() {
         "github.event_name == 'push' && github.ref == 'refs/heads/main'",
         "(needs.trunk-decisions.result == 'failure' || needs.trunk-typescript.result == 'failure' || needs.workflows.result == 'failure') && 'failure'",
         "issues: write",
-        "run: python3 -I -B scripts/ci-main-red.py",
+        "run: bash scripts/gate-checks.sh ci-main-red",
     ] {
         assert!(red.contains(required), "{required}");
     }

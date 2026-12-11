@@ -1,6 +1,6 @@
 name: Rerun failed jobs
 # check.yml's job main-red starts this when a push run on main failed only on
-# GitHub's runner or services, with every test passed (scripts/ci-main-red.py
+# GitHub's runner or services, with every test passed (`gate-checks ci-main-red`
 # decides that). A run can't rerun itself while it runs, so this waits for the
 # run to finish and reruns its failed jobs once. The rerun's own main-red job
 # reports again and opens the main-red issue if it fails too. This checks out

@@ -32,7 +32,7 @@ from another coordination tool is copied.
 | `typescript` 5.9.3 and `@types/node` 22.19.19 (with its `undici-types` 6.21.0), CI-only | Type-checks the TypeScript client in `clients/typescript`, and compiles the JavaScript and type declarations that `npm pack` puts in its tarball ([issue #632](https://github.com/Langspan/LangSpan.dev/issues/632)) | Apache-2.0 (`typescript`), MIT (`@types/node`, `undici-types`) | Installed by the `TypeScript client` workflow alone, with `npm ci` from the committed `clients/typescript/package-lock.json` (each tarball checked against its integrity hash) and install scripts off; the tarball holds the compiler's output and none of these packages, and the client has no runtime dependency. Node runs the client's `.ts` files by stripping their types | A type checker can't reasonably be hand-written. Without it the types are unchecked documentation; another checker that reads `tsconfig.json` could replace it. |
 | `sha2` 0.11.1 | Hook retry identities, observed contents and the event chain | MIT OR Apache-2.0 | No additional features; the released MCP server already links the same version through `rmcp` | RustCrypto's maintained SHA-2; FIPS 180-4 examples and independently computed retry IDs pin the byte format, so any SHA-256 implementation could replace it. |
 | `libfuzzer-sys` 0.4.12, fuzz targets only | Runs the fuzz targets in `fuzz/` | (MIT OR Apache-2.0) AND NCSA | A separate package with its own `fuzz/Cargo.lock`; nothing reaches the main lockfile or any build of LangSpan | A coverage-guided fuzzer can't credibly be hand-written; the targets are plain functions of a byte slice, so another engine could run them. |
-| `regex` =1.13.2 (`std`, `unicode`, `perf` only), `sha2` =0.11.1 (no default features), `serde_json` =1.0.157 (`std` only) and `libc` =0.2.191 (no default features), landing-gate tool only | The `tools/gate-checks` package: Tier 1 and the landing gate's ratchet, content, docs and CI checks as one binary that `scripts/gate-checks.sh` builds and caches ([issue #1398](https://github.com/Langspan/LangSpan.dev/issues/1398)) | MIT OR Apache-2.0 | A separate package, excluded from the workspace, with its own `tools/gate-checks/Cargo.lock`; every crate in that lockfile is already in the main lockfile at the same version, so a gate build downloads nothing new. Nothing reaches any build of LangSpan. Tier 1 asks GitHub, through `gh`, for open main-red issues and runs; the tool itself makes no network request and collects no telemetry | Matching the Python checks' regular expressions needs a regex engine (lookarounds the Python uses are emulated by hand); the content check's salted digests need SHA-256; the docs tables, `gh`'s output and coverage exports are JSON; Tier 1 stops its whole process group at its deadline, which needs `setpgid` and `killpg`. The Python checks it replaced are deleted; its golden tests (`tools/gate-checks/tests/golden.rs`) and unit tests pin the outputs they gave. |
+| `regex` =1.13.2 (`std`, `unicode`, `perf` only), `sha2` =0.11.1 (no default features), `serde_json` =1.0.157 (`std` only), `libc` =0.2.191 (no default features), `roxmltree` =0.21.3 (`std` only), `tree-sitter` =0.27.2 and `tree-sitter-rust` =0.24.2, landing-gate tool only | The `tools/gate-checks` package: Tier 1, the landing gate's ratchet, content, docs and CI checks, and the hosted CI and GitHub checks (`ci-shards`, `flaky-tests`, `slow-tests`, `ci-main-red`, `cla`, `issue-close`, `test-integrity`) as one binary that `scripts/gate-checks.sh` builds and caches ([issue #1398](https://github.com/Langspan/LangSpan.dev/issues/1398)) | MIT OR Apache-2.0 (`tree-sitter`, `tree-sitter-rust`: MIT) | A separate package, excluded from the workspace, with its own `tools/gate-checks/Cargo.lock`; every crate in that lockfile except `roxmltree` is already in the main lockfile at the same version, and `roxmltree` has no dependency outside it. Nothing reaches any build of LangSpan. Tier 1, `ci-main-red`, `cla` and `issue-close` call GitHub through `gh`; the tool itself makes no network request and collects no telemetry | Matching the Python checks' regular expressions needs a regex engine (lookarounds the Python uses are emulated by hand); the content check's salted digests need SHA-256; the docs tables, `gh`'s output and coverage exports are JSON; Tier 1 stops its whole process group at its deadline, which needs `setpgid` and `killpg`; nextest's JUnit reports are XML; the test-integrity diff parses Rust with the same grammar `langspan-graph` links. The Python checks it replaced are deleted; its golden tests (`tools/gate-checks/tests/golden.rs`) and unit tests pin the outputs they gave. |
 
 Hook retry identities, observed contents and the event chain use RustCrypto’s `sha2` 0.11.1 (MIT OR Apache-2.0). The released MCP server already links the same version through `rmcp`. The direct dependency enables no additional features. FIPS 180-4 examples and independently computed retry IDs check the persisted byte format.
 
@@ -70,20 +70,17 @@ source file uses; it reads the sources only and makes no network request.
 installs it from PyPI with `pipx`, and its online audits query the GitHub API
 with the job's read-only token.
 
-The parse engine of `scripts/test-integrity.py diff` uses two Python wheels
-from PyPI, `tree-sitter` 0.27.0 (MIT, the parser runtime) and
-`tree-sitter-rust` 0.24.2 (MIT, the same Rust grammar version
-`langspan-graph` links). `python3 -I -B scripts/test-integrity.py setup`
-installs them, binary wheels only and each checked against the SHA-256 hashes
-in `scripts/ratchets/test-integrity-requirements.txt` (macOS arm64 and
-manylinux x86_64, CPython 3.11 to 3.15), into a venv under the repository's Git
-common directory; neither has a runtime dependency, and together they take
-about 1.6 MB. Nothing in LangSpan's build links them. The install is their one
-network access; they make no request at run time and collect no telemetry.
-Without the venv the diff exits 2 and names the setup command; there is no
-fallback engine. Python's own `ast` cannot read Rust, and matching changed
-diff lines is what the retired text engine's false positives came from;
-another Rust parser could replace them behind `RustModel` in the script.
+The parse engine of `gate-checks test-integrity diff` links two crates,
+`tree-sitter` 0.27.2 (MIT, the parser runtime) and `tree-sitter-rust` 0.24.2
+(MIT, the same Rust grammar version `langspan-graph` links), pinned in
+`tools/gate-checks/Cargo.toml` and `Cargo.lock` and built with the rest of
+`gate-checks`; they are part of `gate-checks` only, not of the `langspan`
+binary. There is no venv, setup step or download: once `gate-checks` is built
+the parser is always available, it makes no network request and collects no
+telemetry, and there is no fallback engine. Matching changed diff lines is
+what the retired text engine's false positives came from; another Rust parser
+could replace tree-sitter behind the model in
+`tools/gate-checks/src/hosted/test_integrity/model.rs`.
 
 The fuzz targets in `fuzz/` (`.github/workflows/fuzz.yml`,
 [issue #338](https://github.com/Langspan/LangSpan.dev/issues/338)) are a

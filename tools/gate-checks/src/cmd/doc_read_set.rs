@@ -56,9 +56,7 @@ fn required(reader: &str) -> Option<Vec<&'static str>> {
             "docs/evidence/k1-shared-checkout-n10/README.md",
         ],
         "langspan::engineering_knowledge" => vec![
-            "scripts/test-integrity.py",
             "tools/gate-checks/src/cmd/tier1.rs",
-            "tests/test_integrity.py",
             "benchmarks/skills/cases.json",
             "benchmarks/skills/test_run.py",
             "benchmarks/skills/run.py",

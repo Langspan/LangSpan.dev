@@ -50,7 +50,7 @@ ports and adapters, one contract).
 - `git diff --shortstat BASE CANDIDATE -- PATHS`: lines added and removed
   between two revisions. State the paths you compare.
 - `cargo machete`: unused dependencies.
-- `python3 -I -B scripts/test-integrity.py diff`: what the change did to the
+- `bash scripts/gate-checks.sh test-integrity diff`: what the change did to the
   tests.
 
 ## Examples

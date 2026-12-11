@@ -58,7 +58,7 @@ TRIGGER_TOOL_LIMIT = 8
 ALLOWED = [
     "Bash(cargo build:*)", "Bash(cargo nextest run:*)", "Bash(cargo test:*)", "Bash(cargo bench:*)",
     "Bash(hyperfine:*)", "Bash(python3 -I -B benchmarks/hot-path/bench.py:*)",
-    "Bash(python3 -I -B scripts/test-integrity.py:*)", "Bash(git status:*)", "Bash(git diff:*)",
+    "Bash(bash scripts/gate-checks.sh test-integrity:*)", "Bash(git status:*)", "Bash(git diff:*)",
     "Bash(git log:*)", "Bash(ls:*)",
     # No cat, grep, head or sed: they read outside the copy (and sed can run
     # commands). The Read, Grep and Glob tools cover reading.

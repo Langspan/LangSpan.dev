@@ -32,7 +32,7 @@ been written down since this index was added.
 | Dashboard → `gh` and GitHub | [Value view data and GitHub through `gh`](#value-view-data-and-github-through-gh) | 2026-11-28: the switch, `no_cli` and `error` from a real dashboard over real TCP (`tests/dashboard_value.rs`); recorded `gh api` pages through the product parser; the runner's output bound and deadline on a real process group (issue #670). No run against GitHub itself is retained. |
 | Benchmark driver → agent CLIs | [Coordination benchmark driver](#coordination-benchmark-driver) | Not recorded. |
 | GitHub Actions → published releases | [Release pipeline](#release-pipeline), [The install script](#the-install-script), [The npm package](#the-npm-package), [npm publishing](#npm-publishing), [The Claude Code plugin](#the-claude-code-plugin), [CI build cache](#ci-build-cache) | 2026-11-28: checksums and attestations observed on v0.9.0; immutability not yet observed (see the release pipeline). The npm package's digest check, single download and launcher against a local HTTP server, by `packaging/npm/test/` (issue #85). 2026-11-29: the publish workflow is written; no package has been published from it yet. The Claude Code plugin's hooks and MCP server on Claude Code 2.1.332 ([evidence](../evidence/claude-code-plugin/README.md)). |
-| Pull request comments → the CLA check | [The CLA check](#the-cla-check) | 2026-11-29: signing, exemptions, the opener check and a refused push, by `scripts/cla.py` against a real bare repository in `tests/cla.rs` (issue #539); the script on pull requests #745 (323 commits, a member's) and #733 (a bot's) as GitHub's API returned them, read-only. The workflow has not run on GitHub yet. |
+| Pull request comments → the CLA check | [The CLA check](#the-cla-check) | 2026-11-29: signing, exemptions, the opener check and a refused push, by `scripts/cla.py` against a real bare repository in `tests/cla.rs` (issue #539), which since 2026-12-11 runs its Rust port `gate-checks cla`; the script on pull requests #745 (323 commits, a member's) and #733 (a bot's) as GitHub's API returned them, read-only. The workflow has not run on GitHub yet. |
 | Mixed versions | [Mixed versions and `doctor`'s version check](#mixed-versions-and-doctors-version-check) | 2026-11-28: `doctor`'s comparison of the coordinator's and each hook's version, by `tests/binary_versions.rs` in the full suite (issue #633). |
 
 ## Data and boundaries
@@ -1045,7 +1045,7 @@ promoted, and what could switch that off:
   decisions and the approvals that may change them;
 - `.claude/settings.json` and `.claude/hooks`: the agents' denied commands
   and the hook that refuses to close an issue before `main` is green;
-- `scripts/check.sh`, `scripts/test-foreign-home.sh`, `scripts/ci-shards.py`
+- `scripts/check.sh`, `scripts/test-foreign-home.sh`, `gate-checks ci-shards`
   and `.config/nextest.toml`: the list of checks, the test run, the filter
   that gives each shard its tests, and the profile that could filter, retry
   or wrap them. A change to any of these can make every required job pass
@@ -1066,12 +1066,11 @@ promoted, and what could switch that off:
   that the ruleset requires, and which runs end as superseded rather than
   failed. No list requires the macOS build or its shards by name, so for
   `macOS` it is the whole verdict;
-- `test-integrity.yml` and `scripts/test-integrity.py`: the required
+- `test-integrity.yml`: the required
   `Test integrity` check, its approval rule and the pass it gives a
   promotion already on `trunk`, and the checker the landing gate runs on
-  every landing;
-- `scripts/ratchets/test-integrity-requirements.txt`: the hash-pinned wheels
-  `test-integrity.py` installs and runs inside the `Test integrity` check;
+  every landing (`gate-checks test-integrity`, under `tools/gate-checks`
+  above, which the check builds from the base commit);
 - `scripts/verify-promotion.sh` and `scripts/land-gate.sh`: the local full
   verification `langspan promote` requires, run from the tree of `main`, and
   the gate it runs, which runs `check.sh`.
@@ -1082,14 +1081,13 @@ one check its row names:
 
 | Not listed | Why a change cannot pass a gate or alter a published artifact unseen |
 | --- | --- |
-| `scripts/ci-test-times.tsv` | Weights only. `ci-shards.py` gives every test nextest lists to one shard whatever the times say. |
+| `scripts/ci-test-times.tsv` | Weights only. `gate-checks ci-shards` gives every test nextest lists to one shard whatever the times say. |
 | `scripts/ci-cache-prune.sh` | It runs after the checks and trims the build cache; it cannot change a result. |
 | `scripts/measure-ci.sh` | A read-only report that no workflow runs. |
 | `gate-checks fixed-sleeps`, `scripts/fixed-sleeps.tsv` | A count of fixed sleeps in tests. Raising it permits a slower or flakier test, not a skipped check. |
 | `content.yml` | `check.sh` and the landing gate run the same content check on the tree and the commit messages. Only the pull request's title and body are checked here alone. |
-| `scripts/ci-main-red.py` | It opens and closes the `main-red` issue that stops landings. A change that stopped it filing would let landings continue on a red `main`, but neither `@next` nor `@latest` publishes a commit `green-sha.sh` does not find green. |
 
-`scripts/test-integrity.py` separately reports a change to any workflow,
+`gate-checks test-integrity` separately reports a change to any workflow,
 `.config/nextest.toml`, `scripts/check.sh`, `scripts/ci-test-times.tsv` or
 `scripts/ci-changes.sh` as the finding `changed_ci_or_selection`, listed or
 not.
@@ -2127,7 +2125,7 @@ The Rust checks (`check.yml`) restore two build caches, each in its own `actions
 | **Repudiation** | The run log names each key restored and saved. | Log retention is GitHub's. |
 | **Information disclosure**: a secret in a cached path | The paths hold build outputs, the public crates registry and public tools; no step that writes them receives a secret, and checkouts don't persist credentials. | Anyone who can read the repository's Actions caches can read the entries, which hold only what a public build produces. |
 | **Denial of service**: an entry that grows until it evicts the others | Trusted pushes prune the workspace's own crates, the release build and test reports from `target/`, then save the Cargo cache only when the total is at most `CACHE_LIMIT_MB` (2,048 MB), warning otherwise (`scripts/ci-cache-size.sh`). An entry is saved once per key. | A cold cache slows a run: it builds every dependency, which the job timeouts allow. |
-| **Elevation of privilege** | The cache needs no token permission beyond `contents: read`. The flaky test, nightly and `main-red` reports, the only other writers in `check.yml`, hold `issues: write` and no other scope, except that `main-red` also holds `actions: write` to start `rerun-failed.yml`. That workflow checks out nothing and runs no repository code: with `actions: write` alone, it takes a run id (refused unless all digits, and passed through the environment), refuses any run but a `check.yml` push run on `main`, waits at most 30 minutes for it to end and reruns its failed jobs only on the first attempt of a failed run, so one rerun at most. The flaky test and nightly reports check out nothing and run no repository code; so does `bench.yml`'s nightly report, its only writer, with `issues: write` alone. `main-red` checks out the pushed commit of `main` (or, for a manual dry run, which writes nothing, the branch it was started on) without keeping credentials and runs `scripts/ci-main-red.py`, which reads the run's jobs, logs and JUnit reports and the commits since the last green run as public data. Every child call has a timeout and is read as it runs, never past a cap: a log to its first 32 MiB, other output to 16 MiB (more fails the call), errors to 64 KiB. At a cap or the timeout the call is stopped. | Log lines, test names and commit subjects are repository and job output: they reach the issue capped (15 log lines of 300 characters, 50 tests, 50 commits) in a fenced block or inline code, so no mention or markup in them takes effect. The script is code from `main`, which only the merge queue changes. |
+| **Elevation of privilege** | The cache needs no token permission beyond `contents: read`. The flaky test, nightly and `main-red` reports, the only other writers in `check.yml`, hold `issues: write` and no other scope, except that `main-red` also holds `actions: write` to start `rerun-failed.yml`. That workflow checks out nothing and runs no repository code: with `actions: write` alone, it takes a run id (refused unless all digits, and passed through the environment), refuses any run but a `check.yml` push run on `main`, waits at most 30 minutes for it to end and reruns its failed jobs only on the first attempt of a failed run, so one rerun at most. The flaky test and nightly reports check out nothing and run no repository code; so does `bench.yml`'s nightly report, its only writer, with `issues: write` alone. `main-red` checks out the pushed commit of `main` (or, for a manual dry run, which writes nothing, the branch it was started on) without keeping credentials and runs `gate-checks ci-main-red`, built from that checkout, which reads the run's jobs, logs and JUnit reports and the commits since the last green run as public data. Every child call has a timeout and is read as it runs, never past a cap: a log to its first 32 MiB, other output to 16 MiB (more fails the call), errors to 64 KiB. At a cap or the timeout the call is stopped. | Log lines, test names and commit subjects are repository and job output: they reach the issue capped (15 log lines of 300 characters, 50 tests, 50 commits) in a fenced block or inline code, so no mention or markup in them takes effect. The command is code from `main`, which only the merge queue changes. |
 
 The full lane's test shards run code another job built: the build job
 uploads its nextest archive and the cargo-nextest that made it as an
@@ -2176,11 +2174,11 @@ data (commit metadata and comments) reaching a job that holds that token.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |
-| **Elevation of privilege**: a fork's code runs with the writing token | The job checks out the base branch, never the pull request's head, keeps no checkout credentials, and runs only `scripts/cla.py` from that checkout. The pull request, its commits and comments arrive through `gh api` as JSON files; no field reaches a shell command or the script's text. `tests/cla.rs` holds that the workflow names no other ref. | The token can push any branch except protected ones; only code from the base branch holds it. |
+| **Elevation of privilege**: a fork's code runs with the writing token | The job checks out the base branch, never the pull request's head, keeps no checkout credentials, and builds and runs only `gate-checks cla` (`tools/gate-checks`, through `scripts/gate-checks.sh`) from that checkout, building before any step holds the token. The pull request, its commits and comments arrive through `gh api` as JSON files; no field reaches a shell command or the command's source. `tests/cla.rs` holds that the workflow names no other ref. | The token can push any branch except protected ones; only code from the base branch holds it. |
 | **Spoofing**: a commit names a maintainer or a bot as its author | A commit's author is an email anyone can set, so the pull request's opener, whom GitHub authenticated, must also be signed or exempt. A signature counts only from a comment by the opener or a commit's author, and is stored by account id. Exemption for bots uses GitHub's `type: Bot`, not the login; for maintainers, the opener's `author_association` (`OWNER` or `MEMBER`), which GitHub sets, or a login in the repository variable `CLA_EXEMPT`, which only an administrator can change. A commit whose email has no account fails unless such a maintainer opened the pull request, and so answers for it. | A commit naming a login in `CLA_EXEMPT` passes as that maintainer's, so its opener must still be signed or exempt. Someone can open a pull request carrying another person's commits under their own signature; they then answer for those commits under the CLA, as the opener does under Apache-2.0 section 5. |
 | **Tampering**: a forged or altered signature record | Only the workflow pushes the branch; it writes the commenter's id and login from the API, never comment text. A ruleset can restrict the branch to the workflow's token. | Anyone with write access to the repository can edit the branch; its history shows who did. |
 | **Repudiation** | Each signature keeps the comment's URL and time and the CLA version, and is a commit on the branch. | A deleted comment leaves the record and its URL. |
-| **Denial of service**: a flood of comments or an oversized pull request | Only a comment holding the sign line starts the job; one run per pull request at a time; inputs are capped at 64 MiB, each Git call times out after 60 seconds, a refused push is retried at most 5 times, and the job stops after 5 minutes. Commits are listed through `compare`, which pages past the 250 that a pull request's own commits endpoint stops at; a list shorter than the pull request's count fails without a status. | A required `CLA` check then blocks until a run reads every commit. |
+| **Denial of service**: a flood of comments or an oversized pull request | Only a comment holding the sign line starts the job; one run per pull request at a time; inputs are capped at 64 MiB, each Git call times out after 60 seconds, a refused push is retried at most 5 times, and the job stops after 15 minutes, which leaves room to install the toolchain and build `gate-checks`. Commits are listed through `compare`, which pages past the 250 that a pull request's own commits endpoint stops at; a list shorter than the pull request's count fails without a status. | A required `CLA` check then blocks until a run reads every commit. |
 | **Spoofing**: someone claims the repository admin exemption | The workflow asks GitHub for the authenticated pull request opener's collaborator permission only when the head and base are in the same repository. The check requires an admin role for the opener's numeric account ID. An unavailable lookup grants no exemption. Identified contributors still need a signature or an existing exemption. | GitHub controls the account and permission metadata. |
 | **Information disclosure** | The record holds public GitHub logins and ids, comment URLs and times, no email. | None known. |
 

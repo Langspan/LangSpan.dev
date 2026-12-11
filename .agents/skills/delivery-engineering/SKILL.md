@@ -39,7 +39,7 @@ measurement.
 4. **Verify the queue properties:** progress, no starvation, recovery when a
    holder dies and when the base moves.
 5. **Check that the checks still run.** Compare test counts per shard before
-   and after with `scripts/test-integrity.py counts`.
+   and after with `gate-checks test-integrity counts`.
 6. **Time one change through every line** it waits in: checkout, push, CI
    queue, CI run, review and merge. Cut the longest wait, then time it again,
    because the pile moves. Name when the candidate became eligible
@@ -49,7 +49,7 @@ measurement.
 
 ## Tools
 
-- `python3 -I -B scripts/test-integrity.py counts LOG --summaries N` for each
+- `bash scripts/gate-checks.sh test-integrity counts LOG --summaries N` for each
   shard's counts.
 - `langspan land` and its records for queue wait and push turns.
 

@@ -107,7 +107,7 @@ these to its task.
 | ORG-008 | A recording of the changed Live view, its state chart and the test counts, reviewed together. | Reading every line of a large diff to infer what the screen now does. |
 | ORG-009 | Drive the changed TUI flow in tmux and compare the captured screen with the requested behavior. | Calling a change done because it compiles and its unit tests pass. |
 | ORG-010 | A request, its test and its review all say "Refusals view", the name on screen. | One change calls the view "blocked edits", its test "denials" and the docs "holds". |
-| ORG-011 | Turn a verification skill's five manual steps into `scripts/test-integrity.py counts`, with its own test. | Five steps of instructions every agent re-reads and re-types differently. |
+| ORG-011 | Turn a verification skill's five manual steps into a `test-integrity counts` command (now `gate-checks test-integrity counts`), with its own test. | Five steps of instructions every agent re-reads and re-types differently. |
 | ORG-012 | A TLA+ model of two landings and a moving `main`, with a configuration that removes a guard and must fail. | Calling the landing queue correct after one green run of a race test. |
 | ORG-013 | A chart of the setup guide's states, reviewed beside a recording, finds a screen with no way back. | Reviewing setup screen by screen with no picture of how they connect. |
 | ORG-014 | A crew plan that sets aside about 70% of its tokens for tests, runtime checks and review artifacts. | Spending nearly every token on implementation and verifying at the end if budget remains. |

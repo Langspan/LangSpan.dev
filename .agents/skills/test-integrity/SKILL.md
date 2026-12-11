@@ -46,8 +46,8 @@ To decide whether a rule or skill itself still helps, see
 
 ## Tools
 
-- `python3 -I -B scripts/test-integrity.py counts FILE [--summaries N]`.
-- `python3 -I -B scripts/test-integrity.py diff [--base REV]`.
+- `bash scripts/gate-checks.sh test-integrity counts FILE [--summaries N]`.
+- `bash scripts/gate-checks.sh test-integrity diff [--base REV]`.
 - `cargo mutants`, if installed, or a hand-made mutation in a scratch copy.
 - The [feature map](../../../docs/feature-map.md).
 
@@ -62,7 +62,7 @@ To decide whether a rule or skill itself still helps, see
 
 ## Evidence and acceptance
 
-- The output of `scripts/test-integrity.py counts` and `diff`, with every
+- The output of `gate-checks test-integrity counts` and `diff`, with every
   flagged item explained.
 - The tree, command and counts for each result relied on.
 
