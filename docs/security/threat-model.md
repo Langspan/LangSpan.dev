@@ -1909,7 +1909,7 @@ is one for `npm-publish.yml` if the owner adds it.
 
 `.github/workflows/next.yml` publishes `langspan` alone, as an automatic
 `@next` pre-release of `trunk` under npm's `next` tag (issue #1409). Its
-`publish` job holds `contents: write` and `id-token: write`, runs in the
+`publish` job holds `id-token: write` and no repository permission, runs in the
 `next` environment and runs only in a run of `trunk`'s copy: a schedule or
 `workflow_run` starts `main`'s copy, which only dispatches the workflow on
 `trunk`, and a run on any other ref may only be a dry run. npm allows up to
@@ -1928,7 +1928,24 @@ name. The owner sets up:
 5. the trusted publisher of both packages for `release.yml`, and one for
    `npm-publish.yml` if it is added, bound to `npm-release`;
 6. a check that release-please ignores the `vX.Y.Z-next.*` tags when it
-   works out the next release.
+   works out the next release;
+7. `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` as secrets of the `next`
+   environment, with the same values as the repository secrets.
+
+The `release tags` ruleset lets only the release app create, move or delete
+a tag `v*`, so `publish` creates the pre-release and its tag
+`vX.Y.Z-next.*` with a token of that app, for this repository's contents
+alone, and the workflow's own token can't. `evaluate` maps npm's `next`
+version to its commit through that tag, so the tag stays under the ruleset. `publish` reads the two secrets inside the `next` environment,
+where a secret of the environment replaces the repository secret of the same
+name. As repository secrets, any workflow run on any branch that a writer
+pushes can read the app's key and mint a token that creates or moves a `v*`
+tag. As secrets of `next`, only a job that enters the environment reads
+them, and only a run of `trunk` enters it. `release.yml` reads the same two
+names outside any environment, so the repository secrets stay until its jobs
+that use the app run in an environment restricted to `main` that holds them.
+Until then the environment secrets narrow nothing; they only let `next.yml`
+keep working when the repository secrets go.
 
 `next.yml`'s `evaluate` job refuses a run that would publish while `next`
 has any other branch policy, and a `policy_reviewed_through` run while

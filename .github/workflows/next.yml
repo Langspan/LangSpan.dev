@@ -641,6 +641,18 @@ jobs:
   # The only job that writes. It checks out nothing and runs only gh and npm
   # on the downloaded files. npm trusted publishing (OIDC) and provenance,
   # as npm-publish.yml; no npm token.
+  #
+  # The `release tags` ruleset lets only the release app create a tag
+  # v*, so the pre-release and its tag vX.Y.Z-next.* are created with the
+  # app's token, as release.yml creates a release's. The job's own token
+  # holds no repository permission. The app's two secrets are read in the
+  # next environment, which only a run of trunk enters; a secret of that
+  # environment replaces the repository secret of the same name.
+  #
+  # The pre-release comes before npm: evaluate maps npm's next version to
+  # its commit through the tag, so npm must never name a version that has
+  # no tag. If the npm publish fails, the pre-release and its tag stay and
+  # npm's next tag does not move; the next cut takes a newer version.
   publish:
     name: Publish the @next pre-release
     needs: [evaluate, pack, smoke, notes, policy-review]
@@ -656,7 +668,6 @@ jobs:
     timeout-minutes: 15
     environment: next
     permissions:
-      contents: write # create the pre-release and its tag
       id-token: write # npm trusted publishing and provenance
     concurrency:
       group: next-publish
@@ -665,7 +676,6 @@ jobs:
       VERSION: ${{ needs.evaluate.outputs.version }}
       TARGET_SHA: ${{ needs.evaluate.outputs.target }}
       PREVIOUS_VERSION: ${{ needs.evaluate.outputs.previous_version }}
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -698,12 +708,27 @@ jobs:
           fi
           (cd next && sha256sum --check --strict SHA256SUMS)
           echo "publish=true" >> "$GITHUB_OUTPUT"
+      # A token for this repository's contents only, revoked when the job ends.
+      - id: app-token
+        name: Mint the release app's token
+        if: steps.current.outputs.publish == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: Langspan
+          repositories: LangSpan.dev
+          permission-contents: write # the pre-release, its files and its tag
       - name: Create the GitHub pre-release
         if: steps.current.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
           gh release create "v$VERSION" next/* --target "$TARGET_SHA" --prerelease --latest=false \
             --title "langspan $VERSION (@next)" --notes-file notes/notes.md
+      # `./`: npm reads `next/langspan-….tgz` as the GitHub repository
+      # next/langspan-….tgz and runs git instead of reading the file.
       - name: Publish to npm under next
         if: steps.current.outputs.publish == 'true'
-        run: npm publish "next/langspan-$VERSION.tgz" --provenance --access public --tag next
+        run: npm publish "./next/langspan-$VERSION.tgz" --provenance --access public --tag next

@@ -265,8 +265,8 @@ fn next_publishes_only_from_its_publish_job_which_no_newer_run_cancels() {
     assert_eq!(
         writes,
         [
-            "contents: write # create the pre-release and its tag",
-            "id-token: write # npm trusted publishing and provenance"
+            "id-token: write # npm trusted publishing and provenance",
+            "permission-contents: write # the pre-release, its files and its tag"
         ]
     );
     assert!(
@@ -299,6 +299,170 @@ fn next_publishes_only_from_its_publish_job_which_no_newer_run_cancels() {
         !publish.contains("actions/checkout"),
         "publish runs nothing from a checkout"
     );
+}
+
+#[test]
+fn next_creates_the_pre_release_and_its_tag_as_the_release_app() {
+    let text = workflow("next.yml");
+    let publish = job(&text, "publish");
+    assert!(
+        publish.contains("\n    environment: next\n    permissions:\n      id-token: write # npm trusted publishing and provenance\n    concurrency:"),
+        "the job's own token holds no repository permission: {publish}"
+    );
+    assert!(
+        !publish.to_lowercase().contains("github.token")
+            && !publish.contains("GITHUB_TOKEN")
+            && !publish.contains("persist-credentials"),
+        "publish never uses the workflow's token: {publish}"
+    );
+    let steps = steps(&publish);
+    let mints: Vec<&String> = steps
+        .iter()
+        .filter(|step| step.contains("create-github-app-token"))
+        .collect();
+    let [mint] = mints.as_slice() else {
+        panic!("publish mints exactly one app token: {publish}");
+    };
+    let with: Vec<&str> = mint
+        .split_once("\n        with:\n")
+        .expect("the token's inputs")
+        .1
+        .lines()
+        .map(|line| line.split(" # ").next().expect("a line").trim())
+        .collect();
+    assert_eq!(
+        with,
+        [
+            "app-id: ${{ secrets.RELEASE_APP_ID }}",
+            "private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
+            "owner: Langspan",
+            "repositories: LangSpan.dev",
+            "permission-contents: write",
+        ],
+        "a token for this repository's contents and nothing else"
+    );
+    assert!(
+        mint.starts_with("- id: app-token\n")
+            && mint.contains("\n        if: steps.current.outputs.publish == 'true'\n"),
+        "{mint}"
+    );
+    let pin = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter_map(|line| {
+                line.trim()
+                    .strip_prefix("uses: actions/create-github-app-token@")
+            })
+            .map(str::to_owned)
+            .collect()
+    };
+    let release_pins = pin(&workflow("release.yml"));
+    assert!(!release_pins.is_empty());
+    for line in pin(&publish).iter().chain(&release_pins) {
+        assert_eq!(line, &release_pins[0], "one pin of the app-token action");
+    }
+    assert_eq!(pin(&publish).len(), 1);
+
+    let token = "GH_TOKEN: ${{ steps.app-token.outputs.token }}";
+    let position = |needle: &str| {
+        steps
+            .iter()
+            .position(|step| step.contains(needle))
+            .unwrap_or_else(|| panic!("no step with {needle}"))
+    };
+    let (minted, released, published) = (
+        position("create-github-app-token"),
+        position("gh release create"),
+        position("npm publish "),
+    );
+    assert!(
+        position("id: current") < minted && minted < released && released < published,
+        "the token is minted once the cut is known to be current, and the tag exists before npm names its version"
+    );
+    for (index, step) in steps.iter().enumerate() {
+        assert_eq!(
+            step.contains("steps.app-token.outputs"),
+            index == released,
+            "only the release step holds the app token: {step}"
+        );
+    }
+    assert!(steps[released].contains(&format!("\n        env:\n          {token}\n")));
+    assert!(
+        steps[released].contains("gh release create \"v$VERSION\" next/* --target \"$TARGET_SHA\" --prerelease --latest=false"),
+        "{}",
+        steps[released]
+    );
+    assert_eq!(
+        text.matches("secrets.").count(),
+        2,
+        "no other job reads a secret"
+    );
+    assert_eq!(text.matches("create-github-app-token").count(), 1);
+
+    let model = read("docs/security/threat-model.md");
+    let setup = model[model
+        .find("`.github/workflows/next.yml` publishes")
+        .expect("the next.yml section")..]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    for said in [
+        "`RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`",
+        "secrets of the `next` environment",
+        "`release tags` ruleset",
+    ] {
+        assert!(setup.contains(said), "the threat model lacks: {said}");
+    }
+}
+
+fn npm_operands(text: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for line in text.lines().filter(|line| !line.trim().starts_with('#')) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        for (at, pair) in words.windows(2).enumerate() {
+            if pair[0] != "npm" || !["publish", "install", "i", "pack"].contains(&pair[1]) {
+                continue;
+            }
+            if let Some(operand) = words[at + 2..]
+                .iter()
+                .map(|word| word.trim_matches(|c| c == '"' || c == '\''))
+                .find(|word| !word.starts_with('-'))
+            {
+                found.push((operand.to_owned(), line.trim().to_owned()));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn npm_is_handed_local_tarballs_and_directories_by_unambiguous_paths() {
+    let publish = steps(&job(&workflow("next.yml"), "publish"));
+    let npm = publish
+        .iter()
+        .find(|step| step.contains("npm publish "))
+        .expect("the npm publish step");
+    assert_eq!(
+        npm_operands(npm)
+            .into_iter()
+            .map(|(operand, _)| operand)
+            .collect::<Vec<_>>(),
+        ["./next/langspan-$VERSION.tgz"],
+        "npm reads `next/langspan-….tgz` as the GitHub repository next/langspan-….tgz and runs git ls-remote, as run 48687021745 did: {npm}"
+    );
+    let mut checked = 0;
+    for name in ["next.yml", "npm-publish.yml", "release.yml"] {
+        for (operand, line) in npm_operands(&workflow(name)) {
+            checked += 1;
+            assert!(
+                !operand.contains('/')
+                    || operand.starts_with("./")
+                    || operand.starts_with('/')
+                    || operand.starts_with("$RUNNER_TEMP/"),
+                "{name}: npm would read {operand} as GitHub shorthand: {line}"
+            );
+        }
+    }
+    assert!(checked >= 4, "the scan found the npm commands");
 }
 
 #[test]
