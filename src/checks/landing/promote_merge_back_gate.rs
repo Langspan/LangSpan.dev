@@ -232,7 +232,7 @@ mod tests {
     fn a_step_starts_at_a_utc_time_or_with_a_limit() {
         assert!(step_started("2026-12-10T09:00:00Z content check"));
         assert!(step_started("2026-12-10T09:00:00Z cargo check (limit 40s)"));
-        assert!(step_started("trunk-red check (limit 20s)"));
+        assert!(step_started("main-red check (limit 20s)"));
         assert!(!step_started(
             "failed: [Errno 2] No such file or directory: 'cargo'"
         ));
@@ -312,7 +312,7 @@ mod tests {
             starts,
             [
                 "print(f\"land-gate: {utc} {step} (limit {seconds}s)\", flush=True)",
-                "print(f\"land-gate: trunk-red check (limit {TRUNK_RED_SECONDS}s)\", flush=True)",
+                "print(f\"land-gate: main-red check (limit {MAIN_RED_SECONDS}s)\", flush=True)",
             ],
             "land-tier1.py's step-start lines changed; update step_started so a failure after a step started stays a failure"
         );
