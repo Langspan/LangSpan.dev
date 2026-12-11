@@ -78,7 +78,7 @@ impl Gh {
         fs::rename(temporary, self.dir.join(format!("{name}.json"))).unwrap();
     }
 
-    fn git(&self, args: &[&str]) -> String {
+    fn remote_git(&self, args: &[&str]) -> String {
         let out = Command::new("git")
             .arg("-C")
             .arg(&self.remote)
@@ -91,7 +91,7 @@ impl Gh {
     }
 
     fn rev(&self, name: &str) -> String {
-        self.git(&["rev-parse", name]).trim().to_owned()
+        self.remote_git(&["rev-parse", name]).trim().to_owned()
     }
 
     fn arg(&self, index: usize) -> &str {
@@ -153,7 +153,7 @@ impl Gh {
             std::process::exit(1);
         }
         let (group, base) = (self.rev("group"), self.rev("group^1"));
-        self.git(&["update-ref", "refs/heads/main", &group, &base]);
+        self.remote_git(&["update-ref", "refs/heads/main", &group, &base]);
         self.write("merged", &json!(self.rev("group")));
         if self.has("created.json") {
             let open = self.read("open");
@@ -202,8 +202,8 @@ impl Gh {
         names.dedup();
         assert_eq!(names, ["Content", "Linux", "Workflows"]);
         let base = self.rev("main");
-        let tree = self.git(&["merge-tree", "--write-tree", &base, head]);
-        let group = self.git(&[
+        let tree = self.remote_git(&["merge-tree", "--write-tree", &base, head]);
+        let group = self.remote_git(&[
             "-c",
             "user.name=Queue",
             "-c",
@@ -217,7 +217,7 @@ impl Gh {
             "-m",
             "queue candidate",
         ]);
-        self.git(&["update-ref", "refs/heads/group", group.trim(), ZERO]);
+        self.remote_git(&["update-ref", "refs/heads/group", group.trim(), ZERO]);
         self.write(
             "event",
             &json!({"merge_group": {"base_ref": "refs/heads/main", "base_sha": base,
@@ -403,11 +403,9 @@ impl Gh {
         let mut rows = self.read("open");
         let number = self.arg(2).to_owned();
         let (title, body) = (self.after("--title"), self.after("--body"));
-        let found = rows
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|pull| pull["number"].to_string() == number);
+        let found = rows.as_array_mut().unwrap().iter_mut().find(|pull| {
+            pull["number"].as_u64().map(|n| n.to_string()).as_deref() == Some(number.as_str())
+        });
         let Some(pull) = found else {
             panic!("{:?}", self.args)
         };
@@ -468,7 +466,7 @@ impl Gh {
         let path = self.arg(1).to_owned();
         if api && path.contains("/git/matching-refs/") {
             let prefix = format!("refs/{}", path.split("/git/matching-refs/").nth(1).unwrap());
-            let refs = self.git(&["for-each-ref", "--format=%(refname) %(objectname)"]);
+            let refs = self.remote_git(&["for-each-ref", "--format=%(refname) %(objectname)"]);
             let rows: Vec<Value> = refs
                 .lines()
                 .filter_map(|line| line.split_once(' '))
@@ -483,12 +481,12 @@ impl Gh {
         }
         if api && path.ends_with("/git/refs") {
             let (name, sha) = (self.named("ref="), self.named("sha="));
-            self.git(&["update-ref", &name, &sha, ZERO]);
+            self.remote_git(&["update-ref", &name, &sha, ZERO]);
             return json!({"ref": name, "object": {"sha": sha}});
         }
         if api && path.contains("/git/refs/") && self.args[2..] == ["-X", "DELETE"] {
             let name = format!("refs/{}", path.split("/git/refs/").nth(1).unwrap());
-            self.git(&["update-ref", "-d", &name]);
+            self.remote_git(&["update-ref", "-d", &name]);
             self.interrupt_at("after intent delete");
             return Value::Null;
         }

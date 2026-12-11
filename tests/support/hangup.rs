@@ -267,7 +267,7 @@ pub fn drive(mode: &str, mut command: Command, state: &Path) {
         std::os::unix::fs::symlink(tmux, state.join("tmux")).unwrap();
         for host in ["claude", "codex"] {
             assert!(
-                rustix::fs::access(&state.join(host), rustix::fs::Access::EXEC_OK).is_ok(),
+                rustix::fs::access(state.join(host), rustix::fs::Access::EXEC_OK).is_ok(),
                 "the test writes the pre-warmed fake {host}"
             );
         }
