@@ -6813,9 +6813,6 @@ fn macos_postmerge_runs_on_trunk_every_30_minutes_skips_tested_head_and_reports_
     assert!(text.contains("\n  schedule:\n    - cron: \"7,37 * * * *\"\n"));
     assert!(text.contains("\n  workflow_dispatch:\n    inputs:\n      sha:\n"));
     assert!(text.contains("\npermissions: {}\n"));
-    assert!(
-        text.contains("\nconcurrency:\n  group: macos-postmerge\n  cancel-in-progress: false\n")
-    );
     assert!(!text.contains("merge_group"));
     assert!(!text.contains("actions/cache/save"));
     let resolve = job(&text, "resolve");
@@ -6860,6 +6857,61 @@ fn macos_postmerge_runs_on_trunk_every_30_minutes_skips_tested_head_and_reports_
         .join("\n");
     assert!(!windows_code.contains("trunk-red"));
     assert!(!windows_code.contains("issues: write"));
+}
+
+#[test]
+fn every_trunk_push_dispatches_macos_postmerge_on_its_commit_and_next_cuts_when_it_passes() {
+    let text = workflow("macos-postmerge.yml");
+    assert!(
+        text.contains("\non:\n  push:\n    branches: [trunk]\n  schedule:\n"),
+        "{text}"
+    );
+    assert!(text.contains(
+        "\nconcurrency:\n  group: macos-postmerge${{ github.event_name == 'push' && '-kick' || '' }}\n  cancel-in-progress: false\n"
+    ));
+    let kick = job(&text, "kick");
+    assert!(
+        kick.contains(
+            "\n    if: github.event_name == 'push' && github.repository == 'Langspan/LangSpan.dev'\n"
+        ),
+        "{kick}"
+    );
+    assert!(
+        kick.contains("\n    permissions:\n      actions: write\n    steps:\n"),
+        "{kick}"
+    );
+    assert!(kick.contains("          PUSHED_SHA: ${{ github.sha }}\n"));
+    assert!(
+        kick.contains(
+            "run: gh workflow run macos-postmerge.yml --ref trunk -f sha=\"$PUSHED_SHA\""
+        )
+    );
+    assert!(!kick.contains("actions/checkout"));
+    assert!(job(&text, "resolve").contains(
+        "\n    if: github.event_name != 'push' && (github.repository == 'Langspan/LangSpan.dev' || vars.LANGSPAN_QUEUE_BRANCH != '')\n"
+    ));
+    for id in ["macos", "macos-tests", "macos-result", "trunk-red"] {
+        assert!(
+            job(&text, id).contains("needs.resolve.outputs.run == 'true'"),
+            "{id} runs only after resolve"
+        );
+    }
+
+    let next = workflow("next.yml");
+    assert!(next.contains("\n  workflow_run:"));
+    assert!(next.contains(
+        "\n    workflows: [\"Rust checks\", \"macOS post-merge\", \"Windows\"]\n    types: [completed]\n    branches: [trunk, main]\n"
+    ));
+    assert!(job(&next, "kick").contains(
+        "contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)"
+    ));
+    assert!(
+        next_gates_script().contains("(.event == \"schedule\" or .event == \"workflow_dispatch\")")
+    );
+    assert!(
+        read("scripts/trunk-hold.py")
+            .contains("run.get(\"event\") in (\"schedule\", \"workflow_dispatch\")")
+    );
 }
 
 #[test]

@@ -54,7 +54,7 @@ Linux, the full Linux suite in six shards in the merge queue and on `trunk`,
 and both Linux and macOS in six shards on promotion pull requests, on `main`
 and every night; the nightly run also builds and runs the release binary
 ([`scripts/check.sh`](../scripts/check.sh)). `.github/workflows/macos-postmerge.yml`
-runs the six macOS shards after merge on `trunk` on a 30-minute schedule and
+runs the six macOS shards after merge on every `trunk` push (dispatched on the pushed commit), on a 30-minute schedule and
 on manual dispatch (with an optional `sha` input for an ancestor of
 `origin/trunk`). No separate soak job exists; this post-merge macOS full suite
 is the soak. Promotion on macOS is gated by the local full verifier
