@@ -176,9 +176,17 @@ pub fn resolves_inside(path: &Path, home: &Path) -> Result<(), String> {
 pub fn host_home_leak(text: &str, host_home: &str, passed_in: &[PathBuf]) -> bool {
     let mut rest = text.to_owned();
     for dir in passed_in {
-        let dir = dir.to_string_lossy();
-        if dir.len() > host_home.len() && dir.starts_with(host_home) {
-            rest = rest.replace(dir.as_ref(), "");
+        let npm_package = dir
+            .parent()
+            .filter(|_| dir.ends_with("bin"))
+            .map(|prefix| format!("{}/", prefix.join("lib/node_modules/npm").display()));
+        for exempt in [Some(dir.to_string_lossy().into_owned()), npm_package]
+            .into_iter()
+            .flatten()
+        {
+            if exempt.len() > host_home.len() && exempt.starts_with(host_home) {
+                rest = rest.replace(&exempt, "");
+            }
         }
     }
     rest.contains(host_home)
