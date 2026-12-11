@@ -126,6 +126,15 @@ def settle_enqueue(attempt, head, prefix):
     return True
 
 
+def trunk_pending(sha, policy):
+    runs = api(f"actions/workflows/{policy['workflow']}/runs?event=push&head_sha={sha}&per_page=2")
+    rows = runs["workflow_runs"]
+    if runs["total_count"] == 0 and rows == []:
+        return True
+    return (runs["total_count"] == 1 and len(rows) == 1 and rows[0]["head_branch"] == "trunk"
+            and rows[0]["status"] != "completed")
+
+
 def watch():
     since = instant(now())
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
@@ -158,7 +167,11 @@ def watch():
             receipt("open_report", issue=report["html_url"])
         elif not force:
             policy = json.loads((Path(os.environ["POLICY_ROOT"]) / ".langspan/promotion.json").read_text())
-            hold["push_proof"](hold["tip"]("trunk"), policy)
+            trunk = hold["tip"]("trunk")
+            if trunk_pending(trunk, policy):
+                receipt("pending", commit=trunk, reason="trunk CI has not finished; the next run re-evaluates")
+            else:
+                hold["push_proof"](trunk, policy)
             healthy = True
     except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as error:
         receipt("unreadable_health", error=str(error))

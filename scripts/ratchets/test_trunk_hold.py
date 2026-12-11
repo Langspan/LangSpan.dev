@@ -424,6 +424,105 @@ class TrunkHoldMacosPostmergeGate(unittest.TestCase):
         release_ok = self.run_check("merge_group", event, base_api, graphql=release_graphql, cwd=repo, extra_env=extra)
         self.assertEqual(release_ok.returncode, 0, release_ok.stdout + release_ok.stderr)
 
+    def test_promotion_pr_with_an_unfinished_trunk_run_still_fails(self):
+        api_map = {
+            **self.pr_api(PROMOTED_SHA),
+            **trunk_runs(PROMOTED_SHA, status="in_progress", conclusion=None),
+            **make_macos_postmerge(PROMOTED_SHA),
+        }
+        result = self.run_check("pull_request", self.pr_event(f"promote/{PROMOTED_SHA[:12]}"), api_map)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"trunk has no completed pass on {PROMOTED_SHA}", result.stderr)
+
+
+WATCH = SCRIPT.with_name("watch-merge-queue.py")
+LEDGER = "git/matching-refs/langspan/queue/" + "main".encode().hex() + "/"
+
+
+def trunk_runs(sha, *, status="completed", conclusion="success", count=1):
+    runs = make_push_api(sha)
+    key = f"actions/workflows/check.yml/runs?event=push&head_sha={sha}&per_page=2"
+    rows = runs[key]["workflow_runs"] * count
+    for row in rows:
+        row.update(status=status, conclusion=conclusion)
+    runs[key] = {"total_count": count, "workflow_runs": rows}
+    return runs
+
+
+class WatchMergeQueueTrunkPending(unittest.TestCase):
+    setUp = TrunkHoldMacosPostmergeGate.setUp
+    tearDown = TrunkHoldMacosPostmergeGate.tearDown
+
+    def watch(self, api_map, *, dequeues=()):
+        api_map = {
+            "issues?state=open&labels=trunk-red&sort=created&direction=asc&per_page=1": [],
+            "git/ref/heads/trunk": {"object": {"sha": PROMOTED_SHA}},
+            LEDGER + "dequeue/": [[{"ref": "refs/" + LEDGER[len("git/matching-refs/"):] + "dequeue/" + name,
+                                    "object": {"type": "commit", "sha": OTHER_SHA}} for name in dequeues]],
+            LEDGER + "enqueue/": [[]],
+            "pulls?base=main&state=closed&sort=updated&direction=desc&per_page=100&page=1": [],
+            **api_map,
+        }
+        graphql = {"repository": {"mergeQueue": {"entries": {
+            "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}}
+        state_path = self.root / "gh-state.json"
+        state_path.write_text(json.dumps({"api": api_map, "graphql": graphql}), encoding="utf-8")
+        event_path = self.root / "event.json"
+        event_path.write_text("{}", encoding="utf-8")
+        env = dict(os.environ)
+        env.update({
+            "PATH": f"{self.bin_dir}:{os.environ.get('PATH', '')}",
+            "FAKE_GH_STATE": str(state_path),
+            "GH_REPO": "acme/shop",
+            "QUEUE_BRANCH": "main",
+            "GITHUB_EVENT_PATH": str(event_path),
+            "POLICY_ROOT": str(self.policy_root),
+        })
+        return subprocess.run([sys.executable, "-I", "-B", str(WATCH)], cwd=self.root, env=env,
+                              capture_output=True, text=True, check=False)
+
+    def test_a_trunk_commit_without_a_finished_run_is_pending_not_red(self):
+        cases = [
+            ("in progress", trunk_runs(PROMOTED_SHA, status="in_progress", conclusion=None)),
+            ("queued", trunk_runs(PROMOTED_SHA, status="queued", conclusion=None)),
+            ("not created yet", trunk_runs(PROMOTED_SHA, count=0)),
+        ]
+        for label, runs in cases:
+            with self.subTest(label):
+                result = self.watch(runs)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('"result": "pending"', result.stdout, label)
+                self.assertNotIn("unreadable_health", result.stdout, label)
+                self.assertNotIn("hold_detected", result.stdout, label)
+
+    def test_a_finished_trunk_pass_is_healthy(self):
+        result = self.watch(trunk_runs(PROMOTED_SHA))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('"result": "pending"', result.stdout)
+
+    def test_real_trunk_failures_still_fail(self):
+        cases = [
+            ("failed run", trunk_runs(PROMOTED_SHA, conclusion="failure")),
+            ("cancelled run", trunk_runs(PROMOTED_SHA, conclusion="cancelled")),
+            ("two runs", trunk_runs(PROMOTED_SHA, status="in_progress", conclusion=None, count=2)),
+            ("unreadable runs", {}),
+        ]
+        for label, runs in cases:
+            with self.subTest(label):
+                result = self.watch(runs)
+                self.assertNotEqual(result.returncode, 0, label)
+                self.assertIn("unreadable_health", result.stdout, label)
+                self.assertNotIn('"result": "pending"', result.stdout, label)
+                self.assertIn("review recorded merges or unresolved evidence", result.stderr, label)
+
+    def test_unresolved_queue_evidence_still_fails_while_trunk_is_pending(self):
+        entry = "7/" + "PR_7".encode().hex() + "/" + "ENTRY".encode().hex()
+        result = self.watch(trunk_runs(PROMOTED_SHA, status="in_progress", conclusion=None),
+                            dequeues=[entry])
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("unresolved_entry", result.stdout)
+        self.assertIn("review outstanding queue receipts", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
