@@ -32,16 +32,13 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       # The checker comes from the base commit, so a pull request cannot
-      # weaken it by editing `gate-checks test-integrity` or
-      # scripts/test-integrity.py. This workflow file itself runs from the
-      # merge ref, so edits to it need their own review. An unfetched base
-      # fails. A base with tools/gate-checks/src/hosted/test_integrity.rs is
-      # checked out on its own and its gate-checks built and run. A base with
-      # only scripts/test-integrity.py runs that: with the parse engine
-      # (--require-parse) and its pinned requirements, or, predating it, as
-      # it is, with no venv and no --require-parse; a base script with
-      # neither fails closed. Only a base with no checker at all uses this
-      # commit's gate-checks.
+      # weaken it by editing `gate-checks test-integrity`. This workflow
+      # file itself runs from the merge ref, so edits to it need their own
+      # review. An unfetched base fails. A base with
+      # tools/gate-checks/src/hosted/test_integrity.rs is checked out on its
+      # own and its gate-checks built and run. A base with only the retired
+      # scripts/test-integrity.py fails closed. Only a base with no checker
+      # at all uses this commit's gate-checks.
       - name: Choose the checker
         id: checker
         env:
@@ -49,50 +46,23 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected base sha: $BASE_SHA" >&2; exit 1; }
-          dir="$RUNNER_TEMP/test-integrity"
-          mkdir -p "$dir/ratchets"
-          checker="$dir/test-integrity.py"
-          requirements="$dir/ratchets/test-integrity-requirements.txt"
-          has() { grep -q -- "$1" "$checker"; }
           git cat-file -e "$BASE_SHA^{commit}" || { echo "::error title=Test integrity base missing::base $BASE_SHA not fetched"; exit 1; }
           root=
           if git cat-file -e "$BASE_SHA:tools/gate-checks/src/hosted/test_integrity.rs" 2>/dev/null; then
             root="$RUNNER_TEMP/test-integrity-base"
             git worktree add --detach "$root" "$BASE_SHA"
-            mode=rust
             echo "checker: gate-checks test-integrity at the base, $BASE_SHA"
-          elif git show "$BASE_SHA:scripts/test-integrity.py" > "$checker" 2>/dev/null; then
-            if has '--json' && has 'author_association' && has '--require-parse' \
-              && git show "$BASE_SHA:scripts/ratchets/test-integrity-requirements.txt" > "$requirements" 2>/dev/null; then
-              mode=parse
-              echo "checker: scripts/test-integrity.py at the base, $BASE_SHA, on the parse engine"
-            elif has '--json' && has '--src-prefix=a/' && has 'author_association'; then
-              mode=legacy
-              echo "::warning title=Test integrity on the base's older checker::the base $BASE_SHA predates the parse engine, so its own checker runs without --require-parse"
-            else
-              echo "::error title=Test integrity checker unusable::the base $BASE_SHA has a scripts/test-integrity.py this workflow cannot run; refusing to use the pull request's own copy"
-              exit 1
-            fi
+          elif git cat-file -e "$BASE_SHA:scripts/test-integrity.py" 2>/dev/null; then
+            echo "::error title=Test integrity checker unusable::the base $BASE_SHA has only the retired scripts/test-integrity.py; refusing to use the pull request's own checker. Rebase onto the integration branch."
+            exit 1
           else
             root="$PWD"
-            mode=rust
             echo "::warning title=Test integrity on this commit's checker::the base $BASE_SHA has no test integrity checker, so this commit's gate-checks runs"
           fi
-          {
-            echo "mode=$mode"
-            echo "root=$root"
-          } >> "$GITHUB_OUTPUT"
-      # The parse engine's venv: hash-pinned wheels only, no source builds.
-      # Without it the diff below exits 2 and the check fails.
-      - name: Install the parse engine
-        if: steps.checker.outputs.mode == 'parse'
-        env:
-          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
-        run: python3 -I -B "$RUNNER_TEMP/test-integrity/test-integrity.py" setup
+          echo "root=$root" >> "$GITHUB_OUTPUT"
       # The base's own toolchain and gate-checks, built once here so the
       # steps below only run it.
       - name: Build the base's gate-checks
-        if: steps.checker.outputs.mode == 'rust'
         env:
           ROOT: ${{ steps.checker.outputs.root }}
         run: |
@@ -101,31 +71,21 @@ jobs:
           rustup --version
           rustup toolchain install
           bash scripts/gate-checks.sh --binary
-      # --require-parse: a missing venv exits 2, and a parse engine that
+      # --require-parse: a parse engine that
       # times out or fails flags the diff (parse_engine_incomplete), never
       # a silent pass. The local Tier 1 gate never passes it.
       - id: diff
         name: Check test integrity diff
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          MODE: ${{ steps.checker.outputs.mode }}
           ROOT: ${{ steps.checker.outputs.root }}
-          LANGSPAN_TEST_INTEGRITY_VENV: ${{ runner.temp }}/test-integrity-venv
         run: |
           set -euo pipefail
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected base sha: $BASE_SHA" >&2; exit 1; }
-          checker="$RUNNER_TEMP/test-integrity/test-integrity.py"
           out="$RUNNER_TEMP/test-integrity-findings.json"
           text="$RUNNER_TEMP/test-integrity-findings.txt"
           set +e
-          strict=--require-parse
-          if [ "$MODE" = legacy ]; then strict=; fi
-          if [ "$MODE" = rust ]; then
-            bash "$ROOT/scripts/gate-checks.sh" test-integrity diff --base "$BASE_SHA" --require-parse --json "$out" > "$text"
-          else
-            # shellcheck disable=SC2086 # $strict is one flag or none
-            python3 -I -B "$checker" diff --base "$BASE_SHA" $strict --json "$out" > "$text"
-          fi
+          bash "$ROOT/scripts/gate-checks.sh" test-integrity diff --base "$BASE_SHA" --require-parse --json "$out" > "$text"
           rc=$?
           set -e
           cat "$text"
@@ -168,7 +128,6 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           COUNT: ${{ steps.diff.outputs.count }}
-          MODE: ${{ steps.checker.outputs.mode }}
           ROOT: ${{ steps.checker.outputs.root }}
         # A promotion (this repository's `promote/<sha>` branch into the
         # default branch, head equal to that sha) whose head GitHub reports
@@ -181,11 +140,7 @@ jobs:
           set -euo pipefail
           text="$RUNNER_TEMP/test-integrity-findings.txt"
           checker() {
-            if [ "$MODE" = rust ]; then
-              bash "$ROOT/scripts/gate-checks.sh" test-integrity "$@"
-            else
-              python3 -I -B "$RUNNER_TEMP/test-integrity/test-integrity.py" "$@"
-            fi
+            bash "$ROOT/scripts/gate-checks.sh" test-integrity "$@"
           }
           trunk=
           promoted_from_trunk() {
