@@ -1,5 +1,90 @@
 # Changelog
 
+## [0.57.1](https://github.com/Langspan/LangSpan.dev/compare/v0.57.0...v0.57.1) (2026-12-11)
+
+
+### Bug fixes
+
+* **ci:** create the [@next](https://github.com/next) pre-release and its tag as the release app ([2a5fb55](https://github.com/Langspan/LangSpan.dev/commit/2a5fb553f626a0e353050ff68e0ba43fb9df9865)), Refs [#1409](https://github.com/Langspan/LangSpan.dev/issues/1409)
+* **ci:** publish the [@next](https://github.com/next) tarball by its local path ([71bd1df](https://github.com/Langspan/LangSpan.dev/commit/71bd1df66d77ff601393ef57407f576718ba597d)), Refs [#1432](https://github.com/Langspan/LangSpan.dev/issues/1432)
+
+## [0.57.0](https://github.com/Langspan/LangSpan.dev/compare/v0.56.0...v0.57.0) (2026-12-10)
+
+
+### Features
+
+* **admission:** refuse a swarm lead's write and name a worker to hand it to ([360ab6a](https://github.com/Langspan/LangSpan.dev/commit/360ab6a516c0347ad4fbea0db5382af51c79dddd))
+* **ci:** close a trunk-red issue once its repair is green on trunk ([3d01a98](https://github.com/Langspan/LangSpan.dev/commit/3d01a9881658d722742d9f643b8db062535b9ec4))
+* **doctor:** report checkouts, build caches and heavy builds ([e7ebbdc](https://github.com/Langspan/LangSpan.dev/commit/e7ebbdca409c962cbd139724c10d59f1bee7c111)), Refs [#1249](https://github.com/Langspan/LangSpan.dev/issues/1249)
+* **gate-checks:** cap the number of Python files and let it only go down ([a2346fb](https://github.com/Langspan/LangSpan.dev/commit/a2346fb1d64ee8a889058dd57aeee351f4404066))
+* **gate-checks:** cap the size of CLAUDE.md and AGENTS.md ([e15b6a1](https://github.com/Langspan/LangSpan.dev/commit/e15b6a1f4ab63839a3736467f7c54cd99145cf5b))
+* **gate-checks:** fail closed when file ceilings cannot be verified ([8af2860](https://github.com/Langspan/LangSpan.dev/commit/8af2860a18e435532028e1f4d970c6b38587ce1e)), Refs [#1421](https://github.com/Langspan/LangSpan.dev/issues/1421)
+* **gate-checks:** fail closed when file ceilings cannot be verified ([4a76306](https://github.com/Langspan/LangSpan.dev/commit/4a7630603f1f6af47a5a8fd92dd626e58e77b2ff))
+* **gate-checks:** refuse a file ceiling raised above its base ([149f1ed](https://github.com/Langspan/LangSpan.dev/commit/149f1edd0eafa1eba09fa42ded42b53ed86234cd))
+* **owner:** confirm an owner-only command at the terminal ([8ae8dc2](https://github.com/Langspan/LangSpan.dev/commit/8ae8dc2aa9b292ecf463dd440dff2981d4818a37)), Fixes [#1267](https://github.com/Langspan/LangSpan.dev/issues/1267)
+* **release:** packaged-binary smoke test and verification summary ([7126a92](https://github.com/Langspan/LangSpan.dev/commit/7126a925e4ddfdc404d3b85404f558676bc18e8b)), Refs [#1409](https://github.com/Langspan/LangSpan.dev/issues/1409)
+* **release:** upgrade smoke test with a 0.56.0 golden store, and perf ratchets ([66da1a9](https://github.com/Langspan/LangSpan.dev/commit/66da1a904f863e5bd699025d352be2486a8597d5)), Refs [#1409](https://github.com/Langspan/LangSpan.dev/issues/1409)
+* **setup:** offer a quarantine when setup creates the landing policy ([9cfbb13](https://github.com/Langspan/LangSpan.dev/commit/9cfbb131549a013fcdbbb952c187f103459be089))
+* **setup:** show an adopted policy's quarantine and how to add one ([45bd31c](https://github.com/Langspan/LangSpan.dev/commit/45bd31cca3936896bbb243f1e1c228dc5e577d51)), Fixes [#1204](https://github.com/Langspan/LangSpan.dev/issues/1204)
+* **swarm:** start the lead without work tools where its host allows ([5fe192c](https://github.com/Langspan/LangSpan.dev/commit/5fe192c091b7bb151e76982f7a0bf0da4e428802))
+
+
+### Bug fixes
+
+* **ci:** cut [@next](https://github.com/next) only from trunk, one at a time, behind trunk-only environments ([4204bc6](https://github.com/Langspan/LangSpan.dev/commit/4204bc6c6087472230a968ded8a03f313652c75c)), Refs [#1409](https://github.com/Langspan/LangSpan.dev/issues/1409)
+* **ci:** keep the trunk-red close from racing a red report ([9850057](https://github.com/Langspan/LangSpan.dev/commit/98500574301d71fb312780cf353d79a35e51a33d))
+* **ci:** never cancel a started [@next](https://github.com/next) cut and tighten its gates ([4c5c1da](https://github.com/Langspan/LangSpan.dev/commit/4c5c1daceaad152ab7a6f1dbc33070e12705d126)), Refs [#1409](https://github.com/Langspan/LangSpan.dev/issues/1409)
+* **cli:** build swarm_workspace on Windows without the Unix-only tmux module ([de6cc99](https://github.com/Langspan/LangSpan.dev/commit/de6cc9992aa2ceed7506cc7cbc5782eeef6fc039)), Fixes [#1404](https://github.com/Langspan/LangSpan.dev/issues/1404), Refs [#1399](https://github.com/Langspan/LangSpan.dev/issues/1399)
+* **core:** follow up the claim history with the core suite's rules ([5d18a41](https://github.com/Langspan/LangSpan.dev/commit/5d18a41156afbc8db3dc566c11788bba7c82a008)), Refs [#1197](https://github.com/Langspan/LangSpan.dev/issues/1197)
+* **demo:** wait for a teammate's publication to rise while watching ([3e2efd8](https://github.com/Langspan/LangSpan.dev/commit/3e2efd80a26c8ce2be46b7a2c2279d10ae22b45f)), Fixes [#1406](https://github.com/Langspan/LangSpan.dev/issues/1406), Refs [#1307](https://github.com/Langspan/LangSpan.dev/issues/1307)
+* **doctor:** name a stale workspace's request IDs from its ID and root ([cebe182](https://github.com/Langspan/LangSpan.dev/commit/cebe1825490d2dd8f4ec264b68f181afa1d77dac)), Fixes [#1267](https://github.com/Langspan/LangSpan.dev/issues/1267)
+* **doctor:** report unpinned user entries that XDG_STATE_HOME sends elsewhere ([0a12e76](https://github.com/Langspan/LangSpan.dev/commit/0a12e769568ee5df7056605f1dc1238f900ee66f)), Fixes [#1410](https://github.com/Langspan/LangSpan.dev/issues/1410)
+* **gate-checks:** fail closed on a deleted ceilings table with no base ([f2afe60](https://github.com/Langspan/LangSpan.dev/commit/f2afe60c18619d97b1c0fbfcecb8621f920ffbc3)), Refs [#1421](https://github.com/Langspan/LangSpan.dev/issues/1421)
+* **gate-checks:** fail closed on a deleted ceilings table with no base ([6bed847](https://github.com/Langspan/LangSpan.dev/commit/6bed847c2ce73bec0e4df8e045d36a373d6acb0a))
+* **gate:** build each gate-checks key in its own target directory ([8437b52](https://github.com/Langspan/LangSpan.dev/commit/8437b52762fc330240e850f3e622ba2594a476d9))
+* **gate:** match Python's Unicode word rules in gate-checks ([7bd5fbc](https://github.com/Langspan/LangSpan.dev/commit/7bd5fbc0142f14b06ac24e5d3a1db7b85398deba))
+* **hook:** name a Git warning as one, and the timeout test for what it checks ([1d7cd1b](https://github.com/Langspan/LangSpan.dev/commit/1d7cd1bdebf8a06a68aeff8a96d329fd5271cfa2)), Refs [#1402](https://github.com/Langspan/LangSpan.dev/issues/1402)
+* **hook:** observe a shell call that starts with cd in that checkout ([35d05fb](https://github.com/Langspan/LangSpan.dev/commit/35d05fbfcd8b9f8a8c489be4d7fd42ba4f0d02e8)), Fixes [#1408](https://github.com/Langspan/LangSpan.dev/issues/1408)
+* **hook:** report a Git timeout, not a missing repository ([249803d](https://github.com/Langspan/LangSpan.dev/commit/249803d969742acea6371185d2627d02a9b81b24)), Fixes [#1402](https://github.com/Langspan/LangSpan.dev/issues/1402)
+* **install:** keep trunk's blank line when nothing was appended to the Codex block ([86f745d](https://github.com/Langspan/LangSpan.dev/commit/86f745d9acc46767e99e068ab5d21c0abb246f38)), Fixes [#1333](https://github.com/Langspan/LangSpan.dev/issues/1333)
+* **install:** leave the default state directory out of user entries ([b418d70](https://github.com/Langspan/LangSpan.dev/commit/b418d70add5e40c4989fb267a04f75d9be00e16f)), Fixes [#1348](https://github.com/Langspan/LangSpan.dev/issues/1348)
+* **install:** recognize LangSpan's Codex block when tables are appended inside it ([dc242fa](https://github.com/Langspan/LangSpan.dev/commit/dc242faf8f47189314f0d9f6bafa1a1fb48f45c7)), Fixes [#1333](https://github.com/Langspan/LangSpan.dev/issues/1333)
+* **integrate:** give each temporary checkout a fresh directory and show Git's reason ([49fd19b](https://github.com/Langspan/LangSpan.dev/commit/49fd19b9385ef17933389fcbbe18ddb28ddbaa0e)), Fixes [#1386](https://github.com/Langspan/LangSpan.dev/issues/1386)
+* **integrate:** keep the owned temporary directory until it is dropped ([1fd0ee5](https://github.com/Langspan/LangSpan.dev/commit/1fd0ee5ce50284689cb7edf31acdbf4575867e2d)), Refs [#1386](https://github.com/Langspan/LangSpan.dev/issues/1386)
+* **landing:** read land.json keys from later releases without refusing every landing ([8716baf](https://github.com/Langspan/LangSpan.dev/commit/8716bafe69856b2e493bd3752fdf021639c4eb92)), Fixes [#1202](https://github.com/Langspan/LangSpan.dev/issues/1202)
+* **landing:** remove direct landing receipts once their landing ages out ([c3071fd](https://github.com/Langspan/LangSpan.dev/commit/c3071fdb3413d51a81921fd790d54c22e260520f)), Fixes [#1413](https://github.com/Langspan/LangSpan.dev/issues/1413)
+* **landing:** save a direct landing's push before making it ([944f91b](https://github.com/Langspan/LangSpan.dev/commit/944f91b6d2e824073b4c93ed9ded33cb70427e64)), Fixes [#1196](https://github.com/Langspan/LangSpan.dev/issues/1196)
+* **npm:** pin SemVer prerelease archives such as [@next](https://github.com/next) builds ([dfe1cab](https://github.com/Langspan/LangSpan.dev/commit/dfe1cab7fe57aeb7931942cfeb2f96482a9cec01)), Refs [#1409](https://github.com/Langspan/LangSpan.dev/issues/1409)
+* **owner:** per-request, short-lived terminal confirmations; check auto ([9b53ddd](https://github.com/Langspan/LangSpan.dev/commit/9b53dddcc618e341c4b81b2175b6037793be8423)), Fixes [#1267](https://github.com/Langspan/LangSpan.dev/issues/1267)
+* **owner:** request IDs within the cap, bounded terminal tests, prompt ([a7a8c59](https://github.com/Langspan/LangSpan.dev/commit/a7a8c5938cd9776c21ef11d8a7987cbac16ed9e5)), Fixes [#1267](https://github.com/Langspan/LangSpan.dev/issues/1267)
+* **promote:** record a merge-back gate that ran no check as inconclusive ([62ac061](https://github.com/Langspan/LangSpan.dev/commit/62ac0612bd37a2c1d3abe5e0f69a390a1dc39431)), Fixes [#1361](https://github.com/Langspan/LangSpan.dev/issues/1361)
+* **remote:** back off when the remote's URL cannot be read ([0476523](https://github.com/Langspan/LangSpan.dev/commit/0476523a8fd7fa8727e12822219a52b3f4782f37)), Refs [#1307](https://github.com/Langspan/LangSpan.dev/issues/1307)
+* **remote:** clear baselines while disabled and read the URL before fetching ([9f2b0fb](https://github.com/Langspan/LangSpan.dev/commit/9f2b0fbf74acf79750aac272b6ded03710d7836e)), Refs [#1307](https://github.com/Langspan/LangSpan.dev/issues/1307)
+* **remote:** reset freshness baselines on re-enable and after the horizon ([4d67f11](https://github.com/Langspan/LangSpan.dev/commit/4d67f11ad316807112baeaa006d17f1e137a9ecf)), Refs [#1307](https://github.com/Langspan/LangSpan.dev/issues/1307)
+* **remote:** show a teammate only after watching its sequence advance ([460985d](https://github.com/Langspan/LangSpan.dev/commit/460985dd649d4ac18745aeb90fc6cd97f16134dc)), Fixes [#1307](https://github.com/Langspan/LangSpan.dev/issues/1307)
+* **setup:** keep a racing quarantine file and restore land skill text ([cd63c1b](https://github.com/Langspan/LangSpan.dev/commit/cd63c1b1a64bd344ef015f0f80d17a877c770584))
+* **shell:** read `--super-prefix` as a Git option that takes a value ([57c2056](https://github.com/Langspan/LangSpan.dev/commit/57c2056f35742b1936f72a18b62726d0198ed95c))
+* **shell:** read a `+` option and a wrapped interpreter as inline code ([b17407c](https://github.com/Langspan/LangSpan.dev/commit/b17407cbe8d40315dc59866d9b9d1eaaca74162c))
+* **shell:** read any interpreter option as possible inline code ([4c2b991](https://github.com/Langspan/LangSpan.dev/commit/4c2b9911b743d8420b988a6499419c7f77f9a7ac))
+* **shell:** read only the first wrapped interpreter word ([a02cc37](https://github.com/Langspan/LangSpan.dev/commit/a02cc376daa721ce2ed9f2bc4c210f942a111380))
+* **shell:** refuse a wrapped git whose words hold an expansion ([8730ef2](https://github.com/Langspan/LangSpan.dev/commit/8730ef2dd9b994147fbe7fb620c7a8898287360a))
+* **shell:** trigger the push hook only on a real git push ([3443346](https://github.com/Langspan/LangSpan.dev/commit/3443346f0e342f313324e51ce8e476b466d053e4))
+* **store:** let an [@next](https://github.com/next) build reopen the store it created ([fdf1182](https://github.com/Langspan/LangSpan.dev/commit/fdf11821be3a151608054dbd711d529f4b88e11d)), Refs [#1409](https://github.com/Langspan/LangSpan.dev/issues/1409)
+* **store:** settle a retry of an unreadable receipt from the event log ([3f36bba](https://github.com/Langspan/LangSpan.dev/commit/3f36bbae3b1e1b0cba360cd9b4e6502101390d01)), Fixes [#1352](https://github.com/Langspan/LangSpan.dev/issues/1352)
+* **store:** settle only receipts with logged effects and a whole prepared form ([2e76ef3](https://github.com/Langspan/LangSpan.dev/commit/2e76ef3b71e83deb0d7a7d3852bd112b7aaab5da)), Refs [#1352](https://github.com/Langspan/LangSpan.dev/issues/1352)
+* **swarm:** accept a late verify only while nobody claimed the task since ([b3bb807](https://github.com/Langspan/LangSpan.dev/commit/b3bb8073d8d80e862a53b0e9226f74011be1137e)), Refs [#1197](https://github.com/Langspan/LangSpan.dev/issues/1197)
+* **swarm:** resolve the start's workspace within the test call budget ([1c8fb77](https://github.com/Langspan/LangSpan.dev/commit/1c8fb77d268a07f30af68c3638b836a983179afe)), Refs [#1399](https://github.com/Langspan/LangSpan.dev/issues/1399)
+* **swarm:** wait 5 s for the pane lock and name only a live holder ([762fee2](https://github.com/Langspan/LangSpan.dev/commit/762fee2f59e434fd7f5bc16e4b7650d5c816e86b)), Refs [#1403](https://github.com/Langspan/LangSpan.dev/issues/1403)
+* **swarm:** wait briefly for the pane lock in stop and name its holder ([0e8d3e3](https://github.com/Langspan/LangSpan.dev/commit/0e8d3e390067b64123ec24ed3f3089ed28f61c19)), Fixes [#1403](https://github.com/Langspan/LangSpan.dev/issues/1403)
+* **tmux:** confirm each tagged pane when returning to a swarm ([b4cfba4](https://github.com/Langspan/LangSpan.dev/commit/b4cfba4d63c91d924915bf31523c0f45ef121304)), Fixes [#1315](https://github.com/Langspan/LangSpan.dev/issues/1315)
+* **tmux:** skip a swarm pane that closed before it was confirmed ([b439e61](https://github.com/Langspan/LangSpan.dev/commit/b439e61ad54ac74bf8d80197588f35ae953f85ed)), Refs [#1315](https://github.com/Langspan/LangSpan.dev/issues/1315)
+
+
+### Performance
+
+* **gate:** run ratchets and content checks from a cached Rust binary ([de8cf66](https://github.com/Langspan/LangSpan.dev/commit/de8cf666e8e43697d941e8a8ae1ea71fed654382))
+* **gate:** view each haystack once in gate-checks ([ff29664](https://github.com/Langspan/LangSpan.dev/commit/ff29664bc64185c9a999cbfe695af8b4abd9dba2)), Fixes [#1398](https://github.com/Langspan/LangSpan.dev/issues/1398)
+
 ## [0.56.0](https://github.com/Langspan/LangSpan.dev/compare/v0.55.0...v0.56.0) (2026-12-10)
 
 
