@@ -937,3 +937,179 @@ mod tests {
         assert!(git_push(&long).unwrap_err().0.contains("longer"));
     }
 }
+
+/// Issue #1412: pushes the hook missed on `main` at 3e1cef8e.
+#[cfg(test)]
+mod issue_1412 {
+    use super::*;
+
+    fn missed(commands: &[&str]) -> Vec<String> {
+        commands
+            .iter()
+            .filter(|command| git_push(command) == Ok(None))
+            .map(|command| format!("missed: {command}"))
+            .collect()
+    }
+
+    fn allowed(commands: &[&str]) -> Vec<String> {
+        commands
+            .iter()
+            .filter(|command| git_push(command).is_ok())
+            .map(|command| format!("not refused: {command}"))
+            .collect()
+    }
+
+    #[test]
+    fn a_push_split_by_quotes_or_ansi_c_quoting_is_read_as_the_push_it_runs() {
+        let mut wrong = Vec::new();
+        for (split, plain) in [
+            ("g\"\"it push", "git push"),
+            ("git p\"\"ush", "git push"),
+            ("g''it push origin main", "git push origin main"),
+            ("git pu''sh origin main", "git push origin main"),
+            ("g\\it push origin main", "git push origin main"),
+            ("git p\"u\"sh -u origin HEAD", "git push -u origin HEAD"),
+            ("git $'push' origin main", "git push origin main"),
+            ("g$'it' push", "git push"),
+        ] {
+            match git_push(split) {
+                Ok(Some(push)) if push == git_push(plain).unwrap().unwrap() => {}
+                other => wrong.push(format!("{split}: {other:?}")),
+            }
+        }
+        wrong.extend(allowed(&[
+            "nohup git $'push'",
+            "true && g\"\"it push",
+            "cd x && git p''ush origin main",
+        ]));
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn git_subcommands_that_run_a_command_are_read_as_commands() {
+        let wrong = allowed(&[
+            "git submodule foreach git push",
+            "git submodule foreach --recursive 'git push'",
+            "git submodule --quiet foreach 'git push origin HEAD'",
+            "git -C repo submodule foreach git push",
+            "git rebase --exec 'git push' HEAD~1",
+            "git rebase --exec='git push' HEAD~1",
+            "git rebase -x 'git push' HEAD~1",
+            "git rebase -x'git push' HEAD~1",
+            "git rebase -i -x \"sh -c 'git push'\" main",
+            "git -C repo rebase -x 'git push'",
+            "git -C repo -c user.name=x rebase --exec 'git push' main",
+            "git --no-pager -C repo rebase -x 'g\"\"it push'",
+            "git bisect run git push",
+            "git bisect run sh -c 'git push'",
+            "git -C repo bisect run git push",
+            "git filter-branch --tree-filter 'git push' HEAD",
+            "git filter-branch --env-filter='git push' HEAD",
+            "git difftool -x 'git push' HEAD",
+            "git -C repo difftool --extcmd='git push' HEAD",
+            "git rebase -x \"$CMD\" HEAD~1",
+            "git submodule foreach \"$CMD\" # push",
+        ]);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn inline_git_config_that_defines_an_alias_or_a_pushing_command_is_refused() {
+        let wrong = allowed(&[
+            "git -c alias.x=push x",
+            "git -c alias.x='!git push' x",
+            "git -c Alias.P=push p origin main",
+            "git -C repo -c alias.x=push x",
+            "nohup git -c alias.p=push p",
+            "git --config-env=alias.x=V x",
+            "git --config-env alias.x=V x",
+            "git -c core.pager='git push' log",
+            "git -c core.sshCommand='git push' fetch",
+            "git -c core.editor=\"sh -c 'git push'\" commit",
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0=push git p",
+            "env GIT_CONFIG_PARAMETERS=\"'alias.p'='push'\" git p",
+            "git config alias.p push && git p",
+            "git config --global alias.p '!git push'",
+            "git config set alias.p push",
+            "git config --add Alias.p \"push --tags\"",
+        ]);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_git_subcommand_held_in_an_expansion_is_refused() {
+        let wrong = allowed(&[
+            "p=push; git $p",
+            "git $p origin main",
+            "git \"$P\" # push",
+            "nohup git \"$P\" # push",
+            "git \"$SUB\"",
+            "git ${SUB}",
+            "git -C repo \"$SUB\" origin main",
+            "git `echo pu`sh",
+            "git $(echo push)",
+            "git $'pu\\x73h'",
+        ]);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn shell_aliases_and_plumbing_that_push_are_refused() {
+        let wrong = allowed(&[
+            "alias g=git; g push",
+            "alias g='git push'; g",
+            "alias p=\"git $X\"; p push",
+            "f() { git \"$@\"; }; f push",
+            "git send-pack origin main",
+            "git -C repo send-pack origin refs/heads/main",
+            "git http-push https://example.com/r.git main",
+            "/usr/libexec/git-core/git-send-pack origin main",
+        ]);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// Owner, 11 Dec: the fix must not refuse ordinary commands (issue #1451).
+    #[test]
+    fn ordinary_commands_that_mention_push_or_hold_expansions_still_pass() {
+        let mut wrong: Vec<String> = [
+            "git commit -m 'g\"\"it push later'",
+            "git commit -m \"don't git pu''sh yet\"",
+            "git commit -m \"docs: explain git -c alias.x=push x\"",
+            "git commit -m 'run git rebase -x \"git push\" by hand'",
+            "git commit -m \"$MSG\"",
+            "git commit -m \"$MSG\" --author \"$AUTHOR\"",
+            "git commit -F \"$TMP/msg\"",
+            "git log \"$RANGE\" --grep=push",
+            "git diff \"$BASE\"...HEAD -- src/shell/git_push.rs",
+            "git add \"$FILE\"",
+            "git -C \"$DIR\" status",
+            "git -c user.name=\"$NAME\" commit -m x",
+            "git -c core.pager=cat log --grep=push",
+            "git -c push.default=current status",
+            "git config push.default current",
+            "git config --get alias.co",
+            "git config alias.co checkout",
+            "git rebase --onto main HEAD~2",
+            "git rebase -i main",
+            "git submodule update --init --recursive",
+            "git submodule foreach git status",
+            "git rebase -x 'cargo test' main",
+            "git bisect start",
+            "git bisect run cargo test --test git_push",
+            "gh pr comment 1 --body 'g\"\"it push failed'",
+            "gh issue comment 1412 --body \"git rebase -x 'git push' now refused\"",
+            "grep -rn \"git pu''sh\" docs",
+            "echo \"git $'push'\"",
+            "printf '%s\\n' \"alias g=git; g push\"",
+            "rg -n 'send-pack' src",
+            "alias ll='ls -l'",
+            "cargo nextest run -E 'test(/issue_1412/)'",
+        ]
+        .into_iter()
+        .filter(|command| git_push(command) != Ok(None))
+        .map(|command| format!("{command}: {:?}", git_push(command)))
+        .collect();
+        wrong.extend(missed(&["git push"]));
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}

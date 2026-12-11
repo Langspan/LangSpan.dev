@@ -560,6 +560,15 @@ fn next_creates_the_pre_release_and_its_tag_as_the_release_app() {
         );
     }
     assert!(steps[released].contains(&format!("\n        env:\n          {token}\n")));
+    // Issue #1412: a write to either file would hand the token to every
+    // later step, `npm publish` among them.
+    for file in ["GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_STATE", "GITHUB_PATH"] {
+        assert!(
+            !steps[released].contains(file),
+            "the release step keeps the app token to itself, so it never touches ${file}: {}",
+            steps[released]
+        );
+    }
     assert!(
         steps[released].contains("gh release create \"v$VERSION\" next/* --target \"$TARGET_SHA\" --prerelease --latest=false"),
         "{}",
