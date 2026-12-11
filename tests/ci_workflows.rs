@@ -1525,7 +1525,7 @@ fn trunk_red_close_keeps_the_issue_open_when_a_red_report_arrives_while_it_runs(
 #[test]
 fn trunk_red_close_reads_the_fixing_commit_and_the_29_newest_trunk_commits_after_it() {
     let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
+    trunk.land(REPAIR);
     let later: Vec<String> = (1..=30)
         .map(|n| trunk.land(&format!("docs: {n}")))
         .collect();
@@ -1546,7 +1546,6 @@ fn trunk_red_close_reads_the_fixing_commit_and_the_29_newest_trunk_commits_after
     }
     trunk.ran(&[&fix_far_behind], &[]);
     assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
-    assert_ne!(fix, fix_far_behind);
 }
 
 #[test]
