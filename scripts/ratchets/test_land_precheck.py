@@ -69,7 +69,7 @@ class LandingPolicy(unittest.TestCase):
         self.write("src/legacy.rs", LAUNCH)
         self.write(COUNTS, "process\tsrc/legacy.rs\t1\n")
         self.commit("old policy")
-        self.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         checker = self.repo / "scripts/ratchets.py"
         old = checker.read_text()
         marker = 'if __name__ == "__main__":'
@@ -140,7 +140,7 @@ class LandingPolicy(unittest.TestCase):
         self.write("scripts/content-check.py", waits.format(mine="content.ready", other="small.ready"))
         self.write("scripts/model-refs.py", waits.format(mine="small.ready", other="content.ready"))
         self.commit("make content-check and model-refs wait for each other")
-        self.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         result = self.precheck("HEAD")
         self.assertEqual(result.returncode, 0, result.stdout)
 

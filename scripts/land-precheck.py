@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -28,6 +29,12 @@ def commit(ref):
     return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
 
 
+def land_target():
+    config = Path(git("rev-parse", "--show-toplevel")) / ".langspan" / "land.json"
+    data = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
+    return f"{data.get('remote', 'origin')}/{data.get('onto', 'main')}"
+
+
 def precheck(base, tip, scratch):
     root = git("rev-parse", "--show-toplevel")
     for name in git("rev-parse", "--local-env-vars").splitlines():
@@ -55,10 +62,10 @@ def precheck(base, tip, scratch):
 def main():
     parser = argparse.ArgumentParser(description="Check a prospective landing with the base's Tier 1 static checks.")
     parser.add_argument("tip", nargs="?", default="HEAD")
-    parser.add_argument("--base", default="origin/trunk")
+    parser.add_argument("--base")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="land-precheck-") as directory:
-        return precheck(commit(args.base), commit(args.tip), Path(directory).resolve())
+        return precheck(commit(args.base or land_target()), commit(args.tip), Path(directory).resolve())
 
 
 if __name__ == "__main__":

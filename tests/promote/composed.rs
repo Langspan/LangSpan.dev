@@ -255,7 +255,7 @@ fn composed(enqueue: Enqueue) {
             "refs/heads/group:refs/remotes/origin/group",
         ],
     );
-    ok(&workflow(&w, "check"));
+    ok(&workflow(&w));
     let poll = lose_reply.then(|| due_supervisor_poll(journal));
     ok(&Command::new(server.join("gh"))
         .arg("finish")

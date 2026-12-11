@@ -1,16 +1,16 @@
 name: next pre-release
-# Cuts an @next pre-release from a trunk commit that passed everything, with
-# no approval (issue #1409, Part B). `latest` and main stay manual: this
+# Cuts an @next pre-release from a main commit that passed everything, with
+# no approval (issue #1409, Part B). `latest` stays with release.yml: this
 # workflow never moves npm's `latest` tag, never marks a GitHub release
-# latest and never touches main.
+# latest and never pushes to main.
 #
 # evaluate picks the target and checks every eligibility gate, reading only:
-#   1. the target is a trunk commit after the last @next one (npm's `next`
+#   1. the target is a main commit after the last @next one (npm's `next`
 #      dist-tag names that version, and its tag vX.Y.Z-next.* its commit);
 #   2. Rust checks (Linux), Windows and macOS post-merge all passed on that
-#      exact commit; it takes the newest of the last 30 trunk commits since
-#      the last @next that has all three;
-#   3. no trunk-red issue is open;
+#      exact commit (scripts/green-sha.sh); it takes the newest of the last
+#      30 main commits since the last @next that has all three;
+#   3. no main-red issue is open;
 #   4. no hosted policy path changed since the last @next. The paths are
 #      .langspan/promotion.json, its `workflow` and its `hosted_policy` list,
 #      read from the last @next commit's promotion.json, exactly as
@@ -27,8 +27,9 @@ name: next pre-release
 # the same tarball to npm under `next`.
 #
 # The version is X.Y.(Z+1)-next.<UTC YYYYMMDDHHMMSS>.<short sha>, where
-# X.Y.Z is the target's Cargo.toml version. evaluate and publish both refuse
-# a version that is not above the last @next.
+# X.Y.Z is the higher of npm's `latest` and the target's Cargo.toml version.
+# evaluate refuses when `latest` is unreadable or not X.Y.Z, and evaluate
+# and publish both refuse a version that is not above the last @next.
 #
 # Concurrency: only evaluate cancels an older run's evaluate, so a burst of
 # triggers collapses into one evaluation. Every later job has a group that
@@ -36,15 +37,15 @@ name: next pre-release
 # so a started cut always finishes. evaluate also stops while another
 # unfinished run of this workflow holds a nextcut_<sha> artifact, so only
 # one cut runs at a time and a newer target waits for a later trigger.
-# Only runs of trunk's copy count, so a dispatch from another branch never
+# Only runs of main's copy count, so a dispatch from another branch never
 # holds up a cut. evaluate refuses policy_reviewed_through unless
 # next-policy-review has required reviewers, and a publishing run unless
-# the next environment's deployment branch policy names trunk alone.
+# the next environment's deployment branch policy names main alone.
 #
-# Publishing runs only from trunk. Schedules and workflow_run start the
-# default branch's (main's) copy, so there the kick job only dispatches
-# this workflow on trunk with dry_run off; every cut is such a trunk run.
-# A run on any other ref may only be a dry run.
+# Publishing runs only from main. Schedules and workflow_run start main's
+# copy, which evaluates and cuts in place with dry_run off; a manual run on
+# main publishes when dry_run is unchecked. A run on any other ref may only
+# be a dry run.
 #
 # A manual run is a dry run unless dry_run is unchecked. A dry run does
 # everything but publish: it evaluates, builds, packs, runs the smoke tests
@@ -57,11 +58,11 @@ name: next pre-release
 # approval of the `next-policy-review` environment.
 on:
   # The completion of each check the gate reads. workflow_run starts this
-  # default-branch copy; it checks out trunk, never the run that started it.
-  workflow_run: # zizmor: ignore[dangerous-triggers] - reads trunk only; nothing from the triggering run is checked out or run
+  # default-branch copy; it checks out main, never the run that started it.
+  workflow_run: # zizmor: ignore[dangerous-triggers] - reads main only; nothing from the triggering run is checked out or run
     workflows: ["Rust checks", "macOS post-merge", "Windows"]
     types: [completed]
-    branches: [trunk, main]
+    branches: [main]
   schedule:
     - cron: "41 */3 * * *"
   workflow_dispatch:
@@ -71,49 +72,33 @@ on:
         type: boolean
         default: true
       dry_run_previous:
-        description: "Dry run only: evaluate as if this 40-character trunk commit were the last @next"
+        description: "Dry run only: evaluate as if this 40-character main commit were the last @next"
         type: string
         default: ""
       policy_reviewed_through:
-        description: "The 40-character trunk commit through which the owner reviewed hosted policy changes"
+        description: "The 40-character main commit through which the owner reviewed hosted policy changes"
         type: string
         default: ""
 permissions: {}
 jobs:
-  # A workflow_run of the Rust checks or Windows runs on trunk; macOS
-  # post-merge runs on a schedule, so its head is main. Only this
-  # repository's own push, schedule and manual runs start a cut: a fork's
-  # pull request from a branch named trunk does not. A dispatch with the
-  # workflow's token starts a run, as no other event of that token does.
-  kick:
-    name: Start a trunk run
+  # Only this repository's own push, schedule and manual runs of the checks
+  # start a cut: a fork's pull request from a branch named main does not.
+  evaluate:
+    name: Evaluate the @next gates
     if: >-
       github.repository == 'Langspan/LangSpan.dev'
-      && (github.event_name == 'schedule'
+      && (github.event_name == 'workflow_dispatch'
+          || github.event_name == 'schedule'
           || (github.event_name == 'workflow_run'
               && github.event.workflow_run.conclusion == 'success'
               && contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event)
               && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write # dispatch this workflow on trunk
-    steps:
-      - name: Dispatch next.yml on trunk
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh workflow run next.yml --ref trunk -f dry_run=false
-
-  evaluate:
-    name: Evaluate the @next gates
-    if: github.repository == 'Langspan/LangSpan.dev' && github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       actions: read # the check runs and the macOS marker artifacts
       contents: read
-      issues: read # open trunk-red issues
+      issues: read # open main-red issues
     concurrency:
       group: next-evaluate
       cancel-in-progress: true
@@ -132,8 +117,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: trunk
-          fetch-depth: 0 # every trunk commit and tag
+          ref: main
+          fetch-depth: 0 # every main commit and tag
           persist-credentials: false
       - id: gates
         name: Check the eligibility gates
@@ -146,8 +131,8 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          if [ "$DRY_RUN" != true ] && [ "$REF" != refs/heads/trunk ]; then
-            echo "only a run of trunk's next.yml publishes; this run is on $REF, so run it as a dry run" >&2
+          if [ "$DRY_RUN" != true ] && [ "$REF" != refs/heads/main ]; then
+            echo "only a run of main's next.yml publishes; this run is on $REF, so run it as a dry run" >&2
             exit 1
           fi
           out() { printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"; }
@@ -158,7 +143,7 @@ jobs:
           }
           out eligible false
           out paused false
-          trunk=$(git rev-parse HEAD)
+          head=$(git rev-parse HEAD)
 
           # Gate 1: the last @next, from npm's dist-tag and its git tag.
           previous_version=$(npm view langspan dist-tags.next)
@@ -169,6 +154,9 @@ jobs:
             previous=$(git rev-parse --verify -q "refs/tags/v$previous_version^{commit}") ||
               { echo "@next is $previous_version but the tag v$previous_version is missing" >&2; exit 1; }
           fi
+          latest=$(npm view langspan dist-tags.latest)
+          grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' <<< "$latest" ||
+            { echo "npm's latest tag must name an X.Y.Z release; it names: ${latest:-nothing}" >&2; exit 1; }
           if [ "$DRY_RUN" = true ] && [ -n "$DRY_RUN_PREVIOUS" ]; then
             sha dry_run_previous "$DRY_RUN_PREVIOUS"
             say "Dry run: evaluating as if $DRY_RUN_PREVIOUS were the last @next (it is ${previous:-none})."
@@ -177,27 +165,27 @@ jobs:
           out previous "$previous"
           out previous_version "$previous_version"
           if [ -n "$previous" ]; then
-            git merge-base --is-ancestor "$previous" "$trunk" ||
-              { echo "the last @next commit $previous is not on trunk" >&2; exit 1; }
-            range="$previous..$trunk"
+            git merge-base --is-ancestor "$previous" "$head" ||
+              { echo "the last @next commit $previous is not on main" >&2; exit 1; }
+            range="$previous..$head"
           else
-            range=$trunk
+            range=$head
           fi
           candidates=$(git rev-list --first-parent --max-count=30 "$range")
-          [ -n "$candidates" ] || stop "trunk has no commit after the last @next ($previous)"
+          [ -n "$candidates" ] || stop "main has no commit after the last @next ($previous)"
 
-          # Gate 3: no open trunk-red issue.
-          red=$(gh issue list --state open --label trunk-red --limit 1 --json url --jq '.[0].url // empty')
-          [ -z "$red" ] || stop "a trunk-red issue is open: $red"
+          # Gate 3: no open main-red issue.
+          red=$(gh issue list --state open --label main-red --limit 1 --json url --jq '.[0].url // empty')
+          [ -z "$red" ] || stop "a main-red issue is open: $red"
 
-          # One cut at a time: another unfinished trunk run of this workflow
+          # One cut at a time: another unfinished main run of this workflow
           # in this repository that holds a nextcut_ mark is cutting @next,
           # so this run waits for a later trigger whatever target it would
           # pick. A run from a fork or another branch never holds it up.
           others=$(gh api "repos/$GH_REPO/actions/workflows/next.yml/runs?per_page=100" --jq '
             .workflow_runs[]
             | select(.status != "completed" and .path == ".github/workflows/next.yml"
-                and .head_branch == "trunk"
+                and .head_branch == "main"
                 and ((.head_repository.full_name // "") | ascii_downcase) == (env.GH_REPO | ascii_downcase))
             | .id')
           for id in $others; do
@@ -208,43 +196,18 @@ jobs:
           done
 
           # Gate 2: the newest candidate green on all three platforms. Each
-          # API call runs as an assignment, so a failed call fails the step
+          # check runs as an assignment, so a failed API call fails the step
           # rather than reading as "not green".
-          passed() {
-            gh api "repos/$GH_REPO/actions/workflows/$1/runs?event=push&branch=trunk&head_sha=$2&status=success&per_page=1" \
-              --jq '.total_count'
-          }
-          # A green macos-postmerge run of trunk or main, started by its
-          # schedule or a dispatch, as scripts/trunk-hold.py requires: a run
-          # from another branch proves nothing.
-          macos_passed() {
-            ids=$(gh api "repos/$GH_REPO/actions/artifacts?name=macos-postmerge-$1&per_page=100" \
-              --jq '.artifacts[] | select(.expired == false and .workflow_run.id != null) | .workflow_run.id') || exit 1
-            for id in $ids; do
-              ok=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '
-                .path == ".github/workflows/macos-postmerge.yml"
-                and ((.head_repository.full_name // "") | ascii_downcase) == (env.GH_REPO | ascii_downcase)
-                and (.head_branch == "main" or .head_branch == "trunk")
-                and (.event == "schedule" or .event == "workflow_dispatch")
-                and .status == "completed" and .conclusion == "success"') || exit 1
-              if [ "$ok" = true ]; then echo true; return; fi
-            done
-            echo false
-          }
           target=
           for candidate in $candidates; do
-            linux=$(passed check.yml "$candidate")
-            [ "$linux" -gt 0 ] || continue
-            windows=$(passed windows.yml "$candidate")
-            [ "$windows" -gt 0 ] || continue
-            macos=$(macos_passed "$candidate")
-            [ "$macos" = true ] || continue
+            green=$(bash scripts/green-sha.sh "$candidate")
+            [ "$green" = true ] || continue
             target=$candidate
             break
           done
-          [ -n "$target" ] || stop "none of the $(printf '%s\n' "$candidates" | wc -l) trunk commits since the last @next passed Linux, Windows and macOS post-merge"
+          [ -n "$target" ] || stop "none of the $(printf '%s\n' "$candidates" | wc -l) main commits since the last @next passed Linux, Windows and macOS post-merge"
           out target "$target"
-          say "Target: $target, the newest trunk commit since ${previous:-the start} that passed Linux, Windows and macOS post-merge."
+          say "Target: $target, the newest main commit since ${previous:-the start} that passed Linux, Windows and macOS post-merge."
 
           # Gate 4: the hosted policy pause.
           base=$previous
@@ -284,14 +247,16 @@ jobs:
             stop "hosted policy changed since $base; owner review needed"
           fi
 
-          # The version, strictly above the last @next.
+          # The version: the patch after the higher of npm's latest and the
+          # target's Cargo.toml, strictly above the last @next.
           manifest=$(git show "$target:Cargo.toml")
           current=$(awk '
             /^\[/ { inside = ($0 == "[package]") }
             inside && /^version = "/ { gsub(/^version = "|"$/, ""); print; exit }' <<< "$manifest")
           grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' <<< "$current" ||
             { echo "the target's Cargo.toml version is not X.Y.Z: $current" >&2; exit 1; }
-          IFS=. read -r major minor patch <<< "$current"
+          released=$(printf '%s\n%s\n' "$latest" "$current" | sort -V | tail -n 1)
+          IFS=. read -r major minor patch <<< "$released"
           core="$major.$minor.$((patch + 1))"
           stamp=$(date -u +%Y%m%d%H%M%S)
           short=$(git rev-parse --short=7 "$target")
@@ -326,8 +291,8 @@ jobs:
               branches=$(gh api "repos/$GH_REPO/environments/next/deployment-branch-policies?per_page=100" --jq '
                 [.branch_policies[] | "\(.type // "branch") \(.name)"] | join(", ")')
             fi
-            [ "$branches" = "branch trunk" ] ||
-              { echo "publishing needs the next environment with a custom deployment branch policy of the branch trunk alone (it is: ${branches:-empty})" >&2; exit 1; }
+            [ "$branches" = "branch main" ] ||
+              { echo "publishing needs the next environment with a custom deployment branch policy of the branch main alone (it is: ${branches:-empty})" >&2; exit 1; }
           fi
           out version "$version"
           printf '%s\n' "$target" > "$RUNNER_TEMP/nextcut"
@@ -621,7 +586,7 @@ jobs:
             "$smoke" summary "$@"
           }
           {
-            printf 'An automatic @next pre-release of trunk: `npm install langspan@next`. Not a release; `latest` is unchanged.\n\n'
+            printf 'An automatic @next pre-release of main: `npm install langspan@next`. Not a release; `latest` is unchanged.\n\n'
             summarize linux
             printf '\n<details><summary>macOS (Apple silicon)</summary>\n\n'
             summarize macos
@@ -646,7 +611,7 @@ jobs:
   # v*, so the pre-release and its tag vX.Y.Z-next.* are created with the
   # app's token, as release.yml creates a release's. The job's own token
   # holds no repository permission. The app's two secrets are read in the
-  # next environment, which only a run of trunk enters; a secret of that
+  # next environment, which only a run of main enters; a secret of that
   # environment replaces the repository secret of the same name.
   #
   # The pre-release comes before npm: evaluate maps npm's next version to
@@ -658,7 +623,7 @@ jobs:
     needs: [evaluate, pack, smoke, notes, policy-review]
     if: >-
       always()
-      && github.ref == 'refs/heads/trunk'
+      && github.ref == 'refs/heads/main'
       && needs.evaluate.outputs.eligible == 'true'
       && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
       && needs.pack.result == 'success' && needs.smoke.result == 'success' && needs.notes.result == 'success'

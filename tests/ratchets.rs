@@ -80,10 +80,10 @@ fn shallow_checkout_base() -> Option<String> {
             .filter(|out| out.status.success())
             .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
     };
-    let has_trunk = std::env::var_os("LANGSPAN_GATE_BASE").is_some()
-        || resolves("refs/langspan/land/origin/trunk").is_some()
-        || resolves("refs/remotes/origin/trunk").is_some();
-    if has_trunk {
+    let has_target = std::env::var_os("LANGSPAN_GATE_BASE").is_some()
+        || resolves("refs/langspan/land/origin/main").is_some()
+        || resolves("refs/remotes/origin/main").is_some();
+    if has_target {
         None
     } else {
         resolves("HEAD^1^{commit}")
@@ -100,7 +100,7 @@ const RUNS_THE_RATCHETS: [&str; 4] = [
 fn checkout_has_a_base(step: &str) -> bool {
     step.lines().any(|line| {
         let line = line.trim();
-        line == "ref: trunk"
+        line == "ref: main"
             || line
                 .strip_prefix("fetch-depth:")
                 .is_some_and(|depth| depth.split('#').next().unwrap_or("").trim() != "1")
@@ -172,7 +172,7 @@ fn every_ci_job_that_runs_the_ratchets_checks_out_a_base() {
         lacking.is_empty(),
         "these jobs run tests/ratchets.rs, whose file-ceilings check fails closed with no base, \
          but check out a bare commit at depth 1: give the checkout `fetch-depth: 2` (the parent \
-         is the base) or `ref: trunk`: {lacking:#?}"
+         is the base) or `ref: main`: {lacking:#?}"
     );
 }
 

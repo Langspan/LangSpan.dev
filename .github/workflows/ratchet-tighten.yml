@@ -1,14 +1,14 @@
 name: Tighten ratchet ceilings
 # Nightly (`schedule`, which runs the default branch `main`'s copy of this
 # workflow) or on demand (`workflow_dispatch`, which can run any branch's copy),
-# `tighten` lowers ratchet ceilings on `trunk` with `contents: read` and no
+# `tighten` lowers ratchet ceilings on `main` with `contents: read` and no
 # secrets and uploads a patch artifact. `open-pr` verifies the patch without
 # running repository code, pushes `bot/ratchet-tighten` and opens or updates a
-# pull request against `trunk`.
+# pull request against `main`.
 #
 # Configure `LANGSPAN_APP_ID` and `LANGSPAN_APP_KEY` as environment secrets of
-# the `ratchet-tighten` environment with deployment branches limited to `main`
-# and `trunk`. Do not store them as repository secrets: repository secrets
+# the `ratchet-tighten` environment with deployment branches limited to
+# `main`. Do not store them as repository secrets: repository secrets
 # would let any writer read them from a pushed branch's workflow.
 on:
   schedule:
@@ -30,10 +30,10 @@ jobs:
       changed: ${{ steps.tighten.outputs.changed }}
       head: ${{ steps.tighten.outputs.head }}
     steps:
-      - name: Check out trunk
+      - name: Check out main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: trunk
+          ref: main
           persist-credentials: false
       # The ratchets are tools/gate-checks, which the next step builds with
       # the toolchain rust-toolchain.toml names.
@@ -102,7 +102,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Check out trunk
+      - name: Check out main
         if: steps.creds.outputs.configured == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -217,7 +217,7 @@ jobs:
               commit -m 'chore(ratchets): tighten baselines to current counts'
           AUTH_HEADER="Authorization: Basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
           export AUTH_HEADER
-          existing=$(gh pr list --base trunk --head bot/ratchet-tighten --state open --json number --jq '.[0].number // empty')
+          existing=$(gh pr list --base main --head bot/ratchet-tighten --state open --json number --jq '.[0].number // empty')
           if [ -n "$existing" ] && git --config-env=http.https://github.com/.extraheader=AUTH_HEADER \
               fetch --depth=1 origin refs/heads/bot/ratchet-tighten:refs/remotes/origin/bot/ratchet-tighten 2>/dev/null; then
             if [ "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'origin/bot/ratchet-tighten^{tree}')" ] && \
@@ -232,7 +232,7 @@ jobs:
             echo "Updated open pull request #$existing on bot/ratchet-tighten."
           else
             gh pr create \
-              --base trunk \
+              --base main \
               --head bot/ratchet-tighten \
               --title 'chore(ratchets): tighten baselines to current counts' \
               --body 'Automated nightly ratchet tightening to current counts.'

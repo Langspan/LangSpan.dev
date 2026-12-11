@@ -4,7 +4,7 @@
 #   ceiling	N                       shrink-only ceiling on direct entries under scripts/
 #   scripts/NAME	OWNER	CONSUMER    file that invokes or reads scripts/NAME (must mention NAME)
 #   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
-ceiling	59
+ceiling	58
 scripts/advisory-ignores.py	checks	scripts/check.sh
 scripts/capture-codex.sh	hook	tests/capture_codex.rs
 scripts/capture-cursor.sh	hook	manual	docs/adr/0032-cursor-adapter.md
@@ -42,6 +42,7 @@ scripts/gen-docs	cli	tests/tool_count_in_docs.rs
 scripts/gen-docs.py	cli	scripts/land-tier1.py
 scripts/github-drift.py	git	tests/ci_workflows.rs
 scripts/golden-stores.sh	store	scripts/release-fixtures.sh
+scripts/green-sha.sh	checks	.github/workflows/next.yml
 scripts/homebrew-formula.sh	install	.github/workflows/release.yml
 scripts/install-ci-tools.sh	checks	.github/workflows/check.yml
 scripts/install.sh	install	.github/workflows/release.yml
@@ -51,7 +52,6 @@ scripts/land-precheck.py	checks	scripts/ratchets/test_land_precheck.py
 scripts/land-tier1.py	checks	scripts/land-gate.sh
 scripts/measure-ci.sh	checks	tests/measure_ci.rs
 scripts/model-refs.py	checks	scripts/land-tier1.py
-scripts/queue-receipts.py	checks	scripts/watch-merge-queue.py
 scripts/ratchets	checks	tests/ratchets.rs
 scripts/release-fixtures.sh	protocol	.github/workflows/release.yml
 scripts/skill-size.py	cli	scripts/land-tier1.py
@@ -62,5 +62,4 @@ scripts/test-foreign-home.sh	checks	scripts/check.sh
 scripts/test-integrity.py	checks	scripts/verify-promotion.sh
 scripts/trunk-hold.py	checks	.github/workflows/check.yml
 scripts/verify-promotion.sh	checks	.langspan/promotion.json
-scripts/watch-merge-queue.py	checks	.github/workflows/trunk-hold-watch.yml
 scripts/wire-fields.py	protocol	scripts/release-fixtures.sh

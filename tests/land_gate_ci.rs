@@ -12,8 +12,8 @@ mod doc_reads;
 mod support;
 
 #[cfg(unix)]
-#[path = "land_gate_ci/trunk_red.rs"]
-mod trunk_red;
+#[path = "land_gate_ci/main_red.rs"]
+mod main_red;
 
 #[cfg(unix)]
 #[test]
@@ -580,7 +580,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
 }
 
 #[test]
-fn every_trunk_push_runs_the_linux_full_lane_and_reports_a_failure() {
+fn every_push_runs_the_linux_full_lane_and_main_red_reports_a_failure() {
     let ci = fs::read_to_string(".github/workflows/check.yml").unwrap();
     assert!(ci.contains("\n  push:\n    branches: [main, trunk]\n"));
     let linux_tests = ci
@@ -599,218 +599,37 @@ fn every_trunk_push_runs_the_linux_full_lane_and_reports_a_failure() {
     ] {
         assert!(linux_tests.contains(required), "{required}");
     }
+    for gate in ["trunk-decisions", "trunk-typescript"] {
+        let job = ci
+            .split(&format!("\n  {gate}:\n"))
+            .nth(1)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap();
+        assert_eq!(
+            job.trim(),
+            "if: github.event_name == 'merge_group' || github.event_name == 'push'"
+        );
+    }
     let red = ci
-        .split("\n  trunk-red:\n")
+        .split("\n  main-red:\n")
         .nth(1)
         .unwrap()
-        .split("\n  workflows:")
+        .split("\n  trunk-decisions:")
         .next()
         .unwrap();
     for required in [
-        "needs: [linux-result, trunk-decisions, trunk-typescript, workflows]",
-        "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/trunk' && contains(needs.*.result, 'failure')",
-        "needs.linux-result.outputs.failed",
+        "needs: [linux-result, macos-result, trunk-decisions, trunk-typescript, workflows]",
+        "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+        "(needs.trunk-decisions.result == 'failure' || needs.trunk-typescript.result == 'failure' || needs.workflows.result == 'failure') && 'failure'",
         "issues: write",
-        "group: trunk-red\n      queue: max",
-        "gh issue list --state open --label trunk-red",
-        "gh issue create",
-        "gh issue comment",
+        "run: python3 -I -B scripts/ci-main-red.py",
     ] {
         assert!(red.contains(required), "{required}");
     }
-    assert!(!red.contains("always()"), "{red}");
-    assert!(!red.contains("actions/checkout"));
-    assert!(!red.contains("contents: write"));
-}
-
-struct Run<'a> {
-    cancelled: bool,
-    event_name: &'a str,
-    git_ref: &'a str,
-    linux_result: &'a str,
-    linux_outcome: &'a str,
-    trunk_decisions: &'a str,
-    trunk_typescript: &'a str,
-    workflows: &'a str,
-}
-
-impl Run<'_> {
-    fn value(&self, key: &str) -> &str {
-        match key {
-            "github.event_name" => self.event_name,
-            "github.ref" => self.git_ref,
-            "needs.linux-result.result" => self.linux_result,
-            "needs.linux-result.outputs.outcome" => self.linux_outcome,
-            "needs.trunk-decisions.result" => self.trunk_decisions,
-            "needs.trunk-typescript.result" => self.trunk_typescript,
-            "needs.workflows.result" => self.workflows,
-            other => panic!("trunk-red's condition reads {other}, which this test doesn't model"),
-        }
-    }
-
-    fn results(&self) -> [&str; 4] {
-        [
-            self.linux_result,
-            self.trunk_decisions,
-            self.trunk_typescript,
-            self.workflows,
-        ]
-    }
-}
-
-fn either<'a>(input: &'a str, run: &Run<'_>) -> (bool, &'a str) {
-    let (mut value, mut rest) = both(input, run);
-    while let Some(after) = rest.trim_start().strip_prefix("||") {
-        let (next, after) = both(after, run);
-        value |= next;
-        rest = after;
-    }
-    (value, rest.trim_start())
-}
-
-fn both<'a>(input: &'a str, run: &Run<'_>) -> (bool, &'a str) {
-    let (mut value, mut rest) = negated(input, run);
-    while let Some(after) = rest.trim_start().strip_prefix("&&") {
-        let (next, after) = negated(after, run);
-        value &= next;
-        rest = after;
-    }
-    (value, rest.trim_start())
-}
-
-fn negated<'a>(input: &'a str, run: &Run<'_>) -> (bool, &'a str) {
-    let input = input.trim_start();
-    match input.strip_prefix('!') {
-        Some(after) if !after.starts_with('=') => {
-            let (value, rest) = negated(after, run);
-            (!value, rest)
-        }
-        _ => term(input, run),
-    }
-}
-
-fn term<'a>(input: &'a str, run: &Run<'_>) -> (bool, &'a str) {
-    if let Some(after) = input.strip_prefix('(') {
-        let (value, rest) = either(after, run);
-        return (
-            value,
-            rest.strip_prefix(')').expect("a closing parenthesis"),
-        );
-    }
-    if let Some(after) = input.strip_prefix("always()") {
-        return (true, after);
-    }
-    if let Some(after) = input.strip_prefix("cancelled()") {
-        return (run.cancelled, after);
-    }
-    if let Some(after) = input.strip_prefix("contains(needs.*.result, '") {
-        let (wanted, rest) = after.split_once("')").expect("a closed contains()");
-        return (run.results().contains(&wanted), rest);
-    }
-    let end = input
-        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
-        .unwrap_or(input.len());
-    let (key, rest) = input.split_at(end);
-    let rest = rest.trim_start();
-    let (equal, rest) = match rest.strip_prefix("==") {
-        Some(rest) => (true, rest),
-        None => (false, rest.strip_prefix("!=").expect("== or !=")),
-    };
-    let (literal, rest) = rest
-        .trim_start()
-        .strip_prefix('\'')
-        .and_then(|rest| rest.split_once('\''))
-        .expect("a quoted string");
-    ((run.value(key) == literal) == equal, rest)
-}
-
-fn files_trunk_red(ci: &str, run: &Run<'_>) -> bool {
-    let red = ci.split("\n  trunk-red:\n").nth(1).unwrap();
-    let condition = red
-        .lines()
-        .find_map(|line| line.trim().strip_prefix("if:"))
-        .unwrap()
-        .trim();
-    let condition = condition
-        .strip_prefix("${{")
-        .and_then(|inner| inner.strip_suffix("}}"))
-        .unwrap_or(condition);
-    let (value, rest) = either(condition, run);
-    assert!(rest.trim().is_empty(), "unparsed {rest:?} in {condition:?}");
-    value
-}
-
-#[test]
-fn trunk_red_files_every_failure_but_one_in_a_cancelled_run() {
-    let ci = fs::read_to_string(".github/workflows/check.yml").unwrap();
-    let push = || Run {
-        cancelled: false,
-        event_name: "push",
-        git_ref: "refs/heads/trunk",
-        linux_result: "success",
-        linux_outcome: "success",
-        trunk_decisions: "success",
-        trunk_typescript: "success",
-        workflows: "success",
-    };
-    let linux = |outcome| Run {
-        linux_result: "failure",
-        linux_outcome: outcome,
-        ..push()
-    };
-    for (case, run, files) in [
-        (
-            "a shard cancelled by its job timeout in a run that wasn't cancelled",
-            linux("cancelled"),
-            true,
-        ),
-        (
-            "a run cancelled by concurrency or by hand",
-            Run {
-                cancelled: true,
-                ..linux("cancelled")
-            },
-            false,
-        ),
-        (
-            "linux-result failed before it wrote an outcome",
-            linux(""),
-            true,
-        ),
-        ("a shard failed", linux("failure"), true),
-        (
-            "no shard ran in a run that wasn't cancelled",
-            linux("skipped"),
-            true,
-        ),
-        (
-            "the frozen decisions failed",
-            Run {
-                trunk_decisions: "failure",
-                ..push()
-            },
-            true,
-        ),
-        (
-            "the workflows check failed",
-            Run {
-                workflows: "failure",
-                ..push()
-            },
-            true,
-        ),
-        ("everything passed", push(), false),
-        (
-            "a failure on another branch",
-            Run {
-                git_ref: "refs/heads/main",
-                ..linux("failure")
-            },
-            false,
-        ),
-    ] {
-        assert_eq!(files_trunk_red(&ci, &run), files, "{case}");
-    }
+    assert!(!ci.contains("\n  trunk-red:\n"));
+    assert!(!ci.contains("--label trunk-red"));
 }
 
 #[test]
@@ -834,7 +653,7 @@ fn proposed_queue_requires_the_hold_workflow_on_the_checked_group() {
         .split_once("\n  trunk-hold:\n")
         .unwrap()
         .1
-        .split_once("\n  trunk-red:")
+        .split_once("\n  # zizmor audits")
         .unwrap()
         .0;
     for required in [
@@ -844,16 +663,6 @@ fn proposed_queue_requires_the_hold_workflow_on_the_checked_group() {
         "python3 -I -B scripts/trunk-hold.py",
     ] {
         assert!(hold.contains(required), "{required}");
-    }
-    let watcher = include_str!("../.github/workflows/trunk-hold-watch.yml");
-    for required in [
-        "workflow_run:",
-        "branches: [trunk]",
-        "schedule:",
-        "github.event.repository.default_branch",
-        "scripts/watch-merge-queue.py",
-    ] {
-        assert!(watcher.contains(required), "{required}");
     }
 }
 

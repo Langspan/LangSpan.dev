@@ -138,51 +138,47 @@ fn stderr(output: &Output) -> String {
 }
 
 fn report(red: &str, reporter: &str) -> String {
-    let checks = match reporter {
-        "macOS" => "macOS post-merge failure.".to_owned(),
-        _ => "Linux failure, frozen decisions success, TypeScript success, workflows success."
-            .to_owned(),
-    };
     format!(
-        "Hold promotion at `{red}`. [Check run](https://github.com/acme/widgets/actions/runs/1)\n\n{checks}\n\n    failed test"
+        "The {reporter} checks ended with failure on main at [`{}`](https://github.com/acme/widgets/commit/{red}).\n\nRun: https://github.com/acme/widgets/actions/runs/1\n\n### Failed tests\n\n- `failed test`",
+        &red[..7]
     )
 }
 
 fn red(number: u64) -> Value {
     json!([{
         "number": number,
-        "title": "Trunk postsubmit failed",
+        "title": "main-red: Linux checks failing on main",
         "url": format!("https://github.com/acme/widgets/issues/{number}"),
     }])
 }
 
 #[test]
-fn tier1_asks_the_landing_repository_for_open_trunk_red_issues_and_passes_with_none() {
+fn tier1_asks_the_landing_repository_for_open_main_red_issues_and_passes_with_none() {
     let gate = Gate::new("https://github.com/acme/widgets.git");
     gate.commit("docs: more");
     let (output, calls) = gate.run("HEAD^", json!([]), None);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(calls.len(), 1, "{calls:?}");
     assert!(
-        calls[0].starts_with("issue list -R acme/widgets --state open --label trunk-red "),
+        calls[0].starts_with("issue list -R acme/widgets --state open --label main-red "),
         "{calls:?}"
     );
 }
 
 #[test]
-fn tier1_refuses_a_landing_while_a_trunk_red_issue_is_open() {
+fn tier1_refuses_a_landing_while_a_main_red_issue_is_open() {
     let gate = Gate::new("git@github.com:acme/widgets.git");
     gate.commit("docs: more");
     let (output, _) = gate.run("HEAD^", red(7), None);
     assert!(!output.status.success(), "{output:?}");
     let error = stderr(&output);
-    assert!(error.contains("trunk is red"), "{error}");
+    assert!(error.contains("main is red"), "{error}");
     assert!(error.contains("#7"), "{error}");
     assert!(
         error.contains("https://github.com/acme/widgets/issues/7"),
         "{error}"
     );
-    assert!(error.contains("Fixes-trunk-red: #7"), "{error}");
+    assert!(error.contains("Fixes-main-red: #7"), "{error}");
     assert!(error.contains("only a revert"), "{error}");
     assert!(error.contains("owner's explicit approval"), "{error}");
     assert!(error.contains("docs: more"), "{error}");
@@ -232,7 +228,7 @@ impl Red {
     }
 
     fn revert_message(sha: &str) -> String {
-        format!("Revert a commit\n\nThis reverts commit {sha}.\n\nFixes-trunk-red: #7")
+        format!("Revert a commit\n\nThis reverts commit {sha}.\n\nFixes-main-red: #7")
     }
 
     fn land(&self) -> (Output, Vec<String>) {
@@ -327,7 +323,7 @@ impl Red {
 }
 
 #[test]
-fn tier1_lets_a_trailered_revert_of_a_commit_after_the_last_green_run_land_while_trunk_is_red() {
+fn tier1_lets_a_trailered_revert_of_a_commit_after_the_last_green_run_land_while_main_is_red() {
     let fx = Red::new();
     let root = &fx.gate.root;
     support::git(root, &["revert", "--no-commit", &fx.broke]);
@@ -338,7 +334,7 @@ fn tier1_lets_a_trailered_revert_of_a_commit_after_the_last_green_run_land_while
     let log = String::from_utf8_lossy(&output.stdout);
     assert!(
         log.contains(&format!(
-            "land-gate: TRUNK-RED REPAIR: {} reverts {} for #7",
+            "land-gate: MAIN-RED REPAIR: {} reverts {} for #7",
             &revert[..12],
             &fx.broke[..12]
         )),
@@ -347,26 +343,41 @@ fn tier1_lets_a_trailered_revert_of_a_commit_after_the_last_green_run_land_while
     assert!(
         calls
             .iter()
-            .any(|call| call.starts_with("run list -R acme/widgets --branch trunk ")),
+            .any(|call| call.starts_with("run list -R acme/widgets --branch main ")),
         "{calls:?}"
     );
 }
 
 #[test]
-fn tier1_refuses_a_trunk_red_repair_that_is_not_a_real_revert_of_a_commit_since_green() {
+fn tier1_still_takes_the_fixes_trunk_red_trailer_on_an_exact_revert() {
+    let fx = Red::new();
+    let root = &fx.gate.root;
+    support::git(root, &["revert", "--no-commit", &fx.broke]);
+    let message = Red::revert_message(&fx.broke).replace("Fixes-main-red", "Fixes-trunk-red");
+    support::git(root, &["commit", "-qm", &message]);
+    let (output, _) = fx.land();
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("land-gate: MAIN-RED REPAIR: "),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn tier1_refuses_a_main_red_repair_that_is_not_a_real_revert_of_a_commit_since_green() {
     let fx = Red::new();
     let root = &fx.gate.root;
 
     fx.gate.write(
         "docs/a.md",
         "fixed by hand\n",
-        "fix(docs): repair a\n\nFixes-trunk-red: #7",
+        "fix(docs): repair a\n\nFixes-main-red: #7",
     );
     fx.refused("isn't a git revert");
 
     fx.gate
         .write("docs/old.md", "older\n", &Red::revert_message(&fx.old));
-    fx.refused("before trunk's last green run");
+    fx.refused("before main's last green run");
 
     support::git(root, &["revert", "--no-commit", &fx.broke]);
     fs::write(root.join("docs/extra.md"), "extra\n").unwrap();
@@ -389,7 +400,7 @@ fn tier1_refuses_a_trunk_red_repair_that_is_not_a_real_revert_of_a_commit_since_
     fx.gate.write(
         "docs/b.md",
         "rides along\n",
-        "docs: ride along\n\nFixes-trunk-red: #7",
+        "docs: ride along\n\nFixes-main-red: #7",
     );
     fx.refused("docs: ride along");
 
@@ -399,12 +410,12 @@ fn tier1_refuses_a_trunk_red_repair_that_is_not_a_real_revert_of_a_commit_since_
     fx.reset();
     fx.gate
         .write("docs/a.md", "a\n", &Red::revert_message(&side));
-    fx.refused("not on trunk");
+    fx.refused("not on main");
 
     let unknown = "0123456789abcdef0123456789abcdef01234567";
     fx.gate
         .write("docs/a.md", "a\n", &Red::revert_message(unknown));
-    fx.refused("not on trunk");
+    fx.refused("not on main");
 
     support::git(root, &["revert", "--no-commit", &fx.broke]);
     support::git(
@@ -415,11 +426,11 @@ fn tier1_refuses_a_trunk_red_repair_that_is_not_a_real_revert_of_a_commit_since_
             &format!("Revert a commit\n\nThis reverts commit {}.", fx.broke),
         ],
     );
-    fx.refused("Fixes-trunk-red");
+    fx.refused("Fixes-main-red");
 }
 
 #[test]
-fn tier1_refuses_a_trunk_red_revert_when_it_cannot_read_the_trunk_runs() {
+fn tier1_refuses_a_main_red_revert_when_it_cannot_read_the_main_runs() {
     let fx = Red::new();
     let root = &fx.gate.root;
     support::git(root, &["revert", "--no-commit", &fx.broke]);
@@ -463,7 +474,7 @@ fn tier1_refuses_a_landing_when_it_cannot_ask_github() {
 
     let (output, _) = gate.run("HEAD^", json!({"not": "a list"}), None);
     assert!(!output.status.success(), "{output:?}");
-    assert!(stderr(&output).contains("trunk-red"), "{}", stderr(&output));
+    assert!(stderr(&output).contains("main-red"), "{}", stderr(&output));
 }
 
 #[test]
@@ -479,7 +490,7 @@ fn tier1_refuses_a_landing_whose_remote_is_not_on_github() {
 }
 
 #[test]
-fn tier1_refuses_at_once_while_trunk_is_red_without_waiting_for_the_slow_lanes() {
+fn tier1_refuses_at_once_while_main_is_red_without_waiting_for_the_slow_lanes() {
     let gate = Gate::new("https://github.com/acme/widgets.git");
     fs::write(
         gate.root.join("scripts/content-check.py"),
@@ -492,7 +503,7 @@ fn tier1_refuses_at_once_while_trunk_is_red_without_waiting_for_the_slow_lanes()
     let (output, _) = gate.run("HEAD^", red(7), None);
     assert!(!output.status.success(), "{output:?}");
     assert!(
-        stderr(&output).contains("trunk is red"),
+        stderr(&output).contains("main is red"),
         "{}",
         stderr(&output)
     );
@@ -513,7 +524,7 @@ fn tier1_refuses_a_revert_whose_trailer_names_an_issue_that_is_not_open() {
     let error = stderr(&output);
     assert!(error.contains("#8"), "{error}");
     assert!(
-        error.contains("no `Fixes-trunk-red` line for an open"),
+        error.contains("no `Fixes-main-red` line for an open"),
         "{error}"
     );
 }
@@ -538,7 +549,7 @@ fn tier1_reads_the_red_commit_from_the_issue_when_only_macos_failed() {
     assert!(output.status.success(), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stdout).contains(&format!(
-            "TRUNK-RED REPAIR: {} reverts {} for #7",
+            "MAIN-RED REPAIR: {} reverts {} for #7",
             &revert[..12],
             &fx.broke[..12]
         )),
@@ -572,7 +583,7 @@ fn tier1_lets_a_revert_of_the_linux_red_commit_the_bot_reported_land() {
     assert!(output.status.success(), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stdout).contains(&format!(
-            "TRUNK-RED REPAIR: {} reverts {}",
+            "MAIN-RED REPAIR: {} reverts {}",
             &revert[..12],
             &fx.broke[..12]
         )),
@@ -605,7 +616,7 @@ fn tier1_reads_later_red_commits_only_from_the_bots_comments() {
 }
 
 #[test]
-fn tier1_refuses_a_merge_commit_while_trunk_is_red() {
+fn tier1_refuses_a_merge_commit_while_main_is_red() {
     let fx = Red::new();
     let root = &fx.gate.root;
     support::git(root, &["checkout", "-qb", "repair"]);
@@ -618,7 +629,7 @@ fn tier1_refuses_a_merge_commit_while_trunk_is_red() {
             "-q",
             "--no-ff",
             "-m",
-            "Merge repair\n\nFixes-trunk-red: #7",
+            "Merge repair\n\nFixes-main-red: #7",
             "repair",
         ],
     );
@@ -642,7 +653,7 @@ fn tier1_looks_past_successful_macos_runs_that_tested_no_commit() {
     assert!(output.status.success(), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stdout).contains(&format!(
-            "TRUNK-RED REPAIR: {} reverts {} for #7",
+            "MAIN-RED REPAIR: {} reverts {} for #7",
             &revert[..12],
             &fx.broke[..12]
         )),
@@ -671,7 +682,7 @@ fn tier1_tells_the_owner_to_dispatch_a_macos_run_when_none_tested_a_commit() {
     assert!(!output.status.success(), "{output:?}");
     let error = stderr(&output);
     assert!(
-        error.contains("dispatch macos-postmerge.yml with sha=<a known-green trunk commit>"),
+        error.contains("dispatch macos-postmerge.yml with sha=<a known-green main commit>"),
         "{error}"
     );
     assert!(error.contains("then land again"), "{error}");
@@ -693,7 +704,7 @@ fn tier1_keeps_a_linux_report_linux_when_a_failed_test_names_macos_post_merge() 
     assert!(output.status.success(), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stdout).contains(&format!(
-            "TRUNK-RED REPAIR: {} reverts {}",
+            "MAIN-RED REPAIR: {} reverts {}",
             &revert[..12],
             &fx.broke[..12]
         )),

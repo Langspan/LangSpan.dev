@@ -60,12 +60,12 @@ env:
   # The lanes (docs/development-process.md#which-tests-run-when). A pull
   # request runs the fast lane on Linux: format, dependency policy, lint
   # and the tests nextest's `ci-fast` profile selects; the macOS check
-  # passes at once there. A merge-queue commit and trunk push run the full
-  # lane on Linux; macOS runs after merge on trunk in macos-postmerge.yml.
-  # Promotion pull requests, main, the nightly run and a manual run take the
-  # full lane on both: every test (`ci` profile) and the demonstration. The
-  # merge queue is the gate, so nothing reaches main without the Linux full
-  # lane and promotion verification. The full lane builds once per platform
+  # passes at once there. A merge-queue commit and a push run the full lane
+  # on Linux; macOS runs after merge on main in macos-postmerge.yml.
+  # Promotion pull requests, the nightly run and a manual run take the full
+  # lane on both: every test (`ci` profile) and the demonstration. Landings
+  # reach main through `langspan land`'s Tier 1 gate, and pull requests
+  # through the merge queue's Linux full lane. The full lane builds once per platform
   # (the `build` lane: every check but the tests, which it archives) and runs
   # the archived tests in parallel shards (the `shard` lane, jobs linux-tests
   # and macos-tests); the checks Linux and macOS pass only when the build and
@@ -111,10 +111,10 @@ env:
 # One group per event and commit (per pull request for a pull request), so
 # the push to main never waits for, or replaces, the merge-queue run of the
 # same commit, nor the nightly run a push's. A newer push to a pull request
-# cancels its older run. Pushes to trunk share one group: one runs, and only
-# the newest waits, so a burst of landings costs two full runs, not one each.
+# cancels its older run. Pushes share one group: one runs, and only the
+# newest waits, so a burst of landings costs two full runs, not one each.
 concurrency:
-  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/trunk' && 'trunk') || github.sha }}
+  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && 'push') || github.sha }}
   cancel-in-progress: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}
 # The names of the jobs linux-result and macos-result, `Linux` and `macOS`,
 # are the check names a ruleset requires: keep them stable. The build and
@@ -545,14 +545,14 @@ jobs:
   #
   # On a pull request the job passes at once on a standard Linux runner and
   # says why: the check reports in seconds, no macOS runner is started, and
-  # the full macOS run happens after merge on trunk (macos-postmerge.yml), on
-  # promotion pull requests, and on main (skipped in the merge queue and on
-  # trunk pushes here). It passes rather than skips on ordinary pull requests,
+  # the full macOS run happens after merge on main (macos-postmerge.yml) and
+  # on promotion pull requests (skipped in the merge queue and on pushes
+  # here). It passes rather than skips on ordinary pull requests,
   # so it reports a result either way, and so does macos-result after it. In
   # the full lane it builds and archives the tests as Linux does, and
   # macos-tests runs them in shards.
   macos:
-    if: github.event_name != 'merge_group' && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')
+    if: github.event_name != 'merge_group' && github.event_name != 'push'
     name: macOS build
     runs-on: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 'ubuntu-24.04' || vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 6 || 30 }}
@@ -564,7 +564,7 @@ jobs:
       - name: Pass a pull request at once
         if: (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository))
         run: |
-          line="Pull request: the full macOS run happens after merge on trunk (macos-postmerge.yml), on promotion pull requests, and on main."
+          line="Pull request: the full macOS run happens after merge on main (macos-postmerge.yml) and on promotion pull requests."
           echo "$line"
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
       - if: ${{ !(github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}
@@ -727,7 +727,7 @@ jobs:
   macos-result:
     name: macOS
     needs: [macos, macos-tests]
-    if: always() && github.event_name != 'merge_group' && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')
+    if: always() && github.event_name != 'merge_group' && github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -872,10 +872,10 @@ jobs:
             # the report.
             gh issue create --title "$TITLE" --body "$body"
           fi
-  # macOS runs after merge on trunk (macos-postmerge.yml) and on promotion
-  # pull requests rather than in the merge queue, so a macOS failure can
-  # still reach main if a non-promotion change breaks it; a Linux one can
-  # too, as a flaky test or a change the queue didn't see. After every push
+  # Landings reach main through Tier 1 alone, and macOS runs after merge
+  # (macos-postmerge.yml, which reports macOS the same way), so a failure
+  # can reach main. Linux here counts the frozen decisions, TypeScript and
+  # workflow checks too. After every push
   # to main, for each platform, scripts/ci-main-red.py opens the issue
   # "main-red: <platform> checks failing on main" when that platform's check
   # failed or was cancelled, or comments on it while it is open, and closes
@@ -892,7 +892,7 @@ jobs:
   # prints the issue instead of filing it.
   main-red:
     name: main-red ${{ matrix.platform }}
-    needs: [linux-result, macos-result]
+    needs: [linux-result, macos-result, trunk-decisions, trunk-typescript, workflows]
     if: always() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.main_red_dry_run == 'Linux' || inputs.main_red_dry_run == 'macOS')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -916,19 +916,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PLATFORM: ${{ matrix.platform }}
-          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'Linux' && needs.linux-result.result || needs.macos-result.result) }}
+          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'macOS' && needs.macos-result.result) || ((needs.trunk-decisions.result == 'failure' || needs.trunk-typescript.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}
           RUN_ID: ${{ inputs.main_red_run || github.run_id }}
           REPO: ${{ github.repository }}
           SERVER_URL: ${{ github.server_url }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
         run: python3 -I -B scripts/ci-main-red.py
   trunk-decisions:
-    if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/trunk')
+    if: github.event_name == 'merge_group' || github.event_name == 'push'
     permissions:
       contents: read
     uses: ./.github/workflows/decision-oracle.yml # zizmor: ignore[self-repository] - run this commit's workflow
   trunk-typescript:
-    if: github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/trunk')
+    if: github.event_name == 'merge_group' || github.event_name == 'push'
     permissions:
       contents: read
     uses: ./.github/workflows/typescript-client.yml # zizmor: ignore[self-repository] - run this commit's workflow
@@ -956,40 +956,6 @@ jobs:
           POLICY_ROOT: .
           QUEUE_BRANCH: ${{ vars.LANGSPAN_QUEUE_BRANCH }}
         run: python3 -I -B scripts/trunk-hold.py check
-  trunk-red:
-    needs: [linux-result, trunk-decisions, trunk-typescript, workflows]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/trunk' && contains(needs.*.result, 'failure') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      issues: write
-    concurrency:
-      group: trunk-red
-      queue: max
-    steps:
-      - name: Report the failed trunk check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          FAILED_TESTS: ${{ needs.linux-result.outputs.failed }}
-          LINUX: ${{ needs.linux-result.result }}
-          DECISIONS: ${{ needs.trunk-decisions.result }}
-          TYPESCRIPT: ${{ needs.trunk-typescript.result }}
-          WORKFLOWS: ${{ needs.workflows.result }}
-        run: |
-          body="$RUNNER_TEMP/trunk-red.md"
-          {
-            printf 'Hold promotion at `%s`. [Check run](%s/%s/actions/runs/%s)\n\n' "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GH_REPO" "$GITHUB_RUN_ID"
-            printf 'Linux %s, frozen decisions %s, TypeScript %s, workflows %s.\n\n' "$LINUX" "$DECISIONS" "$TYPESCRIPT" "$WORKFLOWS"
-            printf '%s\n' "${FAILED_TESTS:-No failed Rust test was recorded. See the failed job in the check run.}" | cut -c1-180 | sed 's/^/    /'
-          } > "$body"
-          issue=$(gh issue list --state open --label trunk-red --limit 1 --json number --jq '.[0].number // empty')
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --body-file "$body"
-          else
-            gh label create trunk-red --force --color B60205 --description 'A trunk postsubmit check failed'
-            gh issue create --title 'Trunk postsubmit failed' --label trunk-red --body-file "$body"
-          fi
   # zizmor audits the workflows and dependabot.yml: injection, over-broad
   # permissions, credential persistence, unpinned or impostor action
   # commits. Its online audits read public GitHub data with this job's

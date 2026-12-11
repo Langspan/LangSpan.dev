@@ -1,14 +1,14 @@
-"""PreToolUse hook: close an issue as completed only when trunk CI is green.
+"""PreToolUse hook: close an issue as completed only when main CI is green.
 
 Claude Code sends the Bash call as JSON on stdin. A command that closes no
 issue passes at once, with no output and no `gh` call. A close is
 `gh issue close`, a GraphQL closeIssue or updateIssue to CLOSED, or
 `gh api` on an issue with state=closed or a JSON body (`--input`), whose
 state can't be read. One with reason "not planned" passes unless the issue is
-labeled trunk-red (read with one `gh issue view`) or has no number here, so the
+labeled main-red (read with one `gh issue view`) or has no number here, so the
 red issue can't be closed to unblock the gate. Any other close names a commit: the first
-7-40 digit hex SHA in `--comment` that is on origin/trunk, else origin/trunk's
-head. Every workflow run on trunk for that commit must have finished with
+7-40 digit hex SHA in `--comment` that is on origin/main, else origin/main's
+head. Every workflow run on main for that commit must have finished with
 conclusion success. No runs, a run still going, a `gh` or `git` failure, a
 guard error or running out of time denies the call, with the reason: Claude
 Code lets the call run when a hook crashes or times out, so every failure
@@ -266,7 +266,7 @@ def api_close(values, words):
 def remaining(deadline):
     left = deadline - time.monotonic()
     if left <= 0:
-        raise Deny("trunk CI couldn't be checked in time; try again.")
+        raise Deny("main CI couldn't be checked in time; try again.")
     return left
 
 
@@ -280,7 +280,7 @@ def run(argv, cwd, deadline):
     except subprocess.TimeoutExpired:
         os.killpg(child.pid, signal.SIGKILL)
         child.communicate()
-        raise Deny(f"`{' '.join(argv[1:3])}` didn't answer in time; trunk CI is unknown. Try again.") from None
+        raise Deny(f"`{' '.join(argv[1:3])}` didn't answer in time; main CI is unknown. Try again.") from None
     return child.returncode, out, err
 
 
@@ -296,53 +296,53 @@ def gh_path():
     for path in ("/opt/homebrew/bin/gh", "/usr/local/bin/gh"):
         if os.access(path, os.X_OK):
             return path
-    raise Deny("`gh` is not installed or not on PATH, so trunk CI can't be checked.")
+    raise Deny("`gh` is not installed or not on PATH, so main CI can't be checked.")
 
 
 def landing_commit(cwd, comment, deadline):
-    """The comment's first SHA on origin/trunk, else origin/trunk's head."""
+    """The comment's first SHA on origin/main, else origin/main's head."""
     for word in SHA.findall(comment):
         full = git(cwd, deadline, "rev-parse", "--verify", "--quiet", f"{word}^{{commit}}")
-        if full and git(cwd, deadline, "merge-base", "--is-ancestor", full, "origin/trunk") is not None:
+        if full and git(cwd, deadline, "merge-base", "--is-ancestor", full, "origin/main") is not None:
             return full, f"{full[:12]} (named in the comment)"
-    head = git(cwd, deadline, "rev-parse", "--verify", "--quiet", "origin/trunk^{commit}")
+    head = git(cwd, deadline, "rev-parse", "--verify", "--quiet", "origin/main^{commit}")
     if not head:
-        raise Deny("origin/trunk is unknown in this checkout; run `git fetch origin` and try again.")
-    return head, f"origin/trunk head {head[:12]}"
+        raise Deny("origin/main is unknown in this checkout; run `git fetch origin` and try again.")
+    return head, f"origin/main head {head[:12]}"
 
 
 def check_green(gh, repo, commit, label, cwd, deadline):
-    argv = [gh, "run", "list", "--branch", "trunk", "--commit", commit, "--limit", "100",
+    argv = [gh, "run", "list", "--branch", "main", "--commit", commit, "--limit", "100",
             "--json", "status,conclusion,name"]
     if repo:
         argv += ["-R", repo]
     status, out, err = run(argv, cwd, deadline)
     if status != 0:
         detail = (err.strip().splitlines() or [f"exit {status}"])[-1]
-        raise Deny(f"`gh run list` failed ({detail}); trunk CI for {label} is unknown. "
+        raise Deny(f"`gh run list` failed ({detail}); main CI for {label} is unknown. "
                    "Run `gh auth status` and try again.")
     try:
         runs = json.loads(out)
     except ValueError:
         runs = None
     if not isinstance(runs, list) or not all(isinstance(r, dict) for r in runs):
-        raise Deny(f"`gh run list` printed no list of runs; trunk CI for {label} is unknown.")
+        raise Deny(f"`gh run list` printed no list of runs; main CI for {label} is unknown.")
     if not runs:
-        raise Deny(f"trunk has no workflow runs for {label} yet. Wait for CI, or name a pushed "
-                   "trunk head in --comment.")
+        raise Deny(f"main has no workflow runs for {label} yet. Wait for CI, or name a pushed "
+                   "main head in --comment.")
     going = sorted(str(r.get("name", "?")) for r in runs if r.get("status") != "completed")
     if going:
-        raise Deny(f"trunk CI for {label} is still running ({', '.join(going)}). "
+        raise Deny(f"main CI for {label} is still running ({', '.join(going)}). "
                    "Close the issue after it finishes green.")
     red = sorted(f"{r.get('name', '?')}: {r.get('conclusion') or 'none'}"
                  for r in runs if r.get("conclusion") != "success")
     if red:
-        raise Deny(f"trunk CI for {label} is not green ({'; '.join(red)}). Leave the issue open "
-                   "until trunk CI passes, or close it with --reason \"not planned\" if it isn't fixed.")
+        raise Deny(f"main CI for {label} is not green ({'; '.join(red)}). Leave the issue open "
+                   "until main CI passes, or close it with --reason \"not planned\" if it isn't fixed.")
 
 
-def trunk_red(gh, close, cwd, deadline):
-    """Whether the issue CLOSE names carries the trunk-red label; an unknown issue counts as one."""
+def main_red(gh, close, cwd, deadline):
+    """Whether the issue CLOSE names carries the main-red label; an unknown issue counts as one."""
     if close["issue"] is None:
         return True
     argv = [gh, "issue", "view", close["issue"], "--json", "labels"]
@@ -351,13 +351,13 @@ def trunk_red(gh, close, cwd, deadline):
     status, out, err = run(argv, cwd, deadline)
     if status != 0:
         detail = (err.strip().splitlines() or [f"exit {status}"])[-1]
-        raise Deny(f"`gh issue view` failed ({detail}), so whether #{close['issue']} is labeled trunk-red "
+        raise Deny(f"`gh issue view` failed ({detail}), so whether #{close['issue']} is labeled main-red "
                    "is unknown. Run `gh auth status` and try again.")
     try:
         labels = {str(label["name"]) for label in json.loads(out)["labels"]}
     except (ValueError, TypeError, KeyError):
         raise Deny(f"`gh issue view` printed no labels for #{close['issue']}.") from None
-    return "trunk-red" in labels
+    return "main-red" in labels
 
 
 def guard(raw):
@@ -386,7 +386,7 @@ def guard(raw):
         gh = gh_path()
         red_issue = False
         if close["reason"].strip().lower().replace("_", " ") == "not planned":
-            red_issue = trunk_red(gh, close, cwd, deadline)
+            red_issue = main_red(gh, close, cwd, deadline)
             if not red_issue:
                 continue
         commit, label = landing_commit(cwd, close["comment"], deadline)
@@ -397,9 +397,9 @@ def guard(raw):
         except Deny as reason:
             if not red_issue:
                 raise
-            which = (f"#{close['issue']} is labeled trunk-red" if close["issue"]
-                     else "this close names no issue number, so it may be the trunk-red issue")
-            raise Deny(f"{which}, and closing that for any reason needs green trunk CI: {reason}") from None
+            which = (f"#{close['issue']} is labeled main-red" if close["issue"]
+                     else "this close names no issue number, so it may be the main-red issue")
+            raise Deny(f"{which}, and closing that for any reason needs green main CI: {reason}") from None
         checked.add((close["repo"], commit))
 
 

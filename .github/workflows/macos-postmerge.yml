@@ -1,26 +1,26 @@
 name: macOS post-merge
-# Full macOS suite against trunk on every trunk push, a 30-minute schedule and
-# on demand. A trunk push only dispatches this workflow on trunk with the
+# Full macOS suite against main on every main push, a 30-minute schedule and
+# on demand. A main push only dispatches this workflow on main with the
 # pushed commit as `sha`, so the suite runs as a workflow_dispatch, the event
-# next.yml and scripts/trunk-hold.py accept; GitHub's one-waiting-run queue
-# lets the newest push replace an older waiting run.
-# On schedule, tests trunk HEAD and skips when trunk HEAD already has a
+# scripts/green-sha.sh accepts; GitHub's one-waiting-run queue lets the
+# newest push replace an older waiting run, so a burst of landings costs one
+# run. On schedule, tests main HEAD and skips when main HEAD already has a
 # completed run. On workflow_dispatch with a `sha` input, validates that `sha`
-# is a 40-character ancestor of origin/trunk and runs the full macOS suite on
+# is a 40-character ancestor of origin/main and runs the full macOS suite on
 # that commit. No separate soak job exists; this post-merge macOS full suite is
-# the soak. Promotion on macOS is gated by the local full verifier
-# (scripts/verify-promotion.sh), Trunk hold requiring a green macos-postmerge
-# run on the promoted SHA (scripts/trunk-hold.py), and the trunk-red hold
-# opened or updated here on failure.
+# the soak. @next and @latest publish only a commit with a green run here
+# (scripts/green-sha.sh), and job main-red opens, updates or closes the
+# macOS main-red issue (scripts/ci-main-red.py), which stops landings
+# while it is open.
 on:
   push:
-    branches: [trunk]
+    branches: [main]
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
     inputs:
       sha:
-        description: "Optional 40-character trunk commit SHA to test (defaults to trunk HEAD)"
+        description: "Optional 40-character main commit SHA to test (defaults to main HEAD)"
         required: false
         type: string
 permissions: {}
@@ -49,14 +49,14 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Dispatch macos-postmerge.yml on trunk
+      - name: Dispatch macos-postmerge.yml on main
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PUSHED_SHA: ${{ github.sha }}
-        run: gh workflow run macos-postmerge.yml --ref trunk -f sha="$PUSHED_SHA"
+        run: gh workflow run macos-postmerge.yml --ref main -f sha="$PUSHED_SHA"
   resolve:
-    name: Resolve trunk HEAD
+    name: Resolve main HEAD
     if: github.event_name != 'push' && (github.repository == 'Langspan/LangSpan.dev' || vars.LANGSPAN_QUEUE_BRANCH != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -64,11 +64,11 @@ jobs:
       actions: read
       contents: read
     outputs:
-      sha: ${{ steps.trunk.outputs.sha }}
-      run: ${{ steps.trunk.outputs.run }}
+      sha: ${{ steps.main.outputs.sha }}
+      run: ${{ steps.main.outputs.run }}
     steps:
-      - name: Resolve trunk HEAD and skip if already tested
-        id: trunk
+      - name: Resolve main HEAD and skip if already tested
+        id: main
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -76,22 +76,22 @@ jobs:
           INPUT_SHA: ${{ inputs.sha }}
         run: |
           set -euo pipefail
-          if ! trunk_sha=$(gh api "repos/$GH_REPO/git/ref/heads/trunk" --jq '.object.sha' 2>/dev/null); then
+          if ! main_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha' 2>/dev/null); then
             if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${INPUT_SHA:-}" ]; then
-              echo "No trunk branch found in $GH_REPO; cannot validate requested SHA $INPUT_SHA." >&2
+              echo "No main branch found in $GH_REPO; cannot validate requested SHA $INPUT_SHA." >&2
               exit 1
             fi
-            line="No trunk branch found in $GH_REPO; skipping."
+            line="No main branch found in $GH_REPO; skipping."
             echo "$line"
             echo "$line" >> "$GITHUB_STEP_SUMMARY"
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          case "$trunk_sha" in
-            *[!0-9a-f]*) echo "Unexpected trunk SHA: $trunk_sha" >&2; exit 1 ;;
+          case "$main_sha" in
+            *[!0-9a-f]*) echo "Unexpected main SHA: $main_sha" >&2; exit 1 ;;
           esac
-          if [ "${#trunk_sha}" -ne 40 ]; then
-            echo "Unexpected trunk SHA length: $trunk_sha" >&2
+          if [ "${#main_sha}" -ne 40 ]; then
+            echo "Unexpected main SHA length: $main_sha" >&2
             exit 1
           fi
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "${INPUT_SHA:-}" ]; then
@@ -102,22 +102,22 @@ jobs:
               echo "Invalid sha input length (expected 40 lowercase hex chars): $INPUT_SHA" >&2
               exit 1
             fi
-            compare=$(gh api "repos/$GH_REPO/compare/$INPUT_SHA...$trunk_sha" \
+            compare=$(gh api "repos/$GH_REPO/compare/$INPUT_SHA...$main_sha" \
               --jq '(.status == "identical" or .status == "ahead") and .behind_by == 0 and .merge_base_commit.sha == env.INPUT_SHA' \
               2>/dev/null || echo "false")
             if [ "$compare" != "true" ]; then
-              echo "Requested sha $INPUT_SHA is not an ancestor of origin/trunk ($trunk_sha)." >&2
+              echo "Requested sha $INPUT_SHA is not an ancestor of origin/main ($main_sha)." >&2
               exit 1
             fi
             sha="$INPUT_SHA"
             echo "sha=$sha" >> "$GITHUB_OUTPUT"
-            line="Running full macOS suite on requested trunk commit $sha."
+            line="Running full macOS suite on requested main commit $sha."
             echo "$line"
             echo "$line" >> "$GITHUB_STEP_SUMMARY"
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          sha="$trunk_sha"
+          sha="$main_sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           if [ "$EVENT_NAME" = "schedule" ]; then
             artifact="macos-postmerge-$sha"
@@ -132,7 +132,7 @@ jobs:
                   and (.conclusion == "success" or .conclusion == "failure")
                 ')
               if [ "$match" = "true" ]; then
-                line="Trunk HEAD $sha already has completed run $id of macos-postmerge.yml; skipping."
+                line="Main HEAD $sha already has completed run $id of macos-postmerge.yml; skipping."
                 echo "$line"
                 echo "$line" >> "$GITHUB_STEP_SUMMARY"
                 echo "run=false" >> "$GITHUB_OUTPUT"
@@ -140,7 +140,7 @@ jobs:
               fi
             done
           fi
-          line="Running full macOS suite on trunk HEAD $sha."
+          line="Running full macOS suite on main HEAD $sha."
           echo "$line"
           echo "$line" >> "$GITHUB_STEP_SUMMARY"
           echo "run=true" >> "$GITHUB_OUTPUT"
@@ -154,7 +154,7 @@ jobs:
       contents: read
     steps:
       # Two commits deep, as check.yml's jobs are: a bare commit has no
-      # trunk ref, so tests/ratchets.rs gives the file-ceilings check the
+      # main ref, so tests/ratchets.rs gives the file-ceilings check the
       # parent as its base, which fails closed with none (#1421).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -302,12 +302,12 @@ jobs:
           BUILD: ${{ needs.macos.result }}
           TESTS: ${{ needs.macos-tests.result }}
         run: bash scripts/ci-shard-results.sh "$RUNNER_TEMP/junit"
-      - name: Record the completed trunk commit
+      - name: Record the completed main commit
         if: ${{ !cancelled() }}
         env:
-          TRUNK_SHA: ${{ needs.resolve.outputs.sha }}
-        run: printf '%s\n' "$TRUNK_SHA" > "$RUNNER_TEMP/tested-sha.txt"
-      - name: Keep the completed trunk marker
+          TESTED_SHA: ${{ needs.resolve.outputs.sha }}
+        run: printf '%s\n' "$TESTED_SHA" > "$RUNNER_TEMP/tested-sha.txt"
+      - name: Keep the completed main marker
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -316,35 +316,30 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           overwrite: true
-  trunk-red:
+  main-red:
     needs: [resolve, macos-result]
-    if: ${{ !cancelled() && needs.resolve.outputs.run == 'true' && needs.macos-result.result == 'failure' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.resolve.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
+      actions: read
       issues: write
     concurrency:
-      group: trunk-red
-      queue: max
+      group: main-red-macOS
+      cancel-in-progress: false
     steps:
-      - name: Report the failed trunk check
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open, update or close the macOS main-red issue
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TRUNK_SHA: ${{ needs.resolve.outputs.sha }}
-          FAILED_TESTS: ${{ needs.macos-result.outputs.failed }}
-          MACOS: ${{ needs.macos-result.result }}
-        run: |
-          body="$RUNNER_TEMP/trunk-red.md"
-          {
-            printf 'Hold promotion at `%s`. [Check run](%s/%s/actions/runs/%s)\n\n' "$TRUNK_SHA" "$GITHUB_SERVER_URL" "$GH_REPO" "$GITHUB_RUN_ID"
-            printf 'macOS post-merge %s.\n\n' "$MACOS"
-            printf '%s\n' "${FAILED_TESTS:-No failed Rust test was recorded. See the failed job in the check run.}" | cut -c1-180 | sed 's/^/    /'
-          } > "$body"
-          issue=$(gh issue list --state open --label trunk-red --limit 1 --json number --jq '.[0].number // empty')
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --body-file "$body"
-          else
-            gh label create trunk-red --force --color B60205 --description 'A trunk postsubmit check failed'
-            gh issue create --title 'Trunk postsubmit failed' --label trunk-red --body-file "$body"
-          fi
+          PLATFORM: macOS
+          RESULT: ${{ needs.macos-result.result }}
+          RUN_ID: ${{ github.run_id }}
+          WORKFLOW: macos-postmerge.yml
+          TESTED_SHA: ${{ needs.resolve.outputs.sha }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          DRY_RUN: "false"
+        run: python3 -I -B scripts/ci-main-red.py

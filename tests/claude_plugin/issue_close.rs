@@ -40,7 +40,7 @@ exec /usr/bin/git "$@"
         );
         let repo = root.join("repo");
         fs::create_dir(&repo).unwrap();
-        support::git(&repo, &["init", "-q", "-b", "trunk"]);
+        support::git(&repo, &["init", "-q", "-b", "main"]);
         let commit = |name: &str| {
             fs::write(repo.join(name), name).unwrap();
             support::git(&repo, &["add", name]);
@@ -51,7 +51,7 @@ exec /usr/bin/git "$@"
         };
         let landed = commit("landed");
         let head = commit("head");
-        support::git(&repo, &["update-ref", "refs/remotes/origin/trunk", &head]);
+        support::git(&repo, &["update-ref", "refs/remotes/origin/main", &head]);
         support::git(&repo, &["checkout", "-qb", "side", &landed]);
         let side = commit("side");
         Fixture {
@@ -158,7 +158,7 @@ fn the_repository_settings_run_the_issue_close_guard_before_every_bash_call() {
 }
 
 #[test]
-fn closing_as_not_planned_reads_only_the_labels_and_passes_without_trunk_red() {
+fn closing_as_not_planned_reads_only_the_labels_and_passes_without_main_red() {
     let f = Fixture::new();
     for command in [
         r#"gh issue close 12 --reason "not planned""#,
@@ -177,7 +177,7 @@ fn commands_that_close_no_issue_pass_untouched_without_asking_github() {
     for command in [
         "git status",
         "gh issue view 12",
-        "gh issue list --label trunk-red",
+        "gh issue list --label main-red",
         "gh pr close 12",
         "gh issue comment 12 --body 'close soon'",
     ] {
@@ -188,7 +188,7 @@ fn commands_that_close_no_issue_pass_untouched_without_asking_github() {
 }
 
 #[test]
-fn a_completed_close_passes_only_when_every_trunk_run_on_the_head_succeeded() {
+fn a_completed_close_passes_only_when_every_main_run_on_the_head_succeeded() {
     let f = Fixture::new();
     for command in [
         "gh issue close 12",
@@ -198,7 +198,7 @@ fn a_completed_close_passes_only_when_every_trunk_run_on_the_head_succeeded() {
         assert_eq!(stdout, "", "{command}");
         assert_eq!(calls.len(), 1, "{calls:?}");
         assert!(
-            calls[0].starts_with(&format!("run list --branch trunk --commit {} ", f.head)),
+            calls[0].starts_with(&format!("run list --branch main --commit {} ", f.head)),
             "{calls:?}"
         );
         assert!(
@@ -209,7 +209,7 @@ fn a_completed_close_passes_only_when_every_trunk_run_on_the_head_succeeded() {
 }
 
 #[test]
-fn a_completed_close_is_denied_while_trunk_is_red_running_or_unrun() {
+fn a_completed_close_is_denied_while_main_is_red_running_or_unrun() {
     let f = Fixture::new();
     let command = "gh issue close 12 --reason completed";
     let cases = [
@@ -256,21 +256,21 @@ fn a_completed_close_is_denied_when_gh_fails() {
 }
 
 #[test]
-fn the_comment_names_the_landing_commit_when_it_is_on_trunk() {
+fn the_comment_names_the_landing_commit_when_it_is_on_main() {
     let f = Fixture::new();
-    let on_trunk = format!(
-        "gh issue close 12 --reason completed --comment 'Landed on trunk as {}.'",
+    let on_main = format!(
+        "gh issue close 12 --reason completed --comment 'Landed on main as {}.'",
         &f.landed[..9]
     );
-    let (stdout, calls) = f.run(&on_trunk, green(), None);
+    let (stdout, calls) = f.run(&on_main, green(), None);
     assert_eq!(stdout, "");
     assert!(
         calls[0].contains(&format!("--commit {} ", f.landed)),
         "{calls:?}"
     );
 
-    let off_trunk = format!("gh issue close 12 -c \"Fixed in {}\"", f.side);
-    let (_, calls) = f.run(&off_trunk, green(), None);
+    let off_main = format!("gh issue close 12 -c \"Fixed in {}\"", f.side);
+    let (_, calls) = f.run(&off_main, green(), None);
     assert!(
         calls[0].contains(&format!("--commit {} ", f.head)),
         "{calls:?}"
@@ -655,7 +655,7 @@ fn a_heredoc_inside_a_command_substitution_is_part_of_the_argument() {
         assert_eq!(calls.len(), 1, "{command}: {calls:?}");
     }
     let command = format!(
-        "gh issue close 5 --comment \"$(cat <<'EOF'\nFixed in {} on trunk.\nEOF\n)\"",
+        "gh issue close 5 --comment \"$(cat <<'EOF'\nFixed in {} on main.\nEOF\n)\"",
         &f.landed[..12]
     );
     let (stdout, calls) = f.run(&command, green(), None);
@@ -709,7 +709,7 @@ fn a_heredoc_fed_to_a_shell_is_read_as_commands() {
 fn apostrophes_in_heredoc_prose_cannot_hide_a_close_between_heredocs() {
     let f = Fixture::new();
     for command in [
-        "gh issue comment 5 --body-file - <<'EOF'\nI can't reproduce this on trunk.\nEOF\ngh issue close 5\ngh issue comment 6 --body-file - <<'EOF'\nWon't fix: out of scope.\nEOF",
+        "gh issue comment 5 --body-file - <<'EOF'\nI can't reproduce this on main.\nEOF\ngh issue close 5\ngh issue comment 6 --body-file - <<'EOF'\nWon't fix: out of scope.\nEOF",
         "gh issue comment 5 --body \"$(cat <<'EOF'\nDidn't reproduce.\nEOF\n)\"\ngh issue close 5\ngh issue comment 6 --body \"$(cat <<'EOF'\nWon't fix.\nEOF\n)\"",
         "cat <<'EOF' \\\n  | bash\ngh issue close 5\nEOF",
         "\"$SHELL\" -s <<'EOF'\ngh issue close 5\nEOF",
@@ -735,7 +735,7 @@ fn heredoc_prose_beside_a_command_that_closes_nothing_or_not_planned_passes() {
         assert!(calls.is_empty(), "{command}: {calls:?}");
     }
     let command = format!(
-        "gh issue close 5 --comment \"$(cat <<'EOF'\nFixed in {}; it's on trunk.\nEOF\n)\"",
+        "gh issue close 5 --comment \"$(cat <<'EOF'\nFixed in {}; it's on main.\nEOF\n)\"",
         &f.landed[..10]
     );
     let (stdout, calls) = f.run(&command, green(), None);
@@ -746,12 +746,12 @@ fn heredoc_prose_beside_a_command_that_closes_nothing_or_not_planned_passes() {
     );
 }
 
-fn labeled_trunk_red() -> String {
-    json!({"labels": [{"name": "bug"}, {"name": "trunk-red"}]}).to_string()
+fn labeled_main_red() -> String {
+    json!({"labels": [{"name": "bug"}, {"name": "main-red"}]}).to_string()
 }
 
 #[test]
-fn closing_a_trunk_red_issue_needs_green_trunk_ci_whatever_the_reason() {
+fn closing_a_main_red_issue_needs_green_main_ci_whatever_the_reason() {
     let f = Fixture::new();
     let views = f.root.join("views.log");
     for command in [
@@ -762,13 +762,13 @@ fn closing_a_trunk_red_issue_needs_green_trunk_ci_whatever_the_reason() {
         let event = f.event(command, &f.root.join("repo")).to_string();
         let red_env = [
             ("FAKE_RUNS", red_runs().to_string()),
-            ("FAKE_LABELS", labeled_trunk_red()),
+            ("FAKE_LABELS", labeled_main_red()),
             ("FAKE_VIEW_LOG", views.display().to_string()),
         ];
         let (stdout, calls) = f.run_raw(&event, &red_env);
         let reason = denial(&stdout);
         assert!(
-            reason.contains("#7 is labeled trunk-red"),
+            reason.contains("#7 is labeled main-red"),
             "{command}: {reason}"
         );
         assert!(reason.contains("Check: failure"), "{command}: {reason}");
@@ -787,7 +787,7 @@ fn closing_a_trunk_red_issue_needs_green_trunk_ci_whatever_the_reason() {
 
         let green_env = [
             ("FAKE_RUNS", green().to_string()),
-            ("FAKE_LABELS", labeled_trunk_red()),
+            ("FAKE_LABELS", labeled_main_red()),
         ];
         let (stdout, calls) = f.run_raw(&event, &green_env);
         assert_eq!(stdout, "", "{command}");
@@ -796,7 +796,7 @@ fn closing_a_trunk_red_issue_needs_green_trunk_ci_whatever_the_reason() {
 }
 
 #[test]
-fn a_not_planned_close_denies_when_the_labels_cannot_be_read_and_passes_without_trunk_red() {
+fn a_not_planned_close_denies_when_the_labels_cannot_be_read_and_passes_without_main_red() {
     let f = Fixture::new();
     let event = f
         .event(
@@ -829,7 +829,7 @@ fn a_not_planned_close_denies_when_the_labels_cannot_be_read_and_passes_without_
 }
 
 #[test]
-fn a_not_planned_graphql_close_of_an_unknown_issue_needs_green_trunk_ci() {
+fn a_not_planned_graphql_close_of_an_unknown_issue_needs_green_main_ci() {
     let f = Fixture::new();
     let (stdout, calls) = f.run(
         "gh api graphql -f query='mutation { closeIssue(input: {issueId: \"I_1\", stateReason: NOT_PLANNED}) { issue { id } } }'",

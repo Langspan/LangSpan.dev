@@ -109,7 +109,7 @@ fn promotes_the_verified_repair(force_handoff: bool) {
         &w.work(),
         &["fetch", "-q", "origin", "group:refs/remotes/origin/group"],
     );
-    ok(&workflow(&w, "check"));
+    ok(&workflow(&w));
     ok(&Command::new(w.base.join("bin/gh"))
         .arg("finish")
         .output()

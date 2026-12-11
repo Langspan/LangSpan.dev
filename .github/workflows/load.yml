@@ -1,5 +1,5 @@
 name: Load
-# The whole test suite on trunk once a night, under load: every test runs
+# The whole test suite on main once a night, under load: every test runs
 # once (no retry), with one test thread per vCPU of the runner, so a test
 # that passes alone but fails when the machine is busy shows. A local
 # baseline on an Apple M-series laptop (8 December 2026) ran 3,144 tests
@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: trunk
+          ref: main
       - name: Name the commit
         id: head
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -89,7 +89,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TITLE: "Flaky under load: nightly load run on trunk failed"
+          TITLE: "Flaky under load: nightly load run on main failed"
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ needs.load.outputs.sha }}
           FAILED: ${{ needs.load.outputs.failed }}
@@ -97,7 +97,7 @@ jobs:
           list=$(printf '%s\n' "$FAILED" | tr ',' '\n' | while IFS= read -r name; do
             if [ -n "$name" ]; then printf -- "- \`%s\`\n" "$name"; fi
           done)
-          body=$(printf 'The nightly load run failed on trunk at %s: the whole suite, once, with no retry and one test thread per vCPU.\n\n%s\n\nRun: %s\n\nA test that passes alone and fails under load is a flaky test: give it a deterministic fix (docs/development-process.md).' "${SHA:-an unknown commit}" "${list:-No failed test was named; the build or the runner failed. See the run.}" "$RUN_URL")
+          body=$(printf 'The nightly load run failed on main at %s: the whole suite, once, with no retry and one test thread per vCPU.\n\n%s\n\nRun: %s\n\nA test that passes alone and fails under load is a flaky test: give it a deterministic fix (docs/development-process.md).' "${SHA:-an unknown commit}" "${list:-No failed test was named; the build or the runner failed. See the run.}" "$RUN_URL")
           # The label, made once; an existing one is left as it is.
           gh label create flake --color FBCA04 --description 'A test that fails only sometimes' 2>/dev/null || true
           number=$(gh issue list --state open --label flake --search "\"$TITLE\" in:title" --json number,title \
