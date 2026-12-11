@@ -2874,7 +2874,8 @@ def run(args):
                 index = two_machines.MACHINES.index(name) + 1
                 two_machines.enable(langspan_cli, langspan, states[name], workspace_id(index), checkouts[index - 1],
                                     name)
-            two_machines.wait_for_peers(langspan_cli, langspan, [states[name] for name in two_machines.MACHINES])
+            two_machines.wait_for_peers(langspan_cli, langspan, [states[name] for name in two_machines.MACHINES],
+                                        checkouts[:len(two_machines.MACHINES)])
         if args.agent != "standin":
             plan["agent_commands"] = [
                 session_argv(plan, index, "<prompts[%d]>" % (index - 1),

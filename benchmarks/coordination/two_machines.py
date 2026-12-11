@@ -73,24 +73,38 @@ def enable(cli, langspan, state_dir, workspace, root, name):
         write_config(state_dir, False)
 
 
-def peers(cli, langspan, state_dir):
-    """The participants this coordinator has read from the remote."""
+def link(cli, langspan, state_dir):
+    """The one remote link of the coordinator in STATE_DIR."""
     state = json.loads(cli(langspan, state_dir, "status", "--json"))["outcome"]["state"]
-    found = state.get("remote_peers") if isinstance(state, dict) else None
-    return found if isinstance(found, dict) else {}
+    return next(iter(state["remote_links"].values()))
 
 
-def wait_for_peers(cli, langspan, states, seconds=PEER_WAIT_SECONDS):
-    """Wait until each coordinator in STATES has read the other's
-    publication; raise RuntimeError, naming the one that has not, after
-    SECONDS."""
+def fetched(root, remote, participant):
+    """Whether the receive pass at ROOT has fetched PARTICIPANT's
+    publication from REMOTE, and so holds its baseline (ADR 0006)."""
+    listed = subprocess.run(["git", "for-each-ref", "--format=%(refname)",
+                             "refs/langspan/remote/%s/%s" % (remote, participant)],
+                            cwd=root, check=True, capture_output=True, text=True,
+                            timeout=shared_checkout.GIT_SECONDS)
+    return bool(listed.stdout.strip())
+
+
+def wait_for_peers(cli, langspan, states, roots, seconds=PEER_WAIT_SECONDS):
+    """Wait until each coordinator in STATES, publishing from the workspace
+    at the matching entry of ROOTS, has read the other's publication, so the
+    next one it reads is shown; raise RuntimeError, naming the one that has
+    not, after SECONDS. A first read only sets a baseline and a publication
+    with no work is not repeated, so none is shown before sessions start."""
+    links = [link(cli, langspan, state) for state in states]
     deadline = time.monotonic() + seconds
-    waiting = list(states)
+    waiting = list(zip(states, roots, links))
     while waiting:
-        waiting = [state for state in waiting if not peers(cli, langspan, state)]
+        waiting = [(state, root, own) for state, root, own in waiting
+                   if not all(fetched(root, own["remote"], other["participant"])
+                              for other in links if other["participant"] != own["participant"])]
         if waiting and time.monotonic() > deadline:
             raise RuntimeError("the coordinator in %s read no publication from the other participant through the "
-                               "Git remote within %d s; see its coordinator log" % (waiting[0], seconds))
+                               "Git remote within %d s; see its coordinator log" % (waiting[0][0], seconds))
         if waiting:
             time.sleep(.2)
 
