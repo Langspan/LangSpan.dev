@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.57.2](https://github.com/Langspan/LangSpan.dev/compare/v0.57.1...v0.57.2) (2026-12-11)
+
+
+### Bug fixes
+
+* **ci:** let superseded pull request runs end without a red badge ([88754bb](https://github.com/Langspan/LangSpan.dev/commit/88754bb68303e89506c686e2e03c4dc52f44d46d))
+* **ci:** pass test integrity on promotions already on trunk ([0873533](https://github.com/Langspan/LangSpan.dev/commit/087353337944958d7d62c524bc8250391b1c3fb0))
+* **ci:** run release pull requests in the full lane ([46a31d8](https://github.com/Langspan/LangSpan.dev/commit/46a31d8e5aaa153cc1a4ce378352c03e31b250ce))
+* **ci:** treat a trunk commit without a finished run as pending in merge-queue reconcile ([7822fc3](https://github.com/Langspan/LangSpan.dev/commit/7822fc3ad828246dde0488d84b8707e90e89f417))
+* **daemon:** let the host check read every workspace root ([2b227a3](https://github.com/Langspan/LangSpan.dev/commit/2b227a37899f14fe12449875c9dc29858c6a9cc6))
+* **land:** read workspaces in every status view that resolves a workspace ([5b4063e](https://github.com/Langspan/LangSpan.dev/commit/5b4063ea75768d09389855bb6eec513c3cb600fc))
+* **policy:** list the merge verdict and test integrity as gate files ([39fe8da](https://github.com/Langspan/LangSpan.dev/commit/39fe8da2eac9dbd97e7bb77118d0572dfd3af145))
+* **policy:** list the promotion proof scripts and the test-integrity wheels as gate files ([89d70a1](https://github.com/Langspan/LangSpan.dev/commit/89d70a13d7417758b5c5acddb542dc3121b191da))
+* **policy:** narrow hosted policy to publishing and gate enforcement ([0ea7f69](https://github.com/Langspan/LangSpan.dev/commit/0ea7f698de44dc7245bfcdab79395fba2d98bcad))
+* **policy:** re-list the gate files review found and the shipped launcher ([8d78744](https://github.com/Langspan/LangSpan.dev/commit/8d787447483c861eefdb309d1e4e61854fb30af1))
+* **release-smoke:** treat npm's own stack-trace paths as passed in, not a home leak ([5e154bc](https://github.com/Langspan/LangSpan.dev/commit/5e154bce9814812c878b86335bac342b15a8a8a4)), Fixes [#1433](https://github.com/Langspan/LangSpan.dev/issues/1433)
+
 ## [0.57.1](https://github.com/Langspan/LangSpan.dev/compare/v0.57.0...v0.57.1) (2026-12-11)
 
 
