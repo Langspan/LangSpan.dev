@@ -3,17 +3,31 @@ use crate::py::{self, is_digits, read_text, repr, write_text};
 
 pub const FILE_CEILINGS: &str = "scripts/ratchets/file-ceilings.tsv";
 const PYTHON_FILES: &str = "python_files";
+const FROZEN_PYTHON_FILES: &str = "frozen_benchmark_python_files";
+const FROZEN_DIRS: [&str; 2] = ["benchmarks/coordination/", "benchmarks/skills/"];
+const EXEMPT_PYTHON: [&str; 2] = [
+    "tests/fixtures/conformance/sessions_coordinator.py",
+    "fuzz/corpus/graph_python/sample.py",
+];
 
 enum Measure {
     PythonFiles,
+    FrozenPythonFiles,
     Bytes(String),
     Lines(String),
+}
+
+fn frozen(path: &str) -> bool {
+    FROZEN_DIRS.iter().any(|dir| path.starts_with(dir))
 }
 
 impl Measure {
     fn parse(key: &str) -> Option<Measure> {
         if key == PYTHON_FILES {
             return Some(Measure::PythonFiles);
+        }
+        if key == FROZEN_PYTHON_FILES {
+            return Some(Measure::FrozenPythonFiles);
         }
         let (file, unit) = key.rsplit_once(':')?;
         let plain = !file.is_empty()
@@ -28,10 +42,16 @@ impl Measure {
         }
     }
 
-    fn take(&self, root: &str) -> Result<(i64, String), String> {
+    fn take(&self, root: &str, split: bool) -> Result<(i64, String), String> {
         match self {
-            Measure::PythonFiles => {
-                let files = python_files(root)?;
+            Measure::PythonFiles | Measure::FrozenPythonFiles => {
+                let want = matches!(self, Measure::FrozenPythonFiles);
+                let files: Vec<String> = python_files(root)?
+                    .into_iter()
+                    .filter(|path| {
+                        !split || (!EXEMPT_PYTHON.contains(&path.as_str()) && frozen(path) == want)
+                    })
+                    .collect();
                 Ok((files.len() as i64, files.join(", ")))
             }
             Measure::Bytes(file) => Ok((prose(root, file)?.len() as i64, String::new())),
@@ -52,6 +72,11 @@ impl Measure {
                     "{FILE_CEILINGS}: {actual} Python files, ceiling {cap}; write new tooling in Rust (tools/gate-checks or a langspan subcommand), or port or delete a Python file for each one you add: {named}"
                 );
             }
+            Measure::FrozenPythonFiles => {
+                return format!(
+                    "{FILE_CEILINGS}: {actual} frozen benchmark Python files, ceiling {cap}; benchmarks/coordination and benchmarks/skills are frozen, so add no Python there: {named}"
+                );
+            }
             Measure::Bytes(file) => (file, "bytes"),
             Measure::Lines(file) => (file, "lines"),
         };
@@ -62,6 +87,11 @@ impl Measure {
 }
 
 type Rows = Vec<(String, Measure, i64)>;
+
+fn split(rows: &Rows) -> bool {
+    rows.iter()
+        .any(|(_, measure, _)| matches!(measure, Measure::FrozenPythonFiles))
+}
 
 fn load(root: &str) -> Result<Option<Rows>, String> {
     let path = py::join(root, FILE_CEILINGS);
@@ -78,7 +108,7 @@ fn load(root: &str) -> Result<Option<Rows>, String> {
         let measure = fields.first().and_then(|key| Measure::parse(key));
         let Some(measure) = measure.filter(|_| fields.len() == 2 && is_digits(fields[1])) else {
             return Err(format!(
-                "{at}: expected `{PYTHON_FILES}\\tN`, `FILE:bytes\\tN` or `FILE:lines\\tN`, tab-separated, FILE relative to the root; got {}",
+                "{at}: expected `{PYTHON_FILES}\\tN`, `{FROZEN_PYTHON_FILES}\\tN`, `FILE:bytes\\tN` or `FILE:lines\\tN`, tab-separated, FILE relative to the root; got {}",
                 repr(line)
             ));
         };
@@ -243,8 +273,9 @@ pub fn check(root: &str) -> Outcome {
         return Ok((deleted_table(root), Vec::new()));
     };
     let (mut failures, mut improvements) = (raised(root, &rows), Vec::new());
+    let split = split(&rows);
     for (key, measure, cap) in rows {
-        let (actual, named) = measure.take(root)?;
+        let (actual, named) = measure.take(root, split)?;
         if actual > cap {
             failures.push(measure.failure(actual, cap, &named));
         } else if actual < cap {
@@ -261,12 +292,13 @@ pub fn tighten(root: &str) -> Result<(), String> {
         return Err(format!("{FILE_CEILINGS}: file not found"));
     };
     let path = py::join(root, FILE_CEILINGS);
+    let split = split(&rows);
     let mut text = String::new();
     for line in read_text(&path)?.lines() {
         let key = line.split('\t').next().filter(|_| !line.starts_with('#'));
         match rows.iter().find(|(name, _, _)| Some(name.as_str()) == key) {
             Some((name, measure, cap)) => {
-                let (actual, _) = measure.take(root)?;
+                let (actual, _) = measure.take(root, split)?;
                 text.push_str(&format!("{name}\t{}\n", (*cap).min(actual)));
             }
             None => {
