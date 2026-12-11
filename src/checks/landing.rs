@@ -511,11 +511,11 @@ fn coordinator_error(code: &str, message: &str) -> crate::Error {
     }
 }
 
-/// The status view with every landing in it: a retry is recognized by the
-/// landing it already made, so a view that left landings out to fit a
-/// frame would run the same landing again.
+const LANDING_VIEW: &[&str] = &["landings", "workspaces"];
+
+/// The status view with every landing and workspace in it (`LANDING_VIEW`).
 fn read_state(state_dir: &Path) -> Result<State, crate::Error> {
-    Ok(client::status_from(state_dir, &["landings"])?.0)
+    Ok(client::status_from(state_dir, LANDING_VIEW)?.0)
 }
 
 /// The registered root of `workspace`.
@@ -1477,4 +1477,49 @@ fn attempt(
     Ok(Landed::GaveUp {
         attempts: attempts.clone(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use langspan_core::{StatusRecord, StatusSummary, Workspace};
+
+    #[test]
+    fn a_landing_resolves_a_workspace_the_status_view_left_out() {
+        let workspace = Workspace {
+            workspace_id: "docs-freeze".into(),
+            root: "/w/docs-freeze".into(),
+            verified_overlaps: Vec::new(),
+        };
+        let mut asked = Vec::new();
+        let (state, summary) = client::status_with(
+            |command| {
+                asked.push(format!("{command:?}"));
+                Ok(match command {
+                    Command::Status => Outcome::Status {
+                        state: State::default(),
+                        summary: Some(StatusSummary {
+                            omitted: vec!["workspaces".into()],
+                            ..Default::default()
+                        }),
+                    },
+                    _ => Outcome::StatusRecords {
+                        records: vec![StatusRecord::Workspace {
+                            key: "docs-freeze".into(),
+                            workspace: workspace.clone(),
+                        }],
+                        next: None,
+                    },
+                })
+            },
+            LANDING_VIEW,
+        )
+        .unwrap();
+        assert_eq!(
+            root_in(&state, "docs-freeze").unwrap(),
+            PathBuf::from("/w/docs-freeze")
+        );
+        assert!(summary.omitted.is_empty(), "{:?}", summary.omitted);
+        assert_eq!(asked.len(), 2, "{asked:?}");
+    }
 }

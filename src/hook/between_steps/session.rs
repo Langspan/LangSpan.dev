@@ -37,7 +37,7 @@ pub(super) fn registered(
         )
         .map(|r| r.outcome)
     };
-    let (state, summary) = client::status_with(ask, &[])?;
+    let (state, summary) = client::status_with(ask, &["workspaces"])?;
     if let Some(session) = select(&state) {
         return Ok(session);
     }

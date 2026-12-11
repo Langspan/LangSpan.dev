@@ -117,7 +117,7 @@ pub(crate) fn evidence(
         tree: before,
     } = snapshot_with_write_generation(
         || {
-            langspan::ipc::client::status_from(state_dir, &[])
+            langspan::ipc::client::status_from(state_dir, &["workspaces"])
                 .ok()
                 .map(|(state, _)| state.writes().get(workspace).copied().unwrap_or(0))
         },
@@ -282,7 +282,8 @@ pub(crate) fn auto_check(
             },
         )?
     } else if command.is_empty() && options.is_empty() {
-        let (state, _) = langspan::ipc::client::status_from(state_dir, &["auto_checks"])?;
+        let (state, _) =
+            langspan::ipc::client::status_from(state_dir, &["auto_checks", "workspaces"])?;
         if !state.workspaces().contains_key(workspace) {
             return Err(format!("workspace {workspace:?} is not registered").into());
         }
