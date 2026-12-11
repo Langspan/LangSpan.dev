@@ -9,7 +9,7 @@ repository with its own coordinator. Sign-in was the agents' own folder. Fixes
 Run: `LANGSPAN_LIVE_CLAUDE=1 LANGSPAN_LIVE_EVIDENCE_DIR=DIR cargo nextest run
 --test claude_between_steps --run-ignored only`
 ([test](../../../tests/live/claude_between_steps.rs),
-[driver](../../../tests/live/pty_claude_between.py)). Three runs passed (the first two
+[driver](../../../tests/support/claude_pty.rs)). Three runs passed (the first two
 before the test bounded the quiet period by a `done` file); the notice-text
 check was then tightened to match the retained output; this folder keeps the third.
 

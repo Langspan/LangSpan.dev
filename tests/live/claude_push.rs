@@ -20,10 +20,12 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::Path,
-    process::{Command, Stdio},
+    process::Command,
     time::{Duration, Instant},
 };
 
+#[path = "../support/claude_pty.rs"]
+mod claude_pty;
 #[path = "../support/mod.rs"]
 mod support;
 
@@ -93,24 +95,21 @@ fn a_message_sent_now_reaches_an_idle_claude_code_session_through_its_channel() 
     fs::write(&config, server.to_string()).unwrap();
 
     let ready = base.join("ready");
-    let session = Command::new("python3")
-        .arg("-I")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/live/pty_claude_push.py"))
-        .arg(&root)
-        .arg(&ready)
-        .arg("ENDOFRUN")
+    let mut claude = Command::new("claude");
+    claude
+        .args(["--permission-mode", "default", "--mcp-config"])
+        .arg(&config)
+        .args(["--dangerously-load-development-channels", "server:langspan"])
         .arg(
             "Write READY and TOWAIT joined, then end your turn and use no tool. When a \
              <channel source=\"langspan\"> event reaches you, quote its message text \
              verbatim, then on a new line write END and OFRUN joined.",
         )
-        .args(["--permission-mode", "default", "--mcp-config"])
-        .arg(&config)
-        .args(["--dangerously-load-development-channels", "server:langspan"])
-        .env("LANGSPAN_STATE_DIR", &state)
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .env("LANGSPAN_STATE_DIR", &state);
+    let (dir, signal) = (root.clone(), ready.clone());
+    let session = std::thread::spawn(move || {
+        claude_pty::drive(claude, &dir, "ENDOFRUN", None, Some(&signal))
+    });
     wait_until("the session to be ready", Duration::from_secs(330), || {
         ready.exists()
     });
@@ -144,8 +143,7 @@ fn a_message_sent_now_reaches_an_idle_claude_code_session_through_its_channel() 
         "the sender waited {waited:?}"
     );
 
-    let output = session.wait_with_output().unwrap();
-    let answer = String::from_utf8(output.stdout).unwrap();
+    let answer = session.join().unwrap();
     let squeezed: String = answer.split_whitespace().collect();
     let quoted: String = TEXT.split_whitespace().collect();
     assert!(
@@ -177,4 +175,10 @@ fn a_message_sent_now_reaches_an_idle_claude_code_session_through_its_channel() 
         .unwrap();
     }
     let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+#[ignore = "leads the Claude Code terminal session for the test here"]
+fn stand_in() {
+    support::stand_in::serve(|role, _| panic!("no {role} stand-in here"));
 }

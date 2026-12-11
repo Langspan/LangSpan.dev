@@ -2,7 +2,7 @@
 
 On 5 December 2026, Claude Code 2.1.337 ran `/clear` in a worker pane on macOS 27.2 arm64 with tmux 3.8. The coordinator recorded the new session as the same member. Its first task list showed the task it had claimed before the clear. [Native hook and ledger capture](claude-clear.json)
 
-The tested implementation is `7182eaf1b983a0936aabd5351e6f261582bfba23`. The host used a fresh temporary scratch directory for this run. The test installed project hooks in a fresh Git checkout, started a real coordinator and launched two Claude Code panes. An additional test hook recorded five fields from each native SessionStart. The driver claimed a task through the CLI, typed `/clear` in the worker pane, and checked the resulting event and task owner. The transition goes through the same core decision for host observations and the same validation for event replay. [Live test](../../../tests/live/claude_swarm.py) · [Core transition](../../../crates/langspan-core/src/swarm/rebind.rs)
+The tested implementation is `7182eaf1b983a0936aabd5351e6f261582bfba23`. The host used a fresh temporary scratch directory for this run. The test installed project hooks in a fresh Git checkout, started a real coordinator and launched two Claude Code panes. An additional test hook recorded five fields from each native SessionStart. The driver claimed a task through the CLI, typed `/clear` in the worker pane, and checked the resulting event and task owner. The transition goes through the same core decision for host observations and the same validation for event replay. [Live test](../../../tests/live/claude_swarm.rs) · [Core transition](../../../crates/langspan-core/src/swarm/rebind.rs)
 
 | Acceptance | Evidence on the tested commit |
 | --- | --- |
@@ -23,4 +23,4 @@ After the rebase onto `039a5917`, the source ratchets and model references passe
 
 The launcher sets the member name in every agent pane it opens. Opening additional member panes from the control pane belongs to Q4 of #1151. The Requested case here uses a stored-state fixture.
 
-To repeat the native exercise with the built executable, run `python3 -I -B tests/live/claude_swarm.py /absolute/path/to/langspan`. It needs tmux, asciinema 3, jq, Git and a configured interactive Claude Code.
+To repeat the native exercise with the built executable, run `LANGSPAN_LIVE_BINARY=/absolute/path/to/langspan cargo nextest run --test claude_swarm --run-ignored only`. It needs tmux, asciinema 3, jq, Git and a configured interactive Claude Code.

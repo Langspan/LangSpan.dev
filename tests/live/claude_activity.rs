@@ -14,13 +14,10 @@
 //! `claude mcp add` in that folder's local scope and removed afterwards; no
 //! permission prompt is answered other than the folder-trust one.
 
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::Path,
-    process::{Command, Stdio},
-};
+use std::{fs, os::unix::fs::PermissionsExt, process::Command, time::Duration};
 
+#[path = "../support/claude_pty.rs"]
+mod claude_pty;
 #[path = "../support/mod.rs"]
 mod support;
 
@@ -107,19 +104,17 @@ fn an_attached_activity_resource_reaches_the_model_with_a_peers_declared_path() 
         .args(["mcp", "--state-dir"])
         .arg(&state));
 
-    let answer = run(Command::new("python3")
-        .arg("-I")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/live/pty_claude_typed.py"))
-        .args([
-            root.to_str().unwrap(),
-            "FINISHED",
-            &format!(
-                "@{SERVER}:langspan://activity/live Quote the file path in the \
-                 attached activity that contains the word zebra, then on a new \
-                 line the word FIN followed by ISHED, joined."
-            ),
-        ])
-        .stdin(Stdio::null()));
+    let prompt = format!(
+        "@{SERVER}:langspan://activity/live Quote the file path in the \
+         attached activity that contains the word zebra, then on a new \
+         line the word FIN followed by ISHED, joined."
+    );
+    let typed = claude_pty::Typed {
+        prompt: &prompt,
+        pause: Duration::from_millis(50),
+        bound: Duration::from_secs(90),
+    };
+    let answer = claude_pty::drive(Command::new("claude"), &root, "FINISHED", Some(typed), None);
     let _ = Command::new("claude")
         .current_dir(&root)
         .args(["mcp", "remove", "--scope", "local", SERVER])
@@ -131,4 +126,10 @@ fn an_attached_activity_resource_reaches_the_model_with_a_peers_declared_path() 
         base.display()
     );
     let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+#[ignore = "leads the Claude Code terminal session for the test here"]
+fn stand_in() {
+    support::stand_in::serve(|role, _| panic!("no {role} stand-in here"));
 }

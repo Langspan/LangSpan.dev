@@ -18,10 +18,12 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt,
     path::Path,
-    process::{Command, Stdio},
+    process::Command,
     time::{Duration, Instant},
 };
 
+#[path = "../support/claude_pty.rs"]
+mod claude_pty;
 #[path = "../support/mod.rs"]
 mod support;
 
@@ -38,13 +40,12 @@ fn run(command: &mut Command) -> String {
 /// An interactive session (a terminal, so LangSpan counts it as the owner's
 /// work, unlike `claude -p`), ended once the agent has printed `marker`.
 fn claude(root: &Path, state: &Path, prompt: &str) -> String {
-    run(Command::new("python3")
-        .arg("-I")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/live/pty_claude.py"))
-        .args([root.to_str().unwrap(), "FINISHED", prompt])
+    let mut claude = Command::new("claude");
+    claude
+        .arg(prompt)
         .env("LANGSPAN_AWAY_AFTER_MS", "2000")
-        .env("LANGSPAN_STATE_DIR", state)
-        .stdin(Stdio::null()))
+        .env("LANGSPAN_STATE_DIR", state);
+    claude_pty::drive(claude, root, "FINISHED", None, None)
 }
 
 #[test]
@@ -120,4 +121,10 @@ fn a_session_after_an_idle_gap_is_briefed_on_what_happened_and_quotes_it() {
         "the section names no ended session: {answer}"
     );
     let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+#[ignore = "leads the Claude Code terminal session for the test here"]
+fn stand_in() {
+    support::stand_in::serve(|role, _| panic!("no {role} stand-in here"));
 }

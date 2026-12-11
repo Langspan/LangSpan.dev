@@ -27,6 +27,8 @@ use std::{
     time::Duration,
 };
 
+#[path = "../support/claude_pty.rs"]
+mod claude_pty;
 #[path = "../support/mod.rs"]
 mod support;
 
@@ -100,26 +102,27 @@ fn a_notice_reaches_an_interactive_session_that_is_idle_for_30_seconds() {
         .arg(&root)
         .arg("--apply"));
 
-    let session = Command::new("python3")
-        .arg("-I")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/live/pty_claude_between.py"))
+    let mut claude = Command::new("claude");
+    claude
         .args([
-            root.to_str().unwrap(),
-            "ENDOFRUN",
-            "Read src/main.rs. Then run `sh wait.sh` with the Bash tool and wait for it. \
-             If a system reminder that begins 'LangSpan:' reaches you while it runs, or \
-             after it, quote its 'Interface change' line verbatim; if none did, write NONE. \
-             Last, on a new line, write END and OFRUN joined, with nothing after it.",
             "--permission-mode",
             "default",
             "--allowedTools",
             "Bash(sh wait.sh)",
         ])
-        .env("LANGSPAN_STATE_DIR", &state)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .env("LANGSPAN_STATE_DIR", &state);
+    let dir = root.clone();
+    let session = std::thread::spawn(move || {
+        let typed = claude_pty::Typed {
+            prompt: "Read src/main.rs. Then run `sh wait.sh` with the Bash tool and wait for it. \
+             If a system reminder that begins 'LangSpan:' reaches you while it runs, or \
+             after it, quote its 'Interface change' line verbatim; if none did, write NONE. \
+             Last, on a new line, write END and OFRUN joined, with nothing after it.",
+            pause: Duration::from_millis(20),
+            bound: Duration::from_secs(240),
+        };
+        claude_pty::drive(claude, &dir, "ENDOFRUN", Some(typed), None)
+    });
 
     wait_until(
         "the long command to start",
@@ -157,8 +160,7 @@ fn a_notice_reaches_an_interactive_session_that_is_idle_for_30_seconds() {
     event["hook_event_name"] = json!("PostToolUse");
     hook(&event);
 
-    let output = session.wait_with_output().unwrap();
-    let answer = String::from_utf8(output.stdout).unwrap();
+    let answer = session.join().unwrap();
     let squeezed: String = answer.split_whitespace().collect();
     // The prompt, echoed in the output, names "Interface change", so match
     // the notice's own words.
@@ -189,4 +191,10 @@ fn a_notice_reaches_an_interactive_session_that_is_idle_for_30_seconds() {
         .unwrap();
     }
     let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+#[ignore = "leads the Claude Code terminal session for the test here"]
+fn stand_in() {
+    support::stand_in::serve(|role, _| panic!("no {role} stand-in here"));
 }
