@@ -1,3 +1,4 @@
+mod cmd;
 mod content;
 mod lex;
 mod paths;
@@ -9,8 +10,7 @@ mod source;
 mod tables;
 mod ws;
 
-const USAGE: &str =
-    "usage: gate-checks (ratchets ARGS... | content ARGS... | comment-lines FILE...)";
+const USAGE: &str = "usage: gate-checks (ratchets ARGS... | content ARGS... | comment-lines FILE... | tier1 | land-target | gen-docs ARGS... | claims | knowledge-check ARGS... | model-refs | skill-size | fixed-sleeps DIR | stray-followers ARGS... | test-deadlines ARGS... | advisory-ignores ARGS... | wire-fields ARGS... | doc-read-set ARGS... | experiment-ledger ARGS... | github-drift ARGS... | coverage-report ARGS...)";
 
 fn comment_lines(files: &[String]) -> i32 {
     let mut out = String::new();
@@ -36,6 +36,7 @@ fn main() {
         Some("ratchets") => ratchets::main(&argv),
         Some("content") => content::main(&argv),
         Some("comment-lines") => comment_lines(&argv[1..]),
+        Some(name) if let Some(run) = cmd::find(name) => run(&argv[1..]),
         _ => {
             eprintln!("{USAGE}");
             2

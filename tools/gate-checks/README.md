@@ -1,11 +1,13 @@
 # gate-checks
 
-`gate-checks` runs the ratchet and content checks of the landing gate as one binary:
+`gate-checks` runs the landing gate's checks as one binary:
 
+- `gate-checks tier1`: the landing gate's Tier 1 (`scripts/land-gate.sh tier1`): it picks the checks the changed paths need, runs them in parallel lanes within 59 seconds, refuses a landing while `main` has an open main-red issue unless it is an exact revert, and records the test-integrity findings. `tier1 --plan PATH...` prints the lanes it would run; `land-target` prints `.langspan/land.json`'s `REMOTE/BRANCH`.
 - `gate-checks ratchets (--check [ROOT] | --tighten (FILE... | --all) [--root ROOT] | --record FILE... [--root ROOT])`
 - `gate-checks content [--committed] --blocklist FILE [--text-env NAME]... TREE`, or `--entry PHRASE` to make a blocklist entry.
+- The docs and repository checks Tier 1 and CI run: `gen-docs`, `claims`, `knowledge-check`, `model-refs`, `skill-size`, `fixed-sleeps`, `test-deadlines`, `stray-followers`, `advisory-ignores`, `wire-fields`, `doc-read-set`, `experiment-ledger`, `github-drift` and `coverage-report`. Each takes the arguments of the Python script it replaced.
 
-`scripts/land-tier1.py` builds the binary from the base checkout and caches it by a hash of its sources. `scripts/check.sh`, `scripts/land-gate.sh`, `.github/workflows/content.yml` and `.github/workflows/ratchet-tighten.yml` build it through the same cached build. To run it by hand:
+`scripts/gate-checks.sh SUBCOMMAND ARGS...` builds the binary from the checkout it is in, caches it by a hash of its sources (`LANGSPAN_GATE_CHECKS_CACHE`, else the user's cache directory), and runs it; `--binary` prints its path. `scripts/check.sh`, `scripts/land-gate.sh`, `.config/nextest.toml` and the workflows run it that way, so the gate runs the base checkout's checks. To run it by hand:
 
 ```sh
 cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check .
