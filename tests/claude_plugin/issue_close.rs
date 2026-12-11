@@ -273,9 +273,6 @@ fn the_hook_wrapper_denies_when_a_tool_it_runs_fails() {
     let _ = fs::remove_dir_all(&project);
 }
 
-/// The real `scripts/gate-checks.sh` with no built binary in its cache:
-/// cargo missing, cargo failing, and no script at all each deny the close,
-/// and the hook still exits 0, the code Claude Code reads a decision from.
 #[test]
 fn the_hook_wrapper_denies_with_exit_0_when_the_gate_checks_binary_is_missing_or_cannot_build() {
     let project = support::scratch_dir("ls-issue-close-no-binary");
@@ -287,16 +284,14 @@ fn the_hook_wrapper_denies_with_exit_0_when_the_gate_checks_binary_is_missing_or
         project.join("scripts/gate-checks.sh"),
     )
     .unwrap();
-    fs::write(
+    support::write_executable(
         project.join("tools/gate-checks/Cargo.toml"),
         "[package]\nname = \"gate-checks\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
-    )
-    .unwrap();
-    fs::write(
+    );
+    support::write_executable(
         project.join("tools/gate-checks/src/main.rs"),
         "fn main() {}\n",
-    )
-    .unwrap();
+    );
     let cache = project.join("cache");
     let cache_env = cache.to_str().unwrap();
     let bin = project.join("bin");

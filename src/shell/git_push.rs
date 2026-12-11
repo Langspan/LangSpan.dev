@@ -102,11 +102,6 @@ pub(crate) fn git_push(command: &str) -> Result<Option<GitPush>, Refused> {
     read(command, &joined, 0)
 }
 
-/// The cheap check before the lexer: whether `text` may run a push. Quotes
-/// and backslashes are dropped first, as the shell drops them, so `g""it
-/// push` is read (issue #1412). A `$` or a backquote beside `git` may hide
-/// the subcommand, and `alias` may name an alias for `push`, so that line is
-/// read too.
 fn may_name_a_push(text: &str) -> bool {
     let plain = unquoted(text);
     let either = |word: &str| text.contains(word) || plain.contains(word);
@@ -117,7 +112,6 @@ fn may_name_a_push(text: &str) -> bool {
             || text.contains(['$', '`']))
 }
 
-/// `text` without quotes, backslashes and the `$` of `$'…'` or `$"…"`.
 fn unquoted(text: &str) -> String {
     let mut plain = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -324,11 +318,9 @@ fn sed_only_prints_lines(args: &[Word]) -> bool {
 
 /// Where `push` is in a `git …` command's words, past Git's own options.
 fn push_at(words: &[Word]) -> Option<usize> {
-    subcommand_at(words).filter(|&at| words[at].text == "push")
+    subcommand_at(words).filter(|&at| words.get(at).is_some_and(|word| word.text == "push"))
 }
 
-/// Where the subcommand is in a `git …` command's words, past Git's own
-/// options.
 fn subcommand_at(words: &[Word]) -> Option<usize> {
     if !words.first().is_some_and(is_git) {
         return None;
@@ -336,8 +328,7 @@ fn subcommand_at(words: &[Word]) -> Option<usize> {
     let mut at = 1;
     while let Some(word) = words.get(at) {
         match word.text.as_str() {
-            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--config-env"
-            | "--super-prefix" => at += 2,
+            text if takes_a_value(text) => at += 2,
             text if text.starts_with('-') => at += 1,
             _ => return Some(at),
         }
@@ -345,8 +336,39 @@ fn subcommand_at(words: &[Word]) -> Option<usize> {
     None
 }
 
-/// Whether `text` holds the word `word` (`git push` holds `push`;
-/// `push.default` holds `push` too, so callers pass values, not keys).
+fn takes_a_value(option: &str) -> bool {
+    matches!(
+        option,
+        "-C" | "-c"
+            | "--git-dir"
+            | "--work-tree"
+            | "--namespace"
+            | "--config-env"
+            | "--super-prefix"
+    )
+}
+
+struct GitCall<'a> {
+    options: &'a [Word],
+    subcommand: &'a Word,
+    args: &'a [Word],
+}
+
+fn git_call(words: &[Word]) -> Option<GitCall<'_>> {
+    let (head, rest) = words.split_at_checked(subcommand_at(words)?)?;
+    let [subcommand, args @ ..] = rest else {
+        return None;
+    };
+    let [_git, options @ ..] = head else {
+        return None;
+    };
+    Some(GitCall {
+        options,
+        subcommand,
+        args,
+    })
+}
+
 fn has_word(text: &str, word: &str) -> bool {
     text.split(|c: char| !c.is_ascii_alphanumeric())
         .any(|token| token == word)
@@ -357,13 +379,19 @@ const RUNS_A_COMMAND: &str = "this `git` command runs another command (`submodul
 const EXPANDED_SUBCOMMAND: &str = "this `git` command's subcommand is an expansion (`$`, a backquote or a substitution) whose value LangSpan does not know, so it may push; write the subcommand out";
 const ALIAS_PUSH: &str = "this command defines an alias that runs `git` or a Git alias that may push, which LangSpan cannot follow; run the Git command it stands for";
 const PLUMBING_PUSH: &str = "this command pushes with `git send-pack` or `git http-push`, which LangSpan cannot check; use `git push`";
+const FILTERS: [&str; 7] = [
+    "--env-filter",
+    "--tree-filter",
+    "--index-filter",
+    "--parent-filter",
+    "--msg-filter",
+    "--commit-filter",
+    "--tag-name-filter",
+];
 
-/// Issue #1412: a Git command in `words` (one simple command) that may push
-/// without `push` as its subcommand, and why; `None` when it has none. A
-/// command `named` names `git` and `push` somewhere.
 fn hidden_push(words: &[Word], named: bool, nesting: usize) -> Option<&'static str> {
     let command = command_words(words);
-    let prefix = &words[..words.len() - command.len()];
+    let prefix = words.get(..words.len() - command.len()).unwrap_or_default();
     let [program, args @ ..] = command else {
         return None;
     };
@@ -386,118 +414,81 @@ fn hidden_push(words: &[Word], named: bool, nesting: usize) -> Option<&'static s
         return Some(PLUMBING_PUSH);
     }
     if !is_git(program) {
-        // A wrapper such as `stdbuf -oL` before a `git` of its own.
-        let quiet = ["echo", "printf", "grep", "rg"];
         let name = program.text.rsplit('/').next().unwrap_or_default();
-        if quiet.contains(&name) || DATA_ONLY.contains(&name) {
+        if ["echo", "printf", "grep", "rg"].contains(&name) || DATA_ONLY.contains(&name) {
             return None;
         }
-        return (1..command.len())
-            .filter(|&at| is_git(&command[at]))
-            .find_map(|at| hidden_push(&command[at..], named, nesting));
-    }
-    let sub = subcommand_at(command)?;
-    if command[sub].text == "push" {
-        // `lone` refuses every option before `push` but `-C`, by name.
+        let mut rest = args;
+        while let [word, after @ ..] = rest {
+            if is_git(word)
+                && let Some(why) = hidden_push(rest, named, nesting)
+            {
+                return Some(why);
+            }
+            rest = after;
+        }
         return None;
     }
-    let git_config = |word: &Word| {
-        word.text
-            .split_once('=')
-            .is_some_and(|(name, _)| name.starts_with("GIT_CONFIG"))
-    };
-    if prefix.iter().filter(|word| git_config(word)).any(|word| {
-        let value = word.text.split_once('=').map_or("", |(_, value)| value);
-        word.expanded
-            || value.to_ascii_lowercase().contains("alias.")
-            || has_word(&unquoted(value), "push")
-    }) {
+    let call = git_call(command)?;
+    if call.subcommand.text == "push" {
+        return None;
+    }
+    if prefix.iter().any(|word| sets_git_config_from_env(word)) {
         return Some(CONFIG_PUSH);
     }
-    let mut at = 1;
-    while at < sub {
-        let word = &command[at];
-        let (setting, env) = match word.text.as_str() {
-            "-c" => (command.get(at + 1), false),
-            "--config-env" => (command.get(at + 1), true),
-            text if text.starts_with("--config-env=") => (Some(word), true),
-            _ => (None, false),
-        };
-        if let Some(setting) = setting {
-            let text = setting
-                .text
-                .strip_prefix("--config-env=")
-                .unwrap_or(&setting.text);
-            let (key, value) = text.split_once('=').unwrap_or((text, ""));
-            let alias = key.to_ascii_lowercase().starts_with("alias.");
-            let unknown = setting.expanded && (named || !key.contains('.'));
-            if alias || unknown || (env && named) || has_word(&unquoted(value), "push") {
-                return Some(CONFIG_PUSH);
+    let mut options = call.options.iter();
+    while let Some(option) = options.next() {
+        let setting = match option.text.as_str() {
+            "-c" => options.next().map(|value| (value, false)),
+            "--config-env" => options.next().map(|value| (value, true)),
+            text if text.starts_with("--config-env=") => Some((option, true)),
+            text if takes_a_value(text) => {
+                options.next();
+                None
             }
-        }
-        at += if matches!(
-            word.text.as_str(),
-            "-C" | "-c"
-                | "--git-dir"
-                | "--work-tree"
-                | "--namespace"
-                | "--config-env"
-                | "--super-prefix"
-        ) {
-            2
-        } else {
-            1
+            _ => None,
         };
+        if let Some((setting, from_env)) = setting
+            && config_may_push(setting, from_env, named)
+        {
+            return Some(CONFIG_PUSH);
+        }
     }
-    let subcommand = &command[sub];
-    if subcommand.expanded {
+    if call.subcommand.expanded {
         return Some(EXPANDED_SUBCOMMAND);
     }
-    let args = &command[sub + 1..];
     let runs = |words: &[Word]| runs_a_push(words, nesting).then_some(RUNS_A_COMMAND);
-    match subcommand.text.as_str() {
+    let runs_any = |commands: Vec<Word>| {
+        commands
+            .iter()
+            .find_map(|word| runs(std::slice::from_ref(word)))
+    };
+    let args = call.args;
+    match call.subcommand.text.as_str() {
         "send-pack" | "http-push" => Some(PLUMBING_PUSH),
         "submodule" => {
-            let foreach = args.iter().position(|word| word.text == "foreach")?;
-            let rest = &args[foreach + 1..];
-            let skip = rest
+            let foreach: Vec<Word> = args
                 .iter()
-                .take_while(|word| matches!(word.text.as_str(), "--recursive" | "-q" | "--quiet"))
-                .count();
-            runs(&rest[skip..])
+                .skip_while(|word| word.text != "foreach")
+                .skip(1)
+                .skip_while(|word| matches!(word.text.as_str(), "--recursive" | "-q" | "--quiet"))
+                .cloned()
+                .collect();
+            runs(&foreach)
         }
         "bisect" => match args {
             [run, command @ ..] if run.text == "run" => runs(command),
             _ => None,
         },
-        "rebase" => option_commands(args, &["-x", "--exec"], &["--exec="], Some("-x"))
-            .into_iter()
-            .find_map(|word| runs(std::slice::from_ref(&word))),
-        "difftool" => option_commands(args, &["-x", "--extcmd"], &["--extcmd="], Some("-x"))
-            .into_iter()
-            .find_map(|word| runs(std::slice::from_ref(&word))),
-        "filter-branch" => {
-            const FILTERS: [&str; 7] = [
-                "--env-filter",
-                "--tree-filter",
-                "--index-filter",
-                "--parent-filter",
-                "--msg-filter",
-                "--commit-filter",
-                "--tag-name-filter",
-            ];
-            let joined: Vec<String> = FILTERS.iter().map(|name| format!("{name}=")).collect();
-            let joined: Vec<&str> = joined.iter().map(String::as_str).collect();
-            option_commands(args, &FILTERS, &joined, None)
-                .into_iter()
-                .find_map(|word| runs(std::slice::from_ref(&word)))
-        }
+        "rebase" => runs_any(option_commands(args, &["-x", "--exec"], Some("-x"))),
+        "difftool" => runs_any(option_commands(args, &["-x", "--extcmd"], Some("-x"))),
+        "filter-branch" => runs_any(option_commands(args, &FILTERS, None)),
         "config" => {
-            let key = args
+            let mut after_key = args
                 .iter()
-                .position(|word| word.text.to_ascii_lowercase().starts_with("alias."))?;
-            args[key + 1..]
-                .iter()
+                .skip_while(|word| !word.text.to_ascii_lowercase().starts_with("alias."));
+            after_key.next()?;
+            after_key
                 .any(|word| {
                     let value = unquoted(&word.text);
                     word.expanded || value.starts_with('!') || has_word(&value, "push")
@@ -508,23 +499,37 @@ fn hidden_push(words: &[Word], named: bool, nesting: usize) -> Option<&'static s
     }
 }
 
-/// The command each of `names` (`-x CMD`), `joined` (`--exec=CMD`) or the
-/// short `glued` option (`-xCMD`) gives in `args`.
-fn option_commands(
-    args: &[Word],
-    names: &[&str],
-    joined: &[&str],
-    glued: Option<&str>,
-) -> Vec<Word> {
+fn sets_git_config_from_env(word: &Word) -> bool {
+    let Some((name, value)) = word.text.split_once('=') else {
+        return false;
+    };
+    name.starts_with("GIT_CONFIG")
+        && (word.expanded
+            || value.to_ascii_lowercase().contains("alias.")
+            || has_word(&unquoted(value), "push"))
+}
+
+fn config_may_push(setting: &Word, from_env: bool, named: bool) -> bool {
+    let text = setting
+        .text
+        .strip_prefix("--config-env=")
+        .unwrap_or(&setting.text);
+    let (key, value) = text.split_once('=').unwrap_or((text, ""));
+    let alias = key.to_ascii_lowercase().starts_with("alias.");
+    let unknown = setting.expanded && (named || !key.contains('.'));
+    alias || unknown || (from_env && named) || has_word(&unquoted(value), "push")
+}
+
+fn option_commands(args: &[Word], names: &[&str], glued: Option<&str>) -> Vec<Word> {
     let mut found = Vec::new();
     let mut words = args.iter();
     while let Some(word) = words.next() {
         let text = word.text.as_str();
         if names.contains(&text) {
             found.extend(words.next().cloned());
-        } else if let Some(value) = joined
+        } else if let Some(value) = names
             .iter()
-            .find_map(|prefix| text.strip_prefix(prefix))
+            .find_map(|name| text.strip_prefix(name)?.strip_prefix('='))
             .or_else(|| {
                 glued
                     .and_then(|short| text.strip_prefix(short))
@@ -540,8 +545,6 @@ fn option_commands(
     found
 }
 
-/// Whether the command a Git subcommand runs, given as `words`, may push:
-/// any expansion in it is unknown, so it may.
 fn runs_a_push(words: &[Word], nesting: usize) -> bool {
     if words.is_empty() {
         return false;
@@ -1189,7 +1192,6 @@ mod tests {
     }
 }
 
-/// Issue #1412: pushes the hook missed on `main` at 3e1cef8e.
 #[cfg(test)]
 mod issue_1412 {
     use super::*;
@@ -1319,7 +1321,6 @@ mod issue_1412 {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
-    /// Owner, 11 Dec: the fix must not refuse ordinary commands (issue #1451).
     #[test]
     fn ordinary_commands_that_mention_push_or_hold_expansions_still_pass() {
         let mut wrong: Vec<String> = [
