@@ -433,7 +433,7 @@ fn hidden_push(words: &[Word], named: bool, nesting: usize) -> Option<&'static s
     if call.subcommand.text == "push" {
         return None;
     }
-    if prefix.iter().any(|word| sets_git_config_from_env(word)) {
+    if prefix.iter().any(sets_git_config_from_env) {
         return Some(CONFIG_PUSH);
     }
     let mut options = call.options.iter();
