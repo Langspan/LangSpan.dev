@@ -345,6 +345,20 @@ rounds of review on PR #576), and Git already has the answer:
   refused, whatever its destination, with a message to run the push on its own
   (`src/shell/git_push.rs`, the commit guard's lenient reader). So is one with
   an expansion in its words.
+- A push need not say `git push` (issue
+  [#1412](https://github.com/Langspan/LangSpan.dev/issues/1412)). The reader
+  drops quotes before its cheap check, so `g""it push` and `git $'push'` are
+  read as the push they run. It reads the command that `submodule foreach`,
+  `rebase -x`/`--exec`, `bisect run`, `filter-branch --*-filter` and
+  `difftool -x`/`--extcmd` run, after any options before the subcommand, and
+  refuses one that may push or holds an expansion. It refuses a Git alias or
+  a pushing command set through `-c`, `--config-env` or `GIT_CONFIG_*`, or
+  written with `git config alias.*`; a subcommand that is an expansion
+  (`git $p`); a shell alias for `git`; and `git send-pack` and `git
+  http-push`. An expansion elsewhere in the words (`git commit -m "$MSG"`)
+  is still read as usual. Aliases already in the user's Git config, and
+  variables exported by an earlier call, stay out of reach: the reader sees
+  one command line, and the hook is cooperative.
 - A hooked `git push` may hold only remote names, refspecs (words that do
   not start with `-`) and the options `-u`/`--set-upstream`, `-q`/`--quiet`,
   `-v`/`--verbose`, `--tags`, `--follow-tags`, `--no-follow-tags`,

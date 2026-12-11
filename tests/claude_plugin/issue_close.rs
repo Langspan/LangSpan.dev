@@ -292,18 +292,27 @@ fn the_hook_wrapper_denies_with_exit_0_when_the_gate_checks_binary_is_missing_or
         "[package]\nname = \"gate-checks\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
     )
     .unwrap();
-    fs::write(project.join("tools/gate-checks/src/main.rs"), "fn main() {}\n").unwrap();
+    fs::write(
+        project.join("tools/gate-checks/src/main.rs"),
+        "fn main() {}\n",
+    )
+    .unwrap();
     let cache = project.join("cache");
     let cache_env = cache.to_str().unwrap();
     let bin = project.join("bin");
     fs::create_dir_all(&bin).unwrap();
-    support::write_executable(bin.join("cargo"), "echo 'error: could not compile' >&2\nexit 101\n");
+    support::write_executable(
+        bin.join("cargo"),
+        "echo 'error: could not compile' >&2\nexit 101\n",
+    );
     let failing_cargo = format!("{}:/usr/bin:/bin", bin.display());
     let no_cargo = "/usr/bin:/bin";
     let built = || {
-        fs::read_dir(&cache).into_iter().flatten().flatten().any(|key| {
-            key.path().join("gate-checks").exists()
-        })
+        fs::read_dir(&cache)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|key| key.path().join("gate-checks").exists())
     };
 
     for (case, path, exit) in [
@@ -315,18 +324,30 @@ fn the_hook_wrapper_denies_with_exit_0_when_the_gate_checks_binary_is_missing_or
             ("LANGSPAN_GATE_CHECKS_CACHE", cache_env),
             ("ISSUE_CLOSE_HOOK_WAIT_S", "20"),
         ];
-        for command in ["gh issue close 5", "gh api -X PATCH repos/o/r/issues/5 -f state=closed"] {
+        for command in [
+            "gh issue close 5",
+            "gh api -X PATCH repos/o/r/issues/5 -f state=closed",
+        ] {
             let (stdout, _) = wrapper(&project, &bash_event(command), &env);
             let reason = denial(&stdout);
             assert!(
                 reason.contains(&format!("gate-checks failed ({exit})")),
                 "{case}, {command}: {stdout}"
             );
-            assert!(reason.contains("scripts/gate-checks.sh --binary"), "{reason}");
+            assert!(
+                reason.contains("scripts/gate-checks.sh --binary"),
+                "{reason}"
+            );
         }
-        assert!(!built(), "{case}: a gate-checks binary appeared in the cache");
+        assert!(
+            !built(),
+            "{case}: a gate-checks binary appeared in the cache"
+        );
         let (stdout, _) = wrapper(&project, &bash_event("git status"), &env);
-        assert_eq!(stdout, "", "{case}: a command that closes nothing still passes");
+        assert_eq!(
+            stdout, "",
+            "{case}: a command that closes nothing still passes"
+        );
     }
 
     fs::remove_file(project.join("scripts/gate-checks.sh")).unwrap();

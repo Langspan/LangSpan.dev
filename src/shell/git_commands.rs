@@ -712,6 +712,25 @@ impl Lexer {
                 }
                 None => {}
             },
+            // Issue #1412: `$'push'` is the word push. A body with an escape
+            // stays an expansion: LangSpan does not decode `\x73` and the like.
+            '$' if self.peek(0) == Some('\'') => {
+                let body: String = self.chars[self.at + 1..]
+                    .iter()
+                    .take_while(|&&c| c != '\'')
+                    .collect();
+                if body.contains('\\') {
+                    word.expanded = true;
+                    self.dollar(false)?;
+                } else {
+                    let end = self.at + 1 + body.chars().count();
+                    if end >= self.chars.len() {
+                        return Err("an unterminated quote");
+                    }
+                    word.text.push_str(&body);
+                    self.at = end + 1;
+                }
+            }
             '$' => {
                 word.expanded = true;
                 self.dollar(false)?;
