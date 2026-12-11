@@ -4,7 +4,7 @@
 #   ceiling	N                       shrink-only ceiling on direct entries under scripts/
 #   scripts/NAME	OWNER	CONSUMER    file that invokes or reads scripts/NAME (must mention NAME)
 #   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
-ceiling	39
+ceiling	38
 scripts/capture-codex.sh	hook	tests/capture_codex.rs
 scripts/capture-cursor.sh	hook	manual	docs/adr/0032-cursor-adapter.md
 scripts/capture-swarm-host.sh	swarm	tests/support/capture_swarm_host.rs
@@ -30,7 +30,6 @@ scripts/flaky-tests.py	checks	.github/workflows/check.yml
 scripts/frozen-decision-oracle.sh	checks	.github/workflows/decision-oracle.yml
 scripts/gate-checks.sh	checks	scripts/land-gate.sh
 scripts/gate-tests.sh	checks	scripts/land-gate.sh
-scripts/gen-docs.py	cli	README.md
 scripts/golden-stores.sh	store	scripts/release-fixtures.sh
 scripts/green-sha.sh	checks	.github/workflows/next.yml
 scripts/homebrew-formula.sh	install	.github/workflows/release.yml
