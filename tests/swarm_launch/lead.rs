@@ -91,15 +91,7 @@ fn a_codex_lead_keeps_its_command_and_says_its_tools_stay() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    let script =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/evidence/swarm-host-codex/replay.py");
-    support::write_executable(
-        f.base.join("bin/codex"),
-        format!(
-            "#!/bin/sh\nLANGSPAN_AUTOSTART=off exec python3 -I -B {} --host \"$@\"\n",
-            langspan::install::quote(script.to_str().unwrap())
-        ),
-    );
+    codex_host::install(&f.base.join("bin"));
     let codex = f.home().join(".codex");
     fs::create_dir_all(&codex).unwrap();
     fs::write(

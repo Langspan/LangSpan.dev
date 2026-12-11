@@ -6,6 +6,8 @@
 //! SHA recovery.
 
 mod support;
+#[path = "support/worker_codex.rs"]
+mod worker_codex;
 
 use serde_json::{Value, json};
 use std::{
@@ -158,6 +160,12 @@ impl LinkedWorld {
         support::write_executable(&path, body);
     }
 
+    fn app_server(&self) -> String {
+        let path = self.base.join("bin/worker-codex");
+        support::write_executable(&path, support::stand_in::script("app-server", &[]));
+        path.to_str().unwrap().to_owned()
+    }
+
     fn langspan(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_langspan"));
         cmd.current_dir(&self.linked)
@@ -299,7 +307,7 @@ case "$1" in
     ;;
   exec) ;;
   *) export WC_STUB_EDIT=1
-     exec python3 "{protocol}" "$0" "$@" ;;
+     exec "{protocol}" "$0" "$@" ;;
 esac
 rec="$WC_TEST_RECORD/worker"
 mkdir -p "$rec"
@@ -335,7 +343,7 @@ if "{bin}" dispatch worker-commit request --request-id req-e2e-1 -m "different m
   exit 13
 fi
 "#,
-        protocol = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/worker_codex.py"),
+        protocol = world.app_server(),
         ro_dir = world.ro_probe_dir.display(),
         ro_file = world.ro_probe_file.display(),
         bin = langspan_bin,
@@ -557,7 +565,7 @@ case "$1" in
     ;;
   exec) ;;
   *) export WC_STUB_EDIT=0
-     exec python3 "{protocol}" "$0" "$@" ;;
+     exec "{protocol}" "$0" "$@" ;;
 esac
 cat > /dev/null
 touch "{ready}"
@@ -571,7 +579,7 @@ if "{bin}" dispatch worker-commit request --request-id req-live-rev -m "after li
 fi
 exit 0
 "#,
-        protocol = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/worker_codex.py"),
+        protocol = world.app_server(),
         ro_dir = world.ro_probe_dir.display(),
         ro_file = world.ro_probe_file.display(),
         ready = ready_flag.display(),
@@ -636,4 +644,10 @@ exit 0
             .unwrap();
     assert_eq!(rev_resp["status"], "refused", "{rev_resp:?}");
     assert!(rev_resp["commit"].is_null());
+}
+
+#[test]
+#[ignore = "runs as the fake Codex app server for the tests here"]
+fn stand_in() {
+    support::stand_in::serve(|_, args| worker_codex::serve(&args));
 }

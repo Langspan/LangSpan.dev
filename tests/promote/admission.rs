@@ -24,7 +24,11 @@ fn enforced() -> World {
     w.commit("change.md", "candidate");
     git(&work, &["push", "-q", "origin", "trunk"]);
     let gh = w.base.join("bin/gh");
-    support::write_prewarmed_executable(&gh, include_str!("../fixtures/promotion-gh.py"));
+    let bin = w.base.join("bin");
+    support::write_prewarmed_executable(
+        &gh,
+        support::stand_in::script("gh", &[(super::gh::DIRECTORY, bin.to_str().unwrap())]),
+    );
     for (name, value) in [
         ("issues", json!([])),
         ("open", json!([])),

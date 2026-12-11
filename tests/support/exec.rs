@@ -2,6 +2,13 @@
 
 use std::io::Write;
 
+#[cfg(unix)]
+#[path = "stand_in.rs"]
+pub mod stand_in;
+#[cfg(unix)]
+#[path = "terminal.rs"]
+pub mod terminal;
+
 /// Points `command` at `home` as its user home, with every host location
 /// LangSpan reads inside it (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
 /// `GEMINI_CLI_HOME`) and no state-directory default from the environment.

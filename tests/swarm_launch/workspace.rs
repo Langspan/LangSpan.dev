@@ -3,38 +3,6 @@ use super::*;
 #[path = "workspace/ambiguous.rs"]
 mod ambiguous;
 
-#[test]
-fn codex_project_member_joins_and_receives_its_brief() {
-    if !require_tmux() {
-        return;
-    }
-    let parent = support::scratch_path("replay-parent");
-    support::private_dir(&parent);
-    std::os::unix::fs::symlink("/bin/sh", parent.join("langspan-parent-only")).unwrap();
-    let inherited = std::env::var_os("PATH").unwrap();
-    let path = std::env::join_paths(
-        std::iter::once(parent.clone()).chain(std::env::split_paths(&inherited)),
-    )
-    .unwrap();
-    let out = Process::new("python3")
-        .env("PATH", path)
-        .args([
-            "-I",
-            "-B",
-            "docs/evidence/swarm-host-codex/replay.py",
-            env!("CARGO_BIN_EXE_langspan"),
-        ])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .unwrap();
-    fs::remove_dir_all(parent).unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-}
-
 fn cli(fixture: &Fixture) -> Process {
     let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut cmd, &fixture.home())

@@ -159,6 +159,14 @@ impl World {
 
 #[path = "promote/admission.rs"]
 mod admission;
+#[path = "promote/gh.rs"]
+mod gh;
+
+#[test]
+#[ignore = "runs as the fake gh for the promotion admission tests"]
+fn stand_in() {
+    support::stand_in::serve(|_, args| gh::serve(args));
+}
 
 /// The value after `flag` in a call's words.
 fn after<'a>(call: &'a [String], flag: &str) -> &'a str {

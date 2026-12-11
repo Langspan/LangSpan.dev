@@ -54,8 +54,8 @@ the approval choices were still visible. Coordinator event 34 named the
 rebound session and recorded `permission`. The capture ends before the
 owner answers. [Pane observations, binary hash and events](wait.json)
 
-Run `python3 -I -B docs/evidence/swarm-host-codex/replay.py BINARY`
-against a qualification binary. The fake member sends a start followed by
+Run `cargo nextest run --test swarm_launch codex_replay` against a
+qualification binary (the replay was `replay.py` until December 2026). The fake member sends a start followed by
 a permission request through the installed hooks. The test requires a
 joined session, reads the control screen and checks the active tmux pane.
 Both tests failed against the original private binary (`7c5160c9`).

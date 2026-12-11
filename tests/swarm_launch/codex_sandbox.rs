@@ -31,16 +31,7 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
             .output()
             .unwrap();
         assert!(out.status.success(), "{out:?}");
-        let script =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/evidence/swarm-host-codex/replay.py");
-        let fake = f.base.join("bin/codex");
-        support::write_executable(
-            &fake,
-            format!(
-                "#!/bin/sh\nLANGSPAN_AUTOSTART=off exec python3 -I -B {} --host \"$@\"\n",
-                langspan::install::quote(script.to_str().unwrap())
-            ),
-        );
+        codex_host::install(&f.base.join("bin"));
         let codex = f.home().join(".codex");
         fs::create_dir_all(&codex).unwrap();
         fs::write(codex.join("config.toml"), config).unwrap();

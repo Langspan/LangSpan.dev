@@ -14,6 +14,10 @@
 
 #[path = "swarm_launch/add.rs"]
 mod add;
+#[path = "swarm_launch/codex_host.rs"]
+mod codex_host;
+#[path = "swarm_launch/codex_replay.rs"]
+mod codex_replay;
 #[path = "swarm_launch/codex_sandbox.rs"]
 mod codex_sandbox;
 #[path = "swarm_launch/end.rs"]
@@ -1535,4 +1539,10 @@ fn fake_host_hooks_run_with_the_fixture_call_budget() {
     fs::write(&path, overrun).unwrap();
     f.start(&[], &f.env()).unwrap();
     add::joined(&f, 1);
+}
+
+#[test]
+#[ignore = "runs as the fake Codex host for the tests here"]
+fn stand_in() {
+    support::stand_in::serve(|_, args| codex_host::serve(args));
 }
