@@ -52,10 +52,6 @@
           },
           {
             "context": "Content"
-          },
-          {
-            "context": "Trunk hold",
-            "integration_id": 15368
           }
         ]
       }

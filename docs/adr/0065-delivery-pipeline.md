@@ -10,7 +10,7 @@ The owner chose on 11 December 2026 to make `main` the only integration branch (
 - Each push to `main` runs the full Linux lane, and pushes share one concurrency group, so only the newest waits. macOS runs after merge in `macos-postmerge.yml`, once per burst of landings. Windows runs on each push.
 - A red Linux or macOS check opens a `main-red` issue for that platform (`scripts/ci-main-red.py`), which closes when the platform is green again. While one is open, `langspan land` takes only an exact revert carrying `Fixes-main-red: #N`. This replaces the `trunk-red` hold and `trunk-red-close.yml`.
 - "Full proof before main" becomes full proof before publication: `@next` and `@latest` publish only a commit with green Rust checks, Windows and macOS post-merge runs (`scripts/green-sha.sh`), and `@latest` reads the release commit's first parent.
-- The dequeue watcher (`watch-merge-queue.py`, `queue-receipts.py`, `trunk-hold-watch.yml`) is deleted. `Trunk hold` stays a required check on `main` until the owner removes it from the ruleset, and is deleted after that.
+- The dequeue watcher (`watch-merge-queue.py`, `queue-receipts.py`, `trunk-hold-watch.yml`) is deleted. Once the owner removed `Trunk hold` from the `main` ruleset, `scripts/trunk-hold.py`, its `check.yml` job and `pr-wip-limit.yml` were deleted too. The landing queue, which takes one landing at a time, replaces the pull request work-in-progress limit.
 - Pull requests to `main`, such as release pull requests, still pass the merge queue with the Linux, Workflows and Content checks.
 
 Where the text below says trunk, read the integration branch. The "Promotion cutover" section records the two-branch design this replaces.

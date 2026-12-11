@@ -293,9 +293,8 @@ const SHARDED_MODULE_TESTS: usize = 70;
 const SHARDS: usize = 8;
 const LAND_PRECHECK: &str = "test_land_precheck";
 const LANDING_POLICY: &str = "LandingPolicy";
-const FIRST_MODULES: [(&str, &[&str]); 3] = [
+const FIRST_MODULES: [(&str, &[&str]); 2] = [
     (LAND_PRECHECK, &[LANDING_POLICY]),
-    ("test_pr_wip_limit", &[]),
     ("test_fixed_sleeps", &[]),
 ];
 const RATCHET_TESTS_ARE_SLOW_BECAUSE: &str =

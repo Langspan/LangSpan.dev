@@ -105,11 +105,6 @@ fn promotes_the_verified_repair(force_handoff: bool) {
                 && row["recovery"]["queue_entry_id"] == "ENTRY"
         },
     );
-    git(
-        &w.work(),
-        &["fetch", "-q", "origin", "group:refs/remotes/origin/group"],
-    );
-    ok(&workflow(&w));
     ok(&Command::new(w.base.join("bin/gh"))
         .arg("finish")
         .output()

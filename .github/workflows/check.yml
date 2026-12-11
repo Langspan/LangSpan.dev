@@ -5,7 +5,7 @@ on:
   # every pull request queued ahead of it, under the same job names.
   merge_group:
   push:
-    branches: [main, trunk]
+    branches: [main]
   # `cold` restores no cache, to measure a build from nothing
   # (docs/evidence/ci); off main, a manual run saves nothing.
   workflow_dispatch:
@@ -72,7 +72,7 @@ env:
   # every shard passed (scripts/ci-shard-results.sh).
   # A pull request from this repository's `promote/` snapshot branch
   # (`langspan promote` with "snapshot" in .langspan/land.json, issue #877)
-  # takes trunk to main: it runs the full lane, as a merge-queue commit does,
+  # takes a snapshot to main: it runs the full lane, as a merge-queue commit does,
   # so main's required checks are the full lane's. A fork's branch of that
   # name is an ordinary pull request.
   LANGSPAN_CHECK_LANE: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 'fast' || 'build' }}
@@ -89,9 +89,9 @@ env:
   NEXTEST_PROFILE: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && 'ci-fast' || 'ci' }}
   NEXTEST_RETRIES: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) && '0' || '2' }}
   # The build cache: the crates registry, the compiled dependencies in
-  # target/ (pushes to trunk and main prune the workspace's own crates before
+  # target/ (pushes to main prune the workspace's own crates before
   # saving) and the cargo-nextest binary. Each job restores it; only pushes to
-  # trunk and main save it (docs/security/threat-model.md#ci-build-cache). The
+  # main save it (docs/security/threat-model.md#ci-build-cache). The
   # key names the runner's OS and architecture, the job, the toolchain, the
   # lockfile and the tool versions; bump `v1` in it to drop every entry.
   # actions/cache versions an entry by this path list, so changing the list
@@ -175,7 +175,7 @@ jobs:
           rustc --version
       # The cache keys, named apart from the restores: a cold manual run
       # skips those, and a skipped step has no outputs, so the saves below
-      # read their keys from here. Only pushes to trunk and main save.
+      # read their keys from here. Only pushes to main save.
       - name: Name the cache keys
         id: keys
         if: steps.changes.outputs.code == 'true'
@@ -193,7 +193,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       # Every run falls back to the latest trusted entry for the same toolchain
       # when none is under its exact key, so a lockfile change rebuilds only
-      # the crates it changed. Only pushes to trunk and main save, so a
+      # the crates it changed. Only pushes to main save, so a
       # fallback brings in nothing from pull requests or merge groups
       # (docs/security/threat-model.md#ci-build-cache). A cold manual run
       # restores nothing.
@@ -207,7 +207,7 @@ jobs:
           restore-keys: ${{ steps.keys.outputs.build-prefix }}
       # cargo-audit is built, not downloaded, so it is cached too, in an
       # entry of its own that leaves CACHE_PATHS alone. The same rules: only
-      # pushes to trunk and main save, and every run falls back to the latest
+      # pushes to main save, and every run falls back to the latest
       # trusted entry.
       - name: Restore cargo-audit
         id: audit-cache
@@ -277,7 +277,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-      # After a push to trunk or main that found no entry under its key,
+      # After a push to main that found no entry under its key,
       # whether its checks passed or failed: drop what the next run rebuilds
       # anyway (the workspace's own crates, the release build, test reports),
       # then save if within the limit. A failed test leaves the branch's own
@@ -286,7 +286,7 @@ jobs:
       # directory may be partial, and an entry is never replaced.
       - name: Prune the build cache and check its size
         id: size
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
         env:
           LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
         run: bash scripts/ci-cache-prune.sh
@@ -296,7 +296,7 @@ jobs:
           path: ${{ env.CACHE_PATHS }}
           key: ${{ steps.keys.outputs.build }}
       - name: Save cargo-audit
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/langspan-ci-tools/cargo-audit
@@ -384,7 +384,7 @@ jobs:
       # shows this run linted is langspan-core's lint output.
       - name: Prune the build cache and check its size
         id: size
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
         env:
           LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
         run: bash scripts/ci-cache-prune.sh 'debug/build/langspan-core/*/out/liblangspan_core-*.rmeta'
@@ -601,7 +601,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       # The build cache as on Linux: macOS keeps entries of its own (the key
       # names the job and platform), every run falls back to the latest
-      # trusted entry, and only pushes to trunk and main save them.
+      # trusted entry, and only pushes to main save them.
       - name: Restore the build cache
         id: cache
         if: steps.changes.outputs.code == 'true' && !inputs.cold
@@ -643,11 +643,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
-      # As on Linux: after a push to trunk or main that passed or failed, not
+      # As on Linux: after a push to main that passed or failed, not
       # one cancelled or timed out.
       - name: Prune the build cache and check its size
         id: size
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}
         env:
           LIMIT_MB: ${{ env.CACHE_LIMIT_MB }}
         run: bash scripts/ci-cache-prune.sh
@@ -932,30 +932,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/typescript-client.yml # zizmor: ignore[self-repository] - run this commit's workflow
-  trunk-hold:
-    name: ${{ (github.event_name == 'merge_group' || github.event_name == 'pull_request') && 'Trunk hold' || 'Queue admission inactive' }}
-    needs: [linux-result, workflows, trunk-decisions, trunk-typescript]
-    if: always() && (github.event_name == 'merge_group' || github.event_name == 'pull_request')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Verify the candidate and trunk evidence
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          POLICY_ROOT: .
-          QUEUE_BRANCH: ${{ vars.LANGSPAN_QUEUE_BRANCH }}
-        run: python3 -I -B scripts/trunk-hold.py check
   # zizmor audits the workflows and dependabot.yml: injection, over-broad
   # permissions, credential persistence, unpinned or impostor action
   # commits. Its online audits read public GitHub data with this job's

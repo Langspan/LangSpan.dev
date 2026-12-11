@@ -12,16 +12,12 @@ Use Opus at high effort for a large feature one agent owns, security work, a des
 
 ## Work in progress
 
-Agent work lands on `main` through `langspan land` and opens no pull request. The landing queue takes one landing at a time, so it is the work-in-progress limit for agent work; the lead also caps how many lanes run at once and gives each at most six build jobs. LangSpan's intent and collision checks, not a pull request count, keep two sessions off the same hot component. The limits below apply to pull requests.
+Agent work lands on `main` through `langspan land` and opens no pull request. The landing queue takes one landing at a time, so it is the work-in-progress limit; the lead also caps how many lanes run at once and gives each at most six build jobs. LangSpan's intent and collision checks, not a pull request count, keep two sessions off the same hot component of the [module map](architecture.md#module-map). No check counts open pull requests.
 
-- Keep at most 5 open human pull requests, not counting release, promotion and agent pull requests. Keep at least one slot for bugs, review follow-ups or flaky tests.
-- Keep at most 40 open agent pull requests per author and 40 in total across all agent pull requests, not counting release and promotion pull requests. A pull request counts as an agent pull request when its author is a GitHub bot account or its head branch starts with `agent/`, `swarm/` or `langspan/wake/`. A `tier-2` label keeps the pull request in the agent count.
-- Keep at most one open pull request per hot component of the [module map](architecture.md#module-map): `protocol`, `briefing`, `install`, `cli` and `graph` (applies to human and agent pull requests).
-- [`pr-wip-limit.yml`](../.github/workflows/pr-wip-limit.yml) checks these limits on each pull request with `scripts/trunk-hold.py wip-limit`; a hot component is its `src/NAME.rs` and `src/NAME/`.
 - Attend to a pull request older than an hour before you start new work.
-- Allow at most one session per roadmap area at a time (the `wip` limit in `.langspan/work-mix.json`). A pull request that moves the work-mix shares says why.
+- Allow at most one session per roadmap area at a time (the `wip` limit in `.langspan/work-mix.json`). A change that moves the work-mix shares says why.
 
-The work-in-progress limits are not yet enforced (owner review). [Deliver value first](usage/value-first-delivery.md) explains the value-first delivery rules.
+[Deliver value first](usage/value-first-delivery.md) explains the value-first delivery rules.
 
 ## Definition of Done
 
@@ -31,11 +27,11 @@ Pushes to `main` share one `check.yml` concurrency group: one full run at a time
 
 ## Review
 
-A P0 or P1 finding blocks the merge. After two rounds, move the remaining P2 findings to one "Review follow-ups from #N" issue, and work that issue in the debt slot. A pull request that changes a committed state snapshot says which snapshot changed and why. When `scripts/test-integrity.py diff` flags a change to tests, golden files or CI selection, [`.github/workflows/test-integrity.yml`](../.github/workflows/test-integrity.yml) escalates the pull request to human review (the `Test integrity` check and the `tier-2` label) and uploads the findings JSON artifact. There it runs the base commit's checker on the parse engine, from a venv of the hash-pinned wheels, with `--require-parse`: a missing venv, a parser timeout or a parser failure fails the check or flags the diff, never passes it. The local Tier 1 gate only records findings and never passes `--require-parse`. The `Test integrity` check fails until an `OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the current head commit. The check is not required on the `main` ruleset until after the burst proof. The workflow adds the `tier-2` label as a visible marker and never removes it automatically; the `tier-2` label must exist in the repository.
+A P0 or P1 finding blocks the merge. A standard change gets one review pass; a change to a hosted policy path, or one that risks data loss or security, gets up to three rounds. After the last round, move the remaining P2 findings to one "Review follow-ups from #N" issue, and work that issue in the debt slot. A pull request that changes a committed state snapshot says which snapshot changed and why. When `scripts/test-integrity.py diff` flags a change to tests, golden files or CI selection, [`.github/workflows/test-integrity.yml`](../.github/workflows/test-integrity.yml) escalates the pull request to human review (the `Test integrity` check and the `tier-2` label) and uploads the findings JSON artifact. There it runs the base commit's checker on the parse engine, from a venv of the hash-pinned wheels, with `--require-parse`: a missing venv, a parser timeout or a parser failure fails the check or flags the diff, never passes it. The local Tier 1 gate only records findings and never passes `--require-parse`. The `Test integrity` check fails until an `OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the current head commit. The check is not required on the `main` ruleset until after the burst proof. The workflow adds the `tier-2` label as a visible marker and never removes it automatically; the `tier-2` label must exist in the repository.
 
 ## Integration
 
-`main` is the only integration branch: `langspan land` lands onto it (`.langspan/land.json`), and nothing merges back. A landing pushes through the `main` ruleset's bypass for repository admins, so every account that lands must be an admin. Pull requests to `main`, such as release pull requests, still pass the merge queue with the Linux, Workflows, Content and `Trunk hold` checks. `trunk` stays, unchanged, as a rollback target until the owner deletes it.
+`main` is the only integration branch: `langspan land` lands onto it (`.langspan/land.json`), and nothing merges back. A landing pushes through the `main` ruleset's bypass for repository admins, so every account that lands must be an admin. Pull requests to `main`, such as release pull requests, still pass the merge queue with the Linux, Workflows and Content checks. `trunk` stays, unchanged, as a rollback target until the owner deletes it.
 
 ### Repository settings
 

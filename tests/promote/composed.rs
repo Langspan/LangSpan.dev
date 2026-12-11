@@ -246,16 +246,6 @@ fn composed(enqueue: Enqueue) {
     assert_eq!(queued["recovery"]["queue_entry_id"], "ENTRY", "{queued}");
     assert_eq!(queued["recovery"]["remaining_hosted_runs"], 8);
     assert_eq!(git(&hub, &["rev-parse", "main"]).trim(), base);
-    git(
-        &work,
-        &[
-            "fetch",
-            "-q",
-            "origin",
-            "refs/heads/group:refs/remotes/origin/group",
-        ],
-    );
-    ok(&workflow(&w));
     let poll = lose_reply.then(|| due_supervisor_poll(journal));
     ok(&Command::new(server.join("gh"))
         .arg("finish")

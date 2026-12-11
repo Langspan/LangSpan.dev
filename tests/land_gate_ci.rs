@@ -582,7 +582,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
 #[test]
 fn every_push_runs_the_linux_full_lane_and_main_red_reports_a_failure() {
     let ci = fs::read_to_string(".github/workflows/check.yml").unwrap();
-    assert!(ci.contains("\n  push:\n    branches: [main, trunk]\n"));
+    assert!(ci.contains("\n  push:\n    branches: [main]\n"));
     let linux_tests = ci
         .split("\n  linux-tests:\n")
         .nth(1)
@@ -633,7 +633,7 @@ fn every_push_runs_the_linux_full_lane_and_main_red_reports_a_failure() {
 }
 
 #[test]
-fn proposed_queue_requires_the_hold_workflow_on_the_checked_group() {
+fn proposed_queue_requires_linux_workflows_and_content_without_the_trunk_hold() {
     let ruleset: serde_json::Value =
         serde_json::from_str(include_str!("../.github/main-merge-queue.proposed.json")).unwrap();
     let rules = ruleset["rules"].as_array().unwrap();
@@ -644,26 +644,13 @@ fn proposed_queue_requires_the_hold_workflow_on_the_checked_group() {
     for required in ["Linux", "Workflows", "Content"] {
         assert!(checks.iter().any(|check| check["context"] == required));
     }
-    assert!(checks.contains(&serde_json::json!({"context":"Trunk hold","integration_id":15368})));
+    assert_eq!(checks.len(), 3, "{checks:?}");
     assert_eq!(params("merge_queue")["merge_method"], "MERGE");
     assert_eq!(params("merge_queue")["grouping_strategy"], "ALLGREEN");
     assert_eq!(ruleset["bypass_actors"], serde_json::json!([]));
     let ci = include_str!("../.github/workflows/check.yml");
-    let hold = ci
-        .split_once("\n  trunk-hold:\n")
-        .unwrap()
-        .1
-        .split_once("\n  # zizmor audits")
-        .unwrap()
-        .0;
-    for required in [
-        "name: ${{ (github.event_name == 'merge_group' || github.event_name == 'pull_request') && 'Trunk hold' || 'Queue admission inactive' }}",
-        "if: always() && (github.event_name == 'merge_group'",
-        "github.event.merge_group.base_sha",
-        "python3 -I -B scripts/trunk-hold.py",
-    ] {
-        assert!(hold.contains(required), "{required}");
-    }
+    assert!(!ci.contains("\n  trunk-hold:\n"));
+    assert!(!ci.contains("Trunk hold"));
 }
 
 #[test]

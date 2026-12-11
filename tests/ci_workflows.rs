@@ -138,12 +138,11 @@ const HOSTED_PUBLISH: [&str; 13] = [
     "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 27] = [
+const HOSTED_GATE: [&str; 26] = [
     "tools/gate-checks",
     "scripts/land-tier1.py",
     "scripts/content-blocklist.txt",
     "scripts/ratchets/file-ceilings.tsv",
-    "scripts/trunk-hold.py",
     ".github/workflows/decision-oracle.yml",
     "scripts/frozen-decision-oracle.sh",
     ".langspan/decision-approvals.json",
@@ -247,7 +246,7 @@ fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
             && !hosted
                 .iter()
                 .any(|p| p == "packaging/npm" || p == "packaging"),
-        "release-please bumps packaging/npm/package.json in every release pull request, and the trunk hold refuses a merge group that changes a hosted path, so list files there, never the directory"
+        "release-please bumps packaging/npm/package.json in every release pull request, and next.yml pauses @next when a hosted path changes, so list files there, never the directory"
     );
 }
 
@@ -326,13 +325,14 @@ fn hosted_policy_is_the_publishing_and_gate_sets_as_literal_paths_that_exist() {
             "{implied}: every reader adds it itself, so listing it says nothing"
         );
     }
-    assert!(read("scripts/trunk-hold.py").contains(
-        r#"paths = [".langspan/promotion.json", ".github/workflows/" + policy["workflow"], *policy["hosted_policy"]]"#
+    assert!(workflow("next.yml").contains(
+        r#"git --literal-pathspecs diff --name-only "$base" "$target" -- \
+            .langspan/promotion.json ".github/workflows/$workflow" "${paths[@]}")"#
     ));
     for path in paths.iter().map(String::as_str) {
         assert!(
             !path.contains(['*', '?', '[']) && !path.ends_with('/'),
-            "{path}: trunk-hold.py and promotion admission compare hosted paths with --literal-pathspecs, so name a file or directory, not a glob"
+            "{path}: next.yml and promotion admission compare hosted paths with --literal-pathspecs, so name a file or directory, not a glob"
         );
         assert!(
             root().join(path).exists(),
@@ -1415,20 +1415,33 @@ fn required_check_workflows_run_on_merge_queue_commits() {
 }
 
 #[test]
-fn only_pull_requests_and_merge_groups_publish_the_required_trunk_hold_name() {
-    let hold = job(&workflow("check.yml"), "trunk-hold");
-    let events = "(github.event_name == 'merge_group' || github.event_name == 'pull_request')";
-    assert!(hold.contains(&format!("    if: always() && {events}\n")));
-    let name =
-        format!("    name: ${{{{ {events} && 'Trunk hold' || 'Queue admission inactive' }}}}");
-    assert!(
-        hold.lines().any(|line| line == name),
-        "a skipped trunk push must not publish the required PR check on the same head"
-    );
+fn no_workflow_or_github_setting_names_the_trunk_hold_or_runs_for_trunk() {
+    let mut files = vec![
+        root().join(".github/desired-settings.json"),
+        root().join(".github/main-merge-queue.proposed.json"),
+    ];
+    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        files.push(entry.unwrap().path());
+    }
+    assert!(!root().join("scripts/trunk-hold.py").exists());
+    for path in files {
+        let text = fs::read_to_string(&path).unwrap();
+        let name = path.display();
+        for retired in ["Trunk hold", "trunk-hold", "wip-limit"] {
+            assert!(!text.contains(retired), "{name} names {retired}");
+        }
+        assert!(!text.contains("refs/heads/trunk"), "{name} runs for trunk");
+        assert!(
+            !text
+                .lines()
+                .any(|line| line.trim_start().starts_with("branches:") && line.contains("trunk")),
+            "{name} triggers on trunk"
+        );
+    }
 }
 
 /// Windows and the TypeScript client are signal only: they must not join the
-/// merge queue or the main ruleset, so promote from trunk never waits on them.
+/// merge queue or the main ruleset, so a release pull request never waits on them.
 #[test]
 fn windows_and_typescript_never_gate_merge_or_promote() {
     for name in ["windows.yml", "typescript-client.yml"] {
@@ -2909,7 +2922,7 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
             "{id} restores the build cache on a cold run"
         );
         assert!(job.contains(
-            &format!("if: ${{{{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}}}\n        env:\n          LIMIT_MB: ${{{{ env.CACHE_LIMIT_MB }}}}\n        run: bash scripts/ci-cache-prune.sh{built}\n")
+            &format!("if: ${{{{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outputs.code == 'true' && steps.cache.outputs.cache-hit != 'true' }}}}\n        env:\n          LIMIT_MB: ${{{{ env.CACHE_LIMIT_MB }}}}\n        run: bash scripts/ci-cache-prune.sh{built}\n")
         ), "{id} could save a cache off trusted pushes, or not after a failed test");
         let save = job
             .split("uses: actions/cache/save@")
@@ -2973,7 +2986,7 @@ fn cargo_audit_has_its_own_cache_and_the_build_cache_paths_stay_put() {
         .nth(1)
         .expect("linux doesn't save cargo-audit");
     assert!(save.starts_with(
-        "        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/trunk') && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}\n"
+        "        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tools.outcome == 'success' && steps.audit-cache.outputs.cache-hit != 'true' }}\n"
     ), "cargo-audit could be saved off trusted pushes, or not after a failed test");
     assert!(save.contains("key: ${{ steps.keys.outputs.audit }}"));
 }
@@ -6105,19 +6118,6 @@ fn the_nightly_load_run_tests_main_once_and_reports_one_flake_issue() {
 }
 
 #[test]
-fn the_wip_limit_runs_the_base_branch_script_on_each_pull_request_with_read_only_tokens() {
-    let text = workflow("pr-wip-limit.yml");
-    assert!(text.contains("  pull_request:\n    types: [opened, reopened, synchronize]\n"));
-    assert!(text.contains("\npermissions: {}\n"));
-    let limit = job(&text, "limit");
-    assert!(limit.contains("          ref: ${{ github.event.pull_request.base.sha }}\n"));
-    assert!(limit.contains("      pull-requests: read # "));
-    assert!(limit.contains("python3 -I -B scripts/trunk-hold.py wip-limit --pr \"$PR\""));
-    assert!(!text.contains("write #") && !text.contains(": write"));
-    assert!(!text.contains("pull_request_target"));
-}
-
-#[test]
 fn decision_oracle_codeql_and_scorecard_cancel_only_superseded_pull_requests() {
     for (file, expected_group, expected_cancel) in [
         (
@@ -6717,10 +6717,6 @@ fn every_main_push_dispatches_macos_postmerge_on_its_commit_and_next_cuts_when_i
     assert!(
         read("scripts/green-sha.sh")
             .contains("(.event == \"schedule\" or .event == \"workflow_dispatch\")")
-    );
-    assert!(
-        read("scripts/trunk-hold.py")
-            .contains("run.get(\"event\") in (\"schedule\", \"workflow_dispatch\")")
     );
 }
 

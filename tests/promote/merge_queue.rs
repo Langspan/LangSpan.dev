@@ -61,35 +61,6 @@ fn queue_rules(w: &World) -> [&'static str; 4] {
     checks
 }
 
-fn workflow(w: &World) -> Output {
-    let group = git(&w.work(), &["rev-parse", "origin/group"])
-        .trim()
-        .to_owned();
-    let policy = std::env::current_dir().unwrap().join("scripts");
-    Command::new("python3")
-        .args(["-I", "-B"])
-        .arg(policy.join("trunk-hold.py"))
-        .current_dir(w.work())
-        .env(
-            "PATH",
-            format!(
-                "{}:{}",
-                w.base.join("bin").display(),
-                std::env::var("PATH").unwrap()
-            ),
-        )
-        .env("GH_REPO", "acme/shop")
-        .env("QUEUE_BRANCH", "main")
-        .env("GITHUB_EVENT_NAME", "merge_group")
-        .env("GITHUB_SHA", group)
-        .env("GITHUB_RUN_ID", "43")
-        .env("GITHUB_RUN_ATTEMPT", "1")
-        .env("GITHUB_EVENT_PATH", w.base.join("bin/event.json"))
-        .env("POLICY_ROOT", w.work())
-        .output()
-        .unwrap()
-}
-
 fn red(w: &World) {
     w.github("issues",json!([{"url":"https://github.com/acme/shop/issues/99","html_url":"https://github.com/acme/shop/issues/99","created_at":"2026-01-01T00:00:00Z"}]));
 }
@@ -103,34 +74,6 @@ fn effects(w: &World, mutation: &str) -> usize {
         .iter()
         .filter(|args| args.iter().any(|s| s.contains(mutation)))
         .count()
-}
-
-#[test]
-fn hold_requires_readable_full_evidence_on_the_group_and_current_trunk() {
-    let (w, _) = ready();
-    let (code, result) = w.promote(&["--merge"]);
-    assert_eq!(code, 0, "{result}");
-    assert_eq!(result["result"], "queued", "{result}");
-    ok(&workflow(&w));
-    for change in [
-        json!({"conclusion":"neutral"}),
-        json!({"head_sha":"0".repeat(40)}),
-        json!({"status":"in_progress"}),
-        json!({"run_id":42}),
-    ] {
-        w.github("group-job", change);
-        assert!(!workflow(&w).status.success());
-    }
-    w.github("group-job", json!({}));
-    w.github("jobs", json!(["Linux"]));
-    assert!(!workflow(&w).status.success());
-    w.github("jobs", json!(["Linux", "Linux tests 1"]));
-    for bad_reports in [json!([null]), json!({}), json!([{}])] {
-        w.github("issues", bad_reports);
-        assert!(!workflow(&w).status.success());
-    }
-    fs::write(w.base.join("bin/issues.json"), "{").unwrap();
-    assert!(!workflow(&w).status.success());
 }
 
 #[test]
@@ -397,35 +340,4 @@ fn installing_the_rules_without_qualifying_the_branch_keeps_the_client_held() {
         "{result}"
     );
     assert_eq!(effects(&w, "enqueuePullRequest(input"), 0);
-}
-
-#[test]
-fn moving_the_queued_head_or_base_invalidates_the_checked_group() {
-    for move_base in [false, true] {
-        let (w, head) = ready();
-        let hub = w.base.join("hub.git");
-        let base = git(&hub, &["rev-parse", "main"]);
-        let branch = format!("refs/heads/promote/{}", &head[..12]);
-        git(&hub, &["update-ref", &branch, &head]);
-        let (code, queued) = w.promote(&["--merge"]);
-        assert_eq!(code, 0, "{queued}");
-        ok(&workflow(&w));
-        let reason = if move_base {
-            git(&hub, &["update-ref", "refs/heads/main", &head, base.trim()]);
-            "merge group base moved"
-        } else {
-            let mut pull: Value =
-                serde_json::from_slice(&fs::read(w.base.join("bin/open.json")).unwrap()).unwrap();
-            git(&hub, &["update-ref", &branch, base.trim(), &head]);
-            pull[0]["headRefOid"] = json!(base.trim());
-            w.github("open", pull);
-            "queue tree differs from the verified snapshot"
-        };
-        let refused = workflow(&w);
-        assert!(!refused.status.success());
-        assert!(
-            String::from_utf8_lossy(&refused.stderr).contains(reason),
-            "{refused:?}"
-        );
-    }
 }

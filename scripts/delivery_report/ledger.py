@@ -5,7 +5,7 @@ Usage: python3 -I -B scripts/delivery_report/ledger.py --since ISO [--until ISO]
 
 Counts, over the window, from the local clone and files the workflow fetched
 with `gh` (this script makes no network call):
-  landed      first-parent commits of REV (default origin/trunk) committed in the window
+  landed      first-parent commits of REV (default origin/main) committed in the window
   reverts     commits in the window whose message says "This reverts commit SHA";
               within_7d when SHA was committed at most 7 days before its revert
   revert_rate reverts within 7 days over landed (null when nothing landed)
@@ -157,7 +157,7 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--since", required=True)
     parser.add_argument("--until")
-    parser.add_argument("--rev", default="origin/trunk")
+    parser.add_argument("--rev", default="origin/main")
     parser.add_argument("--runs")
     parser.add_argument("--junit")
     parser.add_argument("--issues")

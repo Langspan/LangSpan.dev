@@ -14,7 +14,7 @@ name: next pre-release
 #   4. no hosted policy path changed since the last @next. The paths are
 #      .langspan/promotion.json, its `workflow` and its `hosted_policy` list,
 #      read from the last @next commit's promotion.json, exactly as
-#      scripts/trunk-hold.py reads them; none is repeated here. When one
+#      `langspan promote` reads them; none is repeated here. When one
 #      changed, policy-notice opens or updates one owner-review issue and
 #      nothing is built.
 # build then builds the four targets with release-build.yml, the build

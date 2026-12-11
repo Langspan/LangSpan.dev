@@ -996,14 +996,13 @@ branch with the owner's Git credentials.
 ### Hosted policy: the changes that wait for the owner
 
 `hosted_policy` in `.langspan/promotion.json` lists the files whose change
-on `main` stops automatic delivery until the owner has reviewed it. Three
+on `main` stops automatic delivery until the owner has reviewed it. Two
 readers compare the listed paths, `.langspan/promotion.json` itself and the
 workflow its `workflow` field names (`check.yml`), as literal paths:
 
 | Reader | What a changed path does |
 | --- | --- |
 | `langspan promote` | Holds the promotion while a path, the list or the required jobs differ between `trunk` and `main`. |
-| `scripts/trunk-hold.py`, the `Trunk hold` check | Fails a merge group for `main` that changes a path, or whose base differs from `trunk` in one. |
 | `next.yml`, gate 4 | Pauses `@next` and opens one owner-review issue while a path differs from the last `@next` commit. |
 
 Nothing in the list stops a landing on `main`: the landing gate does that,
@@ -1040,8 +1039,6 @@ promoted, and what could switch that off:
 - `tools/gate-checks`, `scripts/land-tier1.py`,
   `scripts/content-blocklist.txt` and `scripts/ratchets/file-ceilings.tsv`:
   the ratchet and content checks and the ceilings they enforce;
-- `scripts/trunk-hold.py`: the trunk hold, a required check of the merge
-  queue for `main` until the owner removes it from the ruleset;
 - `decision-oracle.yml`, `scripts/frozen-decision-oracle.sh`,
   `.langspan/decision-approvals.json` and its golden file: the frozen core
   decisions and the approvals that may change them;
@@ -1060,7 +1057,7 @@ promoted, and what could switch that off:
 - `typescript-client.yml`: it defines the required job
   `trunk-typescript / TypeScript client tests`;
 - `macos-postmerge.yml`: `scripts/green-sha.sh` accepts its passed run as
-  the macOS proof of a publish, and the trunk hold as that of a promotion;
+  the macOS proof of a publish;
 - `scripts/advisory-ignores.py`: it alone decides which advisories
   `cargo audit` ignores for the two tool lockfiles, and it alone refuses an
   ignore whose review date has passed;
@@ -1098,13 +1095,12 @@ not.
 
 Remaining boundary: `clients/typescript` and `packaging/npm/package.json`
 are not listed, because release-please changes them in every release pull
-request and the trunk hold would refuse it. `npm-publish.yml` runs the
+request and `next.yml` would then pause every `@next` after a release. `npm-publish.yml` runs the
 client's build and tests, and npm reads the staged `package.json`, in the job
 that holds the npm credential, where a lifecycle script in that
 `package.json` would also run. `windows.yml` is not listed either: only
 `scripts/green-sha.sh` reads its result, to hold a publish back, no release
-holds a Windows binary, and neither the trunk hold nor `promote` accepts it
-as proof. A change that made it pass without its tests would drop the
+holds a Windows binary, and `promote` does not accept it as proof. A change that made it pass without its tests would drop the
 Windows condition from publishing unseen. The
 list is also no defense against a writer who means harm: product code that
 the required jobs build and run can do what a listed script can.
