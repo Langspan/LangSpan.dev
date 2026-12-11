@@ -86,8 +86,16 @@ impl Replay {
             bin.join("agy"),
             "#!/bin/sh\n[ \"$1\" = --version ] && echo 'agy 1.5.25'\n",
         );
+        let parent = base.join("parent");
+        fs::create_dir(&parent).unwrap();
+        std::os::unix::fs::symlink("/bin/sh", parent.join("langspan-parent-only")).unwrap();
+        let inherited = std::env::var_os("PATH").unwrap_or_default();
+        let parent_path =
+            std::env::join_paths(std::iter::once(parent).chain(std::env::split_paths(&inherited)))
+                .unwrap();
         for tool in ["tmux", "git"] {
             let found = Process::new("/bin/sh")
+                .env("PATH", &parent_path)
                 .args(["-c", &format!("command -v {tool}")])
                 .output()
                 .unwrap();
