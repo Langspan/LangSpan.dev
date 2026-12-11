@@ -16,7 +16,8 @@
     ".config/nextest.toml", "scripts/demo-two-developers.sh",
     ".github/workflows/trunk-red-close.yml",
     "scripts/ci-changes.sh", "scripts/install-ci-tools.sh", "scripts/advisory-ignores.py",
-    ".github/workflows/typescript-client.yml", ".github/workflows/macos-postmerge.yml"
+    ".github/workflows/typescript-client.yml", ".github/workflows/macos-postmerge.yml",
+    "scripts/ci-shard-results.sh", ".github/workflows/test-integrity.yml", "scripts/test-integrity.py"
   ],
   "jobs": [
     "Linux build", "Linux lint", "Linux",

@@ -1066,7 +1066,15 @@ promoted, and what could switch that off:
   proof of a promotion;
 - `scripts/advisory-ignores.py`: it alone decides which advisories
   `cargo audit` ignores for the two tool lockfiles, and it alone refuses an
-  ignore whose review date has passed.
+  ignore whose review date has passed;
+- `scripts/ci-shard-results.sh`: it decides the checks `Linux` and `macOS`
+  that the ruleset requires, and which runs end as superseded rather than
+  failed. No list requires the macOS build or its shards by name, so for
+  `macOS` it is the whole verdict;
+- `test-integrity.yml` and `scripts/test-integrity.py`: the required
+  `Test integrity` check, its approval rule and the pass it gives a
+  promotion already on `trunk`, and the checker the landing gate runs on
+  every landing.
 
 The rest of CI is not listed and lands like any other change. A change there
 cannot make a required job pass without its checks; at most it weakens the
@@ -1074,7 +1082,6 @@ one check its row names:
 
 | Not listed | Why a change cannot pass a gate or alter a published artifact unseen |
 | --- | --- |
-| `scripts/ci-shard-results.sh` | It decides the `Linux` summary job. The build, lint and every shard are required by name as well. |
 | `scripts/ci-test-times.tsv` | Weights only. `ci-shards.py` gives every test nextest lists to one shard whatever the times say. |
 | `scripts/ci-cache-prune.sh` | It runs after the checks and trims the build cache; it cannot change a result. |
 | `scripts/measure-ci.sh` | A read-only report that no workflow runs. |
