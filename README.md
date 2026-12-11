@@ -39,13 +39,13 @@ langspan setup --interactive
 
 In **Choose agents**, use Space to select your host and Enter to review its hooks and configuration. Apply the changes. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open LangSpan** when setup finishes.
 
-**In development on trunk.** `langspan setup` leaves the state directory out of user-level host entries when it is the default under HOME and `XDG_STATE_HOME` is unset, so they follow `LANGSPAN_STATE_DIR`. `langspan doctor` reports older entries that still name it.
+**In development on main.** `langspan setup` leaves the state directory out of user-level host entries when it is the default under HOME and `XDG_STATE_HOME` is unset, so they follow `LANGSPAN_STATE_DIR`. `langspan doctor` reports older entries that still name it.
 
 ## Start a swarm
 
 A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work.
-On trunk, a Claude Code lead starts without built-in edit, write or subagent tools; its effect on MCP tools is unverified.
-On trunk, hooks refuse a lead's edits to kept files, naming a worker.
+On main, a Claude Code lead starts without built-in edit, write or subagent tools; its effect on MCP tools is unverified.
+On main, hooks refuse a lead's edits to kept files, naming a worker.
 
 1. In LangSpan, press `n` for **Start a swarm**. To return here later, run `langspan` in your checkout.
 2. Start with a lead and one member. Use up and down to select each role and Space to pick the host you configured. Press Enter to open their panes.
@@ -101,7 +101,7 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
 - **Reusable tools and task skills.** An agent can look up a checked example of a similar task to see which files changed and which helpers it used. Claude Code also gets task skills for landing, recovering after a restart, and committing its own lines without you relaying the steps. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
 
-**In development on trunk.** Unknown `.langspan/land.json` keys only warn ([ADR 0054](docs/adr/0054-landing-gate-declared-in-the-repository.md)).
+**In development on main.** Unknown `.langspan/land.json` keys only warn ([ADR 0054](docs/adr/0054-landing-gate-declared-in-the-repository.md)).
 
 The terminal interface, hooks, CLI, and MCP tools use the same local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
 
@@ -119,7 +119,7 @@ You can coordinate sessions you open yourself with any host in this table. The s
 | [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Planned for the CLI |
 | [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Unavailable |
 
-**In development on trunk.** The picker shows a host version warning for versions without recorded evidence. Experimental support lets an `agy` session join at its first prompt if exactly one reserved pane matches. It joins at `SessionStart` or, when agy sends none, at the prompt's first model call. A message to the ID the lead's brief gives it reaches the session that joined. As of 6 December 2026, only trunk offers Antigravity CLI (`agy`) as a member or lead at swarm start. The project installer writes a separate `langspan-project` hook group. A v0.53.0 user hook still sends the same events. If it uses the swarm's coordinator, the launcher refuses the Antigravity member and gives the upgrade commands. If it uses another coordinator, the launcher warns that the member's events also reach that coordinator. The launcher also refuses user hooks it recognizes as LangSpan commands but cannot verify. This feature still awaits native swarm acceptance. After v0.53.0, the launcher gained a warning when the Codex sandbox may block the coordinator socket. The owner controls socket access. [Host plan and acceptance checks](docs/plans/0063-slice-4-more-harnesses.md)
+**In development on main.** The picker shows a host version warning for versions without recorded evidence. Experimental support lets an `agy` session join at its first prompt if exactly one reserved pane matches. It joins at `SessionStart` or, when agy sends none, at the prompt's first model call. A message to the ID the lead's brief gives it reaches the session that joined. As of 6 December 2026, only main offers Antigravity CLI (`agy`) as a member or lead at swarm start. The project installer writes a separate `langspan-project` hook group. A v0.53.0 user hook still sends the same events. If it uses the swarm's coordinator, the launcher refuses the Antigravity member and gives the upgrade commands. If it uses another coordinator, the launcher warns that the member's events also reach that coordinator. The launcher also refuses user hooks it recognizes as LangSpan commands but cannot verify. This feature still awaits native swarm acceptance. After v0.53.0, the launcher gained a warning when the Codex sandbox may block the coordinator socket. The owner controls socket access. [Host plan and acceptance checks](docs/plans/0063-slice-4-more-harnesses.md)
 
 <a id="limits"></a>
 

@@ -72,7 +72,7 @@ These are the subscriptions on scratch main `06d6beec`. The two-run repair reser
 | `issues` opened, reopened or labeled | 47477366618 and 47477366756 for the human red issue. Closing #5 is outside the subscribed event types. | Count each delivered activity. Opening with a label can deliver two. A job condition can skip work after a workflow run exists. |
 | `pull_request_target` enqueued | 47477431713, 47485843760 and 47489347276 for secondary or operator enqueues. No enqueue occurred during the final rollout. | Count a watcher for each enqueue or re-enqueue, in addition to group checks. The enqueue reservation of seven already covers the watcher, three group workflows and three resulting main-push workflows. |
 
-Source inventory and trigger definitions: [round-two ledger](hosted-attempts.tsv), [Rust checks](../../../.github/workflows/check.yml), [watcher](../../../.github/workflows/trunk-hold-watch.yml) and `drill/cleanup-rollout-47646128803.tar.gz` (`final-runs.json`).
+Source inventory and trigger definitions: [round-two ledger](hosted-attempts.tsv), [Rust checks](../../../.github/workflows/check.yml), watcher (`trunk-hold-watch.yml`, deleted on 11 December 2026) and `drill/cleanup-rollout-47646128803.tar.gz` (`final-runs.json`).
 
 ## Does the five-head production window precede Q1?
 

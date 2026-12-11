@@ -223,48 +223,49 @@ Cargo. A timeout refuses the push. On macOS, Tier 1 runs Cargo without the
 gate and your own Cargo runs reuse one another's build in a shared target
 directory.
 Tier 1 refuses a landing while the repository it lands to has an open issue
-labeled `trunk-red`. It reads the repository from the URL of the remote that
+labeled `main-red`. It reads the repository from the URL of the remote that
 `.langspan/land.json` names (`origin` by default) and asks `gh issue list`.
 The check runs beside the other lanes and has 10 s in all, so it adds no time
 to a passing gate, and an open issue stops the gate at once. Until the issue
 is closed, only reverts may land. Every commit in the landing must:
 
-- carry a line `Fixes-trunk-red: #N` naming an open `trunk-red` issue;
+- carry a line `Fixes-main-red: #N` naming an open `main-red` issue
+  (`Fixes-trunk-red: #N` still counts);
 - say `This reverts commit SHA.`, as `git revert` writes it, for a commit
-  on trunk;
+  on main;
 - hold exactly that commit reverted onto its parent, with no conflict, so
   it changes nothing else;
-- revert a commit that broke trunk (see below).
+- revert a commit that broke main (see below).
 
 While the issue is open, a landing with a merge commit is refused: a
-trunk-red repair must be plain revert commits.
+main-red repair must be plain revert commits.
 
-Which commits broke trunk comes from the reports the `github-actions` bot
-wrote in the issue's body and comments (`Hold promotion at SHA`, then
-which checks failed); text people wrote there is ignored. A reverted
+Which commits broke main comes from the reports the `github-actions` bot
+wrote in the issue's body and comments (`The Linux checks ended with
+failure on main at SHA`, or `The macOS checks ...`); text people wrote
+there is ignored. A reverted
 commit qualifies when it is one of those red commits or comes before one,
 and came after the last commit that was green on the checks that failed:
 
-- for a Linux report, the newest trunk commit whose trunk runs all passed;
-- for a macOS report, the trunk commit the newest successful macOS
-  post-merge run tested (named in its `macos-postmerge-SHA` artifact,
-  since that workflow runs on `main`). A scheduled run that finds trunk's
-  head already tested passes without that artifact, so the gate reads up
-  to the 30 newest successful runs and skips those without one;
+- for a Linux report, the newest main commit whose main runs all passed;
+- for a macOS report, the main commit the newest successful macOS
+  post-merge run tested (named in its `macos-postmerge-SHA` artifact).
+  A scheduled run that finds main's head already tested passes without
+  that artifact, so the gate reads up to the 30 newest successful runs and
+  skips those without one;
 - for a report that names neither, either one.
 
-A report counts as macOS only when one of its lines starts with
-`macOS post-merge `, and as Linux when one starts with `Linux `; a failed
-test's name elsewhere in the report doesn't change that.
+The platform is the one the report's first line names; a failed test's
+name elsewhere in the report doesn't change that.
 
-If none of those 30 runs tested a trunk commit your clone knows, the
-gate can't check a revert of a macOS failure and refuses it. Fetch trunk
+If none of those 30 runs tested a main commit your clone knows, the
+gate can't check a revert of a macOS failure and refuses it. Fetch main
 first. If that doesn't help, dispatch `macos-postmerge.yml` with
-`sha=` set to a trunk commit known to be green (`gh workflow run
+`sha=` set to a main commit known to be green (`gh workflow run
 macos-postmerge.yml -f sha=SHA`), wait for it to pass, then land again.
 
 When the issue has no bot report, the reverted commit must have landed
-after trunk's last green run. The gate fetches these with `gh` calls
+after main's last green run. The gate fetches these with `gh` calls
 that run side by side inside the check's 10 s; a failed call refuses the
 landing. Checking a revert needs Git 2.40 or later (`git merge-tree
 --merge-base`); an older Git refuses it with that reason. If someone edits
@@ -467,35 +468,15 @@ The landing runs this repository’s gate from a separate checkout of the fetche
 base. Its scripts resolve delegated checkers beside themselves. Their working
 directory contains the candidate. The check record names both trees.
 
-Every push to `trunk` starts the full Linux lane on GitHub. A failed run
-opens or updates one issue labeled `trunk-red`. The owner chooses a repair
-or revert. `.github/workflows/trunk-red-close.yml` closes the issue once the
-repair is green.
-
-The workflow closes the issue for a repair that carries
-`Fixes-trunk-red: #N`. It waits until that commit, or a later trunk commit
-that contains it, has passed Linux, Windows and macOS post-merge, and until
-every commit reported red in the issue comes before that green commit. Its
-comment names both commits. It closes only an open issue labeled
-`trunk-red`. The workflow runs from `main`, so it starts closing issues
-after the promotion that carries it. Dispatch it by hand for a dry run that
-prints what it would close.
-
-Four cases leave the issue open on a green trunk. Each run's summary says
-which one applies:
-
-- The green commit was itself reported red in the issue, for example after
-  a rerun passed. The issue closes when a later trunk commit is green, or
-  you close it.
-- Trunk reverted the repair and a later commit landed it again without the
-  line. Land a commit that carries `Fixes-trunk-red: #N`, or close the
-  issue.
-- A report in the issue names a commit that trunk lacks. Close the issue.
-- You reopened the issue after the workflow closed it. Land a new commit
-  that carries the line, or close the issue.
+Every push to `main` starts the full Linux lane on GitHub, and
+`macos-postmerge.yml` runs macOS after merge. When either fails,
+`scripts/ci-main-red.py` opens or updates one issue for that platform,
+labeled `main-red`. The owner chooses a repair or revert. The same script
+closes the issue once a later run of that platform passes on main, and
+comments with the green commit. Nothing is reverted automatically.
 
 Claude Code sessions in this repository can close an issue as completed only
-on green trunk CI. A `PreToolUse` hook in `.claude/settings.json` runs
+on green main CI. A `PreToolUse` hook in `.claude/settings.json` runs
 `.claude/hooks/issue-close.py` before each Bash call. It reads each command
 on each line and between shell operators, with continued lines joined and
 `#` comments left out. A here-document's body inside `"$(cat <<'EOF' ...
@@ -510,25 +491,25 @@ read; or `gh api graphql` with `closeIssue`, `updateIssue` to `CLOSED`, a
 field set to `CLOSED`, or a query it can't read (`--input`, an `@file`
 field, or `$(...)` or backticks in a field). A command
 that closes no issue passes at once, without a `gh` call. A close with
-reason "not planned" passes unless the issue is labeled `trunk-red`, which
+reason "not planned" passes unless the issue is labeled `main-red`, which
 the hook reads with one `gh issue view`, or the close names no issue number
-(a GraphQL close). Those need green trunk CI like any other close, so closing
+(a GraphQL close). Those need green main CI like any other close, so closing
 the red issue can't unblock the gate; a `gh issue view` failure denies the
 call. For any other close the hook picks a
 commit: the first 7 to 40 digit hex ID in `--comment` that is on
-`origin/trunk`, or else the head of `origin/trunk`. It lists that commit's
-workflow runs on `trunk` with `gh run list --branch trunk --commit SHA`, and
+`origin/main`, or else the head of `origin/main`. It lists that commit's
+workflow runs on `main` with `gh run list --branch main --commit SHA`, and
 denies the call, with the reason, unless every run finished with conclusion
 `success`. No runs, a run still in progress, a `gh` failure, an unknown
-`origin/trunk`, an error in the hook or a check that takes over 20 s deny it
+`origin/main`, an error in the hook or a check that takes over 20 s deny it
 as well, because Claude Code runs a call whose hook fails or times out. Only
-the head of each update to `trunk` gets runs, so name that head in the
-comment, or leave the ID out to use the head of `origin/trunk`. The hook
+the head of each update to `main` gets runs, so name that head in the
+comment, or leave the ID out to use the head of `origin/main`. The hook
 takes the repository from `-R`/`--repo` (before or after `issue close`), an
 issue URL, the API path or a `GH_REPO=` prefix. It checks only the Bash
 tool's commands. This repository's `.langspan/land.json` sets no
 `close_issue`, so `langspan land` leaves fixed issues open; close each one
-after trunk CI on its landing commit is green.
+after main CI on its landing commit is green.
 The hook guards against slips, not evasion. It doesn't see a close in:
 
 - a command run through `bash -c`, `eval` or backticks;

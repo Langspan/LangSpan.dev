@@ -996,7 +996,7 @@ branch with the owner's Git credentials.
 ### Hosted policy: the changes that wait for the owner
 
 `hosted_policy` in `.langspan/promotion.json` lists the files whose change
-on `trunk` stops automatic delivery until the owner has reviewed it. Three
+on `main` stops automatic delivery until the owner has reviewed it. Three
 readers compare the listed paths, `.langspan/promotion.json` itself and the
 workflow its `workflow` field names (`check.yml`), as literal paths:
 
@@ -1006,7 +1006,7 @@ workflow its `workflow` field names (`check.yml`), as literal paths:
 | `scripts/trunk-hold.py`, the `Trunk hold` check | Fails a merge group for `main` that changes a path, or whose base differs from `trunk` in one. |
 | `next.yml`, gate 4 | Pauses `@next` and opens one owner-review issue while a path differs from the last `@next` commit. |
 
-Nothing in the list stops a landing on `trunk`: the landing gate does that,
+Nothing in the list stops a landing on `main`: the landing gate does that,
 with the gate scripts of the commit it lands on. The list holds two sets and
 nothing else, and `tests/ci_workflows.rs` fails when an entry is outside
 both.
@@ -1020,9 +1020,11 @@ npm credential, and `stage.js` copies `install.js` and `bin/langspan.js`
 into the package as they are), `release-please-config.json` (it decides
 which files the release bot rewrites),
 `scripts/homebrew-formula.sh` (it writes the formula the tap receives),
-`scripts/install.sh` (attached to every release as it is) and
+`scripts/install.sh` (attached to every release as it is),
 `scripts/demo-two-developers.sh` (it runs on each binary before the binary is
-packaged, and decides whether a published release is withdrawn). The same
+packaged, and decides whether a published release is withdrawn) and
+`scripts/green-sha.sh` (it decides which commit `@next` cuts and whether
+`@latest` publishes: only one green on Linux, Windows and macOS). The same
 test fails when one of the four workflows names a `scripts/`, `tools/` or
 `packaging/` file, or `stage.js` copies a file into the package, that is
 neither listed nor named there with its reason. Three kinds are named:
@@ -1038,18 +1040,13 @@ promoted, and what could switch that off:
 - `tools/gate-checks`, `scripts/land-tier1.py`,
   `scripts/content-blocklist.txt` and `scripts/ratchets/file-ceilings.tsv`:
   the ratchet and content checks and the ceilings they enforce;
-- `scripts/trunk-hold.py`, `scripts/watch-merge-queue.py`,
-  `scripts/queue-receipts.py` and `trunk-hold-watch.yml`: the trunk hold and
-  the job that reconciles the merge queue with it, which holds
-  `contents: write`;
-- `trunk-red-close.yml`: it closes a `trunk-red` issue, and while one is
-  open the landing gate refuses every landing but a repair and `next.yml`
-  cuts no `@next`;
+- `scripts/trunk-hold.py`: the trunk hold, a required check of the merge
+  queue for `main` until the owner removes it from the ruleset;
 - `decision-oracle.yml`, `scripts/frozen-decision-oracle.sh`,
   `.langspan/decision-approvals.json` and its golden file: the frozen core
   decisions and the approvals that may change them;
 - `.claude/settings.json` and `.claude/hooks`: the agents' denied commands
-  and the hook that refuses to close an issue before `trunk` is green;
+  and the hook that refuses to close an issue before `main` is green;
 - `scripts/check.sh`, `scripts/test-foreign-home.sh`, `scripts/ci-shards.py`
   and `.config/nextest.toml`: the list of checks, the test run, the filter
   that gives each shard its tests, and the profile that could filter, retry
@@ -1062,8 +1059,8 @@ promoted, and what could switch that off:
   `cargo-nextest` that every shard and the macOS post-merge run use;
 - `typescript-client.yml`: it defines the required job
   `trunk-typescript / TypeScript client tests`;
-- `macos-postmerge.yml`: the trunk hold accepts its passed run as the macOS
-  proof of a promotion;
+- `macos-postmerge.yml`: `scripts/green-sha.sh` accepts its passed run as
+  the macOS proof of a publish, and the trunk hold as that of a promotion;
 - `scripts/advisory-ignores.py`: it alone decides which advisories
   `cargo audit` ignores for the two tool lockfiles, and it alone refuses an
   ignore whose review date has passed;
@@ -1092,6 +1089,7 @@ one check its row names:
 | `scripts/measure-ci.sh` | A read-only report that no workflow runs. |
 | `scripts/fixed-sleeps.py`, `scripts/fixed-sleeps.tsv` | A count of fixed sleeps in tests. Raising it permits a slower or flakier test, not a skipped check. |
 | `content.yml` | `check.sh` and the landing gate run the same content check on the tree and the commit messages. Only the pull request's title and body are checked here alone. |
+| `scripts/ci-main-red.py` | It opens and closes the `main-red` issue that stops landings. A change that stopped it filing would let landings continue on a red `main`, but neither `@next` nor `@latest` publishes a commit `green-sha.sh` does not find green. |
 
 `scripts/test-integrity.py` separately reports a change to any workflow,
 `.config/nextest.toml`, `scripts/check.sh`, `scripts/ci-test-times.tsv` or
@@ -1104,8 +1102,10 @@ request and the trunk hold would refuse it. `npm-publish.yml` runs the
 client's build and tests, and npm reads the staged `package.json`, in the job
 that holds the npm credential, where a lifecycle script in that
 `package.json` would also run. `windows.yml` is not listed either: only
-`@next` reads its result, no release holds a Windows binary, and neither the
-trunk hold nor `promote` accepts it as proof. The
+`scripts/green-sha.sh` reads its result, to hold a publish back, no release
+holds a Windows binary, and neither the trunk hold nor `promote` accepts it
+as proof. A change that made it pass without its tests would drop the
+Windows condition from publishing unseen. The
 list is also no defense against a writer who means harm: product code that
 the required jobs build and run can do what a listed script can.
 
@@ -2020,20 +2020,21 @@ with the branch `main` alone and no tag rule: `release.yml` runs on `main`,
 so its call deploys, and a run on any other branch or tag does not. A
 release event runs on its tag, so it is refused; a republish is dispatched
 on `main` with the tag as input, since the job checks out that tag itself.
+The release event of a pre-release, such as each `@next`, skips the job.
 npm's trusted publisher for `release.yml` is bound to `npm-release`, and so
 is one for `npm-publish.yml` if the owner adds it.
 
 `.github/workflows/next.yml` publishes `langspan` alone, as an automatic
-`@next` pre-release of `trunk` under npm's `next` tag (issue #1409). Its
+`@next` pre-release of `main` under npm's `next` tag (issue #1409). Its
 `publish` job holds `id-token: write` and no repository permission, runs in the
-`next` environment and runs only in a run of `trunk`'s copy: a schedule or
-`workflow_run` starts `main`'s copy, which only dispatches the workflow on
-`trunk`, and a run on any other ref may only be a dry run. npm allows up to
+`next` environment and runs only in a run of `main`'s copy: a schedule or
+`workflow_run` starts `main`'s copy, which cuts in place, and a run on any
+other ref may only be a dry run. npm allows up to
 10 trusted publishers per package and checks the calling workflow's file
 name. The owner sets up:
 
 1. the `next` environment with a custom deployment branch policy of the
-   branch `trunk` alone, not `main` and not `*`; required reviewers are
+   branch `main` alone, not `trunk` and not `*`; required reviewers are
    optional;
 2. the `next-policy-review` environment with the owner as required reviewer
    and self-review prevented, which a run with `policy_reviewed_through`
@@ -2057,7 +2058,7 @@ where a secret of the environment replaces the repository secret of the same
 name. As repository secrets, any workflow run on any branch that a writer
 pushes can read the app's key and mint a token that creates or moves a `v*`
 tag. As secrets of `next`, only a job that enters the environment reads
-them, and only a run of `trunk` enters it. `release.yml` reads the same two
+them, and only a run of `main` enters it. `release.yml` reads the same two
 names outside any environment, so the repository secrets stay until its jobs
 that use the app run in an environment restricted to `main` that holds them.
 Until then the environment secrets narrow nothing; they only let `next.yml`
@@ -2068,10 +2069,10 @@ has any other branch policy, and a `policy_reviewed_through` run while
 `next-policy-review` has no required reviewers. Anyone with write access can
 dispatch a modified copy of `next.yml` or `npm-publish.yml` from their own
 branch; only npm's binding to the environment and that environment's branch
-policy stop the copy from publishing. A writer who can push to `trunk` or
-`main` can change those workflows there, which the merge queue and the
-owner's review of
-[hosted policy](#hosted-policy-the-changes-that-wait-for-the-owner) gate:
+policy stop the copy from publishing. A writer who can push to `main` can
+change those workflows there. A landing passes Tier 1, not the merge queue,
+so the owner's review of
+[hosted policy](#hosted-policy-the-changes-that-wait-for-the-owner) gates them:
 `next.yml`, `release.yml`, `npm-publish.yml` and `release-build.yml` are
 listed, and so is each file they run except those that section names with
 the reason.
