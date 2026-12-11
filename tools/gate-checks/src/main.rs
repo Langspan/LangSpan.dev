@@ -1,5 +1,6 @@
 mod cmd;
 mod content;
+mod hosted;
 mod lex;
 mod paths;
 mod py;
@@ -33,6 +34,7 @@ fn comment_lines(files: &[String]) -> i32 {
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let code = match argv.first().map(String::as_str) {
+        Some(name) if let Some(run) = hosted::find(name) => run(&argv[1..]),
         Some("ratchets") => ratchets::main(&argv),
         Some("content") => content::main(&argv),
         Some("comment-lines") => comment_lines(&argv[1..]),

@@ -1,0 +1,1065 @@
+mod engine;
+mod filters;
+mod git;
+mod json;
+mod model;
+
+use crate::py;
+use engine::{Evaluation, Finding};
+use json::J;
+use std::path::Path;
+use std::time::Instant;
+
+const USAGE: &str = "Check that a green test result is real.
+
+  gate-checks test-integrity counts FILE [--summaries N]
+      Read the saved output of cargo nextest or cargo test. Green means a
+      summary is present, at least one test ran, every test that ran passed
+      (none failed or timed out), and no line reports an error such as a
+      failed build. With --summaries N, the output must hold N summaries,
+      one per shard or per test binary, so a missing shard is caught.
+      Anything else is inconclusive or failed, never green.
+
+  gate-checks test-integrity diff [--base REV] [--json PATH]
+      List what the change from the merge base with REV (default
+      origin/main) to the working tree does to the checks: removed test
+      functions, removed assertions, new ignore markers, deleted or renamed
+      test files, changed golden files, and changed CI workflows or test
+      selection. With --json PATH, write the structured findings to PATH as
+      JSON without changing stdout or exit codes. Exit 1 when anything is
+      listed, so each item gets a stated reason in the pull request. It
+      reports; it judges nothing.
+
+      Rust is read by the parse engine (tree-sitter, linked in), named on the
+      last line of stdout. It compares functions by file, module and name, then
+      by name across files; ignores strings, comments, nested functions, code
+      after a statement that always leaves the block (return, panic!,
+      todo!, unreachable!, unimplemented!, process::exit, panic_any,
+      resume_unwind, or a block, `if true` or `let` holding one), `if false` and cfgs that cannot hold; and counts a
+      file only when a crate root reaches it through `mod` declarations. At
+      the merge base an undeclared cfg name may hold; in the working tree it
+      does not. An assertion or helper call counts as kept only under no
+      condition it lacked before: a new `if`, `else`, `match` arm, loop or
+      right side of `&&`/`||`, a closure not known to run, or an earlier `if c { return; }` or
+      `let ... else { return }` flags it. A test that stops calling a helper
+      that asserts (in any file of its crate directory) flags, unless the
+      helper's assertions moved into the test under the call's conditions;
+      an assertion moved into a function the test calls, or edited, flags.
+      Closures run only through standard invokers no function in the
+      repository could stand in for; an assertion inside a macro other than
+      the assert family and a few that evaluate their input (vec!, format!,
+      println!, write!, matches!, dbg!, ...) that the repository does not
+      define or import itself (nor the assert macros) is under that macro,
+      as is one in a listed macro's argument that is not a whole listed
+      macro call, or in an assertion's message.
+      A cfg newly gating a test that does not always hold flags
+      (`new_cfg_gate`). A test renamed with an unchanged body is listed as
+      renamed, not as a finding, unless a `::`-suffix of its full nextest
+      name matches a `test(...)` filter in .config/nextest.toml or an
+      entry of the landing quarantine (its full name, in its binary), at
+      the base or head, or either file cannot be read
+      (`renamed_into_filter`, or `renamed_into_quarantine`). If a `git
+      grep` lookup fails, what it was for is flagged and `engine_warning`
+      says so.
+
+      A parse engine that times out or fails leaves only the file-level
+      findings, and stdout and --json `engine_warning` say so.
+      --require-parse (or LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE=1) fails
+      closed instead: a `parse_engine_incomplete` finding and exit 1.
+      Tier 1 must never pass it. --json also holds `engine` (\"parse\"),
+      `parse_verdict` (the parse engine's findings, null when it did not
+      finish) and `renamed_tests`. --deadline SECONDS stops the parse
+      engine in time to finish within SECONDS (default 60; Tier 1 passes
+      3.0). --engine stays accepted for one release: auto, both and parse
+      mean the parse engine; text, the retired engine, exits 2.
+
+  gate-checks test-integrity sample OUT [--count N] [--rev REV] [--deadline SECONDS] [--labels FILE]
+      Run the parse engine over the last N (default 50) first-parent
+      commits of REV (default origin/main) that touch Rust, each with the
+      gate's parse deadline (default 3.0 s), and write per-commit and total
+      counts to OUT as JSON: parse_verdict and renamed_tests. Commits whose
+      parse engine timed out or failed are counted in `parse_incomplete`,
+      never as clean, and are left out of `denominator` and
+      `parse_flag_rate`. FILE labels commits genuine, benign or noise (JSON
+      {COMMIT: LABEL or {\"label\": LABEL}}, or TSV COMMIT, LABEL; a third
+      column is ignored); stdout and OUT give the raw flag rate, the noise
+      rate, the flagged commits still unlabelled and `criterion_4` (noise
+      under 5% of the denominator and nothing unlabelled).
+
+  gate-checks test-integrity fence FILE
+      Print FILE wrapped in a Markdown text fence longer than any backtick
+      run in FILE.
+
+  gate-checks test-integrity approval --head-sha SHA --author LOGIN --reviews-json FILE
+      Exit 0 when FILE contains an active APPROVED review on SHA from a
+      GitHub User other than LOGIN with OWNER, MEMBER or COLLABORATOR
+      association; exit 1 otherwise.
+
+  gate-checks test-integrity merge-group-pr REF [--base REV] [--head REV]
+      Print the pull request number from a GitHub merge-queue head ref
+      (gh-readonly-queue/<base>/pr-<N>-<sha>) and exit 0. With --base REV,
+      also verify that REV..HEAD (or REV..--head) contains one first-parent
+      commit (one pull request in the merge group); exit 1 otherwise.
+";
+
+const DEFAULT_DEADLINE: f64 = 60.0;
+const LABELS: [&str; 3] = ["genuine", "benign", "noise"];
+
+#[derive(Default)]
+struct Io {
+    out: String,
+    err: String,
+}
+
+impl Io {
+    fn say(&mut self, line: &str) {
+        self.out.push_str(line);
+        self.out.push('\n');
+    }
+
+    fn warn(&mut self, line: &str) {
+        self.err.push_str(line);
+        self.err.push('\n');
+    }
+
+    fn usage(&mut self) -> i32 {
+        self.err.push_str(USAGE);
+        self.err.push('\n');
+        2
+    }
+
+    fn crash(&mut self, error: &git::Fail) -> i32 {
+        let message = match error {
+            git::Fail::Timeout(m) | git::Fail::Failed(m) => m,
+        };
+        self.warn(&format!("test-integrity: error: {message}"));
+        1
+    }
+}
+
+fn universal(text: String) -> String {
+    if text.contains('\r') {
+        text.replace("\r\n", "\n").replace('\r', "\n")
+    } else {
+        text
+    }
+}
+
+fn py_int(s: &str) -> Option<i64> {
+    let t = py::strip(s);
+    let digits = t.trim_start_matches(['+', '-']);
+    if digits.starts_with('_') || digits.ends_with('_') || digits.contains("__") {
+        return None;
+    }
+    t.replace('_', "").parse().ok()
+}
+
+fn counts(io: &mut Io, path: &str, summaries: Option<i64>) -> i32 {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            io.warn(&format!(
+                "test-integrity: error: {}",
+                py::os_error(&e, Path::new(path))
+            ));
+            return 1;
+        }
+    };
+    let text = universal(String::from_utf8_lossy(&bytes).into_owned());
+    let (mut run, mut passed, mut found) = (0u64, 0u64, 0i64);
+    let mut invalid = false;
+    let number = |s: &str| s.parse::<u64>().unwrap_or(0);
+    for m in py::finds(
+        crate::re!(r"Summary \[[^\]]*\]\s+(\d+) tests? run: (.*)"),
+        &text,
+        0,
+    ) {
+        found += 1;
+        let n = number(&m[1]);
+        invalid |= n == 0;
+        run += n;
+        match crate::re!(r"^(\d+) passed(?: \([^)]+\))?(?:,|$)").captures(&m[2]) {
+            Some(t) => passed += number(&t[1]),
+            None => invalid = true,
+        }
+    }
+    for m in py::finds(
+        crate::re!(r"test result: (\w+)\. (\d+) passed; (\d+) failed; (\d+) ignored"),
+        &text,
+        0,
+    ) {
+        found += 1;
+        let observed = number(&m[2]) + number(&m[3]);
+        invalid |= &m[1] != "ok" || observed == 0;
+        run += observed;
+        passed += number(&m[2]);
+    }
+    if found == 0 {
+        io.say("test-integrity: inconclusive: no test summary in the output");
+        return 1;
+    }
+    io.say(&format!(
+        "test-integrity: {found} summaries, {run} run, {passed} passed, {} not passed",
+        run as i64 - passed as i64
+    ));
+    if let Some(want) = summaries
+        && found != want
+    {
+        io.say(&format!(
+            "test-integrity: inconclusive: expected {want} summaries, found {found}"
+        ));
+        return 1;
+    }
+    if invalid {
+        io.say("test-integrity: a summary failed or ran zero tests");
+        return 1;
+    }
+    if crate::re!(r"(?m)^error(\[|:)").is_match(&text) {
+        io.say("test-integrity: failed: the output reports an error");
+        return 1;
+    }
+    i32::from(passed != run)
+}
+
+fn as_json(found: &[Finding]) -> J {
+    J::List(
+        found
+            .iter()
+            .map(|f| {
+                J::Obj(vec![
+                    ("kind".into(), J::str(&f.kind)),
+                    ("path".into(), J::str(&f.path)),
+                    ("detail".into(), J::str(&f.detail)),
+                ])
+            })
+            .collect(),
+    )
+}
+
+struct DiffArgs {
+    base: String,
+    json_path: Option<String>,
+    engine: String,
+    deadline: f64,
+    require_parse: bool,
+}
+
+fn parse_diff_args(args: &[String]) -> Option<DiffArgs> {
+    let mut parsed = DiffArgs {
+        base: "origin/main".into(),
+        json_path: None,
+        engine: "auto".into(),
+        deadline: DEFAULT_DEADLINE,
+        require_parse: std::env::var("LANGSPAN_TEST_INTEGRITY_REQUIRE_PARSE").as_deref() == Ok("1"),
+    };
+    let mut index = 0;
+    while index < args.len() {
+        let flag = args[index].as_str();
+        let value = args.get(index + 1);
+        match (flag, value) {
+            ("--base", Some(v)) => parsed.base.clone_from(v),
+            ("--json", Some(v)) => parsed.json_path = Some(v.clone()),
+            ("--engine", Some(v)) if ["auto", "parse", "both", "text"].contains(&v.as_str()) => {
+                parsed.engine.clone_from(v);
+            }
+            ("--deadline", Some(v))
+                if v.split_once('.').map_or(py::is_digits(v), |(a, b)| {
+                    py::is_digits(a) && py::is_digits(b)
+                }) =>
+            {
+                parsed.deadline = v.parse().ok()?;
+            }
+            ("--require-parse", _) => {
+                parsed.require_parse = true;
+                index += 1;
+                continue;
+            }
+            _ => return None,
+        }
+        index += 2;
+    }
+    Some(parsed)
+}
+
+fn write_file(path: &str, text: &str) -> Result<(), String> {
+    std::fs::write(path, text).map_err(|e| py::os_error(&e, Path::new(path)))
+}
+
+fn diff(io: &mut Io, args: &DiffArgs) -> i32 {
+    let start = Instant::now();
+    let since = match git::git(&["merge-base", &args.base, "HEAD"]) {
+        Ok(s) => py::strip(&s).to_string(),
+        Err(e) => return io.crash(&e),
+    };
+    let head = match git::git(&["rev-parse", "HEAD"]) {
+        Ok(s) => py::strip(&s).to_string(),
+        Err(e) => return io.crash(&e),
+    };
+    let result =
+        match engine::evaluate(&since, None, Some(args.deadline), args.require_parse, start) {
+            Ok(r) => r,
+            Err(e) => return io.crash(&e),
+        };
+    let Evaluation {
+        findings,
+        parse,
+        warning,
+        renamed,
+    } = result;
+    if let Some(json_path) = &args.json_path {
+        let renamed_json: Vec<J> = renamed
+            .iter()
+            .map(|(path, from, to)| {
+                J::Obj(vec![
+                    ("path".into(), J::str(path)),
+                    ("from".into(), J::str(from)),
+                    ("to".into(), J::str(to)),
+                ])
+            })
+            .collect();
+        let mut payload = vec![
+            ("base".into(), J::str(&since)),
+            ("head".into(), J::str(&head)),
+            ("findings".into(), as_json(&findings)),
+            ("engine".into(), J::str("parse")),
+            (
+                "parse_verdict".into(),
+                parse.as_deref().map_or(J::Null, as_json),
+            ),
+            ("renamed_tests".into(), J::List(renamed_json)),
+        ];
+        if let Some(w) = warning.as_ref().filter(|w| !w.is_empty()) {
+            payload.push(("engine_warning".into(), J::str(w)));
+        }
+        if let Err(e) = write_file(json_path, &(json::dumps(&J::Obj(payload)) + "\n")) {
+            io.warn(&format!("test-integrity: error: {e}"));
+            return 1;
+        }
+    }
+    for f in &findings {
+        io.say(&format!("test-integrity: {}", f.line));
+    }
+    if findings.is_empty() {
+        io.say(&format!(
+            "test-integrity: no test, assertion, golden file or test selection removed or weakened since {}",
+            since.chars().take(10).collect::<String>()
+        ));
+    }
+    for (path, from, to) in &renamed {
+        io.say(&format!(
+            "test-integrity: renamed test in {path}: {from} -> {to} (same body; not a finding)"
+        ));
+    }
+    let suffix = warning
+        .filter(|w| !w.is_empty())
+        .map_or_else(String::new, |w| format!(" ({w})"));
+    io.say(&format!("test-integrity: engine: parse{suffix}"));
+    i32::from(!findings.is_empty())
+}
+
+enum LabelError {
+    Bad(String),
+    Crash(String),
+}
+
+fn load_labels(path: &str) -> Result<Vec<(String, String)>, LabelError> {
+    let text = py::read_text(Path::new(path)).map_err(LabelError::Bad)?;
+    let is_json = py::lstrip(&text).starts_with('{');
+    let rows: Vec<Vec<J>> = if is_json {
+        let data = json::loads(&text).map_err(LabelError::Bad)?;
+        let J::Obj(items) = data else {
+            return Err(LabelError::Crash("the labels are not a JSON object".into()));
+        };
+        items
+            .into_iter()
+            .map(|(k, v)| {
+                let label = match &v {
+                    J::Obj(_) => v.get("label").cloned().unwrap_or(J::Null),
+                    _ => v.clone(),
+                };
+                vec![J::Str(k), label]
+            })
+            .collect()
+    } else {
+        py::splitlines(&text)
+            .into_iter()
+            .filter(|line| !py::strip(line).is_empty() && !line.starts_with('#'))
+            .map(|line| line.split('\t').map(J::str).collect())
+            .collect()
+    };
+    let mut labels: Vec<(String, String)> = Vec::new();
+    for row in rows {
+        let commit = row.first().cloned().unwrap_or(J::Null);
+        let label = row.get(1).cloned().unwrap_or(J::Null);
+        let label_ok = matches!(&label, J::Str(s) if LABELS.contains(&s.as_str()));
+        if !commit.truthy() || !label_ok {
+            let parts: Vec<String> = row.iter().map(json::repr).collect();
+            let shown = if is_json {
+                format!("({})", parts.join(", "))
+            } else {
+                format!("[{}]", parts.join(", "))
+            };
+            return Err(LabelError::Bad(format!(
+                "{path}: {shown} needs a commit and a label in {}",
+                LABELS.join(", ")
+            )));
+        }
+        let (J::Str(commit), J::Str(label)) = (commit, label) else {
+            return Err(LabelError::Crash("a label commit is not text".into()));
+        };
+        let key = py::strip(&commit).to_string();
+        match labels.iter_mut().find(|(k, _)| *k == key) {
+            Some(slot) => slot.1 = label,
+            None => labels.push((key, label)),
+        }
+    }
+    Ok(labels)
+}
+
+struct SampleArgs {
+    out: String,
+    count: i64,
+    rev: String,
+    deadline: f64,
+    labels: Option<String>,
+}
+
+fn parse_sample_args(args: &[String]) -> Option<SampleArgs> {
+    let first = args.first()?;
+    if first.starts_with("--") {
+        return None;
+    }
+    let mut parsed = SampleArgs {
+        out: first.clone(),
+        count: 50,
+        rev: "origin/main".into(),
+        deadline: 3.0,
+        labels: None,
+    };
+    let mut index = 1;
+    while index < args.len() {
+        let value = args.get(index + 1)?;
+        match args[index].as_str() {
+            "--count" => parsed.count = py_int(value)?,
+            "--rev" => parsed.rev.clone_from(value),
+            "--deadline" => parsed.deadline = py::strip(value).parse().ok()?,
+            "--labels" => parsed.labels = Some(value.clone()),
+            _ => return None,
+        }
+        index += 2;
+    }
+    Some(parsed)
+}
+
+fn round4(x: f64) -> f64 {
+    format!("{x:.4}").parse().unwrap_or(x)
+}
+
+fn py_opt_float(v: Option<f64>) -> String {
+    v.map_or_else(|| "None".into(), json::float_repr)
+}
+
+struct Row {
+    commit: String,
+    subject: String,
+    verdict: Option<usize>,
+    renamed: usize,
+    warning: Option<String>,
+    label: Option<String>,
+}
+
+fn row_json(r: &Row) -> J {
+    J::Obj(vec![
+        ("commit".into(), J::str(&r.commit)),
+        ("subject".into(), J::str(&r.subject)),
+        ("parse_verdict".into(), r.verdict.map_or(J::Null, J::int)),
+        ("renamed_tests".into(), J::int(r.renamed)),
+        ("parse_incomplete".into(), J::Bool(r.verdict.is_none())),
+        ("engine_warning".into(), J::opt_str(r.warning.as_deref())),
+        ("label".into(), J::opt_str(r.label.as_deref())),
+    ])
+}
+
+fn sample_rows(io: &mut Io, args: &SampleArgs, labels: &[(String, String)]) -> Option<Vec<Row>> {
+    let count = args.count.to_string();
+    let listing = match git::git(&[
+        "log",
+        "--first-parent",
+        "--format=%H",
+        "-n",
+        &count,
+        &args.rev,
+        "--",
+        "*.rs",
+    ]) {
+        Ok(s) => s,
+        Err(e) => {
+            io.crash(&e);
+            return None;
+        }
+    };
+    let mut rows: Vec<Row> = Vec::new();
+    for commit in listing.split_whitespace() {
+        let step = (|| {
+            let parents = git::git(&["rev-list", "--parents", "-n", "1", commit])?;
+            let parents: Vec<&str> = parents.split_whitespace().collect();
+            if parents.len() < 2 {
+                return Ok(None);
+            }
+            let result = engine::evaluate(
+                parents[1],
+                Some(commit),
+                Some(args.deadline),
+                false,
+                Instant::now(),
+            )?;
+            let subject = git::git(&["log", "-1", "--format=%s", commit])?;
+            Ok(Some(Row {
+                commit: commit.to_string(),
+                subject: py::strip(&subject).to_string(),
+                verdict: result.parse.as_ref().map(Vec::len),
+                renamed: result.renamed.len(),
+                warning: result.warning,
+                label: labels
+                    .iter()
+                    .find(|(k, _)| commit.starts_with(k.as_str()))
+                    .map(|(_, v)| v.clone()),
+            }))
+        })();
+        match step {
+            Ok(Some(row)) => rows.push(row),
+            Ok(None) => {}
+            Err(e) => {
+                io.crash(&e);
+                return None;
+            }
+        }
+    }
+    Some(rows)
+}
+
+fn sample(io: &mut Io, args: &SampleArgs, labels: &[(String, String)]) -> i32 {
+    let Some(rows) = sample_rows(io, args, labels) else {
+        return 1;
+    };
+    let measured: Vec<&Row> = rows.iter().filter(|r| r.verdict.is_some()).collect();
+    let flagged: Vec<&Row> = measured
+        .iter()
+        .copied()
+        .filter(|r| r.verdict.unwrap_or(0) > 0)
+        .collect();
+    let rate = |n: usize| (!measured.is_empty()).then(|| round4(n as f64 / measured.len() as f64));
+    let opt_float = |v: Option<f64>| v.map_or(J::Null, J::Float);
+    let parse_rate = rate(flagged.len());
+    let noise = flagged
+        .iter()
+        .filter(|r| r.label.as_deref() == Some("noise"))
+        .count();
+    let noise_rate = rate(noise);
+    let unlabelled: Vec<&Row> = flagged
+        .iter()
+        .copied()
+        .filter(|r| r.label.is_none())
+        .collect();
+    let incomplete = rows.len() - measured.len();
+    let criterion = if noise_rate.unwrap_or(0.0) >= 0.05 || measured.is_empty() {
+        "not met"
+    } else if !unlabelled.is_empty() || incomplete > 0 {
+        "undetermined"
+    } else {
+        "met"
+    };
+    let labelled = LABELS
+        .iter()
+        .map(|l| {
+            let n = flagged
+                .iter()
+                .filter(|r| r.label.as_deref() == Some(*l))
+                .count();
+            ((*l).to_string(), J::int(n))
+        })
+        .collect();
+    let unlabelled_json = unlabelled
+        .iter()
+        .map(|r| {
+            J::Obj(vec![
+                ("commit".into(), J::str(&r.commit)),
+                ("subject".into(), J::str(&r.subject)),
+            ])
+        })
+        .collect();
+    let summary = J::Obj(vec![
+        ("rev".into(), J::str(&args.rev)),
+        ("commits".into(), J::int(rows.len())),
+        ("deadline_seconds".into(), J::Float(args.deadline)),
+        ("parse_incomplete".into(), J::int(incomplete)),
+        ("denominator".into(), J::int(measured.len())),
+        ("flagged".into(), J::int(flagged.len())),
+        (
+            "findings".into(),
+            J::Obj(vec![
+                (
+                    "parse_verdict".into(),
+                    J::int(measured.iter().map(|r| r.verdict.unwrap_or(0)).sum()),
+                ),
+                (
+                    "renamed_tests".into(),
+                    J::int(measured.iter().map(|r| r.renamed).sum()),
+                ),
+            ]),
+        ),
+        ("parse_flag_rate".into(), opt_float(parse_rate)),
+        ("raw_flag_rate".into(), opt_float(parse_rate)),
+        ("labelled".into(), J::Obj(labelled)),
+        ("noise_rate".into(), opt_float(noise_rate)),
+        ("unlabelled_flagged".into(), J::List(unlabelled_json)),
+        ("rows".into(), J::List(rows.iter().map(row_json).collect())),
+        ("criterion_4".into(), J::str(criterion)),
+    ]);
+    if let Err(e) = write_file(&args.out, &(json::dumps_indent(&summary, 1) + "\n")) {
+        io.warn(&format!("test-integrity: error: {e}"));
+        return 1;
+    }
+    io.say(&format!(
+        "test-integrity: sampled {} commits; {incomplete} with the parse engine incomplete; of {}: parse flags {} (parse flag rate {}); wrote {}",
+        rows.len(),
+        measured.len(),
+        flagged.len(),
+        py_opt_float(parse_rate),
+        args.out
+    ));
+    io.say(&format!(
+        "test-integrity: raw flag rate {} ({}/{}); noise rate {}; criterion 4 {criterion}",
+        py_opt_float(parse_rate),
+        flagged.len(),
+        measured.len(),
+        py_opt_float(noise_rate)
+    ));
+    for r in unlabelled {
+        io.say(&format!(
+            "test-integrity: needs a label (flagged): {} {}",
+            r.commit.chars().take(10).collect::<String>(),
+            r.subject
+        ));
+    }
+    0
+}
+
+fn fence(io: &mut Io, path: &str) -> i32 {
+    let text = match std::fs::read(path) {
+        Ok(b) => universal(String::from_utf8_lossy(&b).into_owned()),
+        Err(e) => {
+            io.warn(&format!(
+                "test-integrity: cannot read {path}: {}",
+                py::os_error(&e, Path::new(path))
+            ));
+            return 2;
+        }
+    };
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    let body = if text.is_empty() || text.ends_with('\n') {
+        text
+    } else {
+        format!("{text}\n")
+    };
+    io.out.push_str(&format!("{fence}text\n{body}{fence}\n"));
+    0
+}
+
+fn hex_sha(s: &str) -> bool {
+    s.len() == 40
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn text_of(v: Option<&J>) -> Result<String, String> {
+    match v {
+        Some(J::Str(s)) => Ok(s.clone()),
+        Some(v) if v.truthy() => Err("a review field is not text".into()),
+        _ => Ok(String::new()),
+    }
+}
+
+fn approving_humans(reviews: &J, head_sha: &str, author: &str) -> Result<Vec<String>, String> {
+    let target = py::strip(head_sha).to_lowercase();
+    let author = py::strip(author).to_lowercase();
+    if !hex_sha(&target) || author.is_empty() {
+        return Ok(Vec::new());
+    }
+    let J::List(items) = reviews else {
+        return Err("reviews payload must be a JSON array".into());
+    };
+    let mut flat: Vec<&J> = Vec::new();
+    for item in items {
+        match item {
+            J::List(inner) => flat.extend(inner),
+            other => flat.push(other),
+        }
+    }
+    let mut latest: Vec<(String, String, String)> = Vec::new();
+    for review in flat {
+        if !matches!(review, J::Obj(_)) {
+            continue;
+        }
+        if py::strip(&text_of(review.get("commit_id"))?).to_lowercase() != target {
+            continue;
+        }
+        let Some(user @ J::Obj(_)) = review.get("user") else {
+            continue;
+        };
+        if user.get("type") != Some(&J::str("User")) {
+            continue;
+        }
+        let association = py::strip(&text_of(review.get("author_association"))?).to_uppercase();
+        if !["OWNER", "MEMBER", "COLLABORATOR"].contains(&association.as_str()) {
+            continue;
+        }
+        let login = py::strip(&text_of(user.get("login"))?).to_string();
+        let lower = login.to_lowercase();
+        if login.is_empty() || lower == author || lower.ends_with("[bot]") {
+            continue;
+        }
+        let state = text_of(review.get("state"))?.to_uppercase();
+        if ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].contains(&state.as_str()) {
+            match latest.iter_mut().find(|(k, _, _)| *k == lower) {
+                Some(slot) => {
+                    slot.1 = login;
+                    slot.2 = state;
+                }
+                None => latest.push((lower, login, state)),
+            }
+        }
+    }
+    let mut approvers: Vec<String> = latest
+        .into_iter()
+        .filter(|(_, _, s)| s == "APPROVED")
+        .map(|(_, l, _)| l)
+        .collect();
+    approvers.sort();
+    Ok(approvers)
+}
+
+fn approval(io: &mut Io, args: &[String]) -> i32 {
+    let (mut head_sha, mut author, mut reviews_path) = (None, None, None);
+    let mut index = 0;
+    while index < args.len() {
+        let value = args.get(index + 1).cloned();
+        match (args[index].as_str(), value) {
+            ("--head-sha", Some(v)) => head_sha = Some(v),
+            ("--author", Some(v)) => author = Some(v),
+            ("--reviews-json", Some(v)) => reviews_path = Some(v),
+            _ => return io.usage(),
+        }
+        index += 2;
+    }
+    let (Some(head_sha), Some(author), Some(reviews_path)) = (head_sha, author, reviews_path)
+    else {
+        return io.usage();
+    };
+    if head_sha.is_empty() || author.is_empty() || reviews_path.is_empty() {
+        return io.usage();
+    }
+    let head_sha = py::strip(&head_sha).to_lowercase();
+    if !hex_sha(&head_sha) {
+        return io.usage();
+    }
+    let author = py::strip(&author).to_string();
+    let evaluated = py::read_text(Path::new(&reviews_path))
+        .and_then(|text| json::loads(&text))
+        .and_then(|reviews| approving_humans(&reviews, &head_sha, &author));
+    let short: String = head_sha.chars().take(10).collect();
+    match evaluated {
+        Err(e) => {
+            io.warn(&format!(
+                "test-integrity: cannot evaluate reviews in {reviews_path}: {e}"
+            ));
+            2
+        }
+        Ok(approvers) if !approvers.is_empty() => {
+            io.say(&format!(
+                "test-integrity: approved on {short} by {}",
+                approvers.join(", ")
+            ));
+            0
+        }
+        Ok(_) => {
+            io.say(&format!("test-integrity: no human approval on {short}"));
+            1
+        }
+    }
+}
+
+fn merge_group_pr(io: &mut Io, args: &[String]) -> i32 {
+    let Some(head_ref) = args.first().filter(|a| !a.starts_with("--")) else {
+        return io.usage();
+    };
+    let (mut base, mut head) = (None, "HEAD".to_string());
+    let mut index = 1;
+    while index < args.len() {
+        match (args[index].as_str(), args.get(index + 1)) {
+            ("--base", Some(v)) => base = Some(v.clone()),
+            ("--head", Some(v)) => head.clone_from(v),
+            _ => return io.usage(),
+        }
+        index += 2;
+    }
+    let pr = regex::Regex::new(r"^(?:refs/heads/)?gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]+$")
+        .ok()
+        .and_then(|re| {
+            re.captures(py::strip(head_ref))
+                .map(|c| c[1].trim_start_matches('0').to_string())
+        })
+        .map(|digits| {
+            if digits.is_empty() {
+                "0".into()
+            } else {
+                digits
+            }
+        });
+    let Some(pr) = pr else {
+        io.warn(&format!(
+            "test-integrity: merge_group ref names no pull request: {head_ref}"
+        ));
+        return 1;
+    };
+    if let Some(base) = base {
+        let argv = git::args(
+            &[
+                "git",
+                "--no-optional-locks",
+                "-c",
+                "core.attributesFile=/dev/null",
+            ],
+            &["rev-list", "--first-parent", &format!("{base}..{head}")],
+        );
+        let out = match git::run(&argv, None) {
+            Ok(o) => o,
+            Err(e) => return io.crash(&e),
+        };
+        let short = |s: &str| s.chars().take(10).collect::<String>();
+        if out.code != 0 {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let detail = py::strip(&stderr);
+            let detail = if detail.is_empty() {
+                git::called_process_error(&argv, out.code)
+                    .trim_start_matches("CalledProcessError: ")
+                    .to_string()
+            } else {
+                detail.to_string()
+            };
+            io.warn(&format!(
+                "test-integrity: cannot inspect merge_group commits {base}..{head}: {detail}"
+            ));
+            return 1;
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let commits = py::splitlines(&stdout)
+            .into_iter()
+            .filter(|l| !py::strip(l).is_empty())
+            .count();
+        if commits > 1 {
+            io.warn(&format!(
+                "test-integrity: merge_group contains {commits} pull requests between {} and {}; only single-PR merge groups are supported",
+                short(&base),
+                short(&head)
+            ));
+            return 1;
+        }
+        if commits == 0 {
+            io.warn(&format!(
+                "test-integrity: merge_group contains no commits between {} and {}",
+                short(&base),
+                short(&head)
+            ));
+            return 1;
+        }
+    }
+    io.say(&pr);
+    0
+}
+
+fn dispatch(io: &mut Io, argv: &[String]) -> i32 {
+    match argv.first().map(String::as_str) {
+        Some("counts") if argv.len() >= 2 => {
+            let summaries = match argv.iter().position(|a| a == "--summaries") {
+                Some(i) => match argv.get(i + 1).and_then(|v| py_int(v)) {
+                    Some(n) => Some(n),
+                    None => {
+                        io.warn("test-integrity: error: --summaries needs an integer");
+                        return 1;
+                    }
+                },
+                None => None,
+            };
+            counts(io, &argv[1], summaries)
+        }
+        Some("diff") => {
+            let Some(parsed) = parse_diff_args(&argv[1..]) else {
+                return io.usage();
+            };
+            if parsed.engine == "text" {
+                io.warn("test-integrity: the text engine was retired; the parse engine is the only Rust engine (drop --engine, which is a no-op alias for one release)");
+                return 2;
+            }
+            diff(io, &parsed)
+        }
+        Some("sample") => {
+            let Some(parsed) = parse_sample_args(&argv[1..]) else {
+                return io.usage();
+            };
+            let labels = match &parsed.labels {
+                Some(path) => match load_labels(path) {
+                    Ok(l) => l,
+                    Err(LabelError::Crash(e)) => {
+                        io.warn(&format!("test-integrity: error: {e}"));
+                        return 1;
+                    }
+                    Err(LabelError::Bad(e)) => {
+                        io.warn(&format!("test-integrity: cannot read the labels: {e}"));
+                        return 2;
+                    }
+                },
+                None => Vec::new(),
+            };
+            sample(io, &parsed, &labels)
+        }
+        Some("fence") if argv.len() == 2 => fence(io, &argv[1]),
+        Some("approval") => approval(io, &argv[1..]),
+        Some("merge-group-pr") => merge_group_pr(io, &argv[1..]),
+        _ => io.usage(),
+    }
+}
+
+pub fn main(args: &[String]) -> i32 {
+    let mut io = Io::default();
+    let code = dispatch(&mut io, args);
+    py::emit(&io.out, &io.err);
+    code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_requires_every_summary_green() {
+        let dir = std::env::temp_dir().join(format!("ti-counts-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let log = dir.join("log");
+        let _ = std::fs::write(
+            &log,
+            "Summary [ 1.0s] 3 tests run: 3 passed, 0 skipped\r\ntest result: ok. 2 passed; 0 failed; 0 ignored\n",
+        );
+        let path = log.to_string_lossy().into_owned();
+        let mut io = Io::default();
+        assert_eq!(counts(&mut io, &path, Some(2)), 0);
+        assert_eq!(
+            io.out,
+            "test-integrity: 2 summaries, 5 run, 5 passed, 0 not passed\n"
+        );
+        let mut io = Io::default();
+        assert_eq!(counts(&mut io, &path, Some(3)), 1);
+        let mut io = Io::default();
+        assert_eq!(
+            counts(&mut io, &dir.join("absent").to_string_lossy(), None),
+            1
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_test_run_that_ran_nothing_is_not_green() {
+        let dir = std::env::temp_dir().join(format!("ti-nothing-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let cases = [
+            (
+                "Summary [   1.2s] 0 tests run: 0 passed, 3 skipped\n",
+                false,
+            ),
+            (
+                "Summary [   1.2s] 12 tests run: 11 passed, 1 failed, 0 skipped\n",
+                false,
+            ),
+            (
+                "Summary [65s] 218 tests run: 218 passed (1 slow), 0 skipped\n",
+                true,
+            ),
+            (
+                "Summary [65s] 218 tests run: 217 passed (1 slow), 1 failed, 0 skipped\n",
+                false,
+            ),
+            ("no summary at all\n", false),
+            (
+                "test result: ok. 1 passed; 0 failed; 0 ignored\nSummary [1s] 0 tests run: 0 passed, 2 skipped\n",
+                false,
+            ),
+            (
+                "test result: FAILED. 1 passed; 0 failed; 0 ignored\n",
+                false,
+            ),
+            (
+                "Summary [   1.2s] 12 tests run: 12 passed, 0 skipped\n",
+                true,
+            ),
+            (
+                "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured\n",
+                true,
+            ),
+        ];
+        for (n, (output, green)) in cases.iter().enumerate() {
+            let file = dir.join(format!("run-{n}.txt"));
+            let _ = std::fs::write(&file, output);
+            let mut io = Io::default();
+            let code = counts(&mut io, &file.to_string_lossy(), None);
+            let want = if *green { 0 } else { 1 };
+            assert_eq!(code, want, "{output:?}: {}{}", io.out, io.err);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn approvals_take_each_reviewers_latest_state() {
+        let sha = "a".repeat(40);
+        let reviews = json::loads(&format!(
+            r#"[[{{"commit_id": "{sha}", "user": {{"type": "User", "login": "Bo"}}, "author_association": "MEMBER", "state": "APPROVED"}}],
+               {{"commit_id": "{sha}", "user": {{"type": "User", "login": "al"}}, "author_association": "OWNER", "state": "approved"}},
+               {{"commit_id": "{sha}", "user": {{"type": "User", "login": "al"}}, "author_association": "OWNER", "state": "DISMISSED"}}]"#
+        ))
+        .unwrap_or(J::Null);
+        assert_eq!(
+            approving_humans(&reviews, &sha, "me"),
+            Ok(vec!["Bo".to_string()])
+        );
+    }
+
+    #[test]
+    fn the_default_deadline_is_sixty_seconds() {
+        let parsed = parse_diff_args(&[]).map(|a| a.deadline);
+        assert_eq!(parsed, Some(60.0));
+        let parsed = parse_diff_args(&["--deadline".into(), "3.0".into()]).map(|a| a.deadline);
+        assert_eq!(parsed, Some(3.0));
+    }
+
+    #[test]
+    fn bad_arguments_exit_two() {
+        for argv in [
+            vec!["diff", "--deadline", "soon"],
+            vec!["setup"],
+            vec![
+                "approval",
+                "--head-sha",
+                "xyz",
+                "--author",
+                "a",
+                "--reviews-json",
+                "f",
+            ],
+            vec!["sample", "--count", "3"],
+        ] {
+            let argv: Vec<String> = argv.into_iter().map(String::from).collect();
+            let mut io = Io::default();
+            assert_eq!(dispatch(&mut io, &argv), 2);
+        }
+    }
+}

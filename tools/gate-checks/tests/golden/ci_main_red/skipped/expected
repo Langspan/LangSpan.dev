@@ -1,0 +1,8 @@
+exit 0
+@@@@ stdout
+The macOS check ended with 'skipped': nothing to report.
+@@@@ stderr
+@@@@ argv
+@@@@ body
+@@@@ summary
+The macOS check ended with 'skipped': nothing to report.

@@ -1,0 +1,20 @@
+exit 0
+@@@@ stdout
+Asked rerun-failed.yml to rerun the failed jobs of run 200 once, so no issue is opened: every test passed and macOS tests 2 failed on GitHub's infrastructure: `##[error]Failed to CreateArtifact: Unable to make request: ETIMEDOUT`. The rerun reports again, and opens the issue if it fails too.
+@@@@ stderr
+@@@@ argv
+gh [api] [repos/o/r/actions/runs/200]
+gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: macOS checks failing on main" in:title] [--json] [number,title] [--limit] [20]
+gh [run] [download] [200] [--repo] [o/r] [--pattern] [junit-macos-*] [--dir] [DIR]
+gh [api] [repos/o/r/actions/runs/200/jobs?per_page=100]
+gh [api] [--help]
+gh [api] [repos/o/r/actions/jobs/2/logs] [--allow-escape-sequences]
+gh [api] [repos/o/r/actions/jobs/3/logs] [--allow-escape-sequences]
+gh [api] [repos/o/r/actions/workflows/check.yml/runs?branch=main&event=push&status=completed&per_page=20&created=%3C2026-11-27T10:00:00Z]
+gh [api] [repos/o/r/actions/runs/199/jobs?per_page=100]
+gh [api] [repos/o/r/actions/runs/198/jobs?per_page=100]
+gh [api] [repos/o/r/compare/c0ffee0000000000000000000000000000000001...c0ffee0000000000000000000000000000000003]
+gh [workflow] [run] [rerun-failed.yml] [--repo] [o/r] [--ref] [main] [-f] [run_id=200]
+@@@@ body
+@@@@ summary
+Asked rerun-failed.yml to rerun the failed jobs of run 200 once, so no issue is opened: every test passed and macOS tests 2 failed on GitHub's infrastructure: `##[error]Failed to CreateArtifact: Unable to make request: ETIMEDOUT`. The rerun reports again, and opens the issue if it fails too.

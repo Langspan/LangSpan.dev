@@ -1,0 +1,8 @@
+PLATFORM=macOS
+RUN_ID=200
+REPO=o/r
+SERVER_URL=https://github.com
+RESULT=failure
+DRY_RUN=false
+WORKFLOW=macos-postmerge.yml
+TESTED_SHA=c0ffee0000000000000000000000000000000003

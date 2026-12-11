@@ -1,0 +1,44 @@
+exit 0
+@@@@ stdout
+Opened https://github.com/o/r/issues/7
+@@@@ stderr
+@@@@ argv
+gh [api] [repos/o/r/actions/runs/200]
+gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: Linux checks failing on main" in:title] [--json] [number,title] [--limit] [20]
+gh [run] [download] [200] [--repo] [o/r] [--pattern] [junit-linux-*] [--dir] [DIR]
+gh [api] [repos/o/r/actions/runs/200/jobs?per_page=100]
+gh [api] [--help]
+gh [api] [repos/o/r/actions/jobs/4/logs] [--allow-escape-sequences]
+gh [api] [repos/o/r/actions/jobs/5/logs] [--allow-escape-sequences]
+gh [api] [repos/o/r/actions/workflows/check.yml/runs?branch=main&event=push&status=completed&per_page=20&created=%3C2026-11-27T10:00:00Z]
+gh [label] [create] [main-red] [--repo] [o/r] [--force] [--color] [B60205] [--description] [A check is failing on main]
+gh [issue] [create] [--repo] [o/r] [--title] [main-red: Linux checks failing on main] [--label] [main-red] [--body-file] [-]
+@@@@ body
+The Linux checks ended with failure on main at [`c0ffee0`](https://github.com/o/r/commit/c0ffee0000000000000000000000000000000003).
+
+Run: https://github.com/o/r/actions/runs/200
+
+### Failing jobs
+
+- [Linux build](https://github.com/o/r/actions/runs/200/job/4): failure
+- [Linux](https://github.com/o/r/actions/runs/200/job/5): failure
+
+### Failed tests
+
+No failed test was recorded: the job failed outside the tests, or stopped before their report. The failing jobs' logs say where.
+
+### First error lines
+
+No error line was found in the logs.
+
+Could not read the log of Linux build: gh stub: HTTP 404: no fixture api/repos_o_r_actions_jobs_4_logs
+
+Could not read the log of Linux: gh stub: HTTP 404: no fixture api/repos_o_r_actions_jobs_5_logs
+
+### Merged since the last green run
+
+No green Linux run on main among the last 20, so the commits since are not listed.
+
+Nothing is reverted automatically. Until this issue closes, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. This issue closes when Linux is green on main again.
+@@@@ summary
+Opened https://github.com/o/r/issues/7

@@ -1,0 +1,8 @@
+exit 1
+@@@@ stdout
+@@@@ stderr
+ci-main-red: gh api repos/o/r/actions/runs/200 exited 1: noise line. The run's log says which call failed; re-run the job once GitHub answers.
+@@@@ argv
+gh [api] [repos/o/r/actions/runs/200]
+@@@@ body
+@@@@ summary

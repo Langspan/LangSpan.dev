@@ -1,0 +1,10 @@
+exit 0
+@@@@ stdout
+Dry run: would close #7 with: macOS is green on main again at c0ffee0000000000000000000000000000000003: https://github.com/o/r/actions/runs/200. Closing.
+@@@@ stderr
+@@@@ argv
+gh [api] [repos/o/r/actions/runs/200]
+gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: macOS checks failing on main" in:title] [--json] [number,title] [--limit] [20]
+@@@@ body
+@@@@ summary
+Dry run: would close #7 with: macOS is green on main again at c0ffee0000000000000000000000000000000003: https://github.com/o/r/actions/runs/200. Closing.

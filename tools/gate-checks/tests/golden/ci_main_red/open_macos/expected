@@ -1,0 +1,67 @@
+exit 0
+@@@@ stdout
+Opened https://github.com/o/r/issues/7
+@@@@ stderr
+@@@@ argv
+gh [api] [repos/o/r/actions/runs/200]
+gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: macOS checks failing on main" in:title] [--json] [number,title] [--limit] [20]
+gh [run] [download] [200] [--repo] [o/r] [--pattern] [junit-macos-*] [--dir] [DIR]
+gh [api] [repos/o/r/actions/runs/200/jobs?per_page=100]
+gh [api] [--help]
+gh [api] [repos/o/r/actions/jobs/2/logs] [--allow-escape-sequences]
+gh [api] [repos/o/r/actions/jobs/3/logs] [--allow-escape-sequences]
+gh [api] [repos/o/r/actions/workflows/check.yml/runs?branch=main&event=push&status=completed&per_page=20&created=%3C2026-11-27T10:00:00Z]
+gh [api] [repos/o/r/actions/runs/199/jobs?per_page=100]
+gh [api] [repos/o/r/actions/runs/198/jobs?per_page=100]
+gh [api] [repos/o/r/compare/c0ffee0000000000000000000000000000000001...c0ffee0000000000000000000000000000000003]
+gh [label] [create] [main-red] [--repo] [o/r] [--force] [--color] [B60205] [--description] [A check is failing on main]
+gh [issue] [create] [--repo] [o/r] [--title] [main-red: macOS checks failing on main] [--label] [main-red] [--body-file] [-]
+@@@@ body
+The macOS checks ended with failure on main at [`c0ffee0`](https://github.com/o/r/commit/c0ffee0000000000000000000000000000000003).
+
+Run: https://github.com/o/r/actions/runs/200
+
+### Failing jobs
+
+- [macOS tests 2](https://github.com/o/r/actions/runs/200/job/2): failure
+- [macOS](https://github.com/o/r/actions/runs/200/job/3): failure
+
+### Failed tests
+
+- `cli_golden every_option_against_every_command`
+
+### First error lines
+
+Log text from the jobs, quoted as data:
+
+~~~~text
+--- macOS tests 2
+FAIL [   2.001s] cli_golden every_option_against_every_command
+thread 'every_option_against_every_command' panicked at tests/cli_golden.rs:40:5:
+error: ~~ a fence in the log closes nothing
+error: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+error: repeated failure 0
+error: repeated failure 1
+error: repeated failure 2
+error: repeated failure 3
+error: repeated failure 4
+error: repeated failure 5
+error: repeated failure 6
+error: repeated failure 7
+error: repeated failure 8
+error: repeated failure 9
+error: repeated failure 10
+~~~~
+
+More error lines are in the job logs.
+
+### Merged since the last green run
+
+Since the last green macOS run on main, [run 198](https://github.com/o/r/actions/runs/198) at `c0ffee0`:
+
+- #501 `feat: a thing (#501)`
+- #502 `fix: ping @someone about x (#298) (#502)`
+
+macOS runs after merge (macos-postmerge.yml), so no landing gate ran it. Nothing is reverted automatically. Until this issue closes, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. This issue closes when macOS is green on main again.
+@@@@ summary
+Opened https://github.com/o/r/issues/7

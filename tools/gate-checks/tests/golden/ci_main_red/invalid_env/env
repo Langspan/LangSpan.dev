@@ -1,0 +1,6 @@
+PLATFORM=macOS
+RESULT=failure
+RUN_ID=200; rm -rf /
+REPO=o/r
+SERVER_URL=https://github.com
+DRY_RUN=true

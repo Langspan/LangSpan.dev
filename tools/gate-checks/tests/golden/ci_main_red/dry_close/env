@@ -1,0 +1,6 @@
+PLATFORM=macOS
+RUN_ID=200
+REPO=o/r
+SERVER_URL=https://github.com
+RESULT=success
+DRY_RUN=true

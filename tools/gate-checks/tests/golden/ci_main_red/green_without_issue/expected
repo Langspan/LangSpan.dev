@@ -1,0 +1,10 @@
+exit 0
+@@@@ stdout
+Linux is green and no main-red issue is open.
+@@@@ stderr
+@@@@ argv
+gh [api] [repos/o/r/actions/runs/200]
+gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: Linux checks failing on main" in:title] [--json] [number,title] [--limit] [20]
+@@@@ body
+@@@@ summary
+Linux is green and no main-red issue is open.

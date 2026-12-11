@@ -1,0 +1,7 @@
+exit 1
+@@@@ stdout
+@@@@ stderr
+ci-main-red: RUN_ID='200; rm -rf /' is not valid; the main-red jobs set it
+@@@@ argv
+@@@@ body
+@@@@ summary

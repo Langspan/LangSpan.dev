@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="ci" tests="1" failures="0" errors="0">
+  <testsuite name="cli_golden" tests="1" failures="0" errors="0">
+    <testcase name="help_is_pinned" classname="cli_golden" time="0.1"/>
+  </testsuite>
+</testsuites>
