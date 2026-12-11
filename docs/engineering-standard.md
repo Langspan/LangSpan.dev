@@ -53,13 +53,13 @@ Pursue one measurable objective through the simplest correct change, starting fr
 | Principle | Mandatory agent behavior | Acceptance criterion |
 | --- | --- | --- |
 | Ambitious objectives | Challenge an assumed limit. | Convention: a reviewer judges whether the outcome matters; record the baseline and target. |
-| Hill climbing | Baseline, experiment, measure, keep improvements, repeat. | `benchmarks/hot-path/bench.py` for hook latency; keep unsuccessful runs. |
+| Hill climbing | Baseline, experiment, measure, keep improvements, repeat. | `tests/hot_path_bench/bench.rs` for hook latency; keep unsuccessful runs. |
 | Empirical verification | Fix success before work begins, as an executable check on named inputs. | Convention: a reviewer judges whether the measure fits the objective. |
 | Adversarial verification | Have an independent agent try to disprove the result. | Convention: independence needs review. |
 | Research persistence | Keep a failed hypothesis and try a different method within budget. | Convention: a reviewer judges whether the alternative is different. |
 | First-principles investigation | Start from source, raw measurements and reproducible failures. | Convention: provenance needs review. |
 | Constraint preservation | Define correctness and security before optimizing. | `tests/protocol.rs` for wire contracts; reject gains that weaken a check. |
-| Architectural leverage | Remove work before speeding up the rest. | Compare end to end with `benchmarks/hot-path/bench.py`. |
+| Architectural leverage | Remove work before speeding up the rest. | Compare end to end with `tests/hot_path_bench/bench.rs`. |
 | Historical regression mining | Turn past failures into a regression corpus. | Convention: no tool inventories past defects. |
 | Invariant discovery | Write down each assumption; prove it or find a counterexample. | `crates/langspan-core/tests/properties.rs` and `tests/parser_properties.rs`. |
 | Constructive research assumptions | Assume a large gain exists to drive a search; never report the assumption. | Convention: only an independent check settles it. |
@@ -110,7 +110,7 @@ Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story
 | Coyote time | Tolerate timing error and retries; replay with the original identity; expiry stays authoritative. | Drop an acknowledgment, retry, assert one effect; see `tests/spool.rs`. |
 | Hitstop | Give a consequential action a brief, distinct response without blocking input. | Convention: a reviewer judges whether the feedback is noticeable. |
 | Impact frame | A change that needs attention breaks the routine pattern; routine refreshes stay quiet. | Convention: a reviewer judges the interruption's importance. |
-| Perceived latency | Cut elapsed time first, then show real progress. | `benchmarks/hot-path/bench.py`. |
+| Perceived latency | Cut elapsed time first, then show real progress. | `tests/hot_path_bench/bench.rs`. |
 | Optimistic UI | Separate requested, pending and confirmed; "landed" means a confirmed ref update. | `tests/landing.rs`. |
 | Graceful degradation | Isolate a failure and name what is lost; protected writes keep their policy. | `tests/spool.rs`. |
 | Progressive disclosure | Show what the current decision needs, without hiding a consequential risk. | `tests/setup/guide.rs`. |

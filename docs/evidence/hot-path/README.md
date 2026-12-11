@@ -9,7 +9,7 @@ show them above the machine's load.
 
 ## Method
 
-[`benchmarks/hot-path/bench.py`](../../../benchmarks/hot-path/bench.py) builds
+[`tests/hot_path_bench/bench.rs`](../../../tests/hot_path_bench/bench.rs) builds
 a Git repository of 20,000 committed files with 300 of them changed, starts a
 real coordinator, and has 20 peer sessions each hold an edit. It then times
 each path as one real child process, from spawn to exit:
@@ -28,11 +28,14 @@ timeout, and its time stays in the samples. Given `--langspan` more than once,
 it runs each build against its own repository and coordinator and alternates
 their samples, so each build runs under the same machine load.
 
-Run it with a release build and a short base directory:
+Run it with a release build. The flags are read from
+`LANGSPAN_HOT_PATH_BENCH`; `--base` defaults to a short scratch directory, and
+`--out FILE` also writes the report to a file. The runs below used the same
+benchmark as a Python script, `benchmarks/hot-path/bench.py`, until December 2026.
 
 ```sh
-python3 -I -B benchmarks/hot-path/bench.py \
-  --langspan target/release/langspan --base DIR --samples 40
+LANGSPAN_HOT_PATH_BENCH='--langspan target/release/langspan --samples 40' \
+  cargo nextest run --test hot_path_bench --run-ignored only --no-capture hot_path_at_full_size
 ```
 
 ## Hardware and load

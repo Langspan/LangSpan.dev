@@ -8,7 +8,7 @@ This file records that latency.
 
 ## Method
 
-[`benchmarks/hot-path/notice_latency.py`](../../../benchmarks/hot-path/notice_latency.py)
+[`tests/hot_path_bench/notice.rs`](../../../tests/hot_path_bench/notice.rs)
 starts a real coordinator with a workspace and two sessions, then sends three
 requests per sample over its Unix socket, each on a connection of its own:
 
@@ -25,9 +25,12 @@ so a hook's own process start (about 6 ms at the median, in
 `*-rows.jsonl` keeps one row per sample.
 
 ```sh
-python3 -I -B benchmarks/hot-path/notice_latency.py \
-  --langspan target/release/langspan --base DIR --samples 1000 --rows
+LANGSPAN_NOTICE_LATENCY_BENCH='--langspan target/release/langspan --samples 1000 --rows' \
+  cargo nextest run --test hot_path_bench --run-ignored only --no-capture notice_latency_at_full_size
 ```
+
+The runs below used the same benchmark as a Python script,
+`benchmarks/hot-path/notice_latency.py`, until December 2026.
 
 ## Hardware and version
 

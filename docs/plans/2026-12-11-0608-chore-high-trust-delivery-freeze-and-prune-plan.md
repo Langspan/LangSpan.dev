@@ -268,7 +268,7 @@ These start only when a product feature needs them. Status is from trunk 7822fc3
 |---|---|---|---|
 | Disallowed APIs | gate-checks hard-bans git, SQL and network, and ratchets process, sleep, `SystemTime::now` and stdout. No `clippy.toml` exists. | A core-only `crates/langspan-core/clippy.toml` banning clocks, sleep, `HashMap`/`HashSet` and fs. | `crates/langspan-core/clippy.toml` |
 | `[workspace.lints]` and `#[expect(reason)]` | Five copied `[lints]` tables, 186 `#[allow`, 0 `#[expect`. | Consolidate the tables and require `reason=` through `suppressions.rs` at Tier 1. | `Cargo.toml`, `tools/gate-checks/src/rules/suppressions.rs` |
-| Deterministic perf budgets | `benchmarks/hot-path/bench.py` is wall-clock only. | An instruction-count bench on the `langspan-core` decision path with a budget file. | `crates/langspan-core/benches/` |
+| Deterministic perf budgets | `tests/hot_path_bench/bench.rs` is wall-clock only. | An instruction-count bench on the `langspan-core` decision path with a budget file. | `crates/langspan-core/benches/` |
 | Warm worktrees (#1249) | Check checkouts are cold (`src/checks/integrate.rs` `with_checkout`). | A per-lane target cloned from a warm one with APFS clonefile; never share a live target. | `src/checks/integrate.rs` |
 | Claim fencing (#1197) | The per-task claim `epoch` is never shown to callers. | Return `claim_epoch` on claim and refuse verify/done on a mismatch. | `crates/langspan-core/src/ledger.rs` |
 | Windows cross-check | Native `windows.yml` runs but is not required. | `cargo check --target x86_64-pc-windows-msvc` in the Linux lint job. | `.github/workflows/check.yml` |

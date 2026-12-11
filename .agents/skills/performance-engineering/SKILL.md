@@ -33,9 +33,10 @@ Evidence-bound verification and UX-004 Perceived latency.
    wall-clock time including waits, CPU, memory or cost. If the target is a
    stretch goal, write down the assumed limit it challenges.
 2. **Measure the baseline** with the benchmark for that path, such as
-   `python3 -I -B benchmarks/hot-path/bench.py --langspan BASE_BIN --langspan
-   CANDIDATE_BIN --base SCRATCH_DIR` for hook admission, which interleaves the
-   builds it is given. Keep raw
+   `LANGSPAN_HOT_PATH_BENCH='--langspan BASE_BIN --langspan CANDIDATE_BIN --rows'
+   cargo nextest run --test hot_path_bench --run-ignored only --no-capture
+   hot_path_at_full_size` for hook admission, which interleaves the builds it
+   is given. Keep raw
    rows, failed runs and timeouts, not only a summary.
 3. **Profile the whole path** before touching code: CPU, allocation,
    subprocesses, file and socket I/O, SQLite query plans (`EXPLAIN QUERY
@@ -76,7 +77,7 @@ Answer each question with evidence, or the number isn't ready:
 
 ## Tools
 
-- `benchmarks/hot-path/bench.py` and the other benchmarks in `benchmarks/`.
+- `tests/hot_path_bench/bench.rs` and the benchmarks in `benchmarks/`.
 - A platform profiler (`perf`, Instruments, `cargo flamegraph`) if it is
   installed; check before relying on one.
 
