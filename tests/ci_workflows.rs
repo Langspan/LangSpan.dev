@@ -2251,6 +2251,102 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
     );
 }
 
+const FAKE_GH_PR_HEAD: &str = r#"#!/bin/sh
+if [ "$*" = "api repos/acme/shop/pulls/17 --jq .head.sha" ] && [ -n "${FAKE_PR_HEAD:-}" ]; then
+  echo "$FAKE_PR_HEAD"
+  exit 0
+fi
+echo "stub gh: unexpected $*" >&2
+exit 1
+"#;
+
+#[test]
+fn a_platform_check_passes_with_a_notice_only_when_a_newer_head_superseded_its_cancelled_run() {
+    let dir = temp_dir("shard-superseded");
+    fs::create_dir_all(dir.join("bin")).unwrap();
+    support::write_executable(dir.join("bin/gh"), FAKE_GH_PR_HEAD);
+    let path = format!(
+        "{}:{}",
+        dir.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let (run_head, newer) = ("a".repeat(40), "b".repeat(40));
+    let check = |event: &str, build: &str, lint: &str, tests: &str, pr_head: &str| {
+        let env = [
+            ("PATH", path.as_str()),
+            ("EVENT", event),
+            ("CODE", "true"),
+            ("BUILD", build),
+            ("LINT", lint),
+            ("TESTS", tests),
+            ("GH_REPO", "acme/shop"),
+            ("GH_TOKEN", "dummy"),
+            ("PR_NUMBER", "17"),
+            ("RUN_HEAD", run_head.as_str()),
+            ("FAKE_PR_HEAD", pr_head),
+        ];
+        let output = Command::new("bash")
+            .arg(root().join("scripts/ci-shard-results.sh"))
+            .arg(dir.join("junit"))
+            .env_remove("GITHUB_OUTPUT")
+            .env_remove("GITHUB_STEP_SUMMARY")
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
+        (
+            output.status.success(),
+            String::from_utf8(output.stdout).unwrap() + &String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    for (build, lint, tests) in [
+        ("cancelled", "success", "skipped"),
+        ("success", "cancelled", "skipped"),
+        ("cancelled", "cancelled", "cancelled"),
+    ] {
+        let (passed, text) = check("pull_request", build, lint, tests, &newer);
+        assert!(passed, "{build}/{lint}/{tests}: {text}");
+        assert!(
+            text.contains(&format!("superseded by {newer}")) && text.contains("nothing to judge"),
+            "{text}"
+        );
+    }
+    for (event, build, lint, pr_head) in [
+        ("pull_request", "cancelled", "success", run_head.as_str()),
+        ("pull_request", "failure", "cancelled", newer.as_str()),
+        ("pull_request", "cancelled", "failure", newer.as_str()),
+        ("pull_request", "cancelled", "success", ""),
+        ("pull_request", "cancelled", "success", "not-a-commit"),
+        ("promotion", "cancelled", "success", newer.as_str()),
+        ("merge_group", "cancelled", "success", newer.as_str()),
+        ("push", "cancelled", "success", newer.as_str()),
+    ] {
+        let (passed, text) = check(event, build, lint, "skipped", pr_head);
+        assert!(
+            !passed,
+            "{event} {build}/{lint} with head '{pr_head}': {text}"
+        );
+        assert!(!text.contains("superseded"), "{text}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_required_checks_can_read_whether_a_newer_head_superseded_their_run() {
+    let text = workflow("check.yml");
+    for id in ["linux-result", "macos-result"] {
+        let result = job(&text, id);
+        for line in [
+            "\n      pull-requests: read\n",
+            "          GH_TOKEN: ${{ github.token }}\n",
+            "          GH_REPO: ${{ github.repository }}\n",
+            "          PR_NUMBER: ${{ github.event.pull_request.number }}\n",
+            "          RUN_HEAD: ${{ github.event.pull_request.head.sha }}\n",
+        ] {
+            assert!(result.contains(line), "{id} lacks {line}");
+        }
+    }
+}
+
 /// The self-hosted runner for a trusted event, GitHub's standard runner
 /// for a pull request from a fork (docs/development-process.md#self-hosted-runner).
 const TRUSTED_RUNNER: &str = "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('[\"self-hosted\",\"langspan-trusted\"]') || 'ubuntu-24.04'";

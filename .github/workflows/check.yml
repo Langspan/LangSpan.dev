@@ -500,7 +500,8 @@ jobs:
   # job and every shard passed, or when no shard was meant to run (a pull
   # request's fast lane, or a change that touches no code). It runs
   # whatever they ended with, so a failed, cancelled or timed-out part
-  # fails it rather than leaving it skipped. It names the shards' flaky
+  # fails it rather than leaving it skipped, unless a newer head on the same
+  # pull request cancelled the run: that head's run judges it. It names the shards' flaky
   # tests for flaky-report.
   linux-result:
     name: Linux
@@ -510,6 +511,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       failed: ${{ steps.result.outputs.failed }}
       flaky: ${{ steps.result.outputs.flaky }}
@@ -530,6 +532,10 @@ jobs:
           BUILD: ${{ needs.linux.result }}
           LINT: ${{ needs.linux-lint.result }}
           TESTS: ${{ needs.linux-tests.result }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/ci-shard-results.sh "$RUNNER_TEMP/junit"
   # The same check on Apple silicon, in the full lane only. `macos-26` is
   # GitHub's current arm64 image (`macos-latest` points at it); a pinned
@@ -726,6 +732,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       flaky: ${{ steps.result.outputs.flaky }}
     steps:
@@ -744,6 +751,10 @@ jobs:
           CODE: ${{ needs.macos.outputs.code }}
           BUILD: ${{ needs.macos.result }}
           TESTS: ${{ needs.macos-tests.result }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/ci-shard-results.sh "$RUNNER_TEMP/junit"
   # tools/release-smoke's end-to-end tests (`--ignored`) against a release
   # build of langspan, on Linux and macOS: an intact package installs and

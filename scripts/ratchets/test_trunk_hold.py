@@ -276,6 +276,50 @@ class TrunkHoldMacosPostmergeGate(unittest.TestCase):
                 result = self.run_check("pull_request", self.pr_event(branch), api_map)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def superseded_api(self, *, head=OTHER_SHA, base="main", ref=None, repo="acme/shop",
+                       state="open", number=17):
+        return {
+            f"pulls/{number}": {
+                "number": number,
+                "state": state,
+                "head": {"sha": head, "ref": ref or "release-please--branches--main",
+                         "repo": {"full_name": repo}},
+                "base": {"ref": base},
+            }
+        }
+
+    def test_a_newer_head_on_the_same_pull_request_ends_the_run_with_a_notice(self):
+        # Run 48696486348: release-please pushed a second commit onto its
+        # pull request, and the first head's hold failed instead of passing
+        # the judgement to the newer run.
+        for branch in ["release-please--branches--main", f"promote/{PROMOTED_SHA[:12]}"]:
+            with self.subTest(branch):
+                result = self.run_check(
+                    "pull_request", self.pr_event(branch),
+                    self.superseded_api(ref=branch),
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"superseded by {OTHER_SHA}", result.stdout)
+                self.assertIn("nothing to judge", result.stdout)
+
+    def test_any_other_change_during_admission_still_fails(self):
+        branch = "release-please--branches--main"
+        cases = [
+            ("base changed with the head", {"base": "trunk"}),
+            ("base changed alone", {"head": PROMOTED_SHA, "base": "trunk"}),
+            ("head moved to another branch", {"ref": "feat/other"}),
+            ("head moved to another repository", {"repo": "evil/shop"}),
+            ("pull request closed", {"state": "closed"}),
+            ("head is not a commit", {"head": "not-a-sha"}),
+        ]
+        for label, kwargs in cases:
+            with self.subTest(label):
+                result = self.run_check(
+                    "pull_request", self.pr_event(branch), self.superseded_api(**kwargs),
+                )
+                self.assertNotEqual(result.returncode, 0, label)
+                self.assertIn("pull request changed during admission", result.stderr, label)
+
     def _make_merge_group_repo(self):
         repo = self.root / "repo"
         repo.mkdir()
