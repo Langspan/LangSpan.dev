@@ -1243,6 +1243,33 @@ fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platf
             "platforms-green lacks {part}: {green}"
         );
     }
+    let poll = green
+        .split_once("\n          for poll in $(seq 0 60); do\n")
+        .and_then(|(_, rest)| rest.split_once("\n          done\n"))
+        .map(|(body, _)| body)
+        .unwrap_or_else(|| panic!("platforms-green has no poll loop: {green}"));
+    for part in [
+        "green=$(bash scripts/green-sha.sh \"$parent\")",
+        "for workflow in check.yml windows.yml; do",
+        "runs?event=push&branch=main&head_sha=$parent&per_page=1",
+        "select(.status == \"completed\" and .conclusion == \"cancelled\")",
+        "gh run rerun \"$cancelled\"",
+        "actions/artifacts?name=macos-postmerge-$parent",
+        "select(.display_title == \\\"macOS post-merge $parent\\\" and .conclusion != \\\"cancelled\\\")",
+        "if [ \"$tested\" -eq 0 ] && [ \"$live\" -eq 0 ]; then",
+        "gh workflow run macos-postmerge.yml --ref main -f sha=\"$parent\"",
+    ] {
+        assert!(
+            poll.contains(part),
+            "each poll of platforms-green must re-dispatch macOS and rerun a cancelled push run; it lacks {part}: {poll}"
+        );
+    }
+    assert!(
+        workflow("macos-postmerge.yml").contains(
+            "\nrun-name: macOS post-merge${{ inputs.sha && format(' {0}', inputs.sha) || '' }}\n"
+        ),
+        "platforms-green finds the parent's macOS run by its title"
+    );
     let writes: Vec<&str> = green
         .lines()
         .map(str::trim)
@@ -1250,7 +1277,9 @@ fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platf
         .collect();
     assert_eq!(
         writes,
-        ["actions: write # read the check runs and dispatch macos-postmerge.yml"]
+        [
+            "actions: write # read the check runs, rerun a cancelled one and dispatch macos-postmerge.yml"
+        ]
     );
 }
 

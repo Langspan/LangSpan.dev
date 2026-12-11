@@ -431,7 +431,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     permissions:
-      actions: write # read the check runs and dispatch macos-postmerge.yml
+      actions: write # read the check runs, rerun a cancelled one and dispatch macos-postmerge.yml
       contents: read
     env:
       GH_TOKEN: ${{ github.token }}
@@ -445,18 +445,24 @@ jobs:
         run: |
           set -euo pipefail
           parent=$(git rev-parse --verify HEAD^1)
-          green=$(bash scripts/green-sha.sh "$parent")
-          if [ "$green" != true ]; then
-            tested=$(gh api "repos/$GH_REPO/actions/artifacts?name=macos-postmerge-$parent&per_page=1" --jq '.total_count')
-            if [ "$tested" -eq 0 ]; then
-              gh workflow run macos-postmerge.yml --ref main -f sha="$parent"
-            fi
-            for _ in $(seq 60); do
-              sleep 60
-              green=$(bash scripts/green-sha.sh "$parent")
-              [ "$green" != true ] || break
+          for poll in $(seq 0 60); do
+            [ "$poll" -eq 0 ] || sleep 60
+            green=$(bash scripts/green-sha.sh "$parent")
+            [ "$green" != true ] || break
+            for workflow in check.yml windows.yml; do
+              cancelled=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?event=push&branch=main&head_sha=$parent&per_page=1" \
+                --jq '.workflow_runs[0] | select(.status == "completed" and .conclusion == "cancelled") | .id')
+              if [ -n "$cancelled" ]; then
+                gh run rerun "$cancelled" || echo "could not rerun the cancelled $workflow run $cancelled of $parent" >&2
+              fi
             done
-          fi
+            tested=$(gh api "repos/$GH_REPO/actions/artifacts?name=macos-postmerge-$parent&per_page=1" --jq '.total_count')
+            live=$(gh api "repos/$GH_REPO/actions/workflows/macos-postmerge.yml/runs?event=workflow_dispatch&branch=main&per_page=100" \
+              --jq "[.workflow_runs[] | select(.display_title == \"macOS post-merge $parent\" and .conclusion != \"cancelled\")] | length")
+            if [ "$tested" -eq 0 ] && [ "$live" -eq 0 ]; then
+              gh workflow run macos-postmerge.yml --ref main -f sha="$parent" || echo "could not dispatch macos-postmerge.yml for $parent" >&2
+            fi
+          done
           [ "$green" = true ] ||
             { echo "the release commit's parent $parent is not green on Linux, Windows and macOS post-merge; the draft Release stays a draft" >&2; exit 1; }
           echo "The release commit's parent $parent passed Linux, Windows and macOS post-merge." >> "$GITHUB_STEP_SUMMARY"
