@@ -57,9 +57,14 @@ pub fn git(root: &std::path::Path, args: &[&str]) -> String {
 /// same across runs.
 #[track_caller]
 pub fn git_fixed_date(root: &std::path::Path, args: &[&str]) -> String {
+    git_dated(root, "2026-01-01T00:00:00Z", args)
+}
+
+#[track_caller]
+pub fn git_dated(root: &std::path::Path, at: &str, args: &[&str]) -> String {
     let output = git_command(root, args)
-        .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00Z")
-        .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+        .env("GIT_AUTHOR_DATE", at)
+        .env("GIT_COMMITTER_DATE", at)
         .output()
         .unwrap();
     assert!(output.status.success(), "git {args:?}: {output:?}");

@@ -22,9 +22,7 @@ impl Repo {
         let root = support::scratch_dir("ls-ledger");
         std::fs::create_dir_all(root.join("repo")).unwrap();
         let repo = Self { root };
-        repo.git(&["init", "-q", "-b", "trunk"], None);
-        repo.git(&["config", "user.name", "Fixture"], None);
-        repo.git(&["config", "user.email", "fixture@example.org"], None);
+        support::git(&repo.repo(), &["init", "-q", "-b", "trunk"]);
         repo
     }
 
@@ -36,28 +34,14 @@ impl Repo {
         self.root.join(name)
     }
 
-    fn git(&self, args: &[&str], at: Option<&str>) -> String {
-        let mut command = Command::new("git");
-        command
-            .args(args)
-            .current_dir(self.repo())
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1");
-        if let Some(at) = at {
-            command
-                .env("GIT_AUTHOR_DATE", at)
-                .env("GIT_COMMITTER_DATE", at);
-        }
-        let output = command.output().unwrap();
-        assert!(output.status.success(), "git {args:?}: {output:?}");
-        String::from_utf8(output.stdout).unwrap().trim().to_owned()
-    }
-
     fn commit(&self, message: &str, at: &str) -> String {
-        std::fs::write(self.repo().join("f"), message).unwrap();
-        self.git(&["add", "f"], None);
-        self.git(&["commit", "-q", "-m", message], Some(at));
-        self.git(&["rev-parse", "HEAD"], None)
+        let repo = self.repo();
+        std::fs::write(repo.join("f"), message).unwrap();
+        support::git(&repo, &["add", "f"]);
+        support::git_dated(&repo, at, &["commit", "-q", "-m", message]);
+        support::git(&repo, &["rev-parse", "HEAD"])
+            .trim()
+            .to_owned()
     }
 
     fn ledger(&self, args: &[&str]) -> (i32, String, String) {
