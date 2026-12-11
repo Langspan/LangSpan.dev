@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.57.1](https://github.com/Langspan/LangSpan.dev/compare/v0.57.0...v0.57.1) (2026-12-11)
+
+
+### Bug fixes
+
+* **ci:** create the [@next](https://github.com/next) pre-release and its tag as the release app ([2a5fb55](https://github.com/Langspan/LangSpan.dev/commit/2a5fb553f626a0e353050ff68e0ba43fb9df9865)), Refs [#1409](https://github.com/Langspan/LangSpan.dev/issues/1409)
+* **ci:** publish the [@next](https://github.com/next) tarball by its local path ([71bd1df](https://github.com/Langspan/LangSpan.dev/commit/71bd1df66d77ff601393ef57407f576718ba597d)), Refs [#1432](https://github.com/Langspan/LangSpan.dev/issues/1432)
+
 ## [0.57.0](https://github.com/Langspan/LangSpan.dev/compare/v0.56.0...v0.57.0) (2026-12-10)
 
 
