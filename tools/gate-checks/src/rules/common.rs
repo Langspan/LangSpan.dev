@@ -144,6 +144,27 @@ pub fn git(root: &str, args: &[&str]) -> Option<String> {
         .then(|| py::universal_newlines(String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
+pub fn land_refs(root: &str) -> [String; 2] {
+    let config =
+        read_text(&std::path::Path::new(root).join(".langspan/land.json")).unwrap_or_default();
+    let field = |name: &str, default: &str| {
+        config
+            .split_once(&format!("\"{name}\""))
+            .and_then(|(_, after)| after.trim_start().strip_prefix(':'))
+            .and_then(|after| after.trim_start().strip_prefix('"'))
+            .and_then(|after| after.split_once('"'))
+            .map(|(value, _)| value)
+            .filter(|value| !value.is_empty() && !value.contains('\\'))
+            .unwrap_or(default)
+            .to_string()
+    };
+    let (remote, onto) = (field("remote", "origin"), field("onto", "main"));
+    [
+        format!("refs/langspan/land/{remote}/{onto}"),
+        format!("refs/remotes/{remote}/{onto}"),
+    ]
+}
+
 fn added_lines(root: &str, base: &str) -> BTreeMap<String, HashSet<usize>> {
     let diff = git(
         root,

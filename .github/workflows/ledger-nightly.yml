@@ -1,11 +1,11 @@
 name: Nightly ledger
 # The revert and flake ledger (plan items 4 and C): over the last day of
-# trunk, the commits landed, reverts of commits landed within 7 days, owner
+# main, the commits landed, reverts of commits landed within 7 days, owner
 # fix-ups of commits landed within 7 days (a commit whose message has a
 # `Fixes-landed: <SHA>` trailer naming the landed commit it fixes), tests
 # that passed only on a retry (nextest TRY 2 or later), runs that passed on
 # a rerun of the same commit (CI or GitHub infra, kept apart from reverts)
-# and trunk-red issues opened. It reports to the job summary and keeps the
+# and main-red issues opened. It reports to the job summary and keeps the
 # JSON as an artifact for 90 days. It never fails a check or blocks a
 # landing; a failure here means only that the ledger could not be read.
 on:
@@ -28,13 +28,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: trunk
+          ref: main
           persist-credentials: false
           fetch-depth: 0
-      # Each trunk push run of check.yml in the window, and the JUnit report
+      # Each main push run of check.yml in the window, and the JUnit report
       # of each Linux shard it kept (14 days). gh reads with the job's
       # read-only token; the script itself makes no network call.
-      - name: Fetch the day's trunk runs, their JUnit reports and trunk-red issues
+      - name: Fetch the day's main runs, their JUnit reports and main-red issues
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -43,13 +43,13 @@ jobs:
           since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
           echo "SINCE=$since" >> "$GITHUB_ENV"
           gh api --method GET "repos/$GH_REPO/actions/workflows/check.yml/runs" \
-            -f branch=trunk -f event=push -f "created=>=$since" -f per_page=100 \
+            -f branch=main -f event=push -f "created=>=$since" -f per_page=100 \
             --paginate --slurp > "$RUNNER_TEMP/runs.json"
           mkdir -p "$RUNNER_TEMP/junit"
           for id in $(jq -r '.[].workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | .id' "$RUNNER_TEMP/runs.json"); do
             gh run download "$id" --pattern 'junit-linux-*' --dir "$RUNNER_TEMP/junit/$id" || echo "run $id kept no JUnit report"
           done
-          gh issue list --state all --label trunk-red --search "created:>=$since" --limit 100 \
+          gh issue list --state all --label main-red --search "created:>=$since" --limit 100 \
             --json number,state,createdAt > "$RUNNER_TEMP/issues.json"
       - name: Count the ledger
         run: |

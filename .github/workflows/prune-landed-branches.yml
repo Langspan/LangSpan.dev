@@ -2,9 +2,9 @@ name: Prune landed branches
 # Nightly (`schedule`) or on demand (`workflow_dispatch`, a dry run unless
 # `dry_run` is unticked), delete a branch only when all of these hold:
 # - it is not trunk, main, cla-signatures or a dependabot/* branch;
-# - `git cherry origin/trunk <branch>` lists at least one commit already on
-#   trunk (`-`) and none missing from it (`+`);
-# - it holds no merge commit trunk lacks, since `git cherry` skips merges and a
+# - `git cherry origin/main <branch>` lists at least one commit already on
+#   main (`-`) and none missing from it (`+`);
+# - it holds no merge commit main lacks, since `git cherry` skips merges and a
 #   merge can carry content of its own;
 # - its tip commit is at least 24 hours old;
 # - no open pull request has it as head or base;
@@ -38,13 +38,13 @@ jobs:
       contents: write # delete branch refs through the API
       pull-requests: read # skip a branch an open pull request uses
     steps:
-      - name: Check out trunk with every branch
+      - name: Check out main with every branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: trunk
+          ref: main
           fetch-depth: 0
           persist-credentials: false
-      - name: Delete branches whose every commit is on trunk
+      - name: Delete branches whose every commit is on main
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -68,13 +68,13 @@ jobs:
             if [ "$committed" -gt "$cutoff" ]; then
               continue
             fi
-            cherry=$(git cherry origin/trunk "$tip")
-            on_trunk=$(grep -c '^-' <<< "$cherry" || true)
-            off_trunk=$(grep -c '^+' <<< "$cherry" || true)
-            if [ "$on_trunk" -lt 1 ] || [ "$off_trunk" -ne 0 ]; then
+            cherry=$(git cherry origin/main "$tip")
+            on_main=$(grep -c '^-' <<< "$cherry" || true)
+            off_main=$(grep -c '^+' <<< "$cherry" || true)
+            if [ "$on_main" -lt 1 ] || [ "$off_main" -ne 0 ]; then
               continue
             fi
-            if [ -n "$(git rev-list --merges "origin/trunk..$tip")" ]; then
+            if [ -n "$(git rev-list --merges "origin/main..$tip")" ]; then
               continue
             fi
             as_head=$(gh pr list --state open --head "$branch" --json number --jq length)

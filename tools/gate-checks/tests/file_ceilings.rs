@@ -24,7 +24,7 @@ impl Tree {
         tree.write("Cargo.toml", "[package]\nname = \"planted\"\n");
         tree.git(&["init", "-q"]);
         tree.commit("planted base");
-        tree.git(&["update-ref", "refs/remotes/origin/trunk", "HEAD"]);
+        tree.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
         tree
     }
 
@@ -343,9 +343,9 @@ fn a_ceiling_raised_in_the_worktree_fails_against_head() {
 }
 
 #[test]
-fn a_ceiling_raised_in_a_commit_fails_against_the_merge_base_with_trunk() {
+fn a_ceiling_raised_in_a_commit_fails_against_the_merge_base_with_main() {
     let tree = planted_base("raise-commit");
-    tree.git(&["update-ref", "refs/remotes/origin/trunk", "HEAD"]);
+    tree.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
     tree.write(
         TABLE,
         "python_files\t2\nAGENTS.md:bytes\t12\nAGENTS.md:lines\t2\n",
@@ -357,7 +357,7 @@ fn a_ceiling_raised_in_a_commit_fails_against_the_merge_base_with_trunk() {
     let report = stdout(&output);
     assert!(
         report.contains(&format!(
-            "FAILED: {TABLE}: python_files ceiling 2 is higher than 1 at the merge base with refs/remotes/origin/trunk; ceilings only go down"
+            "FAILED: {TABLE}: python_files ceiling 2 is higher than 1 at the merge base with refs/remotes/origin/main; ceilings only go down"
         )),
         "{report}"
     );
@@ -366,7 +366,7 @@ fn a_ceiling_raised_in_a_commit_fails_against_the_merge_base_with_trunk() {
 #[test]
 fn a_lowered_or_new_ceiling_passes_against_the_base() {
     let tree = planted_base("lower-commit");
-    tree.git(&["update-ref", "refs/remotes/origin/trunk", "HEAD"]);
+    tree.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
     tree.write(
         TABLE,
         "python_files\t1\nAGENTS.md:bytes\t12\nAGENTS.md:lines\t2\nCLAUDE.md:bytes\t9\n",
@@ -402,7 +402,7 @@ fn a_deleted_row_fails_against_head_and_the_base() {
     tree.commit("drop a row");
     fails_with(
         &tree,
-        "AGENTS.md:lines has a ceiling of 2 at the merge base with refs/remotes/origin/trunk and no row now",
+        "AGENTS.md:lines has a ceiling of 2 at the merge base with refs/remotes/origin/main and no row now",
     );
 }
 
@@ -417,17 +417,17 @@ fn a_deleted_table_fails_against_head_and_the_base() {
     tree.commit("drop the table");
     fails_with(
         &tree,
-        "missing, but the merge base with refs/remotes/origin/trunk has it",
+        "missing, but the merge base with refs/remotes/origin/main has it",
     );
 }
 
 #[test]
 fn no_base_fails_closed_until_one_is_named() {
     let tree = planted_base("no-base");
-    tree.git(&["update-ref", "-d", "refs/remotes/origin/trunk"]);
+    tree.git(&["update-ref", "-d", "refs/remotes/origin/main"]);
     fails_with(
         &tree,
-        "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch trunk",
+        "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch the branch .langspan/land.json lands onto",
     );
     let named = Command::new(BINARY)
         .args(["ratchets", "--check", path(&tree.0)])
@@ -441,19 +441,19 @@ fn no_base_fails_closed_until_one_is_named() {
 #[test]
 fn a_committed_table_deletion_with_no_base_fails_closed() {
     let tree = planted_base("delete-table-no-base");
-    tree.git(&["update-ref", "-d", "refs/remotes/origin/trunk"]);
+    tree.git(&["update-ref", "-d", "refs/remotes/origin/main"]);
     std::fs::remove_file(tree.0.join(TABLE)).expect("delete the table");
     tree.commit("drop the table");
     fails_with(
         &tree,
-        "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch trunk",
+        "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch the branch .langspan/land.json lands onto",
     );
 }
 
 #[test]
 fn a_shallow_clone_without_a_common_base_fails_closed() {
     let origin = planted_base("shallow-origin");
-    origin.git(&["branch", "-M", "trunk"]);
+    origin.git(&["branch", "-M", "main"]);
     origin.git(&["checkout", "-q", "-b", "feature"]);
     origin.write("b.py", "\n");
     origin.write(
@@ -485,6 +485,6 @@ fn a_shallow_clone_without_a_common_base_fails_closed() {
     let shallow = Tree(clone);
     fails_with(
         &shallow,
-        "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch trunk",
+        "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch the branch .langspan/land.json lands onto",
     );
 }

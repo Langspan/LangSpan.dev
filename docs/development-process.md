@@ -12,6 +12,8 @@ Use Opus at high effort for a large feature one agent owns, security work, a des
 
 ## Work in progress
 
+Agent work lands on `main` through `langspan land` and opens no pull request. The landing queue takes one landing at a time, so it is the work-in-progress limit for agent work; the lead also caps how many lanes run at once and gives each at most six build jobs. LangSpan's intent and collision checks, not a pull request count, keep two sessions off the same hot component. The limits below apply to pull requests.
+
 - Keep at most 5 open human pull requests, not counting release, promotion and agent pull requests. Keep at least one slot for bugs, review follow-ups or flaky tests.
 - Keep at most 40 open agent pull requests per author and 40 in total across all agent pull requests, not counting release and promotion pull requests. A pull request counts as an agent pull request when its author is a GitHub bot account or its head branch starts with `agent/`, `swarm/` or `langspan/wake/`. A `tier-2` label keeps the pull request in the agent count.
 - Keep at most one open pull request per hot component of the [module map](architecture.md#module-map): `protocol`, `briefing`, `install`, `cli` and `graph` (applies to human and agent pull requests).
@@ -23,15 +25,17 @@ The work-in-progress limits are not yet enforced (owner review). [Deliver value 
 
 ## Definition of Done
 
-A pull request is done when its tests were written first and pass, the docs and the roadmap issue match it, CI is green, and no P0 or P1 review finding is open. macOS runs after merge on `trunk` (`.github/workflows/macos-postmerge.yml`) and on promotion pull requests rather than in the merge queue; no separate soak job exists, so the post-merge macOS full suite is the soak. Promotion on macOS is gated by the local full verifier (`scripts/verify-promotion.sh`), `Trunk hold` (`scripts/trunk-hold.py`) requiring a green `macos-postmerge` run on the promoted SHA, and the `trunk-red` hold opened or updated on failure. Write "Fixes #N" only when the pull request meets every build criterion of issue N. Track real-host evidence in its own `real-host` issue under [#110](https://github.com/Langspan/LangSpan.dev/issues/110).
+A change is done when its tests were written first and pass, the docs and the roadmap issue match it, CI is green, and no P0 or P1 review finding is open. Changes land on `main` through `langspan land`, whose Tier 1 gate runs before the push. Linux and Windows run on each push to `main`; macOS runs after merge (`.github/workflows/macos-postmerge.yml`), once per burst of landings, and on promotion pull requests. No separate soak job exists, so the post-merge macOS full suite is the soak. When the Linux or macOS check fails on `main`, `scripts/ci-main-red.py` opens a `main-red` issue for that platform and closes it once the platform is green again. While one is open, `langspan land` refuses every landing but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line (`Fixes-trunk-red: #N` still counts). Write "Fixes #N" only when the change meets every build criterion of issue N. Track real-host evidence in its own `real-host` issue under [#110](https://github.com/Langspan/LangSpan.dev/issues/110).
 
-Pushes to `trunk` share one `check.yml` concurrency group: one full run at a time, and only the newest push waits, so GitHub cancels an older waiting run when a newer push arrives. A red run therefore covers every landing since the last green one, and a superseded commit has no run of its own. Promotion needs a completed green push run on the promoted commit and on the current `trunk` tip (`Trunk hold` and `langspan promote` check both), so promote once landings pause: the tip's run can wait behind the running one, so allow up to two full runs. Each superseded run also wakes `trunk-hold-watch.yml`, which dequeues main's queue while the tip has no green run.
+Pushes to `main` share one `check.yml` concurrency group: one full run at a time, and only the newest push waits, so GitHub cancels an older waiting run when a newer push arrives. A red run therefore covers every landing since the last green one, and a superseded commit has no run of its own. `@next` and `@latest` publish only a commit with green Rust checks, Windows and macOS post-merge runs of its own (`scripts/green-sha.sh`), so the newest green commit is published and a superseded one never is.
 
 ## Review
 
 A P0 or P1 finding blocks the merge. After two rounds, move the remaining P2 findings to one "Review follow-ups from #N" issue, and work that issue in the debt slot. A pull request that changes a committed state snapshot says which snapshot changed and why. When `scripts/test-integrity.py diff` flags a change to tests, golden files or CI selection, [`.github/workflows/test-integrity.yml`](../.github/workflows/test-integrity.yml) escalates the pull request to human review (the `Test integrity` check and the `tier-2` label) and uploads the findings JSON artifact. There it runs the base commit's checker on the parse engine, from a venv of the hash-pinned wheels, with `--require-parse`: a missing venv, a parser timeout or a parser failure fails the check or flags the diff, never passes it. The local Tier 1 gate only records findings and never passes `--require-parse`. The `Test integrity` check fails until an `OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the current head commit. The check is not required on the `main` ruleset until after the burst proof. The workflow adds the `tier-2` label as a visible marker and never removes it automatically; the `tier-2` label must exist in the repository.
 
 ## Integration
+
+`main` is the only integration branch: `langspan land` lands onto it (`.langspan/land.json`), and nothing merges back. A landing pushes through the `main` ruleset's bypass for repository admins, so every account that lands must be an admin. Pull requests to `main`, such as release pull requests, still pass the merge queue with the Linux, Workflows, Content and `Trunk hold` checks. `trunk` stays, unchanged, as a rollback target until the owner deletes it.
 
 ### Repository settings
 
@@ -40,6 +44,8 @@ A P0 or P1 finding blocks the merge. After two rounds, move the remaining P2 fin
 ## Releases
 
 release-please keeps a release pull request open on `main` ([`release.yml`](../.github/workflows/release.yml)). Merge it as soon as its checks pass, and hold other merges while they run. The release workflow adds the release's fixtures ([ADR 0058](adr/0058-a-release-pull-request-carries-its-fixtures.md)). Before merging, review the new snapshots and any new `NAMED_` list. If the fixtures job fails, run `bash scripts/release-fixtures.sh VERSION` on the release branch and push the result. [CONTRIBUTING.md](../CONTRIBUTING.md) explains how each title type affects the version.
+
+`next.yml` cuts an `@next` pre-release from the newest `main` commit that passed Linux, Windows and macOS post-merge, versioned as the patch after the higher of npm's `latest` and that commit's `Cargo.toml`; a change to a hosted policy path pauses it for owner review. `release.yml` publishes `@latest` only when the release commit's first parent passed the same three checks (job `platforms-green`); otherwise the draft Release stays a draft and nothing reaches npm. The release event of an `@next` pre-release starts no npm publish.
 
 ### Withdraw a release
 

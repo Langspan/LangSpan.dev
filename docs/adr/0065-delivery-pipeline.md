@@ -1,6 +1,19 @@
 # ADR 0065: Deliver each change through a bounded trunk gate and verified promotion
 
-**Status:** Accepted design for this repository, 4 December 2026. Authority is the owner's P0 direction to use the engineering knowledge and skills, make delivery 100× faster, cap the warm trunk gate at 60 seconds and judge the result by progress through the backlog. Implementation and timing evidence are tracked in [epic #1160](https://github.com/Langspan/LangSpan.dev/issues/1160).
+**Status:** Accepted design for this repository, 4 December 2026. Authority is the owner's P0 direction to use the engineering knowledge and skills, make delivery 100× faster, cap the warm trunk gate at 60 seconds and judge the result by progress through the backlog. Implementation and timing evidence are tracked in [epic #1160](https://github.com/Langspan/LangSpan.dev/issues/1160). Amended on 11 December 2026 to a single integration branch, `main` (see [the amendment](#amendment-one-branch-11-december-2026)).
+
+## Amendment: one branch, 11 December 2026
+
+The owner chose on 11 December 2026 to make `main` the only integration branch ([plan](../plans/2026-12-11-0608-chore-high-trust-delivery-freeze-and-prune-plan.md)). Since 6 December every red `main` had come from the two-branch flow's meta-checks (reconcile polling, superseded runs), none from a broken binary. This amends the decision below:
+
+- `langspan land` lands onto `main` (`.langspan/land.json`) through the same base-owned Tier 1 gate and its 60 s limit. Nothing is promoted or merged back.
+- Each push to `main` runs the full Linux lane, and pushes share one concurrency group, so only the newest waits. macOS runs after merge in `macos-postmerge.yml`, once per burst of landings. Windows runs on each push.
+- A red Linux or macOS check opens a `main-red` issue for that platform (`scripts/ci-main-red.py`), which closes when the platform is green again. While one is open, `langspan land` takes only an exact revert carrying `Fixes-main-red: #N`. This replaces the `trunk-red` hold and `trunk-red-close.yml`.
+- "Full proof before main" becomes full proof before publication: `@next` and `@latest` publish only a commit with green Rust checks, Windows and macOS post-merge runs (`scripts/green-sha.sh`), and `@latest` reads the release commit's first parent.
+- The dequeue watcher (`watch-merge-queue.py`, `queue-receipts.py`, `trunk-hold-watch.yml`) is deleted. `Trunk hold` stays a required check on `main` until the owner removes it from the ruleset, and is deleted after that.
+- Pull requests to `main`, such as release pull requests, still pass the merge queue with the Linux, Workflows and Content checks.
+
+Where the text below says trunk, read the integration branch. The "Promotion cutover" section records the two-branch design this replaces.
 
 ## Context
 
@@ -54,6 +67,8 @@ The owner decided on 10 December 2026 ([#1361](https://github.com/Langspan/LangS
 The first rule covers the case that started it: `promote` ran without `cargo` on `PATH`, and `land-tier1.py` stopped while choosing its steps. Once a step line appears, a failure is a verdict whatever its exit code, so a step that runs a missing binary is reused. A gate that prints no `land-gate:` lines and fails with another code keeps the old rule, so its failure is reused. A gate that cannot be started at all returns an error and records nothing. `promote` reports such a run as `not_now`. It says the gate could not start, names the missing tool when the output does, and says a retry runs the gate again. A failure after a step started is still reused, even when a tool was missing inside that step. A pre-step failure caused by the tree, such as an unreadable `Cargo.toml`, runs again on each retry. It still never counts as a pass. Tier 1 `langspan land` reuses only a passing record, so its records were not affected. (REV-005, VER-011.)
 
 ## Promotion cutover
+
+Superseded on 11 December 2026 by [the single-branch amendment](#amendment-one-branch-11-december-2026); kept as the record of the two-branch design.
 
 On 4 December 2026 the owner chose GitHub’s merge queue for main, with merge
 commits and the existing Linux, Workflows and Content requirements. A group

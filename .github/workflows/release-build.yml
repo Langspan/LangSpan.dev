@@ -3,7 +3,7 @@ name: Release build
 # made them: the licence notices, then a clean --locked build per target with
 # remapped paths, its --version check, the two-developer demonstration on
 # the binary and the archive. release.yml calls this for a tag release-please
-# created; next.yml calls it for a trunk commit it cuts as an @next
+# created; next.yml calls it for a main commit it cuts as an @next
 # pre-release (issue #1409). Each archive is uploaded as an artifact named for
 # its target, and the notices as `notices`, so the caller's later jobs
 # download them as before.

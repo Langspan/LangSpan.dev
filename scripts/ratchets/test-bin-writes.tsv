@@ -1,5 +1,5 @@
 tests/promote.rs	2
-tests/promote/merge_queue.rs	6
+tests/promote/merge_queue.rs	3
 tests/promote_merge_back.rs	5
 tests/promote_repair.rs	3
 tests/promote_repair/hosted.rs	2

@@ -485,12 +485,12 @@ fn check_messages(checker: &mut Checker, root: &str) -> Result<(), String> {
         None => py::words(&git_text(
             root,
             &[
-                "for-each-ref",
-                "--sort=refname",
-                "--format=%(refname)",
-                "refs/langspan/land/origin/trunk",
-                "refs/remotes/origin/trunk",
-            ],
+                &["for-each-ref", "--sort=refname", "--format=%(refname)"][..],
+                &crate::rules::common::land_refs(root)
+                    .each_ref()
+                    .map(String::as_str)[..],
+            ]
+            .concat(),
         )?)
         .into_iter()
         .map(str::to_string)

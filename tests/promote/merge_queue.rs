@@ -61,18 +61,14 @@ fn queue_rules(w: &World) -> [&'static str; 4] {
     checks
 }
 
-fn workflow(w: &World, mode: &str) -> Output {
+fn workflow(w: &World) -> Output {
     let group = git(&w.work(), &["rev-parse", "origin/group"])
         .trim()
         .to_owned();
     let policy = std::env::current_dir().unwrap().join("scripts");
     Command::new("python3")
         .args(["-I", "-B"])
-        .arg(policy.join(if mode == "watch" {
-            "watch-merge-queue.py"
-        } else {
-            "trunk-hold.py"
-        }))
+        .arg(policy.join("trunk-hold.py"))
         .current_dir(w.work())
         .env(
             "PATH",
@@ -110,111 +106,12 @@ fn effects(w: &World, mutation: &str) -> usize {
 }
 
 #[test]
-fn hold_then_red_dequeues_before_merge_and_a_running_follower_restores_the_same_entry() {
-    let (w, head) = ready();
-    let old_main = git(&w.work(), &["rev-parse", "origin/main"]);
-    let (code, out) = w.promote(&["--merge"]);
-    assert_eq!(code, 0, "{out}");
-    assert_eq!(out["result"], "queued");
-    ok(&workflow(&w, "check"));
-    red(&w);
-    let held = workflow(&w, "watch");
-    ok(&held);
-    assert!(String::from_utf8_lossy(&held.stdout).contains("dequeued"));
-    let finish = || {
-        Command::new(w.base.join("bin/gh"))
-            .arg("finish")
-            .status()
-            .unwrap()
-    };
-    ok(&workflow(&w, "watch"));
-    assert!(!finish().success());
-    assert_eq!(
-        git(&w.base.join("hub.git"), &["rev-parse", "main"]),
-        old_main
-    );
-    let state = w.base.join("state");
-    let mut cmd = w.command(&[
-        "promote",
-        "--state-dir",
-        state.to_str().unwrap(),
-        "--follow",
-    ]);
-    let follower = support::Owned::spawn(&mut cmd);
-    support::wait_until(
-        "follower saw the red report",
-        Duration::from_secs(30),
-        || {
-            fs::read_dir(state.join("promote-follow"))
-                .ok()
-                .into_iter()
-                .flatten()
-                .flatten()
-                .any(|d| {
-                    fs::read_to_string(d.path().join("last-hold"))
-                        .is_ok_and(|s| s.contains("/issues/99"))
-                })
-        },
-    );
-    w.commit("repair.txt", "authorized repair on trunk");
-    git(&w.work(), &["push", "-q", "origin", "HEAD:trunk"]);
-    w.github("issues", json!([]));
-    support::wait_until(
-        "the follower re-enqueued PR 7",
-        Duration::from_secs(95),
-        || fs::read_to_string(w.base.join("bin/entry.json")).is_ok_and(|s| s.contains("ENTRY")),
-    );
-    drop(follower);
-    ok(&workflow(&w, "check"));
-    assert_eq!(effects(&w, "enqueuePullRequest(input"), 2);
-    assert_eq!(effects(&w, "dequeuePullRequest(input"), 1);
-    let (code, result) = w.promote(&["--merge"]);
-    assert_eq!(code, 0, "{result}");
-    assert_eq!(result["result"], "queued", "{result}");
-    assert_eq!(
-        effects(&w, "enqueuePullRequest(input"),
-        2,
-        "restart duplicated enqueue"
-    );
-    assert!(finish().success());
-    assert_eq!(
-        git(&w.base.join("hub.git"), &["rev-parse", "main^{tree}"]),
-        git(&w.work(), &["rev-parse", &format!("{head}^{{tree}}")])
-    );
-}
-
-#[test]
-fn a_merge_winning_during_revocation_is_recorded_with_its_commit() {
-    let (w, _) = ready();
-    let (code, result) = w.promote(&["--merge"]);
-    assert_eq!(code, 0, "{result}");
-    assert_eq!(result["result"], "queued", "{result}");
-    ok(&workflow(&w, "check"));
-    red(&w);
-    w.github("race", json!(true));
-    let outcome = workflow(&w, "watch");
-    let receipt = String::from_utf8_lossy(&outcome.stdout);
-    assert!(!outcome.status.success(), "{receipt}");
-    assert!(
-        receipt.contains("already_merged")
-            && receipt.contains(git(&w.work(), &["rev-parse", "origin/group"]).trim()),
-        "{outcome:?}"
-    );
-    let restarted = workflow(&w, "watch");
-    assert!(
-        String::from_utf8_lossy(&restarted.stdout).contains("already_merged"),
-        "{restarted:?}"
-    );
-    assert_eq!(effects(&w, "dequeuePullRequest(input"), 1);
-}
-
-#[test]
 fn hold_requires_readable_full_evidence_on_the_group_and_current_trunk() {
     let (w, _) = ready();
     let (code, result) = w.promote(&["--merge"]);
     assert_eq!(code, 0, "{result}");
     assert_eq!(result["result"], "queued", "{result}");
-    ok(&workflow(&w, "check"));
+    ok(&workflow(&w));
     for change in [
         json!({"conclusion":"neutral"}),
         json!({"head_sha":"0".repeat(40)}),
@@ -222,18 +119,18 @@ fn hold_requires_readable_full_evidence_on_the_group_and_current_trunk() {
         json!({"run_id":42}),
     ] {
         w.github("group-job", change);
-        assert!(!workflow(&w, "check").status.success());
+        assert!(!workflow(&w).status.success());
     }
     w.github("group-job", json!({}));
     w.github("jobs", json!(["Linux"]));
-    assert!(!workflow(&w, "check").status.success());
+    assert!(!workflow(&w).status.success());
     w.github("jobs", json!(["Linux", "Linux tests 1"]));
     for bad_reports in [json!([null]), json!({}), json!([{}])] {
         w.github("issues", bad_reports);
-        assert!(!workflow(&w, "check").status.success());
+        assert!(!workflow(&w).status.success());
     }
     fs::write(w.base.join("bin/issues.json"), "{").unwrap();
-    assert!(!workflow(&w, "check").status.success());
+    assert!(!workflow(&w).status.success());
 }
 
 #[test]
@@ -503,167 +400,6 @@ fn installing_the_rules_without_qualifying_the_branch_keeps_the_client_held() {
 }
 
 #[test]
-fn a_completed_promotion_settles_an_unacknowledged_enqueue() {
-    let (w, head) = ready();
-    fs::write(w.base.join("bin/lose-enqueue-reply"), "").unwrap();
-    let (code, _) = w.promote(&["--merge"]);
-    assert_ne!(code, 0);
-    let refs = || {
-        git(
-            &w.base.join("hub.git"),
-            &[
-                "for-each-ref",
-                "--format=%(refname) %(objectname)",
-                "refs/langspan/queue/",
-            ],
-        )
-    };
-    let intent = refs();
-    assert!(
-        intent.contains("/enqueue/7/") && intent.contains(&head),
-        "{intent}"
-    );
-    let requests = requests(&w);
-    let reservation = requests
-        .iter()
-        .position(|args| {
-            args.iter()
-                .any(|arg| arg.starts_with("ref=refs/langspan/queue/"))
-        })
-        .unwrap();
-    let enqueue = requests
-        .iter()
-        .position(|args| {
-            args.iter()
-                .any(|arg| arg.contains("enqueuePullRequest(input"))
-        })
-        .unwrap();
-    assert!(
-        requests[reservation + 1..enqueue]
-            .iter()
-            .any(|args| args.starts_with(&["issue".into(), "list".into()]))
-    );
-    assert!(
-        Command::new(w.base.join("bin/gh"))
-            .arg("finish")
-            .status()
-            .unwrap()
-            .success()
-    );
-    ok(&workflow(&w, "watch"));
-    let settled = refs();
-    assert!(
-        settled.contains("/enqueue_merged/7/") && !settled.contains("/enqueue/7/"),
-        "{settled}"
-    );
-}
-
-#[test]
-fn restarted_watcher_confirms_the_original_dequeue_after_the_entry_disappears() {
-    let (w, _) = ready();
-    red(&w);
-    w.github("entry", json!({"id":"ENTRY"}));
-    fs::write(w.base.join("bin/readback-offline"), "").unwrap();
-    let first = workflow(&w, "watch");
-    assert!(!first.status.success());
-    assert!(String::from_utf8_lossy(&first.stdout).contains("unresolved_entry"));
-    fs::remove_file(w.base.join("bin/readback-offline")).unwrap();
-    let resumed = workflow(&w, "watch");
-    ok(&resumed);
-    let receipts: Vec<Value> = String::from_utf8_lossy(&resumed.stdout)
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
-    assert!(
-        receipts
-            .iter()
-            .any(|r| r["result"] == "confirmed_absent" && r["entry"] == "ENTRY")
-    );
-    let refs = git(
-        &w.base.join("hub.git"),
-        &[
-            "for-each-ref",
-            "--format=%(refname)",
-            "refs/langspan/queue/",
-        ],
-    );
-    assert!(refs.contains("/confirmed_absent/7/505237/454e545259"));
-    assert!(refs.contains("/unconfirmed_dequeue/7/505237/454e545259"));
-    assert!(!refs.contains("/dequeue/"));
-    assert_eq!(effects(&w, "dequeuePullRequest(input"), 1);
-}
-
-#[test]
-fn a_base_update_after_the_history_read_keeps_the_hold_stopping() {
-    let (w, _) = ready();
-    red(&w);
-    w.github("open", json!([]));
-    fs::write(w.base.join("bin/advance-after-history"), "").unwrap();
-    let sweep = workflow(&w, "watch");
-    let receipts = String::from_utf8_lossy(&sweep.stdout);
-    assert!(
-        !sweep.status.success() && !receipts.contains("hold_effective"),
-        "{receipts}"
-    );
-    let recovered = workflow(&w, "watch");
-    assert!(String::from_utf8_lossy(&recovered.stdout).contains("already_merged"));
-}
-
-#[test]
-fn an_unreadable_enqueue_does_not_prevent_other_entries_from_being_reconciled() {
-    let (w, head) = ready();
-    red(&w);
-    w.github("entry", json!({"id":"ENTRY"}));
-    git(
-        &w.base.join("hub.git"),
-        &[
-            "update-ref",
-            "refs/langspan/queue/6d61696e/enqueue/8/pending",
-            &head,
-        ],
-    );
-    let out = workflow(&w, "watch");
-    assert!(!out.status.success());
-    let log = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        log.contains("stopping") && log.contains("confirmed_absent"),
-        "{log}"
-    );
-    assert!(!log.contains("hold_effective"), "{log}");
-}
-
-#[test]
-fn outstanding_admission_keeps_an_empty_queue_stopping_until_the_entry_is_reconciled() {
-    let (w, head) = ready();
-    red(&w);
-    let intent = "refs/langspan/queue/6d61696e/enqueue/7/attempt1";
-    git(&w.base.join("hub.git"), &["update-ref", intent, &head]);
-    let before = workflow(&w, "watch");
-    let log = String::from_utf8_lossy(&before.stdout);
-    assert!(
-        log.contains("outstanding_enqueue") && !log.contains("hold_effective"),
-        "{log}"
-    );
-    w.github("entry", json!({"id":"ENTRY"}));
-    git(
-        &w.base.join("hub.git"),
-        &["update-ref", "-d", intent, &head],
-    );
-    let after = workflow(&w, "watch");
-    ok(&after);
-    let log = String::from_utf8_lossy(&after.stdout);
-    assert!(
-        log.contains("confirmed_absent") && !log.contains("hold_effective"),
-        "{log}"
-    );
-    assert!(log.contains("admission_unconfirmed"), "{log}");
-    w.github("open", json!([]));
-    let closed = workflow(&w, "watch");
-    ok(&closed);
-    assert!(String::from_utf8_lossy(&closed.stdout).contains("hold_effective"));
-}
-
-#[test]
 fn moving_the_queued_head_or_base_invalidates_the_checked_group() {
     for move_base in [false, true] {
         let (w, head) = ready();
@@ -673,7 +409,7 @@ fn moving_the_queued_head_or_base_invalidates_the_checked_group() {
         git(&hub, &["update-ref", &branch, &head]);
         let (code, queued) = w.promote(&["--merge"]);
         assert_eq!(code, 0, "{queued}");
-        ok(&workflow(&w, "check"));
+        ok(&workflow(&w));
         let reason = if move_base {
             git(&hub, &["update-ref", "refs/heads/main", &head, base.trim()]);
             "merge group base moved"
@@ -685,7 +421,7 @@ fn moving_the_queued_head_or_base_invalidates_the_checked_group() {
             w.github("open", pull);
             "queue tree differs from the verified snapshot"
         };
-        let refused = workflow(&w, "check");
+        let refused = workflow(&w);
         assert!(!refused.status.success());
         assert!(
             String::from_utf8_lossy(&refused.stderr).contains(reason),

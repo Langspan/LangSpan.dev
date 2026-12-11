@@ -122,7 +122,7 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
     assert_eq!(release_revision, ci_revision);
 }
 
-const HOSTED_PUBLISH: [&str; 12] = [
+const HOSTED_PUBLISH: [&str; 13] = [
     ".github/workflows/next.yml",
     ".github/workflows/release.yml",
     ".github/workflows/npm-publish.yml",
@@ -135,17 +135,15 @@ const HOSTED_PUBLISH: [&str; 12] = [
     "release-please-config.json",
     "scripts/install.sh",
     "scripts/homebrew-formula.sh",
+    "scripts/green-sha.sh",
 ];
 
-const HOSTED_GATE: [&str; 31] = [
+const HOSTED_GATE: [&str; 27] = [
     "tools/gate-checks",
     "scripts/land-tier1.py",
     "scripts/content-blocklist.txt",
     "scripts/ratchets/file-ceilings.tsv",
     "scripts/trunk-hold.py",
-    "scripts/watch-merge-queue.py",
-    "scripts/queue-receipts.py",
-    ".github/workflows/trunk-hold-watch.yml",
     ".github/workflows/decision-oracle.yml",
     "scripts/frozen-decision-oracle.sh",
     ".langspan/decision-approvals.json",
@@ -157,7 +155,6 @@ const HOSTED_GATE: [&str; 31] = [
     "scripts/ci-shards.py",
     ".config/nextest.toml",
     "scripts/demo-two-developers.sh",
-    ".github/workflows/trunk-red-close.yml",
     "scripts/ci-changes.sh",
     "scripts/install-ci-tools.sh",
     "scripts/advisory-ignores.py",
@@ -409,27 +406,24 @@ fn next_publishes_only_from_its_publish_job_which_no_newer_run_cancels() {
         "pack's \"*-*-*\" would take the mark nextcut_{mark} into the release"
     );
     assert!(next_gates_script().contains("startswith(\"nextcut_\")"));
-    let kick = job(&text, "kick");
-    assert!(kick.contains(
-        "contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)"
-    ));
     assert!(
-        kick.contains("github.event.workflow_run.head_repository.full_name == github.repository")
+        !text.contains("\n  kick:\n") && !text.contains("gh workflow run next.yml"),
+        "evaluate runs in place on main; nothing dispatches another run"
     );
-    assert!(kick.contains("run: gh workflow run next.yml --ref trunk -f dry_run=false"));
-    let kick_writes: Vec<&str> = kick
-        .lines()
-        .map(str::trim)
-        .filter(|line| line.contains(": write"))
-        .collect();
-    assert_eq!(
-        kick_writes,
-        ["actions: write # dispatch this workflow on trunk"]
-    );
-    assert!(evaluate.contains(
-        "if: github.repository == 'Langspan/LangSpan.dev' && github.event_name == 'workflow_dispatch'"
-    ));
-    assert!(next_gates_script().contains("[ \"$REF\" != refs/heads/trunk ]"));
+    for gate in [
+        "github.repository == 'Langspan/LangSpan.dev'",
+        "github.event_name == 'workflow_dispatch'",
+        "github.event_name == 'schedule'",
+        "github.event.workflow_run.conclusion == 'success'",
+        "contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)",
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+    ] {
+        assert!(evaluate.contains(gate), "evaluate lacks {gate}");
+    }
+    assert!(text.contains("\n    types: [completed]\n    branches: [main]\n"));
+    assert!(evaluate.contains("          ref: main\n"));
+    assert!(next_gates_script().contains("[ \"$REF\" != refs/heads/main ]"));
+    assert!(next_gates_script().contains("green=$(bash scripts/green-sha.sh \"$candidate\")"));
     let build = job(&text, "build");
     assert!(
         build.contains("uses: ./.github/workflows/release-build.yml")
@@ -460,7 +454,7 @@ fn next_publishes_only_from_its_publish_job_which_no_newer_run_cancels() {
         "a dry run never reaches publish: {publish}"
     );
     for gate in [
-        "github.ref == 'refs/heads/trunk'",
+        "github.ref == 'refs/heads/main'",
         "needs.smoke.result == 'success'",
         "needs.evaluate.outputs.eligible == 'true'",
     ] {
@@ -472,10 +466,8 @@ fn next_publishes_only_from_its_publish_job_which_no_newer_run_cancels() {
     );
     assert!(publish.contains("--prerelease --latest=false"), "{publish}");
     assert!(
-        !text.contains("--tag latest")
-            && !text.contains("--latest ")
-            && !text.contains("refs/heads/main\""),
-        "@next never touches latest or main"
+        !text.contains("--tag latest") && !text.contains("--latest ") && !text.contains("git push"),
+        "@next never moves latest and never pushes to main"
     );
     let notice = job(&text, "policy-notice");
     assert!(notice.contains("issues: write") && !notice.contains("contents: write"));
@@ -715,12 +707,21 @@ fn step_script(name: &str, header: &str) -> String {
         .join("\n")
 }
 
-struct Trunk {
+struct NextRepo {
     repo: Repo,
     bin: PathBuf,
 }
 
 const NEXT_VERSION: &str = "0.56.1-next.20261201000000.abcdef0";
+
+const FAKE_NPM: &str = r#"#!/bin/sh
+case "$*" in
+  *dist-tags.latest*)
+    if [ -n "${STUB_LATEST_FAIL:-}" ]; then echo "npm error code E503" >&2; exit 1; fi
+    printf '%s\n' "${STUB_LATEST-0.56.0}" ;;
+  *) printf '%s\n' "$STUB_NEXT" ;;
+esac
+"#;
 
 const FAKE_GH_APPLYING_THE_WORKFLOWS_JQ: &str = r##"#!/bin/sh
 what=$1
@@ -738,7 +739,7 @@ marks='{"artifacts":[{"name":"nextcut_0123456789abcdef0123456789abcdef01234567"}
 macos='{"path":".github/workflows/macos-postmerge.yml","head_repository":{"full_name":"o/r"},"head_branch":"main","event":"schedule","status":"completed","conclusion":"success"}'
 reviewers='{"protection_rules":[{"type":"required_reviewers"}]}'
 branches='{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
-named='{"branch_policies":[{"name":"trunk","type":"branch"}]}'
+named='{"branch_policies":[{"name":"main","type":"branch"}]}'
 case "$what $path" in
   "issue "*) json=${STUB_ISSUES:-[]} ;;
   *"/actions/workflows/next.yml/runs"*) json=${STUB_NEXT_RUNS:-$runs} ;;
@@ -755,17 +756,21 @@ esac
 printf '%s\n' "$json" | jq -r "$filter"
 "##;
 
-impl Trunk {
-    fn new() -> Trunk {
-        Trunk::with_next(NEXT_VERSION)
+impl NextRepo {
+    fn new() -> NextRepo {
+        NextRepo::with_next(NEXT_VERSION)
     }
 
-    fn with_next(version: &str) -> Trunk {
+    fn with_next(version: &str) -> NextRepo {
         let repo = Repo::new();
         let policy =
             r#"{"workflow":"check.yml","hosted_policy":["scripts/check.sh","tools/gate-checks"]}"#;
         for (path, text) in [
             (".langspan/promotion.json", policy),
+            (
+                "scripts/green-sha.sh",
+                read("scripts/green-sha.sh").as_str(),
+            ),
             (
                 "Cargo.toml",
                 "[workspace]\n\n[package]\nname = \"langspan\"\nversion = \"0.56.0\"\n",
@@ -791,13 +796,10 @@ impl Trunk {
         support::git(&repo.0, &["tag", &format!("v{version}")]);
         let bin = repo.0.with_extension("bin");
         fs::create_dir_all(&bin).unwrap();
-        for (name, script) in [
-            ("npm", "#!/bin/sh\nprintf '%s\\n' \"$STUB_NEXT\"\n"),
-            ("gh", FAKE_GH_APPLYING_THE_WORKFLOWS_JQ),
-        ] {
+        for (name, script) in [("npm", FAKE_NPM), ("gh", FAKE_GH_APPLYING_THE_WORKFLOWS_JQ)] {
             support::write_prewarmed_executable(bin.join(name), script);
         }
-        Trunk { repo, bin }
+        NextRepo { repo, bin }
     }
 
     fn head(&self) -> String {
@@ -832,7 +834,7 @@ impl Trunk {
             .env("DRY_RUN", "false")
             .env("DRY_RUN_PREVIOUS", "")
             .env("REVIEWED", "")
-            .env("REF", "refs/heads/trunk")
+            .env("REF", "refs/heads/main")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1");
         for (key, value) in env {
@@ -855,7 +857,7 @@ impl Trunk {
     }
 }
 
-impl Drop for Trunk {
+impl Drop for NextRepo {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.bin);
     }
@@ -869,13 +871,13 @@ fn last<'a>(values: &'a [(String, String)], key: &str) -> &'a str {
         .map_or("", |(_, v)| v.as_str())
 }
 
-fn commit_as(trunk: &Trunk, path: &str) -> String {
-    let file = trunk.repo.0.join(path);
+fn commit_as(main: &NextRepo, path: &str) -> String {
+    let file = main.repo.0.join(path);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, format!("{path} changed")).unwrap();
-    support::git(&trunk.repo.0, &["add", "."]);
+    support::git(&main.repo.0, &["add", "."]);
     support::git(
-        &trunk.repo.0,
+        &main.repo.0,
         &[
             "-c",
             "user.name=t",
@@ -886,14 +888,14 @@ fn commit_as(trunk: &Trunk, path: &str) -> String {
             path,
         ],
     );
-    trunk.head()
+    main.head()
 }
 
 #[test]
-fn next_cuts_a_green_trunk_commit_after_the_last_next_with_a_higher_version() {
-    let trunk = Trunk::new();
-    let target = commit_as(&trunk, "src/lib.rs");
-    let values = trunk.gates(&[]);
+fn next_cuts_a_green_main_commit_after_the_last_next_with_a_higher_version() {
+    let main = NextRepo::new();
+    let target = commit_as(&main, "src/lib.rs");
+    let values = main.gates(&[]);
     assert_eq!(last(&values, "eligible"), "true", "{values:?}");
     assert_eq!(last(&values, "paused"), "false");
     assert_eq!(last(&values, "target"), target);
@@ -912,14 +914,14 @@ fn next_cuts_a_green_trunk_commit_after_the_last_next_with_a_higher_version() {
         stamp.len() == 14 && stamp.bytes().all(|b| b.is_ascii_digit()) && stamp > "20261201000000"
     );
     assert_eq!(sha, short);
-    let mark = fs::read_to_string(trunk.bin.join("nextcut")).expect("the cut is marked");
+    let mark = fs::read_to_string(main.bin.join("nextcut")).expect("the cut is marked");
     assert_eq!(mark.trim(), target);
 }
 
 #[test]
-fn next_refuses_a_macos_marker_from_a_branch_or_event_trunk_hold_would_refuse() {
-    let trunk = Trunk::new();
-    commit_as(&trunk, "src/lib.rs");
+fn next_refuses_a_macos_marker_from_a_branch_or_event_other_than_mains_schedule_or_dispatch() {
+    let main = NextRepo::new();
+    commit_as(&main, "src/lib.rs");
     let run = |branch: &str, event: &str| {
         format!(
             r#"{{"path":".github/workflows/macos-postmerge.yml","head_repository":{{"full_name":"o/r"}},"head_branch":"{branch}","event":"{event}","status":"completed","conclusion":"success"}}"#
@@ -928,25 +930,26 @@ fn next_refuses_a_macos_marker_from_a_branch_or_event_trunk_hold_would_refuse() 
     for (branch, event) in [
         ("feature/x", "workflow_dispatch"),
         ("main", "push"),
-        ("trunk", "pull_request"),
+        ("main", "pull_request"),
+        ("trunk", "workflow_dispatch"),
     ] {
-        let values = trunk.gates(&[("STUB_MACOS_RUN", &run(branch, event))]);
+        let values = main.gates(&[("STUB_MACOS_RUN", &run(branch, event))]);
         assert_eq!(last(&values, "eligible"), "false", "{branch} {event}");
         assert!(last(&values, "reason").contains("macOS"), "{values:?}");
     }
-    for (branch, event) in [("trunk", "workflow_dispatch"), ("main", "schedule")] {
-        let values = trunk.gates(&[("STUB_MACOS_RUN", &run(branch, event))]);
+    for (branch, event) in [("main", "workflow_dispatch"), ("main", "schedule")] {
+        let values = main.gates(&[("STUB_MACOS_RUN", &run(branch, event))]);
         assert_eq!(last(&values, "eligible"), "true", "{branch} {event}");
     }
 }
 
 #[test]
 fn next_fails_closed_when_an_api_call_fails() {
-    let trunk = Trunk::new();
-    commit_as(&trunk, "src/lib.rs");
+    let main = NextRepo::new();
+    commit_as(&main, "src/lib.rs");
     let evaluating = next_run(77, "in_progress", "o/r");
     let unmarked = r#"{"artifacts":[]}"#;
-    let passing = trunk.gates(&[
+    let passing = main.gates(&[
         ("STUB_NEXT_RUNS", &evaluating),
         ("STUB_RUN_MARKS", unmarked),
     ]);
@@ -962,7 +965,7 @@ fn next_fails_closed_when_an_api_call_fails() {
         "environments/next",
         "environments/next/deployment-branch-policies",
     ] {
-        let (out, values) = trunk.run_gates(&[
+        let (out, values) = main.run_gates(&[
             ("STUB_FAIL", failing),
             ("STUB_NEXT_RUNS", &evaluating),
             ("STUB_RUN_MARKS", unmarked),
@@ -973,12 +976,12 @@ fn next_fails_closed_when_an_api_call_fails() {
             "{failing}: {out:?}"
         );
         assert_ne!(last(&values, "eligible"), "true", "{failing}");
-        assert!(!trunk.bin.join("nextcut").exists(), "{failing}");
+        assert!(!main.bin.join("nextcut").exists(), "{failing}");
     }
 }
 
 fn next_run(id: u32, status: &str, repository: &str) -> String {
-    next_run_on(id, status, repository, "trunk")
+    next_run_on(id, status, repository, "main")
 }
 
 fn next_run_on(id: u32, status: &str, repository: &str, branch: &str) -> String {
@@ -988,23 +991,23 @@ fn next_run_on(id: u32, status: &str, repository: &str, branch: &str) -> String 
 }
 
 #[test]
-fn next_publishes_only_from_a_run_of_trunk() {
-    let trunk = Trunk::new();
-    commit_as(&trunk, "src/lib.rs");
+fn next_publishes_only_from_a_run_of_main() {
+    let main = NextRepo::new();
+    commit_as(&main, "src/lib.rs");
     for other in [
-        "refs/heads/main",
+        "refs/heads/trunk",
         "refs/heads/feature/x",
         "refs/tags/v0.56.0",
     ] {
-        let (out, values) = trunk.run_gates(&[("REF", other)]);
+        let (out, values) = main.run_gates(&[("REF", other)]);
         assert!(!out.status.success(), "{other}: {out:?}");
         assert!(
             String::from_utf8_lossy(&out.stderr)
-                .contains("only a run of trunk's next.yml publishes"),
+                .contains("only a run of main's next.yml publishes"),
             "{other}: {out:?}"
         );
         assert_ne!(last(&values, "eligible"), "true");
-        let values = trunk.gates(&[("REF", other), ("DRY_RUN", "true")]);
+        let values = main.gates(&[("REF", other), ("DRY_RUN", "true")]);
         assert_eq!(
             last(&values, "eligible"),
             "true",
@@ -1059,18 +1062,18 @@ fn next_pack_attaches_exactly_the_four_archives() {
 
 #[test]
 fn next_refuses_a_version_not_above_the_last_next() {
-    let trunk = Trunk::with_next("0.56.1-next.29991231235959.abcdef0");
-    commit_as(&trunk, "src/lib.rs");
-    let (out, values) = trunk.run_gates(&[("STUB_NEXT", "0.56.1-next.29991231235959.abcdef0")]);
+    let main = NextRepo::with_next("0.56.1-next.29991231235959.abcdef0");
+    commit_as(&main, "src/lib.rs");
+    let (out, values) = main.run_gates(&[("STUB_NEXT", "0.56.1-next.29991231235959.abcdef0")]);
     assert!(!out.status.success(), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("would not be above the last @next"),
         "{out:?}"
     );
     assert_ne!(last(&values, "eligible"), "true");
-    let trunk = Trunk::with_next("0.57.0-next.20261201000000.abcdef0");
-    commit_as(&trunk, "src/lib.rs");
-    let (out, _) = trunk.run_gates(&[("STUB_NEXT", "0.57.0-next.20261201000000.abcdef0")]);
+    let main = NextRepo::with_next("0.57.0-next.20261201000000.abcdef0");
+    commit_as(&main, "src/lib.rs");
+    let (out, _) = main.run_gates(&[("STUB_NEXT", "0.57.0-next.20261201000000.abcdef0")]);
     assert!(
         !out.status.success(),
         "a lower X.Y.Z is refused too: {out:?}"
@@ -1083,10 +1086,10 @@ fn next_refuses_a_version_not_above_the_last_next() {
 
 #[test]
 fn next_cuts_one_target_at_a_time() {
-    let trunk = Trunk::new();
-    commit_as(&trunk, "src/lib.rs");
+    let main = NextRepo::new();
+    commit_as(&main, "src/lib.rs");
     let cutting = next_run(77, "in_progress", "o/r");
-    let values = trunk.gates(&[("STUB_NEXT_RUNS", &cutting)]);
+    let values = main.gates(&[("STUB_NEXT_RUNS", &cutting)]);
     assert_eq!(
         last(&values, "eligible"),
         "false",
@@ -1115,7 +1118,7 @@ fn next_cuts_one_target_at_a_time() {
             r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
         ),
         (
-            next_run_on(77, "in_progress", "o/r", "main"),
+            next_run_on(77, "in_progress", "o/r", "trunk"),
             r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
         ),
         (
@@ -1127,7 +1130,7 @@ fn next_cuts_one_target_at_a_time() {
             r#"{"artifacts":[{"name":"nextcut_x"}]}"#,
         ),
     ] {
-        let values = trunk.gates(&[("STUB_NEXT_RUNS", &runs), ("STUB_RUN_MARKS", marks)]);
+        let values = main.gates(&[("STUB_NEXT_RUNS", &runs), ("STUB_RUN_MARKS", marks)]);
         assert_eq!(
             last(&values, "eligible"),
             "true",
@@ -1138,25 +1141,25 @@ fn next_cuts_one_target_at_a_time() {
 
 #[test]
 fn next_refuses_approvals_whose_environments_do_not_protect() {
-    let trunk = Trunk::new();
-    commit_as(&trunk, "tools/gate-checks/src/main.rs");
-    let reviewed = trunk.head();
-    let (out, _) = trunk.run_gates(&[
+    let main = NextRepo::new();
+    commit_as(&main, "tools/gate-checks/src/main.rs");
+    let reviewed = main.head();
+    let (out, _) = main.run_gates(&[
         ("REVIEWED", &reviewed),
         ("STUB_REVIEW_ENV", r#"{"protection_rules":[]}"#),
     ]);
     assert!(!out.status.success(), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("required reviewers"));
-    let (out, _) = trunk.run_gates(&[
+    let (out, _) = main.run_gates(&[
         ("REVIEWED", &reviewed),
         ("STUB_FAIL", "environments/next-policy-review"),
     ]);
     assert!(!out.status.success(), "a missing environment: {out:?}");
     let unprotected = r#"{"deployment_branch_policy":null}"#;
-    let (out, _) = trunk.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_ENV", unprotected)]);
+    let (out, _) = main.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_ENV", unprotected)]);
     assert!(!out.status.success(), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("deployment branch policy"));
-    let values = trunk.gates(&[
+    let values = main.gates(&[
         ("REVIEWED", &reviewed),
         ("STUB_NEXT_ENV", unprotected),
         ("DRY_RUN", "true"),
@@ -1172,25 +1175,25 @@ fn next_refuses_approvals_whose_environments_do_not_protect() {
             "branch main, branch trunk",
         ),
         (
-            r#"{"branch_policies":[{"name":"main","type":"branch"}]}"#,
-            "branch main",
+            r#"{"branch_policies":[{"name":"trunk","type":"branch"}]}"#,
+            "branch trunk",
         ),
         (
-            r#"{"branch_policies":[{"name":"trunk","type":"tag"}]}"#,
-            "tag trunk",
+            r#"{"branch_policies":[{"name":"main","type":"tag"}]}"#,
+            "tag main",
         ),
         (r#"{"branch_policies":[]}"#, "empty"),
     ] {
-        let (out, _) = trunk.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_BRANCHES", wide)]);
+        let (out, _) = main.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_BRANCHES", wide)]);
         assert!(!out.status.success(), "{wide}: {out:?}");
         assert!(
             String::from_utf8_lossy(&out.stderr)
-                .contains(&format!("the branch trunk alone (it is: {said})")),
+                .contains(&format!("the branch main alone (it is: {said})")),
             "{wide}: {out:?}"
         );
     }
     let protected = r#"{"deployment_branch_policy":{"protected_branches":true,"custom_branch_policies":false}}"#;
-    let (out, _) = trunk.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_ENV", protected)]);
+    let (out, _) = main.run_gates(&[("REVIEWED", &reviewed), ("STUB_NEXT_ENV", protected)]);
     assert!(
         String::from_utf8_lossy(&out.stderr).contains("(it is: protected branches)"),
         "protected branches would let main publish too: {out:?}"
@@ -1208,13 +1211,144 @@ fn npm_publish_deploys_only_through_its_environment() {
 }
 
 #[test]
+fn npm_publish_skips_the_release_event_of_a_pre_release() {
+    let publish = job(&workflow("npm-publish.yml"), "publish");
+    assert!(
+        publish.contains("\n    if: github.repository == 'Langspan/LangSpan.dev' && !(github.event_name == 'release' && github.event.release.prerelease)\n"),
+        "every @next pre-release would start a publish the npm-release environment refuses: {publish}"
+    );
+}
+
+#[test]
+fn release_publishes_latest_only_when_the_release_parent_is_green_on_every_platform() {
+    let text = workflow("release.yml");
+    let publish = job(&text, "publish");
+    assert!(
+        publish.contains(
+            "\n    needs: [release-please, platforms-green, build, sbom, sbom-attestation]\n"
+        ),
+        "{publish}"
+    );
+    let green = job(&text, "platforms-green");
+    for part in [
+        "needs.release-please.outputs.release_created == 'true'",
+        "fetch-depth: 2",
+        "parent=$(git rev-parse --verify HEAD^1)",
+        "green=$(bash scripts/green-sha.sh \"$parent\")",
+        "gh workflow run macos-postmerge.yml --ref main -f sha=\"$parent\"",
+        "[ \"$green\" = true ] ||",
+    ] {
+        assert!(
+            green.contains(part),
+            "platforms-green lacks {part}: {green}"
+        );
+    }
+    let poll = green
+        .split_once("\n          for poll in $(seq 0 60); do\n")
+        .and_then(|(_, rest)| rest.split_once("\n          done\n"))
+        .map(|(body, _)| body)
+        .unwrap_or_else(|| panic!("platforms-green has no poll loop: {green}"));
+    for part in [
+        "green=$(bash scripts/green-sha.sh \"$parent\")",
+        "for workflow in check.yml windows.yml; do",
+        "runs?event=push&branch=main&head_sha=$parent&per_page=1",
+        "select(.status == \"completed\" and .conclusion == \"cancelled\")",
+        "gh run rerun \"$cancelled\"",
+        "actions/artifacts?name=macos-postmerge-$parent",
+        "select(.display_title == \\\"macOS post-merge $parent\\\" and .conclusion != \\\"cancelled\\\")",
+        "if [ \"$tested\" -eq 0 ] && [ \"$live\" -eq 0 ]; then",
+        "gh workflow run macos-postmerge.yml --ref main -f sha=\"$parent\"",
+    ] {
+        assert!(
+            poll.contains(part),
+            "each poll of platforms-green must re-dispatch macOS and rerun a cancelled push run; it lacks {part}: {poll}"
+        );
+    }
+    assert!(
+        workflow("macos-postmerge.yml").contains(
+            "\nrun-name: macOS post-merge${{ inputs.sha && format(' {0}', inputs.sha) || '' }}\n"
+        ),
+        "platforms-green finds the parent's macOS run by its title"
+    );
+    let writes: Vec<&str> = green
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains(": write"))
+        .collect();
+    assert_eq!(
+        writes,
+        [
+            "actions: write # read the check runs, rerun a cancelled one and dispatch macos-postmerge.yml"
+        ]
+    );
+}
+
+fn next_with_versions(
+    cargo: &str,
+    env: &[(&str, &str)],
+) -> (std::process::Output, Vec<(String, String)>) {
+    let main = NextRepo::new();
+    fs::write(
+        main.repo.0.join("Cargo.toml"),
+        format!("[workspace]\n\n[package]\nname = \"langspan\"\nversion = \"{cargo}\"\n"),
+    )
+    .unwrap();
+    commit_as(&main, "src/lib.rs");
+    let found = main.run_gates(env);
+    assert!(
+        !main.bin.join("nextcut").exists() || last(&found.1, "eligible") == "true",
+        "only an eligible run marks a cut"
+    );
+    found
+}
+
+#[test]
+fn next_takes_the_patch_after_the_higher_of_npm_latest_and_cargo_toml() {
+    for (cargo, latest, core) in [
+        ("0.57.2", "0.57.2", "0.57.3"),
+        ("0.57.1", "0.57.2", "0.57.3"),
+        ("0.58.0", "0.57.2", "0.58.1"),
+    ] {
+        let (out, values) = next_with_versions(cargo, &[("STUB_LATEST", latest)]);
+        assert!(out.status.success(), "{cargo} {latest}: {out:?}");
+        assert_eq!(last(&values, "eligible"), "true", "{values:?}");
+        let version = last(&values, "version");
+        assert!(
+            version.starts_with(&format!("{core}-next.")),
+            "Cargo.toml {cargo} and npm latest {latest} give {version}, not {core}"
+        );
+    }
+}
+
+#[test]
+fn next_refuses_when_npm_latest_is_unreadable_or_not_a_release() {
+    for env in [
+        vec![("STUB_LATEST", "")],
+        vec![("STUB_LATEST", "0.57.2-rc.1")],
+        vec![("STUB_LATEST", "v0.57.2")],
+        vec![("STUB_LATEST", "0.57.2"), ("STUB_LATEST_FAIL", "1")],
+    ] {
+        let (out, values) = next_with_versions("0.57.2", &env);
+        assert!(!out.status.success(), "{env:?}: {out:?}");
+        assert_ne!(last(&values, "eligible"), "true", "{env:?}");
+        assert_eq!(last(&values, "version"), "", "{env:?}");
+    }
+    let (out, _) = next_with_versions("0.57.2", &[("STUB_LATEST", "0.57.2-rc.1")]);
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("npm's latest tag must name an X.Y.Z release"),
+        "{out:?}"
+    );
+}
+
+#[test]
 fn next_pauses_when_a_hosted_policy_path_changed_since_the_last_next() {
-    let trunk = Trunk::new();
-    let before = trunk.head();
-    commit_as(&trunk, "tools/gate-checks/src/main.rs");
-    let reviewed = trunk.head();
-    let target = commit_as(&trunk, "src/lib.rs");
-    let values = trunk.gates(&[]);
+    let main = NextRepo::new();
+    let before = main.head();
+    commit_as(&main, "tools/gate-checks/src/main.rs");
+    let reviewed = main.head();
+    let target = commit_as(&main, "src/lib.rs");
+    let values = main.gates(&[]);
     assert_eq!(last(&values, "eligible"), "false", "{values:?}");
     assert_eq!(last(&values, "paused"), "true");
     assert_eq!(last(&values, "changed"), "tools/gate-checks/src/main.rs");
@@ -1225,626 +1359,43 @@ fn next_pauses_when_a_hosted_policy_path_changed_since_the_last_next() {
         "a paused run picks no version"
     );
     for path in [".langspan/promotion.json", ".github/workflows/check.yml"] {
-        let other = Trunk::new();
+        let other = NextRepo::new();
         commit_as(&other, path);
         let values = other.gates(&[]);
         assert_eq!(last(&values, "changed"), path, "{values:?}");
     }
-    let values = trunk.gates(&[("REVIEWED", &reviewed)]);
+    let values = main.gates(&[("REVIEWED", &reviewed)]);
     assert_eq!(last(&values, "eligible"), "true", "{values:?}");
     assert_eq!(last(&values, "reviewed"), reviewed);
     assert_eq!(last(&values, "target"), target);
 }
 
 #[test]
-fn next_waits_for_every_platform_a_clear_trunk_and_a_first_review() {
-    let trunk = Trunk::new();
-    commit_as(&trunk, "src/lib.rs");
-    let values = trunk.gates(&[("STUB_WINDOWS", "0")]);
+fn next_waits_for_every_platform_a_clear_main_and_a_first_review() {
+    let main = NextRepo::new();
+    commit_as(&main, "src/lib.rs");
+    let values = main.gates(&[("STUB_WINDOWS", "0")]);
     assert_eq!(last(&values, "eligible"), "false");
     assert!(last(&values, "reason").contains("Windows"), "{values:?}");
-    let values = trunk.gates(&[(
+    let values = main.gates(&[(
         "STUB_ISSUES",
         r#"[{"url":"https://example.invalid/issues/1"}]"#,
     )]);
     assert_eq!(last(&values, "eligible"), "false");
-    assert!(last(&values, "reason").contains("trunk-red"), "{values:?}");
-    let base = trunk.head();
-    let values = trunk.gates(&[("DRY_RUN", "true"), ("DRY_RUN_PREVIOUS", &base)]);
+    assert!(last(&values, "reason").contains("main-red"), "{values:?}");
+    let base = main.head();
+    let values = main.gates(&[("DRY_RUN", "true"), ("DRY_RUN_PREVIOUS", &base)]);
     assert!(
         last(&values, "reason").contains("no commit after the last @next"),
         "{values:?}"
     );
-    let values = trunk.gates(&[("STUB_NEXT", "")]);
+    let values = main.gates(&[("STUB_NEXT", "")]);
     assert_eq!(
         last(&values, "eligible"),
         "false",
         "with no @next yet, nothing bounds the policy diff until the owner reviews"
     );
     assert_eq!(last(&values, "paused"), "true", "{values:?}");
-}
-
-fn trunk_red_close_script() -> String {
-    step_script("trunk-red-close.yml", "      - id: close\n")
-}
-
-const FAKE_GH_FOR_TRUNK_RED_CLOSE: &str = r##"#!/bin/sh
-call="$1 $2 ${3:-}"
-path=$2
-number=${3:-}
-filter=.
-body=
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --jq) filter=$2 ;;
-    --body-file) body=$2 ;;
-  esac
-  shift
-done
-if [ -n "${STUB_FAIL:-}" ]; then
-  case "$call" in *"$STUB_FAIL"*) echo "gh: HTTP 502 for $call" >&2; exit 1 ;; esac
-fi
-listed() { case " $1 " in *" $2 "*) echo 1 ;; *) echo 0 ;; esac; }
-macos='{"path":".github/workflows/macos-postmerge.yml","head_repository":{"full_name":"o/r"},"head_branch":"main","event":"schedule","status":"completed","conclusion":"success"}'
-case "$call" in
-  "issue list "*) json=$STUB_ISSUES ;;
-  "issue view "*)
-    file="$STUB_DIR/issue-$number.json"
-    if [ -e "$STUB_DIR/viewed-$number" ] && [ -e "$STUB_DIR/issue-$number.late.json" ]; then
-      file="$STUB_DIR/issue-$number.late.json"
-    fi
-    : > "$STUB_DIR/viewed-$number"
-    json=$(cat "$file") ;;
-  "api "*"/issues/$STUB_EVENTS_OF/events?per_page=100 --paginate"*) json=${STUB_EVENTS:-[]} ;;
-  "issue comment "*)
-    cat "$body" >> "$STUB_DIR/comments-$number"
-    echo "comment $number" >> "$STUB_DIR/writes"
-    exit 0 ;;
-  "issue close "*) echo "close $number" >> "$STUB_DIR/writes"; exit 0 ;;
-  "api "*"/actions/workflows/check.yml/runs?event=push&branch=trunk&head_sha="*"&status=success"*)
-    sha=${path#*head_sha=}
-    json="{\"total_count\": $(listed "$STUB_LINUX" "${sha%%&*}")}" ;;
-  "api "*"/actions/workflows/windows.yml/runs?event=push&branch=trunk&head_sha="*"&status=success"*)
-    sha=${path#*head_sha=}
-    json="{\"total_count\": $(listed "$STUB_WINDOWS" "${sha%%&*}")}" ;;
-  "api "*"/actions/artifacts?name=macos-postmerge-"*)
-    sha=${path#*macos-postmerge-}
-    if [ "$(listed "$STUB_MACOS" "${sha%%&*}")" = 1 ]; then
-      json='{"artifacts":[{"expired":false,"workflow_run":{"id":42}}]}'
-    else
-      json='{"artifacts":[]}'
-    fi ;;
-  "api "*"/actions/runs/42 "*) json=${STUB_MACOS_RUN:-$macos} ;;
-  *) echo "unexpected gh $call" >&2; exit 1 ;;
-esac
-printf '%s\n' "$json" | jq -r "$filter"
-"##;
-
-const OPEN_TRUNK_RED_7: &str = r#"[{"number":7,"state":"OPEN","labels":[{"name":"trunk-red"}]}]"#;
-
-struct RedTrunk {
-    repo: Repo,
-    bin: PathBuf,
-    red: String,
-}
-
-impl RedTrunk {
-    fn new() -> RedTrunk {
-        let repo = Repo::new();
-        let bin = repo.0.with_extension("bin");
-        fs::create_dir_all(&bin).unwrap();
-        support::write_prewarmed_executable(bin.join("gh"), FAKE_GH_FOR_TRUNK_RED_CLOSE);
-        let mut trunk = RedTrunk {
-            repo,
-            bin,
-            red: String::new(),
-        };
-        trunk.land("base");
-        trunk.red = trunk.land("feat: break trunk");
-        trunk.report(&[]);
-        trunk
-    }
-
-    fn land(&self, message: &str) -> String {
-        support::git(
-            &self.repo.0,
-            &["commit", "-q", "--allow-empty", "-m", message],
-        );
-        support::git(&self.repo.0, &["rev-parse", "HEAD"])
-            .trim()
-            .to_owned()
-    }
-
-    fn report(&self, logins_and_bodies: &[(&str, &str)]) {
-        self.report_as("issue-7.json", logins_and_bodies);
-    }
-
-    fn report_once_the_run_has_read_the_issue(&self, logins_and_bodies: &[(&str, &str)]) {
-        self.report_as("issue-7.late.json", logins_and_bodies);
-    }
-
-    fn report_as(&self, file: &str, logins_and_bodies: &[(&str, &str)]) {
-        let comments: Vec<serde_json::Value> = logins_and_bodies
-            .iter()
-            .enumerate()
-            .map(|(second, (login, body))| {
-                serde_json::json!({
-                    "author": {"login": login},
-                    "body": body,
-                    "createdAt": format!("2026-12-01T00:00:{second:02}Z"),
-                })
-            })
-            .collect();
-        let issue = serde_json::json!({
-            "author": {"login": "app/github-actions"},
-            "body": red_report(&self.red, "Linux failure"),
-            "comments": comments,
-        });
-        fs::write(self.bin.join(file), issue.to_string()).unwrap();
-    }
-
-    fn run(&self, green: &[&str], env: &[(&str, &str)]) -> std::process::Output {
-        let summary = self.repo.0.with_extension("summary");
-        let green = green.join(" ");
-        let mut command = Command::new("bash");
-        command
-            .arg("-c")
-            .arg(trunk_red_close_script())
-            .current_dir(&self.repo.0)
-            .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
-            .env("GITHUB_STEP_SUMMARY", &summary)
-            .env("GITHUB_SERVER_URL", "https://github.example")
-            .env("GITHUB_RUN_ID", "1")
-            .env("RUNNER_TEMP", &self.bin)
-            .env("GH_REPO", "o/r")
-            .env("DRY_RUN", "false")
-            .env("REF", "refs/heads/main")
-            .env("STUB_DIR", &self.bin)
-            .env("STUB_ISSUES", OPEN_TRUNK_RED_7)
-            .env("STUB_EVENTS_OF", "7")
-            .env("STUB_LINUX", &green)
-            .env("STUB_WINDOWS", &green)
-            .env("STUB_MACOS", &green)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_NOSYSTEM", "1");
-        for (key, value) in env {
-            command.env(key, value);
-        }
-        let out = command.output().unwrap();
-        let _ = fs::remove_file(&summary);
-        out
-    }
-
-    fn ran(&self, green: &[&str], env: &[(&str, &str)]) -> String {
-        let out = self.run(green, env);
-        assert!(out.status.success(), "the close step failed: {out:?}");
-        String::from_utf8(out.stdout).unwrap()
-    }
-
-    fn writes(&self) -> String {
-        fs::read_to_string(self.bin.join("writes")).unwrap_or_default()
-    }
-
-    fn comments(&self) -> String {
-        fs::read_to_string(self.bin.join("comments-7")).unwrap_or_default()
-    }
-}
-
-impl Drop for RedTrunk {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.bin);
-    }
-}
-
-fn red_report(sha: &str, failed: &str) -> String {
-    format!(
-        "Hold promotion at `{sha}`. [Check run](https://github.example/o/r/actions/runs/5)\n\n{failed}.\n"
-    )
-}
-
-const REPAIR: &str = "fix: repair trunk\n\nFixes-trunk-red: #7";
-
-#[test]
-fn trunk_red_close_closes_the_issue_once_its_fixing_commit_is_green_on_all_three_platforms() {
-    let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
-    trunk.ran(&[&fix], &[]);
-    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
-    let comment = trunk.comments();
-    for line in [
-        format!("Fixing commit: `{fix}`"),
-        format!("Green commit: `{fix}`"),
-        "https://github.example/o/r/actions/runs/1".to_owned(),
-    ] {
-        assert!(comment.contains(&line), "no {line:?} in {comment}");
-    }
-
-    let trunk = RedTrunk::new();
-    let fix = trunk.land("fix: repair\n\nfixes-trunk-red: https://github.example/o/r/issues/7");
-    trunk.ran(&[&fix], &[]);
-    assert_eq!(
-        trunk.writes(),
-        "comment 7\nclose 7\n",
-        "the land gate also reads the link form, in any letter case"
-    );
-}
-
-#[test]
-fn trunk_red_close_takes_the_newest_green_trunk_commit_that_contains_the_fix() {
-    let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
-    let older = trunk.land("docs: older");
-    let later = trunk.land("docs: later");
-    trunk.land("docs: newest, still running");
-    trunk.ran(&[&older, &later], &[]);
-    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
-    let comment = trunk.comments();
-    assert!(
-        comment.contains(&format!("Fixing commit: `{fix}`")),
-        "{comment}"
-    );
-    assert!(
-        comment.contains(&format!("Green commit: `{later}`")),
-        "{comment}"
-    );
-}
-
-#[test]
-fn trunk_red_close_waits_while_a_platform_is_missing_or_only_an_older_commit_is_green() {
-    let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
-    for platform in ["STUB_LINUX", "STUB_WINDOWS", "STUB_MACOS"] {
-        let stdout = trunk.ran(&[&fix], &[(platform, "")]);
-        assert!(stdout.contains("has passed Linux, Windows and macOS post-merge yet"));
-        assert_eq!(trunk.writes(), "", "{platform}: {stdout}");
-    }
-    let failed = r#"{"path":".github/workflows/macos-postmerge.yml","head_repository":{"full_name":"o/r"},"head_branch":"main","event":"schedule","status":"completed","conclusion":"failure"}"#;
-    let branch = failed
-        .replace("failure", "success")
-        .replace("\"main\"", "\"feature/x\"");
-    for run in [failed, &branch] {
-        trunk.ran(&[&fix], &[("STUB_MACOS_RUN", run)]);
-        assert_eq!(
-            trunk.writes(),
-            "",
-            "scripts/trunk-hold.py would refuse the macOS run {run}"
-        );
-    }
-    let before = trunk.red.clone();
-    trunk.ran(&[&before], &[]);
-    assert_eq!(
-        trunk.writes(),
-        "",
-        "green on a commit from before the fix proves nothing about the fix"
-    );
-}
-
-#[test]
-fn trunk_red_close_ignores_an_issue_that_is_closed_or_unlabelled_or_that_no_trailer_names() {
-    let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
-    for issues in [
-        r#"[{"number":7,"state":"OPEN","labels":[{"name":"bug"}]}]"#,
-        r#"[{"number":7,"state":"CLOSED","labels":[{"name":"trunk-red"}]}]"#,
-        "[]",
-    ] {
-        let stdout = trunk.ran(&[&fix], &[("STUB_ISSUES", issues)]);
-        assert!(stdout.contains("No trunk-red issue is open"), "{stdout}");
-        assert_eq!(trunk.writes(), "", "{issues}");
-    }
-
-    let trunk = RedTrunk::new();
-    let other =
-        trunk.land("fix: other\n\nFixes-trunk-red: #70\nSee Fixes-trunk-red: #7 for the rest.");
-    let stdout = trunk.ran(&[&other], &[]);
-    assert!(stdout.contains("no trunk commit carries"), "{stdout}");
-    assert_eq!(
-        trunk.writes(),
-        "",
-        "#70 is another issue, and a mention inside a sentence is no trailer"
-    );
-}
-
-#[test]
-fn trunk_red_close_fails_closed_when_an_api_call_fails() {
-    for failing in [
-        "issue list",
-        "issue view",
-        "actions/workflows/check.yml",
-        "actions/workflows/windows.yml",
-        "artifacts?name=macos-postmerge-",
-        "actions/runs/42",
-        "issue comment",
-    ] {
-        let trunk = RedTrunk::new();
-        let fix = trunk.land(REPAIR);
-        let out = trunk.run(&[&fix], &[("STUB_FAIL", failing)]);
-        assert!(!out.status.success(), "{failing}: {out:?}");
-        assert!(
-            String::from_utf8_lossy(&out.stderr).contains("HTTP 502"),
-            "{failing}: {out:?}"
-        );
-        assert_eq!(trunk.writes(), "", "{failing}");
-    }
-
-    let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
-    let out = trunk.run(&[&fix], &[("STUB_FAIL", "issue close")]);
-    assert!(!out.status.success(), "{out:?}");
-    assert_eq!(trunk.writes(), "comment 7\n");
-    let posted = trunk.comments();
-    trunk.report(&[("github-actions", &posted)]);
-    let out = trunk.run(&[&fix], &[("STUB_FAIL", "issues/7/events")]);
-    assert!(!out.status.success(), "{out:?}");
-    assert_eq!(trunk.writes(), "comment 7\n");
-
-    let closed_before_the_comment = r#"[{"event":"closed","created_at":"2026-11-30T00:00:00Z"},{"event":"reopened","created_at":"2026-11-30T00:01:00Z"}]"#;
-    let stdout = trunk.ran(&[&fix], &[("STUB_EVENTS", closed_before_the_comment)]);
-    assert!(stdout.contains("without a second comment"), "{stdout}");
-    assert_eq!(
-        trunk.writes(),
-        "comment 7\nclose 7\n",
-        "after a failed close the next run closes"
-    );
-    assert_eq!(trunk.comments(), posted);
-}
-
-#[test]
-fn trunk_red_close_posts_no_second_comment_and_leaves_a_reopened_issue_to_a_new_fix() {
-    let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
-    trunk.ran(&[&fix], &[]);
-    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
-
-    let first = trunk.comments();
-    let reopened_with_the_first_runs_comment = [("github-actions", first.as_str())];
-    trunk.report(&reopened_with_the_first_runs_comment);
-    let closed_then_reopened = (
-        "STUB_EVENTS",
-        r#"[{"event":"closed","created_at":"2026-12-01T00:00:00Z"},{"event":"reopened","created_at":"2026-12-01T00:05:00Z"}]"#,
-    );
-    let stdout = trunk.ran(&[&fix], &[closed_then_reopened]);
-    assert!(stdout.contains("already closed once"), "{stdout}");
-    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
-    assert_eq!(trunk.comments(), first);
-
-    let again = trunk.land("fix: repair trunk again\n\nFixes-trunk-red: #7");
-    trunk.ran(&[&fix, &again], &[closed_then_reopened]);
-    assert_eq!(trunk.writes(), "comment 7\nclose 7\ncomment 7\nclose 7\n");
-    assert!(
-        trunk
-            .comments()
-            .contains(&format!("Fixing commit: `{again}`"))
-    );
-}
-
-#[test]
-fn trunk_red_close_dry_run_prints_what_it_would_close_and_closes_nothing() {
-    let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
-    let branch = ("REF", "refs/heads/feature/x");
-    let stdout = trunk.ran(&[&fix], &[("DRY_RUN", "true"), branch]);
-    assert!(stdout.contains("Dry run: would close #7"), "{stdout}");
-    assert!(
-        stdout.contains(&format!("Fixing commit: `{fix}`")),
-        "{stdout}"
-    );
-    assert_eq!(trunk.writes(), "");
-
-    let out = trunk.run(&[&fix], &[branch]);
-    assert!(!out.status.success(), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("run it as a dry run"),
-        "{out:?}"
-    );
-    assert_eq!(trunk.writes(), "");
-    let trunk_ref = ("REF", "refs/heads/trunk");
-    trunk.ran(&[&fix], &[trunk_ref]);
-    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
-}
-
-#[test]
-fn trunk_red_close_leaves_the_issue_open_while_a_red_report_is_not_behind_the_green_commit() {
-    let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
-    let broken = trunk.land("feat: break trunk again");
-    let again = red_report(&broken, "macOS post-merge failure");
-    trunk.report(&[("github-actions", &again)]);
-    let stdout = trunk.ran(&[&fix], &[]);
-    assert!(stdout.contains("was reported red"), "{stdout}");
-    trunk.ran(&[&fix, &broken], &[]);
-    assert_eq!(
-        trunk.writes(),
-        "",
-        "a commit reported red is no green commit, whatever a rerun says"
-    );
-
-    let repaired = trunk.land("fix: repair that too");
-    trunk.ran(&[&repaired], &[]);
-    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
-    assert!(
-        trunk
-            .comments()
-            .contains(&format!("Green commit: `{repaired}`"))
-    );
-
-    let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
-    let unknown = red_report(&"0".repeat(40), "Linux failure");
-    trunk.report(&[("github-actions", &unknown)]);
-    let stdout = trunk.ran(&[&fix], &[]);
-    assert!(stdout.contains("which trunk lacks"), "{stdout}");
-    assert_eq!(trunk.writes(), "");
-    trunk.report(&[("someone", &unknown)]);
-    trunk.ran(&[&fix], &[]);
-    assert_eq!(
-        trunk.writes(),
-        "comment 7\nclose 7\n",
-        "what a person wrote in the issue is no report"
-    );
-}
-
-#[test]
-fn trunk_red_close_does_not_count_a_fix_that_trunk_reverted() {
-    let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
-    let revert = trunk.land(&format!(
-        "Revert \"fix: repair trunk\"\n\nThis reverts commit {fix}."
-    ));
-    let stdout = trunk.ran(&[&fix, &revert], &[]);
-    assert!(stdout.contains("reverted"), "{stdout}");
-    assert_eq!(trunk.writes(), "");
-}
-
-#[test]
-fn trunk_red_close_keeps_the_issue_open_when_a_red_report_arrives_while_it_runs() {
-    let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
-    let broken = trunk.land("feat: break trunk again");
-    let arrived = red_report(&broken, "macOS post-merge failure");
-    trunk.report_once_the_run_has_read_the_issue(&[("github-actions", &arrived)]);
-    let stdout = trunk.ran(&[&fix], &[]);
-    assert!(stdout.contains("while this run checked"), "{stdout}");
-    assert_eq!(trunk.writes(), "", "{stdout}");
-}
-
-#[test]
-fn trunk_red_close_reads_the_fixing_commit_and_the_29_newest_trunk_commits_after_it() {
-    let trunk = RedTrunk::new();
-    trunk.land(REPAIR);
-    let later: Vec<String> = (1..=30)
-        .map(|n| trunk.land(&format!("docs: {n}")))
-        .collect();
-    trunk.ran(&[&later[0]], &[]);
-    assert_eq!(trunk.writes(), "", "the 30th commit back is past the cap");
-    trunk.ran(&[&later[1]], &[]);
-    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
-    assert!(
-        trunk
-            .comments()
-            .contains(&format!("Green commit: `{}`", later[1]))
-    );
-
-    let trunk = RedTrunk::new();
-    let fix_far_behind = trunk.land(REPAIR);
-    for n in 1..=30 {
-        trunk.land(&format!("docs: {n}"));
-    }
-    trunk.ran(&[&fix_far_behind], &[]);
-    assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
-}
-
-#[test]
-fn trunk_red_close_reads_trunk_alone_with_issues_write_and_the_green_rule_next_uses() {
-    let name = "trunk-red-close.yml";
-    let text = workflow(name);
-    assert!(text.contains("\npermissions: {}\n"));
-    assert_actions_pinned_by_commit_or_local(name);
-    assert!(text.contains(
-        "\n    workflows: [\"Rust checks\", \"macOS post-merge\", \"Windows\"]\n    types: [completed]\n    branches: [trunk, main]\n"
-    ));
-    assert!(text.contains("\n  schedule:\n    - cron: "));
-    assert!(text.contains(
-        "\n  workflow_dispatch:\n    inputs:\n      dry_run:\n        description: Print what would be closed and close nothing\n        type: boolean\n        default: true\n"
-    ));
-    let job_concurrency = |file: &str, id: &str| {
-        let text = job(&workflow(file), id);
-        let (_, block) = text
-            .split_once("\n    concurrency:\n")
-            .unwrap_or_else(|| panic!("{file}: job {id} has no concurrency block"));
-        block
-            .lines()
-            .take_while(|line| line.starts_with("      "))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    let reporters = job_concurrency("check.yml", "trunk-red");
-    assert_eq!(reporters, "      group: trunk-red\n      queue: max");
-    assert_eq!(
-        job_concurrency("macos-postmerge.yml", "trunk-red"),
-        reporters
-    );
-    assert_eq!(
-        job_concurrency(name, "close"),
-        reporters,
-        "the close waits its turn behind each red report, and a report behind it"
-    );
-    assert!(!text.contains("\nconcurrency:"), "{name}: one group only");
-    for trigger in [
-        "pull_request",
-        "push:",
-        "issues:\n    types",
-        "issue_comment",
-    ] {
-        assert!(!text.contains(trigger), "{name} runs on {trigger}");
-    }
-
-    let jobs: Vec<&str> = text
-        .lines()
-        .skip_while(|line| *line != "jobs:")
-        .filter(|line| line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(':'))
-        .collect();
-    assert_eq!(jobs, ["  close:"], "one job holds the write permission");
-    let close = job(&text, "close");
-    let kick = job(&workflow("next.yml"), "kick");
-    for condition in [
-        "github.repository == 'Langspan/LangSpan.dev'",
-        "github.event.workflow_run.conclusion == 'success'",
-        "contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)",
-        "github.event.workflow_run.head_repository.full_name == github.repository",
-    ] {
-        assert!(kick.contains(condition), "next.yml: {condition}");
-    }
-    assert!(
-        close.contains(
-            "\n    if: >-\n      github.repository == 'Langspan/LangSpan.dev'\n      && (github.event_name == 'schedule'\n          || github.event_name == 'workflow_dispatch'\n          || (github.event_name == 'workflow_run'\n              && github.event.workflow_run.conclusion == 'success'\n              && contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)\n              && github.event.workflow_run.head_repository.full_name == github.repository))\n    runs-on: "
-        ),
-        "{close}"
-    );
-    let permissions: Vec<&str> = close
-        .lines()
-        .skip_while(|line| *line != "    permissions:")
-        .skip(1)
-        .take_while(|line| line.starts_with("      "))
-        .map(|line| line.split('#').next().unwrap().trim())
-        .collect();
-    assert_eq!(
-        permissions,
-        ["actions: read", "contents: read", "issues: write"]
-    );
-    assert_eq!(close.matches("uses: ").count(), 1, "only the checkout");
-    assert!(close.contains(
-        "        with:\n          ref: trunk\n          fetch-depth: 0 # every trunk commit\n          persist-credentials: false\n"
-    ));
-    assert!(close.contains(
-        "          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}\n"
-    ));
-
-    let script = trunk_red_close_script();
-    assert!(script.starts_with("set -euo pipefail\n"));
-    assert!(!script.contains("${{"), "every expression goes through env");
-    assert!(!script.contains("python"));
-    let green_rule = |script: &str| {
-        let start = script.find("passed() {\n").expect("passed()");
-        let end = script.find("  echo false\n}\n").expect("macos_passed()");
-        script[start..end].to_owned()
-    };
-    assert_eq!(
-        green_rule(&script),
-        green_rule(&next_gates_script()),
-        "the green rule is next.yml's, text for text"
-    );
-    for platform in [
-        "linux=$(passed check.yml \"$candidate\")",
-        "windows=$(passed windows.yml \"$candidate\")",
-        "macos=$(macos_passed \"$candidate\")",
-    ] {
-        assert!(script.contains(platform), "{platform}");
-    }
-    assert!(
-        script.contains("gh issue list --state open --label trunk-red "),
-        "only open issues labelled trunk-red are read"
-    );
 }
 
 #[test]
@@ -2074,7 +1625,7 @@ fn a_pull_request_still_decides_from_head_parent() {
 }
 
 #[test]
-fn docs_only_trunk_pushes_and_promotion_snapshots_run_the_full_suite() {
+fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     let repo = Repo::new();
     let base = repo.commit("src/lib.rs");
     let head = repo.commit("docs/a.md");
@@ -2300,7 +1851,7 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
             format!("\n    needs: [{needs}]\n"),
             // Not `!cancelled()`: a skipped required check counts as passed.
             match id {
-                "macos-result" => "\n    if: always() && github.event_name != 'merge_group' && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')\n".into(),
+                "macos-result" => "\n    if: always() && github.event_name != 'merge_group' && github.event_name != 'push'\n".into(),
                 _ => "\n    if: always()\n".into(),
             },
             format!("          BUILD: ${{{{ needs.{build}.result }}}}\n"),
@@ -2622,10 +2173,12 @@ fn a_pull_request_runs_the_fast_lane_and_a_queued_commit_every_test() {
         "the macos job must not keep an unreachable merge_group timeout branch"
     );
     assert!(!text.contains("macOS is optional in the merge queue"));
-    assert!(macos.contains(
-        "\n    if: github.event_name != 'merge_group' && (github.event_name != 'push' || github.ref != 'refs/heads/trunk')\n"
-    ));
-    assert!(macos.contains("the full macOS run happens after merge on trunk"));
+    assert!(
+        macos.contains(
+            "\n    if: github.event_name != 'merge_group' && github.event_name != 'push'\n"
+        )
+    );
+    assert!(macos.contains("the full macOS run happens after merge on main"));
     for step in [
         "uses: actions/checkout@",
         "name: Decide what the change touches",
@@ -3858,7 +3411,7 @@ fn every_caller_runs_gate_checks_built_by_the_tier1_entry_point_and_no_python_ch
 fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
     let text = workflow("check.yml");
     assert!(text.contains(
-        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/trunk' && 'trunk') || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
+        "\nconcurrency:\n  group: check-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && 'push') || github.sha }}\n  cancel-in-progress: ${{ (github.event_name == 'pull_request' && !((startsWith(github.head_ref, 'promote/') || startsWith(github.head_ref, 'release-please--')) && github.event.pull_request.head.repo.full_name == github.repository)) }}\n"
     ));
     assert!(text.contains("\n  LANGSPAN_CHECK_RELEASE: ${{ github.event_name == 'schedule' }}\n"));
     assert!(workflow("release-build.yml").contains("cargo build"));
@@ -3874,7 +3427,7 @@ fn runs_are_grouped_by_event_and_only_the_nightly_run_builds_the_release() {
         .expect("check.yml has a top-level concurrency block");
     assert!(
         !concurrency.contains("queue:"),
-        "trunk pushes must keep GitHub's one-waiting-run queue so a newer push replaces an older waiting one: {concurrency}"
+        "pushes must keep GitHub's one-waiting-run queue so a newer push replaces an older waiting one: {concurrency}"
     );
 }
 
@@ -4336,13 +3889,13 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
     let text = workflow("check.yml");
     let report = job(&text, "main-red");
     for line in [
-        "\n    needs: [linux-result, macos-result]\n",
+        "\n    needs: [linux-result, macos-result, trunk-decisions, trunk-typescript, workflows]\n",
         "\n    if: always() && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && (inputs.main_red_dry_run == 'Linux' || inputs.main_red_dry_run == 'macOS')))\n",
         "\n    permissions:\n      actions: write\n      issues: write\n    concurrency:\n",
         "\n      group: main-red-${{ github.event_name }}-${{ matrix.platform }}\n      cancel-in-progress: false\n",
         "\n        platform: [Linux, macOS]\n",
         "\n          persist-credentials: false\n",
-        "\n          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'Linux' && needs.linux-result.result || needs.macos-result.result) }}\n",
+        "\n          RESULT: ${{ github.event_name == 'workflow_dispatch' && 'failure' || (matrix.platform == 'macOS' && needs.macos-result.result) || ((needs.trunk-decisions.result == 'failure' || needs.trunk-typescript.result == 'failure' || needs.workflows.result == 'failure') && 'failure') || needs.linux-result.result }}\n",
         "\n          RUN_ID: ${{ inputs.main_red_run || github.run_id }}\n",
         "\n          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}\n",
         "\n        run: python3 -I -B scripts/ci-main-red.py",
@@ -4376,12 +3929,13 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
     assert!(on.contains("      main_red_run:\n        description: "));
 
     assert!(!text.contains("\n  macos-report:\n"));
-    let writers: Vec<_> = ["flaky-report", "nightly-report", "main-red", "trunk-red"]
+    assert!(!text.contains("\n  trunk-red:\n"));
+    let writers: Vec<_> = ["flaky-report", "nightly-report", "main-red"]
         .iter()
         .filter(|id| job(&text, id).contains("issues: write"))
         .collect();
-    assert_eq!(writers.len(), 4);
-    assert_eq!(text.matches("issues: write").count(), 4, "{text}");
+    assert_eq!(writers.len(), 3);
+    assert_eq!(text.matches("issues: write").count(), 3, "{text}");
     assert_eq!(
         text.matches("\n      actions: write\n").count(),
         1,
@@ -4453,6 +4007,16 @@ impl MainRed {
 /// directory (the open issues are `issue-list.json`). A process test: what
 /// it verifies is the script driving a child gh and what it hands to it.
 fn main_red(platform: &str, result: &str, dry_run: bool, files: &[(&str, &str)]) -> MainRed {
+    main_red_with(platform, result, dry_run, files, &[])
+}
+
+fn main_red_with(
+    platform: &str,
+    result: &str,
+    dry_run: bool,
+    files: &[(&str, &str)],
+    env: &[(&str, &str)],
+) -> MainRed {
     use std::os::unix::fs::PermissionsExt;
     let dir = temp_dir("main-red");
     let bin = dir.join("bin");
@@ -4483,6 +4047,7 @@ fn main_red(platform: &str, result: &str, dry_run: bool, files: &[(&str, &str)])
         .env("REPO", "o/r")
         .env("SERVER_URL", "https://github.com")
         .env("DRY_RUN", if dry_run { "true" } else { "false" })
+        .envs(env.iter().copied())
         .env_remove("GH_TOKEN")
         .output()
         .expect("python3 runs scripts/ci-main-red.py");
@@ -4555,7 +4120,14 @@ fn a_red_platform_with_no_open_issue_opens_one_labelled_main_red_with_the_whole_
     ] {
         assert!(!body.contains(absent), "the body has {absent:?}:\n{body}");
     }
-    assert!(body.contains("optional in the merge queue"), "{body}");
+    assert!(
+        body.contains("macOS runs after merge (macos-postmerge.yml), so no landing gate ran it."),
+        "{body}"
+    );
+    assert!(
+        body.contains("`langspan land` refuses every landing on main but an exact `git revert`"),
+        "{body}"
+    );
 }
 
 #[test]
@@ -4652,6 +4224,55 @@ fn run_200(attempt: u32) -> String {
     format!(
         r#"{{"id": 200, "run_attempt": {attempt}, "head_sha": "c0ffee0000000000000000000000000000000003", "html_url": "https://github.com/o/r/actions/runs/200", "created_at": "2026-11-27T10:00:00Z"}}"#
     )
+}
+
+#[test]
+fn a_macos_postmerge_failure_opens_the_issue_from_that_workflow_without_a_rerun() {
+    let log = upload_timeout_log();
+    let runs = fs::read_to_string(
+        root().join("tests/fixtures/ci-main-red/api/repos_o_r_actions_workflows_check_yml_runs"),
+    )
+    .unwrap();
+    let run = main_red_with(
+        "macOS",
+        "failure",
+        false,
+        &[
+            ("api/repos_o_r_actions_jobs_2_logs", &log),
+            ("junit-macos-1/junit.xml", PASSING_JUNIT),
+            (
+                "api/repos_o_r_actions_workflows_macos-postmerge_yml_runs",
+                &runs,
+            ),
+        ],
+        &[
+            ("WORKFLOW", "macos-postmerge.yml"),
+            ("TESTED_SHA", "c0ffee0000000000000000000000000000000003"),
+        ],
+    );
+    assert!(run.ok, "{}", run.stderr);
+    assert!(
+        !run.calls.contains("rerun-failed.yml"),
+        "rerun-failed.yml takes only check.yml runs: {}",
+        run.calls
+    );
+    assert!(
+        run.calls
+            .contains("actions/workflows/macos-postmerge.yml/runs?branch=main&status=completed"),
+        "{}",
+        run.calls
+    );
+    assert!(
+        run.writes().iter().any(|w| w.starts_with("issue create")),
+        "{}",
+        run.calls
+    );
+    assert!(
+        run.body
+            .contains("macOS runs after merge (macos-postmerge.yml), so no landing gate ran it."),
+        "{}",
+        run.body
+    );
 }
 
 #[test]
@@ -4875,11 +4496,7 @@ fn a_report_says_what_it_could_not_find_rather_than_failing() {
             run.body
         );
     }
-    assert!(
-        !run.body.contains("optional in the merge queue"),
-        "{}",
-        run.body
-    );
+    assert!(!run.body.contains("macOS runs after merge"), "{}", run.body);
 
     let run = main_red(
         "macOS",
@@ -5408,7 +5025,7 @@ fn the_nightly_ledger_reads_only_and_never_gates() {
         "      actions: read\n",
         "      contents: read\n",
         "      issues: read\n",
-        "ref: trunk\n",
+        "ref: main\n",
         "fetch-depth: 0\n",
     ] {
         assert!(ledger.contains(part), "ledger lacks {part}");
@@ -6468,12 +6085,12 @@ fn the_frozen_oracle_refuses_an_approval_of_scenario_inputs() {
 }
 
 #[test]
-fn the_nightly_load_run_tests_trunk_once_and_reports_one_flake_issue() {
+fn the_nightly_load_run_tests_main_once_and_reports_one_flake_issue() {
     let text = workflow("load.yml");
     assert!(text.contains("  schedule:\n"));
     assert!(text.contains("\npermissions: {}\n"));
     let load = job(&text, "load");
-    assert!(load.contains("          ref: trunk\n"));
+    assert!(load.contains("          ref: main\n"));
     assert!(load.contains("--retries 0"));
     assert!(load.contains("--test-threads \"$(nproc)\""));
     assert!(load.contains("      contents: read\n"));
@@ -6576,7 +6193,6 @@ fn ratchet_tighten_isolates_token_minting_and_pins_its_security_shape() {
         header.contains("environment secrets")
             && header.contains("ratchet-tighten")
             && header.contains("main")
-            && header.contains("trunk")
             && header.contains("repository secrets"),
         "workflow header must document the ratchet-tighten environment-secret requirement:\n{header}"
     );
@@ -6696,8 +6312,8 @@ fn ratchet_tighten_isolates_token_minting_and_pins_its_security_shape() {
         "{push_lines:?}"
     );
     assert!(open_pr.contains("gh pr create"), "{open_pr}");
-    assert!(open_pr.contains("--base trunk"), "{open_pr}");
-    assert!(!open_pr.contains("--base main"), "{open_pr}");
+    assert!(open_pr.contains("--base main"), "{open_pr}");
+    assert!(!open_pr.contains("--base trunk"), "{open_pr}");
 
     let uses: Vec<&str> = text
         .lines()
@@ -6778,7 +6394,7 @@ fn init_ratchet_scratch_repo(repo: &Path) {
         "lines\t160\n",
     )
     .unwrap();
-    git_ok(repo, &["init", "-b", "trunk"]);
+    git_ok(repo, &["init", "-b", "main"]);
     git_ok(repo, &["add", "."]);
     git_ok(repo, &["commit", "-m", "initial"]);
 }
@@ -6789,7 +6405,7 @@ fn run_ratchet_verify_step(
     patch_path: &Path,
     patch_bytes: &[u8],
 ) -> std::process::Output {
-    git_ok(repo, &["checkout", "-f", "trunk"]);
+    git_ok(repo, &["checkout", "-f", "main"]);
     git_ok(repo, &["reset", "--hard", "HEAD"]);
     git_ok(repo, &["clean", "-fdx"]);
     fs::write(patch_path, patch_bytes).unwrap();
@@ -6813,7 +6429,7 @@ fn ratchet_tighten_open_pr_patch_guard_rejects_bypasses_and_accepts_tighten_patc
     init_ratchet_scratch_repo(&repo);
 
     let capture_patch = |mutate: &dyn Fn(&Path)| -> Vec<u8> {
-        git_ok(&repo, &["checkout", "-f", "trunk"]);
+        git_ok(&repo, &["checkout", "-f", "main"]);
         git_ok(&repo, &["reset", "--hard", "HEAD"]);
         git_ok(&repo, &["clean", "-fdx"]);
         mutate(&repo);
@@ -6994,7 +6610,7 @@ fn ratchet_tighten_open_pr_patch_guard_rejects_bypasses_and_accepts_tighten_patc
 }
 
 #[test]
-fn macos_postmerge_runs_on_trunk_every_30_minutes_skips_tested_head_and_reports_trunk_red() {
+fn macos_postmerge_runs_on_main_every_30_minutes_skips_tested_head_and_reports_main_red() {
     let text = workflow("macos-postmerge.yml");
     assert!(text.contains("\n  schedule:\n    - cron: \"7,37 * * * *\"\n"));
     assert!(text.contains("\n  workflow_dispatch:\n    inputs:\n      sha:\n"));
@@ -7003,7 +6619,7 @@ fn macos_postmerge_runs_on_trunk_every_30_minutes_skips_tested_head_and_reports_
     assert!(!text.contains("actions/cache/save"));
     let resolve = job(&text, "resolve");
     assert!(resolve.contains("      actions: read\n      contents: read\n"));
-    assert!(resolve.contains("repos/$GH_REPO/git/ref/heads/trunk"));
+    assert!(resolve.contains("repos/$GH_REPO/git/ref/heads/main"));
     assert!(resolve.contains("macos-postmerge-$sha"));
     assert!(!resolve.contains("actions/checkout"));
     let macos = job(&text, "macos");
@@ -7016,26 +6632,35 @@ fn macos_postmerge_runs_on_trunk_every_30_minutes_skips_tested_head_and_reports_
     assert!(result.contains("bash scripts/ci-shard-results.sh \"$RUNNER_TEMP/junit\""));
     let marker = steps(&result)
         .into_iter()
-        .find(|step| step.starts_with("- name: Keep the completed trunk marker\n"))
-        .expect("macos-result lacks Keep the completed trunk marker step");
+        .find(|step| step.starts_with("- name: Keep the completed main marker\n"))
+        .expect("macos-result lacks Keep the completed main marker step");
     assert!(marker.contains("name: macos-postmerge-${{ needs.resolve.outputs.sha }}"));
     assert!(
         marker
             .lines()
             .any(|line| line == "          overwrite: true"),
-        "Keep the completed trunk marker must set overwrite: true so rerunning a failed run can turn it green:\n{marker}"
+        "Keep the completed main marker must set overwrite: true so rerunning a failed run can turn it green:\n{marker}"
     );
-    let red = job(&text, "trunk-red");
-    assert!(red.contains("needs: [resolve, macos-result]"));
-    assert!(red.contains("!cancelled() && needs.resolve.outputs.run == 'true' && needs.macos-result.result == 'failure'"));
-    assert!(red.contains("      issues: write\n"));
-    assert!(red.contains("    concurrency:\n      group: trunk-red\n      queue: max\n"));
-    assert!(red.contains("gh issue list --state open --label trunk-red"));
-    assert!(red.contains("gh issue create --title 'Trunk postsubmit failed' --label trunk-red"));
-    assert!(!red.contains("actions/checkout"));
+    assert!(!text.contains("trunk"), "macos-postmerge.yml names trunk");
+    let red = job(&text, "main-red");
+    for part in [
+        "needs: [resolve, macos-result]",
+        "if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.resolve.outputs.run == 'true' }}",
+        "      actions: read\n      issues: write\n",
+        "      group: main-red-macOS\n      cancel-in-progress: false\n",
+        "          PLATFORM: macOS\n",
+        "          RESULT: ${{ needs.macos-result.result }}\n",
+        "          WORKFLOW: macos-postmerge.yml\n",
+        "          TESTED_SHA: ${{ needs.resolve.outputs.sha }}\n",
+        "          DRY_RUN: \"false\"\n",
+        "run: python3 -I -B scripts/ci-main-red.py",
+    ] {
+        assert!(red.contains(part), "main-red lacks {part}: {red}");
+    }
+    assert!(red.contains("persist-credentials: false"));
 
     let windows = workflow("windows.yml");
-    assert!(windows.contains("\n  push:\n    branches: [main, trunk]\n"));
+    assert!(windows.contains("\n  push:\n    branches: [main]\n"));
     let windows_code: String = windows
         .lines()
         .filter(|line| !line.trim_start().starts_with('#'))
@@ -7046,10 +6671,10 @@ fn macos_postmerge_runs_on_trunk_every_30_minutes_skips_tested_head_and_reports_
 }
 
 #[test]
-fn every_trunk_push_dispatches_macos_postmerge_on_its_commit_and_next_cuts_when_it_passes() {
+fn every_main_push_dispatches_macos_postmerge_on_its_commit_and_next_cuts_when_it_passes() {
     let text = workflow("macos-postmerge.yml");
     assert!(
-        text.contains("\non:\n  push:\n    branches: [trunk]\n  schedule:\n"),
+        text.contains("\non:\n  push:\n    branches: [main]\n  schedule:\n"),
         "{text}"
     );
     assert!(text.contains(
@@ -7068,15 +6693,13 @@ fn every_trunk_push_dispatches_macos_postmerge_on_its_commit_and_next_cuts_when_
     );
     assert!(kick.contains("          PUSHED_SHA: ${{ github.sha }}\n"));
     assert!(
-        kick.contains(
-            "run: gh workflow run macos-postmerge.yml --ref trunk -f sha=\"$PUSHED_SHA\""
-        )
+        kick.contains("run: gh workflow run macos-postmerge.yml --ref main -f sha=\"$PUSHED_SHA\"")
     );
     assert!(!kick.contains("actions/checkout"));
     assert!(job(&text, "resolve").contains(
         "\n    if: github.event_name != 'push' && (github.repository == 'Langspan/LangSpan.dev' || vars.LANGSPAN_QUEUE_BRANCH != '')\n"
     ));
-    for id in ["macos", "macos-tests", "macos-result", "trunk-red"] {
+    for id in ["macos", "macos-tests", "macos-result", "main-red"] {
         assert!(
             job(&text, id).contains("needs.resolve.outputs.run == 'true'"),
             "{id} runs only after resolve"
@@ -7086,13 +6709,14 @@ fn every_trunk_push_dispatches_macos_postmerge_on_its_commit_and_next_cuts_when_
     let next = workflow("next.yml");
     assert!(next.contains("\n  workflow_run:"));
     assert!(next.contains(
-        "\n    workflows: [\"Rust checks\", \"macOS post-merge\", \"Windows\"]\n    types: [completed]\n    branches: [trunk, main]\n"
+        "\n    workflows: [\"Rust checks\", \"macOS post-merge\", \"Windows\"]\n    types: [completed]\n    branches: [main]\n"
     ));
-    assert!(job(&next, "kick").contains(
+    assert!(job(&next, "evaluate").contains(
         "contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)"
     ));
     assert!(
-        next_gates_script().contains("(.event == \"schedule\" or .event == \"workflow_dispatch\")")
+        read("scripts/green-sha.sh")
+            .contains("(.event == \"schedule\" or .event == \"workflow_dispatch\")")
     );
     assert!(
         read("scripts/trunk-hold.py")
@@ -7147,7 +6771,7 @@ fn macos_postmerge_resolve_runs_against_fake_gh_and_validates_dispatch_sha() {
         .collect::<Vec<_>>()
         .join("\n");
 
-    let trunk_sha = "1".repeat(40);
+    let main_sha = "1".repeat(40);
     let ancestor_sha = "2".repeat(40);
     let diverged_sha = "3".repeat(40);
     let fake_gh = format!(
@@ -7170,9 +6794,9 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 case "$url" in
-  "repos/Langspan/LangSpan.dev/git/ref/heads/trunk")
-    json='{{"object":{{"sha":"{trunk_sha}"}}}}' ;;
-  "repos/Langspan/LangSpan.dev/actions/artifacts?name=macos-postmerge-{trunk_sha}"*)
+  "repos/Langspan/LangSpan.dev/git/ref/heads/main")
+    json='{{"object":{{"sha":"{main_sha}"}}}}' ;;
+  "repos/Langspan/LangSpan.dev/actions/artifacts?name=macos-postmerge-{main_sha}"*)
     if [ "${{FAKE_TESTED:-no}}" = "yes" ]; then
       json='{{"artifacts":[{{"expired":false,"workflow_run":{{"id":77}}}}]}}'
     else
@@ -7180,11 +6804,11 @@ case "$url" in
     fi ;;
   "repos/Langspan/LangSpan.dev/actions/runs/77")
     json='{{"path":".github/workflows/macos-postmerge.yml","head_repository":{{"full_name":"langspan/langspan.dev"}},"status":"completed","conclusion":"success"}}' ;;
-  "repos/Langspan/LangSpan.dev/compare/{ancestor_sha}...{trunk_sha}")
+  "repos/Langspan/LangSpan.dev/compare/{ancestor_sha}...{main_sha}")
     json='{{"status":"ahead","behind_by":0,"merge_base_commit":{{"sha":"{ancestor_sha}"}}}}' ;;
-  "repos/Langspan/LangSpan.dev/compare/{trunk_sha}...{trunk_sha}")
-    json='{{"status":"identical","behind_by":0,"merge_base_commit":{{"sha":"{trunk_sha}"}}}}' ;;
-  "repos/Langspan/LangSpan.dev/compare/{diverged_sha}...{trunk_sha}")
+  "repos/Langspan/LangSpan.dev/compare/{main_sha}...{main_sha}")
+    json='{{"status":"identical","behind_by":0,"merge_base_commit":{{"sha":"{main_sha}"}}}}' ;;
+  "repos/Langspan/LangSpan.dev/compare/{diverged_sha}...{main_sha}")
     json='{{"status":"diverged","behind_by":1,"merge_base_commit":{{"sha":"0000000000000000000000000000000000000000"}}}}' ;;
   *)
     echo "stub gh: 404 $url" >&2
@@ -7226,12 +6850,12 @@ printf '%s\n' "$json" | jq -r "$filter"
 
     let (out, outputs) = run_resolve("sched-untested", "schedule", "", "no");
     assert!(out.status.success(), "{out:?}");
-    assert!(outputs.contains(&format!("sha={trunk_sha}\n")), "{outputs}");
+    assert!(outputs.contains(&format!("sha={main_sha}\n")), "{outputs}");
     assert!(outputs.contains("run=true\n"), "{outputs}");
 
     let (out, outputs) = run_resolve("sched-tested", "schedule", "", "yes");
     assert!(out.status.success(), "{out:?}");
-    assert!(outputs.contains(&format!("sha={trunk_sha}\n")), "{outputs}");
+    assert!(outputs.contains(&format!("sha={main_sha}\n")), "{outputs}");
     assert!(outputs.contains("run=false\n"), "{outputs}");
 
     let (out, outputs) = run_resolve(
@@ -7805,9 +7429,9 @@ fn prune_landed_branches_writes_only_contents_reads_pull_requests_and_runs_no_py
     for guard in [
         "HEAD | trunk | main | cla-signatures | dependabot/*) continue ;;",
         "cutoff=$(( $(date +%s) - 86400 ))",
-        "cherry=$(git cherry origin/trunk \"$tip\")",
-        "if [ \"$on_trunk\" -lt 1 ] || [ \"$off_trunk\" -ne 0 ]; then",
-        "if [ -n \"$(git rev-list --merges \"origin/trunk..$tip\")\" ]; then",
+        "cherry=$(git cherry origin/main \"$tip\")",
+        "if [ \"$on_main\" -lt 1 ] || [ \"$off_main\" -ne 0 ]; then",
+        "if [ -n \"$(git rev-list --merges \"origin/main..$tip\")\" ]; then",
         "gh pr list --state open --head \"$branch\" --json number --jq length",
         "line=\"DELETED $branch $tip\"",
         "MAX_DELETIONS: 25\n",
@@ -7831,7 +7455,7 @@ fn prune_git(dir: &Path, args: &[&str], date: i64) -> String {
         ])
         .args([
             "-c",
-            "init.defaultBranch=trunk",
+            "init.defaultBranch=main",
             "-c",
             "commit.gpgsign=false",
         ])
@@ -7853,7 +7477,7 @@ fn prune_commit(dir: &Path, name: &str, date: i64) -> String {
 }
 
 #[test]
-fn prune_landed_branches_deletes_only_old_branches_whose_every_commit_is_on_trunk() {
+fn prune_landed_branches_deletes_only_old_branches_whose_every_commit_is_on_main() {
     let text = workflow("prune-landed-branches.yml");
     let prune = job(&text, "prune");
     let (_, after_run) = prune
@@ -7877,7 +7501,7 @@ fn prune_landed_branches_deletes_only_old_branches_whose_every_commit_is_on_trun
     prune_commit(&work, "base", old);
 
     let mut tips = std::collections::BTreeMap::new();
-    let mut landed_on_trunk = Vec::new();
+    let mut landed_on_main = Vec::new();
     for (branch, date, commits) in [
         ("landed", old, &["landed"][..]),
         ("landed-too", old, &["landed-too"][..]),
@@ -7885,25 +7509,25 @@ fn prune_landed_branches_deletes_only_old_branches_whose_every_commit_is_on_trun
         ("unlanded", old, &["unlanded"][..]),
         ("partial", old, &["partial-on", "partial-off"][..]),
         ("dependabot/cargo/x", old, &["bot"][..]),
-        ("main", old, &["main"][..]),
+        ("trunk", old, &["trunk"][..]),
         ("cla-signatures", old, &["cla"][..]),
         ("has-pr", old, &["has-pr"][..]),
         ("is-base", old, &["is-base"][..]),
         ("moved", old, &["moved"][..]),
         ("empty", old, &[][..]),
     ] {
-        prune_git(&work, &["checkout", "-q", "-b", branch, "trunk"], date);
+        prune_git(&work, &["checkout", "-q", "-b", branch, "main"], date);
         for name in commits {
             let sha = prune_commit(&work, name, date);
             if *name != "unlanded" && *name != "partial-off" {
-                landed_on_trunk.push(sha);
+                landed_on_main.push(sha);
             }
         }
         tips.insert(branch, prune_git(&work, &["rev-parse", "HEAD"], date));
     }
-    prune_git(&work, &["checkout", "-q", "--detach", "trunk"], old);
+    prune_git(&work, &["checkout", "-q", "--detach", "main"], old);
     let side = prune_commit(&work, "merged-side", old);
-    prune_git(&work, &["checkout", "-q", "-b", "merged", "trunk"], old);
+    prune_git(&work, &["checkout", "-q", "-b", "merged", "main"], old);
     let mainline = prune_commit(&work, "merged-mainline", old);
     prune_git(&work, &["merge", "--no-ff", "--no-commit", &side], old);
     fs::write(work.join("merged-unlanded"), "only in the merge\n").unwrap();
@@ -7913,9 +7537,9 @@ fn prune_landed_branches_deletes_only_old_branches_whose_every_commit_is_on_trun
         &["commit", "-q", "-m", "merge with new content"],
         old,
     );
-    landed_on_trunk.extend([side, mainline]);
-    prune_git(&work, &["checkout", "-q", "trunk"], old);
-    for sha in &landed_on_trunk {
+    landed_on_main.extend([side, mainline]);
+    prune_git(&work, &["checkout", "-q", "main"], old);
+    for sha in &landed_on_main {
         prune_git(&work, &["cherry-pick", sha], old + 60);
     }
     let origin = base.join("origin.git");
@@ -7936,7 +7560,7 @@ fn prune_landed_branches_deletes_only_old_branches_whose_every_commit_is_on_trun
             "clone",
             "-q",
             "--branch",
-            "trunk",
+            "main",
             origin.to_str().unwrap(),
             "checkout",
         ],

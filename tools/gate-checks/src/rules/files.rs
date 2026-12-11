@@ -142,13 +142,7 @@ fn bases(root: &str) -> (Vec<(String, String)>, bool) {
         .filter(|base| !base.is_empty())
         .into_iter()
         .collect();
-    targets.extend(
-        [
-            "refs/langspan/land/origin/trunk",
-            "refs/remotes/origin/trunk",
-        ]
-        .map(str::to_string),
-    );
+    targets.extend(super::common::land_refs(root));
     let mut resolved = false;
     for target in targets {
         let Some(base) = git(root, &["merge-base", "HEAD", &target])
@@ -165,7 +159,7 @@ fn bases(root: &str) -> (Vec<(String, String)>, bool) {
     (out, resolved)
 }
 
-const NO_BASE: &str = "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch trunk";
+const NO_BASE: &str = "cannot verify file ceilings: no base; set LANGSPAN_GATE_BASE or fetch the branch .langspan/land.json lands onto";
 
 fn ceilings_at(root: &str, rev: &str) -> Option<Vec<(String, i64)>> {
     let text = git(root, &["show", &format!("{rev}:{FILE_CEILINGS}")])?;

@@ -11,7 +11,7 @@
 # one sessions build in; landings on a branch take turns, so one at a time
 # uses it.
 #
-# A failure trunk already has doesn't refuse a landing (issue #877):
+# A failure the target branch already has doesn't refuse a landing (issue #877):
 # `langspan land` sets LANGSPAN_GATE_FAILURES, and when the only failures
 # are tests, they are named there, the other steps still run, and the gate
 # fails with them named. Any other failure empties the file, so it is
@@ -231,9 +231,10 @@ step "content check" gate_checks content --committed --blocklist "$policy_script
 # A developer running the gate directly can use the remote-tracking branch.
 frozen_decisions() (
   HEAD_SHA=$(git rev-parse HEAD) || exit 1
-  target_ref=refs/langspan/land/origin/trunk
+  target=$(python3 -I -B "$policy_scripts/land-tier1.py" --land-target) || exit 1
+  target_ref=refs/langspan/land/$target
   if ! git rev-parse --verify --quiet "$target_ref" >/dev/null; then
-    target_ref=refs/remotes/origin/trunk
+    target_ref=refs/remotes/$target
   fi
   BASE_SHA=${LANGSPAN_GATE_BASE:-$(git merge-base "$target_ref" "$HEAD_SHA")} || exit 1
   runner_ref=$BASE_SHA

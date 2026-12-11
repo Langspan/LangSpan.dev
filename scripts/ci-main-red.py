@@ -1,7 +1,8 @@
 """Opens, updates or closes the `main-red` issue for one platform.
 
-check.yml's job main-red runs this after every push to main, once for Linux
-and once for macOS. When the platform's check (the job named `Linux` or
+check.yml's job main-red runs this after every push to main for Linux, and
+macos-postmerge.yml's after each of its runs on main for macOS. When the
+platform's check (the job named `Linux` or
 `macOS`) failed or was cancelled, it opens the issue "main-red: <platform>
 checks failing on main", labelled main-red, or comments on it while it is
 open. The report names the commit, the run, the platform's failing jobs,
@@ -15,7 +16,9 @@ the run's first attempt opens no issue: it starts rerun-failed.yml, which
 reruns the failed jobs once the run has ended, and the rerun reports again.
 
 Input, from the environment: PLATFORM (Linux or macOS), RESULT (the check
-job's result: success, failure, cancelled or skipped), RUN_ID, REPO
+job's result: success, failure, cancelled or skipped), RUN_ID, WORKFLOW
+(the run's workflow file, check.yml when empty), TESTED_SHA (the commit the
+run tested, its head when empty), REPO
 (owner/name), SERVER_URL, DRY_RUN (`true` prints the action and the body,
 to stdout and the step summary, and writes nothing). gh reads its token
 from GH_TOKEN.
@@ -34,7 +37,6 @@ import sys
 import tempfile
 import threading
 
-WORKFLOW = "check.yml"
 LABEL = "main-red"
 RUNS_LOOKED_AT = 20
 COMMITS_LISTED = 50
@@ -282,8 +284,9 @@ def failed_tests(names, note):
 def last_green(run):
     """The newest earlier push run on main whose platform check passed."""
     # `created=<T` (URL-encoded): the runs before this one, newest first.
+    event = "&event=push" if WORKFLOW == "check.yml" else ""
     runs = api(f"repos/{REPO}/actions/workflows/{WORKFLOW}/runs"
-               f"?branch=main&event=push&status=completed&per_page={RUNS_LOOKED_AT}"
+               f"?branch=main{event}&status=completed&per_page={RUNS_LOOKED_AT}"
                f"&created=%3C{run['created_at']}")
     for earlier in runs.get("workflow_runs", []):
         if earlier["id"] == run["id"] or earlier["created_at"] >= run["created_at"]:
@@ -304,7 +307,7 @@ def merged_since(run):
                 "so the commits since are not listed.")
     head = f"Since the last green {PLATFORM} run on main, [run {green['id']}]({green['html_url']}) at `{green['head_sha'][:7]}`:"
     try:
-        commits = api(f"repos/{REPO}/compare/{green['head_sha']}...{run['head_sha']}")["commits"]
+        commits = api(f"repos/{REPO}/compare/{green['head_sha']}...{tested(run)}")["commits"]
     except (GhError, KeyError, ValueError) as e:
         return f"{head} could not compare the commits: {inline(e)}"
     rows = []
@@ -338,13 +341,17 @@ def infrastructure(jobs, logs, names):
     return shards[0], logs[shards[0]["id"]][0]
 
 
+def tested(run):
+    return TESTED_SHA or run["head_sha"]
+
+
 def attempt(run):
     return int(run.get("run_attempt") or 1)
 
 
 def red_report(run):
     """(the issue body, infrastructure(...) for the run's failing jobs)."""
-    sha = run["head_sha"]
+    sha = tested(run)
     commit = f"[`{sha[:7]}`]({SERVER_URL}/{REPO}/commit/{sha})"
     names, note = failed_test_names(str(run["id"]))
     infra = None
@@ -369,9 +376,11 @@ def red_report(run):
         f"### First error lines\n\n{errors}",
         f"### Merged since the last green run\n\n{merged_since(run)}",
     ]
-    tail = "Nothing is reverted automatically: fix it on a branch through the merge queue."
+    tail = ("Nothing is reverted automatically. Until this issue closes, `langspan land` refuses every "
+            "landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` "
+            "line naming this issue.")
     if PLATFORM == "macOS":
-        tail = ("macOS is optional in the merge queue, so the queue did not stop on this. " + tail)
+        tail = "macOS runs after merge (macos-postmerge.yml), so no landing gate ran it. " + tail
     sections.append(tail + f" This issue closes when {PLATFORM} is green on main again.")
     return "\n\n".join(sections) + "\n", infra
 
@@ -425,7 +434,7 @@ def main():
         if number is None:
             say(f"{PLATFORM} is green and no main-red issue is open.")
             return 0
-        comment = (f"{PLATFORM} is green on main again at {run['head_sha']}: "
+        comment = (f"{PLATFORM} is green on main again at {tested(run)}: "
                    f"{run['html_url']}. Closing.")
         if DRY_RUN:
             say(f"Dry run: would close #{number} with: {comment}")
@@ -434,7 +443,7 @@ def main():
             say(f"Closed #{number}.")
         return 0
     body, infra = red_report(run)
-    if infra and attempt(run) == 1:
+    if infra and attempt(run) == 1 and WORKFLOW == "check.yml":
         note = request_rerun(run, infra)
         if note is None:
             return 0
@@ -458,13 +467,15 @@ def main():
 def env(name, pattern):
     value = os.environ.get(name, "")
     if not re.fullmatch(pattern, value):
-        sys.exit(f"ci-main-red: {name}={value!r} is not valid; check.yml's main-red job sets it")
+        sys.exit(f"ci-main-red: {name}={value!r} is not valid; the main-red jobs set it")
     return value
 
 
 PLATFORM = env("PLATFORM", r"Linux|macOS")
 RESULT = env("RESULT", r"[a-z_]*")
 RUN_ID = env("RUN_ID", r"[0-9]+")
+WORKFLOW = env("WORKFLOW", r"(check|macos-postmerge)\.yml|") or "check.yml"
+TESTED_SHA = env("TESTED_SHA", r"[0-9a-f]{40}|")
 REPO = env("REPO", r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SERVER_URL = env("SERVER_URL", r"https://[A-Za-z0-9.-]+")
 DRY_RUN = env("DRY_RUN", r"true|false") == "true"
