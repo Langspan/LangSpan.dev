@@ -17,7 +17,7 @@ behavior case grades what the agent then did.
 | UX-001 | [Coyote time](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency, terminal-design, usability-research, web-design-engineering | test: `tests/spool.rs` | none | none |
 | UX-002 | [Hitstop](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | review | none | none |
 | UX-003 | [Impact frame](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | review | none | none |
-| UX-004 | [Perceived latency](../engineering-standard.md#engineering-and-product-principles) | performance-engineering, terminal-design, usability-research, web-design-engineering | review | none | none |
+| UX-004 | [Perceived latency](../engineering-standard.md#engineering-and-product-principles) | performance-engineering, terminal-design, usability-research, web-design-engineering | test: `tests/hot_path_bench/bench.rs` | none | none |
 | UX-005 | [Optimistic UI](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | test: `tests/landing.rs` | none | none |
 | UX-006 | [Graceful degradation](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency, terminal-design, usability-research, web-design-engineering | test: `tests/spool.rs` | none | none |
 | UX-007 | [Progressive disclosure](../engineering-standard.md#engineering-and-product-principles) | terminal-design, usability-research, web-design-engineering | test: `tests/setup/guide.rs` | T12 | none |
@@ -27,11 +27,11 @@ behavior case grades what the agent then did.
 | SYS-003 | [Linearizability](../engineering-standard.md#engineering-and-product-principles) | invariants-and-concurrency | test: `tests/messages/output.rs` | T24 | none |
 | VER-001 | [Vacuous truth](../engineering-standard.md#engineering-and-product-principles) | defect-diagnosis, delivery-engineering, engineering-review, invariants-and-concurrency, product-value-research, test-integrity | test: `tests/ci_workflows.rs` | T09 | B02 |
 | EXE-001 | [Ambitious objectives](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | review | T01 | none |
-| EXE-002 | [Hill climbing](../engineering-standard.md#ambitious-goals-and-empirical-verification) | performance-engineering | review | T01, T23 | B01 |
+| EXE-002 | [Hill climbing](../engineering-standard.md#ambitious-goals-and-empirical-verification) | performance-engineering | test: `tests/hot_path_bench/bench.rs` | T01, T23 | B01 |
 | EXE-003 | [Empirical verification](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, backlog-refinement, defect-diagnosis, performance-engineering, product-value-research | review | PF02, T21 | B01 |
 | EXE-004 | [Research persistence](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency, performance-engineering | review | none | none |
 | EXE-005 | [Adversarial verification](../engineering-standard.md#ambitious-goals-and-empirical-verification) | defect-diagnosis, product-value-research | review | none | none |
-| EXE-006 | [Architectural leverage](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | review | T01, T02 | none |
+| EXE-006 | [Architectural leverage](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, performance-engineering | test: `tests/hot_path_bench/bench.rs` | T01, T02 | none |
 | EXE-007 | [Constraint preservation](../engineering-standard.md#ambitious-goals-and-empirical-verification) | architectural-simplification, behavioral-equivalence, performance-engineering | test: `tests/protocol.rs` | T02, T18, T19 | B06 |
 | EXE-008 | [Historical regression mining](../engineering-standard.md#ambitious-goals-and-empirical-verification) | regression-elimination | review | T03 | none |
 | EXE-009 | [Invariant discovery](../engineering-standard.md#ambitious-goals-and-empirical-verification) | invariants-and-concurrency | test: `crates/langspan-core/tests/properties.rs`, `tests/parser_properties.rs` | T04, T24 | none |
@@ -120,4 +120,4 @@ behavior case grades what the agent then did.
 | ORG-015 | [Foundation before automation](../engineering-standard.md#organic-engineering) | delivery-engineering, multi-agent-scaling | review | none | none |
 | ORG-016 | [Post-release outer ring](../engineering-standard.md#organic-engineering) | delivery-engineering | review | none | none |
 
-Of 105 principles, 105 are defined with examples, 105 are carried by a skill, 26 have an acceptance criterion that runs in a test suite, 40 are named by a routing case and 15 by a behavior case.
+Of 105 principles, 105 are defined with examples, 105 are carried by a skill, 29 have an acceptance criterion that runs in a test suite, 40 are named by a routing case and 15 by a behavior case.
