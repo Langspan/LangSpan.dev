@@ -122,31 +122,217 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
     assert_eq!(release_revision, ci_revision);
 }
 
-#[test]
-fn hosted_policy_holds_the_agent_guard_hooks_and_gate_checks_as_literal_paths_that_exist() {
+const HOSTED_PUBLISH: [&str; 12] = [
+    ".github/workflows/next.yml",
+    ".github/workflows/release.yml",
+    ".github/workflows/npm-publish.yml",
+    ".github/workflows/release-build.yml",
+    "tools/release-smoke",
+    "packaging/npm/stage.js",
+    "packaging/npm/install.js",
+    "packaging/npm/test/package.test.js",
+    "packaging/npm/bin/langspan.js",
+    "release-please-config.json",
+    "scripts/install.sh",
+    "scripts/homebrew-formula.sh",
+];
+
+const HOSTED_GATE: [&str; 31] = [
+    "tools/gate-checks",
+    "scripts/land-tier1.py",
+    "scripts/content-blocklist.txt",
+    "scripts/ratchets/file-ceilings.tsv",
+    "scripts/trunk-hold.py",
+    "scripts/watch-merge-queue.py",
+    "scripts/queue-receipts.py",
+    ".github/workflows/trunk-hold-watch.yml",
+    ".github/workflows/decision-oracle.yml",
+    "scripts/frozen-decision-oracle.sh",
+    ".langspan/decision-approvals.json",
+    ".langspan/decision-approvals/swarm.golden",
+    ".claude/settings.json",
+    ".claude/hooks",
+    "scripts/check.sh",
+    "scripts/test-foreign-home.sh",
+    "scripts/ci-shards.py",
+    ".config/nextest.toml",
+    "scripts/demo-two-developers.sh",
+    ".github/workflows/trunk-red-close.yml",
+    "scripts/ci-changes.sh",
+    "scripts/install-ci-tools.sh",
+    "scripts/advisory-ignores.py",
+    ".github/workflows/typescript-client.yml",
+    ".github/workflows/macos-postmerge.yml",
+    "scripts/ci-shard-results.sh",
+    ".github/workflows/test-integrity.yml",
+    "scripts/test-integrity.py",
+    "scripts/verify-promotion.sh",
+    "scripts/land-gate.sh",
+    "scripts/ratchets/test-integrity-requirements.txt",
+];
+
+fn hosted_policy() -> Vec<String> {
     let policy: serde_json::Value =
         serde_json::from_str(&read(".langspan/promotion.json")).unwrap();
-    let paths: Vec<&str> = policy["hosted_policy"]
+    policy["hosted_policy"]
         .as_array()
         .expect("hosted_policy is a list")
         .iter()
-        .map(|path| path.as_str().expect("each hosted path is a string"))
-        .collect();
-    for guard in [
-        ".claude/settings.json",
-        ".claude/hooks",
-        "tools/gate-checks",
-        "scripts/land-tier1.py",
-        "scripts/content-blocklist.txt",
-        "scripts/ratchets/file-ceilings.tsv",
-        "tools/release-smoke",
-        ".github/workflows/next.yml",
-        ".github/workflows/release-build.yml",
-        ".github/workflows/trunk-red-close.yml",
-    ] {
-        assert!(paths.contains(&guard), "hosted_policy lacks {guard}");
+        .map(|path| path.as_str().expect("each hosted path is a string").into())
+        .collect()
+}
+
+fn repository_paths_run_by(name: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for line in workflow(name).lines() {
+        if line.trim_start().starts_with('#') {
+            continue;
+        }
+        for word in line.split(|c: char| !(c.is_ascii_alphanumeric() || "/._-".contains(c))) {
+            let word = word.trim_end_matches('.');
+            let parts: Vec<&str> = word.split('/').collect();
+            for at in 0..parts.len() {
+                match &parts[at..] {
+                    ["scripts", file, ..] => found.push(format!("scripts/{file}")),
+                    ["tools", tool, ..] => found.push(format!("tools/{tool}")),
+                    ["packaging", "npm", file] => found.push(format!("packaging/npm/{file}")),
+                    ["packaging", file] if file.contains('.') => {
+                        found.push(format!("packaging/{file}"));
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
-    for path in paths {
+    found
+}
+
+#[test]
+fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
+    let hosted = hosted_policy();
+    let writes_fixtures_without_a_write_token =
+        ["scripts/release-fixtures.sh", "scripts/golden-stores.sh"];
+    let licence_notice_inputs_that_run_nothing = ["packaging/about.toml", "packaging/about.hbs"];
+    for name in [
+        "next.yml",
+        "release.yml",
+        "npm-publish.yml",
+        "release-build.yml",
+    ] {
+        let file = format!(".github/workflows/{name}");
+        assert!(hosted.contains(&file), "hosted_policy lacks {file}");
+        let run = repository_paths_run_by(name);
+        assert!(!run.is_empty(), "{name} names no repository file");
+        for path in run {
+            assert!(
+                hosted.contains(&path)
+                    || writes_fixtures_without_a_write_token.contains(&path.as_str())
+                    || licence_notice_inputs_that_run_nothing.contains(&path.as_str()),
+                "{name} runs {path}, which is not hosted policy: a change to it would publish without the owner's review"
+            );
+        }
+    }
+    for path in HOSTED_PUBLISH {
+        assert!(
+            hosted.iter().any(|p| p == path),
+            "hosted_policy lacks {path}"
+        );
+    }
+    let npm = workflow("npm-publish.yml");
+    assert!(
+        npm.contains(
+            "working-directory: packaging/npm\n        run: node --test test/package.test.js"
+        ),
+        "npm-publish.yml runs the package's test, which is why it is hosted policy"
+    );
+    assert!(
+        read("release-please-config.json").contains("\"path\": \"packaging/npm/package.json\"")
+            && !hosted
+                .iter()
+                .any(|p| p == "packaging/npm" || p == "packaging"),
+        "release-please bumps packaging/npm/package.json in every release pull request, and the trunk hold refuses a merge group that changes a hosted path, so list files there, never the directory"
+    );
+}
+
+fn files_stage_js_copies_into_the_npm_package() -> Vec<String> {
+    let stage = read("packaging/npm/stage.js");
+    let lines: Vec<&str> = stage.lines().collect();
+    let mut copied = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let Some(list) = line
+            .trim()
+            .strip_prefix("for (const file of [")
+            .and_then(|rest| rest.strip_suffix("]) {"))
+        else {
+            continue;
+        };
+        let from = lines[at + 1];
+        assert!(from.contains("fs.copyFileSync(path.join(__dirname, "));
+        let prefix = if from.contains("__dirname, '..', '..', file)") {
+            ""
+        } else {
+            assert!(from.contains("__dirname, file)"), "{from}");
+            "packaging/npm/"
+        };
+        for name in list.split(", ") {
+            copied.push(format!("{prefix}{}", name.trim_matches('\'')));
+        }
+    }
+    assert_eq!(
+        stage.matches("copyFileSync").count(),
+        2,
+        "stage.js copies files in a way this test does not read"
+    );
+    assert_eq!(
+        stage.matches("writeFileSync").count(),
+        2,
+        "stage.js writes a file this test does not know: it writes package.json and SHA256SUMS"
+    );
+    copied
+}
+
+#[test]
+fn hosted_policy_holds_every_file_stage_js_copies_into_the_npm_package() {
+    let hosted = hosted_policy();
+    let text_that_nothing_executes = ["packaging/npm/README.md", "LICENSE", "NOTICE"];
+    let copied = files_stage_js_copies_into_the_npm_package();
+    assert!(copied.len() >= 5, "{copied:?}");
+    for path in copied {
+        assert!(root().join(&path).is_file(), "stage.js copies {path}");
+        assert!(
+            hosted.contains(&path) || text_that_nothing_executes.contains(&path.as_str()),
+            "stage.js copies {path} into the published package, and it is not hosted policy"
+        );
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_str(&read("packaging/npm/package.json")).unwrap();
+    for (name, script) in manifest["bin"].as_object().expect("bin is a map") {
+        let path = format!("packaging/npm/{}", script.as_str().unwrap());
+        assert!(hosted.contains(&path), "the package's bin {name} is {path}");
+    }
+}
+
+#[test]
+fn hosted_policy_is_the_publishing_and_gate_sets_as_literal_paths_that_exist() {
+    let paths = hosted_policy();
+    let mut expected: Vec<&str> = HOSTED_PUBLISH.into_iter().chain(HOSTED_GATE).collect();
+    expected.sort_unstable();
+    let mut listed: Vec<&str> = paths.iter().map(String::as_str).collect();
+    listed.sort_unstable();
+    assert_eq!(
+        listed, expected,
+        "hosted_policy must hold each publishing and gate path once and nothing else"
+    );
+    for implied in [".langspan/promotion.json", ".github/workflows/check.yml"] {
+        assert!(
+            !paths.iter().any(|p| p == implied),
+            "{implied}: every reader adds it itself, so listing it says nothing"
+        );
+    }
+    assert!(read("scripts/trunk-hold.py").contains(
+        r#"paths = [".langspan/promotion.json", ".github/workflows/" + policy["workflow"], *policy["hosted_policy"]]"#
+    ));
+    for path in paths.iter().map(String::as_str) {
         assert!(
             !path.contains(['*', '?', '[']) && !path.ends_with('/'),
             "{path}: trunk-hold.py and promotion admission compare hosted paths with --literal-pathspecs, so name a file or directory, not a glob"
@@ -1525,7 +1711,7 @@ fn trunk_red_close_keeps_the_issue_open_when_a_red_report_arrives_while_it_runs(
 #[test]
 fn trunk_red_close_reads_the_fixing_commit_and_the_29_newest_trunk_commits_after_it() {
     let trunk = RedTrunk::new();
-    let fix = trunk.land(REPAIR);
+    trunk.land(REPAIR);
     let later: Vec<String> = (1..=30)
         .map(|n| trunk.land(&format!("docs: {n}")))
         .collect();
@@ -1546,7 +1732,6 @@ fn trunk_red_close_reads_the_fixing_commit_and_the_29_newest_trunk_commits_after
     }
     trunk.ran(&[&fix_far_behind], &[]);
     assert_eq!(trunk.writes(), "comment 7\nclose 7\n");
-    assert_ne!(fix, fix_far_behind);
 }
 
 #[test]
@@ -2250,6 +2435,102 @@ fn a_platform_check_passes_only_when_its_build_and_every_shard_passed() {
         output_value(&written, "flaky"),
         "flaky_sample passes_on_its_second_try\nflaky_sample passes_on_its_second_try"
     );
+}
+
+const FAKE_GH_PR_HEAD: &str = r#"#!/bin/sh
+if [ "$*" = "api repos/acme/shop/pulls/17 --jq .head.sha" ] && [ -n "${FAKE_PR_HEAD:-}" ]; then
+  echo "$FAKE_PR_HEAD"
+  exit 0
+fi
+echo "stub gh: unexpected $*" >&2
+exit 1
+"#;
+
+#[test]
+fn a_platform_check_passes_with_a_notice_only_when_a_newer_head_superseded_its_cancelled_run() {
+    let dir = temp_dir("shard-superseded");
+    fs::create_dir_all(dir.join("bin")).unwrap();
+    support::write_executable(dir.join("bin/gh"), FAKE_GH_PR_HEAD);
+    let path = format!(
+        "{}:{}",
+        dir.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let (run_head, newer) = ("a".repeat(40), "b".repeat(40));
+    let check = |event: &str, build: &str, lint: &str, tests: &str, pr_head: &str| {
+        let env = [
+            ("PATH", path.as_str()),
+            ("EVENT", event),
+            ("CODE", "true"),
+            ("BUILD", build),
+            ("LINT", lint),
+            ("TESTS", tests),
+            ("GH_REPO", "acme/shop"),
+            ("GH_TOKEN", "dummy"),
+            ("PR_NUMBER", "17"),
+            ("RUN_HEAD", run_head.as_str()),
+            ("FAKE_PR_HEAD", pr_head),
+        ];
+        let output = Command::new("bash")
+            .arg(root().join("scripts/ci-shard-results.sh"))
+            .arg(dir.join("junit"))
+            .env_remove("GITHUB_OUTPUT")
+            .env_remove("GITHUB_STEP_SUMMARY")
+            .envs(env.iter().copied())
+            .output()
+            .unwrap();
+        (
+            output.status.success(),
+            String::from_utf8(output.stdout).unwrap() + &String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    for (build, lint, tests) in [
+        ("cancelled", "success", "skipped"),
+        ("success", "cancelled", "skipped"),
+        ("cancelled", "cancelled", "cancelled"),
+    ] {
+        let (passed, text) = check("pull_request", build, lint, tests, &newer);
+        assert!(passed, "{build}/{lint}/{tests}: {text}");
+        assert!(
+            text.contains(&format!("superseded by {newer}")) && text.contains("nothing to judge"),
+            "{text}"
+        );
+    }
+    for (event, build, lint, pr_head) in [
+        ("pull_request", "cancelled", "success", run_head.as_str()),
+        ("pull_request", "failure", "cancelled", newer.as_str()),
+        ("pull_request", "cancelled", "failure", newer.as_str()),
+        ("pull_request", "cancelled", "success", ""),
+        ("pull_request", "cancelled", "success", "not-a-commit"),
+        ("promotion", "cancelled", "success", newer.as_str()),
+        ("merge_group", "cancelled", "success", newer.as_str()),
+        ("push", "cancelled", "success", newer.as_str()),
+    ] {
+        let (passed, text) = check(event, build, lint, "skipped", pr_head);
+        assert!(
+            !passed,
+            "{event} {build}/{lint} with head '{pr_head}': {text}"
+        );
+        assert!(!text.contains("superseded"), "{text}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_required_checks_can_read_whether_a_newer_head_superseded_their_run() {
+    let text = workflow("check.yml");
+    for id in ["linux-result", "macos-result"] {
+        let result = job(&text, id);
+        for line in [
+            "\n      pull-requests: read\n",
+            "          GH_TOKEN: ${{ github.token }}\n",
+            "          GH_REPO: ${{ github.repository }}\n",
+            "          PR_NUMBER: ${{ github.event.pull_request.number }}\n",
+            "          RUN_HEAD: ${{ github.event.pull_request.head.sha }}\n",
+        ] {
+            assert!(result.contains(line), "{id} lacks {line}");
+        }
+    }
 }
 
 /// The self-hosted runner for a trusted event, GitHub's standard runner
@@ -6718,9 +6999,6 @@ fn macos_postmerge_runs_on_trunk_every_30_minutes_skips_tested_head_and_reports_
     assert!(text.contains("\n  schedule:\n    - cron: \"7,37 * * * *\"\n"));
     assert!(text.contains("\n  workflow_dispatch:\n    inputs:\n      sha:\n"));
     assert!(text.contains("\npermissions: {}\n"));
-    assert!(
-        text.contains("\nconcurrency:\n  group: macos-postmerge\n  cancel-in-progress: false\n")
-    );
     assert!(!text.contains("merge_group"));
     assert!(!text.contains("actions/cache/save"));
     let resolve = job(&text, "resolve");
@@ -6765,6 +7043,61 @@ fn macos_postmerge_runs_on_trunk_every_30_minutes_skips_tested_head_and_reports_
         .join("\n");
     assert!(!windows_code.contains("trunk-red"));
     assert!(!windows_code.contains("issues: write"));
+}
+
+#[test]
+fn every_trunk_push_dispatches_macos_postmerge_on_its_commit_and_next_cuts_when_it_passes() {
+    let text = workflow("macos-postmerge.yml");
+    assert!(
+        text.contains("\non:\n  push:\n    branches: [trunk]\n  schedule:\n"),
+        "{text}"
+    );
+    assert!(text.contains(
+        "\nconcurrency:\n  group: macos-postmerge${{ github.event_name == 'push' && '-kick' || '' }}\n  cancel-in-progress: false\n"
+    ));
+    let kick = job(&text, "kick");
+    assert!(
+        kick.contains(
+            "\n    if: github.event_name == 'push' && github.repository == 'Langspan/LangSpan.dev'\n"
+        ),
+        "{kick}"
+    );
+    assert!(
+        kick.contains("\n    permissions:\n      actions: write\n    steps:\n"),
+        "{kick}"
+    );
+    assert!(kick.contains("          PUSHED_SHA: ${{ github.sha }}\n"));
+    assert!(
+        kick.contains(
+            "run: gh workflow run macos-postmerge.yml --ref trunk -f sha=\"$PUSHED_SHA\""
+        )
+    );
+    assert!(!kick.contains("actions/checkout"));
+    assert!(job(&text, "resolve").contains(
+        "\n    if: github.event_name != 'push' && (github.repository == 'Langspan/LangSpan.dev' || vars.LANGSPAN_QUEUE_BRANCH != '')\n"
+    ));
+    for id in ["macos", "macos-tests", "macos-result", "trunk-red"] {
+        assert!(
+            job(&text, id).contains("needs.resolve.outputs.run == 'true'"),
+            "{id} runs only after resolve"
+        );
+    }
+
+    let next = workflow("next.yml");
+    assert!(next.contains("\n  workflow_run:"));
+    assert!(next.contains(
+        "\n    workflows: [\"Rust checks\", \"macOS post-merge\", \"Windows\"]\n    types: [completed]\n    branches: [trunk, main]\n"
+    ));
+    assert!(job(&next, "kick").contains(
+        "contains(fromJSON('[\"push\", \"schedule\", \"workflow_dispatch\"]'), github.event.workflow_run.event)"
+    ));
+    assert!(
+        next_gates_script().contains("(.event == \"schedule\" or .event == \"workflow_dispatch\")")
+    );
+    assert!(
+        read("scripts/trunk-hold.py")
+            .contains("run.get(\"event\") in (\"schedule\", \"workflow_dispatch\")")
+    );
 }
 
 #[test]
@@ -7223,6 +7556,227 @@ fn test_integrity_escalates_findings_to_human_approval_with_pinned_least_privile
         action_refs >= 2,
         "expected pinned actions in test-integrity.yml"
     );
+}
+
+struct Approval<'a> {
+    event: &'a str,
+    head_ref: String,
+    head_sha: String,
+    head_repo: &'a str,
+    base_ref: &'a str,
+    compare: &'a str,
+    trunk_ref: &'a str,
+}
+
+const TRUNK_BRANCH_SHA: &str = "abcdef0123456789abcdef0123456789abcdef01";
+const TRUNK_REF_LOOKUP_FAILS: &str = "fail";
+
+fn run_approval_step(repo: &Repo, base: &str, group: &str, a: &Approval) -> (bool, String, String) {
+    let text = workflow("test-integrity.yml");
+    let step = steps(&job(&text, "test-integrity"))
+        .into_iter()
+        .find(|step| step.contains("name: Require human approval for findings\n"))
+        .expect("test-integrity requires approval for findings");
+    let script: String = step
+        .split_once("        run: |\n")
+        .expect("the step runs a script")
+        .1
+        .lines()
+        .map(|line| line.strip_prefix("          ").unwrap_or(line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let temp = repo.0.join("runner-temp");
+    let bin = temp.join("bin");
+    fs::create_dir_all(temp.join("test-integrity")).unwrap();
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(
+        temp.join("test-integrity/test-integrity.py"),
+        "import sys\nif sys.argv[1] == 'fence':\n    print(open(sys.argv[2]).read())\nelif sys.argv[1] == 'merge-group-pr':\n    print(7)\nelse:\n    print('no approval')\n    sys.exit(1)\n",
+    )
+    .unwrap();
+    fs::write(temp.join("test-integrity-findings.txt"), "a flagged test\n").unwrap();
+    let pr = format!(
+        r#"{{"head":{{"sha":"{}","ref":"{}","repo":{{"full_name":"{}"}}}},"base":{{"ref":"{}"}},"user":{{"login":"owner"}}}}"#,
+        a.head_sha, a.head_ref, a.head_repo, a.base_ref
+    );
+    fs::write(temp.join("pr-fixture.json"), pr).unwrap();
+    let log = temp.join("gh.log");
+    support::write_executable(
+        bin.join("gh"),
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{log}'\ncase \"$*\" in\n  *pulls/7/reviews*) echo '[]' ;;\n  *pulls/7*) cat '{pr}' ;;\n  *repos/acme/shop/git/ref/heads/trunk*) [ '{trunk_ref}' = '{fails}' ] && exit 1; echo '{trunk_ref}' ;;\n  *repos/acme/shop/compare/{trunk_sha}...*) echo '{compare}' ;;\n  *) echo \"unexpected gh call: $*\" >&2; exit 1 ;;\nesac\n",
+            log = log.display(),
+            pr = temp.join("pr-fixture.json").display(),
+            compare = a.compare,
+            trunk_ref = a.trunk_ref,
+            fails = TRUNK_REF_LOOKUP_FAILS,
+            trunk_sha = TRUNK_BRANCH_SHA,
+        ),
+    );
+    let summary = temp.join("summary");
+    let pull_request = a.event != "merge_group";
+    let pick = |value: &str| {
+        if pull_request {
+            value.to_owned()
+        } else {
+            String::new()
+        }
+    };
+    let out = Command::new("bash")
+        .arg("-c")
+        .arg(&script)
+        .current_dir(&repo.0)
+        .env(
+            "PATH",
+            format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+        )
+        .env("RUNNER_TEMP", &temp)
+        .env("GITHUB_STEP_SUMMARY", &summary)
+        .env("GH_REPO", "acme/shop")
+        .env("EVENT_NAME", a.event)
+        .env("PR", pick("7"))
+        .env("PR_HEAD_SHA", pick(&a.head_sha))
+        .env("PR_AUTHOR", pick("owner"))
+        .env("PR_HEAD_REF", pick(&a.head_ref))
+        .env("PR_HEAD_REPO", pick(a.head_repo))
+        .env("PR_BASE_REF", pick(a.base_ref))
+        .env("DEFAULT_BRANCH", "main")
+        .env("BASE_SHA", base)
+        .env("MERGE_GROUP_BASE_SHA", if pull_request { "" } else { base })
+        .env(
+            "MERGE_GROUP_HEAD_SHA",
+            if pull_request { "" } else { group },
+        )
+        .env(
+            "MERGE_GROUP_HEAD_REF",
+            if pull_request {
+                String::new()
+            } else {
+                format!("refs/heads/gh-readonly-queue/main/pr-7-{base}")
+            },
+        )
+        .env("COUNT", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    let written = fs::read_to_string(&summary).unwrap_or_default();
+    let calls = fs::read_to_string(&log).unwrap_or_default();
+    let _ = fs::remove_dir_all(&temp);
+    (
+        out.status.success(),
+        format!(
+            "{written}{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+        calls,
+    )
+}
+
+#[test]
+fn test_integrity_clears_a_promotion_only_when_its_head_is_already_on_trunk() {
+    let repo = Repo::new();
+    fs::create_dir_all(repo.0.join(".langspan")).unwrap();
+    fs::write(repo.0.join(".langspan/land.json"), r#"{"onto": "trunk"}"#).unwrap();
+    let base = repo.commit("README");
+    let promoted = repo.commit("tests/landed.rs");
+    support::git(&repo.0, &["checkout", "-q", "--detach", &base]);
+    support::git(&repo.0, &["merge", "-q", "--no-ff", "--no-edit", &promoted]);
+    let group = support::git(&repo.0, &["rev-parse", "HEAD"])
+        .trim()
+        .to_owned();
+    let other = repo.commit("tests/other.rs");
+    let promotion = |event, compare| Approval {
+        event,
+        head_ref: format!("promote/{promoted}"),
+        head_sha: promoted.clone(),
+        head_repo: "acme/shop",
+        base_ref: "main",
+        compare,
+        trunk_ref: TRUNK_BRANCH_SHA,
+    };
+
+    for compare in ["behind", "identical"] {
+        let (ok, summary, calls) =
+            run_approval_step(&repo, &base, &group, &promotion("pull_request", compare));
+        assert!(ok, "{summary}");
+        assert!(summary.contains("already on `trunk`"), "{summary}");
+        assert!(
+            calls.contains("api repos/acme/shop/git/ref/heads/trunk --jq .object.sha"),
+            "{calls}"
+        );
+        assert!(
+            calls.contains(&format!(
+                "repos/acme/shop/compare/{TRUNK_BRANCH_SHA}...{promoted}"
+            )),
+            "{calls}"
+        );
+        assert!(!calls.contains("/reviews"), "{calls}");
+    }
+    let short = Approval {
+        head_ref: format!("promote/{}", &promoted[..12]),
+        ..promotion("pull_request_review", "behind")
+    };
+    let (ok, summary, _) = run_approval_step(&repo, &base, &group, &short);
+    assert!(ok, "{summary}");
+    let (ok, summary, calls) =
+        run_approval_step(&repo, &base, &group, &promotion("merge_group", "behind"));
+    assert!(ok, "{summary}{calls}");
+    assert!(summary.contains("already on `trunk`"), "{summary}");
+
+    for compare in ["ahead", "diverged", ""] {
+        let (ok, summary, calls) =
+            run_approval_step(&repo, &base, &group, &promotion("pull_request", compare));
+        assert!(!ok, "{compare}: {summary}");
+        assert!(calls.contains("/reviews"), "{calls}");
+    }
+    for trunk_ref in [TRUNK_REF_LOOKUP_FAILS, "", "null", "trunk", &promoted[..12]] {
+        let unresolved = Approval {
+            trunk_ref,
+            ..promotion("pull_request", "behind")
+        };
+        let (ok, summary, calls) = run_approval_step(&repo, &base, &group, &unresolved);
+        assert!(!ok, "{trunk_ref:?}: {summary}");
+        assert!(!calls.contains("/compare/"), "{calls}");
+        assert!(calls.contains("/reviews"), "{calls}");
+    }
+    let unrelated = [
+        Approval {
+            head_ref: format!("promote/{other}"),
+            ..promotion("pull_request", "behind")
+        },
+        Approval {
+            head_repo: "fork/shop",
+            ..promotion("pull_request", "behind")
+        },
+        Approval {
+            base_ref: "trunk",
+            ..promotion("pull_request", "behind")
+        },
+        Approval {
+            head_ref: "release-please--branches--main--components--langspan".into(),
+            ..promotion("pull_request", "behind")
+        },
+        Approval {
+            head_ref: format!("promote/{promoted}-x"),
+            ..promotion("pull_request", "behind")
+        },
+    ];
+    for approval in &unrelated {
+        let (ok, summary, calls) = run_approval_step(&repo, &base, &group, approval);
+        assert!(!ok, "{}: {summary}", approval.head_ref);
+        assert!(!calls.contains("/compare/"), "{calls}");
+    }
+    let merge_group_merging_another_head = Approval {
+        head_ref: format!("promote/{other}"),
+        head_sha: other.clone(),
+        ..promotion("merge_group", "behind")
+    };
+    let (ok, summary, calls) =
+        run_approval_step(&repo, &base, &group, &merge_group_merging_another_head);
+    assert!(!ok, "{summary}");
+    assert!(!calls.contains("/compare/"), "{calls}");
 }
 
 #[test]

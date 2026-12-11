@@ -993,6 +993,122 @@ branch with the owner's Git credentials.
 | Denial of service | `gh run view` shares the 20 s call timeout and 8 MiB output cap; log parsing caps at 512 KiB; persisted maps cap at 128 notices, 64 verified candidates, and 512 attributed commits. Focused verification runs outside the push turn within `timeout_s`. |
 | Elevation of privilege | `repair_checks` runs with the owner's privileges in a temporary checkout, as `gate` does. Normal required GitHub checks and `--match-head-commit` still govern every merge into the default branch. |
 
+### Hosted policy: the changes that wait for the owner
+
+`hosted_policy` in `.langspan/promotion.json` lists the files whose change
+on `trunk` stops automatic delivery until the owner has reviewed it. Three
+readers compare the listed paths, `.langspan/promotion.json` itself and the
+workflow its `workflow` field names (`check.yml`), as literal paths:
+
+| Reader | What a changed path does |
+| --- | --- |
+| `langspan promote` | Holds the promotion while a path, the list or the required jobs differ between `trunk` and `main`. |
+| `scripts/trunk-hold.py`, the `Trunk hold` check | Fails a merge group for `main` that changes a path, or whose base differs from `trunk` in one. |
+| `next.yml`, gate 4 | Pauses `@next` and opens one owner-review issue while a path differs from the last `@next` commit. |
+
+Nothing in the list stops a landing on `trunk`: the landing gate does that,
+with the gate scripts of the commit it lands on. The list holds two sets and
+nothing else, and `tests/ci_workflows.rs` fails when an entry is outside
+both.
+
+**Publishing.** `next.yml`, `release.yml`, `npm-publish.yml` and
+`release-build.yml`, with the repository files they run to decide or perform
+a publish: `tools/release-smoke`, `packaging/npm/stage.js`,
+`packaging/npm/install.js`, `packaging/npm/bin/langspan.js` and
+`packaging/npm/test/package.test.js` (all four run in the job that holds the
+npm credential, and `stage.js` copies `install.js` and `bin/langspan.js`
+into the package as they are), `release-please-config.json` (it decides
+which files the release bot rewrites),
+`scripts/homebrew-formula.sh` (it writes the formula the tap receives),
+`scripts/install.sh` (attached to every release as it is) and
+`scripts/demo-two-developers.sh` (it runs on each binary before the binary is
+packaged, and decides whether a published release is withdrawn). The same
+test fails when one of the four workflows names a `scripts/`, `tools/` or
+`packaging/` file, or `stage.js` copies a file into the package, that is
+neither listed nor named there with its reason. Three kinds are named:
+`scripts/release-fixtures.sh` and `scripts/golden-stores.sh`, which write
+test fixtures in a job with no write token; `packaging/about.toml` and
+`packaging/about.hbs`, the inputs of the license notice, which run nothing;
+and `packaging/npm/README.md`, `LICENSE` and `NOTICE`, text that nothing
+executes.
+
+**Gate enforcement.** What decides whether a commit may land or be
+promoted, and what could switch that off:
+
+- `tools/gate-checks`, `scripts/land-tier1.py`,
+  `scripts/content-blocklist.txt` and `scripts/ratchets/file-ceilings.tsv`:
+  the ratchet and content checks and the ceilings they enforce;
+- `scripts/trunk-hold.py`, `scripts/watch-merge-queue.py`,
+  `scripts/queue-receipts.py` and `trunk-hold-watch.yml`: the trunk hold and
+  the job that reconciles the merge queue with it, which holds
+  `contents: write`;
+- `trunk-red-close.yml`: it closes a `trunk-red` issue, and while one is
+  open the landing gate refuses every landing but a repair and `next.yml`
+  cuts no `@next`;
+- `decision-oracle.yml`, `scripts/frozen-decision-oracle.sh`,
+  `.langspan/decision-approvals.json` and its golden file: the frozen core
+  decisions and the approvals that may change them;
+- `.claude/settings.json` and `.claude/hooks`: the agents' denied commands
+  and the hook that refuses to close an issue before `trunk` is green;
+- `scripts/check.sh`, `scripts/test-foreign-home.sh`, `scripts/ci-shards.py`
+  and `.config/nextest.toml`: the list of checks, the test run, the filter
+  that gives each shard its tests, and the profile that could filter, retry
+  or wrap them. A change to any of these can make every required job pass
+  without running a test, in the hosted run and in the local full
+  verification alike;
+- `scripts/ci-changes.sh`: each job runs it for itself, so a `code=false`
+  for the lint job alone gives a passed `Linux lint` that linted nothing;
+- `scripts/install-ci-tools.sh`: it names the download and digest of the
+  `cargo-nextest` that every shard and the macOS post-merge run use;
+- `typescript-client.yml`: it defines the required job
+  `trunk-typescript / TypeScript client tests`;
+- `macos-postmerge.yml`: the trunk hold accepts its passed run as the macOS
+  proof of a promotion;
+- `scripts/advisory-ignores.py`: it alone decides which advisories
+  `cargo audit` ignores for the two tool lockfiles, and it alone refuses an
+  ignore whose review date has passed;
+- `scripts/ci-shard-results.sh`: it decides the checks `Linux` and `macOS`
+  that the ruleset requires, and which runs end as superseded rather than
+  failed. No list requires the macOS build or its shards by name, so for
+  `macOS` it is the whole verdict;
+- `test-integrity.yml` and `scripts/test-integrity.py`: the required
+  `Test integrity` check, its approval rule and the pass it gives a
+  promotion already on `trunk`, and the checker the landing gate runs on
+  every landing;
+- `scripts/ratchets/test-integrity-requirements.txt`: the hash-pinned wheels
+  `test-integrity.py` installs and runs inside the `Test integrity` check;
+- `scripts/verify-promotion.sh` and `scripts/land-gate.sh`: the local full
+  verification `langspan promote` requires, run from the tree of `main`, and
+  the gate it runs, which runs `check.sh`.
+
+The rest of CI is not listed and lands like any other change. A change there
+cannot make a required job pass without its checks; at most it weakens the
+one check its row names:
+
+| Not listed | Why a change cannot pass a gate or alter a published artifact unseen |
+| --- | --- |
+| `scripts/ci-test-times.tsv` | Weights only. `ci-shards.py` gives every test nextest lists to one shard whatever the times say. |
+| `scripts/ci-cache-prune.sh` | It runs after the checks and trims the build cache; it cannot change a result. |
+| `scripts/measure-ci.sh` | A read-only report that no workflow runs. |
+| `scripts/fixed-sleeps.py`, `scripts/fixed-sleeps.tsv` | A count of fixed sleeps in tests. Raising it permits a slower or flakier test, not a skipped check. |
+| `content.yml` | `check.sh` and the landing gate run the same content check on the tree and the commit messages. Only the pull request's title and body are checked here alone. |
+
+`scripts/test-integrity.py` separately reports a change to any workflow,
+`.config/nextest.toml`, `scripts/check.sh`, `scripts/ci-test-times.tsv` or
+`scripts/ci-changes.sh` as the finding `changed_ci_or_selection`, listed or
+not.
+
+Remaining boundary: `clients/typescript` and `packaging/npm/package.json`
+are not listed, because release-please changes them in every release pull
+request and the trunk hold would refuse it. `npm-publish.yml` runs the
+client's build and tests, and npm reads the staged `package.json`, in the job
+that holds the npm credential, where a lifecycle script in that
+`package.json` would also run. `windows.yml` is not listed either: only
+`@next` reads its result, no release holds a Windows binary, and neither the
+trunk hold nor `promote` accepts it as proof. The
+list is also no defense against a writer who means harm: product code that
+the required jobs build and run can do what a listed script can.
+
 ## Automatic checks after a session's writes
 
 [ADR 0030](../adr/0030-automatic-checks-after-write-batches.md) makes the
@@ -1954,7 +2070,11 @@ dispatch a modified copy of `next.yml` or `npm-publish.yml` from their own
 branch; only npm's binding to the environment and that environment's branch
 policy stop the copy from publishing. A writer who can push to `trunk` or
 `main` can change those workflows there, which the merge queue and the
-owner's review of hosted policy gate.
+owner's review of
+[hosted policy](#hosted-policy-the-changes-that-wait-for-the-owner) gate:
+`next.yml`, `release.yml`, `npm-publish.yml` and `release-build.yml` are
+listed, and so is each file they run except those that section names with
+the reason.
 
 | Threat | Control | Residual risk |
 | --- | --- | --- |

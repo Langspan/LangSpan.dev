@@ -108,6 +108,26 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+def superseding_head(pr, current):
+    """The newer head of the same open pull request that superseded this run's
+    head, or None. A push onto the pull request cancels this run and starts
+    one on the newer head, which judges it; anything else that changed (the
+    base, the head's branch or repository, the state) is not a supersession."""
+    head = current.get("head") if isinstance(current, dict) else None
+    if not isinstance(head, dict) or not isinstance(head.get("repo"), dict):
+        return None
+    newer = head.get("sha")
+    if (isinstance(newer, str) and re.fullmatch("[0-9a-f]{40}", newer)
+            and newer != pr["head"]["sha"]
+            and current.get("state") == "open"
+            and current.get("number") == pr["number"]
+            and head.get("ref") == pr["head"]["ref"]
+            and head["repo"].get("full_name") == pr["head"]["repo"]["full_name"]
+            and (current.get("base") or {}).get("ref") == pr["base"]["ref"]):
+        return newer
+    return None
+
+
 def check():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     policy = json.loads((Path(os.environ["POLICY_ROOT"]) / ".langspan/promotion.json").read_text())
@@ -115,6 +135,11 @@ def check():
         pr = event["pull_request"]
         head = oid(pr["head"]["sha"])
         current = api(f"pulls/{pr['number']}")
+        newer = superseding_head(pr, current)
+        if newer is not None:
+            print(f"Trunk hold: {head} was superseded by {newer}, nothing to judge; "
+                  "the newer head's run judges the pull request", flush=True)
+            return
         require(current["head"]["sha"] == head and current["base"]["ref"] == pr["base"]["ref"],
                 "pull request changed during admission")
         branch = pr["head"]["ref"]

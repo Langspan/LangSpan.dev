@@ -6,10 +6,9 @@ Under the frozen production census the source change removes 21 net lines. It re
 
 The differential replay starts from the same booted state on both implementations. It applies the events in eleven retained decision fixture suites, queries Status after each step, then exercises 256 generated session/intent/admission/prompt sequences with seed 763 and times around the one-hour visibility boundary. A refused generated decision can leave the state unchanged. This is a projection equivalence check. It does not claim that every generated command succeeded. Both versions produced the same 6,083 serialized status decisions across 315 recorded and 5,768 generated steps. The uncompressed output SHA-256 was 183d744302ba15aa410f60c44d97462ce0ed04e18f24997dbe8d0d201c5b8ca0.
 
-The case generator and standalone Rust driver are under benchmarks/source-footprint. Give each driver a separate Cargo package and target directory. Each manifest needs langspan-core as a path dependency from the revision under test and serde_json =1.0.154 with preserve_order enabled. Copy status-replay.rs to its src/main.rs. The input file must be new.
+The case generator and standalone Rust driver were removed; see git history at 08735333. Each driver had a separate Cargo package and target directory, with langspan-core as a path dependency from the revision under test and serde_json =1.0.154 with preserve_order enabled. The input file had to be new.
 
 ```sh
-python3 -I -B benchmarks/source-footprint/status-cases.py crates/langspan-core/tests/golden/decisions "$DATA/cases.jsonl"
 cargo run --offline --quiet --manifest-path "$OLD/Cargo.toml" < "$DATA/cases.jsonl" > "$DATA/before"
 cargo run --offline --quiet --manifest-path "$NEW/Cargo.toml" < "$DATA/cases.jsonl" > "$DATA/after"
 cmp "$DATA/before" "$DATA/after"

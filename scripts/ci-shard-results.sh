@@ -49,6 +49,16 @@ else
   verdict="the test shards ended with '${TESTS:-}'; open the failed shard's log, or the failed tests below"
 fi
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+parts=" ${BUILD:-} ${LINT:-} ${TESTS:-} "
+if [ -n "$verdict" ] && [ "${EVENT:-}" = pull_request ] && [ -n "${PR_NUMBER:-}" ] \
+  && [[ "$parts" == *" cancelled "* ]] && [[ "$parts" != *" failure "* ]]; then
+  pull_request_head=$(gh api "repos/${GH_REPO:?}/pulls/$PR_NUMBER" --jq .head.sha 2>/dev/null || true)
+  if [[ "$pull_request_head" =~ ^[0-9a-f]{40}$ ]] && [[ "${RUN_HEAD:-}" =~ ^[0-9a-f]{40}$ ]] \
+    && [ "$pull_request_head" != "$RUN_HEAD" ]; then
+    echo "ci-shard-results: $RUN_HEAD was superseded by $pull_request_head, nothing to judge; the run on the newer head of pull request #$PR_NUMBER judges it" | tee -a "$summary"
+    exit 0
+  fi
+fi
 if [ -z "$verdict" ]; then
   echo "ci-shard-results: passed (build ${BUILD}${LINT+, lint $LINT}, shards ${TESTS})" | tee -a "$summary"
   exit 0

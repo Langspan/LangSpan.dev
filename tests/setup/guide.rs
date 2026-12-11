@@ -1,4 +1,14 @@
-use super::{Base, Process, fs, support, text};
+use super::{Base, Duration, Instant, Output, Process, Write, fs, support, text};
+use rustix::event::{PollFd, PollFlags, Timespec};
+use rustix::fs::{Mode, OFlags};
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal, kill_process};
+use rustix::{pty, termios};
+use std::io::Read;
+use std::ops::{Deref, DerefMut};
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::process::ExitStatusExt;
+use std::process::Child;
 
 pub(super) fn guide(base: &Base, answers: &str, explicit_home: bool) -> String {
     terminal_output(
@@ -18,15 +28,12 @@ fn terminal_output(
     explicit_home: bool,
     color: bool,
 ) -> String {
-    let mut command = Process::new("python3");
+    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut command, &base.home());
     command
         .current_dir(&base.0)
         .env("TERM", "xterm-256color")
         .env("LC_ALL", "C.UTF-8")
-        .args(["-I", "-B", "-c", include_str!("terminal.py")])
-        .arg(answers)
-        .arg(env!("CARGO_BIN_EXE_langspan"))
         .args(args);
     if color {
         command
@@ -39,9 +46,227 @@ fn terminal_output(
     if explicit_home {
         command.arg("--home").arg(base.home());
     }
-    let output = command.output().unwrap();
+    let output = answer_on_terminal(command, answers);
     assert!(output.status.success(), "{}", text(&output));
     text(&output)
+}
+
+fn pty_pair() -> (fs::File, OwnedFd) {
+    let master = pty::openpt(pty::OpenptFlags::RDWR | pty::OpenptFlags::NOCTTY).unwrap();
+    rustix::io::fcntl_setfd(&master, rustix::io::FdFlags::CLOEXEC).unwrap();
+    pty::grantpt(&master).unwrap();
+    pty::unlockpt(&master).unwrap();
+    let name = pty::ptsname(&master, Vec::new()).unwrap();
+    let slave = rustix::fs::open(
+        name.as_c_str(),
+        OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .unwrap();
+    (fs::File::from(master), slave)
+}
+
+fn readable(fd: &impl AsFd, timeout: Duration) -> bool {
+    let timeout = Timespec::try_from(timeout).unwrap();
+    loop {
+        let mut fds = [PollFd::new(fd, PollFlags::IN)];
+        match rustix::event::poll(&mut fds, Some(&timeout)) {
+            Ok(ready) => return ready > 0,
+            Err(Errno::INTR) => {}
+            Err(error) => panic!("{error}"),
+        }
+    }
+}
+
+fn read_chunk(master: &mut fs::File, buffer: &mut [u8]) -> usize {
+    match master.read(buffer) {
+        Ok(read) => read,
+        Err(error) if error.raw_os_error() == Some(Errno::IO.raw_os_error()) => 0,
+        Err(error) => panic!("{error}"),
+    }
+}
+
+struct Reaped(Child);
+
+impl Deref for Reaped {
+    type Target = Child;
+
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl DerefMut for Reaped {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
+impl Drop for Reaped {
+    fn drop(&mut self) {
+        if let Ok(None) = self.0.try_wait() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+fn spawn_on(command: &mut Process, slave: &OwnedFd) -> Reaped {
+    Reaped(
+        command
+            .stdin(slave.try_clone().unwrap())
+            .stdout(slave.try_clone().unwrap())
+            .stderr(slave.try_clone().unwrap())
+            .spawn()
+            .unwrap(),
+    )
+}
+
+fn answer_on_terminal(mut command: Process, answers: &str) -> Output {
+    let (mut master, slave) = pty_pair();
+    let mut attrs = termios::tcgetattr(&slave).unwrap();
+    attrs.local_modes.remove(termios::LocalModes::ECHO);
+    termios::tcsetattr(&slave, termios::OptionalActions::Now, &attrs).unwrap();
+    let mut child = spawn_on(&mut command, &slave);
+    drop(command);
+    drop(slave);
+    master.write_all(answers.as_bytes()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut stdout = Vec::new();
+    let mut buffer = [0; 8192];
+    let exited = loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() || !readable(&master, remaining) {
+            break false;
+        }
+        let read = read_chunk(&mut master, &mut buffer);
+        if read == 0 {
+            break true;
+        }
+        stdout.extend_from_slice(&buffer[..read]);
+    };
+    drop(master);
+    if !exited {
+        child.kill().unwrap();
+    }
+    let status = support::wait_for("setup to exit", Duration::from_secs(5), || {
+        child.try_wait().unwrap().ok_or_else(|| "running".into())
+    });
+    assert!(
+        exited,
+        "guided setup did not exit\n{}",
+        String::from_utf8_lossy(&stdout)
+    );
+    Output {
+        status,
+        stdout,
+        stderr: Vec::new(),
+    }
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+fn terminal_settings(slave: &OwnedFd) -> String {
+    if cfg!(target_os = "macos") {
+        readable(slave, Duration::ZERO);
+    }
+    format!("{:?}", termios::tcgetattr(slave).unwrap())
+}
+
+fn drive_inline(
+    mut command: Process,
+    rows: u16,
+    steps: &[(&str, &str)],
+    expected_status: i32,
+) -> String {
+    let (mut master, slave) = pty_pair();
+    termios::tcsetwinsize(
+        &slave,
+        termios::Winsize {
+            ws_row: rows,
+            ws_col: 96,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let initial = terminal_settings(&slave);
+    let mut steps = steps.to_vec();
+    let mut stdout = Vec::new();
+    let mut tail = Vec::new();
+    let mut queries = Vec::new();
+    let mut buffer = vec![0; 65536];
+    let mut child = spawn_on(&mut command, &slave);
+    drop(command);
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let timed_out = loop {
+        if child.try_wait().unwrap().is_some() && !readable(&master, Duration::ZERO) {
+            break false;
+        }
+        if Instant::now() > deadline {
+            break true;
+        }
+        if !readable(&master, Duration::from_millis(100)) {
+            continue;
+        }
+        let read = read_chunk(&mut master, &mut buffer);
+        if read == 0 {
+            break false;
+        }
+        let chunk = &buffer[..read];
+        stdout.extend_from_slice(chunk);
+        queries.extend_from_slice(chunk);
+        while let Some(at) = find(&queries, b"\x1b[6n") {
+            queries.drain(..at + 4);
+            master.write_all(b"\x1b[15;1R").unwrap();
+        }
+        queries.drain(..queries.len().saturating_sub(3));
+        tail.extend_from_slice(chunk);
+        if let Some(&(needle, keys)) = steps.first()
+            && let Some(at) = find(&tail, needle.as_bytes())
+        {
+            steps.remove(0);
+            tail.drain(..at + needle.len());
+            let signal = match keys {
+                "SIGTERM" => Some(Signal::TERM),
+                "SIGINT" => Some(Signal::INT),
+                "SIGHUP" => Some(Signal::HUP),
+                _ => None,
+            };
+            match signal {
+                Some(signal) if child.try_wait().unwrap().is_none() => {
+                    kill_process(Pid::from_child(&child), signal).unwrap();
+                }
+                Some(_) => {}
+                None => master.write_all(keys.as_bytes()).unwrap(),
+            }
+        }
+    };
+    if child.try_wait().unwrap().is_none() {
+        child.kill().unwrap();
+    }
+    let status = child.wait().unwrap();
+    let shown = String::from_utf8_lossy(&stdout).into_owned();
+    assert!(
+        !timed_out,
+        "guide did not finish; waiting for {:?}\n{shown}",
+        steps.first()
+    );
+    assert!(steps.is_empty(), "{steps:?}\n{shown}");
+    assert_eq!(
+        terminal_settings(&slave),
+        initial,
+        "terminal attributes changed\n{shown}"
+    );
+    drop(slave);
+    drop(master);
+    let returncode = status.code().unwrap_or_else(|| -status.signal().unwrap());
+    assert_eq!(returncode, expected_status, "{shown}");
+    shown
 }
 
 #[test]
@@ -319,38 +544,26 @@ fn run_at_size(
     term: &str,
     rows: u16,
 ) -> String {
-    let mut command = inline_terminal(home, cwd, steps, term, rows);
+    let mut command = inline_terminal(home, cwd, env!("CARGO_BIN_EXE_langspan"), term);
     if args.is_empty() {
         command.env("LANGSPAN_AUTOSTART", "off");
     }
-    let output = command
-        .arg("0")
-        .arg(env!("CARGO_BIN_EXE_langspan"))
-        .args(args)
-        .arg("--home")
-        .arg(home)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{}", text(&output));
-    text(&output)
+    command.args(args).arg("--home").arg(home);
+    drive_inline(command, rows, steps, 0)
 }
 
 fn inline_terminal(
     home: &std::path::Path,
     cwd: &std::path::Path,
-    steps: &[(&str, &str)],
+    program: &str,
     term: &str,
-    rows: u16,
 ) -> Process {
-    let mut command = Process::new("python3");
+    let mut command = Process::new(program);
     support::in_home(&mut command, home)
         .current_dir(cwd)
         .env("TERM", term)
         .env("NO_COLOR", "1")
-        .env("LC_ALL", "C.UTF-8")
-        .args(["-I", "-B", "-c", include_str!("inline.py")])
-        .arg(rows.to_string())
-        .arg(serde_json::to_string(steps).unwrap());
+        .env("LC_ALL", "C.UTF-8");
     command
 }
 
@@ -403,22 +616,13 @@ kill -INT "$PPID"
             if decline { "n\n" } else { "yes\n" },
         ),
     ];
-    let mut command = inline_terminal(&home, &base.0, &steps, "xterm-256color", 32);
+    let mut command = inline_terminal(&home, &base.0, "/bin/sh", "xterm-256color");
     let binary = env!("CARGO_BIN_EXE_langspan");
     command
         .env("CLAUDE_CONFIG_DIR", &config)
         .env("LANGSPAN_NO_ANIMATION", "1")
         .env("LANGSPAN_AUTOSTART", "off")
-        .arg(
-            if decline {
-                0
-            } else {
-                -rustix::process::Signal::INT.as_raw()
-            }
-            .to_string(),
-        )
         .args([
-            "/bin/sh",
             "-c",
             r#"echo $$ > setup.pid; PATH="$PWD" exec "$@""#,
             "setup",
@@ -435,12 +639,12 @@ kill -INT "$PPID"
     }
     let dashboard_port = fs::File::open(binary).unwrap();
     dashboard_port.lock().unwrap();
-    let output = command.output().unwrap();
-    assert!(output.status.success(), "{}", text(&output));
+    let expected_status = if decline { 0 } else { -Signal::INT.as_raw() };
+    let shown = drive_inline(command, 32, &steps, expected_status);
     let receipt = base.0.join("opened");
     if decline {
         assert!(!receipt.exists());
-        assert!(!text(&output).contains("dashboard_ready"));
+        assert!(!shown.contains("dashboard_ready"));
         return;
     }
     let opened = fs::read_to_string(receipt).unwrap();

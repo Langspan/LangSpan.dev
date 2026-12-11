@@ -126,11 +126,8 @@ thread ID and only its own removed and added line. After both exited, both
 edits and the pre-existing owner edit were present. The model responses were
 deterministic, and both workers used the real Codex host and patch tool.
 
-Run the [native patch probe](native_patch.py) to repeat the overlapping turns:
-
-```sh
-python3 -IB docs/evidence/worker-commit-authority/native_patch.py
-```
+The native patch probe repeated the overlapping turns; script removed, see git
+history at 08735333.
 
 For comparison, `codex exec --json` with the same native host and patch
 reported a thread ID, path and update kind. Its file-change items omitted the
@@ -138,7 +135,7 @@ diff. Reading that stream alone would identify the worker's file but would
 also admit an unobserved edit in the file if the publisher claimed the whole
 file.
 
-The probe requires Python, Git, Codex and `zstd` for compressed model requests.
+The probe required Python, Git, Codex and `zstd` for compressed model requests.
 It starts each Codex process with a private profile and sends model requests to loopback.
 Shell writes without a completed native patch record cannot authorize a commit.
 
@@ -153,13 +150,9 @@ changed paths. A changed preimage requires manual verification.
 
 The native commit fixture starts two real Codex processes, an isolated
 coordinator and a loopback model. It checks the resulting commit, the other
-worker's edit, an owner edit, the staged patch and the remote refs. Run it
-through the CLI, or pass `--unit` with the matching Rust lib test binary to exercise the launcher directly:
-
-```sh
-python3 -IB docs/evidence/worker-commit-authority/native_worker.py --cli /path/to/langspan
-python3 -IB docs/evidence/worker-commit-authority/native_worker.py --cli /path/to/langspan --revoked
-```
+worker's edit, an owner edit, the staged patch and the remote refs. It ran
+through the CLI with `--cli`, with `--revoked`, or with `--unit` and the
+matching Rust lib test binary; script removed, see git history at 08735333.
 
 On December 3, 2026, the macOS executables from the Rust checks for candidate
 `2480a710` passed the native commit fixture with Codex CLI 0.172.0. Two

@@ -1,5 +1,9 @@
 name: macOS post-merge
-# Full macOS suite against trunk on a 30-minute schedule and on demand.
+# Full macOS suite against trunk on every trunk push, a 30-minute schedule and
+# on demand. A trunk push only dispatches this workflow on trunk with the
+# pushed commit as `sha`, so the suite runs as a workflow_dispatch, the event
+# next.yml and scripts/trunk-hold.py accept; GitHub's one-waiting-run queue
+# lets the newest push replace an older waiting run.
 # On schedule, tests trunk HEAD and skips when trunk HEAD already has a
 # completed run. On workflow_dispatch with a `sha` input, validates that `sha`
 # is a 40-character ancestor of origin/trunk and runs the full macOS suite on
@@ -9,6 +13,8 @@ name: macOS post-merge
 # run on the promoted SHA (scripts/trunk-hold.py), and the trunk-red hold
 # opened or updated here on failure.
 on:
+  push:
+    branches: [trunk]
   schedule:
     - cron: "7,37 * * * *"
   workflow_dispatch:
@@ -32,12 +38,26 @@ env:
     target
     ~/.cache/langspan-ci-tools/cargo-nextest
 concurrency:
-  group: macos-postmerge
+  group: macos-postmerge${{ github.event_name == 'push' && '-kick' || '' }}
   cancel-in-progress: false
 jobs:
+  kick:
+    name: Start a run on the pushed commit
+    if: github.event_name == 'push' && github.repository == 'Langspan/LangSpan.dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch macos-postmerge.yml on trunk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PUSHED_SHA: ${{ github.sha }}
+        run: gh workflow run macos-postmerge.yml --ref trunk -f sha="$PUSHED_SHA"
   resolve:
     name: Resolve trunk HEAD
-    if: github.repository == 'Langspan/LangSpan.dev' || vars.LANGSPAN_QUEUE_BRANCH != ''
+    if: github.event_name != 'push' && (github.repository == 'Langspan/LangSpan.dev' || vars.LANGSPAN_QUEUE_BRANCH != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

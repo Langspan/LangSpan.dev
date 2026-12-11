@@ -817,7 +817,7 @@ on the current screen, in dim text, with the Enter action named.
 Each slice is one pull request with its own tests. Snapshot tests render
 screens with ratatui's `TestBackend` at 58, 80 and 120 columns, with and
 without `NO_COLOR`, and with an ASCII locale. Real-terminal behavior stays in
-`tests/setup/inline.py`.
+`tests/setup/guide.rs`.
 
 | Slice | Files | Change | Check |
 | --- | --- | --- | --- |

@@ -33,4 +33,4 @@ The agent recommended keeping #1036 closed and drafting no duplicate wizard. Its
 
 This exercise produced a usable decision that avoided proposing a second wizard. One agent, one historically documented case and no ordinary-execution comparator cannot establish an improvement in duplicate rates or discovery speed. The agent neither interviewed a user nor wrote to GitHub.
 
-The existing coordinator recorded `intake-contract` passing for Git tree `c746912e154c45d53a4e2226f928f5bceb3e2707` at `5461865c` using `python3 -IB benchmarks/factory/test_intake.py`. The result covers the renderer and bounded test cases. It supplies no evidence that a strategic decision was approved or a release was published.
+The existing coordinator recorded `intake-contract` passing for Git tree `c746912e154c45d53a4e2226f928f5bceb3e2707` at `5461865c` using the intake test script (removed; see git history at 08735333). The result covers the renderer and bounded test cases. It supplies no evidence that a strategic decision was approved or a release was published.

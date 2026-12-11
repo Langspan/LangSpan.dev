@@ -10,6 +10,9 @@ jobs. The [patch](check-yml.patch) restores those steps, guards each on
 
 ## Prepare every seed
 
+The workflow verifier that `self-check.sh` and `reseed.sh` call was removed;
+see git history at 08735333. Restore it from there before running them.
+
 From the LangSpan.dev checkout, set `source` to the reviewed upstream commit.
 Run these commands in Bash. Keep the output in the review directory. Install
 that file as `.github/workflows/check.yml` in the scratch seed before making

@@ -134,11 +134,42 @@ jobs:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           COUNT: ${{ steps.diff.outputs.count }}
+        # A promotion (this repository's `promote/<sha>` branch into the
+        # default branch, head equal to that sha) whose head GitHub reports
+        # as already on trunk (.langspan/land.json "onto" at the base) passes
+        # without a second approval: only `langspan land` writes trunk, after
+        # the land gate's test-integrity check and its sign-off. The branch
+        # name only scopes the rule; the compare call is the proof. In a
+        # merge group the merged-in parent must be that head too.
         run: |
           set -euo pipefail
           checker="$RUNNER_TEMP/test-integrity/test-integrity.py"
           text="$RUNNER_TEMP/test-integrity-findings.txt"
+          trunk=
+          promoted_from_trunk() {
+            [[ "$PR_HEAD_REF" =~ ^promote/([0-9a-f]{12,40})$ ]] || return 1
+            [[ "$PR_HEAD_SHA" == "${BASH_REMATCH[1]}"* ]] || return 1
+            [ "$PR_HEAD_REPO" = "$GH_REPO" ] || return 1
+            [ -n "$DEFAULT_BRANCH" ] && [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ] || return 1
+            if [ "$EVENT_NAME" = "merge_group" ]; then
+              [ "$(git rev-parse -q --verify "$MERGE_GROUP_HEAD_SHA^1")" = "$MERGE_GROUP_BASE_SHA" ] || return 1
+              [ "$(git rev-parse -q --verify "$MERGE_GROUP_HEAD_SHA^2")" = "$PR_HEAD_SHA" ] || return 1
+            fi
+            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || return 1
+            trunk=$(git show "$BASE_SHA:.langspan/land.json" | jq -r '.onto // ""') || return 1
+            [[ "$trunk" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+            local trunk_sha status
+            trunk_sha=$(gh api "repos/$GH_REPO/git/ref/heads/$trunk" --jq .object.sha) || return 1
+            [[ "$trunk_sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+            status=$(gh api "repos/$GH_REPO/compare/$trunk_sha...$PR_HEAD_SHA" --jq .status) || return 1
+            [ "$status" = "identical" ] || [ "$status" = "behind" ]
+          }
           if [ "$EVENT_NAME" = "merge_group" ]; then
             [[ "$MERGE_GROUP_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected merge_group base sha: $MERGE_GROUP_BASE_SHA" >&2; exit 1; }
             [[ "$MERGE_GROUP_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected merge_group head sha: $MERGE_GROUP_HEAD_SHA" >&2; exit 1; }
@@ -154,10 +185,23 @@ jobs:
             gh api "repos/$GH_REPO/pulls/$PR" > "$RUNNER_TEMP/pr.json"
             PR_HEAD_SHA=$(jq -r '.head.sha // ""' "$RUNNER_TEMP/pr.json")
             PR_AUTHOR=$(jq -r '.user.login // ""' "$RUNNER_TEMP/pr.json")
+            PR_HEAD_REF=$(jq -r '.head.ref // ""' "$RUNNER_TEMP/pr.json")
+            PR_HEAD_REPO=$(jq -r '.head.repo.full_name // ""' "$RUNNER_TEMP/pr.json")
+            PR_BASE_REF=$(jq -r '.base.ref // ""' "$RUNNER_TEMP/pr.json")
           fi
           [[ "$PR" =~ ^[0-9]+$ ]] || { echo "not a pull request number: $PR" >&2; exit 1; }
           [[ "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected head sha: $PR_HEAD_SHA" >&2; exit 1; }
           [ -n "$PR_AUTHOR" ] || { echo "missing pull request author" >&2; exit 1; }
+          if promoted_from_trunk; then
+            {
+              echo "### Test integrity"
+              echo "Flagged $COUNT item(s); cleared because promotion head \`$PR_HEAD_SHA\` is already on \`$trunk\`, where the land gate checked and signed off its test-integrity findings."
+              echo ""
+              python3 -I -B "$checker" fence "$text"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "promotion of $trunk commit $PR_HEAD_SHA"
+            exit 0
+          fi
           reviews="$RUNNER_TEMP/reviews.json"
           gh api --paginate --slurp "repos/$GH_REPO/pulls/$PR/reviews" > "$reviews"
           set +e

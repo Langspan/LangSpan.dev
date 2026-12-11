@@ -108,6 +108,90 @@ fn a_python_file_past_the_ceiling_fails_naming_every_python_file() {
 }
 
 #[test]
+fn without_a_frozen_row_python_files_counts_every_python_file() {
+    let tree = Tree::new("py-unsplit", "python_files\t4\n");
+    tree.write("scripts/old.py", "\n");
+    tree.write("benchmarks/coordination/old.py", "\n");
+    tree.write("tests/fixtures/conformance/sessions_coordinator.py", "\n");
+    tree.write("fuzz/corpus/graph_python/sample.py", "\n");
+    let at_ceiling = tree.ratchets(&["--check"]);
+    assert_eq!(at_ceiling.status.code(), Some(0), "{at_ceiling:?}");
+    assert!(
+        stdout(&at_ceiling).ends_with("ratchets: 0 failed, 0 can be tightened\n"),
+        "{at_ceiling:?}"
+    );
+
+    tree.write("benchmarks/skills/new.py", "\n");
+    let grown = tree.ratchets(&["--check"]);
+    assert_eq!(grown.status.code(), Some(1), "{grown:?}");
+    let report = stdout(&grown);
+    assert!(
+        report.contains(&format!(
+            "FAILED: {TABLE}: 5 Python files, ceiling 4; write new tooling in Rust"
+        )),
+        "{report}"
+    );
+    assert!(
+        report.contains("benchmarks/coordination/old.py, benchmarks/skills/new.py, fuzz/corpus/graph_python/sample.py, scripts/old.py, tests/fixtures/conformance/sessions_coordinator.py\n"),
+        "{report}"
+    );
+}
+
+#[test]
+fn frozen_benchmark_python_has_its_own_ceiling_and_two_files_are_exempt() {
+    let tree = Tree::new(
+        "py-split",
+        "python_files\t1\nfrozen_benchmark_python_files\t2\n",
+    );
+    tree.write("scripts/old.py", "\n");
+    tree.write("benchmarks/coordination/old.py", "\n");
+    tree.write("benchmarks/skills/history/old.py", "\n");
+    tree.write("tests/fixtures/conformance/sessions_coordinator.py", "\n");
+    tree.write("fuzz/corpus/graph_python/sample.py", "\n");
+    let split = tree.ratchets(&["--check"]);
+    assert_eq!(split.status.code(), Some(0), "{split:?}");
+    assert!(
+        stdout(&split).ends_with("ratchets: 0 failed, 0 can be tightened\n"),
+        "{split:?}"
+    );
+
+    tree.write("benchmarks/factory/new.py", "\n");
+    let runtime = tree.ratchets(&["--check"]);
+    assert_eq!(runtime.status.code(), Some(1), "{runtime:?}");
+    let report = stdout(&runtime);
+    assert!(
+        report.contains(&format!(
+            "FAILED: {TABLE}: 2 Python files, ceiling 1; write new tooling in Rust"
+        )),
+        "{report}"
+    );
+    assert!(
+        report.contains("benchmarks/factory/new.py, scripts/old.py\n"),
+        "{report}"
+    );
+    assert!(
+        report.ends_with("ratchets: 1 failed, 0 can be tightened\n"),
+        "{report}"
+    );
+    std::fs::remove_file(tree.0.join("benchmarks/factory/new.py")).expect("remove the file");
+
+    tree.write("benchmarks/coordination/new.py", "\n");
+    let frozen = tree.ratchets(&["--check"]);
+    assert_eq!(frozen.status.code(), Some(1), "{frozen:?}");
+    let report = stdout(&frozen);
+    assert!(
+        report.contains(&format!(
+            "FAILED: {TABLE}: 3 frozen benchmark Python files, ceiling 2; benchmarks/coordination and benchmarks/skills are frozen"
+        )),
+        "{report}"
+    );
+    assert!(
+        report.ends_with("ratchets: 1 failed, 0 can be tightened\n"),
+        "{report}"
+    );
+}
+
+#[test]
 fn ignored_and_non_python_files_do_not_count() {
     let tree = Tree::new("py-ignored", "python_files\t0\n");
     tree.write(".gitignore", "build/\n");
@@ -161,7 +245,7 @@ fn a_malformed_row_stops_the_check() {
         assert_eq!(output.status.code(), Some(2), "{row}: {output:?}");
         assert!(
             String::from_utf8_lossy(&output.stderr).contains(&format!(
-                "ratchets: {TABLE}:1: expected `python_files\\tN`, `FILE:bytes\\tN` or `FILE:lines\\tN`"
+                "ratchets: {TABLE}:1: expected `python_files\\tN`, `frozen_benchmark_python_files\\tN`, `FILE:bytes\\tN` or `FILE:lines\\tN`"
             )),
             "{row}: {output:?}"
         );
