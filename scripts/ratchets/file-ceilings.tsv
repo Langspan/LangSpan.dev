@@ -1,8 +1,9 @@
 # Shrink-only ceilings read by tools/gate-checks (src/rules/files.rs). Never raise one.
-# python_files: tracked and untracked, not ignored, *.py files. Write new tooling in Rust.
+# python_files: tracked and untracked, not ignored, *.py files outside benchmarks/coordination and benchmarks/skills (frozen_benchmark_python_files); two fixtures are exempt in files.rs. Write new tooling in Rust.
 # FILE:bytes and FILE:lines: the size of a root prose file every agent session loads. Keep it to pointers.
 # Lower ceilings with `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/file-ceilings.tsv`.
-python_files	203
+python_files	70
+frozen_benchmark_python_files	131
 AGENTS.md:bytes	1449
 AGENTS.md:lines	19
 CLAUDE.md:bytes	241
