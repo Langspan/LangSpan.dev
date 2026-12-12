@@ -152,7 +152,10 @@ fn a_test_file_past_an_own_helper_ceiling_fails_naming_every_such_file() {
         stdout(&shrunk).contains("own_git_or_hook_test_files is 1, ceiling 2"),
         "{shrunk:?}"
     );
-    let tightened = tree.ratchets(&["--tighten", TABLE]);
+    let tightened = Command::new(BINARY)
+        .args(["ratchets", "--tighten", TABLE, "--root", path(&tree.0)])
+        .output()
+        .expect("run --tighten");
     assert_eq!(tightened.status.code(), Some(0), "{tightened:?}");
     assert_eq!(
         tree.table(),

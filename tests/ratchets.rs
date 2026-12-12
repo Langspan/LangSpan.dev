@@ -9,14 +9,6 @@ use std::process::Command;
 
 mod support;
 
-/// The most test files outside `tests/support/` that may define their own
-/// `fn git(` or `fn hook(` (issue #374). Lower it when the count falls.
-const OWN_GIT_OR_HOOK_FILES: usize = 32;
-
-/// The most test files outside `tests/support/` that may define their own
-/// `fn git(` (issue #375). Lower it when the count falls.
-const OWN_GIT_FILES: usize = 1;
-
 /// The `.rs` files under `dir`, recursively, except `tests/support/`.
 fn test_sources(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
     for entry in fs::read_dir(dir).expect("read a directory under tests/") {
@@ -29,29 +21,6 @@ fn test_sources(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
             found.push(path);
         }
     }
-}
-
-fn defines_fn(source: &str, name: &str) -> bool {
-    let needle = format!("fn {name}(");
-    source.lines().any(|line| {
-        let mut rest = line.trim_start();
-        for prefix in ["pub(crate) ", "pub(super) ", "pub ", "async ", "unsafe "] {
-            if let Some(after) = rest.strip_prefix(prefix) {
-                rest = after.trim_start();
-            }
-        }
-        rest.starts_with(&needle)
-    })
-}
-
-#[test]
-fn defines_fn_ignores_messages_and_doc_comments() {
-    assert!(!defines_fn(
-        "/// names `fn git(` and `fn hook(`\nlet msg = \"fn git(\";\n",
-        "git",
-    ));
-    assert!(defines_fn("    pub async fn hook(a: i32) {}", "hook"));
-    assert!(defines_fn("fn git(root: &Path) {}", "git"));
 }
 
 fn shallow_checkout_base() -> Option<String> {
@@ -177,49 +146,6 @@ fn no_ratchet_grows_past_its_baseline() {
     );
     eprintln!("{report}");
     assert!(output.status.success(), "{report}");
-
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut sources = Vec::new();
-    test_sources(&root.join("tests"), &mut sources);
-    let mut own: Vec<String> = sources
-        .iter()
-        .filter(|path| {
-            let text = fs::read_to_string(path).expect("read a test file");
-            defines_fn(&text, "git") || defines_fn(&text, "hook")
-        })
-        .map(|path| path.strip_prefix(root).unwrap().display().to_string())
-        .collect();
-    own.sort();
-    assert!(
-        own.len() <= OWN_GIT_OR_HOOK_FILES,
-        "{} test files define their own `fn git(` or `fn hook(`, more than the {OWN_GIT_OR_HOOK_FILES} \
-         allowed; use tests/support's `git` or `hook_call` instead: {own:#?}",
-        own.len()
-    );
-    let own_git: Vec<&String> = own
-        .iter()
-        .filter(|path| fs::read_to_string(root.join(path)).is_ok_and(|t| defines_fn(&t, "git")))
-        .collect();
-    assert!(
-        own_git.len() <= OWN_GIT_FILES,
-        "{} test files define their own `fn git(`, more than the {OWN_GIT_FILES} allowed; use \
-         tests/support's `git` instead: {own_git:#?}",
-        own_git.len()
-    );
-    if own_git.len() < OWN_GIT_FILES {
-        eprintln!(
-            "only {} test files define their own `fn git(`: lower OWN_GIT_FILES in \
-             tests/ratchets.rs to that",
-            own_git.len()
-        );
-    }
-    if own.len() < OWN_GIT_OR_HOOK_FILES {
-        eprintln!(
-            "only {} test files define their own `fn git(` or `fn hook(`: lower \
-             OWN_GIT_OR_HOOK_FILES in tests/ratchets.rs to that",
-            own.len()
-        );
-    }
 }
 
 /// A second reading of the namespaces, independent of the gate-checks lexer: the
