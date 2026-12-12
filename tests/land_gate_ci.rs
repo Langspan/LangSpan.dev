@@ -175,7 +175,7 @@ printf '%s|%s|%s|%s\n' "$1" "${SDKROOT-unset}" "${CPATH-unset}" "${LIBRARY_PATH-
         commands.sort();
         assert_eq!(
             commands,
-            [("check", expected), ("fmt", expected)],
+            [("clippy", expected), ("fmt", expected)],
             "{given:?}"
         );
     }
@@ -433,11 +433,14 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
         lanes[1][0][1],
         json!([
             "cargo",
-            "check",
+            "clippy",
             "--locked",
             "--all-targets",
             "-p",
-            "langspan"
+            "langspan",
+            "--",
+            "-D",
+            "warnings"
         ])
     );
 }
@@ -492,18 +495,30 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         plan[2][1][0][1],
         json!([
             "cargo",
-            "check",
+            "clippy",
             "--locked",
             "--all-targets",
             "-p",
             "langspan",
             "-p",
-            "langspan-core"
+            "langspan-core",
+            "--",
+            "-D",
+            "warnings"
         ])
     );
     assert_eq!(
         gate_plan(&["Cargo.lock"])[2][1][0][1],
-        json!(["cargo", "check", "--locked", "--all-targets", "--workspace"])
+        json!([
+            "cargo",
+            "clippy",
+            "--locked",
+            "--all-targets",
+            "--workspace",
+            "--",
+            "-D",
+            "warnings"
+        ])
     );
 }
 

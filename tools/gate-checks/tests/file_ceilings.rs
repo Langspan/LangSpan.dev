@@ -108,6 +108,62 @@ fn a_python_file_past_the_ceiling_fails_naming_every_python_file() {
 }
 
 #[test]
+fn a_test_file_past_an_own_helper_ceiling_fails_naming_every_such_file() {
+    let tree = Tree::new(
+        "own-helpers",
+        "own_git_test_files\t1\nown_git_or_hook_test_files\t2\n",
+    );
+    tree.write("tests/support/mod.rs", "pub fn git() {}\npub fn hook() {}\n");
+    tree.write("tests/a.rs", "fn git(root: &Path) {}\n");
+    tree.write("tests/b.rs", "    pub async fn hook(a: i32) {}\n");
+    tree.write(
+        "tests/c.rs",
+        "/// names `fn git(` and `fn hook(`\nlet m = \"fn git(\";\n",
+    );
+    let at_ceiling = tree.ratchets(&["--check"]);
+    assert_eq!(at_ceiling.status.code(), Some(0), "{at_ceiling:?}");
+    assert!(
+        stdout(&at_ceiling).ends_with("ratchets: 0 failed, 0 can be tightened\n"),
+        "{at_ceiling:?}"
+    );
+
+    tree.write("tests/nested/d.rs", "fn git(x: &str) {}\n");
+    let grown = tree.ratchets(&["--check"]);
+    assert_eq!(grown.status.code(), Some(1), "{grown:?}");
+    let report = stdout(&grown);
+    assert!(
+        report.contains(&format!(
+            "FAILED: {TABLE}: 2 test files define their own `fn git(`, ceiling 1; use tests/support's `git` instead: tests/a.rs, tests/nested/d.rs\n"
+        )),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!(
+            "FAILED: {TABLE}: 3 test files define their own `fn git(` or `fn hook(`, ceiling 2; use tests/support's `git` or `hook_call` instead: tests/a.rs, tests/b.rs, tests/nested/d.rs\n"
+        )),
+        "{report}"
+    );
+
+    std::fs::remove_file(tree.0.join("tests/nested/d.rs")).expect("remove d.rs");
+    std::fs::remove_file(tree.0.join("tests/b.rs")).expect("remove b.rs");
+    let shrunk = tree.ratchets(&["--check"]);
+    assert_eq!(shrunk.status.code(), Some(0), "{shrunk:?}");
+    assert!(
+        stdout(&shrunk).contains("own_git_or_hook_test_files is 1, ceiling 2"),
+        "{shrunk:?}"
+    );
+    let tightened = Command::new(BINARY)
+        .args(["ratchets", "--tighten", TABLE, "--root", path(&tree.0)])
+        .output()
+        .expect("run --tighten");
+    assert_eq!(tightened.status.code(), Some(0), "{tightened:?}");
+    assert_eq!(
+        tree.table(),
+        "own_git_test_files\t1\nown_git_or_hook_test_files\t1\n"
+    );
+}
+
+#[test]
 fn without_a_frozen_row_python_files_counts_every_python_file() {
     let tree = Tree::new("py-unsplit", "python_files\t4\n");
     tree.write("scripts/old.py", "\n");

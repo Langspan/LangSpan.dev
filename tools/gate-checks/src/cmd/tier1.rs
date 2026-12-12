@@ -310,8 +310,9 @@ fn plan(paths: &[&str], policy: &Path) -> Result<Vec<Lane>, String> {
     let cargo = if rust.is_empty() {
         Vec::new()
     } else {
-        let mut argv = words(&["cargo", "check", "--locked", "--all-targets"]);
+        let mut argv = words(&["cargo", "clippy", "--locked", "--all-targets"]);
         argv.extend(package_args(&rust)?);
+        argv.extend(words(&["--", "-D", "warnings"]));
         vec![(CARGO_CHECK_SECONDS, argv)]
     };
     let blocklist = policy.join("scripts/content-blocklist.txt");
