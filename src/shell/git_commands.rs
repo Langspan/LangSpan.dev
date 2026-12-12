@@ -496,7 +496,7 @@ pub(super) struct Command {
     pub(super) words: Vec<Word>,
     pub(super) substituted: Vec<String>,
     pub(super) redirected_input: bool,
-    pub(super) piped: bool,
+    pub(super) unseen_input: bool,
     pub(super) quoted_heredocs: Vec<String>,
 }
 
@@ -617,12 +617,12 @@ impl Lexer {
                     if segments.last().is_some_and(|last| !last.words.is_empty()) {
                         segments.push(Command {
                             redirected_input: pipe,
-                            piped: pipe,
+                            unseen_input: pipe,
                             ..Command::default()
                         });
                     } else if pipe && let Some(last) = segments.last_mut() {
                         last.redirected_input = true;
-                        last.piped = true;
+                        last.unseen_input = true;
                     }
                 }
                 '\\' if self.peek(1) == Some('\n') => self.at += 2,
@@ -648,6 +648,7 @@ impl Lexer {
                         && let Some(segment) = segments.last_mut()
                     {
                         segment.redirected_input = true;
+                        segment.unseen_input = true;
                     }
                     if word.as_ref().is_some_and(|w| {
                         !w.text.is_empty() && w.text.bytes().all(|b| b.is_ascii_digit())

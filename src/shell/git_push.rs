@@ -191,9 +191,11 @@ fn is_git(word: &Word) -> bool {
 
 fn names_a_push_outside_stored_messages(joined: &str, segments: &[Command]) -> bool {
     let mut text = joined.to_owned();
+    let fed_from_elsewhere =
+        |segment: &Command| segment.unseen_input || segment.words.iter().any(|word| word.expanded);
     if !segments
         .iter()
-        .any(|segment| segment.piped && runs_its_input(&segment.words))
+        .any(|segment| fed_from_elsewhere(segment) && runs_its_input(&segment.words))
     {
         for message in segments.iter().flat_map(stored_messages) {
             if let Some(at) = text.find(message) {
@@ -1061,7 +1063,6 @@ mod tests {
     fn issue_1472_a_message_git_only_stores_does_not_hold_the_rest_of_the_command() {
         for command in [
             "python3 -I - <<'EOF'\nopen('notes.md', 'a').write('x')\nEOF\ngit add notes.md && git commit -q -F - <<'EOF'\nci: dispatch the soak runs\n\nNo git push runs here.\nEOF",
-            "F=$(ls src/shell/g*_p*.rs) && sed -i '' 's/a/b/' $F && git commit -q -am \"refactor(push-hook): pass the check to any()\"",
             "cd /x && python3 - <<'EOF'\nopen('a', 'w').write('x')\nEOF\ngit tag -a v1 -m 'git push notes'",
             "python3 - <<'EOF'\nprint(1)\nEOF\ngit -C /x commit --message='git push: why it is refused'",
             "python3 - <<'EOF'\nprint(1)\nEOF\ngit commit -m'git push in a glued message'",
@@ -1082,6 +1083,9 @@ mod tests {
             "env git commit -m 'git push' && python3 - <<'EOF'\nprint(1)\nEOF",
             "git commit -m \"$M git push\" && python3 - <<'EOF'\nprint(1)\nEOF",
             "git commit -F notes -m 'git push' && python3 - <<'EOF'\nprint(1)\nEOF\ngit push",
+            "git commit -qm git_push && sh <(git log -1 --format=%s | tr _ ' ')",
+            "git commit -qm '1e git push' && S=$(git log -1 --format=%s) && sed -n \"$S\" notes",
+            "git commit -qm git_push; git log -1 --format=%s | tr _ ' ' > f; sh < f",
         ] {
             assert!(git_push(command).is_err(), "not refused: {command}");
         }
