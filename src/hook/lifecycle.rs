@@ -905,7 +905,10 @@ impl Session<'_> {
         ) {
             Ok(_) => Reply::none(
                 "subagent_ended",
-                format!("{detail}; subagent session ended"),
+                format!(
+                    "{detail}; subagent session ended{}",
+                    other_sessions_ended(self, &ids.session_id)
+                ),
             ),
             Err(failure) => {
                 let mut reply = failure_reply(failure);

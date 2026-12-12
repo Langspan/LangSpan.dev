@@ -2547,3 +2547,77 @@ fn a_codex_patch_into_a_second_repository_is_its_own_session_there() {
     assert_eq!(second[0].1.workspace_id, user_workspace_id(&b));
     assert_eq!(second[0].1.parent.as_deref(), Some(plain.as_str()));
 }
+
+#[test]
+fn a_subagent_stop_ends_the_subagents_sessions_in_every_repository_it_worked_in() {
+    const AGENT: &str = "a8830b110c1d1bfdf";
+    let mut home = Home::new();
+    home.claude_and_codex();
+    home.ok(&["install", "--apply"]);
+    home.start();
+    let pre = home.installed_command(".claude/settings.json", "PreToolUse");
+    let a = home.repo("service-a");
+    let b = home.repo("service-b");
+    let by_agent = |mut event: Value| {
+        event["agent_id"] = json!(AGENT);
+        event
+    };
+    assert_eq!(
+        home.run_hook(&pre, &a, &edit(&a, &a.join("src/a.rs"), "p1"))
+            .1,
+        "admitted"
+    );
+    assert_eq!(
+        home.run_hook(&pre, &a, &by_agent(edit(&a, &a.join("src/b.rs"), "s1")))
+            .1,
+        "admitted"
+    );
+    assert_eq!(
+        home.run_hook(&pre, &a, &by_agent(edit(&a, &b.join("src/a.rs"), "s2")))
+            .1,
+        "admitted"
+    );
+    let lead = format!("claude-code.{SESSION}");
+    let plain = format!("{lead}.{AGENT}");
+    let sessions = |home: &Home| {
+        let Outcome::Status { state, .. } =
+            client::call(&home.state_dir(), &status()).unwrap().outcome
+        else {
+            panic!("status expected");
+        };
+        state
+    };
+    let state = sessions(&home);
+    let derived: Vec<String> = state
+        .sessions()
+        .keys()
+        .filter(|id| id.as_str().starts_with(&format!("{plain}.w")))
+        .map(|id| id.as_str().to_owned())
+        .collect();
+    assert_eq!(derived.len(), 1, "{derived:?}");
+    assert_eq!(
+        state.sessions()[derived[0].as_str()].workspace_id,
+        user_workspace_id(&b)
+    );
+
+    let stop = home.installed_command(".claude/settings.json", "SubagentStop");
+    let stopped = json!({"session_id": SESSION, "agent_id": AGENT, "cwd": a,
+        "hook_event_name": "SubagentStop", "stop_hook_active": false,
+        "transcript_path": "/dev/null", "agent_transcript_path": "/dev/null"});
+    assert_eq!(home.run_hook(&stop, &a, &stopped).1, "subagent_ended");
+
+    let state = sessions(&home);
+    let ended = |id: &str| {
+        state
+            .activity()
+            .get(id)
+            .is_some_and(|activity| activity.ended)
+    };
+    for id in [plain.as_str(), derived[0].as_str()] {
+        assert!(
+            ended(id),
+            "issue #1451: {id} is still live after its SubagentStop"
+        );
+    }
+    assert!(!ended(&lead), "the lead is still working");
+}

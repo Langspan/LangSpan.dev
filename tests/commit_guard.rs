@@ -3164,3 +3164,30 @@ fn commit_mine_json_lists_skipped_entries_only_for_the_named_paths() {
         "{b}"
     );
 }
+
+#[test]
+fn a_held_commit_says_a_change_to_the_held_lines_holds_the_retry_again() {
+    let f = Fixture::new();
+    f.edit(BOB, "bob-1", "a.txt", "alpha", "alpha, by Bob");
+    let command = "git commit -am x";
+    let held = f.bash(ALICE, "PreToolUse", "alice-1", command);
+    assert_eq!(held.coverage, "denied_commit", "{held:?}");
+    let reason = held.reason.clone().unwrap();
+    assert!(
+        reason.contains("run the same command again with those lines unchanged"),
+        "issue #1451: the refusal must say what resets its one allowance: {reason}"
+    );
+    assert!(!reason.ends_with("it is held once."), "{reason}");
+
+    f.edit(
+        BOB,
+        "bob-2",
+        "a.txt",
+        "alpha, by Bob",
+        "alpha, by Bob again",
+    );
+    let again = f.bash(ALICE, "PreToolUse", "alice-2", command);
+    assert_eq!(again.coverage, "denied_commit", "{again:?}");
+    let unchanged = f.bash(ALICE, "PreToolUse", "alice-3", command);
+    assert!(unchanged.detail.contains("told so once"), "{unchanged:?}");
+}
