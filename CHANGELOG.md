@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.59.0](https://github.com/Langspan/LangSpan.dev/compare/v0.58.0...v0.59.0) (2026-12-12)
+
+
+### Features
+
+* **release-smoke:** enforce the perf ceilings at about 3x the slowest CI median ([#1409](https://github.com/Langspan/LangSpan.dev/issues/1409)) ([d6b154d](https://github.com/Langspan/LangSpan.dev/commit/d6b154d74c1ec513f0658f2dd05dd201f3fa7716))
+
+
+### Bug fixes
+
+* **hooks:** end a finished subagent everywhere and say what resets a held commit ([#1451](https://github.com/Langspan/LangSpan.dev/issues/1451)) ([47191f1](https://github.com/Langspan/LangSpan.dev/commit/47191f1f57646fd1633fa4823bb437bc021fbe8c))
+* **hooks:** end a finished subagent everywhere and say what resets a held commit ([#1451](https://github.com/Langspan/LangSpan.dev/issues/1451)) ([43ca2f2](https://github.com/Langspan/LangSpan.dev/commit/43ca2f2faddac884e14cf9512d6415600184c5a0))
+* **release:** read the release app's key only in main-limited environments ([#1456](https://github.com/Langspan/LangSpan.dev/issues/1456)) ([7f00ac3](https://github.com/Langspan/LangSpan.dev/commit/7f00ac3b48c8b56a2e0337c101b5d535ed8006bd))
+
 ## [0.58.0](https://github.com/Langspan/LangSpan.dev/compare/v0.57.2...v0.58.0) (2026-12-12)
 
 
