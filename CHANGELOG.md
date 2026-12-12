@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.59.1](https://github.com/Langspan/LangSpan.dev/compare/v0.59.0...v0.59.1) (2026-12-12)
+
+
+### Bug fixes
+
+* **gate-checks:** give tests that expect a finished parse a 60 s deadline ([#1471](https://github.com/Langspan/LangSpan.dev/issues/1471)) ([75c406f](https://github.com/Langspan/LangSpan.dev/commit/75c406fb0103239637b656c705aea543e1698cfc)), Fixes [#1471](https://github.com/Langspan/LangSpan.dev/issues/1471)
+* **gate-checks:** test deadlines a loaded runner cannot run out ([#1471](https://github.com/Langspan/LangSpan.dev/issues/1471)) ([8cc4c3a](https://github.com/Langspan/LangSpan.dev/commit/8cc4c3a87ad16e1a0df98e73c22c2d43fb04a38a))
+* **hook:** end a finished worker whose SubagentStop was dropped ([#1465](https://github.com/Langspan/LangSpan.dev/issues/1465)) ([33cc12a](https://github.com/Langspan/LangSpan.dev/commit/33cc12a690fa0c85f6daaf7ee4b5fd3a8935eeb2))
+* **hook:** end a finished worker whose SubagentStop was dropped ([#1465](https://github.com/Langspan/LangSpan.dev/issues/1465)) ([595b36f](https://github.com/Langspan/LangSpan.dev/commit/595b36f80e853a70401a58e09963773c3f9243b6)), Fixes [#1465](https://github.com/Langspan/LangSpan.dev/issues/1465)
+
 ## [0.59.0](https://github.com/Langspan/LangSpan.dev/compare/v0.58.0...v0.59.0) (2026-12-12)
 
 
