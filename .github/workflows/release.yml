@@ -237,48 +237,6 @@ jobs:
           echo "the push to $BRANCH failed with the branch still at $HEAD_SHA" >&2
           exit 1
 
-  # Issue #877: GitHub merges the release pull request itself once main's
-  # required checks pass, so no loop on the owner's machine has to. Auto-merge
-  # is turned on only after the pull request holds its fixtures (pushed above,
-  # or already there): merged before them, main went red (0.21.0, #850).
-  release-pr-auto-merge:
-    name: Merge the release pull request once its checks pass
-    needs: [release-please, release-pr-fixtures, release-pr-fixtures-push]
-    if: >-
-      always() && github.repository == 'Langspan/LangSpan.dev'
-      && needs.release-please.outputs.prs_created == 'true'
-      && needs.release-pr-fixtures.result == 'success'
-      && (needs.release-pr-fixtures.outputs.written != 'true' || needs.release-pr-fixtures-push.result == 'success')
-    runs-on: ubuntu-24.04
-    environment: release
-    timeout-minutes: 5
-    permissions: {}
-    env:
-      GH_REPO: ${{ github.repository }}
-      PR: ${{ needs.release-please.outputs.pr }}
-    steps:
-      - id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write # merge into main, under its rules
-          permission-pull-requests: write # turn on auto-merge
-      - name: Turn on auto-merge
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          branch=$(jq -r '.headBranchName // empty' <<< "$PR")
-          number=$(jq -r '.number // empty' <<< "$PR")
-          if [ "$branch" != "release-please--branches--main--components--langspan" ] || [ -z "$number" ]; then
-            echo "Unexpected release pull request ('$branch', '$number'); not turning on auto-merge." >&2
-            exit 1
-          fi
-          gh pr merge "$number" --auto --squash
-
   # Issue #662: release-please doesn't regenerate its pull request for a
   # `test:` commit that changes no release notes, so after a release's
   # fixtures pull request merges, the open release pull request keeps a head
