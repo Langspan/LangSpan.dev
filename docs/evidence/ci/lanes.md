@@ -57,12 +57,20 @@ its slowest shard took a median of 10.4 minutes, against 6.9 on Linux.
 
 ## Time limits
 
-A build job stops at 6 minutes on a pull request and at 15 in the merge
+A Linux build job stops at 15 minutes on a pull request and in the merge
 queue; a shard stops at 15, and a build job at 30 on `main` and nightly.
 Every job in the window fits with room to spare: the slowest pull-request
 build took 4.5 minutes and the slowest merge-queue job 11.2.
 
-A build that restores no cache doesn't fit 6, and can miss 15: cold
+The pull-request limit was 6 until #1460. By 11 Dec the fast lane had
+outgrown it: from 8 to 11 Dec the warm-cache Linux build took a median of
+7.7 and at most 9.4 minutes on `main` (117 runs) and at most 9.0 in the
+merge queue (12), and both ordinary pull requests in that window, #1459
+twice, were cancelled at 6 minutes, `Linux lint` with them. 15 matches
+the merge queue, covers the cold Linux builds below, and still stops a
+stuck job at half the 30 a `main` build gets.
+
+A build that restores no cache can miss 15: cold
 manual runs took 9m23s and 15m04s for the Linux and macOS build jobs
 ([shards.md](shards.md)), and 11m15s and 12m43s in another
 ([balance.md](balance.md)). Apart from GitHub evicting main's entry, only
