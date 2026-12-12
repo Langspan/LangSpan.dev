@@ -422,7 +422,10 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
         ),
         (1, format!("{checks} knowledge-check --check")),
         (2, format!("{checks} fixed-sleeps tests")),
-        (3, format!("{checks} test-budgets tests")),
+        (
+            3,
+            format!("{checks} test-budgets tests tools/gate-checks/tests"),
+        ),
         (5, "cargo fmt --all --check".to_owned()),
         (6, format!("{checks} model-refs")),
         (7, format!("{checks} skill-size")),
@@ -457,7 +460,9 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         let plan = gate_plan(paths);
         assert!(plan[2][1].as_array().unwrap().is_empty());
         let checks = plan[2][0].as_array().unwrap();
-        assert_eq!(checks.len(), 5);
+        assert_eq!(checks.len(), 6);
+        assert!(checks.iter().any(|step| step[1]
+            == gate_checks_step(&["test-budgets", "tests", "tools/gate-checks/tests"])));
         assert_eq!(
             plan[2].as_array().unwrap()[2..],
             ratchets_and_content_lanes()

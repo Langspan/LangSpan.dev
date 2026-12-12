@@ -723,6 +723,20 @@ fn gate_checks_build_holds_only_its_own_key() {
 }
 
 #[test]
+fn every_test_time_limit_fits_the_kill_time_nextest_gives_it() {
+    let output = support::gate_checks_command("test-budgets")
+        .args(["tests", "tools/gate-checks/tests"])
+        .output()
+        .unwrap();
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "{report}");
+}
+
+#[test]
 fn tests_have_no_new_raw_sleeps_or_short_wait_deadlines() {
     let output = support::gate_checks_command("test-deadlines")
         .arg("tests")

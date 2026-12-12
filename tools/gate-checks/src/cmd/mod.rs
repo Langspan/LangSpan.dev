@@ -10,13 +10,14 @@ pub mod knowledge_check;
 pub mod model_refs;
 pub mod skill_size;
 pub mod stray_followers;
+pub mod test_budgets;
 pub mod test_deadlines;
 pub mod tier1;
 pub mod wire_fields;
 
 type Run = fn(&[String]) -> i32;
 
-const COMMANDS: [(&str, Run); 16] = [
+const COMMANDS: [(&str, Run); 17] = [
     ("tier1", tier1::main),
     ("land-target", tier1::land_target_main),
     ("gen-docs", gen_docs::main),
@@ -27,6 +28,7 @@ const COMMANDS: [(&str, Run); 16] = [
     ("fixed-sleeps", fixed_sleeps::main),
     ("stray-followers", stray_followers::main),
     ("test-deadlines", test_deadlines::main),
+    ("test-budgets", test_budgets::main),
     ("advisory-ignores", advisory_ignores::main),
     ("wire-fields", wire_fields::main),
     ("doc-read-set", doc_read_set::main),

@@ -85,7 +85,7 @@ fn a_hang_guard_longer_than_the_kill_fails_naming_both_limits() {
 
 #[test]
 fn a_helper_given_seconds_past_the_kill_fails_until_an_override_allows_them() {
-    let helper = "struct B;\nimpl B {\n    fn command(&self, seconds: u64, fake: bool) -> u64 {\n        seconds\n    }\n}\n\n#[test]\nfn slow_build() {\n    B.command(600, false);\n    B.command(30, true);\n}\n";
+    let helper = "struct B;\nimpl B {\n    fn command(&self, seconds: u64, fake: bool) -> u64 {\n        seconds\n    }\n}\n\n#[test]\nfn slow_build() {\n    B.command(600, false);\n    B.command(30, true);\n}\n\n#[test]\nfn sentinel() {\n    B.command(\n        // INVARIANT: never reached: the fake exits at once\n        900,\n        true,\n    );\n}\n";
     let tree = Tree::new("helper", DEFAULT);
     tree.write("tests/ratchets.rs", helper);
     let (code, out) = tree.lint();
@@ -95,6 +95,7 @@ fn a_helper_given_seconds_past_the_kill_fails_until_an_override_allows_them() {
         "{out}"
     );
     assert!(!out.contains("ratchets.rs:11"), "{out}");
+    assert!(!out.contains("sentinel"), "{out}");
 
     let allowed = Tree::new(
         "helper-override",
@@ -109,11 +110,19 @@ fn a_helper_given_seconds_past_the_kill_fails_until_an_override_allows_them() {
 fn a_binary_override_and_an_invariant_note_allow_a_longer_limit() {
     let tree = Tree::new(
         "binary",
-        &format!("{DEFAULT}\n[[profile.default.overrides]]\nfilter = \"binary(benchmark_harness)\"\nslow-timeout = {{ period = \"120s\", terminate-after = 4 }}\n"),
+        &format!("{DEFAULT}\n[[profile.default.overrides]]\nfilter = \"binary(benchmark_harness) | binary(=claude_push)\"\nslow-timeout = {{ period = \"120s\", terminate-after = 4 }}\n"),
     );
     tree.write(
         "tests/benchmark_harness.rs",
         "const RUN_LIMIT: Duration = Duration::from_secs(400);\n",
+    );
+    tree.write(
+        "tests/live/claude_push.rs",
+        "#[test]\nfn reaches() {\n    wait_until(\"ready\", Duration::from_secs(330), || true);\n}\n",
+    );
+    tree.write(
+        "Cargo.toml",
+        "[package]\nname = \"x\"\n\n[[test]]\nname = \"claude_push\"\npath = \"tests/live/claude_push.rs\"\n",
     );
     tree.write(
         "tests/other.rs",
