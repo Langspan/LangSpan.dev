@@ -78,7 +78,8 @@ check after its pull request passed.
 
 - A release pull request is red from each time release-please rewrites it
   until the push lands, usually the length of one build and demonstration.
-  Merge it once its checks pass, as before.
+  After the fixtures pass, the [release process](../development-process.md#releases)
+  determines when the owner or the daily `@latest` train merges the pull request.
 - The stores come from a debug build (1 December 2026). The release build's
   thin LTO took 4.8 of the job's 6.4 minutes on 0.33.0, and the tests that
   follow compile the same dependencies again in debug. Debug-only code is
