@@ -492,18 +492,30 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         plan[2][1][0][1],
         json!([
             "cargo",
-            "check",
+            "clippy",
             "--locked",
             "--all-targets",
             "-p",
             "langspan",
             "-p",
-            "langspan-core"
+            "langspan-core",
+            "--",
+            "-D",
+            "warnings"
         ])
     );
     assert_eq!(
         gate_plan(&["Cargo.lock"])[2][1][0][1],
-        json!(["cargo", "check", "--locked", "--all-targets", "--workspace"])
+        json!([
+            "cargo",
+            "clippy",
+            "--locked",
+            "--all-targets",
+            "--workspace",
+            "--",
+            "-D",
+            "warnings"
+        ])
     );
 }
 
