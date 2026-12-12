@@ -5970,30 +5970,44 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
     assert!(job(&publish, "publish").contains("id-token: write"));
 }
 
-/// Issue #877: GitHub merges the release pull request once main's required
-/// checks pass, with auto-merge turned on only after the pull request holds
-/// its fixtures, and never past main's rules (no --admin).
 #[test]
-fn the_release_pull_request_merges_itself_after_its_fixtures() {
-    let release = workflow("release.yml");
-    let merge = job(&release, "release-pr-auto-merge");
-    assert!(
-        merge.contains("needs: [release-please, release-pr-fixtures, release-pr-fixtures-push]"),
-        "{merge}"
-    );
-    assert!(
-        merge.contains("needs.release-pr-fixtures.result == 'success'"),
-        "{merge}"
-    );
-    assert!(
-        merge.contains("needs.release-pr-fixtures.outputs.written != 'true' || needs.release-pr-fixtures-push.result == 'success'"),
-        "{merge}"
-    );
-    assert!(
-        merge.contains("gh pr merge \"$number\" --auto --squash"),
-        "{merge}"
-    );
-    assert!(!merge.contains("--admin"), "{merge}");
+fn only_the_latest_train_merges_pull_requests_at_the_evaluated_head() {
+    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().unwrap() == "latest-train.yml" {
+            continue;
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        for operation in [
+            "gh pr merge",
+            "enablePullRequestAutoMerge",
+            "mergePullRequest",
+            "pulls.merge",
+        ] {
+            assert!(
+                !text.contains(operation),
+                "{} uses {operation}",
+                path.display()
+            );
+        }
+        assert!(
+            !text.split("/merge").skip(1).any(|tail| {
+                !tail.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+            }),
+            "{} references the merge endpoint",
+            path.display()
+        );
+    }
+    assert!(!workflow("release.yml").contains("  release-pr-auto-merge:"));
+    let promote = job(&workflow("latest-train.yml"), "promote");
+    assert!(promote.contains("HEAD: ${{ needs.evaluate.outputs.head }}"));
+    let merges: Vec<_> = promote
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("gh pr merge "))
+        .collect();
+    assert_eq!(merges.len(), 1, "{merges:?}");
+    assert!(merges[0].contains("--match-head-commit \"$HEAD\""));
 }
 
 const HARNESS: &str = "crates/langspan-core/tests/decision_golden.rs";
@@ -7775,7 +7789,7 @@ fn every_job_that_reads_the_release_app_key_runs_in_a_main_only_environment() {
             }
         }
     }
-    assert_eq!(readers.len(), 7, "{readers:?}");
+    assert_eq!(readers.len(), 6, "{readers:?}");
     assert!(
         wrong.is_empty(),
         "issue #1456: the release app's key lives only in main-limited environments:\n{}",
