@@ -92,9 +92,13 @@ const USAGE: &str = "Check that a green test result is real.
       run in FILE.
 
   gate-checks test-integrity approval --head-sha SHA --author LOGIN --reviews-json FILE
-      Exit 0 when FILE contains an active APPROVED review on SHA from a
+      [--findings-json FILE] [--policy-root DIR]
+      Exit 0 when the reviews contain an active APPROVED review on SHA from a
       GitHub User other than LOGIN with OWNER, MEMBER or COLLABORATOR
-      association; exit 1 otherwise.
+      association. An allowlisted reviewer app other than LOGIN can also approve
+      golden-file findings only when the diff leaves hosted policy untouched.
+      Findings default to $RUNNER_TEMP/test-integrity-findings.json and the
+      policy root defaults to $LANGSPAN_GATE_CHECKS_POLICY. Exit 1 if uncleared.
 
   gate-checks test-integrity merge-group-pr REF [--base REV] [--head REV]
       Print the pull request number from a GitHub merge-queue head ref
@@ -741,22 +745,161 @@ fn approving_humans(reviews: &J, head_sha: &str, author: &str) -> Result<Vec<Str
     Ok(approvers)
 }
 
-#[allow(dead_code)]
 fn approving_apps(
-    _reviews: &J,
-    _head_sha: &str,
-    _author: &str,
-    _apps: &[(&str, u64)],
+    reviews: &J,
+    head_sha: &str,
+    author: &str,
+    apps: &[(&str, u64)],
 ) -> Result<Vec<String>, String> {
-    Ok(vec![])
+    let J::List(items) = reviews else {
+        return Err("reviews payload must be a JSON array".into());
+    };
+    let mut approved = std::collections::BTreeSet::new();
+    if apps.is_empty() || author.is_empty() || !hex_sha(&head_sha.to_ascii_lowercase()) {
+        return Ok(Vec::new());
+    }
+    for review in items.iter().flat_map(|item| match item {
+        J::List(page) => page.as_slice(),
+        single => std::slice::from_ref(single),
+    }) {
+        let Some(J::Str(commit)) = review.get("commit_id") else {
+            continue;
+        };
+        let Some(user) = review.get("user") else {
+            continue;
+        };
+        let (Some(J::Str(kind)), Some(J::Str(login)), Some(J::Int(id))) =
+            (user.get("type"), user.get("login"), user.get("id"))
+        else {
+            continue;
+        };
+        if !commit.eq_ignore_ascii_case(head_sha)
+            || kind != "Bot"
+            || login.eq_ignore_ascii_case(author)
+            || !id
+                .parse::<u64>()
+                .is_ok_and(|id| apps.contains(&(login.as_str(), id)))
+        {
+            continue;
+        }
+        if let Some(J::Str(state)) = review.get("state") {
+            if state.eq_ignore_ascii_case("APPROVED") {
+                approved.insert(login.clone());
+            } else if state.eq_ignore_ascii_case("CHANGES_REQUESTED")
+                || state.eq_ignore_ascii_case("DISMISSED")
+            {
+                approved.remove(login);
+            }
+        }
+    }
+    Ok(approved.into_iter().collect())
 }
 
-#[allow(dead_code)]
-fn app_scope(_kinds: &[String], _changed: &[String], _hosted: &[String]) -> Result<(), String> {
-    Err("not implemented".into())
+fn app_scope(kinds: &[String], changed: &[String], hosted: &[String]) -> Result<(), String> {
+    if kinds.is_empty() {
+        return Err("no findings".into());
+    }
+    if let Some(kind) = kinds.iter().find(|kind| *kind != "changed_golden_file") {
+        return Err(format!("finding {kind:?} requires human approval"));
+    }
+    for path in changed {
+        if hosted
+            .iter()
+            .map(String::as_str)
+            .chain([
+                ".langspan/promotion.json",
+                "tools/gate-checks/src/hosted/test_integrity/reviewers.rs",
+            ])
+            .any(|entry| {
+                path == entry
+                    || path
+                        .strip_prefix(entry)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
+        {
+            return Err(format!("hosted policy changed: {path:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn read_app_scope(findings_path: Option<&Path>, policy_root: Option<&Path>) -> Result<(), String> {
+    let read = |path: &Path, label: &str| {
+        py::read_text(path)
+            .and_then(|text| json::loads(&text))
+            .map_err(|e| format!("cannot read {label}: {e}"))
+    };
+    let findings = read(
+        findings_path.ok_or("no findings file specified")?,
+        "findings",
+    )?;
+    let Some(J::List(items)) = findings.get("findings") else {
+        return Err("expected findings array".into());
+    };
+    let kinds = items
+        .iter()
+        .map(|item| match item.get("kind") {
+            Some(J::Str(kind)) => Ok(kind.clone()),
+            _ => Err("missing or invalid finding kind"),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let sha = |key| match findings.get(key) {
+        Some(J::Str(s)) if hex_sha(&s.to_ascii_lowercase()) => Ok(s.as_str()),
+        _ => Err(format!("invalid findings {key} SHA")),
+    };
+    // The findings' head is the commit the diff step checked out (the merge
+    // ref on pull requests), not the reviewed pull request head.
+    let (base, head) = (sha("base")?, sha("head")?);
+    let diff = git::git(&[
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--no-color",
+        "--no-ext-diff",
+        base,
+        head,
+    ])
+    .map_err(|e| match e {
+        git::Fail::Timeout(m) | git::Fail::Failed(m) => m,
+    })?;
+    let changed = diff
+        .split_terminator('\0')
+        .map(String::from)
+        .collect::<Vec<_>>();
+    let policy = read(
+        &policy_root
+            .filter(|p| !p.as_os_str().is_empty())
+            .ok_or("no policy root specified")?
+            .join(".langspan/promotion.json"),
+        "promotion.json",
+    )?;
+    let Some(J::List(entries)) = policy.get("hosted_policy") else {
+        return Err("expected hosted_policy array".into());
+    };
+    let mut hosted = entries
+        .iter()
+        .map(|entry| match entry {
+            J::Str(s) => Ok(s.clone()),
+            _ => Err("invalid hosted_policy entry"),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(J::Str(workflow)) = policy.get("workflow") {
+        hosted.push(format!(".github/workflows/{workflow}"));
+    }
+    app_scope(&kinds, &changed, &hosted)
 }
 
 fn approval(io: &mut Io, args: &[String]) -> i32 {
+    approval_with(io, args, reviewers::REVIEWER_APPS)
+}
+
+fn approval_with(io: &mut Io, args: &[String], apps: &[(&str, u64)]) -> i32 {
+    use std::path::PathBuf;
+    let mut findings = std::env::var_os("RUNNER_TEMP")
+        .filter(|v| !v.is_empty())
+        .map(|root| PathBuf::from(root).join("test-integrity-findings.json"));
+    let mut policy = std::env::var_os("LANGSPAN_GATE_CHECKS_POLICY").map(PathBuf::from);
     let (mut head_sha, mut author, mut reviews_path) = (None, None, None);
     let mut index = 0;
     while index < args.len() {
@@ -765,6 +908,8 @@ fn approval(io: &mut Io, args: &[String]) -> i32 {
             ("--head-sha", Some(v)) => head_sha = Some(v),
             ("--author", Some(v)) => author = Some(v),
             ("--reviews-json", Some(v)) => reviews_path = Some(v),
+            ("--findings-json", Some(v)) => findings = Some(v.into()),
+            ("--policy-root", Some(v)) => policy = Some(v.into()),
             _ => return io.usage(),
         }
         index += 2;
@@ -783,7 +928,17 @@ fn approval(io: &mut Io, args: &[String]) -> i32 {
     let author = py::strip(&author).to_string();
     let evaluated = py::read_text(Path::new(&reviews_path))
         .and_then(|text| json::loads(&text))
-        .and_then(|reviews| approving_humans(&reviews, &head_sha, &author));
+        .and_then(|reviews| {
+            let humans = approving_humans(&reviews, &head_sha, &author)?;
+            let app = if humans.is_empty() {
+                approving_apps(&reviews, &head_sha, &author, apps)?
+                    .into_iter()
+                    .next()
+            } else {
+                None
+            };
+            Ok((humans, app))
+        });
     let short: String = head_sha.chars().take(10).collect();
     match evaluated {
         Err(e) => {
@@ -792,15 +947,30 @@ fn approval(io: &mut Io, args: &[String]) -> i32 {
             ));
             2
         }
-        Ok(approvers) if !approvers.is_empty() => {
+        Ok((approvers, _)) if !approvers.is_empty() => {
             io.say(&format!(
                 "test-integrity: approved on {short} by {}",
                 approvers.join(", ")
             ));
             0
         }
-        Ok(_) => {
-            io.say(&format!("test-integrity: no human approval on {short}"));
+        Ok((_, app)) => {
+            if let Some(login) = app {
+                match read_app_scope(findings.as_deref(), policy.as_deref()) {
+                    Ok(()) => {
+                        io.say(&format!("test-integrity: approved on {short} by {login} (reviewer app; golden-file findings only)"));
+                        return 0;
+                    }
+                    Err(reason) => {
+                        io.say(&format!("test-integrity: no human approval on {short}"));
+                        io.say(&format!(
+                            "test-integrity: reviewer app approval of {login} not counted: {reason}"
+                        ));
+                    }
+                }
+            } else {
+                io.say(&format!("test-integrity: no human approval on {short}"));
+            }
             1
         }
     }
@@ -981,6 +1151,150 @@ mod tests {
             &strings(changed),
             &strings(&["tools/gate-checks", "scripts/check.sh"]),
         )
+    }
+
+    fn run_approval_case(
+        name: &str,
+        kind: Option<&str>,
+        policy: bool,
+        human: bool,
+    ) -> (i32, String, String) {
+        use std::fs;
+        let root =
+            std::env::temp_dir().join(format!("gate-approval-{}-{name}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let sha = git::git(&["rev-parse", "HEAD"]).unwrap().trim().to_owned();
+        let findings = root.join("findings.json");
+        if let Some(kind) = kind {
+            fs::write(
+                &findings,
+                json!({"base":sha,"head":sha,"findings":[{"kind":kind}]}).to_string(),
+            )
+            .unwrap();
+        }
+        if policy {
+            fs::create_dir(root.join(".langspan")).unwrap();
+            fs::write(
+                root.join(".langspan/promotion.json"),
+                r#"{"workflow":"check.yml","hosted_policy":["tools/gate-checks"]}"#,
+            )
+            .unwrap();
+        }
+        let mut reviews = vec![review(&sha, bot(), "APPROVED", "NONE")];
+        if human {
+            reviews.push(review(
+                &sha,
+                json!({"type":"User","login":"reviewer"}),
+                "APPROVED",
+                "MEMBER",
+            ));
+        }
+        let reviews_path = root.join("reviews.json");
+        fs::write(&reviews_path, json::dumps(&J::List(reviews))).unwrap();
+        let args = [
+            "--head-sha",
+            &sha,
+            "--author",
+            "author",
+            "--reviews-json",
+            reviews_path.to_str().unwrap(),
+            "--findings-json",
+            findings.to_str().unwrap(),
+            "--policy-root",
+            root.to_str().unwrap(),
+        ]
+        .map(String::from);
+        let mut io = Io::default();
+        let code = approval_with(&mut io, &args, APPS);
+        fs::remove_dir_all(root).unwrap();
+        (code, io.out, sha[..10].into())
+    }
+
+    #[test]
+    fn approval_counts_golden_app() {
+        let (code, out, short) = run_approval_case("golden", Some(GOLDEN), true, false);
+        assert_eq!(code, 0);
+        assert_eq!(
+            out,
+            format!(
+                "test-integrity: approved on {short} by langspan-reviewer[bot] (reviewer app; golden-file findings only)\n"
+            )
+        );
+    }
+
+    #[test]
+    fn approval_counts_golden_app_when_findings_head_is_the_merge_ref() {
+        let merge = git::git(&["rev-parse", "HEAD"]).unwrap().trim().to_owned();
+        let reviewed = "c".repeat(40);
+        let root =
+            std::env::temp_dir().join(format!("gate-approval-{}-merge-ref", std::process::id()));
+        std::fs::create_dir_all(root.join(".langspan")).unwrap();
+        std::fs::write(
+            root.join(".langspan/promotion.json"),
+            r#"{"workflow":"check.yml","hosted_policy":["tools/gate-checks"]}"#,
+        )
+        .unwrap();
+        let findings = root.join("findings.json");
+        std::fs::write(
+            &findings,
+            json!({"base":merge,"head":merge,"findings":[{"kind":GOLDEN}]}).to_string(),
+        )
+        .unwrap();
+        let reviews = root.join("reviews.json");
+        std::fs::write(
+            &reviews,
+            json::dumps(&J::List(vec![review(&reviewed, bot(), "APPROVED", "NONE")])),
+        )
+        .unwrap();
+        let args = [
+            "--head-sha",
+            &reviewed,
+            "--author",
+            "author",
+            "--reviews-json",
+            reviews.to_str().unwrap(),
+            "--findings-json",
+            findings.to_str().unwrap(),
+            "--policy-root",
+            root.to_str().unwrap(),
+        ]
+        .map(String::from);
+        let mut io = Io::default();
+        let code = approval_with(&mut io, &args, APPS);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(code, 0, "{}", io.out);
+    }
+
+    #[test]
+    fn approval_refuses_removed_assertion() {
+        let (code, out, _) =
+            run_approval_case("removed_assertion", Some("removed_assertion"), true, false);
+        assert_eq!(code, 1);
+        assert!(out.contains("not counted"));
+    }
+
+    #[test]
+    fn approval_refuses_missing_findings() {
+        let (code, out, _) = run_approval_case("missing_findings", None, true, false);
+        assert_eq!(code, 1);
+        assert!(out.contains("not counted: cannot read findings"));
+    }
+
+    #[test]
+    fn approval_refuses_missing_policy() {
+        let (code, out, _) = run_approval_case("missing_policy", Some(GOLDEN), false, false);
+        assert_eq!(code, 1);
+        assert!(out.contains("not counted: cannot read promotion.json"));
+    }
+
+    #[test]
+    fn approval_prefers_human_without_findings() {
+        let (code, out, short) = run_approval_case("human", None, false, true);
+        assert_eq!(code, 0);
+        assert_eq!(
+            out,
+            format!("test-integrity: approved on {short} by reviewer\n")
+        );
     }
 
     #[test]
