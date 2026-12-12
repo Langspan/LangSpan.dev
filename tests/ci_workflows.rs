@@ -7807,11 +7807,8 @@ if [ -n "${STUB_FAIL:-}" ]; then
 fi
 case "$what" in
   "issue list")
-    case "$*" in
-      *"@latest train paused"*) json=${STUB_PAUSED:-[]} ;;
-      *"Main-red:"*) json=${STUB_RED:-[]} ;;
-      *) if [ "$label" = "${STUB_BLOCKER:-}" ]; then json='[{"number":9}]'; else json='[]'; fi ;;
-    esac ;;
+    json=$(printf '%s\n' "${STUB_ISSUES:-[]}" |
+      jq -c --arg label "$label" '[.[] | select($label == "" or any(.labels[]; .name == $label))]') ;;
   "pr list") json=${STUB_PRS:-"[{\"number\":7,\"headRefOid\":\"$STUB_HEAD\"}]"} ;;
   api\ *"/actions/workflows/"*)
     soak="{\"workflow_runs\":[{\"event\":\"${STUB_SOAK_EVENT:-schedule}\",\"conclusion\":\"success\"}]}"
@@ -7960,13 +7957,17 @@ fn the_train_may_carry_non_releasable_commits_landed_after_next() {
 #[test]
 fn each_train_gate_stops_the_train_with_its_reason() {
     let train = TrainRepo::new();
-    let paused = r#"[{"number":5,"title":"@latest train paused: post-publish check failed"}]"#;
-    let red = r#"[{"number":6,"title":"Main-red: macOS checks failing on main"}]"#;
+    let paused =
+        r#"[{"number":5,"title":"@latest train paused: post-publish check failed","labels":[]}]"#;
+    let red = r#"[{"number":6,"title":"main-red: macOS checks failing on main","labels":[{"name":"main-red"}]}]"#;
+    let blocker = r#"[{"number":9,"title":"npm tarball misses a file","labels":[{"name":"bug"},{"name":"release-blocker"}]}]"#;
     for (env, reason) in [
-        (vec![("STUB_PAUSED", paused)], "kill switch is on: issue #5"),
-        (vec![("STUB_RED", red)], "main-red issue is open: #6"),
-        (vec![("STUB_BLOCKER", "P0")], "open P0 issue"),
-        (vec![("STUB_BLOCKER", "P1")], "open P1 issue"),
+        (vec![("STUB_ISSUES", paused)], "kill switch is on: issue #5"),
+        (vec![("STUB_ISSUES", red)], "main-red issue is open: #6"),
+        (
+            vec![("STUB_ISSUES", blocker)],
+            "an open release-blocker issue blocks a release: #9",
+        ),
         (
             vec![("STUB_UNSOAKED", "dst-nightly.yml")],
             "has not soaked in dst-nightly.yml",
@@ -7993,6 +7994,23 @@ fn each_train_gate_stops_the_train_with_its_reason() {
         assert_eq!(ready, "false", "{env:?}");
         assert!(said.contains(reason), "{env:?}: {said}");
     }
+}
+
+#[test]
+fn a_priority_label_alone_never_stops_the_train_and_main_red_is_read_from_its_label() {
+    // On 12 Dec the open P0 and P1 issues were roadmap work (#1249, #1458) and
+    // key setup (#1456, #1457): none of them makes a release unsafe. Only the
+    // release-blocker label stops the train, and a main-red issue is found by
+    // its label, as next.yml finds it, whatever its title says.
+    let train = TrainRepo::new();
+    let priorities = r#"[
+      {"number":1249,"title":"Shared build cache","labels":[{"name":"roadmap"},{"name":"P0"}]},
+      {"number":1456,"title":"Agent identity","labels":[{"name":"security"},{"name":"P1"}]},
+      {"number":1481,"title":"Release fails","labels":[{"name":"bug"},{"name":"P1"}]},
+      {"number":3,"title":"Main-red: an old title with no label","labels":[]}
+    ]"#;
+    let (ready, said) = train.verdict(&[("STUB_ISSUES", priorities)]);
+    assert_eq!(ready, "true", "{said}");
 }
 
 #[test]
