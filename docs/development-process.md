@@ -43,7 +43,7 @@ release-please keeps a release pull request open on `main` ([`release.yml`](../.
 
 `next.yml` cuts an `@next` pre-release from the newest `main` commit that passed Linux, Windows and macOS post-merge, versioned as the patch after the higher of npm's `latest` and that commit's `Cargo.toml`; a change to a hosted policy path pauses it for owner review. `release.yml` publishes `@latest` only when the release commit's first parent passed the same three checks (job `platforms-green`); otherwise the draft Release stays a draft and nothing reaches npm. The release event of an `@next` pre-release starts no npm publish.
 
-`latest-train.yml` promotes a soaked `@next` to `@latest` once a day (`scripts/latest-train.sh`). It merges the release pull request with the release app's token only when every gate passes:
+`latest-train.yml` promotes a soaked `@next` to `@latest` once a day; its `gates` step decides. It merges the release pull request with the release app's token only when every gate passes:
 - no `@latest train paused`, `main-red` or `release-blocker` issue is open (a P0 or P1 label alone does not stop it, so label an issue `release-blocker` when it must hold a release);
 - the `@next` commit has releasable commits since `@latest` and no breaking change;
 - that exact commit passed a scheduled or dispatched Nightly DST, Fuzz and Load run and all three platform checks (the train dispatches any missing run on the `v<next>` tag, so a later day's run can count it);

@@ -122,7 +122,7 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
     assert_eq!(release_revision, ci_revision);
 }
 
-const HOSTED_PUBLISH: [&str; 15] = [
+const HOSTED_PUBLISH: [&str; 14] = [
     ".github/workflows/next.yml",
     ".github/workflows/release.yml",
     ".github/workflows/npm-publish.yml",
@@ -137,7 +137,6 @@ const HOSTED_PUBLISH: [&str; 15] = [
     "scripts/homebrew-formula.sh",
     "scripts/green-sha.sh",
     ".github/workflows/latest-train.yml",
-    "scripts/latest-train.sh",
 ];
 
 const HOSTED_GATE: [&str; 22] = [
@@ -7819,6 +7818,10 @@ esac
 printf '%s\n' "$json" | jq -r "$filter"
 "##;
 
+fn train_gates_script() -> String {
+    step_script("latest-train.yml", "      - id: gates\n")
+}
+
 struct TrainRepo {
     repo: Repo,
     bin: PathBuf,
@@ -7833,16 +7836,14 @@ impl TrainRepo {
     fn with_soaked_commit(message: &str) -> TrainRepo {
         let repo = Repo::new();
         let policy = r#"{"workflow":"check.yml","hosted_policy":["tools/gate-checks"]}"#;
+        let train_gates = train_gates_script();
         for (path, text) in [
             (".langspan/promotion.json", policy),
             (
                 "scripts/green-sha.sh",
                 "#!/usr/bin/env bash\necho \"${STUB_GREEN:-true}\"\n",
             ),
-            (
-                "scripts/latest-train.sh",
-                read("scripts/latest-train.sh").as_str(),
-            ),
+            ("train-gates.sh", train_gates.as_str()),
         ] {
             let file = repo.0.join(path);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -7876,7 +7877,7 @@ impl TrainRepo {
             .to_owned();
         let mut command = Command::new("bash");
         command
-            .arg("scripts/latest-train.sh")
+            .arg("train-gates.sh")
             .current_dir(&self.repo.0)
             .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
             .env("GITHUB_OUTPUT", &output)
@@ -7998,10 +7999,6 @@ fn each_train_gate_stops_the_train_with_its_reason() {
 
 #[test]
 fn a_priority_label_alone_never_stops_the_train_and_main_red_is_read_from_its_label() {
-    // On 12 Dec the open P0 and P1 issues were roadmap work (#1249, #1458) and
-    // key setup (#1456, #1457): none of them makes a release unsafe. Only the
-    // release-blocker label stops the train, and a main-red issue is found by
-    // its label, as next.yml finds it, whatever its title says.
     let train = TrainRepo::new();
     let priorities = r#"[
       {"number":1249,"title":"Shared build cache","labels":[{"name":"roadmap"},{"name":"P0"}]},
@@ -8010,7 +8007,10 @@ fn a_priority_label_alone_never_stops_the_train_and_main_red_is_read_from_its_la
       {"number":3,"title":"Main-red: an old title with no label","labels":[]}
     ]"#;
     let (ready, said) = train.verdict(&[("STUB_ISSUES", priorities)]);
-    assert_eq!(ready, "true", "{said}");
+    assert_eq!(
+        ready, "true",
+        "roadmap and setup issues carry P0 and P1 too; only release-blocker and the main-red label stop the train: {said}"
+    );
 }
 
 #[test]
@@ -8059,9 +8059,6 @@ fn work_landed_after_next_that_has_not_soaked_stops_the_train() {
 
 #[test]
 fn a_breaking_change_is_caught_however_long_the_history_behind_it() {
-    // grep -q stops reading at its first match; under pipefail a git log
-    // still writing then dies of SIGPIPE and the pipeline reads as "no
-    // breaking change". 300 KB of older history is more than a pipe holds.
     let train = TrainRepo::new();
     let long = format!(
         "docs: a long note\n\n{}",
@@ -8106,7 +8103,7 @@ fn the_latest_train_merges_only_live_on_main_with_the_release_app_and_pauses_on_
     assert!(evaluate.contains(
         "if [ \"$MODE\" = live ] && [ \"$REF\" = refs/heads/main ] && [ \"$MANUAL_DRY_RUN\" != true ]; then"
     ));
-    assert!(evaluate.contains("set -euo pipefail\n          bash scripts/latest-train.sh | tee"));
+    assert!(train_gates_script().starts_with("set -euo pipefail\n"));
     let promote = job(&text, "promote");
     assert!(promote.contains(
         "if: needs.evaluate.outputs.ready == 'true' && needs.evaluate.outputs.live == 'true'"
@@ -8132,7 +8129,7 @@ fn the_latest_train_merges_only_live_on_main_with_the_release_app_and_pauses_on_
     assert!(kill.contains("if: failure() && needs.verify-latest.result == 'failure'"));
     assert!(kill.contains("title=\"@latest train paused: "));
     assert!(kill.contains("npm dist-tag add langspan@%s latest"));
-    assert!(read("scripts/latest-train.sh").contains("in:title \"@latest train paused\""));
+    assert!(train_gates_script().contains("in:title \"@latest train paused\""));
 }
 
 #[test]
