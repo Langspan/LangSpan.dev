@@ -30,7 +30,7 @@ const AFTER_WORD: [&str; 11] = [
     "return", "typeof", "case", "in", "of", "delete", "void", "throw", "new", "yield", "await",
 ];
 
-type Spans = Vec<(usize, usize)>;
+pub(crate) type Spans = Vec<(usize, usize)>;
 
 pub fn extension(path: &str) -> &str {
     let base = path.rsplit('/').next().unwrap_or(path);
@@ -61,7 +61,7 @@ fn line_end(src: &str, i: usize) -> usize {
     py::find_from(src, "\n", i).unwrap_or(src.len())
 }
 
-fn rust_comments(src: &str) -> Spans {
+pub(crate) fn rust_comments(src: &str) -> Spans {
     let marked = strip(src, lex::MARK);
     let mb = marked.as_bytes();
     let (mut spans, mut i) = (Vec::new(), 0);

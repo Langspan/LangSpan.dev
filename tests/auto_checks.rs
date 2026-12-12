@@ -301,7 +301,7 @@ impl Fixture {
     }
     /// As `wait_for_checks`, for a check that builds before it tests.
     fn wait_for_slow_checks(&self, count: usize) -> Vec<CheckRecord> {
-        let deadline = Instant::now() + Duration::from_secs(300);
+        let deadline = Instant::now() + Duration::from_secs(150);
         loop {
             let checks = self.checks();
             if checks.len() >= count {
@@ -699,6 +699,7 @@ fn the_hook_never_waits_for_the_check_and_turning_it_off_stops_one_running() {
     let f = Fixture::new(100);
     let pidfile = f.base.join("check.pid");
     f.enable(
+        // INVARIANT: never reached: the test stops the check itself, long before this timeout
         600,
         &format!(r#"echo $$ > {}; exec sleep 30"#, pidfile.display()),
     );
@@ -771,6 +772,7 @@ fn a_daemon_that_stops_stops_its_running_automatic_check() {
     let f = Fixture::new(100);
     let pidfile = f.base.join("check.pid");
     f.enable(
+        // INVARIANT: never reached: the test stops the check itself, long before this timeout
         600,
         &format!(r#"echo $$ > {}; exec sleep 30"#, pidfile.display()),
     );
@@ -792,6 +794,7 @@ fn a_daemon_stopped_by_a_signal_stops_its_running_automatic_check() {
             Fixture::with_idle_exit(json!({ "auto_check_debounce_ms": 100 }), IdleExit::Disabled);
         let pidfile = f.base.join("check.pid");
         f.enable(
+            // INVARIANT: never reached: the test stops the check itself, long before this timeout
             600,
             &format!(r#"echo $$ > {}; exec sleep 30"#, pidfile.display()),
         );
@@ -852,6 +855,7 @@ fn switching_the_workspace_stops_a_check_running_in_the_old_checkout() {
     let f = Fixture::new(100);
     let pidfile = f.base.join("check.pid");
     f.enable(
+        // INVARIANT: never reached: the test stops the check itself, long before this timeout
         600,
         &format!(r#"echo $$ > {}; exec sleep 30"#, pidfile.display()),
     );

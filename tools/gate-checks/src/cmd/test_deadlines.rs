@@ -82,7 +82,7 @@ pub fn strip_rust(src: &str) -> String {
     out
 }
 
-fn call_args(code: &str, open_paren: usize) -> Vec<(usize, usize)> {
+pub fn call_args(code: &str, open_paren: usize) -> Vec<(usize, usize)> {
     let mut depth = 0i64;
     let mut start = open_paren + 1;
     let mut args = Vec::new();
@@ -119,7 +119,7 @@ fn is_short(unit: &str, raw: &str) -> bool {
         .is_ok_and(|value| value.saturating_mul(per) < LIMIT_NS)
 }
 
-fn has_invariant(raw_lines: &[&str], lines: &[usize]) -> bool {
+pub fn has_invariant(raw_lines: &[&str], lines: &[usize]) -> bool {
     lines
         .iter()
         .flat_map(|&line| [line, line.wrapping_sub(1)])

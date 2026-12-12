@@ -61,6 +61,18 @@ priority = 50
 filter = "binary(=ratchets) & test(=slow_gate_checks_build_runs_its_own_tree_and_prunes_stale_keys)"
 slow-timeout = { period = "120s", terminate-after = 11 }
 
+# The live tests drive real Claude Code and Antigravity sessions, which can take minutes to
+# start or to answer; each waits up to 330 s. They run only when asked for
+# (`--run-ignored only` with LANGSPAN_LIVE_CLAUDE=1 or LANGSPAN_LIVE_ANTIGRAVITY=1).
+[[profile.default.overrides]]
+filter = "binary(=claude_push) | binary(=claude_wake) | binary(=claude_between_steps) | binary(=claude_plan_work) | binary(=antigravity_whole_file_write)"
+slow-timeout = { period = "120s", terminate-after = 4 }
+
+# `gate-checks test-budgets tests` (run by Tier 1 and tests/ratchets.rs)
+# refuses a test whose own time limit is longer than the kill time these
+# settings give it, unless an `// INVARIANT:` note says the limit is never
+# reached (#1480).
+
 [profile.ci]
 failure-output = "immediate-final"
 # target/nextest/<profile>/junit.xml, read by `gate-checks flaky-tests`.
