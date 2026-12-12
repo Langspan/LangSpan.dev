@@ -1279,6 +1279,70 @@ mod tests {
     }
 
     #[test]
+    fn a_recap_away_gap_counts_from_the_anchored_now() {
+        let directory = std::env::temp_dir().join(format!(
+            "langspan-recap-away-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let mut store = Store::open_with_wall_clock(
+            &directory.join("state.sqlite"),
+            Box::new(|| wall_now_ms() - ANCHOR_AHEAD_OF_WALL_CLOCK_MS),
+        )
+        .unwrap();
+        let at_ms = crate::time::clock::now_ms().saturating_sub(1_000);
+        let alice = "claude-code.alice";
+        for (id, command) in [
+            (
+                "w",
+                Command::WorkspaceRegister {
+                    workspace_id: "work".into(),
+                    root: "/repos/work".into(),
+                },
+            ),
+            (
+                "s",
+                Command::SessionRegister {
+                    session_id: alice.into(),
+                    workspace_id: "work".into(),
+                    parent: None,
+                    headless: false,
+                },
+            ),
+            (
+                "p",
+                Command::SessionPrompt {
+                    session_id: alice.into(),
+                    summary: "carry on".into(),
+                    line_digests: Vec::new(),
+                },
+            ),
+        ] {
+            let outcome = store
+                .execute(id, &command, &command, at_ms)
+                .unwrap()
+                .outcome;
+            assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
+        }
+        let recap = Command::Recap {
+            workspace_id: "work".into(),
+            tag: None,
+            since: Some(langspan_core::SinceFrom::Away { after_ms: 1 }),
+        };
+        let prompted_ms = store.state.clock_anchor().unwrap().wall(at_ms);
+        let min_gap = anchored_now_ms(&store) - prompted_ms;
+        let away_ms = store.since(&recap).unwrap().unwrap().away_ms.unwrap();
+        let max_gap = anchored_now_ms(&store) - prompted_ms;
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert!(
+            (min_gap..=max_gap).contains(&away_ms),
+            "away gap {away_ms} ms outside anchored range {min_gap}..={max_gap} ms"
+        );
+    }
+
+    #[test]
     fn report_and_today_until_now_include_an_event_placed_after_a_stall_at_open() {
         let directory = std::env::temp_dir().join(format!(
             "langspan-report-until-now-{}-{}",
