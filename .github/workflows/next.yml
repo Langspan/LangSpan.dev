@@ -610,9 +610,9 @@ jobs:
   # The `release tags` ruleset lets only the release app create a tag
   # v*, so the pre-release and its tag vX.Y.Z-next.* are created with the
   # app's token, as release.yml creates a release's. The job's own token
-  # holds no repository permission. The app's two secrets are read in the
-  # next environment, which only a run of main enters; a secret of that
-  # environment replaces the repository secret of the same name.
+  # holds no repository permission. The app's two secrets exist only in
+  # the next environment (and release.yml's release environment), which
+  # only a run of main enters; there is no repository copy (#1456).
   #
   # The pre-release comes before npm: evaluate maps npm's next version to
   # its commit through the tag, so npm must never name a version that has
