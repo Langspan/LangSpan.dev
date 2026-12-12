@@ -7749,3 +7749,34 @@ esac
     );
     let _ = fs::remove_dir_all(&base);
 }
+
+#[test]
+fn every_job_that_reads_the_release_app_key_runs_in_a_main_only_environment() {
+    let mut readers = Vec::new();
+    let mut wrong = Vec::new();
+    for (name, wanted) in [("release.yml", "release"), ("next.yml", "next")] {
+        let text = workflow(name);
+        let (_, jobs) = text.split_once("\njobs:\n").expect("a jobs map");
+        let ids = jobs.lines().filter_map(|line| {
+            line.strip_prefix("  ")
+                .and_then(|rest| rest.strip_suffix(':'))
+                .filter(|id| !id.starts_with([' ', '#']))
+        });
+        for id in ids {
+            let body = job(&text, id);
+            if !body.contains("secrets.RELEASE_APP_") {
+                continue;
+            }
+            readers.push(format!("{name} {id}"));
+            if !body.contains(&format!("\n    environment: {wanted}\n")) {
+                wrong.push(format!("{name} {id} lacks `environment: {wanted}`"));
+            }
+        }
+    }
+    assert_eq!(readers.len(), 7, "{readers:?}");
+    assert!(
+        wrong.is_empty(),
+        "issue #1456: the release app's key lives only in main-limited environments:\n{}",
+        wrong.join("\n")
+    );
+}
