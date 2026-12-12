@@ -54,6 +54,12 @@ priority = 50
 filter = "test(/(^|::)slow_/)"
 priority = 50
 
+# This test builds tools/gate-checks twice from scratch, each build allowed
+# 600 s, which takes minutes on CI's macOS runner (#1474, #1476).
+[[profile.default.overrides]]
+filter = "binary(=ratchets) & test(=slow_gate_checks_build_runs_its_own_tree_and_prunes_stale_keys)"
+slow-timeout = { period = "120s", terminate-after = 10 }
+
 [profile.ci]
 failure-output = "immediate-final"
 # target/nextest/<profile>/junit.xml, read by `gate-checks flaky-tests`.
