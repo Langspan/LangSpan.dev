@@ -214,8 +214,10 @@ In this repository, Tier 1 checks content, generated docs, engineering
 knowledge, fixed sleeps, ratchets and the Rust functions named in model READMEs.
 It also checks that each rendered task skill fits in 4,096 bytes.
 Workflow changes also run actionlint.
-Rust changes run format and `cargo check --all-targets` for the changed
-packages, so a test that no longer compiles is refused too.
+Rust changes run format and `cargo clippy --all-targets -- -D warnings` for
+the changed packages, so a test that no longer compiles, or code with a clippy
+warning, is refused too. The ratchets include the caps on test files that
+define their own `fn git(` or `fn hook(` (`scripts/ratchets/file-ceilings.tsv`).
 Docs-only and scripts-only changes skip Cargo. The checks run in parallel
 lanes: ratchets, the content check, format with the other small checks, and
 Cargo. A timeout refuses the push. On macOS, Tier 1 runs Cargo without the
