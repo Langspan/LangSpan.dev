@@ -185,6 +185,7 @@ fn the_packed_candidate_installs_and_runs_end_to_end() {
             "init",
             "land",
             "replay",
+            "two-sessions",
             "daemon-stop",
             TOTAL
         ]
