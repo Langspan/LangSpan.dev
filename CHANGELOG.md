@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.58.0](https://github.com/Langspan/LangSpan.dev/compare/v0.57.2...v0.58.0) (2026-12-12)
+
+
+### Features
+
+* **ci:** retarget CI to main and delete the merge-queue reconcile machinery ([91bc507](https://github.com/Langspan/LangSpan.dev/commit/91bc50792611b8a36ac96526b4713820585dcb6c))
+* **gate-checks:** port the hosted CI and GitHub scripts to gate-checks subcommands ([e0a7a43](https://github.com/Langspan/LangSpan.dev/commit/e0a7a43154c5619efb983d9df7ad1c4ff63ab69b))
+* **gate-checks:** port the land gate's Python checks to gate-checks subcommands ([2eff518](https://github.com/Langspan/LangSpan.dev/commit/2eff518f1c490e30ee7a6d87f837b8cc9858dedc))
+* **report:** add `langspan report ledger` and `langspan report touches` ([19e1e21](https://github.com/Langspan/LangSpan.dev/commit/19e1e21493870f62fd98c43eee13e7c85f14d31b))
+
+
+### Bug fixes
+
+* **bench:** wait for each coordinator's baseline read, not a shown peer ([5ca33bc](https://github.com/Langspan/LangSpan.dev/commit/5ca33bc9bd70c0acea383de6ce23c3979b7710b5))
+* **ci:** keep the release parent's proof alive while platforms-green waits ([fec8b31](https://github.com/Langspan/LangSpan.dev/commit/fec8b3196a7d8872e203841646163ffde29d1749))
+* **ci:** pin the main-red step line and name platforms-green in the threat model ([8863c8b](https://github.com/Langspan/LangSpan.dev/commit/8863c8bc8957fce26678705fc04726b883b1b352))
+* **land:** name the branch the landing pushed to ([06106ce](https://github.com/Langspan/LangSpan.dev/commit/06106ce2607de71970d6d3ee242c607814a990bc))
+* **promote:** stop requiring a Trunk hold check to qualify the queue ([ea6f76c](https://github.com/Langspan/LangSpan.dev/commit/ea6f76cc17a1f0720707c2c9f24f25473a80a41d))
+* **push-hook:** read quote-split, nested, aliased and plumbing pushes ([f8086fc](https://github.com/Langspan/LangSpan.dev/commit/f8086fcb796cc823f028fdb81d2cbc3746fca958)), Fixes [#1412](https://github.com/Langspan/LangSpan.dev/issues/1412)
+* **push-hook:** read quote-split, nested, aliased and plumbing pushes ([#1412](https://github.com/Langspan/LangSpan.dev/issues/1412)) ([d463360](https://github.com/Langspan/LangSpan.dev/commit/d4633604bb63b8b580763d55ce27c922ffabdf86))
+* **tests:** use the shared git helper in the ledger report tests ([465c901](https://github.com/Langspan/LangSpan.dev/commit/465c901532e6d54948e8c3d50f731c2d25f979a3)), Fixes-main-red [#1449](https://github.com/Langspan/LangSpan.dev/issues/1449)
+
 ## [0.57.2](https://github.com/Langspan/LangSpan.dev/compare/v0.57.1...v0.57.2) (2026-12-11)
 
 
