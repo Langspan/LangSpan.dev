@@ -181,7 +181,10 @@ ID), naming only paths of its own, or a message to that session. It says to
 leave the other session's changes as they are and that the same command, run
 again, is not held: each command with the same foreign changes is held once
 per session, so the agent (or the owner through it) keeps the capability to
-commit them together. Changes that are nobody's, this session's, or an ended
+commit them together. A change to those lines before the retry holds it
+again, and the refusal says so (issue #1451). A SubagentStop ends the
+subagent's session in every repository it worked in, so a finished
+subagent's lines hold no command. Changes that are nobody's, this session's, or an ended
 session's never hold a command. No decision, never a denial, when the
 journal has no other session's entries for the paths the command would
 take, the coordinator cannot be reached,
