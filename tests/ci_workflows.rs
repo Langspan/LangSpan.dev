@@ -7814,7 +7814,8 @@ case "$what" in
     esac ;;
   "pr list") json=${STUB_PRS:-"[{\"number\":7,\"headRefOid\":\"$STUB_HEAD\"}]"} ;;
   api\ *"/actions/workflows/"*)
-    case "$*" in *"${STUB_UNSOAKED:-none}"*) json='{"total_count":0}' ;; *) json='{"total_count":1}' ;; esac ;;
+    soak="{\"workflow_runs\":[{\"event\":\"${STUB_SOAK_EVENT:-schedule}\",\"conclusion\":\"success\"}]}"
+    case "$*" in *"${STUB_UNSOAKED:-none}"*) json='{"workflow_runs":[]}' ;; *) json=$soak ;; esac ;;
   api\ *"/commits/"*) json="{\"parents\":[{\"sha\":\"$STUB_BASE\"}]}" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
@@ -7968,15 +7969,19 @@ fn each_train_gate_stops_the_train_with_its_reason() {
         (vec![("STUB_BLOCKER", "P1")], "open P1 issue"),
         (
             vec![("STUB_UNSOAKED", "dst-nightly.yml")],
-            "no green scheduled dst-nightly.yml run",
+            "has not soaked in dst-nightly.yml",
         ),
         (
             vec![("STUB_UNSOAKED", "fuzz.yml")],
-            "no green scheduled fuzz.yml run",
+            "has not soaked in fuzz.yml",
         ),
         (
             vec![("STUB_UNSOAKED", "load.yml")],
-            "no green scheduled load.yml run",
+            "has not soaked in load.yml",
+        ),
+        (
+            vec![("STUB_SOAK_EVENT", "pull_request")],
+            "has not soaked in dst-nightly.yml fuzz.yml load.yml",
         ),
         (vec![("STUB_GREEN", "false")], "lacks green Rust checks"),
         (
@@ -8076,6 +8081,12 @@ fn the_latest_train_merges_only_live_on_main_with_the_release_app_and_pauses_on_
     for name in ["evaluate", "verify-latest", "kill-switch"] {
         assert!(!job(&text, name).contains("RELEASE_APP"), "{name}");
     }
+    assert!(evaluate.contains("unsoaked: ${{ steps.gates.outputs.unsoaked }}"));
+    let soak = job(&text, "soak");
+    assert!(soak.contains("if: needs.evaluate.outputs.unsoaked != ''"));
+    assert!(soak.contains("actions: write # dispatch the soak runs"));
+    assert!(soak.contains("gh workflow run \"$workflow\" --ref \"v$NEXT\""));
+    assert!(!soak.contains("RELEASE_APP"));
     let verify = job(&text, "verify-latest");
     assert!(verify.contains("github.event.workflow_run.conclusion == 'success'"));
     assert!(verify.contains("langspan demo"));
@@ -8084,4 +8095,18 @@ fn the_latest_train_merges_only_live_on_main_with_the_release_app_and_pauses_on_
     assert!(kill.contains("title=\"@latest train paused: "));
     assert!(kill.contains("npm dist-tag add langspan@%s latest"));
     assert!(read("scripts/latest-train.sh").contains("in:title \"@latest train paused\""));
+}
+
+#[test]
+fn a_soak_run_dispatched_on_the_exact_next_commit_counts_and_a_missing_one_is_named_for_dispatch() {
+    let train = TrainRepo::new();
+    let (ready, _) = train.verdict(&[("STUB_SOAK_EVENT", "workflow_dispatch")]);
+    assert_eq!(ready, "true");
+    let (_, values) = train.run(&[("STUB_SOAK_EVENT", "push")]);
+    assert_eq!(last(&values, "ready"), "false");
+    assert_eq!(
+        last(&values, "unsoaked"),
+        "dst-nightly.yml fuzz.yml load.yml"
+    );
+    assert_eq!(last(&values, "next"), TRAIN_NEXT);
 }
