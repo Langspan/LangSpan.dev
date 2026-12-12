@@ -277,3 +277,36 @@ fn owner_flags_follow_the_tar_flavour() {
     assert!(gnu.contains(&"--numeric-owner") && gnu.contains(&"--owner=0"));
     assert!(contents::anonymous_owner_flags("busybox tar").is_err());
 }
+
+#[test]
+fn an_npm_tarball_holding_exactly_its_allowlist_has_nothing_unexpected() {
+    assert!(contents::unexpected(&listing(NPM_REQUIRED), "", NPM_REQUIRED).is_empty());
+}
+
+#[test]
+fn each_file_outside_the_npm_allowlist_is_named() {
+    let mut names = NPM_REQUIRED.to_vec();
+    names.extend(["package/install.js.map", "package/src/index.ts", "stray"]);
+    assert_eq!(
+        contents::unexpected(&listing(&names), "", NPM_REQUIRED),
+        ["package/install.js.map", "package/src/index.ts", "stray"]
+    );
+}
+
+#[test]
+fn a_release_archive_outside_its_folder_or_allowlist_is_named_and_folders_are_not() {
+    let stem = contents::archive_stem("1.2.3", "x86_64-unknown-linux-gnu");
+    let mut names: Vec<String> = vec![format!("{stem}/"), format!("./{stem}/")];
+    names.extend(
+        ARCHIVE_REQUIRED
+            .iter()
+            .map(|name| format!("./{stem}/{name}")),
+    );
+    names.push(format!("{stem}/langspan.d"));
+    names.push("elsewhere/LICENSE".to_owned());
+    let all: Vec<&str> = names.iter().map(String::as_str).collect();
+    assert_eq!(
+        contents::unexpected(&listing(&all), &format!("{stem}/"), ARCHIVE_REQUIRED),
+        [format!("{stem}/langspan.d"), "elsewhere/LICENSE".to_owned()]
+    );
+}

@@ -2,7 +2,7 @@
 //! test, pytest), as the coordinator reads it after a run.
 #![no_main]
 
-use langspan::test_output::read;
+use langspan::checks::test_output::read;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

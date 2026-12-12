@@ -1,6 +1,6 @@
 [package]
 name = "langspan-models"
-version = "0.59.1"
+version = "0.59.2"
 edition = "2024"
 rust-version = "1.100"
 publish = false

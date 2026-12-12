@@ -412,6 +412,21 @@ struct BaselineRead {
     at_ms: u64,
 }
 
+#[cfg(test)]
+impl Baselines {
+    pub(crate) fn read_for_test(participant: &str, sequence: u64) -> Self {
+        let mut baselines = Self::default();
+        baselines
+            .read
+            .insert(participant.to_owned(), BaselineRead { sequence, at_ms: 0 });
+        baselines
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.read.is_empty()
+    }
+}
+
 impl Baselines {
     pub(crate) fn follow_remote_url(
         &mut self,

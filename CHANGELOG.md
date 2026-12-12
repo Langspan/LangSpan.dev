@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.59.2](https://github.com/Langspan/LangSpan.dev/compare/v0.59.1...v0.59.2) (2026-12-12)
+
+
+### Bug fixes
+
+* **fuzz:** the test_output target imports the module where it now lives ([#1479](https://github.com/Langspan/LangSpan.dev/issues/1479)) ([ac92cef](https://github.com/Langspan/LangSpan.dev/commit/ac92cef9d6d0dd8b043b517da78eb8a2728fa7c5))
+* **fuzz:** the test_output target imports the module where it now lives ([#1479](https://github.com/Langspan/LangSpan.dev/issues/1479)) ([09b3d7a](https://github.com/Langspan/LangSpan.dev/commit/09b3d7af13a9014f2de9721fbb1ff19372260b87))
+
 ## [0.59.1](https://github.com/Langspan/LangSpan.dev/compare/v0.59.0...v0.59.1) (2026-12-12)
 
 
