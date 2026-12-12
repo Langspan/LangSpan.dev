@@ -96,7 +96,9 @@ const USAGE: &str = "Check that a green test result is real.
       Exit 0 when the reviews contain an active APPROVED review on SHA from a
       GitHub User other than LOGIN with OWNER, MEMBER or COLLABORATOR
       association. An allowlisted reviewer app other than LOGIN can also approve
-      golden-file findings only when the diff leaves hosted policy untouched.
+      findings only for modified (not deleted) golden files. The findings head
+      must be the approved head or its merge ref, and the diff must leave
+      hosted policy untouched.
       Findings default to $RUNNER_TEMP/test-integrity-findings.json and the
       policy root defaults to $LANGSPAN_GATE_CHECKS_POLICY. Exit 1 if uncleared.
 
@@ -795,11 +797,23 @@ fn approving_apps(
     Ok(approved.into_iter().collect())
 }
 
-fn findings_bound(_findings_head: &str, _parents: &[String], _head_sha: &str) -> bool {
-    false
+fn findings_bound(findings_head: &str, parents: &[String], head_sha: &str) -> bool {
+    findings_head.eq_ignore_ascii_case(head_sha)
+        || matches!(parents, [_, second] if second.eq_ignore_ascii_case(head_sha))
 }
 
-fn golden_deletions(_finding_paths: &[String], _deleted: &[String]) -> Result<(), String> {
+fn golden_deletions(finding_paths: &[String], deleted: &[String]) -> Result<(), String> {
+    // Without rename detection, a golden file renamed or moved away shows up
+    // as a deletion of its old path, which a finding (keyed by the new path)
+    // would not name.
+    let golden =
+        |path: &String| path.starts_with("tests/golden/") || path.contains("/tests/golden/");
+    if let Some(path) = deleted
+        .iter()
+        .find(|path| finding_paths.contains(path) || golden(path))
+    {
+        return Err(format!("golden file deleted: {path:?}"));
+    }
     Ok(())
 }
 
@@ -813,7 +827,8 @@ fn app_scope(kinds: &[String], changed: &[String], hosted: &[String]) -> Result<
     for path in changed {
         if hosted
             .iter()
-            .map(String::as_str)
+            .map(|entry| entry.trim_end_matches('/'))
+            .filter(|entry| !entry.is_empty())
             .chain([
                 ".langspan/promotion.json",
                 "tools/gate-checks/src/hosted/test_integrity/reviewers.rs",
@@ -835,6 +850,7 @@ fn read_app_scope(
     findings_path: Option<&Path>,
     policy_root: Option<&Path>,
     repo: &str,
+    head_sha: &str,
 ) -> Result<(), String> {
     let read = |path: &Path, label: &str| {
         py::read_text(path)
@@ -848,39 +864,61 @@ fn read_app_scope(
     let Some(J::List(items)) = findings.get("findings") else {
         return Err("expected findings array".into());
     };
-    let kinds = items
-        .iter()
-        .map(|item| match item.get("kind") {
-            Some(J::Str(kind)) => Ok(kind.clone()),
-            _ => Err("missing or invalid finding kind"),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let finding_strings = |key: &str| {
+        items
+            .iter()
+            .map(|item| match item.get(key) {
+                Some(J::Str(value)) => Ok(value.clone()),
+                _ => Err(format!("missing or invalid finding {key}")),
+            })
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let kinds = finding_strings("kind")?;
+    let paths = finding_strings("path")?;
     let sha = |key| match findings.get(key) {
         Some(J::Str(s)) if hex_sha(&s.to_ascii_lowercase()) => Ok(s.as_str()),
         _ => Err(format!("invalid findings {key} SHA")),
     };
-    // The findings' head is the commit the diff step checked out (the merge
-    // ref on pull requests), not the reviewed pull request head.
     let (base, head) = (sha("base")?, sha("head")?);
-    let diff = git::git(&[
-        "-C",
-        repo,
-        "diff",
-        "--name-only",
-        "-z",
-        "--no-renames",
-        "--no-color",
-        "--no-ext-diff",
-        base,
-        head,
-    ])
-    .map_err(|e| match e {
+    let git_error = |e| match e {
         git::Fail::Timeout(m) | git::Fail::Failed(m) => m,
-    })?;
-    let changed = diff
-        .split_terminator('\0')
+    };
+    let revision =
+        git::git(&["-C", repo, "rev-list", "--parents", "-n", "1", head]).map_err(git_error)?;
+    let parents = revision
+        .split_whitespace()
+        .skip(1)
         .map(String::from)
         .collect::<Vec<_>>();
+    if !findings_bound(head, &parents, head_sha) {
+        return Err(format!(
+            "findings head {} is not the approved head or its merge ref",
+            &head[..10]
+        ));
+    }
+    let diff_paths = |filter: Option<&str>| {
+        let mut args = vec![
+            "-C",
+            repo,
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--no-color",
+            "--no-ext-diff",
+        ];
+        args.extend(filter);
+        args.extend([base, head]);
+        let diff = git::git(&args).map_err(git_error)?;
+        Ok::<_, String>(
+            diff.split_terminator('\0')
+                .map(String::from)
+                .collect::<Vec<_>>(),
+        )
+    };
+    let deleted = diff_paths(Some("--diff-filter=D"))?;
+    golden_deletions(&paths, &deleted)?;
+    let changed = diff_paths(None)?;
     let policy = read(
         &policy_root
             .filter(|p| !p.as_os_str().is_empty())
@@ -972,9 +1010,9 @@ fn approval_with(io: &mut Io, args: &[String], apps: &[(&str, u64)]) -> i32 {
         }
         Ok((_, app)) => {
             if let Some(login) = app {
-                match read_app_scope(findings.as_deref(), policy.as_deref(), &repo) {
+                match read_app_scope(findings.as_deref(), policy.as_deref(), &repo, &head_sha) {
                     Ok(()) => {
-                        io.say(&format!("test-integrity: approved on {short} by {login} (reviewer app; golden-file findings only)"));
+                        io.say(&format!("test-integrity: approved on {short} by {login} (reviewer app; modified golden-file findings only)"));
                         return 0;
                     }
                     Err(reason) => {
@@ -1196,6 +1234,7 @@ mod tests {
         (code, out, sha[..10].into())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn run_reviews(
         root: &Path,
         repo: Option<&Path>,
@@ -1254,7 +1293,7 @@ mod tests {
         assert_eq!(
             out,
             format!(
-                "test-integrity: approved on {short} by langspan-reviewer[bot] (reviewer app; golden-file findings only)\n"
+                "test-integrity: approved on {short} by langspan-reviewer[bot] (reviewer app; modified golden-file findings only)\n"
             )
         );
     }
@@ -1534,6 +1573,24 @@ mod tests {
             golden_deletions(
                 &["tests/golden/y.txt".into(), GOLDEN_PATH.into()],
                 &["other.txt".into(), GOLDEN_PATH.into()]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn golden_deletions_refuses_a_golden_file_renamed_away() {
+        assert!(
+            golden_deletions(
+                &["tests/golden/renamed.txt".into()],
+                &["tests/golden/x.txt".into()]
+            )
+            .is_err()
+        );
+        assert!(
+            golden_deletions(
+                &["crate/tests/golden/a.txt".into()],
+                &["crate/tests/golden/b.txt".into()]
             )
             .is_err()
         );

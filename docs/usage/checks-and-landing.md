@@ -447,8 +447,9 @@ CI-selection changes to human review. The `Test integrity` check fails until an
 current head commit. A reviewer GitHub App listed in `REVIEWER_APPS`
 (`tools/gate-checks/src/hosted/test_integrity/reviewers.rs`, matched by bot
 login and numeric user id) can also approve it, but only when every finding is
-a changed golden file and the diff touches no hosted policy path; any other
-finding still needs a human. The allowlist ships empty. The check is not required on the `main` ruleset until
+a modified (not deleted) golden file, the findings are for the approved head
+(or its merge ref) and the diff touches no hosted policy path; any other
+finding, including a deleted golden file, still needs a human. The allowlist ships empty. The check is not required on the `main` ruleset until
 after the burst proof. The workflow adds the
 `tier-2` label as a visible marker and never removes it automatically; the
 `tier-2` label must exist in the repository.
