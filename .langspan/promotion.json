@@ -17,7 +17,8 @@
     ".github/workflows/typescript-client.yml", ".github/workflows/macos-postmerge.yml",
     "scripts/ci-shard-results.sh", ".github/workflows/test-integrity.yml",
     "scripts/verify-promotion.sh", "scripts/land-gate.sh",
-    "scripts/green-sha.sh"
+    "scripts/green-sha.sh",
+    ".github/workflows/latest-train.yml", "scripts/latest-train.sh"
   ],
   "jobs": [
     "Linux build", "Linux lint", "Linux",
