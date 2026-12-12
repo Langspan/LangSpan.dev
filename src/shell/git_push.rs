@@ -977,6 +977,36 @@ mod tests {
     }
 
     #[test]
+    fn issue_1472_a_message_git_only_stores_does_not_hold_the_rest_of_the_command() {
+        for command in [
+            "python3 -I - <<'EOF'\nopen('notes.md', 'a').write('x')\nEOF\ngit add notes.md && git commit -q -F - <<'EOF'\nci: dispatch the soak runs\n\nNo git push runs here.\nEOF",
+            "F=$(ls src/shell/g*_p*.rs) && sed -i '' 's/a/b/' $F && git commit -q -am \"refactor(push-hook): pass the check to any()\"",
+            "cd /x && python3 - <<'EOF'\nopen('a', 'w').write('x')\nEOF\ngit tag -a v1 -m 'git push notes'",
+            "python3 - <<'EOF'\nprint(1)\nEOF\ngit -C /x commit --message='git push: why it is refused'",
+            "python3 - <<'EOF'\nprint(1)\nEOF\ngit commit -m'git push in a glued message'",
+        ] {
+            assert_eq!(git_push(command), Ok(None), "{command}");
+        }
+    }
+
+    #[test]
+    fn issue_1472_a_stored_message_never_hides_a_push_elsewhere_in_the_command() {
+        for command in [
+            "git commit -m 'git push' && bash -c 'git push'",
+            "git commit -qm 'notes' && python3 - <<'EOF'\nimport os; os.system('git push')\nEOF",
+            "git commit -m 'git_push' && git log -1 --format=%s | tr _ ' ' | sh",
+            "git tag -a v1 -m 'git_push' && git tag -l -n v1 | awk '{print $2}' | tr _ ' ' | bash",
+            "git -c core.editor=x commit -m 'git push' && python3 - <<'EOF'\nprint(1)\nEOF",
+            "git commit -F - <<EOF\ngit push\nEOF\npython3 - <<'P'\nprint(1)\nP",
+            "env git commit -m 'git push' && python3 - <<'EOF'\nprint(1)\nEOF",
+            "git commit -m \"$M git push\" && python3 - <<'EOF'\nprint(1)\nEOF",
+            "git commit -F notes -m 'git push' && python3 - <<'EOF'\nprint(1)\nEOF\ngit push",
+        ] {
+            assert!(git_push(command).is_err(), "not refused: {command}");
+        }
+    }
+
+    #[test]
     fn issue_1336_sed_printing_lines_of_a_file_named_for_push_runs_no_push() {
         for command in [
             "sed -n 1,400p src/shell/git_push.rs",
