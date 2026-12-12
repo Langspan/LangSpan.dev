@@ -89,9 +89,9 @@ The binary paths depend on your Cargo target directory. Each metric is the media
 - `gate-checks` is `gate-checks ratchets --check .` on a fixed repository that the command writes: 64 Rust modules and 16 tests. Without `--gate-checks`, it is not measured.
 - `replay` is `langspan replay` on the golden store.
 
-`perf-ceilings.tsv` holds one line per metric: the metric, its ceiling in milliseconds or `-`, and `enforced` or `record-only`. A run fails only when an `enforced` metric's median is over its ceiling. Every metric is `record-only` for now.
+`perf-ceilings.tsv` holds one line per metric: the metric, its ceiling in milliseconds or `-`, and `enforced` or `record-only`. A run fails only when an `enforced` metric's median is over its ceiling. Since #1409 every metric is `enforced`: `startup` 20 ms, `gate-checks` 300 ms and `replay` 15 ms.
 
-To lock the ceilings, run `perf` on unthrottled Linux, Windows and macOS CI runners. Set each ceiling to about 2.5 to 3 times the slowest runner's median, and switch the metric to `enforced`. `perf` does not run on Windows yet: the bounded process runner it shares with the other commands is Unix-only, so it needs a Windows port first.
+Each ceiling is about 3 times the slowest runner's median. On the three `@next` cuts of 11 Dec (runs 48787236416, 48792214323 and 48885007378), the medians of 9 runs were `startup` 1 ms, `gate-checks` 27 ms and `replay` 1 to 2 ms on Linux, and `startup` 2 to 5 ms, `gate-checks` 53 to 93 ms and `replay` 3 to 4 ms on macOS. The `startup` and `replay` ceilings keep a floor above 3 times, since a 1 ms step is a large share of a 5 ms median. To change a ceiling, measure again on the same runners and keep that headroom. `perf` does not run on Windows yet: the bounded process runner it shares with the other commands is Unix-only, so it needs a Windows port first.
 
 One local data point, not a baseline: on an Apple Silicon Mac that was building other lanes at the time, on 10 December 2026, the medians of 9 runs were `startup` 4 ms, `gate-checks` 34 ms and `replay` 2 ms. The first `startup` run took about 780 ms.
 
@@ -112,7 +112,7 @@ The first command runs the fast checks. The second runs the end-to-end cases:
 - the golden store passes `upgrade`;
 - a store with one field changed in place fails at `events-verify`;
 - a store whose schema version says 99 fails when the coordinator opens it;
-- a `startup` ceiling of 0 ms fails `perf`, and the committed record-only ceilings pass;
+- a `startup` ceiling of 0 ms fails `perf`, and the committed enforced ceilings pass;
 - `--from-npm-latest` skips, with its reason, when the registry is unreachable;
 - `--from-npm-latest` fails with npm's `E404` or `E401` when a local test registry answers 404 or 401.
 
