@@ -122,7 +122,7 @@ fn release_uses_the_reference_renderer_exercised_by_workflow_ci() {
     assert_eq!(release_revision, ci_revision);
 }
 
-const HOSTED_PUBLISH: [&str; 13] = [
+const HOSTED_PUBLISH: [&str; 15] = [
     ".github/workflows/next.yml",
     ".github/workflows/release.yml",
     ".github/workflows/npm-publish.yml",
@@ -136,6 +136,8 @@ const HOSTED_PUBLISH: [&str; 13] = [
     "scripts/install.sh",
     "scripts/homebrew-formula.sh",
     "scripts/green-sha.sh",
+    ".github/workflows/latest-train.yml",
+    "scripts/latest-train.sh",
 ];
 
 const HOSTED_GATE: [&str; 22] = [
@@ -210,6 +212,7 @@ fn hosted_policy_holds_every_publishing_workflow_and_each_file_it_runs() {
         "release.yml",
         "npm-publish.yml",
         "release-build.yml",
+        "latest-train.yml",
     ] {
         let file = format!(".github/workflows/{name}");
         assert!(hosted.contains(&file), "hosted_policy lacks {file}");
@@ -8050,4 +8053,35 @@ fn a_failed_read_fails_the_train_and_never_says_ready() {
         assert!(!out.status.success(), "{broken}: {out:?}");
         assert_ne!(last(&values, "ready"), "true", "{broken}");
     }
+}
+
+#[test]
+fn the_latest_train_merges_only_live_on_main_with_the_release_app_and_pauses_on_a_failed_install() {
+    let text = workflow("latest-train.yml");
+    let evaluate = job(&text, "evaluate");
+    assert!(evaluate.contains("MODE: ${{ vars.LATEST_TRAIN_MODE }}"));
+    assert!(evaluate.contains(
+        "if [ \"$MODE\" = live ] && [ \"$REF\" = refs/heads/main ] && [ \"$MANUAL_DRY_RUN\" != true ]; then"
+    ));
+    assert!(evaluate.contains("set -euo pipefail\n          bash scripts/latest-train.sh | tee"));
+    let promote = job(&text, "promote");
+    assert!(promote.contains(
+        "if: needs.evaluate.outputs.ready == 'true' && needs.evaluate.outputs.live == 'true'"
+    ));
+    assert!(promote.contains("\n    environment: release\n"));
+    assert!(promote.contains("private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}"));
+    assert!(promote.contains("GH_TOKEN: ${{ steps.app-token.outputs.token }}"));
+    assert!(!promote.contains("github.token"));
+    assert!(promote.contains("--match-head-commit \"$HEAD\""));
+    for name in ["evaluate", "verify-latest", "kill-switch"] {
+        assert!(!job(&text, name).contains("RELEASE_APP"), "{name}");
+    }
+    let verify = job(&text, "verify-latest");
+    assert!(verify.contains("github.event.workflow_run.conclusion == 'success'"));
+    assert!(verify.contains("langspan demo"));
+    let kill = job(&text, "kill-switch");
+    assert!(kill.contains("if: failure() && needs.verify-latest.result == 'failure'"));
+    assert!(kill.contains("title=\"@latest train paused: "));
+    assert!(kill.contains("npm dist-tag add langspan@%s latest"));
+    assert!(read("scripts/latest-train.sh").contains("in:title \"@latest train paused\""));
 }
