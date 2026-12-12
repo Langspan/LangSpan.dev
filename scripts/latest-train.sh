@@ -21,8 +21,13 @@ stop() {
 releasable() {
   grep -Eq '^(feat|fix|perf|deps)(\([^)]*\))?!?: ' <<< "$1"
 }
+# grep reads the whole log from a here-string: piped, grep -q's early exit
+# would kill git log with SIGPIPE and pipefail would hide the match.
 breaking() {
-  git log --format='%s%n%b' "$1" | grep -Eq '^[a-z]+(\([^)]*\))?!: |^BREAKING[ -]CHANGE: '
+  local log
+  # Called under `!`, where set -e is off: a failed read must still fail.
+  log=$(git log --format='%s%n%b' "$1") || exit 1
+  grep -Eq '^[a-z]+(\([^)]*\))?!: |^BREAKING[ -]CHANGE: ' <<< "$log"
 }
 
 paused=$(gh issue list --state open --search 'in:title "@latest train paused"' --json number,title \
