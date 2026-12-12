@@ -7,7 +7,9 @@
 //! words a dry run could not repeat exactly or safely, is an error: the
 //! hook refuses it with what to run instead.
 
-use super::git_commands::{Lexer, MAX_GIT_COMMAND_BYTES, MAX_NESTING, Word, command_words};
+use super::git_commands::{
+    Command, Lexer, MAX_GIT_COMMAND_BYTES, MAX_NESTING, Word, command_words,
+};
 use std::path::PathBuf;
 
 /// The only options a hooked `git push` may have. None takes a value, so no
@@ -149,7 +151,7 @@ fn read(command: &str, joined: &str, nesting: usize) -> Result<Option<GitPush>, 
         }
     }
     segments.retain(|segment| !segment.words.is_empty());
-    let named = names_a_push(joined) || names_a_push(&unquoted(joined));
+    let named = names_a_push_outside_stored_messages(joined, &segments);
     for segment in &segments {
         if let Some(why) = hidden_push(&segment.words, named, nesting) {
             return Err(refuse(why));
@@ -185,6 +187,87 @@ fn read(command: &str, joined: &str, nesting: usize) -> Result<Option<GitPush>, 
 
 fn is_git(word: &Word) -> bool {
     word.text == "git" || word.text.ends_with("/git")
+}
+
+fn names_a_push_outside_stored_messages(joined: &str, segments: &[Command]) -> bool {
+    let mut text = joined.to_owned();
+    let fed_from_elsewhere =
+        |segment: &Command| segment.unseen_input || segment.words.iter().any(|word| word.expanded);
+    if !segments
+        .iter()
+        .any(|segment| fed_from_elsewhere(segment) && runs_its_input(&segment.words))
+    {
+        for message in segments.iter().flat_map(stored_messages) {
+            if let Some(at) = text.find(message) {
+                text.replace_range(at..at + message.len(), " ");
+            }
+        }
+    }
+    names_a_push(&text) || names_a_push(&unquoted(&text))
+}
+
+fn stored_messages(segment: &Command) -> Vec<&str> {
+    let words = &segment.words;
+    let Some(call) = git_call(words) else {
+        return Vec::new();
+    };
+    let only_directories = call.options.chunks(2).all(|pair| match pair {
+        [option, directory] => option.literal() == Some("-C") && !directory.expanded,
+        _ => false,
+    });
+    if !only_directories || !matches!(call.subcommand.literal(), Some("commit" | "tag")) {
+        return Vec::new();
+    }
+    let mut messages = Vec::new();
+    let mut args = call.args.iter();
+    while let Some(arg) = args.next() {
+        let Some(text) = arg.literal() else {
+            continue;
+        };
+        if text == "--" {
+            break;
+        }
+        let value_follows = text == "--message"
+            || (text.len() >= 2
+                && text.starts_with('-')
+                && !text.starts_with("--")
+                && text.ends_with('m')
+                && text
+                    .get(1..)
+                    .is_some_and(|flags| flags.bytes().all(|b| b.is_ascii_alphabetic())));
+        if value_follows {
+            if let Some(message) = args.next().and_then(Word::literal) {
+                messages.push(message);
+            }
+        } else if let Some(message) = text
+            .strip_prefix("--message=")
+            .or_else(|| text.strip_prefix("-m"))
+        {
+            messages.push(message);
+        } else if matches!(text, "-F" | "--file") {
+            if args.next().and_then(Word::literal) == Some("-") {
+                messages.extend(segment.quoted_heredocs.iter().map(String::as_str));
+            }
+        } else if matches!(text, "-F-" | "--file=-") {
+            messages.extend(segment.quoted_heredocs.iter().map(String::as_str));
+        }
+    }
+    messages.retain(|message| !message.is_empty());
+    messages
+}
+
+fn runs_its_input(words: &[Word]) -> bool {
+    let [program, args @ ..] = command_words(words) else {
+        return false;
+    };
+    if program.expanded {
+        return true;
+    }
+    let name = program.text.rsplit('/').next().unwrap_or_default();
+    let interpreter = INTERPRETERS
+        .contains(&name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'))
+        && !(name == "sed" && sed_only_prints_lines(args));
+    interpreter || COMMAND_RUNNERS.contains(&name) || name.starts_with('-')
 }
 
 /// Whether the words `git` and `push` appear, in `text`.
@@ -973,6 +1056,38 @@ mod tests {
             "gitk --all; pushd x",
         ] {
             assert_eq!(git_push(command), Ok(None), "{command}");
+        }
+    }
+
+    #[test]
+    fn issue_1472_a_message_git_only_stores_does_not_hold_the_rest_of_the_command() {
+        for command in [
+            "python3 -I - <<'EOF'\nopen('notes.md', 'a').write('x')\nEOF\ngit add notes.md && git commit -q -F - <<'EOF'\nci: dispatch the soak runs\n\nNo git push runs here.\nEOF",
+            "cd /x && python3 - <<'EOF'\nopen('a', 'w').write('x')\nEOF\ngit tag -a v1 -m 'git push notes'",
+            "python3 - <<'EOF'\nprint(1)\nEOF\ngit -C /x commit --message='git push: why it is refused'",
+            "python3 - <<'EOF'\nprint(1)\nEOF\ngit commit -m'git push in a glued message'",
+        ] {
+            assert_eq!(git_push(command), Ok(None), "{command}");
+        }
+    }
+
+    #[test]
+    fn issue_1472_a_stored_message_never_hides_a_push_elsewhere_in_the_command() {
+        for command in [
+            "git commit -m 'git push' && bash -c 'git push'",
+            "git commit -qm 'notes' && python3 - <<'EOF'\nimport os; os.system('git push')\nEOF",
+            "git commit -m 'git_push' && git log -1 --format=%s | tr _ ' ' | sh",
+            "git tag -a v1 -m 'git_push' && git tag -l -n v1 | awk '{print $2}' | tr _ ' ' | bash",
+            "git -c core.editor=x commit -m 'git push' && python3 - <<'EOF'\nprint(1)\nEOF",
+            "git commit -F - <<EOF\ngit push\nEOF\npython3 - <<'P'\nprint(1)\nP",
+            "env git commit -m 'git push' && python3 - <<'EOF'\nprint(1)\nEOF",
+            "git commit -m \"$M git push\" && python3 - <<'EOF'\nprint(1)\nEOF",
+            "git commit -F notes -m 'git push' && python3 - <<'EOF'\nprint(1)\nEOF\ngit push",
+            "git commit -qm git_push && sh <(git log -1 --format=%s | tr _ ' ')",
+            "git commit -qm '1e git push' && S=$(git log -1 --format=%s) && sed -n \"$S\" notes",
+            "git commit -qm git_push; git log -1 --format=%s | tr _ ' ' > f; sh < f",
+        ] {
+            assert!(git_push(command).is_err(), "not refused: {command}");
         }
     }
 
