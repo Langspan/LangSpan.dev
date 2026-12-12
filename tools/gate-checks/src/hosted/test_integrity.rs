@@ -1215,6 +1215,16 @@ mod tests {
         policy: bool,
         human: bool,
     ) -> (i32, String, String) {
+        run_approval_case_with(name, kind, policy, human, APPS)
+    }
+
+    fn run_approval_case_with(
+        name: &str,
+        kind: Option<&str>,
+        policy: bool,
+        human: bool,
+        apps: &[(&str, u64)],
+    ) -> (i32, String, String) {
         use std::fs;
         let root =
             std::env::temp_dir().join(format!("gate-approval-{}-{name}", std::process::id()));
@@ -1229,7 +1239,7 @@ mod tests {
                 "MEMBER",
             ));
         }
-        let (code, out) = run_reviews(&root, None, &sha, &sha, &sha, kind, policy, reviews);
+        let (code, out) = run_reviews(&root, None, &sha, &sha, &sha, kind, policy, reviews, apps);
         fs::remove_dir_all(root).unwrap();
         (code, out, sha[..10].into())
     }
@@ -1244,6 +1254,7 @@ mod tests {
         kind: Option<&str>,
         policy: bool,
         reviews: Vec<J>,
+        apps: &[(&str, u64)],
     ) -> (i32, String) {
         use std::fs;
         let findings = root.join("findings.json");
@@ -1282,7 +1293,7 @@ mod tests {
             args.extend(["--repo".into(), repo.to_str().unwrap().into()]);
         }
         let mut io = Io::default();
-        let code = approval_with(&mut io, &args, APPS);
+        let code = approval_with(&mut io, &args, apps);
         (code, io.out)
     }
 
@@ -1361,6 +1372,7 @@ mod tests {
                 Some(GOLDEN),
                 true,
                 vec![review],
+                APPS,
             )
         }
     }
@@ -1487,6 +1499,31 @@ mod tests {
         assert_eq!(code, 0);
         assert_eq!(
             out,
+            format!("test-integrity: approved on {short} by reviewer\n")
+        );
+    }
+
+    #[test]
+    fn shipped_allowlist_is_exactly_the_reviewer_app() {
+        assert_eq!(
+            reviewers::REVIEWER_APPS,
+            &[("langspan-reviewer[bot]", 368378232)]
+        );
+    }
+
+    #[test]
+    fn approval_with_empty_allowlist_refuses_app_and_keeps_human_output() {
+        let (code, out, _) =
+            run_approval_case_with("empty-allowlist", Some(GOLDEN), true, false, &[]);
+        assert_eq!(code, 1, "{out}");
+        let sha = "a".repeat(40);
+        let reviews = J::List(vec![review(&sha, bot(), "APPROVED", "NONE")]);
+        assert_eq!(approving_apps(&reviews, &sha, "author", &[]), Ok(vec![]));
+        let (human_code, human_out, short) =
+            run_approval_case_with("empty-allowlist-human", Some(GOLDEN), true, true, &[]);
+        assert_eq!(human_code, 0, "{human_out}");
+        assert_eq!(
+            human_out,
             format!("test-integrity: approved on {short} by reviewer\n")
         );
     }

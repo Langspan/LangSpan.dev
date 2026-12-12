@@ -324,11 +324,26 @@ fn golden_findings_preserve_human_approval_output() {
 }
 
 #[test]
-fn golden_findings_refuse_bot_with_empty_shipped_allowlist() {
+fn golden_findings_refuse_bot_with_unlisted_id_on_shipped_allowlist() {
     let (_, run) = approval_with_golden_findings(
         json!({"type":"Bot", "login":"langspan-reviewer[bot]", "id":4242}),
     );
     assert_eq!(run.code, Some(1), "{}", run.all());
+}
+
+#[test]
+fn golden_findings_accept_shipped_reviewer_app() {
+    let (head, run) = approval_with_golden_findings(
+        json!({"type":"Bot", "login":"langspan-reviewer[bot]", "id":368378232}),
+    );
+    assert_eq!(run.code, Some(0), "{}", run.all());
+    assert_eq!(
+        run.stdout,
+        format!(
+            "test-integrity: approved on {} by langspan-reviewer[bot] (reviewer app; modified golden-file findings only)\n",
+            &head[..10]
+        )
+    );
 }
 
 fn approval(fx: &Fixture, head: &str, reviews: Value) -> Run {

@@ -1,3 +1,3 @@
-/// To enable the reviewer app, add `("langspan-reviewer[bot]", <id>)` with
-/// the numeric GitHub user ID of its bot account.
-pub const REVIEWER_APPS: &[(&str, u64)] = &[];
+/// Reviewer GitHub Apps that may clear golden-only test-integrity findings,
+/// as `(bot login, numeric GitHub user ID of the bot account)`.
+pub const REVIEWER_APPS: &[(&str, u64)] = &[("langspan-reviewer[bot]", 368378232)];

@@ -449,7 +449,7 @@ current head commit. A reviewer GitHub App listed in `REVIEWER_APPS`
 login and numeric user id) can also approve it, but only when every finding is
 a modified (not deleted) golden file, the findings are for the approved head
 (or its merge ref) and the diff touches no hosted policy path; any other
-finding, including a deleted golden file, still needs a human. The allowlist ships empty. The check is not required on the `main` ruleset until
+finding, including a deleted golden file, still needs a human. The allowlist holds one app, `langspan-reviewer[bot]` (user id 368378232). The check is not required on the `main` ruleset until
 after the burst proof. The workflow adds the
 `tier-2` label as a visible marker and never removes it automatically; the
 `tier-2` label must exist in the repository.
