@@ -174,7 +174,11 @@ pub(crate) fn run(input: impl Read, config: &Config) -> Reply {
 }
 
 pub fn run_until(input: impl Read, config: &Config, deadline: Instant) -> Reply {
-    dispatch(input, config, deadline, Instant::now()).unwrap_or_else(|reply| reply)
+    let mut reply = dispatch(input, config, deadline, Instant::now()).unwrap_or_else(|reply| reply);
+    reply
+        .detail
+        .push_str(&super::settle_ended_workers(config, deadline));
+    reply
 }
 
 fn dispatch(

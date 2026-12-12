@@ -2621,3 +2621,106 @@ fn a_subagent_stop_ends_the_subagents_sessions_in_every_repository_it_worked_in(
     }
     assert!(!ended(&lead), "the lead is still working");
 }
+
+fn worker_in_two_repositories(home: &mut Home, agent: &str) -> (PathBuf, String, String) {
+    home.claude_and_codex();
+    home.ok(&["install", "--apply"]);
+    home.start();
+    let pre = home.installed_command(".claude/settings.json", "PreToolUse");
+    let a = home.repo("service-a");
+    let b = home.repo("service-b");
+    let by_agent = |mut event: Value| {
+        event["agent_id"] = json!(agent);
+        event
+    };
+    for (file, id) in [(a.join("src/b.rs"), "s1"), (b.join("src/a.rs"), "s2")] {
+        assert_eq!(
+            home.run_hook(&pre, &a, &by_agent(edit(&a, &file, id))).1,
+            "admitted"
+        );
+    }
+    let plain = format!("claude-code.{SESSION}.{agent}");
+    let derived = subagent_sessions(home, &plain)
+        .into_iter()
+        .find(|id| id != &plain)
+        .expect("a session derived for service-b");
+    (a, plain, derived)
+}
+
+fn subagent_sessions(home: &Home, plain: &str) -> Vec<String> {
+    let Outcome::Status { state, .. } = client::call(&home.state_dir(), &status()).unwrap().outcome
+    else {
+        panic!("status expected");
+    };
+    state
+        .sessions()
+        .keys()
+        .map(|id| id.as_str().to_owned())
+        .filter(|id| id == plain || id.starts_with(&format!("{plain}.w")))
+        .collect()
+}
+
+fn live_subagent_sessions(home: &Home, plain: &str) -> Vec<String> {
+    let Outcome::Status { state, .. } = client::call(&home.state_dir(), &status()).unwrap().outcome
+    else {
+        panic!("status expected");
+    };
+    subagent_sessions(home, plain)
+        .into_iter()
+        .filter(|id| !state.activity().get(id.as_str()).is_some_and(|a| a.ended))
+        .collect()
+}
+
+fn subagent_stop(agent: &str, cwd: &Path) -> Value {
+    json!({"session_id": SESSION, "agent_id": agent, "cwd": cwd,
+        "hook_event_name": "SubagentStop", "stop_hook_active": false,
+        "transcript_path": "/dev/null", "agent_transcript_path": "/dev/null"})
+}
+
+#[test]
+fn a_subagent_stop_from_outside_any_repository_ends_its_sessions_in_every_repository() {
+    const AGENT: &str = "ab2ba6866f70b4301";
+    let mut home = Home::new();
+    let (_, plain, _) = worker_in_two_repositories(&mut home, AGENT);
+    assert_eq!(live_subagent_sessions(&home, &plain).len(), 2);
+    let scratch = home.home();
+    let stop = home.installed_command(".claude/settings.json", "SubagentStop");
+    assert_eq!(
+        home.run_hook(&stop, &scratch, &subagent_stop(AGENT, &scratch))
+            .1,
+        "subagent_ended"
+    );
+    assert_eq!(
+        live_subagent_sessions(&home, &plain),
+        Vec::<String>::new(),
+        "issue #1465: a worker whose last turn ended outside a repository stays live"
+    );
+}
+
+#[test]
+fn a_subagent_stop_that_runs_out_of_time_is_ended_by_the_next_hook_run() {
+    const AGENT: &str = "ae030de32d44f1ae5";
+    let mut home = Home::new();
+    let (a, plain, _) = worker_in_two_repositories(&mut home, AGENT);
+    let stop = home.installed_command(".claude/settings.json", "SubagentStop");
+    let (body, comment) = stop
+        .split_once(" #")
+        .expect("an installed command with its marker");
+    let hurried = format!("{body} --budget-ms 1 #{comment}");
+    assert_ne!(
+        home.run_hook(&hurried, &a, &subagent_stop(AGENT, &a)).1,
+        "subagent_ended"
+    );
+    assert_eq!(live_subagent_sessions(&home, &plain).len(), 2);
+    let pre = home.installed_command(".claude/settings.json", "PreToolUse");
+    assert_eq!(
+        home.run_hook(&pre, &a, &edit(&a, &a.join("src/a.rs"), "lead-1"))
+            .1,
+        "admitted"
+    );
+    assert_eq!(
+        live_subagent_sessions(&home, &plain),
+        Vec::<String>::new(),
+        "issue #1465: a SubagentStop that ran out of time left its worker live"
+    );
+}

@@ -77,6 +77,17 @@ leaves a running subagent's admissions alone, as the capture requires.
 as above, then ends that subagent's session. Its parent is unaffected. A
 resumed subagent becomes active again with its next event, as any session does.
 
+A user-level install never drops that end (#1465). Each `SubagentStop` first
+records the worker's plain session ID under `subagent-stops/` in the state
+directory, and removes it once the worker's sessions have ended. A stop whose
+`cwd` is outside any repository ends the worker's sessions in every repository
+anyway: it needs the daemon, not a workspace. A stop that runs out of its
+budget leaves the record, and the next hook run that reaches the daemon ends
+the worker's plain session and those derived for other repositories, at most
+20 workers a run. A record the daemon answers with a refusal is settled; one a
+day old is dropped unsent, so none is retried forever. Since every subagent shares its lead's process ID, the
+daemon's liveness checks cannot end a finished worker while the lead runs.
+
 **StopFailure records the error type, nothing else.** The `error` value is
 kept when it has the documented shape (lower-case letters and underscores, at
 most 40 bytes) and recorded as `unknown` otherwise. `error_details` and
