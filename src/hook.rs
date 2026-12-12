@@ -19,6 +19,7 @@ pub mod codex;
 pub mod cursor;
 mod decision_hold;
 mod deny;
+mod ended_workers;
 mod example_offer;
 mod git_trouble;
 mod held_once;
@@ -98,6 +99,14 @@ pub const MAX_BUDGET: Duration = Duration::from_millis(4000);
 #[test]
 fn a_process_listing_ends_within_the_longest_hook_budget() {
     assert!(crate::process::LISTING_TIMEOUT < MAX_BUDGET);
+}
+
+fn settle_ended_workers(config: &Config, deadline: Instant) -> String {
+    if !config.user_level {
+        return String::new();
+    }
+    let session = Session::new(config, deadline, "settle", None, false);
+    ended_workers::settle(&session, &config.state_dir)
 }
 
 pub fn identities_for(source: &str, host_session: &str, tool_use_id: &str) -> Identities {

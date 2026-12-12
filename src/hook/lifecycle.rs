@@ -785,9 +785,30 @@ fn turn_event(
             "subagent identity is outside supported grammar",
         );
     };
+    let worker =
+        (kind == TurnKind::SubagentStop && config.user_level).then(|| format!("{source}.{own}"));
+    if let Some(plain) = &worker {
+        super::ended_workers::owe(&config.state_dir, plain);
+    }
     let config = match resolve_workspace(config, event.cwd.as_deref(), deadline) {
         Ok(config) => config,
-        Err(reply) => return reply,
+        Err(reply) => {
+            let Some(plain) = &worker else {
+                return reply;
+            };
+            let session = Session::new(config, deadline, source, None, false);
+            if !super::ended_workers::end_worker(&session, plain) {
+                return reply;
+            }
+            super::ended_workers::settled(&config.state_dir, plain);
+            return Reply::none(
+                "subagent_ended",
+                format!(
+                    "{}; subagent sessions ended in every repository",
+                    reply.detail
+                ),
+            );
+        }
     };
     let (own, parent) = enter_session(&config, source, own, parent, deadline);
     if Instant::now() >= deadline {
@@ -820,6 +841,9 @@ fn turn_event(
         TurnKind::Stop { failure, .. } => session.stop(&own, failure, prompt, false),
         TurnKind::SubagentStop => session.stop(&own, None, None, true),
     };
+    if let Some(plain) = worker.filter(|_| reply.coverage == "subagent_ended") {
+        super::ended_workers::settled(&config.state_dir, &plain);
+    }
     if let Some(transcript) = transcript.filter(|_| reply.coverage != "no_session") {
         let recorded = session.record_usage(&own, transcript.as_deref());
         reply.detail.push_str(&recorded);
