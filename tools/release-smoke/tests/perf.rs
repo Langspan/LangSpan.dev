@@ -5,19 +5,6 @@ use release_smoke::perf::{self, Ceiling};
 
 #[cfg(unix)]
 #[test]
-fn the_committed_ceilings_record_every_metric_and_enforce_none() {
-    let text = std::fs::read_to_string(perf::default_ceilings()).unwrap();
-    let rows = perf::ceilings(&text).unwrap();
-    let metrics: Vec<&str> = rows.iter().map(|row| row.metric.as_str()).collect();
-    assert_eq!(metrics, perf::METRICS);
-    assert!(
-        rows.iter()
-            .all(|row| !row.enforced && row.ceiling_ms.is_none())
-    );
-}
-
-#[cfg(unix)]
-#[test]
 fn a_metric_over_an_enforced_ceiling_fails_and_a_record_only_one_never_does() {
     let ms = std::time::Duration::from_millis;
     let limits = perf::ceilings("startup\t10\tenforced\nreplay\t10\trecord-only\n").unwrap();

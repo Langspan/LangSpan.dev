@@ -1,5 +1,5 @@
 # metric	ceiling ms or -	enforced|record-only
-# Record only until Linux, Windows and macOS CI baselines exist; see README.md.
-startup	-	record-only
-gate-checks	-	record-only
-replay	-	record-only
+# About 3x the slowest CI median (macOS, 11 Dec: 5, 93 and 4 ms); see README.md.
+startup	20	enforced
+gate-checks	300	enforced
+replay	15	enforced
