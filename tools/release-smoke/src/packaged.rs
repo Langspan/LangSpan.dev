@@ -649,6 +649,12 @@ impl Smoke {
         Ok(format!("{} line(s)", ran.stdout.lines().count()))
     }
 
+    fn two_sessions(&self) -> Result<String, String> {
+        let ran = self.cli(&["demo"], SLOW)?;
+        ran.require_success()?;
+        two_sessions_verdict(&ran.stdout)
+    }
+
     fn stop_daemon(&mut self) -> Result<String, String> {
         let Some(daemon) = self.daemon.as_mut() else {
             return Ok("not started".into());
@@ -683,8 +689,49 @@ impl Smoke {
         self.step("init", |smoke| smoke.init())?;
         self.step("land", |smoke| smoke.land())?;
         self.step("replay", |smoke| smoke.replay())?;
+        self.step("two-sessions", |smoke| smoke.two_sessions())?;
         Ok(())
     }
+}
+
+pub fn two_sessions_verdict(demo: &str) -> Result<String, String> {
+    let line = |number: &str| {
+        demo.lines()
+            .find(|line| line.trim_start().starts_with(number))
+            .unwrap_or("")
+    };
+    let expected = [
+        ("1.", "admitted", "alice's first edit was not admitted"),
+        (
+            "2.",
+            "refused",
+            "bob's edit of alice's held file was not refused",
+        ),
+        (
+            "4.",
+            "admitted",
+            "bob's edit after alice's hold ended was not admitted",
+        ),
+    ];
+    for (number, word, failure) in expected {
+        if !line(number).contains(word) {
+            return Err(format!("langspan demo: {failure}:\n{demo}"));
+        }
+    }
+    if !demo.contains("LangSpan coordination conflict") {
+        return Err(format!(
+            "langspan demo refused bob without the conflict notice the hook sends:\n{demo}"
+        ));
+    }
+    if !demo.contains("Removed the demo's coordinator and files") {
+        return Err(format!(
+            "langspan demo did not remove its coordinator and files:\n{demo}"
+        ));
+    }
+    Ok(
+        "alice admitted, bob refused on the same file, then admitted once alice's hold ended"
+            .into(),
+    )
 }
 
 pub fn run(options: &Options) -> Outcome {
