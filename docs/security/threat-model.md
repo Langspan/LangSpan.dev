@@ -2043,22 +2043,22 @@ name. The owner sets up:
 6. a check that release-please ignores the `vX.Y.Z-next.*` tags when it
    works out the next release;
 7. `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` as secrets of the `next`
-   environment, with the same values as the repository secrets.
+   environment and of the `release` environment, both limited to `main`, with
+   no repository copy (#1456), so no other branch's workflow can read the key.
 
 The `release tags` ruleset lets only the release app create, move or delete
 a tag `v*`, so `publish` creates the pre-release and its tag
 `vX.Y.Z-next.*` with a token of that app, for this repository's contents
 alone, and the workflow's own token can't. `evaluate` maps npm's `next`
-version to its commit through that tag, so the tag stays under the ruleset. `publish` reads the two secrets inside the `next` environment,
-where a secret of the environment replaces the repository secret of the same
-name. As repository secrets, any workflow run on any branch that a writer
-pushes can read the app's key and mint a token that creates or moves a `v*`
-tag. As secrets of `next`, only a job that enters the environment reads
-them, and only a run of `main` enters it. `release.yml` reads the same two
-names outside any environment, so the repository secrets stay until its jobs
-that use the app run in an environment restricted to `main` that holds them.
-Until then the environment secrets narrow nothing; they only let `next.yml`
-keep working when the repository secrets go.
+version to its commit through that tag, so the tag stays under the ruleset. `publish` reads the two secrets inside the `next` environment, and
+every `release.yml` job that mints the app's token reads them inside the
+`release` environment (#1456). Both environments admit only a run of
+`main`, and admins can't bypass that. As repository secrets, any workflow
+run on any branch that a writer pushes could read the app's key and mint a
+token that creates or moves a `v*` tag, so no repository copy exists: only
+a job that enters one of the two environments reads them.
+`tests/ci_workflows.rs` refuses a job that reads `secrets.RELEASE_APP_*`
+outside them.
 
 `next.yml`'s `evaluate` job refuses a run that would publish while `next`
 has any other branch policy, and a `policy_reviewed_through` run while

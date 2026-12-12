@@ -24,8 +24,10 @@ name: Release
 # release-please acts with a short-lived installation token of the project's
 # release GitHub App, so the release pull request's pull_request checks run
 # like any other pull request's. The app's private key (RELEASE_APP_PRIVATE_KEY)
-# is the only long-lived secret; it is used only to mint that token, in the
-# release-please job. No workflow runs on tags, so the tag starts nothing.
+# is the only long-lived secret. It and RELEASE_APP_ID are secrets of the
+# release environment alone, which only a run of main enters, with no
+# repository copy (#1456); every job that mints the token declares it. No
+# workflow runs on tags, so the tag starts nothing.
 #
 # Every job runs only in the public repository. In any other copy (the
 # private one this was written in, or a fork) the whole workflow is skipped.
@@ -42,6 +44,7 @@ jobs:
     name: Release pull request, tag and draft Release
     if: github.repository == 'Langspan/LangSpan.dev'
     runs-on: ubuntu-24.04
+    environment: release
     timeout-minutes: 10
     permissions: {}
     outputs:
@@ -169,6 +172,7 @@ jobs:
     needs: [release-please, release-pr-fixtures]
     if: github.repository == 'Langspan/LangSpan.dev' && needs.release-pr-fixtures.outputs.written == 'true'
     runs-on: ubuntu-24.04
+    environment: release
     timeout-minutes: 10
     permissions: {}
     env:
@@ -246,6 +250,7 @@ jobs:
       && needs.release-pr-fixtures.result == 'success'
       && (needs.release-pr-fixtures.outputs.written != 'true' || needs.release-pr-fixtures-push.result == 'success')
     runs-on: ubuntu-24.04
+    environment: release
     timeout-minutes: 5
     permissions: {}
     env:
@@ -286,6 +291,7 @@ jobs:
     needs: release-please
     if: github.repository == 'Langspan/LangSpan.dev'
     runs-on: ubuntu-24.04
+    environment: release
     timeout-minutes: 5
     permissions:
       contents: read # which pull request this push merged
@@ -596,6 +602,7 @@ jobs:
     needs: [release-please, release-fixtures]
     if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true' && needs.release-fixtures.outputs.patch == 'true'
     runs-on: ubuntu-24.04
+    environment: release
     timeout-minutes: 10
     permissions: {}
     env:
@@ -719,6 +726,7 @@ jobs:
     needs: [release-please, verify-published]
     if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-24.04
+    environment: release
     timeout-minutes: 10
     permissions:
       contents: read # download the release assets
