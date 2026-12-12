@@ -24,13 +24,14 @@ machete=0.10.1
 audit=0.23.0
 nextest=0.9.152
 llvm_cov=0.9.2
+mutants=27.1.0
 
 tools=" ${*:-cargo-deny cargo-machete cargo-audit cargo-nextest} "
 for tool in $tools; do
   case $tool in
-    cargo-deny | cargo-machete | cargo-audit | cargo-nextest | cargo-llvm-cov) ;;
+    cargo-deny | cargo-machete | cargo-audit | cargo-nextest | cargo-llvm-cov | cargo-mutants) ;;
     *)
-      echo "install-ci-tools.sh: no tool $tool; choose from cargo-deny cargo-machete cargo-audit cargo-nextest cargo-llvm-cov" >&2
+      echo "install-ci-tools.sh: no tool $tool; choose from cargo-deny cargo-machete cargo-audit cargo-nextest cargo-llvm-cov cargo-mutants" >&2
       exit 2
       ;;
   esac
@@ -123,3 +124,4 @@ build() {
 
 if wanted cargo-audit; then build cargo-audit "$audit"; fi
 if wanted cargo-llvm-cov; then build cargo-llvm-cov "$llvm_cov"; fi
+if wanted cargo-mutants; then build cargo-mutants "$mutants"; fi
