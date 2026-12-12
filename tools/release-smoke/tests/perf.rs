@@ -75,3 +75,44 @@ fn malformed_ceilings_are_refused_with_the_line_at_fault() {
         assert!(error.contains(wanted), "{text:?}: {error}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn the_committed_ceilings_enforce_every_metric_over_the_slowest_ci_median() {
+    let ms = std::time::Duration::from_millis;
+    let text = std::fs::read_to_string(perf::default_ceilings()).unwrap();
+    let rows = perf::ceilings(&text).unwrap();
+    let pinned: Vec<(&str, Option<u128>, bool)> = rows
+        .iter()
+        .map(|row| (row.metric.as_str(), row.ceiling_ms, row.enforced))
+        .collect();
+    assert_eq!(
+        pinned,
+        [
+            ("startup", Some(20), true),
+            ("gate-checks", Some(300), true),
+            ("replay", Some(15), true),
+        ],
+        "issue #1409: each ceiling is about 3x the slowest runner's median"
+    );
+    for (metric, slowest_ci_median) in [("startup", 5u64), ("gate-checks", 93), ("replay", 4)] {
+        let measured = perf::judge(metric, &[ms(slowest_ci_median)], &rows);
+        assert_eq!(
+            perf::over(&measured),
+            None,
+            "{metric} at {slowest_ci_median} ms"
+        );
+        let lowered: Vec<Ceiling> = rows
+            .iter()
+            .map(|row| Ceiling {
+                ceiling_ms: Some(u128::from(slowest_ci_median - 1)),
+                ..row.clone()
+            })
+            .collect();
+        let over = perf::over(&perf::judge(metric, &[ms(slowest_ci_median)], &lowered));
+        assert!(
+            over.is_some_and(|why| why.contains("over its enforced ceiling")),
+            "{metric}: a ceiling below the measured median must fail"
+        );
+    }
+}
