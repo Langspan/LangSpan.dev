@@ -783,9 +783,18 @@ mod unix {
         ))
     }
 
-    pub(super) fn stale_pass(epochs: &LinkEpochs, job: &Job) -> Option<Response> {
-        let _ = (epochs, &job.in_pass);
-        None
+    pub(super) fn stale_pass(state: &State, epochs: &LinkEpochs, job: &Job) -> Option<Response> {
+        let (workspace_id, epoch) = job.in_pass.as_ref()?;
+        (epochs.of(workspace_id) != *epoch).then(|| {
+            error(
+                job.request.request_id.clone(),
+                state.generation(),
+                ErrorCode::RemoteNotEnabled,
+                format!(
+                    "publication for {workspace_id} was turned off and on again during this pass; nothing was recorded"
+                ),
+            )
+        })
     }
 
     pub(super) fn turning_on(state: &State, command: &Command) -> Option<String> {

@@ -211,8 +211,8 @@ impl Owner {
         if self.graph_reader.is_none() {
             self.graph_reader = crate::graph::Index::open_reader(&parts.graph_path).ok();
         }
-        if let Some(refused) =
-            stale_report(parts.store.state(), &job).or_else(|| stale_pass(&parts.link_epochs, &job))
+        if let Some(refused) = stale_report(parts.store.state(), &job)
+            .or_else(|| stale_pass(parts.store.state(), &parts.link_epochs, &job))
         {
             let _ = job.reply.send(refused);
         } else if is_transfer(&job.request.command) {

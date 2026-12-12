@@ -262,7 +262,7 @@ fn a_remote_pass_that_a_re_enable_overtook_is_refused() {
         publish_as_branch: false,
         share_messages: false,
     };
-    let observed_in = |pass: (&str, u64)| {
+    let observed_in = |store: &Store, pass: (&str, u64)| {
         let (reply, _) = oneshot::channel();
         let job = Job {
             request: Request::new("observe", Command::Status),
@@ -272,7 +272,7 @@ fn a_remote_pass_that_a_re_enable_overtook_is_refused() {
             probed: None,
             in_pass: Some((pass.0.to_owned(), pass.1)),
         };
-        stale_pass(&epochs, &job).map(|response| response.outcome)
+        stale_pass(store.state(), &epochs, &job).map(|response| response.outcome)
     };
     let register = Command::WorkspaceRegister {
         workspace_id: "work".into(),
@@ -281,10 +281,10 @@ fn a_remote_pass_that_a_re_enable_overtook_is_refused() {
     run(&mut store, register);
     run(&mut store, enable(false));
     let pass = ("work", epochs.of("work"));
-    assert!(observed_in(pass).is_none());
+    assert!(observed_in(&store, pass).is_none());
     run(&mut store, enable(true));
     assert!(
-        observed_in(pass).is_none(),
+        observed_in(&store, pass).is_none(),
         "changing settings while on does not end a pass"
     );
     run(
@@ -295,9 +295,9 @@ fn a_remote_pass_that_a_re_enable_overtook_is_refused() {
     );
     run(&mut store, enable(false));
     assert!(matches!(
-        observed_in(pass),
+        observed_in(&store, pass),
         Some(Outcome::Error { code, .. }) if code == "remote_not_enabled"
     ));
-    assert!(observed_in(("work", epochs.of("work"))).is_none());
+    assert!(observed_in(&store, ("work", epochs.of("work"))).is_none());
     let _ = fs::remove_dir_all(&directory);
 }

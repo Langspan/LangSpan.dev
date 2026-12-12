@@ -461,7 +461,7 @@ impl LinkEpochs {
 }
 
 fn follow_link(entry: &mut Linked, link: &langspan_core::RemoteLink, epoch: u64) {
-    if !link.enabled {
+    if !link.enabled || entry.epoch != epoch {
         entry.baselines = Default::default();
         entry.epoch = epoch;
     }
