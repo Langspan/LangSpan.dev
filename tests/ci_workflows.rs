@@ -6160,6 +6160,47 @@ fn the_nightly_load_run_tests_main_once_and_reports_one_flake_issue() {
 }
 
 #[test]
+fn the_nightly_mutants_run_reports_survivors_in_the_last_days_rust_and_writes_nothing() {
+    let text = workflow("mutants.yml");
+    assert!(text.contains("  schedule:\n"));
+    assert!(text.contains("  workflow_dispatch:\n"));
+    assert!(text.contains("\npermissions: {}\n"));
+    assert!(
+        !text.contains("pull_request") && !text.contains("merge_group"),
+        "the owner kept mutation testing off the landing path (#1452)"
+    );
+    let mutants = job(&text, "mutants");
+    assert!(mutants.contains("          ref: main\n"));
+    assert!(mutants.contains("          fetch-depth: 0\n"));
+    assert!(mutants.contains("      contents: read\n"));
+    assert!(!mutants.contains("write"), "{mutants}");
+    assert!(mutants.contains(
+        "bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-mutants cargo-nextest\n"
+    ));
+    assert!(mutants.contains("since=$(git rev-list -1 --before=\"24 hours ago\" HEAD)"));
+    assert!(
+        mutants.contains("cargo mutants --in-diff \"$RUNNER_TEMP/day.diff\" --test-tool nextest")
+    );
+    assert!(
+        mutants.contains("0 | 2 | 3 | 124)"),
+        "survivors (2), timeouts (3) and the time budget (124) are reported, not failed"
+    );
+    assert!(mutants.contains("mutants.out/missed.txt"));
+    assert!(mutants.contains("actions/upload-artifact@"));
+}
+
+#[test]
+fn ci_builds_cargo_mutants_from_its_pinned_crates_io_release() {
+    let script = read("scripts/install-ci-tools.sh");
+    assert!(
+        script.contains("\nmutants=27.1.0\n"),
+        "cargo-mutants is not pinned"
+    );
+    assert!(script.contains("if wanted cargo-mutants; then build cargo-mutants \"$mutants\"; fi"));
+    assert!(script.contains("    cargo-deny | cargo-machete | cargo-audit | cargo-nextest | cargo-llvm-cov | cargo-mutants) ;;"));
+}
+
+#[test]
 fn decision_oracle_codeql_and_scorecard_cancel_only_superseded_pull_requests() {
     for (file, expected_group, expected_cancel) in [
         (

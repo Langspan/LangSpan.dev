@@ -1,0 +1,107 @@
+name: Mutants
+# Mutation testing of the Rust that changed on main in the last day (issue
+# #1452). cargo-mutants changes each changed function in turn (a return
+# value, an operator, a condition) and runs the tests: a change that no test
+# notices survives, which means a test that can no longer fail. The owner
+# kept it off the landing path (12 Dec): it runs nightly and only reports.
+# A busy day holds hundreds of mutants (574 on 12 Dec) and each costs a build
+# and the package's tests, so the budget covers a sample; cargo-mutants
+# shuffles them, so the sample differs night to night, and the summary says
+# how many were tested. Survivors, timeouts and a spent budget are listed in the run's
+# summary and its mutants.out artifact; the run fails only when cargo-mutants
+# itself cannot run (an unbuildable tree, or a baseline whose tests fail).
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+# No token permission: the job only reads the repository.
+permissions: {}
+env:
+  CARGO_INCREMENTAL: 0
+concurrency:
+  group: mutants
+  cancel-in-progress: false
+jobs:
+  mutants:
+    name: Mutants
+    runs-on: ${{ vars.LINUX_RUNNER || 'ubuntu-24.04' }}
+    # Building cargo-mutants, a baseline build and test run, then a build and
+    # the package's tests per mutant. The step below stops at 300 minutes so
+    # the report still uploads.
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+          fetch-depth: 0
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc --version
+      - name: Install cargo-mutants and the test runner
+        run: |
+          bash scripts/install-ci-tools.sh "$HOME/.cache/langspan-ci-tools" cargo-mutants cargo-nextest
+          echo "$HOME/.cache/langspan-ci-tools" >> "$GITHUB_PATH"
+      # The Rust sources of the workspace's crates that changed in the last
+      # 24 hours; test files are what the mutants are checked against, so they
+      # are not mutated.
+      - name: Diff the last day's Rust changes
+        id: diff
+        run: |
+          set -euo pipefail
+          since=$(git rev-list -1 --before="24 hours ago" HEAD)
+          if [ -z "$since" ]; then
+            since=$(git rev-list --max-parents=0 HEAD | tail -n 1)
+          fi
+          git diff "$since" HEAD -- 'src/*.rs' 'crates/*.rs' ':(exclude)crates/*/tests/*' > "$RUNNER_TEMP/day.diff"
+          if [ -s "$RUNNER_TEMP/day.diff" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Mutating the Rust changed in $since..$(git rev-parse --short HEAD)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No Rust source changed on main in the last day; nothing to mutate." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Mutate the changed code
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          set -uo pipefail
+          status=0
+          timeout 300m cargo mutants --in-diff "$RUNNER_TEMP/day.diff" --test-tool nextest \
+            --jobs 2 --timeout 600 || status=$?
+          {
+            echo "### Mutants"
+            if [ -f mutants.out/outcomes.json ]; then
+              python3 -I -B -c '
+          import json, sys
+          outcomes = json.load(open(sys.argv[1]))
+          for key in ("total_mutants", "caught", "missed", "timeout", "unviable"):
+              print(f"- {key.replace(\"_\", \" \")}: {outcomes.get(key, 0)}")
+          ' mutants.out/outcomes.json
+            fi
+            case $status in
+              0) echo "Every mutant was caught." ;;
+              2) echo "Survivors: no test failed when these changed." ;;
+              3) echo "Some mutants timed out; see mutants.out/timeout.txt." ;;
+              124) echo "The 300-minute budget ran out; the counts above cover the mutants tested." ;;
+            esac
+            if [ -s mutants.out/missed.txt ]; then
+              echo '```'
+              head -n 100 mutants.out/missed.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          case $status in
+            0 | 2 | 3 | 124) exit 0 ;;
+            *) echo "cargo mutants failed (exit $status)" >&2; exit "$status" ;;
+          esac
+      - name: Keep the report
+        if: always() && steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-out
+          path: mutants.out
+          if-no-files-found: ignore
+          retention-days: 14

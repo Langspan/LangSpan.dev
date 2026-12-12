@@ -80,7 +80,7 @@ Tuan Le’s **Stop → Stay → Feel → Finish → Send** gives a product story
 | Characterization testing | Capture behavior before refactoring; list known defects separately. | `crates/langspan-core/tests/replay.rs`. |
 | Differential testing | Replay identical inputs against baseline and candidate; explain each difference. | `crates/langspan-core/tests/decision_golden.rs`. |
 | Property-based testing | Generate inputs for a stated invariant; keep the seed and minimized case. | `tests/parser_properties.rs`. |
-| Mutation testing | Inject a wrong decision and confirm the intended assertion fails. | Convention: a reviewer checks the mutant is meaningful. |
+| Mutation testing | Inject a wrong decision and confirm the intended assertion fails. | Convention: a reviewer checks the mutant is meaningful. The nightly `mutants.yml` runs cargo-mutants on the last day's Rust changes and reports survivors without blocking a landing. |
 | Test integrity | Never weaken or suppress a check to turn it green. | `gate-checks test-integrity` and `.github/workflows/test-integrity.yml` escalate flagged changes to human review and record the findings. The `Test integrity` check fails until an `OWNER`, `MEMBER` or `COLLABORATOR` account (not the author) approves the current head commit (not required on the `main` ruleset until after the burst proof). The workflow adds the `tier-2` label when it exists in the repository and never removes it automatically. |
 | Oracle independence | Two agreeing implementations can share a defect. | Convention: a reviewer finds an observation outside shared code. |
 | Continuous regression detection | Compare successive candidates with retained baselines. | `tests/store_invariants.rs` for storage. |
