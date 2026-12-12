@@ -10,8 +10,9 @@ name: latest train
 #      main-red issue and no P0 or P1 issue is open;
 #   2. npm's `next` names an @next whose tag commit has releasable
 #      (feat, fix, perf, deps) commits since `latest` and no breaking change;
-#   3. that exact commit passed the scheduled Nightly DST, Fuzz and Load runs
-#      and Linux, Windows and macOS post-merge (scripts/green-sha.sh);
+#   3. that exact commit passed a scheduled or dispatched Nightly DST, Fuzz
+#      and Load run (soak dispatches the missing ones on the @next tag) and
+#      Linux, Windows and macOS post-merge (scripts/green-sha.sh);
 #   4. exactly one release pull request is open, based on a main commit that
 #      contains the @next commit, and nothing landed between them is
 #      releasable, breaking or a hosted policy change.
@@ -68,6 +69,7 @@ jobs:
       head: ${{ steps.gates.outputs.head }}
       next: ${{ steps.gates.outputs.next }}
       reason: ${{ steps.gates.outputs.reason }}
+      unsoaked: ${{ steps.gates.outputs.unsoaked }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,6 +99,32 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/latest-train.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The nightlies run on main's newest commit, which is rarely an @next one,
+  # so the train runs each missing soak on the @next tag itself; its run's
+  # commit is then exactly the @next commit, and a later train counts it.
+  # It changes no release state, so a dry run dispatches too.
+  soak:
+    name: Run the missing soak workflows on the @next commit
+    needs: evaluate
+    if: needs.evaluate.outputs.unsoaked != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # dispatch the soak runs
+    steps:
+      - name: Dispatch each missing soak run on the @next tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NEXT: ${{ needs.evaluate.outputs.next }}
+          UNSOAKED: ${{ needs.evaluate.outputs.unsoaked }}
+        run: |
+          set -euo pipefail
+          for workflow in $UNSOAKED; do
+            gh workflow run "$workflow" --ref "v$NEXT"
+            echo "Dispatched $workflow on v$NEXT." | tee -a "$GITHUB_STEP_SUMMARY"
+          done
 
   promote:
     name: Merge the release pull request

@@ -63,11 +63,16 @@ done < <(git log --format=%s "$released..$soaked")
 ! breaking "$released..$soaked" ||
   stop "a breaking change is in $released..$soaked; the owner releases a major or minor bump by hand"
 
+unsoaked=()
 for workflow in dst-nightly.yml fuzz.yml load.yml; do
-  runs=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?event=schedule&branch=main&head_sha=$soaked&status=success&per_page=1" \
-    --jq '.total_count')
-  [ "$runs" -gt 0 ] || stop "@next $soaked has no green scheduled $workflow run"
+  runs=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?head_sha=$soaked&status=success&per_page=100" \
+    --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")] | length')
+  [ "$runs" -gt 0 ] || unsoaked+=("$workflow")
 done
+if [ "${#unsoaked[@]}" -gt 0 ]; then
+  out unsoaked "${unsoaked[*]}"
+  stop "@next $soaked has not soaked in ${unsoaked[*]}: no green scheduled or dispatched run on that commit"
+fi
 [ "$(bash scripts/green-sha.sh "$soaked")" = true ] ||
   stop "@next $soaked lacks green Rust checks, Windows or macOS post-merge"
 
