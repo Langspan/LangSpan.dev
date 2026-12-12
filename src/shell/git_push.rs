@@ -96,10 +96,33 @@ const ALONE: &str = "run `git push` as a command of its own: no `&&`, `;`, `||`,
 pub(crate) fn git_push(command: &str) -> Result<Option<GitPush>, Refused> {
     // Without its line continuations, as Bash reads it: `git pu\⏎sh` pushes.
     let joined = command.replace("\\\n", "");
-    if !(joined.contains("git") && joined.contains("push")) {
+    if !may_name_a_push(&joined) {
         return Ok(None);
     }
     read(command, &joined, 0)
+}
+
+fn may_name_a_push(text: &str) -> bool {
+    let plain = unquoted(text);
+    let either = |word: &str| text.contains(word) || plain.contains(word);
+    either("git")
+        && (either("push")
+            || either("send-pack")
+            || text.to_ascii_lowercase().contains("alias")
+            || text.contains(['$', '`']))
+}
+
+fn unquoted(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' | '\'' | '\\' => {}
+            '$' if matches!(chars.peek(), Some('\'' | '"')) => {}
+            c => plain.push(c),
+        }
+    }
+    plain
 }
 
 fn read(command: &str, joined: &str, nesting: usize) -> Result<Option<GitPush>, Refused> {
@@ -126,11 +149,16 @@ fn read(command: &str, joined: &str, nesting: usize) -> Result<Option<GitPush>, 
         }
     }
     segments.retain(|segment| !segment.words.is_empty());
+    let named = names_a_push(joined) || names_a_push(&unquoted(joined));
+    for segment in &segments {
+        if let Some(why) = hidden_push(&segment.words, named, nesting) {
+            return Err(refuse(why));
+        }
+    }
     if !segments
         .iter()
         .any(|segment| push_at(command_words(&segment.words)).is_some())
     {
-        let named = names_a_push(joined);
         if segments
             .iter()
             .any(|segment| unread(&segment.words, named, segment.redirected_input))
@@ -290,20 +318,246 @@ fn sed_only_prints_lines(args: &[Word]) -> bool {
 
 /// Where `push` is in a `git …` command's words, past Git's own options.
 fn push_at(words: &[Word]) -> Option<usize> {
+    subcommand_at(words).filter(|&at| words.get(at).is_some_and(|word| word.text == "push"))
+}
+
+fn subcommand_at(words: &[Word]) -> Option<usize> {
     if !words.first().is_some_and(is_git) {
         return None;
     }
     let mut at = 1;
     while let Some(word) = words.get(at) {
         match word.text.as_str() {
-            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--config-env"
-            | "--super-prefix" => at += 2,
+            text if takes_a_value(text) => at += 2,
             text if text.starts_with('-') => at += 1,
-            "push" => return Some(at),
-            _ => return None,
+            _ => return Some(at),
         }
     }
     None
+}
+
+fn takes_a_value(option: &str) -> bool {
+    matches!(
+        option,
+        "-C" | "-c"
+            | "--git-dir"
+            | "--work-tree"
+            | "--namespace"
+            | "--config-env"
+            | "--super-prefix"
+    )
+}
+
+struct GitCall<'a> {
+    options: &'a [Word],
+    subcommand: &'a Word,
+    args: &'a [Word],
+}
+
+fn git_call(words: &[Word]) -> Option<GitCall<'_>> {
+    let (head, rest) = words.split_at_checked(subcommand_at(words)?)?;
+    let [subcommand, args @ ..] = rest else {
+        return None;
+    };
+    let [_git, options @ ..] = head else {
+        return None;
+    };
+    Some(GitCall {
+        options,
+        subcommand,
+        args,
+    })
+}
+
+fn has_word(text: &str, word: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| token == word)
+}
+
+const CONFIG_PUSH: &str = "this `git` command sets an alias or a command through `-c`, `--config-env` or `GIT_CONFIG_*`, which may push where LangSpan cannot check";
+const RUNS_A_COMMAND: &str = "this `git` command runs another command (`submodule foreach`, `rebase --exec`, `bisect run`, `filter-branch` or `difftool --extcmd`) that may push, or whose text LangSpan does not know; quote that command in single quotes so it holds no expansion, and run any push on its own";
+const EXPANDED_SUBCOMMAND: &str = "this `git` command's subcommand is an expansion (`$`, a backquote or a substitution) whose value LangSpan does not know, so it may push; write the subcommand out";
+const ALIAS_PUSH: &str = "this command defines an alias that runs `git` or a Git alias that may push, which LangSpan cannot follow; run the Git command it stands for";
+const PLUMBING_PUSH: &str = "this command pushes with `git send-pack` or `git http-push`, which LangSpan cannot check; use `git push`";
+const FILTERS: [&str; 7] = [
+    "--env-filter",
+    "--tree-filter",
+    "--index-filter",
+    "--parent-filter",
+    "--msg-filter",
+    "--commit-filter",
+    "--tag-name-filter",
+];
+
+fn hidden_push(words: &[Word], named: bool, nesting: usize) -> Option<&'static str> {
+    let command = command_words(words);
+    let prefix = words.get(..words.len() - command.len()).unwrap_or_default();
+    let [program, args @ ..] = command else {
+        return None;
+    };
+    if program.text == "alias" {
+        return args
+            .iter()
+            .any(|arg| {
+                arg.expanded
+                    || arg
+                        .text
+                        .split_once('=')
+                        .is_some_and(|(_, value)| has_word(&unquoted(value), "git"))
+            })
+            .then_some(ALIAS_PUSH);
+    }
+    if matches!(
+        program.text.rsplit('/').next(),
+        Some("git-send-pack" | "git-http-push")
+    ) {
+        return Some(PLUMBING_PUSH);
+    }
+    if !is_git(program) {
+        let name = program.text.rsplit('/').next().unwrap_or_default();
+        if ["echo", "printf", "grep", "rg"].contains(&name) || DATA_ONLY.contains(&name) {
+            return None;
+        }
+        let mut rest = args;
+        while let [word, after @ ..] = rest {
+            if is_git(word)
+                && let Some(why) = hidden_push(rest, named, nesting)
+            {
+                return Some(why);
+            }
+            rest = after;
+        }
+        return None;
+    }
+    let call = git_call(command)?;
+    if call.subcommand.text == "push" {
+        return None;
+    }
+    if prefix.iter().any(sets_git_config_from_env) {
+        return Some(CONFIG_PUSH);
+    }
+    let mut options = call.options.iter();
+    while let Some(option) = options.next() {
+        let setting = match option.text.as_str() {
+            "-c" => options.next().map(|value| (value, false)),
+            "--config-env" => options.next().map(|value| (value, true)),
+            text if text.starts_with("--config-env=") => Some((option, true)),
+            text if takes_a_value(text) => {
+                options.next();
+                None
+            }
+            _ => None,
+        };
+        if let Some((setting, from_env)) = setting
+            && config_may_push(setting, from_env, named)
+        {
+            return Some(CONFIG_PUSH);
+        }
+    }
+    if call.subcommand.expanded {
+        return Some(EXPANDED_SUBCOMMAND);
+    }
+    let runs = |words: &[Word]| runs_a_push(words, nesting).then_some(RUNS_A_COMMAND);
+    let runs_any = |commands: Vec<Word>| {
+        commands
+            .iter()
+            .find_map(|word| runs(std::slice::from_ref(word)))
+    };
+    let args = call.args;
+    match call.subcommand.text.as_str() {
+        "send-pack" | "http-push" => Some(PLUMBING_PUSH),
+        "submodule" => {
+            let foreach: Vec<Word> = args
+                .iter()
+                .skip_while(|word| word.text != "foreach")
+                .skip(1)
+                .skip_while(|word| matches!(word.text.as_str(), "--recursive" | "-q" | "--quiet"))
+                .cloned()
+                .collect();
+            runs(&foreach)
+        }
+        "bisect" => match args {
+            [run, command @ ..] if run.text == "run" => runs(command),
+            _ => None,
+        },
+        "rebase" => runs_any(option_commands(args, &["-x", "--exec"], Some("-x"))),
+        "difftool" => runs_any(option_commands(args, &["-x", "--extcmd"], Some("-x"))),
+        "filter-branch" => runs_any(option_commands(args, &FILTERS, None)),
+        "config" => {
+            let mut after_key = args
+                .iter()
+                .skip_while(|word| !word.text.to_ascii_lowercase().starts_with("alias."));
+            after_key.next()?;
+            after_key
+                .any(|word| {
+                    let value = unquoted(&word.text);
+                    word.expanded || value.starts_with('!') || has_word(&value, "push")
+                })
+                .then_some(ALIAS_PUSH)
+        }
+        _ => None,
+    }
+}
+
+fn sets_git_config_from_env(word: &Word) -> bool {
+    let Some((name, value)) = word.text.split_once('=') else {
+        return false;
+    };
+    name.starts_with("GIT_CONFIG")
+        && (word.expanded
+            || value.to_ascii_lowercase().contains("alias.")
+            || has_word(&unquoted(value), "push"))
+}
+
+fn config_may_push(setting: &Word, from_env: bool, named: bool) -> bool {
+    let text = setting
+        .text
+        .strip_prefix("--config-env=")
+        .unwrap_or(&setting.text);
+    let (key, value) = text.split_once('=').unwrap_or((text, ""));
+    let alias = key.to_ascii_lowercase().starts_with("alias.");
+    let unknown = setting.expanded && (named || !key.contains('.'));
+    alias || unknown || (from_env && named) || has_word(&unquoted(value), "push")
+}
+
+fn option_commands(args: &[Word], names: &[&str], glued: Option<&str>) -> Vec<Word> {
+    let mut found = Vec::new();
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        let text = word.text.as_str();
+        if names.contains(&text) {
+            found.extend(words.next().cloned());
+        } else if let Some(value) = names
+            .iter()
+            .find_map(|name| text.strip_prefix(name)?.strip_prefix('='))
+            .or_else(|| {
+                glued
+                    .and_then(|short| text.strip_prefix(short))
+                    .filter(|value| !value.is_empty())
+            })
+        {
+            found.push(Word {
+                text: value.to_owned(),
+                expanded: word.expanded,
+            });
+        }
+    }
+    found
+}
+
+fn runs_a_push(words: &[Word], nesting: usize) -> bool {
+    if words.is_empty() {
+        return false;
+    }
+    if nesting >= MAX_NESTING || words.iter().any(|word| word.expanded) {
+        return true;
+    }
+    let text = words
+        .iter()
+        .map(|word| word.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    may_name_a_push(&text) && !matches!(read(&text, &text, nesting + 1), Ok(None))
 }
 
 const NAMES: &str = "-u, -q, -v, --tags, --[no-]follow-tags, --atomic, --[no-]progress";
@@ -935,5 +1189,179 @@ mod tests {
         }
         let long = format!("git push origin {}", "a".repeat(MAX_GIT_COMMAND_BYTES));
         assert!(git_push(&long).unwrap_err().0.contains("longer"));
+    }
+}
+
+#[cfg(test)]
+mod issue_1412 {
+    use super::*;
+
+    fn missed(commands: &[&str]) -> Vec<String> {
+        commands
+            .iter()
+            .filter(|command| git_push(command) == Ok(None))
+            .map(|command| format!("missed: {command}"))
+            .collect()
+    }
+
+    fn allowed(commands: &[&str]) -> Vec<String> {
+        commands
+            .iter()
+            .filter(|command| git_push(command).is_ok())
+            .map(|command| format!("not refused: {command}"))
+            .collect()
+    }
+
+    #[test]
+    fn a_push_split_by_quotes_or_ansi_c_quoting_is_read_as_the_push_it_runs() {
+        let mut wrong = Vec::new();
+        for (split, plain) in [
+            ("g\"\"it push", "git push"),
+            ("git p\"\"ush", "git push"),
+            ("g''it push origin main", "git push origin main"),
+            ("git pu''sh origin main", "git push origin main"),
+            ("g\\it push origin main", "git push origin main"),
+            ("git p\"u\"sh -u origin HEAD", "git push -u origin HEAD"),
+            ("git $'push' origin main", "git push origin main"),
+            ("g$'it' push", "git push"),
+        ] {
+            match git_push(split) {
+                Ok(Some(push)) if push == git_push(plain).unwrap().unwrap() => {}
+                other => wrong.push(format!("{split}: {other:?}")),
+            }
+        }
+        wrong.extend(allowed(&[
+            "nohup git $'push'",
+            "true && g\"\"it push",
+            "cd x && git p''ush origin main",
+        ]));
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn git_subcommands_that_run_a_command_are_read_as_commands() {
+        let wrong = allowed(&[
+            "git submodule foreach git push",
+            "git submodule foreach --recursive 'git push'",
+            "git submodule --quiet foreach 'git push origin HEAD'",
+            "git -C repo submodule foreach git push",
+            "git rebase --exec 'git push' HEAD~1",
+            "git rebase --exec='git push' HEAD~1",
+            "git rebase -x 'git push' HEAD~1",
+            "git rebase -x'git push' HEAD~1",
+            "git rebase -i -x \"sh -c 'git push'\" main",
+            "git -C repo rebase -x 'git push'",
+            "git -C repo -c user.name=x rebase --exec 'git push' main",
+            "git --no-pager -C repo rebase -x 'g\"\"it push'",
+            "git bisect run git push",
+            "git bisect run sh -c 'git push'",
+            "git -C repo bisect run git push",
+            "git filter-branch --tree-filter 'git push' HEAD",
+            "git filter-branch --env-filter='git push' HEAD",
+            "git difftool -x 'git push' HEAD",
+            "git -C repo difftool --extcmd='git push' HEAD",
+            "git rebase -x \"$CMD\" HEAD~1",
+            "git submodule foreach \"$CMD\" # push",
+        ]);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn inline_git_config_that_defines_an_alias_or_a_pushing_command_is_refused() {
+        let wrong = allowed(&[
+            "git -c alias.x=push x",
+            "git -c alias.x='!git push' x",
+            "git -c Alias.P=push p origin main",
+            "git -C repo -c alias.x=push x",
+            "nohup git -c alias.p=push p",
+            "git --config-env=alias.x=V x",
+            "git --config-env alias.x=V x",
+            "git -c core.pager='git push' log",
+            "git -c core.sshCommand='git push' fetch",
+            "git -c core.editor=\"sh -c 'git push'\" commit",
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0=push git p",
+            "env GIT_CONFIG_PARAMETERS=\"'alias.p'='push'\" git p",
+            "git config alias.p push && git p",
+            "git config --global alias.p '!git push'",
+            "git config set alias.p push",
+            "git config --add Alias.p \"push --tags\"",
+        ]);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_git_subcommand_held_in_an_expansion_is_refused() {
+        let wrong = allowed(&[
+            "p=push; git $p",
+            "git $p origin main",
+            "git \"$P\" # push",
+            "nohup git \"$P\" # push",
+            "git \"$SUB\"",
+            "git ${SUB}",
+            "git -C repo \"$SUB\" origin main",
+            "git `echo pu`sh",
+            "git $(echo push)",
+            "git $'pu\\x73h'",
+        ]);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn shell_aliases_and_plumbing_that_push_are_refused() {
+        let wrong = allowed(&[
+            "alias g=git; g push",
+            "alias g='git push'; g",
+            "alias p=\"git $X\"; p push",
+            "f() { git \"$@\"; }; f push",
+            "git send-pack origin main",
+            "git -C repo send-pack origin refs/heads/main",
+            "git http-push https://example.com/r.git main",
+            "/usr/libexec/git-core/git-send-pack origin main",
+        ]);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn ordinary_commands_that_mention_push_or_hold_expansions_still_pass() {
+        let mut wrong: Vec<String> = [
+            "git commit -m 'g\"\"it push later'",
+            "git commit -m \"don't git pu''sh yet\"",
+            "git commit -m \"docs: explain git -c alias.x=push x\"",
+            "git commit -m 'run git rebase -x \"git push\" by hand'",
+            "git commit -m \"$MSG\"",
+            "git commit -m \"$MSG\" --author \"$AUTHOR\"",
+            "git commit -F \"$TMP/msg\"",
+            "git log \"$RANGE\" --grep=push",
+            "git diff \"$BASE\"...HEAD -- src/shell/git_push.rs",
+            "git add \"$FILE\"",
+            "git -C \"$DIR\" status",
+            "git -c user.name=\"$NAME\" commit -m x",
+            "git -c core.pager=cat log --grep=push",
+            "git -c push.default=current status",
+            "git config push.default current",
+            "git config --get alias.co",
+            "git config alias.co checkout",
+            "git rebase --onto main HEAD~2",
+            "git rebase -i main",
+            "git submodule update --init --recursive",
+            "git submodule foreach git status",
+            "git rebase -x 'cargo test' main",
+            "git bisect start",
+            "git bisect run cargo test --test git_push",
+            "gh pr comment 1 --body 'g\"\"it push failed'",
+            "gh issue comment 1412 --body \"git rebase -x 'git push' now refused\"",
+            "grep -rn \"git pu''sh\" docs",
+            "echo \"git $'push'\"",
+            "printf '%s\\n' \"alias g=git; g push\"",
+            "rg -n 'send-pack' src",
+            "alias ll='ls -l'",
+            "cargo nextest run -E 'test(/issue_1412/)'",
+        ]
+        .into_iter()
+        .filter(|command| git_push(command) != Ok(None))
+        .map(|command| format!("{command}: {:?}", git_push(command)))
+        .collect();
+        wrong.extend(missed(&["git push"]));
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

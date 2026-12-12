@@ -712,6 +712,26 @@ impl Lexer {
                 }
                 None => {}
             },
+            '$' if self.peek(0) == Some('\'') => {
+                let body: String = self
+                    .chars
+                    .iter()
+                    .skip(self.at + 1)
+                    .take_while(|&&c| c != '\'')
+                    .collect();
+                let escapes_are_not_decoded = body.contains('\\');
+                if escapes_are_not_decoded {
+                    word.expanded = true;
+                    self.dollar(false)?;
+                } else {
+                    let end = self.at + 1 + body.chars().count();
+                    if end >= self.chars.len() {
+                        return Err("an unterminated quote");
+                    }
+                    word.text.push_str(&body);
+                    self.at = end + 1;
+                }
+            }
             '$' => {
                 word.expanded = true;
                 self.dollar(false)?;
