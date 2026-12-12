@@ -1150,3 +1150,30 @@ fn unknown_commands_and_unreadable_inputs_fail_closed() {
         empty.all()
     );
 }
+
+#[test]
+fn no_test_here_gives_the_parse_engine_a_deadline_a_slow_host_can_run_out() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test_integrity_cli.rs");
+    let source = std::fs::read_to_string(&path).expect("read tests/test_integrity_cli.rs");
+    let mut short = Vec::new();
+    for (at, _) in source.match_indices("\"--deadline\",") {
+        let rest = source[at + "\"--deadline\",".len()..].trim_start();
+        let Some(value) = rest.strip_prefix('"').and_then(|v| v.split('"').next()) else {
+            continue;
+        };
+        if let Ok(seconds) = value.parse::<f64>()
+            && seconds > 0.0
+            && seconds < 60.0
+        {
+            let line = source[..at].matches('\n').count() + 1;
+            short.push(format!("line {line}: --deadline {value}"));
+        }
+    }
+    assert!(
+        short.is_empty(),
+        "issue #1471: a parse engine given under 60 s can time out on a loaded runner and drop \
+         its findings, so the test passes or fails with the host's speed. Pass `0` to test the \
+         timeout itself, or a deadline of at least 60 s:\n{}",
+        short.join("\n")
+    );
+}
