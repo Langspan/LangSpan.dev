@@ -410,6 +410,17 @@ impl Smoke {
                 missing.join(", ")
             ));
         }
+        let extra = contents::unexpected(
+            &contents::names(&entries),
+            &format!("{stem}/"),
+            ARCHIVE_REQUIRED,
+        );
+        if !extra.is_empty() {
+            return Err(format!(
+                "the release archive {name} holds {}, outside its allowlist (ARCHIVE_REQUIRED in tools/release-smoke/src/contents.rs); drop it from the archive, or add it to the list if it ships on purpose",
+                extra.join(", ")
+            ));
+        }
         let binary = format!("{stem}/langspan");
         if let Some(mode) = contents::not_executable_by_all(&entries, &binary) {
             return Err(format!(
@@ -469,6 +480,14 @@ impl Smoke {
                 "the npm tarball {} lacks {}",
                 self.tarball.display(),
                 missing.join(", ")
+            ));
+        }
+        let extra = contents::unexpected(&listing, "", NPM_REQUIRED);
+        if !extra.is_empty() {
+            return Err(format!(
+                "the npm tarball {} holds {}, outside its allowlist (NPM_REQUIRED in tools/release-smoke/src/contents.rs); drop it from packaging/npm (stage.js or package.json `files`), or add it to the list if it ships on purpose",
+                self.tarball.display(),
+                extra.join(", ")
             ));
         }
         Ok(format!("sha256 {}", sha256(&self.tarball)?))
