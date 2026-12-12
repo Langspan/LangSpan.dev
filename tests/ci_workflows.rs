@@ -5974,10 +5974,15 @@ fn every_release_publishes_to_npm_only_after_its_versions_match_the_tag() {
 fn only_the_latest_train_merges_pull_requests_at_the_evaluated_head() {
     for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
         let path = entry.unwrap().path();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("--admin"),
+            "{} merges past main's rules",
+            path.display()
+        );
         if path.file_name().unwrap() == "latest-train.yml" {
             continue;
         }
-        let text = fs::read_to_string(&path).unwrap();
         for operation in [
             "gh pr merge",
             "enablePullRequestAutoMerge",
