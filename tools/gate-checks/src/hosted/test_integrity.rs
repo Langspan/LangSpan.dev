@@ -3,6 +3,7 @@ mod filters;
 mod git;
 mod json;
 mod model;
+mod reviewers;
 
 use crate::py;
 use engine::{Evaluation, Finding};
@@ -740,6 +741,21 @@ fn approving_humans(reviews: &J, head_sha: &str, author: &str) -> Result<Vec<Str
     Ok(approvers)
 }
 
+#[allow(dead_code)]
+fn approving_apps(
+    _reviews: &J,
+    _head_sha: &str,
+    _author: &str,
+    _apps: &[(&str, u64)],
+) -> Result<Vec<String>, String> {
+    Ok(vec![])
+}
+
+#[allow(dead_code)]
+fn app_scope(_kinds: &[String], _changed: &[String], _hosted: &[String]) -> Result<(), String> {
+    Err("not implemented".into())
+}
+
 fn approval(io: &mut Io, args: &[String]) -> i32 {
     let (mut head_sha, mut author, mut reviews_path) = (None, None, None);
     let mut index = 0;
@@ -941,6 +957,160 @@ pub fn main(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value, json};
+
+    const APP: &str = "langspan-reviewer[bot]";
+    const APPS: &[(&str, u64)] = &[(APP, 4242)];
+    const GOLDEN: &str = "changed_golden_file";
+
+    fn bot() -> Value {
+        json!({"type": "Bot", "login": APP, "id": 4242})
+    }
+
+    fn review(sha: &str, user: Value, state: &str, association: &str) -> J {
+        let value = json!({
+            "commit_id": sha, "user": user, "state": state, "author_association": association
+        });
+        json::loads(&value.to_string()).expect("valid review JSON")
+    }
+
+    fn scope(kinds: &[&str], changed: &[&str]) -> Result<(), String> {
+        let strings = |items: &[&str]| items.iter().copied().map(String::from).collect::<Vec<_>>();
+        app_scope(
+            &strings(kinds),
+            &strings(changed),
+            &strings(&["tools/gate-checks", "scripts/check.sh"]),
+        )
+    }
+
+    #[test]
+    fn app_approves_golden_only() {
+        let sha = "a".repeat(40);
+        let reviews = J::List(vec![review(&sha, bot(), "APPROVED", "NONE")]);
+        assert_eq!(
+            approving_apps(&reviews, &sha, "author", APPS),
+            Ok(vec![APP.into()])
+        );
+        assert_eq!(scope(&[GOLDEN, GOLDEN], &["tests/golden/x.txt"]), Ok(()));
+    }
+
+    #[test]
+    fn app_scope_accepts_hosted_directory_name_prefixes() {
+        for path in ["tools/gate-checks-other/x", "tools/gate-checksX/a"] {
+            assert_eq!(scope(&[GOLDEN], &[path]), Ok(()), "{path}");
+        }
+    }
+
+    #[test]
+    fn app_scope_requires_only_golden_findings() {
+        let changed = ["tests/golden/x.txt"];
+        for kind in [
+            "removed_test",
+            "removed_assertion",
+            "deleted_test_file",
+            "renamed_test_file",
+            "new_ignore_marker",
+            "new_cfg_gate",
+            "renamed_into_quarantine",
+            "renamed_into_filter",
+            "changed_ci_or_selection",
+            "parse_engine_incomplete",
+            "unknown_kind",
+        ] {
+            assert!(scope(&[kind], &changed).is_err(), "{kind}");
+        }
+        assert!(scope(&[GOLDEN, "removed_assertion"], &changed).is_err());
+        assert!(scope(&[], &changed).is_err());
+    }
+
+    #[test]
+    fn app_scope_refuses_hosted_policy_changes() {
+        for path in [
+            "tools/gate-checks/src/hosted/test_integrity.rs",
+            "scripts/check.sh",
+            ".langspan/promotion.json",
+        ] {
+            assert!(
+                scope(&[GOLDEN], &["tests/golden/x.txt", path]).is_err(),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn app_requires_listed_identity_current_head_and_non_author() {
+        let sha = "a".repeat(40);
+        let stale = "b".repeat(40);
+        for (user, commit, author) in [
+            (
+                json!({"type":"Bot", "login":"other[bot]", "id":7000}),
+                &sha,
+                "author",
+            ),
+            (
+                json!({"type":"Bot", "login":APP, "id":9999}),
+                &sha,
+                "author",
+            ),
+            (
+                json!({"type":"Bot", "login":"Langspan-Reviewer[bot]", "id":4242}),
+                &sha,
+                "author",
+            ),
+            (
+                json!({"type":"User", "login":"langspan-reviewer", "id":4242}),
+                &sha,
+                "author",
+            ),
+            (
+                json!({"type":"User", "login":APP, "id":4242}),
+                &sha,
+                "author",
+            ),
+            (json!({"type":"Bot", "login":APP}), &sha, "author"),
+            (bot(), &stale, "author"),
+            (bot(), &sha, APP),
+        ] {
+            let reviews = J::List(vec![review(commit, user, "APPROVED", "NONE")]);
+            assert_eq!(
+                approving_apps(&reviews, &sha, author, APPS),
+                Ok(vec![]),
+                "{reviews:?}, author {author}"
+            );
+        }
+    }
+
+    #[test]
+    fn app_approval_can_be_revoked() {
+        let sha = "a".repeat(40);
+        for state in ["CHANGES_REQUESTED", "DISMISSED"] {
+            let reviews = J::List(vec![
+                review(&sha, bot(), "APPROVED", "NONE"),
+                review(&sha, bot(), state, "NONE"),
+            ]);
+            assert_eq!(
+                approving_apps(&reviews, &sha, "author", APPS),
+                Ok(vec![]),
+                "{state}"
+            );
+        }
+    }
+
+    #[test]
+    fn human_approval_counts_only_eligible_collaborators() {
+        let sha = "a".repeat(40);
+        let user = |login| json!({"type": "User", "login": login});
+        let reviews = J::List(vec![
+            review(&sha, user("reviewer"), "APPROVED", "COLLABORATOR"),
+            review(&sha, user("outsider"), "APPROVED", "NONE"),
+            review(&sha, user("author"), "APPROVED", "COLLABORATOR"),
+            review(&sha, bot(), "APPROVED", "COLLABORATOR"),
+        ]);
+        assert_eq!(
+            approving_humans(&reviews, &sha, "author"),
+            Ok(vec!["reviewer".into()])
+        );
+    }
 
     #[test]
     fn counts_requires_every_summary_green() {
