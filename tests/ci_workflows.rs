@@ -7770,7 +7770,18 @@ esac
 fn every_job_that_reads_the_release_app_key_runs_in_a_main_only_environment() {
     let mut readers = Vec::new();
     let mut wrong = Vec::new();
-    for (name, wanted) in [("release.yml", "release"), ("next.yml", "next")] {
+    let mut names: Vec<_> = fs::read_dir(root().join(".github/workflows"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
+        .collect();
+    names.sort();
+    for name in &names {
+        let wanted = if name == "next.yml" {
+            "next"
+        } else {
+            "release"
+        };
         let text = workflow(name);
         let (_, jobs) = text.split_once("\njobs:\n").expect("a jobs map");
         let ids = jobs.lines().filter_map(|line| {
@@ -7789,7 +7800,7 @@ fn every_job_that_reads_the_release_app_key_runs_in_a_main_only_environment() {
             }
         }
     }
-    assert_eq!(readers.len(), 6, "{readers:?}");
+    assert_eq!(readers.len(), 7, "{readers:?}");
     assert!(
         wrong.is_empty(),
         "issue #1456: the release app's key lives only in main-limited environments:\n{}",
