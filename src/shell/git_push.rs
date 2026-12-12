@@ -7,7 +7,9 @@
 //! words a dry run could not repeat exactly or safely, is an error: the
 //! hook refuses it with what to run instead.
 
-use super::git_commands::{Lexer, MAX_GIT_COMMAND_BYTES, MAX_NESTING, Word, command_words};
+use super::git_commands::{
+    Command, Lexer, MAX_GIT_COMMAND_BYTES, MAX_NESTING, Word, command_words,
+};
 use std::path::PathBuf;
 
 /// The only options a hooked `git push` may have. None takes a value, so no
@@ -149,7 +151,7 @@ fn read(command: &str, joined: &str, nesting: usize) -> Result<Option<GitPush>, 
         }
     }
     segments.retain(|segment| !segment.words.is_empty());
-    let named = names_a_push(joined) || names_a_push(&unquoted(joined));
+    let named = names_a_push_outside_stored_messages(joined, &segments);
     for segment in &segments {
         if let Some(why) = hidden_push(&segment.words, named, nesting) {
             return Err(refuse(why));
@@ -185,6 +187,85 @@ fn read(command: &str, joined: &str, nesting: usize) -> Result<Option<GitPush>, 
 
 fn is_git(word: &Word) -> bool {
     word.text == "git" || word.text.ends_with("/git")
+}
+
+fn names_a_push_outside_stored_messages(joined: &str, segments: &[Command]) -> bool {
+    let mut text = joined.to_owned();
+    if !segments
+        .iter()
+        .any(|segment| segment.piped && runs_its_input(&segment.words))
+    {
+        for message in segments.iter().flat_map(stored_messages) {
+            if let Some(at) = text.find(message) {
+                text.replace_range(at..at + message.len(), " ");
+            }
+        }
+    }
+    names_a_push(&text) || names_a_push(&unquoted(&text))
+}
+
+fn stored_messages(segment: &Command) -> Vec<&str> {
+    let words = &segment.words;
+    let Some(call) = git_call(words) else {
+        return Vec::new();
+    };
+    let only_directories = call.options.chunks(2).all(|pair| match pair {
+        [option, directory] => option.literal() == Some("-C") && !directory.expanded,
+        _ => false,
+    });
+    if !only_directories || !matches!(call.subcommand.literal(), Some("commit" | "tag")) {
+        return Vec::new();
+    }
+    let mut messages = Vec::new();
+    let mut args = call.args.iter();
+    while let Some(arg) = args.next() {
+        let Some(text) = arg.literal() else {
+            continue;
+        };
+        if text == "--" {
+            break;
+        }
+        let value_follows = text == "--message"
+            || (text.len() >= 2
+                && text.starts_with('-')
+                && !text.starts_with("--")
+                && text.ends_with('m')
+                && text
+                    .get(1..)
+                    .is_some_and(|flags| flags.bytes().all(|b| b.is_ascii_alphabetic())));
+        if value_follows {
+            if let Some(message) = args.next().and_then(Word::literal) {
+                messages.push(message);
+            }
+        } else if let Some(message) = text
+            .strip_prefix("--message=")
+            .or_else(|| text.strip_prefix("-m"))
+        {
+            messages.push(message);
+        } else if matches!(text, "-F" | "--file") {
+            if args.next().and_then(Word::literal) == Some("-") {
+                messages.extend(segment.quoted_heredocs.iter().map(String::as_str));
+            }
+        } else if matches!(text, "-F-" | "--file=-") {
+            messages.extend(segment.quoted_heredocs.iter().map(String::as_str));
+        }
+    }
+    messages.retain(|message| !message.is_empty());
+    messages
+}
+
+fn runs_its_input(words: &[Word]) -> bool {
+    let [program, args @ ..] = command_words(words) else {
+        return false;
+    };
+    if program.expanded {
+        return true;
+    }
+    let name = program.text.rsplit('/').next().unwrap_or_default();
+    let interpreter = INTERPRETERS
+        .contains(&name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'))
+        && !(name == "sed" && sed_only_prints_lines(args));
+    interpreter || COMMAND_RUNNERS.contains(&name) || name.starts_with('-')
 }
 
 /// Whether the words `git` and `push` appear, in `text`.

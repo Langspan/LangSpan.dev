@@ -496,6 +496,8 @@ pub(super) struct Command {
     pub(super) words: Vec<Word>,
     pub(super) substituted: Vec<String>,
     pub(super) redirected_input: bool,
+    pub(super) piped: bool,
+    pub(super) quoted_heredocs: Vec<String>,
 }
 
 pub(super) struct Lexer {
@@ -503,7 +505,8 @@ pub(super) struct Lexer {
     at: usize,
     /// Heredoc delimiters whose bodies start after the current line: the
     /// delimiter, `<<-`, and whether it is quoted (the body not expanded).
-    pending: Vec<(String, bool, bool)>,
+    pending: Vec<(String, bool, bool, Option<usize>)>,
+    quoted_bodies: Vec<(usize, String)>,
     /// How many substitutions the lexer is inside.
     depth: usize,
     /// The text of each outermost substitution, unquoted heredoc bodies'
@@ -517,6 +520,7 @@ impl Lexer {
             chars: command.chars().collect(),
             at: 0,
             pending: Vec::new(),
+            quoted_bodies: Vec::new(),
             depth: 0,
             substituted: Vec::new(),
         }
@@ -613,10 +617,12 @@ impl Lexer {
                     if segments.last().is_some_and(|last| !last.words.is_empty()) {
                         segments.push(Command {
                             redirected_input: pipe,
+                            piped: pipe,
                             ..Command::default()
                         });
                     } else if pipe && let Some(last) = segments.last_mut() {
                         last.redirected_input = true;
+                        last.piped = true;
                     }
                 }
                 '\\' if self.peek(1) == Some('\n') => self.at += 2,
@@ -629,6 +635,9 @@ impl Lexer {
                     end_word(&mut segments, &mut word);
                     self.at += 2;
                     self.heredoc_delimiter()?;
+                    if let Some(heredoc) = self.pending.last_mut() {
+                        heredoc.3 = Some(segments.len().saturating_sub(1));
+                    }
                     if let Some(segment) = segments.last_mut() {
                         segment.redirected_input = true;
                     }
@@ -672,6 +681,11 @@ impl Lexer {
         for (owner, text) in owners.into_iter().zip(self.substituted) {
             if let Some(command) = segments.get_mut(owner) {
                 command.substituted.push(text);
+            }
+        }
+        for (owner, body) in self.quoted_bodies {
+            if let Some(command) = segments.get_mut(owner) {
+                command.quoted_heredocs.push(body);
             }
         }
         segments.retain(|command| !command.words.is_empty() || !command.substituted.is_empty());
@@ -1033,14 +1047,14 @@ impl Lexer {
         if delimiter.is_empty() {
             return Err("a heredoc without a delimiter");
         }
-        self.pending.push((delimiter, strip_tabs, quoted));
+        self.pending.push((delimiter, strip_tabs, quoted, None));
         Ok(())
     }
 
     /// At the start of a line: skip the bodies of the heredocs begun on the
     /// line before, keeping the substitutions of an unquoted one.
     fn skip_heredoc_bodies(&mut self) -> Result<(), &'static str> {
-        for (delimiter, strip_tabs, quoted) in std::mem::take(&mut self.pending) {
+        for (delimiter, strip_tabs, quoted, owner) in std::mem::take(&mut self.pending) {
             let mut body = String::new();
             loop {
                 let start = self.at;
@@ -1066,6 +1080,12 @@ impl Lexer {
             }
             if !quoted && self.depth == 0 {
                 self.substituted.extend(Self::heredoc_substitutions(&body)?);
+            }
+            if quoted
+                && self.depth == 0
+                && let Some(owner) = owner
+            {
+                self.quoted_bodies.push((owner, body));
             }
         }
         Ok(())
