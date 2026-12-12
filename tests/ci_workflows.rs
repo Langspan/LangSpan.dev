@@ -7918,6 +7918,8 @@ impl Drop for TrainRepo {
 
 fn train_commit(repo: &Repo, message: &str) -> String {
     support::git(&repo.0, &["add", "."]);
+    let file = repo.0.join(".git").join("TRAIN_MESSAGE");
+    fs::write(&file, message).unwrap();
     support::git(
         &repo.0,
         &[
@@ -7926,8 +7928,8 @@ fn train_commit(repo: &Repo, message: &str) -> String {
             "-c",
             "user.email=t@example.invalid",
             "commit",
-            "-qm",
-            message,
+            "-qF",
+            file.to_str().unwrap(),
         ],
     );
     support::git(&repo.0, &["rev-parse", "HEAD"])
