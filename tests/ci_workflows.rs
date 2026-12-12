@@ -7780,3 +7780,274 @@ fn every_job_that_reads_the_release_app_key_runs_in_a_main_only_environment() {
         wrong.join("\n")
     );
 }
+
+const TRAIN_NEXT: &str = "0.56.1-next.20261201000000.abcdef0";
+
+const TRAIN_FAKE_NPM: &str = r#"#!/bin/sh
+case "$*" in
+  *dist-tags.latest*) printf '%s\n' 0.56.0 ;;
+  *dist-tags.next*) printf '%s\n' "$STUB_NEXT" ;;
+  *) echo "unexpected npm $*" >&2; exit 1 ;;
+esac
+"#;
+
+const TRAIN_FAKE_GH: &str = r##"#!/bin/sh
+what="$1 $2"
+filter=.
+label=
+for arg in "$@"; do
+  case "$prev" in --jq) filter=$arg ;; --label) label=$arg ;; esac
+  prev=$arg
+done
+if [ -n "${STUB_FAIL:-}" ]; then
+  case "$*" in *"$STUB_FAIL"*) echo "gh: HTTP 502 for $*" >&2; exit 1 ;; esac
+fi
+case "$what" in
+  "issue list")
+    case "$*" in
+      *"@latest train paused"*) json=${STUB_PAUSED:-[]} ;;
+      *"Main-red:"*) json=${STUB_RED:-[]} ;;
+      *) if [ "$label" = "${STUB_BLOCKER:-}" ]; then json='[{"number":9}]'; else json='[]'; fi ;;
+    esac ;;
+  "pr list") json=${STUB_PRS:-"[{\"number\":7,\"headRefOid\":\"$STUB_HEAD\"}]"} ;;
+  api\ *"/actions/workflows/"*)
+    case "$*" in *"${STUB_UNSOAKED:-none}"*) json='{"total_count":0}' ;; *) json='{"total_count":1}' ;; esac ;;
+  api\ *"/commits/"*) json="{\"parents\":[{\"sha\":\"$STUB_BASE\"}]}" ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+printf '%s\n' "$json" | jq -r "$filter"
+"##;
+
+struct TrainRepo {
+    repo: Repo,
+    bin: PathBuf,
+    soaked: String,
+}
+
+impl TrainRepo {
+    fn new() -> TrainRepo {
+        TrainRepo::with_soaked_commit("feat: a user-facing change")
+    }
+
+    fn with_soaked_commit(message: &str) -> TrainRepo {
+        let repo = Repo::new();
+        let policy = r#"{"workflow":"check.yml","hosted_policy":["tools/gate-checks"]}"#;
+        for (path, text) in [
+            (".langspan/promotion.json", policy),
+            (
+                "scripts/green-sha.sh",
+                "#!/usr/bin/env bash\necho \"${STUB_GREEN:-true}\"\n",
+            ),
+            (
+                "scripts/latest-train.sh",
+                read("scripts/latest-train.sh").as_str(),
+            ),
+        ] {
+            let file = repo.0.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        }
+        train_commit(&repo, "chore(main): release 0.56.0");
+        support::git(&repo.0, &["tag", "v0.56.0"]);
+        fs::write(repo.0.join("src.rs"), message).unwrap();
+        let soaked = train_commit(&repo, message);
+        support::git(&repo.0, &["tag", &format!("v{TRAIN_NEXT}")]);
+        let bin = repo.0.with_extension("bin");
+        fs::create_dir_all(&bin).unwrap();
+        for (name, script) in [("npm", TRAIN_FAKE_NPM), ("gh", TRAIN_FAKE_GH)] {
+            support::write_prewarmed_executable(bin.join(name), script);
+        }
+        TrainRepo { repo, bin, soaked }
+    }
+
+    fn land(&self, path: &str, message: &str) -> String {
+        let file = self.repo.0.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, message).unwrap();
+        train_commit(&self.repo, message)
+    }
+
+    fn run(&self, env: &[(&str, &str)]) -> (std::process::Output, Vec<(String, String)>) {
+        let output = self.repo.0.with_extension("github-output");
+        let _ = fs::remove_file(&output);
+        let head = support::git(&self.repo.0, &["rev-parse", "HEAD"])
+            .trim()
+            .to_owned();
+        let mut command = Command::new("bash");
+        command
+            .arg("scripts/latest-train.sh")
+            .current_dir(&self.repo.0)
+            .env("PATH", format!("{}:/usr/bin:/bin", self.bin.display()))
+            .env("GITHUB_OUTPUT", &output)
+            .env("GH_REPO", "o/r")
+            .env("STUB_NEXT", TRAIN_NEXT)
+            .env("STUB_HEAD", "f".repeat(40))
+            .env("STUB_BASE", &head)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1");
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let out = command.output().unwrap();
+        let written = fs::read_to_string(&output).unwrap_or_default();
+        let values = written
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect();
+        (out, values)
+    }
+
+    fn verdict(&self, env: &[(&str, &str)]) -> (String, String) {
+        let (out, values) = self.run(env);
+        assert!(out.status.success(), "the train's gates failed: {out:?}");
+        (
+            last(&values, "ready").to_owned(),
+            last(&values, "reason").to_owned(),
+        )
+    }
+}
+
+impl Drop for TrainRepo {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.bin);
+    }
+}
+
+fn train_commit(repo: &Repo, message: &str) -> String {
+    support::git(&repo.0, &["add", "."]);
+    support::git(
+        &repo.0,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "-qm",
+            message,
+        ],
+    );
+    support::git(&repo.0, &["rev-parse", "HEAD"])
+        .trim()
+        .to_owned()
+}
+
+#[test]
+fn the_train_promotes_a_soaked_next_through_the_release_pull_request() {
+    let train = TrainRepo::new();
+    let (out, values) = train.run(&[]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(last(&values, "ready"), "true", "{values:?}");
+    assert_eq!(last(&values, "pr"), "7");
+    assert_eq!(last(&values, "head"), "f".repeat(40));
+    assert_eq!(last(&values, "soaked"), train.soaked);
+    assert!(last(&values, "reason").contains("1 releasable commit"));
+}
+
+#[test]
+fn the_train_may_carry_non_releasable_commits_landed_after_next() {
+    let train = TrainRepo::new();
+    train.land("docs/a.md", "docs: a note");
+    train.land("tests/a.rs", "test: a check");
+    assert_eq!(train.verdict(&[]).0, "true");
+}
+
+#[test]
+fn each_train_gate_stops_the_train_with_its_reason() {
+    let train = TrainRepo::new();
+    let paused = r#"[{"number":5,"title":"@latest train paused: post-publish check failed"}]"#;
+    let red = r#"[{"number":6,"title":"Main-red: macOS checks failing on main"}]"#;
+    for (env, reason) in [
+        (vec![("STUB_PAUSED", paused)], "kill switch is on: issue #5"),
+        (vec![("STUB_RED", red)], "main-red issue is open: #6"),
+        (vec![("STUB_BLOCKER", "P0")], "open P0 issue"),
+        (vec![("STUB_BLOCKER", "P1")], "open P1 issue"),
+        (
+            vec![("STUB_UNSOAKED", "dst-nightly.yml")],
+            "no green scheduled dst-nightly.yml run",
+        ),
+        (
+            vec![("STUB_UNSOAKED", "fuzz.yml")],
+            "no green scheduled fuzz.yml run",
+        ),
+        (
+            vec![("STUB_UNSOAKED", "load.yml")],
+            "no green scheduled load.yml run",
+        ),
+        (vec![("STUB_GREEN", "false")], "lacks green Rust checks"),
+        (
+            vec![("STUB_PRS", "[]")],
+            "not exactly one open release pull request",
+        ),
+    ] {
+        let (ready, said) = train.verdict(&env);
+        assert_eq!(ready, "false", "{env:?}");
+        assert!(said.contains(reason), "{env:?}: {said}");
+    }
+}
+
+#[test]
+fn a_next_with_nothing_releasable_or_a_breaking_change_does_not_ride_the_train() {
+    for (message, reason) in [
+        ("chore: tidy", "holds no feat, fix, perf or deps commit"),
+        ("feat!: drop the old flag", "breaking change"),
+        (
+            "fix: a fix\n\nBREAKING CHANGE: the store moved",
+            "breaking change",
+        ),
+    ] {
+        let train = TrainRepo::with_soaked_commit(message);
+        let (ready, said) = train.verdict(&[]);
+        assert_eq!(ready, "false", "{message}");
+        assert!(said.contains(reason), "{message}: {said}");
+    }
+}
+
+#[test]
+fn work_landed_after_next_that_has_not_soaked_stops_the_train() {
+    for (path, message, reason) in [
+        (
+            "src/b.rs",
+            "fix: an unsoaked fix",
+            "has not soaked: fix: an unsoaked fix",
+        ),
+        (
+            "src/c.rs",
+            "refactor!: a breaking change",
+            "breaking change landed after @next",
+        ),
+        (
+            "tools/gate-checks/x",
+            "ci: a gate change",
+            "hosted policy changed after @next",
+        ),
+    ] {
+        let train = TrainRepo::new();
+        train.land(path, message);
+        let (ready, said) = train.verdict(&[]);
+        assert_eq!(ready, "false", "{message}");
+        assert!(said.contains(reason), "{message}: {said}");
+    }
+}
+
+#[test]
+fn a_release_pull_request_that_does_not_contain_the_soaked_next_stops_the_train() {
+    let train = TrainRepo::new();
+    let older = support::git(&train.repo.0, &["rev-parse", "v0.56.0"])
+        .trim()
+        .to_owned();
+    let (ready, said) = train.verdict(&[("STUB_BASE", &older)]);
+    assert_eq!(ready, "false");
+    assert!(said.contains("does not contain @next"), "{said}");
+}
+
+#[test]
+fn a_failed_read_fails_the_train_and_never_says_ready() {
+    let train = TrainRepo::new();
+    for broken in ["issue list", "workflows/fuzz.yml", "pr list", "/commits/"] {
+        let (out, values) = train.run(&[("STUB_FAIL", broken)]);
+        assert!(!out.status.success(), "{broken}: {out:?}");
+        assert_ne!(last(&values, "ready"), "true", "{broken}");
+    }
+}
