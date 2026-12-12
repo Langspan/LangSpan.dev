@@ -111,6 +111,26 @@ impl Fixture {
     }
 }
 
+#[test]
+fn every_command_the_swarm_brief_prints_parses() {
+    let f = Fixture::new(&FILES);
+    for text in [
+        langspan::hook::render_swarm_brief(&brief(true), LEAD, WORKSPACE),
+        langspan::hook::render_swarm_brief(&brief(false), MEMBER, WORKSPACE),
+    ] {
+        let commands = printed_commands(&text);
+        for name in ["message", "handoff"] {
+            assert!(
+                commands
+                    .iter()
+                    .any(|words| words.first().is_some_and(|word| word == name)),
+                "missing {name}: {text}"
+            );
+        }
+        f.run_printed(&text);
+    }
+}
+
 fn refusal(reply: &Value) -> Option<&str> {
     (reply["hookSpecificOutput"]["permissionDecision"] == "deny").then(|| {
         reply["hookSpecificOutput"]["permissionDecisionReason"]
