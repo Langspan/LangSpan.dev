@@ -803,14 +803,11 @@ fn findings_bound(findings_head: &str, parents: &[String], head_sha: &str) -> bo
 }
 
 fn golden_deletions(finding_paths: &[String], deleted: &[String]) -> Result<(), String> {
-    // Without rename detection, a golden file renamed or moved away shows up
-    // as a deletion of its old path, which a finding (keyed by the new path)
-    // would not name.
-    let golden =
+    let renamed_or_deleted_golden =
         |path: &String| path.starts_with("tests/golden/") || path.contains("/tests/golden/");
     if let Some(path) = deleted
         .iter()
-        .find(|path| finding_paths.contains(path) || golden(path))
+        .find(|path| finding_paths.contains(path) || renamed_or_deleted_golden(path))
     {
         return Err(format!("golden file deleted: {path:?}"));
     }
