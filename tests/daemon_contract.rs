@@ -29,7 +29,7 @@ use std::{fs, net::Shutdown};
 /// How long a test waits for a coordinator it started, at most: a guard
 /// against a hang, not a margin; on a busy machine a start can take far
 /// longer than any fixed margin, and no test here checks how long (#887).
-const START_HANG: Duration = Duration::from_secs(300);
+const START_HANG: Duration = Duration::from_secs(150);
 
 /// A daemon of its own, on a state directory and a workspace directory of
 /// the test's own.

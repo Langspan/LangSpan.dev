@@ -30,7 +30,7 @@ pub fn owner_grants(state_dir: &std::path::Path, on: bool) {
 /// (issue #887): a guard against a hang, not a margin. On a machine busy
 /// with other builds a start can take far longer than any fixed margin, and
 /// how long it takes is not what any test checks.
-pub const DAEMON_START_HANG: std::time::Duration = std::time::Duration::from_secs(300);
+pub const DAEMON_START_HANG: std::time::Duration = std::time::Duration::from_secs(150);
 
 /// Waits for the coordinator at `state_dir` to answer a status request, up
 /// to `DAEMON_START_HANG`. A socket file alone isn't enough: a killed
