@@ -2,7 +2,7 @@
 //! the remote worker, which receives and publishes over the network with a
 //! backoff, both off the state owner's thread.
 
-use super::unix::{Job, ask, now_ms};
+use super::unix::{Job, ask, ask_in_pass, now_ms};
 use crate::text::log_line::log_json;
 use langspan_core::{Command, Outcome};
 use std::{
@@ -138,6 +138,7 @@ struct Linked {
     /// The failure last logged and the wait it caused.
     failure: Option<(String, Duration)>,
     backoff: crate::git::remote::Backoff,
+    epoch: u64,
     refused: Refused,
     retire_refused: Refused,
 }
@@ -200,8 +201,10 @@ fn remote_pass(
         last_publish,
         refused,
         retire_refused,
+        epoch,
         ..
     } = linked;
+    let pass = (link.workspace_id.as_str(), *epoch);
     let generation = generation.to_string();
     let id = |kind: &str, subject: &str| {
         super::coordinator_wire_id(kind, &[&link.workspace_id, subject, &generation])
@@ -214,15 +217,22 @@ fn remote_pass(
     let mut rejected = Vec::new();
     for publication in received.publications {
         let request_id = id("remote-observe", &publication.participant);
-        if let Some(Outcome::Error { code, message }) = ask(
+        match ask_in_pass(
             sender,
+            pass,
             request_id,
             Command::ObserveRemote {
                 workspace_id: link.workspace_id.clone(),
                 publication,
             },
         ) {
-            rejected.push(format!("{code}: {message}"));
+            Some(Outcome::Error { code, .. })
+                if code == langspan_core::ErrorCode::RemoteNotEnabled.as_str() =>
+            {
+                return Ok(());
+            }
+            Some(Outcome::Error { code, message }) => rejected.push(format!("{code}: {message}")),
+            _ => {}
         }
     }
     if received.complete {
@@ -230,8 +240,9 @@ fn remote_pass(
             .iter()
             .filter(|participant| !received.present.contains(participant))
         {
-            ask(
+            ask_in_pass(
                 sender,
+                pass,
                 id("remote-forget", participant),
                 Command::ForgetRemote {
                     workspace_id: link.workspace_id.clone(),
@@ -422,6 +433,40 @@ fn remote_withdraw(
     Err(message.into())
 }
 
+#[derive(Clone, Default)]
+pub(super) struct LinkEpochs(
+    std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, u64>>>,
+);
+
+impl LinkEpochs {
+    fn all(&self) -> std::collections::BTreeMap<String, u64> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(super) fn of(&self, workspace_id: &str) -> u64 {
+        self.all().get(workspace_id).copied().unwrap_or(0)
+    }
+
+    pub(super) fn turned_on(&self, workspace_id: &str) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(workspace_id.to_owned())
+            .or_default() += 1;
+    }
+}
+
+fn follow_link(entry: &mut Linked, link: &langspan_core::RemoteLink, epoch: u64) {
+    if !link.enabled {
+        entry.baselines = Default::default();
+        entry.epoch = epoch;
+    }
+}
+
 /// Network work never runs on the state owner's thread. A failure here
 /// leaves local coordination exactly as it was.
 pub(super) fn remote_worker(
@@ -429,11 +474,13 @@ pub(super) fn remote_worker(
     directory: PathBuf,
     generation: u64,
     pass: Duration,
+    epochs: LinkEpochs,
 ) {
     panic_in_thread_for_test();
     let mut linked = std::collections::BTreeMap::<String, Linked>::new();
     loop {
         crate::process::bounded::wait_for_deadline(Instant::now() + pass);
+        let turned_on = epochs.all();
         let Some(Outcome::Status { state, .. }) = ask(&sender, "read".into(), Command::Status)
         else {
             continue;
@@ -445,9 +492,11 @@ pub(super) fn remote_worker(
             };
             let root = Path::new(&workspace.root);
             let entry = linked.entry(workspace_id.clone()).or_default();
-            if !link.enabled {
-                entry.baselines = Default::default();
-            }
+            follow_link(
+                entry,
+                link,
+                turned_on.get(workspace_id).copied().unwrap_or(0),
+            );
             if !entry.backoff.due(Instant::now()) {
                 continue;
             }
@@ -559,6 +608,39 @@ mod tests {
         })
         .unwrap();
         assert_eq!(roots, vec![std::path::PathBuf::from("/w/docs-freeze")]);
+    }
+
+    #[test]
+    fn a_disable_and_enable_between_two_passes_still_starts_a_fresh_baseline() {
+        let link = RemoteLink {
+            workspace_id: "app".into(),
+            remote: "origin".into(),
+            participant: "4cd15d75f6dde20779806d27d9775866".into(),
+            name: "Bob".into(),
+            share_task: false,
+            sequence: 3,
+            signature: "sig".into(),
+            enabled: true,
+            withdrawn: false,
+            publish_as_branch: false,
+            share_messages: false,
+        };
+        let epochs = super::LinkEpochs::default();
+        epochs.turned_on("app");
+        let mut entry = super::Linked::default();
+        super::follow_link(&mut entry, &link, epochs.of("app"));
+        entry.baselines = crate::git::remote::Baselines::read_for_test("alice", 2);
+        super::follow_link(&mut entry, &link, epochs.of("app"));
+        assert!(
+            !entry.baselines.is_empty(),
+            "an unchanged link keeps what it read"
+        );
+        epochs.turned_on("app");
+        super::follow_link(&mut entry, &link, epochs.of("app"));
+        assert!(
+            entry.baselines.is_empty(),
+            "the link was turned off and on again between two passes, so Alice's old sequence must not count as a baseline"
+        );
     }
 
     #[test]
