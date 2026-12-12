@@ -7,7 +7,7 @@ name: latest train
 # evaluate runs scripts/latest-train.sh, which changes nothing. The train
 # promotes only when:
 #   1. no "@latest train paused" issue is open (the kill switch), no
-#      main-red issue and no P0 or P1 issue is open;
+#      main-red issue and no release-blocker issue is open;
 #   2. npm's `next` names an @next whose tag commit has releasable
 #      (feat, fix, perf, deps) commits since `latest` and no breaking change;
 #   3. that exact commit passed a scheduled or dispatched Nightly DST, Fuzz
@@ -60,7 +60,7 @@ jobs:
     permissions:
       actions: read # the nightly and platform check runs
       contents: read
-      issues: read # the kill switch, main-red, P0 and P1 issues
+      issues: read # the kill switch, main-red and release-blocker issues
       pull-requests: read # the release pull request
     outputs:
       ready: ${{ steps.gates.outputs.ready }}

@@ -44,9 +44,9 @@ release-please keeps a release pull request open on `main` ([`release.yml`](../.
 `next.yml` cuts an `@next` pre-release from the newest `main` commit that passed Linux, Windows and macOS post-merge, versioned as the patch after the higher of npm's `latest` and that commit's `Cargo.toml`; a change to a hosted policy path pauses it for owner review. `release.yml` publishes `@latest` only when the release commit's first parent passed the same three checks (job `platforms-green`); otherwise the draft Release stays a draft and nothing reaches npm. The release event of an `@next` pre-release starts no npm publish.
 
 `latest-train.yml` promotes a soaked `@next` to `@latest` once a day (`scripts/latest-train.sh`). It merges the release pull request with the release app's token only when every gate passes:
-- no `@latest train paused`, main-red, P0 or P1 issue is open;
+- no `@latest train paused`, `main-red` or `release-blocker` issue is open (a P0 or P1 label alone does not stop it, so label an issue `release-blocker` when it must hold a release);
 - the `@next` commit has releasable commits since `@latest` and no breaking change;
-- that exact commit passed the scheduled Nightly DST, Fuzz and Load runs and all three platform checks;
+- that exact commit passed a scheduled or dispatched Nightly DST, Fuzz and Load run and all three platform checks (the train dispatches any missing run on the `v<next>` tag, so a later day's run can count it);
 - nothing releasable, breaking or hosted-policy landed between it and the release pull request's base.
 
 It only reports until the owner sets the repository variable `LATEST_TRAIN_MODE` to `live`. After each release it installs `langspan@latest` from npm into an empty home and runs it. A failure opens the `@latest train paused` issue, the kill switch, which names the rollback, `npm dist-tag add langspan@<previous> latest`. Closing the issue resumes the train. A breaking change is released by hand.

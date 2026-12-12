@@ -29,14 +29,13 @@ paused=$(gh issue list --state open --search 'in:title "@latest train paused"' -
   --jq '[.[] | select(.title | startswith("@latest train paused"))] | .[0].number // empty')
 [ -z "$paused" ] || stop "the kill switch is on: issue #$paused is open; close it to resume"
 
-red=$(gh issue list --state open --search 'in:title "Main-red:"' --json number,title \
-  --jq '[.[] | select(.title | startswith("Main-red:"))] | .[0].number // empty')
+# gate-checks labels a main-red issue main-red, and next.yml reads that label.
+red=$(gh issue list --state open --label main-red --json number --jq '.[0].number // empty')
 [ -z "$red" ] || stop "a main-red issue is open: #$red"
 
-for label in P0 P1; do
-  open=$(gh issue list --state open --label "$label" --json number --jq '.[0].number // empty')
-  [ -z "$open" ] || stop "an open $label issue blocks a release: #$open"
-done
+# A priority alone never blocks: P0 and P1 also mark roadmap and setup work.
+blocker=$(gh issue list --state open --label release-blocker --json number --jq '.[0].number // empty')
+[ -z "$blocker" ] || stop "an open release-blocker issue blocks a release: #$blocker"
 
 next=$(npm view langspan dist-tags.next)
 latest=$(npm view langspan dist-tags.latest)
