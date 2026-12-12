@@ -133,18 +133,18 @@ pub fn render_swarm_brief(brief: &langspan_core::SwarmBrief, own: &str, workspac
         ));
     }
     text.push_str(&format!(
-        "`langspan message {} \"TEXT\" --to SESSION` (omit `--to` for all). `langspan handoff {} \"TEXT\"` briefs the next session.\n",
+        "`langspan message {} \"TEXT\" --to SESSION --request-id ID` (omit `--to` for all). `langspan handoff {} \"TEXT\" --request-id ID` briefs the next session.\n",
         clean(workspace, 128),
         clean(own, 128),
     ));
     text.push_str("Ledger: `langspan task list --session SESSION`, add, claim, block, verify, done, reopen.\n");
     text.push_str(&format!(
-        "Work until checks pass. Up to {} agents including lead. Share checkout and build cache. Remove your isolated tree or cache once clean and landed. Allow about one heavy build per three cores. Pause starts if load exceeds cores or coordination slows.\n",
+        "Work until checks pass. Max {} agents incl. lead. Share checkout and build cache. Once clean and landed, remove your isolated tree/cache. Allow ~1 heavy build/3 cores. Pause starts if load > cores or coordination slows.\n",
         brief.max_members
     ));
-    text.push_str("Record lessons in a check, test, type, issue or guide. Cite dated evidence or say why none apply.\n");
+    text.push_str("Record lessons in a check, test, type, issue or guide, with dated evidence or why none apply.\n");
     text.push_str(if brief.is_lead {
-        "Take the task in your pane. Clear shared blockers. Add workers only for ready, independent work. Only you ask the owner."
+        "Take your pane's task. Clear shared blockers. Add workers only for ready, independent work. Only you ask the owner."
     } else {
         "Ask the lead about blockers and questions. Only the lead asks the owner."
     });
