@@ -408,8 +408,8 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
                 .join(" ")
         })
         .collect();
-    assert_eq!(commands.len(), 7);
-    assert!(commands[3].starts_with("actionlint -shellcheck= "));
+    assert_eq!(commands.len(), 8);
+    assert!(commands[4].starts_with("actionlint -shellcheck= "));
     let checks = format!("bash {}/scripts/gate-checks.sh", policy_root());
     for (index, expected) in [
         (
@@ -422,9 +422,10 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
         ),
         (1, format!("{checks} knowledge-check --check")),
         (2, format!("{checks} fixed-sleeps tests")),
-        (4, "cargo fmt --all --check".to_owned()),
-        (5, format!("{checks} model-refs")),
-        (6, format!("{checks} skill-size")),
+        (3, format!("{checks} test-budgets tests")),
+        (5, "cargo fmt --all --check".to_owned()),
+        (6, format!("{checks} model-refs")),
+        (7, format!("{checks} skill-size")),
     ] {
         assert_eq!(commands[index], expected);
     }
