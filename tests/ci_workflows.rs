@@ -8058,6 +8058,26 @@ fn work_landed_after_next_that_has_not_soaked_stops_the_train() {
 }
 
 #[test]
+fn a_breaking_change_is_caught_however_long_the_history_behind_it() {
+    // grep -q stops reading at its first match; under pipefail a git log
+    // still writing then dies of SIGPIPE and the pipeline reads as "no
+    // breaking change". 300 KB of older history is more than a pipe holds.
+    let train = TrainRepo::new();
+    let long = format!(
+        "docs: a long note\n\n{}",
+        "a line of notes\n".repeat(20_000)
+    );
+    train.land("docs/long.md", &long);
+    train.land("src/c.rs", "refactor!: a breaking change");
+    let (ready, said) = train.verdict(&[]);
+    assert_eq!(ready, "false", "{said}");
+    assert!(
+        said.contains("breaking change landed after @next"),
+        "{said}"
+    );
+}
+
+#[test]
 fn a_release_pull_request_that_does_not_contain_the_soaked_next_stops_the_train() {
     let train = TrainRepo::new();
     let older = support::git(&train.repo.0, &["rev-parse", "v0.56.0"])
