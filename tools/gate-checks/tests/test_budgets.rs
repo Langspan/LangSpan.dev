@@ -32,8 +32,13 @@ impl Tree {
     }
 
     fn lint(&self) -> (i32, String) {
+        self.lint_dirs(&["tests"])
+    }
+
+    fn lint_dirs(&self, dirs: &[&str]) -> (i32, String) {
         let output = std::process::Command::new(BINARY)
-            .args(["test-budgets", "tests"])
+            .arg("test-budgets")
+            .args(dirs)
             .current_dir(&self.0)
             .output()
             .unwrap();
@@ -167,4 +172,123 @@ fn a_clean_tree_reports_what_it_checked() {
     let (code, out) = tree.lint();
     assert_eq!(code, 0, "{out}");
     assert_eq!(out, "test-budgets: every test time limit in tests fits nextest's budget\n");
+}
+
+fn findings(out: &str) -> Vec<&str> {
+    out.lines().filter(|line| line.starts_with("tests/")).collect()
+}
+
+fn with_override(filter_line: &str) -> String {
+    format!("{DEFAULT}\n[[profile.default.overrides]]\n{filter_line}\n")
+}
+
+#[test]
+fn an_override_is_read_whatever_its_comments_or_key_order() {
+    let tree = Tree::new(
+        "toml",
+        &with_override(
+            "filter = \"binary(=mcp)\" # all mcp tests\nslow-timeout = { terminate-after = 1, period = \"5s\" } # short",
+        ),
+    );
+    tree.write(
+        "tests/mcp.rs",
+        "const START_HANG: Duration = Duration::from_secs(150);\n",
+    );
+    let (code, out) = tree.lint();
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(
+        findings(&out),
+        ["tests/mcp.rs:1: mcp: a 150 s limit, but nextest kills it at 5 s (5 s x 1); lower the limit or give the test a nextest override that allows it"]
+    );
+}
+
+#[test]
+fn binary_regexes_match_and_a_binary_id_names_its_package() {
+    for (filter, flagged) in [
+        ("filter = \"binary(/^(mcp)$/)\"", true),
+        ("filter = \"binary_id(=x::mcp)\"", true),
+        ("filter = \"binary_id(=other::mcp)\"", false),
+    ] {
+        let tree = Tree::new(
+            "binary-matchers",
+            &with_override(&format!(
+                "{filter}\nslow-timeout = {{ period = \"5s\", terminate-after = 1 }}"
+            )),
+        );
+        tree.write(
+            "tests/mcp.rs",
+            "const START_HANG: Duration = Duration::from_secs(150);\n",
+        );
+        let (code, out) = tree.lint();
+        assert_eq!(code, i32::from(flagged), "{filter}: {out}");
+    }
+}
+
+#[test]
+fn a_test_override_matches_the_module_qualified_name_and_async_tests_count() {
+    let tree = Tree::new(
+        "modules",
+        &with_override(
+            "filter = \"test(=freshness::check)\"\nslow-timeout = { period = \"5s\", terminate-after = 2 }",
+        ),
+    );
+    tree.write(
+        "tests/remote.rs",
+        "#[path = \"remote/freshness.rs\"]\nmod freshness;\n",
+    );
+    tree.write(
+        "tests/remote/freshness.rs",
+        "#[tokio::test]\nasync fn check() {\n    wait_for(\"x\", Duration::from_secs(60), || true);\n}\n",
+    );
+    let (code, out) = tree.lint_dirs(&["./tests"]);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(
+        findings(&out),
+        ["tests/remote/freshness.rs:3: freshness::check: a 60 s limit, but nextest kills it at 10 s (5 s x 2); lower the limit or give the test a nextest override that allows it"]
+    );
+}
+
+#[test]
+fn deadlines_in_comments_and_noted_values_pass_and_exact_kill_limits_fail() {
+    let tree = Tree::new("edges", DEFAULT);
+    tree.write(
+        "tests/x.rs",
+        "#[test]\nfn a() {\n    /* \"--deadline\", \"3\" */\n    run(&[\n        \"--deadline\",\n        // INVARIANT: this run is meant to miss its deadline\n        \"3\",\n    ]);\n    rx.recv_timeout(Duration::from_micros(180_000_000));\n}\n",
+    );
+    tree.write(
+        "tests/y.rs",
+        "struct A;\nimpl A {\n    fn run(&self, seconds: u64) {}\n}\nstruct B;\nimpl B {\n    fn run(&self, count: u64) {}\n}\n\n#[test]\nfn b() {\n    B.run(300);\n}\n",
+    );
+    tree.write(
+        "tests/z.rs",
+        "fn finish(child: &mut Child, limit: Duration) -> bool {\n    true\n}\n\n#[test]\nfn c() {\n    finish(&mut child, Duration::from_secs(300));\n}\n",
+    );
+    let (code, out) = tree.lint();
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(
+        findings(&out),
+        [
+            "tests/x.rs:9: a: a 180 s limit, but nextest kills it at 180 s (60 s x 3); lower the limit or give the test a nextest override that allows it",
+            "tests/z.rs:7: c: a 300 s limit, but nextest kills it at 180 s (60 s x 3); lower the limit or give the test a nextest override that allows it",
+        ]
+    );
+}
+
+#[test]
+fn a_platform_override_or_a_missing_directory_fails_closed() {
+    let tree = Tree::new(
+        "platform",
+        &with_override(
+            "platform = \"cfg(windows)\"\nfilter = \"binary(=x)\"\nslow-timeout = { period = \"5s\", terminate-after = 1 }",
+        ),
+    );
+    tree.write("tests/x.rs", "#[test]\nfn a() {}\n");
+    let (code, out) = tree.lint();
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("platform condition"), "{out}");
+
+    let tree = Tree::new("missing", DEFAULT);
+    let (code, out) = tree.lint_dirs(&["tests", "no-such-dir"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("no-such-dir is not a directory"), "{out}");
 }

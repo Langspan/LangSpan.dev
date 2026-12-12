@@ -655,7 +655,7 @@ fn gate_checks_killed_build_step_group_leaves_no_cargo() {
     let builder = Builder::new();
     builder.variant("killed");
     let mut step = builder
-        // INVARIANT: never reached: the build runs a fake cargo that exits at once
+        // INVARIANT: never reached: the test kills the hanging build's process group itself
         .command(600, true)
         .env("FAKE_CARGO_HANGS", "1")
         .spawn()
