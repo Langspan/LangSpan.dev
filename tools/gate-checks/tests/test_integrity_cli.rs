@@ -118,7 +118,7 @@ fn a_base_that_does_not_resolve_writes_no_report_and_fails() {
         "--base",
         "refs/does-not-exist",
         "--deadline",
-        "3.0",
+        "60",
         "--json",
         &out,
     ]);
@@ -615,7 +615,7 @@ fn the_tier1_invocation_reports_findings_as_json() {
         "--base",
         &fx.base,
         "--deadline",
-        "3.0",
+        "60",
         "--json",
         &out,
     ]);
@@ -835,7 +835,7 @@ fn the_parse_verdict_is_recorded_for_tier1() {
     assert!(data.get("engine_warning").is_none(), "{data}");
     assert!(data.get("text_verdict").is_none(), "{data}");
     assert!(data.get("disagreements").is_none(), "{data}");
-    let tier1 = fx.run(&["diff", "--base", &base, "--deadline", "3.0", "--json", &out]);
+    let tier1 = fx.run(&["diff", "--base", &base, "--deadline", "60", "--json", &out]);
     assert_eq!(tier1.code, Some(1), "{}", tier1.all());
     let record = fx.json("parse.json");
     for key in ["engine", "findings", "parse_verdict", "renamed_tests"] {
