@@ -47,6 +47,19 @@ pub fn missing(listing: &str, prefix: &str, required: &[&str]) -> Vec<String> {
         .collect()
 }
 
+pub fn unexpected(listing: &str, prefix: &str, allowed: &[&str]) -> Vec<String> {
+    listing
+        .lines()
+        .map(|line| line.trim().trim_start_matches("./"))
+        .filter(|name| !name.is_empty() && !name.ends_with('/'))
+        .filter(|name| {
+            name.strip_prefix(prefix)
+                .is_none_or(|rest| !allowed.contains(&rest))
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
 pub fn sums_line<'a>(sums: &'a str, name: &str) -> Option<&'a str> {
     sums.lines().find_map(|line| {
         let (digest, rest) = line.split_once(' ')?;

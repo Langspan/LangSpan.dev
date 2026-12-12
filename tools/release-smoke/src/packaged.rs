@@ -410,6 +410,17 @@ impl Smoke {
                 missing.join(", ")
             ));
         }
+        let extra = contents::unexpected(
+            &contents::names(&entries),
+            &format!("{stem}/"),
+            ARCHIVE_REQUIRED,
+        );
+        if !extra.is_empty() {
+            return Err(format!(
+                "the release archive {name} holds {}, outside its allowlist (ARCHIVE_REQUIRED in tools/release-smoke/src/contents.rs); drop it from the archive, or add it to the list if it ships on purpose",
+                extra.join(", ")
+            ));
+        }
         let binary = format!("{stem}/langspan");
         if let Some(mode) = contents::not_executable_by_all(&entries, &binary) {
             return Err(format!(
@@ -469,6 +480,14 @@ impl Smoke {
                 "the npm tarball {} lacks {}",
                 self.tarball.display(),
                 missing.join(", ")
+            ));
+        }
+        let extra = contents::unexpected(&listing, "", NPM_REQUIRED);
+        if !extra.is_empty() {
+            return Err(format!(
+                "the npm tarball {} holds {}, outside its allowlist (NPM_REQUIRED in tools/release-smoke/src/contents.rs); drop it from packaging/npm (stage.js or package.json `files`), or add it to the list if it ships on purpose",
+                self.tarball.display(),
+                extra.join(", ")
             ));
         }
         Ok(format!("sha256 {}", sha256(&self.tarball)?))
@@ -630,6 +649,12 @@ impl Smoke {
         Ok(format!("{} line(s)", ran.stdout.lines().count()))
     }
 
+    fn two_sessions(&self) -> Result<String, String> {
+        let ran = self.cli(&["demo"], SLOW)?;
+        ran.require_success()?;
+        two_sessions_verdict(&ran.stdout)
+    }
+
     fn stop_daemon(&mut self) -> Result<String, String> {
         let Some(daemon) = self.daemon.as_mut() else {
             return Ok("not started".into());
@@ -664,8 +689,49 @@ impl Smoke {
         self.step("init", |smoke| smoke.init())?;
         self.step("land", |smoke| smoke.land())?;
         self.step("replay", |smoke| smoke.replay())?;
+        self.step("two-sessions", |smoke| smoke.two_sessions())?;
         Ok(())
     }
+}
+
+pub fn two_sessions_verdict(demo: &str) -> Result<String, String> {
+    let line = |number: &str| {
+        demo.lines()
+            .find(|line| line.trim_start().starts_with(number))
+            .unwrap_or("")
+    };
+    let expected = [
+        ("1.", "admitted", "alice's first edit was not admitted"),
+        (
+            "2.",
+            "refused",
+            "bob's edit of alice's held file was not refused",
+        ),
+        (
+            "4.",
+            "admitted",
+            "bob's edit after alice's hold ended was not admitted",
+        ),
+    ];
+    for (number, word, failure) in expected {
+        if !line(number).contains(word) {
+            return Err(format!("langspan demo: {failure}:\n{demo}"));
+        }
+    }
+    if !demo.contains("LangSpan coordination conflict") {
+        return Err(format!(
+            "langspan demo refused bob without the conflict notice the hook sends:\n{demo}"
+        ));
+    }
+    if !demo.contains("Removed the demo's coordinator and files") {
+        return Err(format!(
+            "langspan demo did not remove its coordinator and files:\n{demo}"
+        ));
+    }
+    Ok(
+        "alice admitted, bob refused on the same file, then admitted once alice's hold ended"
+            .into(),
+    )
 }
 
 pub fn run(options: &Options) -> Outcome {

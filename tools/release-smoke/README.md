@@ -23,7 +23,7 @@ It needs `node` (18 or later), `npm`, `git` and `tar` on `PATH`, and it makes no
 The test uses the packaging path the release uses:
 
 1. It packs the binary as a release archive (`langspan-vX.Y.Z-TARGET.tar.gz`), writes its `SHA256SUMS` and stages the npm package with `packaging/npm/stage.js`.
-2. It packs the staged package with `npm pack` and checks that the tarball holds every file the package needs.
+2. It packs the staged package with `npm pack` and checks that the tarball holds exactly the files in `NPM_REQUIRED` (`src/contents.rs`): none missing, none extra.
 3. It installs the tarball with `npm install --global --ignore-scripts` into a fresh `HOME` under `/tmp`.
 4. It runs the package's own `install.js`, which downloads the archive, checks it against `SHA256SUMS` and unpacks the binary. The archive comes from a loopback server instead of GitHub; nothing else changes.
 
@@ -35,11 +35,13 @@ Every command runs with an empty environment apart from `HOME`, `PATH`, `TMPDIR`
 - creates a Git repository with `.langspan/land.json`, a gate script and a local bare remote, and registers it as a workspace;
 - lands a commit onto the bare remote through the gate;
 - runs `replay`;
+- runs `langspan demo`: two sessions edit one file, the second is refused while the first holds it and admitted once the hold ends;
 - stops the coordinator.
 
 The test fails if any of these happens:
 
-- the npm tarball or the release archive lacks a packaged file;
+- the npm tarball or the release archive lacks a packaged file, or holds one outside its allowlist (`NPM_REQUIRED`, `ARCHIVE_REQUIRED`), such as a source map;
+- the two sessions in `langspan demo` are not refused and then admitted;
 - the release archive packs `langspan` without every execute bit, which `install.sh` and Homebrew would install as packed;
 - an installed file is not executable;
 - the installed command or binary resolves outside the new `HOME`;
