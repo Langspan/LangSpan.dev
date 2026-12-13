@@ -75,7 +75,9 @@ fn map_matches_the_locked_frames() {
 #[test]
 fn contested_clusters_sit_above_independent_islands() {
     let rows = draw(&app("bad-day"), 160, 18).0;
-    let header = rows.iter().position(|r| r.contains("Independent (no overlap)"));
+    let header = rows
+        .iter()
+        .position(|r| r.contains("Independent (no overlap)"));
     let last_edge = rows.iter().rposition(|r| r.contains("──✗ ["));
     assert!(last_edge < header && header.is_some(), "{rows:#?}");
 }
@@ -101,10 +103,14 @@ fn map_shows_no_protocol_words() {
     let banned = [
         "lease", "Lease", "oid", "ONE-WAY", "TWO-WAY", "handoff", "receipt", "-32005",
     ];
-    for name in ["empty", "single", "steady-swarm", "bad-day", "overflow-stress"] {
+    let names = ["empty", "single", "steady-swarm", "bad-day"];
+    for name in names.into_iter().chain(["overflow-stress"]) {
         for (width, rows) in [(80, 24), (120, 36), (160, 48)] {
             let text = draw(&app(name), width, rows).0.join("\n");
-            assert!(text.contains("Active dependencies"), "{name} {width}\n{text}");
+            assert!(
+                text.contains("Active dependencies"),
+                "{name} {width}\n{text}"
+            );
             for word in banned {
                 assert!(!text.contains(word), "{name} {width}: {word}\n{text}");
             }

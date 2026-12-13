@@ -64,7 +64,10 @@ fn breaking_change_edge_explains_itself_and_shows_protocol_fields() {
     let rows = overlay(&app("bad-day", 1, 2));
     let text = rows.join("\n");
     assert!(rows[8].contains("╭ uses UnixMs "), "{text}");
-    assert!(text.contains("Codex uses UnixMs, which Claude Code is changing."), "{text}");
+    assert!(
+        text.contains("Codex uses UnixMs, which Claude Code is changing."),
+        "{text}"
+    );
     for field in [
         "relation        uses UnixMs · ● Claude Code",
         "hops            1",
@@ -101,7 +104,10 @@ fn scrolling_reaches_the_last_field() {
     assert!(!before.contains("worktree"), "{before}");
     scrolled.detail_scroll = 4;
     let after = overlay(&scrolled);
-    assert!(after[21].contains("file            core/clock.rs"), "{after:#?}");
+    assert!(
+        after[21].contains("file            core/clock.rs"),
+        "{after:#?}"
+    );
 }
 
 #[test]
