@@ -538,6 +538,14 @@ The command is a read: it logs nothing and is never recorded.
 A coordinator MUST refuse a `limit` outside 1 to 1,000 with
 `invalid_limit`.
 
+### `state_summary` (reference coordinator extension)
+
+Clients request the `state_summary` capability to read current session counts
+and counts of prevented conflicts, landings and failed checks since `from_ms`
+(Unix milliseconds). An optional `root` scopes both to the repository and its
+linked worktrees. Omit it to include all workspaces. The coordinator returns a
+`state_summary` outcome with the counts in `summary`.
+
 ## The log
 
 [`schema/event.schema.json`](schema/event.schema.json) defines the event

@@ -1,17 +1,15 @@
-use super::common::Outcome;
+use super::common::{Outcome, has_embedded_line_break};
 use crate::lex::{self, block_end, matching_brace, strip};
 use crate::py::{self, char_before, finds, finds_where, is_word, read_text, repr, write_text};
-use crate::pylex::Tokenizer;
 use crate::re;
 use crate::source::Source;
 use std::collections::{BTreeMap, HashSet};
 
 pub const REGISTRIES: &str = "scripts/ratchets/registries.tsv";
-const METRICS: [&str; 6] = [
+const METRICS: [&str; 5] = [
     "mcp_tool_names",
     "host_literals",
     "vendor_match_arms",
-    "check_rule_calls",
     "role_and_allow_rows",
     "non_blank_lines",
 ];
@@ -21,7 +19,6 @@ fn label(metric: &str) -> &'static str {
         "mcp_tool_names" => "`\"langspan_` MCP tool name occurrences",
         "host_literals" => "production `Host {` struct literals",
         "vendor_match_arms" => "`Vendor` match-arm occurrences",
-        "check_rule_calls" => "rule calls inside `check()`",
         "role_and_allow_rows" => "`role` and `allow` rows",
         _ => "non-blank lines",
     }
@@ -97,39 +94,11 @@ fn vendor_match_arms(text: &str) -> usize {
     total
 }
 
-fn check_rule_calls(text: &str) -> Result<usize, String> {
-    let tokens = Tokenizer::tokenize(text)
-        .map_err(|e| format!("cannot parse Python for check_rule_calls: {e}"))?;
-    let def = re!(r"^def\s+check\s*\(");
-    let mut tops = tokens.statements.iter().filter(|s| s.1 == 0).map(|s| s.0);
-    let Some(first) = tops.by_ref().find(|&l| def.is_match(tokens.line(l))) else {
-        return Ok(0);
-    };
-    let next = tops.next().unwrap_or(usize::MAX);
-    let last = tokens
-        .code
-        .iter()
-        .copied()
-        .filter(|&l| l >= first && l < next)
-        .max()
-        .unwrap_or(first);
-    let call = re!(
-        r"^\s*failures\s*(?:\+=|,\s*improvements\s*=\s*\(?\s*failures\s*\+.*,\s*improvements\s*\+)"
-    );
-    Ok(py::splitlines(text)
-        .iter()
-        .skip(first - 1)
-        .take(last + 1 - first)
-        .filter(|l| call.is_match(l))
-        .count())
-}
-
 fn count(metric: &str, text: &str) -> Result<usize, String> {
     Ok(match metric {
         "mcp_tool_names" => text.matches("\"langspan_").count(),
         "host_literals" => host_literals(text),
         "vendor_match_arms" => vendor_match_arms(text),
-        "check_rule_calls" => check_rule_calls(text)?,
         "role_and_allow_rows" => text
             .split('\n')
             .filter(|line| {
@@ -146,6 +115,14 @@ fn count(metric: &str, text: &str) -> Result<usize, String> {
     })
 }
 
+fn bad_row(line_number: usize, line: &str) -> String {
+    format!(
+        "{REGISTRIES}:{line_number}: expected `PATH\\tMETRIC\\tN`, tab-separated (use tabs, not spaces) with metric in ({}); got {}",
+        METRICS.join(", "),
+        repr(py::strip_end(line))
+    )
+}
+
 type Row = (String, String, i64);
 
 fn load_caps(root: &str) -> Result<Option<Vec<Row>>, String> {
@@ -159,18 +136,15 @@ fn load_caps(root: &str) -> Result<Option<Vec<Row>>, String> {
         if stripped.is_empty() || stripped.starts_with('#') {
             continue;
         }
-        let fields: Vec<&str> = line
-            .strip_suffix('\n')
-            .unwrap_or(line)
-            .split('\t')
-            .collect();
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let fields: Vec<&str> = body.split('\t').collect();
         let at = format!("{REGISTRIES}:{}", number + 1);
-        if fields.len() != 3 || !METRICS.contains(&fields[1]) || !py::is_digits(fields[2]) {
-            return Err(format!(
-                "{at}: expected `PATH\\tMETRIC\\tN`, tab-separated with metric in ({}); got {}",
-                METRICS.join(", "),
-                repr(py::strip_end(line))
-            ));
+        if fields.len() != 3
+            || !METRICS.contains(&fields[1])
+            || !py::is_digits(fields[2])
+            || has_embedded_line_break(body)
+        {
+            return Err(bad_row(number + 1, line));
         }
         let key = (fields[0].to_string(), fields[1].to_string());
         if !seen.insert(key) {
@@ -223,6 +197,30 @@ pub fn check(root: &str) -> Outcome {
     Ok((failures, improvements))
 }
 
+fn rewrite_table(text: &str, counts: &BTreeMap<(String, String), i64>) -> Result<String, String> {
+    let mut lines = Vec::new();
+    for (number, line) in text.split('\n').enumerate() {
+        let stripped = py::strip(line);
+        if stripped.is_empty() || stripped.starts_with('#') {
+            lines.push(line.to_string());
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        let [path, metric, cap] = fields[..] else {
+            return Err(bad_row(number + 1, line));
+        };
+        if !METRICS.contains(&metric) || !py::is_digits(cap) || has_embedded_line_break(line) {
+            return Err(bad_row(number + 1, line));
+        }
+        let n = counts
+            .get(&(path.to_string(), metric.to_string()))
+            .copied()
+            .unwrap_or(0);
+        lines.push(format!("{path}\t{metric}\t{n}"));
+    }
+    Ok(lines.join("\n"))
+}
+
 pub fn tighten(root: &str) -> Result<(), String> {
     let Some(rows) = load_caps(root)? else {
         return Err(format!("{REGISTRIES}: file not found"));
@@ -238,22 +236,27 @@ pub fn tighten(root: &str) -> Result<(), String> {
     }
     let table = py::join(root, REGISTRIES);
     let text = read_text(&table)?;
-    let mut lines = Vec::new();
-    for line in text.split('\n') {
-        let stripped = py::strip(line);
-        if stripped.is_empty() || stripped.starts_with('#') {
-            lines.push(line.to_string());
-            continue;
-        }
-        let fields: Vec<&str> = line.split('\t').collect();
-        let [path, metric, _] = fields[..] else {
-            return Err(format!("too many values to unpack: {}", repr(line)));
-        };
-        let n = counts
-            .get(&(path.to_string(), metric.to_string()))
-            .copied()
-            .unwrap_or(0);
-        lines.push(format!("{path}\t{metric}\t{n}"));
+    let out = rewrite_table(&text, &counts)?;
+    write_text(&table, &out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewrite_table_rejects_malformed_rows_with_file_line_shape_and_tab_hint() {
+        let err =
+            rewrite_table("# header\nsrc/mcp.rs mcp_tool_names 2\n", &BTreeMap::new()).unwrap_err();
+        assert_eq!(
+            err,
+            "scripts/ratchets/registries.tsv:2: expected `PATH\\tMETRIC\\tN`, tab-separated (use tabs, not spaces) with metric in (mcp_tool_names, host_literals, vendor_match_arms, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs mcp_tool_names 2'"
+        );
+        let extra =
+            rewrite_table("src/mcp.rs\tmcp_tool_names\t2\textra\n", &BTreeMap::new()).unwrap_err();
+        assert_eq!(
+            extra,
+            "scripts/ratchets/registries.tsv:1: expected `PATH\\tMETRIC\\tN`, tab-separated (use tabs, not spaces) with metric in (mcp_tool_names, host_literals, vendor_match_arms, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs\\tmcp_tool_names\\t2\\textra'"
+        );
     }
-    write_text(&table, &lines.join("\n"))
 }

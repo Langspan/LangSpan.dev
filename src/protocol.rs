@@ -840,6 +840,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
         Command::ReportKeys { .. } => granted.has("versioned_keys"),
         Command::RecordGitTrouble { .. } | Command::GitTrouble { .. } => granted.has("git_trouble"),
         Command::Decide { .. } | Command::Decisions { .. } => granted.has("standing_decisions"),
+        Command::StateSummary { .. } => granted.has("state_summary"),
         Command::Collisions { .. } => granted.has("collisions"),
         Command::CollisionResolve { .. } => granted.has("collision_resolve"),
         Command::TaskAdd { .. } | Command::TaskUpdate { .. } | Command::TaskList { .. } => {

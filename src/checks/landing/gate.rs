@@ -27,7 +27,7 @@ use crate::checks::integrate::{
 use crate::git::landing_policy::{CONFIG_LIMIT, CONFIG_PATH, File};
 use serde::Serialize;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -69,6 +69,8 @@ pub struct Config {
     /// `{issue}` and `{commit}` in its words replaced, without a shell.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub close_issue: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue_ci: Option<Vec<String>>,
     /// `promote` warns when a promotion carries more landings than this.
     pub max_batch: usize,
     /// `promote` opens its pull request from a snapshot branch of the
@@ -161,6 +163,11 @@ fn config(file: File) -> Result<Config, crate::Error> {
         ))
         .into());
     }
+    if let Some(ci) = &file.issue_ci
+        && (!bounded(ci) || !ci.iter().any(|word| word.contains("{commit}")))
+    {
+        return Err(bad("has an invalid issue_ci command or lacks {commit}".into()).into());
+    }
     let timeout_s = file.timeout_s.unwrap_or(DEFAULT_TIMEOUT_S);
     if !(1..=MAX_CHECK_TIMEOUT_S).contains(&timeout_s) {
         return Err(bad(format!(
@@ -216,6 +223,7 @@ fn config(file: File) -> Result<Config, crate::Error> {
         gate: file.gate,
         timeout_s,
         close_issue: file.close_issue,
+        issue_ci: file.issue_ci,
         max_batch,
         snapshot: file.snapshot.unwrap_or(false),
         commit_override: file.commit_override.unwrap_or(false),
@@ -229,22 +237,48 @@ fn config(file: File) -> Result<Config, crate::Error> {
 
 /// The issues the messages of `commits` say they fix, read before the turn
 /// so that an unreadable one stops the landing rather than going unclosed.
+#[derive(Clone, Default)]
+struct Issues {
+    fixed: BTreeSet<u64>,
+    deferred: BTreeSet<u64>,
+}
+
 fn issues_fixed(
     root: &Path,
     commits: &[String],
     deadline: Instant,
-) -> Result<Vec<u64>, crate::Error> {
-    let mut issues = std::collections::BTreeSet::new();
+) -> Result<Issues, crate::Error> {
+    let mut issues = Issues::default();
     for commit in commits {
         let message = crate::git::output(
             root,
-            &["log", "-1", "--format=%B", commit, "--"],
+            &[
+                "-c",
+                "trailer.closes-after-green.key=Closes-after-green",
+                "log",
+                "-1",
+                "--format=%B%x00%(trailers:key=Closes-after-green,valueonly)",
+                commit,
+                "--",
+            ],
             deadline,
             CONFIG_LIMIT,
         )?;
-        fixed_issues(&String::from_utf8_lossy(&message), &mut issues);
+        let message = String::from_utf8_lossy(&message);
+        let (body, trailers) = message
+            .split_once('\0')
+            .ok_or("missing issue trailer field")?;
+        fixed_issues(body, &mut issues.fixed);
+        for line in trailers.lines() {
+            if let Some(digits) = line.trim().strip_prefix('#')
+                && digits.bytes().all(|b| b.is_ascii_digit())
+                && let Ok(issue) = digits.parse::<u64>()
+            {
+                issues.deferred.insert(issue);
+            }
+        }
     }
-    Ok(issues.into_iter().collect())
+    Ok(issues)
 }
 
 /// The commits `session` made with `commit --mine` on `HEAD` whose change
@@ -299,11 +333,9 @@ fn close_issues(
     commit: &str,
     log: &Path,
 ) -> (Vec<u64>, Vec<u64>) {
-    use std::io::{Seek, SeekFrom};
     let mut closed = Vec::new();
     let mut not_closed = Vec::new();
-    let sink = crate::fs::local::private_file(log, true)
-        .and_then(|mut file| Ok(file.seek(SeekFrom::End(0)).map(|_| file)?));
+    let sink = append_log(log);
     for (at, issue) in issues.iter().enumerate() {
         let argv: Vec<String> = command
             .iter()
@@ -324,6 +356,24 @@ fn close_issues(
         }
     }
     (closed, not_closed)
+}
+
+fn append_log(log: &Path) -> Result<std::fs::File, crate::Error> {
+    use std::io::{Seek, SeekFrom};
+    let mut file = crate::fs::local::private_file(log, true)?;
+    file.seek(SeekFrom::End(0))?;
+    Ok(file)
+}
+
+fn issue_ci_green(root: &Path, words: &[String], base: &str, commit: &str, log: &Path) -> bool {
+    let argv: Vec<_> = words
+        .iter()
+        .map(|word| word.replace("{commit}", commit).replace("{base}", base))
+        .collect();
+    let limit = Duration::from_secs(2 * 60 * 60);
+    let run = append_log(log)
+        .and_then(|file| integrate::run_command_logged(root, &argv, limit, &file, &[]));
+    matches!(run, Ok((integrate::Ran::Exited(0), _)))
 }
 
 /// The configuration as committed at `revision`.
@@ -504,7 +554,7 @@ pub fn land_commits(
     let commits = &commits;
     let issues = match config.close_issue {
         Some(_) => issues_fixed(&root, commits, deadline)?,
-        None => Vec::new(),
+        None => Issues::default(),
     };
     let log = super::gate_log::latest(state_dir, &workspace_id);
     let done = |count, landing| GatedLanding {
@@ -630,7 +680,7 @@ fn defer(
 struct Batch<'a> {
     base: &'a str,
     commits: &'a [String],
-    issues: &'a [u64],
+    issues: &'a Issues,
     log: &'a Path,
 }
 
@@ -780,8 +830,21 @@ fn land_in_batch(
     let landing = own.ok_or(
         "this landing's record left the batch queue before a batch ran it; nothing of it was pushed by this run: land again",
     )?;
-    let (closed, not_closed) = close_batch(root, config, &settled, &key, issues, log);
+    let (closed, not_closed) = close_batch(root, config, &settled, &key, issues, log, base);
     Ok((landing, closed, not_closed, promotion))
+}
+
+fn issue_repository(root: &Path, remote: &str) -> Option<String> {
+    let urls = crate::git::output(
+        root,
+        &["remote", "get-url", "--push", "--all", remote],
+        Instant::now() + BUDGET,
+        8192,
+    )
+    .ok()?;
+    let mut urls = std::str::from_utf8(&urls).ok()?.lines();
+    let repo = crate::git::github::repository(urls.next()?)?;
+    urls.next().is_none().then_some(repo)
 }
 
 /// The holder closes what every landing of its batch fixes; returns what
@@ -791,24 +854,44 @@ fn close_batch(
     config: &Config,
     settled: &[(super::batch::Entry, Landed)],
     key: &str,
-    issues: &[u64],
+    issues: &Issues,
     log: &Path,
+    base: &str,
 ) -> (Vec<u64>, Vec<u64>) {
     let (mut closed, mut not_closed) = (Vec::new(), Vec::new());
     let Some(command) = &config.close_issue else {
         return (closed, not_closed);
     };
+    let needs_repo = command
+        .iter()
+        .chain(config.issue_ci.iter().flatten())
+        .any(|word| word.contains("{repo}"));
+    let repo = if needs_repo {
+        issue_repository(root, &config.remote)
+    } else {
+        Some(String::new())
+    };
+    let bind = |words: &[String]| {
+        words
+            .iter()
+            .map(|word| word.replace("{repo}", repo.as_deref().unwrap_or_default()))
+            .collect::<Vec<_>>()
+    };
+    let command = bind(command);
+    let ci = config.issue_ci.as_deref().map(bind);
+    let mut proofs = BTreeMap::new();
     for (entry, landed) in settled {
         let Landed::Landed { landing, .. } = landed else {
             continue;
         };
-        let fixed = match entry.key == key {
-            true => issues.to_vec(),
+        let named = match entry.key == key {
+            true => issues.clone(),
             false => {
                 issues_fixed(root, &entry.commits, Instant::now() + BUDGET).unwrap_or_default()
             }
         };
-        if fixed.is_empty() {
+        let all: Vec<_> = named.fixed.union(&named.deferred).copied().collect();
+        if all.is_empty() {
             continue;
         }
         let output = match super::gate_log::for_result(log, landed).filter(|path| path.is_file()) {
@@ -816,13 +899,31 @@ fn close_batch(
             None => super::gate_log::archive(log, &landing.tree_oid).map(|(_, path)| path),
         };
         let (shut, open) = match output {
-            Ok(path) => close_issues(root, command, &fixed, &landing.commit_oid, &path),
+            Ok(_) if repo.is_none() => (Vec::new(), all),
+            Ok(path) => {
+                let commit = &landing.commit_oid;
+                if let Some(ci) = &ci {
+                    let green = proofs.entry(commit).or_insert_with(|| {
+                        config.onto == "main" && issue_ci_green(root, ci, base, commit, &path)
+                    });
+                    if *green {
+                        close_issues(root, &command, &all, commit, &path)
+                    } else {
+                        (Vec::new(), all)
+                    }
+                } else {
+                    let legacy: Vec<_> = named.fixed.difference(&named.deferred).copied().collect();
+                    let (shut, mut open) = close_issues(root, &command, &legacy, commit, &path);
+                    open.extend(named.deferred);
+                    (shut, open)
+                }
+            }
             Err(error) => {
                 crate::text::log_line::log_text(&format!(
                     "Could not open the issue-close log for {}: {error}",
                     landing.commit_oid
                 ));
-                (Vec::new(), fixed)
+                (Vec::new(), all)
             }
         };
         if entry.key == key {
@@ -851,6 +952,7 @@ mod tests {
                 gate: vec!["sh".into(), "gate.sh".into()],
                 timeout_s: DEFAULT_TIMEOUT_S,
                 close_issue: None,
+                issue_ci: None,
                 max_batch: DEFAULT_MAX_BATCH,
                 snapshot: false,
                 commit_override: false,
@@ -933,7 +1035,11 @@ mod tests {
         .unwrap();
         assert_eq!(config.close_issue.unwrap()[3], "{issue}");
         let ours = parse(include_bytes!("../../../.langspan/land.json")).unwrap();
-        assert!(ours.close_issue.is_none());
+        assert_eq!(
+            ours.close_issue.as_ref().unwrap()[..3],
+            ["gh", "issue", "close"]
+        );
+        assert!(ours.issue_ci.is_some());
         for close in [r#"[]"#, r#"["gh", "issue", "close"]"#, r#"["", "{issue}"]"#] {
             let text = format!(
                 r#"{{"version": 1, "onto": "t", "gate": ["make"], "close_issue": {close}}}"#
