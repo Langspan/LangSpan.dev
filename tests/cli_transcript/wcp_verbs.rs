@@ -222,3 +222,26 @@ fn gate_reads_only_receipts_for_the_resolved_commit_tree() {
     assert_eq!(status(&head)["receipts"].as_array().unwrap().len(), 2);
     assert!(output(&t, &["gate", "status", "missing", "--root", dir], 1).contains("missing"));
 }
+
+#[test]
+fn gate_uses_the_workspace_containing_the_requested_directory() {
+    let t = Transcript::new("nested");
+    let dir = t.work().join("src");
+    let dir = dir.to_str().unwrap();
+    output(
+        &t,
+        &[
+            "workspace",
+            "add",
+            "nested",
+            dir,
+            "--request-id",
+            "register",
+        ],
+        0,
+    );
+    assert_eq!(
+        answer(&t, &["gate", "status", "--root", dir])["verdict"],
+        "none"
+    );
+}
