@@ -88,7 +88,42 @@ const EXTERNAL: &[&str] = &[
 const STUBS: &[(&str, &[&str])] = &[];
 /// The list can only shrink. A change that cleans a page must remove its entry.
 /// Delete the list once it is empty.
-const NOT_YET_CLEAN: &[(&str, &str)] = &[];
+const NOT_YET_CLEAN: &[(&str, &str)] = &[
+    ("README.md", "alignment"),
+    ("README.md", "banned"),
+    ("docs/common-tasks.md", "banned"),
+    ("docs/concepts/land-and-promote.md", "banned"),
+    ("docs/concepts/message-delivery.md", "banned"),
+    ("docs/concepts/shared-checkout.md", "banned"),
+    ("docs/hosts/antigravity.md", "banned"),
+    ("docs/hosts/claude-code.md", "banned"),
+    ("docs/hosts/codex.md", "banned"),
+    ("docs/hosts/cursor.md", "banned"),
+    ("docs/hosts/hermes.md", "banned"),
+    ("docs/install.md", "banned"),
+    ("docs/reference/what-leaves-your-machine.md", "banned"),
+    ("docs/troubleshooting.md", "banned"),
+    ("docs/usage.md", "banned"),
+    ("docs/usage/automatic-peer-briefings.md", "banned"),
+    ("docs/usage/checks-and-landing.md", "banned"),
+    ("docs/usage/connect-a-native-agent.md", "banned"),
+    ("docs/usage/dispatch-agents.md", "banned"),
+    ("docs/usage/look-up-symbols-and-affected-files.md", "banned"),
+    ("docs/usage/mcp.md", "banned"),
+    ("docs/usage/recap-notes-and-messages.md", "banned"),
+    ("docs/usage/refusals-this-month.md", "banned"),
+    ("docs/usage/share-context-through-a-git-remote.md", "banned"),
+    ("docs/usage/start-a-swarm.md", "banned"),
+    ("docs/usage/start-the-coordinator.md", "banned"),
+    ("docs/usage/the-coordination-report.md", "banned"),
+    ("docs/usage/the-day-so-far.md", "banned"),
+    ("docs/usage/the-live-dashboard.md", "banned"),
+    ("docs/usage/tokens-per-merged-change.md", "banned"),
+    (
+        "docs/usage/try-the-coordination-loop-with-the-cli.md",
+        "banned",
+    ),
+];
 
 const DENY: &[&str] = &[
     "setup",
@@ -138,6 +173,7 @@ const PLACEHOLDERS: &[(&str, &str)] = &[
     ("TREE", "TREE"),
     ("PID", "PID"),
     ("REQUEST", "REQUEST"),
+    ("COMMAND", "status"),
     ("WORKSPACE", "w"),
     ("WS", "w"),
     ("SESSION", "s1"),
@@ -202,48 +238,849 @@ struct Variant {
     synopsis_flags: Vec<String>,
 }
 
-fn command_lines(_text: &str) -> Vec<(usize, String)> {
-    Vec::new()
+/// Visit content lines with their enclosing fence language, if any.
+fn markdown_lines(text: &str) -> impl Iterator<Item = (usize, Option<&str>, &str)> {
+    let mut fence: Option<(char, usize, &str)> = None;
+    text.lines().enumerate().filter_map(move |(i, line)| {
+        let trimmed = line.trim_start();
+        if let Some(marker @ ('~' | '`')) = trimmed.chars().next() {
+            let length = trimmed.chars().take_while(|c| *c == marker).count();
+            let rest = trimmed[length..].trim();
+            if length >= 3 {
+                match fence {
+                    None => {
+                        fence =
+                            Some((marker, length, rest.split_whitespace().next().unwrap_or("")));
+                        return None;
+                    }
+                    Some((open, min, _)) if open == marker && length >= min && rest.is_empty() => {
+                        fence = None;
+                        return None;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Some((i + 1, fence.map(|(_, _, lang)| lang), line))
+    })
 }
-fn variants(_line: &str) -> Result<Vec<Variant>, String> {
-    let _ = PLACEHOLDERS;
-    Ok(Vec::new())
+
+fn command_lines(text: &str) -> Vec<(usize, String)> {
+    let mut commands = Vec::new();
+    let mut lines = markdown_lines(text).peekable();
+    while let Some((start, lang, line)) = lines.next() {
+        if !matches!(
+            lang,
+            Some("sh" | "bash" | "shell" | "console" | "text" | "zsh" | "")
+        ) {
+            continue;
+        }
+        let line = line.trim();
+        let prompted = line.strip_prefix("$ ").or_else(|| line.strip_prefix("% "));
+        let line = prompted.unwrap_or(line).trim_start();
+        let mut words = line.split_whitespace();
+        let Some(binary) = words.next() else { continue };
+        if binary.rsplit('/').next() != Some("langspan")
+            || (lang == Some("console") && prompted.is_none())
+            || (lang == Some("text")
+                && prompted.is_none()
+                && words.next().is_some_and(|w| {
+                    !w.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '-' | '['))
+                }))
+        {
+            continue;
+        }
+        let mut command = line[binary.len() - "langspan".len()..].to_owned();
+        let mut end = start;
+        while command.ends_with('\\') {
+            let Some((n, _, next)) = lines.next_if(|(n, l, _)| *n == end + 1 && *l == lang) else {
+                break;
+            };
+            command.pop();
+            command.push(' ');
+            command.push_str(next.trim());
+            end = n;
+        }
+        commands.push((start, command));
+    }
+    commands
 }
+
+enum Token {
+    Word(String),
+    Open,
+    Close,
+    Pipe,
+}
+
+/// Tokenize only the documented command. Shell syntax is never evaluated.
+fn tokens(mut input: &str) -> Result<Vec<Token>, String> {
+    let mut result = Vec::new();
+    let mut word = String::new();
+    let mut started = false;
+    let mut quote = None;
+    let mut group_depth = 0usize;
+    while let Some(c) = input.chars().next() {
+        input = &input[c.len_utf8()..];
+        if c == '\\' && quote != Some('\'') {
+            let escaped = input.chars().next().ok_or("unfinished escape")?;
+            input = &input[escaped.len_utf8()..];
+            word.push(escaped);
+        } else if quote == Some(c) {
+            quote = None;
+        } else if quote.is_some() {
+            word.push(c);
+        } else if matches!(c, '\'' | '"') {
+            quote = Some(c);
+        } else if c == '<'
+            && let Some((name, rest)) = input.split_once('>')
+            && !name.is_empty()
+            && !name.contains(char::is_whitespace)
+        {
+            word.push('x');
+            input = rest;
+        } else if matches!(c, '{' | '(')
+            && let Some((body, rest)) = input.split_once(if c == '{' { '}' } else { ')' })
+            && body.contains('|')
+            && !body.contains(char::is_whitespace)
+        {
+            word.push_str(body.split('|').next().unwrap());
+            input = rest;
+        } else if matches!(c, ';' | '&' | '>' | '<')
+            || (c == '|'
+                && (input.starts_with('|')
+                    || (group_depth == 0 && !input.trim_start().starts_with('-'))))
+            || (!started && (c == '#' || (c == '2' && input.starts_with('>'))))
+        {
+            break;
+        } else if c.is_whitespace() || matches!(c, '[' | ']' | '|') {
+            if started {
+                result.push(Token::Word(std::mem::take(&mut word)));
+                started = false;
+            }
+            match c {
+                '[' => {
+                    group_depth += 1;
+                    result.push(Token::Open)
+                }
+                ']' => {
+                    group_depth = group_depth.saturating_sub(1);
+                    result.push(Token::Close)
+                }
+                '|' => result.push(Token::Pipe),
+                _ => {}
+            }
+            continue;
+        } else {
+            word.push(c);
+        }
+        started = true;
+    }
+    if quote.is_some() {
+        return Err("unfinished quote".into());
+    }
+    if started {
+        result.push(Token::Word(word))
+    }
+    Ok(result)
+}
+
+fn normalize(word: &str) -> String {
+    if let Some((flag, value)) = word.split_once('=')
+        && flag.starts_with("--")
+    {
+        return format!("{flag}={}", normalize(value));
+    }
+    if word == "~" || word.starts_with("~/") {
+        return format!("$HOME{}", &word[1..]);
+    }
+    if word.contains('$') || word.contains('<') || word.contains('{') {
+        let mut output = String::new();
+        let mut rest = word;
+        while let Some(index) = rest.find(['$', '<', '{']) {
+            output.push_str(&rest[..index]);
+            rest = &rest[index..];
+            let var = rest.starts_with('$');
+            let tail = if var { &rest[1..] } else { rest };
+            let name;
+            if let Some((inner, suffix)) = tail
+                .strip_prefix('{')
+                .and_then(|s| s.split_once('}'))
+                .filter(|(name, _)| {
+                    !name.is_empty()
+                        && name
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                })
+                .or_else(|| tail.strip_prefix('<').and_then(|s| s.split_once('>')))
+            {
+                name = inner;
+                rest = suffix;
+            } else if var {
+                let len = tail
+                    .bytes()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                    .count();
+                name = &tail[..len];
+                rest = &tail[len..];
+            } else {
+                output.push(rest.chars().next().unwrap());
+                rest = &rest[1..];
+                continue;
+            }
+            output.push_str(if var && name == "HOME" { "$HOME" } else { "x" });
+        }
+        output.push_str(rest);
+        return output;
+    }
+    word.split('/')
+        .map(|part| {
+            let name = part.strip_suffix("...").unwrap_or(part);
+            if let Some((_, value)) = PLACEHOLDERS.iter().find(|(key, _)| *key == name) {
+                value.to_string()
+            } else if name.len() >= 2
+                && name.as_bytes()[0].is_ascii_uppercase()
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
+            {
+                name.to_ascii_lowercase()
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn variants(line: &str) -> Result<Vec<Variant>, String> {
+    let tokens = tokens(line)?.into_iter().skip(1);
+    let mut sides = vec![Vec::new()];
+    let mut depth = 0usize;
+    let mut flags = Vec::new();
+    for token in tokens {
+        match token {
+            Token::Open => depth += 1,
+            Token::Close => depth = depth.checked_sub(1).ok_or("unexpected closing bracket")?,
+            Token::Pipe if depth == 0 => {
+                let prefix = sides[0]
+                    .iter()
+                    .take_while(|w: &&String| !w.starts_with('-'))
+                    .cloned()
+                    .collect();
+                sides.push(prefix);
+            }
+            Token::Word(w) if depth > 0 && w.starts_with('-') => flags.push(w),
+            Token::Word(w) if depth == 0 && w != "..." => {
+                sides.last_mut().unwrap().push(normalize(&w))
+            }
+            _ => {}
+        }
+    }
+    if depth > 0 {
+        return Err("unclosed synopsis group".into());
+    }
+    Ok(sides
+        .into_iter()
+        .map(|words| Variant {
+            words,
+            synopsis_flags: flags.clone(),
+        })
+        .collect())
+}
+
 fn static_check(variant: &Variant) -> Option<String> {
-    let _ = (
-        &variant.synopsis_flags,
-        option_table::COMMANDS,
-        option_table::OPTIONS,
-    );
+    let words = &variant.words;
+    let options = words.iter().take_while(|w| w.as_str() != "--");
+    for flag in options
+        .clone()
+        .filter(|w| w.starts_with("--") || matches!(w.as_str(), "-m" | "-h"))
+        .chain(&variant.synopsis_flags)
+    {
+        let name = flag.split('=').next().unwrap();
+        if (name != "--version" || words.as_slice() != ["--version"])
+            && !option_table::OPTIONS
+                .iter()
+                .any(|(known, _)| *known == name)
+        {
+            return Some(format!("unknown option {name}"));
+        }
+    }
+    let mut command = command_path(words);
+    let first = command.next()?;
+    let second = command.next();
+    // The option matrix samples git-hook install and run. The CLI also accepts remove.
+    let forms: Vec<_> = option_table::COMMANDS
+        .iter()
+        .copied()
+        .chain(["git-hook remove"])
+        .map(|f| f.split_whitespace().collect::<Vec<_>>())
+        .filter(|f| f[0] == first)
+        .collect();
+    let subs: BTreeSet<_> = forms
+        .iter()
+        .filter_map(|f| f.get(1).copied())
+        .filter(|s| {
+            s.len() >= 3
+                && s.as_bytes()[0].is_ascii_lowercase()
+                && s.bytes().all(|c| c.is_ascii_lowercase() || c == b'-')
+        })
+        .collect();
+    let candidates = forms.iter().filter(|f| {
+        subs.len() < 2 || !f.get(1).is_some_and(|s| subs.contains(s)) || f.get(1).copied() == second
+    });
+    let Some(best) = candidates.max_by_key(|f| {
+        (
+            f.iter()
+                .zip(words.iter().skip_while(|w| w.as_str() != first))
+                .take_while(|(a, b)| **a == b.as_str())
+                .count(),
+            std::cmp::Reverse(f.len()),
+        )
+    }) else {
+        return Some("unknown or incomplete command".into());
+    };
+    if best.contains(&"--request-id")
+        && !options
+            .clone()
+            .any(|w| w.split('=').next() == Some("--request-id"))
+    {
+        return Some("mutation without --request-id".into());
+    }
     None
 }
-fn denied(_words: &[String]) -> bool {
-    let _ = DENY;
-    false
+
+/// Ignore options and their values when identifying the command path.
+fn command_path(words: &[String]) -> impl Iterator<Item = &str> {
+    let mut words = words.iter().map(String::as_str);
+    std::iter::from_fn(move || {
+        loop {
+            let word = words.next()?;
+            if !word.starts_with('-') {
+                return Some(word);
+            }
+            if option_table::OPTIONS
+                .iter()
+                .any(|&(known, value)| known == word && value.is_some())
+            {
+                words.next();
+            }
+        }
+    })
 }
+
+fn denied(words: &[String]) -> bool {
+    let path: Vec<_> = command_path(words).take(2).collect();
+    (path.is_empty() && !matches!(words, [w] if matches!(w.as_str(),"--help" | "-h" | "--version")))
+        || DENY.iter().any(|command| {
+            path.iter()
+                .copied()
+                .take(command.split_whitespace().count())
+                .eq(command.split_whitespace())
+        })
+        || words.iter().any(|w| {
+            matches!(
+                w.split('=').next().unwrap(),
+                "--" | "--apply"
+                    | "--allow-network"
+                    | "--sync"
+                    | "--submit"
+                    | "--open"
+                    | "--follow"
+            )
+        })
+}
+
 #[cfg(unix)]
-fn parse_refusal(_stderr: &str) -> Option<String> {
-    None
+fn parse_refusal(stderr: &str) -> Option<String> {
+    stderr.lines().find_map(|line| {
+        let json: serde_json::Value = serde_json::from_str(line).ok()?;
+        let msg = json.get("message")?.as_str()?;
+        ([
+            "unknown option",
+            "is not valid for this command",
+            "unknown or incomplete command",
+            "requires --request-id",
+            "--request-id ID is required",
+        ]
+        .iter()
+        .any(|s| msg.contains(s))
+            || (msg.starts_with("--") && msg.contains(" is required")))
+        .then(|| msg.to_owned())
+    })
 }
-fn banned(_page: &str, _text: &str) -> Vec<Finding> {
-    Vec::new()
+
+fn finding(page: &str, line: usize, check: Check, detail: impl Into<String>) -> Finding {
+    Finding {
+        page: page.into(),
+        line,
+        check,
+        detail: detail.into(),
+    }
 }
-fn anchors(_root: &Path, _pages: &BTreeSet<String>) -> Vec<Finding> {
-    let _ = EXTERNAL;
-    Vec::new()
+
+fn describes_retired_host(lines: &[&str], n: usize) -> bool {
+    let mut start = n;
+    let mut end = n + 1;
+    if heading(lines[n]).is_some() {
+        while end < lines.len() && lines[end].trim().is_empty() {
+            end += 1;
+        }
+    } else {
+        while start > 0 && !lines[start - 1].trim().is_empty() {
+            start -= 1;
+        }
+    }
+    while end < lines.len() && !lines[end].trim().is_empty() && heading(lines[end]).is_none() {
+        end += 1;
+    }
+    let paragraph = lines[start..end]
+        .iter()
+        .map(|l| l.trim())
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    ["removed", "no longer", "retired"]
+        .iter()
+        .any(|term| paragraph.contains(term))
 }
-fn stub_headings(_root: &Path, _stubs: &[(&str, &[&str])]) -> Vec<Finding> {
-    Vec::new()
+
+fn banned(page: &str, text: &str) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let word_char = |c: char| c.is_alphanumeric() || c == '_';
+    let lines: Vec<_> = text.lines().collect();
+    for (n, &line) in lines.iter().enumerate() {
+        let lower = line.to_ascii_lowercase();
+        let mut report = |s: &str| findings.push(finding(page, n + 1, Check::Banned, s));
+        for phrase in [
+            "trunk",
+            "unreleased",
+            "in development on main",
+            "only main offers",
+            "on main",
+        ] {
+            for (i, _) in lower.match_indices(phrase) {
+                let end = i + phrase.len();
+                let before = &line[..i];
+                if before.ends_with(word_char) || line[end..].starts_with(word_char) {
+                    continue;
+                }
+                if phrase == "trunk" && lower[end..].starts_with("-red") {
+                    continue;
+                }
+                if phrase == "on main" {
+                    let mut prefix = before.trim_start();
+                    if let Some((num, tail)) = prefix.split_once(". ")
+                        && !num.is_empty()
+                        && num.bytes().all(|b| b.is_ascii_digit())
+                    {
+                        prefix = tail
+                    }
+                    while let Some(tail) = ["- ", "* ", "> ", "**", "("]
+                        .iter()
+                        .find_map(|s| prefix.strip_prefix(s))
+                    {
+                        prefix = tail.trim_start()
+                    }
+                    if &line[i..end] != "On main"
+                        || !(prefix.is_empty() || before.ends_with(". ") || before.ends_with(": "))
+                    {
+                        continue;
+                    }
+                }
+                report(&line[i..end]);
+            }
+        }
+        if page != "docs/usage/build-from-source.md" {
+            for (_, s) in line.match_indices("./target/release/langspan") {
+                report(s)
+            }
+        }
+        if line.contains("Gemini CLI") && !describes_retired_host(&lines, n) {
+            for (_, s) in line.match_indices("Gemini CLI") {
+                report(s)
+            }
+        }
+    }
+    findings
 }
-fn alignment(_readme: &str, _npm: &str, _root: &Path) -> Vec<Finding> {
-    Vec::new()
+
+fn heading(line: &str) -> Option<&str> {
+    let line = line.trim();
+    let len = line.bytes().take_while(|b| *b == b'#').count();
+    ((1..=6).contains(&len) && (line.len() == len || line[len..].starts_with(char::is_whitespace)))
+        .then(|| line[len..].trim().trim_end_matches('#').trim_end())
 }
+
+/// Mask matched backtick spans while preserving byte offsets into the original line.
+fn outside_code(line: &str) -> String {
+    let mut output = String::new();
+    let mut rest = line;
+    while let Some((before, span)) = rest.split_once('`') {
+        output.push_str(before);
+        let extra = span.bytes().take_while(|b| *b == b'`').count();
+        let mut tail = &span[extra..];
+        loop {
+            let Some(at) = tail.find('`') else {
+                output.push_str(&rest[before.len()..before.len() + 1 + extra]);
+                rest = &span[extra..];
+                break;
+            };
+            let run = tail[at..].bytes().take_while(|b| *b == b'`').count();
+            tail = &tail[at + run..];
+            if run == extra + 1 {
+                let length = 1 + span.len() - tail.len();
+                output.extend(
+                    rest[before.len()..before.len() + length]
+                        .bytes()
+                        .map(|b| if b == b'\n' { '\n' } else { ' ' }),
+                );
+                rest = tail;
+                break;
+            }
+        }
+    }
+    output.push_str(rest);
+    output
+}
+
+fn link_targets(line: &str) -> impl Iterator<Item = &str> {
+    line.match_indices("](").filter_map(|(at, _)| {
+        let tail = &line[at + 2..];
+        let mut depth = 0;
+        for (i, c) in tail.char_indices() {
+            match c {
+                ')' if depth == 0 => {
+                    return tail[..i]
+                        .split_whitespace()
+                        .next()
+                        .map(|s| s.trim_matches(['<', '>']));
+                }
+                ')' => depth -= 1,
+                '(' => depth += 1,
+                _ => {}
+            }
+        }
+        None
+    })
+}
+
+/// Code spans can cross a soft line break within a paragraph.
+fn prose_links(text: &str) -> Vec<(usize, String)> {
+    let lines: Vec<_> = markdown_lines(text)
+        .filter(|(_, lang, line)| lang.is_none() && !line.trim().is_empty())
+        .collect();
+    let mut links = Vec::new();
+    for block in lines.chunk_by(|left, right| left.0 + 1 == right.0) {
+        if !block.iter().any(|(_, _, line)| line.contains("](")) {
+            continue;
+        }
+        let paragraph = block
+            .iter()
+            .map(|(_, _, line)| *line)
+            .collect::<Vec<_>>()
+            .join("\n");
+        for (offset, line) in outside_code(&paragraph).lines().enumerate() {
+            links.extend(link_targets(line).map(|link| (block[0].0 + offset, link.to_owned())));
+        }
+    }
+    links
+}
+
+fn slugs(text: &str) -> BTreeSet<String> {
+    let mut result = BTreeSet::new();
+    let mut used = BTreeSet::new();
+    for (_, _, line) in markdown_lines(text).filter(|(_, lang, _)| lang.is_none()) {
+        if let Some(title) = heading(line) {
+            let mut title = title.to_string();
+            while let Some((at, _)) = title.match_indices("](").next() {
+                let Some(end) = title[at + 2..].find(')') else {
+                    break;
+                };
+                title.replace_range(at..at + 3 + end, "");
+            }
+            let base: String = title
+                .to_lowercase()
+                .chars()
+                .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+                .map(|c| if c == ' ' { '-' } else { c })
+                .collect();
+            let mut slug = base.clone();
+            let mut duplicate = 0;
+            while !used.insert(slug.clone()) {
+                duplicate += 1;
+                slug = format!("{base}-{duplicate}")
+            }
+            result.insert(slug);
+        }
+        if line.contains('<') {
+            let plain = outside_code(line);
+            for tag in plain
+                .split('<')
+                .skip(1)
+                .filter_map(|part| part.split_once('>').map(|(tag, _)| tag))
+            {
+                for attr in ["id=\"", "name=\""] {
+                    for (at, _) in tag.match_indices(attr) {
+                        if tag[..at].ends_with(char::is_whitespace)
+                            && let Some((value, _)) = tag[at + attr.len()..].split_once('"')
+                        {
+                            result.insert(value.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    result
+}
+
+fn decode(fragment: &str) -> String {
+    let bytes = fragment.as_bytes();
+    let mut decoded = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && let Some(hex) = fragment.get(i + 1..i + 3)
+            && let Ok(value) = u8::from_str_radix(hex, 16)
+        {
+            decoded.push(value);
+            i += 3;
+        } else {
+            decoded.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+fn relative_target(source: &str, path: &str) -> Option<String> {
+    if path.is_empty() {
+        return Some(source.into());
+    }
+    if path.starts_with('/') || path.split('/').next()?.contains(':') {
+        return None;
+    }
+    let mut target = Path::new(source).parent()?.to_path_buf();
+    for part in Path::new(path).components() {
+        match part {
+            std::path::Component::Normal(name) => target.push(name),
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir if target.pop() => {}
+            _ => return None,
+        }
+    }
+    Some(target.to_str()?.replace('\\', "/"))
+}
+
+fn anchors(root: &Path, pages: &BTreeSet<String>) -> Vec<Finding> {
+    let targets: std::collections::BTreeMap<_, _> = pages
+        .iter()
+        .filter(|p| root.join(p).is_file())
+        .map(|p| (p.as_str(), slugs(&read(root, p))))
+        .collect();
+    let mut findings = Vec::new();
+    for &url in EXTERNAL {
+        let (page, fragment) = url.split_once('#').unwrap_or((url, ""));
+        if !pages.contains(page) {
+            continue;
+        }
+        let reason = match targets.get(page) {
+            None => "file missing".to_owned(),
+            Some(slugs) if !fragment.is_empty() && !slugs.contains(fragment) => {
+                format!("has no #{fragment}")
+            }
+            _ => continue,
+        };
+        findings.push(finding(
+            page,
+            0,
+            Check::Anchor,
+            format!("{url} from the website: {reason}"),
+        ));
+    }
+    let mut sources = BTreeSet::new();
+    walk_markdown(root, root, &mut sources);
+    for source in sources {
+        let text = read(root, &source);
+        for (n, link) in prose_links(&text) {
+            let Some((path, fragment)) = link.split_once('#') else {
+                continue;
+            };
+            let Some(page) = relative_target(&source, path) else {
+                continue;
+            };
+            let fragment = decode(fragment);
+            if pages.contains(&page)
+                && !targets
+                    .get(page.as_str())
+                    .is_some_and(|s| s.contains(&fragment))
+            {
+                findings.push(finding(
+                    &page,
+                    n,
+                    Check::Anchor,
+                    format!("{source}:{n} links #{fragment}, which {page} does not have"),
+                ));
+            }
+        }
+    }
+    findings
+}
+
+fn stub_headings(root: &Path, stubs: &[(&str, &[&str])]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for &(page, required) in stubs {
+        let text = if root.join(page).is_file() {
+            read(root, page)
+        } else {
+            String::new()
+        };
+        let headings: BTreeSet<_> = markdown_lines(&text)
+            .filter(|(_, lang, _)| lang.is_none())
+            .filter_map(|(_, _, line)| heading(line))
+            .collect();
+        for &name in required {
+            if !headings.contains(name) {
+                findings.push(finding(
+                    page,
+                    0,
+                    Check::Anchor,
+                    format!("stub lost heading {name}"),
+                ))
+            }
+        }
+    }
+    findings
+}
+
+fn paragraphs(text: &str) -> Vec<(usize, String)> {
+    let mut result = Vec::new();
+    let mut words = Vec::new();
+    let mut start = 0;
+    for (i, line) in text.lines().chain(std::iter::once("")).enumerate() {
+        if line.trim().is_empty() {
+            if !words.is_empty() {
+                result.push((start, words.join(" ")));
+                words.clear()
+            }
+        } else {
+            if words.is_empty() {
+                start = i + 1
+            }
+            words.extend(line.split_whitespace());
+        }
+    }
+    result
+}
+
+fn alignment(readme: &str, npm: &str, root: &Path) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let mut taglines = Vec::new();
+    let mut sentences = Vec::new();
+    let guide = "docs/install.md";
+    let guide_exists = root.join(guide).is_file();
+    let guide_slugs = if guide_exists {
+        slugs(&read(root, guide))
+    } else {
+        BTreeSet::new()
+    };
+    for (page, text, guide_url) in [
+        ("README.md", readme, guide),
+        (
+            NPM,
+            npm,
+            "https://github.com/Langspan/LangSpan.dev/blob/main/docs/install.md",
+        ),
+    ] {
+        let mut report =
+            |n, reason: String| findings.push(finding(page, n, Check::Alignment, reason));
+        if let Some(end) = text
+            .lines()
+            .position(|line| line.contains("</h1>") || line.starts_with("# "))
+            && let Some((n, tag)) =
+                paragraphs(&text.lines().skip(end + 1).collect::<Vec<_>>().join("\n"))
+                    .into_iter()
+                    .next()
+        {
+            taglines.push((end + 1 + n, tag));
+        } else {
+            report(1, "missing tagline after title".into())
+        }
+        if !(text.contains("macOS and Linux") || text.contains("macOS or Linux")) {
+            report(1, "missing macOS and Linux platform statement".into());
+        }
+        let mut linked = false;
+        for (n, url) in prose_links(text) {
+            let (path, frag) = url.split_once('#').unwrap_or((&url, ""));
+            if path == guide_url {
+                linked = true;
+                if !guide_exists || (!frag.is_empty() && !guide_slugs.contains(&decode(frag))) {
+                    report(n, format!("broken install guide link {url}"))
+                }
+            }
+        }
+        if !linked {
+            report(1, format!("missing link to {guide_url}"))
+        }
+        if let Some(sentence) = paragraphs(text).iter().find_map(|(n, p)| {
+            p.split_inclusive(['.', '!', '?'])
+                .find(|s| s.contains("`langspan` opens"))
+                .map(|s| (*n, s.trim().to_owned()))
+        }) {
+            sentences.push(sentence)
+        } else {
+            report(
+                1,
+                "missing sentence describing what `langspan` opens".into(),
+            )
+        }
+    }
+    for (name, pair) in [
+        ("tagline", taglines),
+        ("bare `langspan` sentence", sentences),
+    ] {
+        if let [(n, left), (_, right)] = pair.as_slice()
+            && left != right
+        {
+            findings.push(finding(
+                "README.md",
+                *n,
+                Check::Alignment,
+                format!("{name} differs: {left:?} vs {right:?}"),
+            ));
+        }
+    }
+    findings
+}
+
 fn ratchet(
-    _findings: &[Finding],
-    _in_scope: impl Fn(&str, Check) -> bool,
-    _list: &[(&str, &str)],
+    findings: &[Finding],
+    in_scope: impl Fn(&str, Check) -> bool,
+    list: &[(&str, &str)],
 ) -> Vec<String> {
-    Vec::new()
+    let mut errors = Vec::new();
+    for f in findings {
+        if !list.contains(&(f.page.as_str(), f.check.name())) {
+            errors.push(format!("{f}: not on the not-yet-clean list"))
+        }
+    }
+    for &(page, name) in list {
+        if let Some(check) = [
+            Check::Command,
+            Check::Banned,
+            Check::Anchor,
+            Check::Alignment,
+        ]
+        .into_iter()
+        .find(|c| c.name() == name)
+            && in_scope(page, check)
+            && !findings.iter().any(|f| f.page == page && f.check == check)
+        {
+            errors.push(format!("stale not-yet-clean entry ({page}, {name}): the page passes now, so remove the entry"));
+        }
+    }
+    errors
 }
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
@@ -255,24 +1092,29 @@ fn read(root: &Path, page: &str) -> String {
         .replace('\r', "")
 }
 
-fn page_set(root: &Path) -> BTreeSet<String> {
-    fn walk(root: &Path, dir: &Path, pages: &mut BTreeSet<String>) {
-        for entry in fs::read_dir(dir).unwrap() {
-            let entry = entry.unwrap();
-            let path = entry.path();
-            if entry.file_type().unwrap().is_dir() {
-                walk(root, &path, pages);
-            } else if path.is_file() && path.extension().is_some_and(|ext| ext == "md") {
-                pages.insert(
-                    path.strip_prefix(root)
-                        .unwrap()
-                        .to_str()
-                        .unwrap()
-                        .replace('\\', "/"),
-                );
+fn walk_markdown(root: &Path, dir: &Path, pages: &mut BTreeSet<String>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if entry.file_type().unwrap().is_dir() {
+            if !entry.file_name().to_string_lossy().starts_with('.')
+                && !matches!(entry.file_name().to_str(), Some("target" | "node_modules"))
+            {
+                walk_markdown(root, &path, pages);
             }
+        } else if path.is_file() && path.extension().is_some_and(|ext| ext == "md") {
+            pages.insert(
+                path.strip_prefix(root)
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .replace('\\', "/"),
+            );
         }
     }
+}
+
+fn page_set(root: &Path) -> BTreeSet<String> {
     let mut pages: BTreeSet<_> = [
         "README.md",
         NPM,
@@ -297,7 +1139,7 @@ fn page_set(root: &Path) -> BTreeSet<String> {
         "docs/reference",
     ] {
         if root.join(dir).is_dir() {
-            walk(root, &root.join(dir), &mut pages);
+            walk_markdown(root, &root.join(dir), &mut pages);
         }
     }
     pages.extend(STUBS.iter().map(|(page, _)| page.to_string()));
@@ -355,23 +1197,35 @@ impl Runner {
     #[cfg(unix)]
     fn refusal(&mut self, words: &[String]) -> Option<String> {
         let dir = &self.scratch.0;
-        let args = if words
-            .iter()
-            .all(|w| !w.is_empty() && !w.contains(char::is_whitespace))
-        {
+        let fill = |word: &str| {
+            if word.is_empty() || word.contains(char::is_whitespace) {
+                word.replace("ROOT/", &format!("{}/", dir.join("root").display()))
+            } else {
+                option_table::command_line(word, None, dir).remove(0)
+            }
+        };
+        let args = if words.iter().all(|w| {
+            !w.is_empty()
+                && !w.contains(char::is_whitespace)
+                && !(w.starts_with("--") && w.contains('='))
+        }) {
             option_table::command_line(&words.join(" "), None, dir)
         } else {
             words
                 .iter()
-                .map(|w| {
-                    if w.is_empty() || w.contains(char::is_whitespace) {
-                        w.replace("ROOT/", &format!("{}/", dir.join("root").display()))
-                    } else {
-                        option_table::command_line(w, None, dir).remove(0)
+                .map(|word| match word.split_once('=') {
+                    Some((flag, value)) if flag.starts_with("--") => {
+                        format!("{flag}={}", fill(value))
                     }
+                    _ => fill(word),
                 })
                 .collect()
         };
+        let home = dir.join("owner");
+        let args: Vec<_> = args
+            .into_iter()
+            .map(|arg| arg.replace("$HOME", &home.to_string_lossy()))
+            .collect();
         if let Some(result) = self.results.get(&args) {
             return result.clone();
         }
@@ -540,6 +1394,30 @@ fn docs_land_rejects_an_unknown_option() {
         Runner::new("land-doc").commands("example.md", "\n```sh\nlangspan land --bogus\n```");
     expect_finding(&findings, "example.md", 3, Check::Command, "unknown option");
     assert!(denied(&form(&["land", "--bogus"]).words));
+}
+
+#[test]
+fn docs_path_invocations_are_checked() {
+    let findings = Runner::new("path-doc").commands(
+        "example.md",
+        "```sh\n./target/release/langspan land --bogus\n./target/release/langspan status --json\n```",
+    );
+    expect_finding(
+        &findings,
+        "example.md",
+        2,
+        Check::Command,
+        "`langspan land --bogus`: unknown option",
+    );
+    assert_eq!(findings.len(), 1, "{findings:?}");
+}
+
+#[test]
+fn docs_gemini_retirement_context() {
+    let text = "## Gemini CLI\n\nThe adapter was\nretired.\n\nUse Gemini CLI.\n\nGemini CLI support is no\nlonger available.";
+    let findings = banned("hosts.md", text);
+    expect_finding(&findings, "hosts.md", 6, Check::Banned, "Gemini CLI");
+    assert_eq!(findings.len(), 1, "{findings:?}");
 }
 
 #[test]
