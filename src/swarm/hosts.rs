@@ -145,7 +145,7 @@ const HOSTS: &[Host] = &[
 ];
 
 static GROK: Host = Host {
-    id: "grok",
+    id: crate::hosts::vendor::GROK_BUILD,
     records_as: CLAUDE_CODE_HOST,
     binary: "grok",
     member_prefix: "grok-",
@@ -433,6 +433,15 @@ fn host_table_covers_the_offered_hosts() {
             .collect::<Vec<_>>(),
         langspan_core::SWARM_HOSTS
     );
+}
+
+#[test]
+fn swarm_hosts_come_from_the_host_table() {
+    let ids: Vec<_> = HOSTS.iter().chain([&GROK]).map(|host| host.id).collect();
+    for id in &ids {
+        assert_eq!(ids.iter().filter(|other| *other == id).count(), 1, "{id}");
+        assert!(crate::hosts::vendor::display_name(id).is_some(), "{id}");
+    }
 }
 
 #[cfg(test)]
