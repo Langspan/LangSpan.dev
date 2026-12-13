@@ -1,4 +1,4 @@
-//! Let interactive screens clean up on termination, then resume normal CLI signal behavior.
+//! Let a command clean up on termination, then resume normal CLI signal behavior.
 use signal_hook::{
     consts::{SIGHUP, SIGINT, SIGTERM},
     flag,
@@ -7,7 +7,7 @@ use std::{
     io,
     sync::{
         Arc, LazyLock, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -16,6 +16,7 @@ struct Signals {
     screens: usize,
     outside_screen: Arc<AtomicBool>,
     requested: Arc<AtomicBool>,
+    cause: Arc<AtomicUsize>,
 }
 
 fn signals() -> MutexGuard<'static, Signals> {
@@ -25,12 +26,16 @@ fn signals() -> MutexGuard<'static, Signals> {
             screens: 0,
             outside_screen: Arc::new(AtomicBool::new(true)),
             requested: Arc::new(AtomicBool::new(false)),
+            cause: Arc::new(AtomicUsize::new(0)),
         })
     });
     SIGNALS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) struct ExitSignals(Arc<AtomicBool>);
+pub(crate) struct ExitSignals {
+    requested: Arc<AtomicBool>,
+    cause: Arc<AtomicUsize>,
+}
 
 impl ExitSignals {
     pub(crate) fn install() -> io::Result<Self> {
@@ -40,18 +45,32 @@ impl ExitSignals {
             // Reproduce the CLI's default disposition outside an interactive screen.
             flag::register_conditional_default(signal, Arc::clone(&state.outside_screen))?;
             flag::register(signal, Arc::clone(&state.requested))?;
+            flag::register_usize(
+                signal,
+                Arc::clone(&state.cause),
+                usize::try_from(signal).unwrap_or(0),
+            )?;
             state.registered += 1;
         }
         if state.screens == 0 {
             state.requested.store(false, Ordering::SeqCst);
+            state.cause.store(0, Ordering::SeqCst);
             state.outside_screen.store(false, Ordering::SeqCst);
         }
         state.screens += 1;
-        Ok(Self(Arc::clone(&state.requested)))
+        Ok(Self {
+            requested: Arc::clone(&state.requested),
+            cause: Arc::clone(&state.cause),
+        })
     }
 
     pub(crate) fn requested(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+        self.requested.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn signal(&self) -> Option<i32> {
+        let value = self.cause.load(Ordering::Acquire);
+        i32::try_from(value).ok().filter(|signal| *signal > 0)
     }
 }
 
