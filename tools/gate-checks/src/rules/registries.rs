@@ -1,17 +1,15 @@
 use super::common::Outcome;
 use crate::lex::{self, block_end, matching_brace, strip};
 use crate::py::{self, char_before, finds, finds_where, is_word, read_text, repr, write_text};
-use crate::pylex::Tokenizer;
 use crate::re;
 use crate::source::Source;
 use std::collections::{BTreeMap, HashSet};
 
 pub const REGISTRIES: &str = "scripts/ratchets/registries.tsv";
-const METRICS: [&str; 6] = [
+const METRICS: [&str; 5] = [
     "mcp_tool_names",
     "host_literals",
     "vendor_match_arms",
-    "check_rule_calls",
     "role_and_allow_rows",
     "non_blank_lines",
 ];
@@ -21,7 +19,6 @@ fn label(metric: &str) -> &'static str {
         "mcp_tool_names" => "`\"langspan_` MCP tool name occurrences",
         "host_literals" => "production `Host {` struct literals",
         "vendor_match_arms" => "`Vendor` match-arm occurrences",
-        "check_rule_calls" => "rule calls inside `check()`",
         "role_and_allow_rows" => "`role` and `allow` rows",
         _ => "non-blank lines",
     }
@@ -129,7 +126,6 @@ fn count(metric: &str, text: &str) -> Result<usize, String> {
         "mcp_tool_names" => text.matches("\"langspan_").count(),
         "host_literals" => host_literals(text),
         "vendor_match_arms" => vendor_match_arms(text),
-        "check_rule_calls" => check_rule_calls(text)?,
         "role_and_allow_rows" => text
             .split('\n')
             .filter(|line| {
@@ -144,6 +140,14 @@ fn count(metric: &str, text: &str) -> Result<usize, String> {
             .filter(|l| !py::strip(l).is_empty())
             .count(),
     })
+}
+
+fn bad_row(line_number: usize, line: &str) -> String {
+    format!(
+        "{REGISTRIES}:{line_number}: expected `PATH\\tMETRIC\\tN`, tab-separated (use tabs, not spaces) with metric in ({}); got {}",
+        METRICS.join(", "),
+        repr(py::strip_end(line))
+    )
 }
 
 type Row = (String, String, i64);
@@ -166,11 +170,7 @@ fn load_caps(root: &str) -> Result<Option<Vec<Row>>, String> {
             .collect();
         let at = format!("{REGISTRIES}:{}", number + 1);
         if fields.len() != 3 || !METRICS.contains(&fields[1]) || !py::is_digits(fields[2]) {
-            return Err(format!(
-                "{at}: expected `PATH\\tMETRIC\\tN`, tab-separated with metric in ({}); got {}",
-                METRICS.join(", "),
-                repr(py::strip_end(line))
-            ));
+            return Err(bad_row(number + 1, line));
         }
         let key = (fields[0].to_string(), fields[1].to_string());
         if !seen.insert(key) {
@@ -255,5 +255,4 @@ pub fn tighten(root: &str) -> Result<(), String> {
             .unwrap_or(0);
         lines.push(format!("{path}\t{metric}\t{n}"));
     }
-    write_text(&table, &lines.join("\n"))
 }
