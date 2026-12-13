@@ -184,7 +184,7 @@ pub(super) fn gate(
     };
     let oid = resolve(rev, "commit")?;
     let tree_oid = resolve(&oid, "tree")?;
-    let Answer::Line(line) = status_line::ask(state_dir, &root, 0, deadline) else {
+    let Answer::Line(line) = status_line::ask(state_dir, dir, 0, deadline) else {
         return Err("cannot read workspace from coordinator".into());
     };
     let workspace_id = line
