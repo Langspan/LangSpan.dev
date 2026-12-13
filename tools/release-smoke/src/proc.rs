@@ -6,11 +6,32 @@ use std::time::{Duration, Instant};
 
 pub const PAST_LIMIT: &str = "ran past its";
 
-pub const BUSY_ATTEMPTS: u32 = 1;
+pub const BUSY_ATTEMPTS: u32 = 10;
 
-/// Starts a process through `spawn`, the one place release-smoke starts a binary.
+const TEXT_FILE_BUSY: i32 = 26;
+
+/// Retries ETXTBSY because Linux refuses to exec a file held open for writing.
+/// When another thread forks, its child can inherit the write descriptor of a
+/// just-copied binary and hold it until the child execs.
 pub fn start<T>(shown: &str, mut spawn: impl FnMut() -> io::Result<T>) -> Result<T, String> {
-    spawn().map_err(|error| format!("could not start {shown}: {error}"))
+    let mut attempt = 1;
+    loop {
+        match spawn() {
+            Ok(started) => return Ok(started),
+            Err(error) if error.raw_os_error() != Some(TEXT_FILE_BUSY) => {
+                return Err(format!("could not start {shown}: {error}"));
+            }
+            Err(error) if attempt == BUSY_ATTEMPTS => {
+                return Err(format!(
+                    "could not start {shown}: {error}; still busy after {BUSY_ATTEMPTS} attempts"
+                ));
+            }
+            Err(_) => {
+                std::thread::sleep(Duration::from_millis(10 * u64::from(attempt)));
+                attempt += 1;
+            }
+        }
+    }
 }
 
 pub struct Ran {

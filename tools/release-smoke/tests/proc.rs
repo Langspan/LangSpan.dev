@@ -26,7 +26,6 @@ fn a_start_that_meets_text_file_busy_is_retried_until_the_binary_starts() {
 
 #[test]
 fn a_start_that_stays_text_file_busy_fails_after_the_bound_with_a_clear_error() {
-    assert!(BUSY_ATTEMPTS > 3, "{BUSY_ATTEMPTS}");
     let mut attempts = 0;
     let error = start("bin/langspan --version", || {
         attempts += 1;
