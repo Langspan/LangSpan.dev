@@ -148,6 +148,29 @@ fn later_interface_mutation_holds_only_until_its_lease_hands_off() {
 }
 
 #[test]
+fn empty_next_session_notice_keeps_the_hold() {
+    let mut run = Run::start(true, SymbolEffect::Claim);
+    let notice = Event::MessageSent {
+        message: Message {
+            message_id: "wake-done".into(),
+            workspace_id: "ws".into(),
+            from: Some("holder".into()),
+            to: Recipient::NextSession { reserved_for: None },
+            text: "woke".into(),
+            paths: Vec::new(),
+            acknowledged: Vec::new(),
+            retracted: false,
+            remote: false,
+            sender_source: Some("wake".into()),
+        },
+        at_ms: Some(2),
+        generation: Some(run.state.generation),
+    };
+    replay_events(&mut run.state, &[notice], Some((&mut run.claims, &[]))).unwrap();
+    assert!(run.blocked("writer", Some(MODULE), "Clock", 3));
+}
+
+#[test]
 fn rejected_boot_keeps_the_live_claim() {
     let mut run = Run::start(true, SymbolEffect::Claim);
     let boot = Event::Booted {
