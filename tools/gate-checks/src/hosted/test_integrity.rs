@@ -1,6 +1,6 @@
 mod clear;
 mod engine;
-mod filters;
+pub(crate) mod filters;
 mod git;
 mod json;
 mod model;

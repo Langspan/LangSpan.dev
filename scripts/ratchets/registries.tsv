@@ -4,7 +4,6 @@
 #   mcp_tool_names       literal `"langspan_` substrings
 #   host_literals        production `Host {` struct literals (excluding declarations and `#[cfg(test)]`)
 #   vendor_match_arms    `Self::Variant` and `Vendor::Variant` in `match` arm heads inside `impl Vendor`
-#   check_rule_calls     rule calls written directly into `check()` (`failures +=` and `failures, improvements = failures + ..., improvements + ...`); `RULE_ORDER` and `_load_rules` guard rule removal
 #   role_and_allow_rows  `role` and `allow` rows parsed like namespaces.tsv
 #   non_blank_lines      lines containing non-whitespace characters
 # Lower ceilings with: cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/registries.tsv

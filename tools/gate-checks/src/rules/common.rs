@@ -1,4 +1,4 @@
-use crate::py::{self, read_text, write_text};
+use crate::py::{self, read_text, repr, write_text};
 use crate::re;
 use crate::source::Source;
 use crate::tables::load_crate_rows;
@@ -88,6 +88,7 @@ pub fn pattern_check(root: &str, uses: &Uses, rule: &PatternRule) -> Outcome {
 pub fn tighten_two_col(
     root: &str,
     table: &str,
+    raw: &str,
     counts: &BTreeMap<String, usize>,
 ) -> Result<(), String> {
     let full = py::join(root, table);
@@ -97,15 +98,19 @@ pub fn tighten_two_col(
     load_crate_rows(root, table)?;
     let raw = read_text(&full)?;
     let mut out = String::new();
-    for line in py::splitlines(&raw) {
+    for (number, line) in py::splitlines(raw).into_iter().enumerate() {
         if py::strip(line).is_empty() || line.starts_with('#') {
             out.push_str(line);
             out.push('\n');
             continue;
         }
-        let Some((path, cap)) = line.split_once('\t') else {
-            return Err(format!("{table}: not enough values to unpack"));
+        let fields: Vec<&str> = line.split('\t').collect();
+        let [path, cap] = fields[..] else {
+            return Err(bad_two_col_row(table, number + 1, line));
         };
+        if !py::is_digits(cap) {
+            return Err(bad_two_col_row(table, number + 1, line));
+        }
         let new = cap
             .parse::<usize>()
             .unwrap_or(0)
@@ -203,10 +208,43 @@ pub fn new_sites(root: &str, files: &BTreeMap<String, Vec<usize>>) -> Vec<String
     let upstream = git(root, &["rev-parse", "--verify", "-q", "@{upstream}"]);
     let base = upstream
         .filter(|u| !u.is_empty())
-        .and_then(|u| git(root, &["merge-base", "HEAD", u.trim()]))
-        .filter(|b| !b.is_empty());
+    {
+        targets.push(upstream);
+    }
+    targets.extend(land_refs(root));
+    let mut bases = Vec::new();
+    for target in targets {
+        let resolved = git(root, &["merge-base", "HEAD", &target])
+            .or_else(|| {
+                git(
+                    root,
+                    &[
+                        "rev-parse",
+                        "--verify",
+                        "-q",
+                        &format!("{target}^{{commit}}"),
+                    ],
+                )
+            })
+            .map(|b| py::strip(&b).to_string())
+            .filter(|b| !b.is_empty());
+        if let Some(sha) = resolved
+            && !bases.contains(&sha)
+        {
+            bases.push(sha);
+        }
+    }
+    bases
+}
+
+pub fn new_sites_with_base(
+    root: &str,
+    files: &BTreeMap<String, Vec<usize>>,
+) -> (Vec<String>, bool) {
+    let bases = comparison_bases(root);
+    let has_base = !bases.is_empty();
     let mut since = vec!["HEAD".to_string()];
-    since.extend(base.map(|b| py::strip(&b).to_string()));
+    since.extend(bases);
     let mut out: Vec<String> = Vec::new();
     for rev in since {
         let added = added_lines(root, &rev);

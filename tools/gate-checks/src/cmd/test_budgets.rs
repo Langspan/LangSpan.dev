@@ -1,6 +1,7 @@
 use super::fixed_sleeps::{read_source, walk};
 use super::test_deadlines::{call_args, has_invariant};
 use crate::lex;
+use crate::nextest;
 use crate::paths::normpath;
 use crate::rules::comments::rust_comments;
 use crate::{py, re};
@@ -48,6 +49,8 @@ enum Term {
 }
 
 struct Override {
+    #[cfg(test)]
+    raw_filter: String,
     alternatives: Vec<Vec<Term>>,
     timeout: Timeout,
 }
@@ -194,7 +197,6 @@ fn quoted(value: &str) -> Option<&str> {
 }
 
 fn seconds(text: &str) -> Option<u64> {
-    let text = quoted(text)?;
     let digits = text.chars().take_while(char::is_ascii_digit).count();
     let value: u64 = text.get(..digits)?.parse().ok()?;
     match text.get(digits..)? {
@@ -205,10 +207,10 @@ fn seconds(text: &str) -> Option<u64> {
     }
 }
 
-fn parse_timeout(value: &str) -> Option<Timeout> {
-    if let Some(period_s) = seconds(value) {
-        return Some(Timeout {
-            period_s,
+fn parse_timeout(value: &nextest::Value) -> Option<Timeout> {
+    match value {
+        nextest::Value::Str(text) => Some(Timeout {
+            period_s: seconds(text)?,
             after: None,
         });
     }
@@ -294,16 +296,6 @@ fn take_value(input: &str) -> Option<(&str, &str)> {
                 if depth == 0 {
                     return Some((input[..at].trim(), &input[end..]));
                 }
-                at = end;
-            }
-            b'\n' if depth == 0 => break,
-            b'[' | b'{' => {
-                depth += 1;
-                at += 1;
-            }
-            b']' | b'}' => {
-                depth = depth.checked_sub(1)?;
-                at += 1;
             }
             _ => at += 1,
         }
@@ -319,10 +311,10 @@ fn filter_string(value: &str) -> Option<String> {
             {
                 return None;
             }
-            return Some(inner.lines().collect::<Vec<_>>().join(" "));
+            Some(timeout)
         }
+        _ => None,
     }
-    quoted(value).map(str::to_owned)
 }
 
 struct Table<'a> {
@@ -357,19 +349,22 @@ impl<'a> Table<'a> {
         } else {
             tail
         };
-        if tail != close {
-            return Some(None);
-        }
-        Some(Some(Self {
-            profile: key_name(profile)?,
-            is_override,
+        Some(Self {
+            profile,
+            is_override: section.is_array,
             filter: None,
             timeout: None,
-        }))
+        })
     }
 }
 
 fn parse_nextest(text: &str) -> Result<Budgets, String> {
+    let doc = nextest::parse(text).map_err(|e| {
+        format!(
+            "test-budgets: can't read line {}: {}",
+            e.line, e.source_line
+        )
+    })?;
     let mut tables = Vec::new();
     let mut current = None;
     let mut rest = text;
@@ -412,23 +407,23 @@ fn parse_nextest(text: &str) -> Result<Budgets, String> {
                     return Err(format!("{} (can't evaluate platform condition)", invalid()));
                 }
                 "slow-timeout" => {
-                    let timeout = parse_timeout(value).ok_or_else(invalid)?;
-                    if table.timeout.replace((timeout, number)).is_some() {
+                    let timeout = parse_timeout(&entry.value).ok_or_else(invalid)?;
+                    if table.timeout.replace((timeout, entry.line)).is_some() {
                         return Err(invalid());
                     }
                 }
                 "filter" | "default-filter" => {
-                    let filter = filter_string(value).ok_or_else(invalid)?;
-                    if key == "filter" {
-                        table.filter = Some((filter, number));
+                    let nextest::Value::Str(filter) = &entry.value else {
+                        return Err(invalid());
+                    };
+                    if first == "filter" {
+                        table.filter = Some((filter.clone(), entry.line));
                     }
                 }
                 _ => {}
             }
         }
-        let consumed = &input[..input.len() - remaining.len()];
-        number += consumed.bytes().filter(|&b| b == b'\n').count();
-        rest = remaining.strip_prefix('\n').unwrap_or(remaining);
+        tables.push(table);
     }
     let default = tables
         .iter()
@@ -459,8 +454,14 @@ fn parse_nextest(text: &str) -> Result<Budgets, String> {
             let (filter, line) = table.filter.ok_or_else(|| {
                 format!("test-budgets: missing override filter for slow-timeout on line {line}")
             })?;
-            let alternatives = parse_filter(&filter).ok_or_else(|| format!("test-budgets: can't tell which tests the override filter {filter:?} covers on line {line}"))?;
+            let alternatives = parse_filter(&filter).ok_or_else(|| {
+                format!(
+                    "test-budgets: can't tell which tests the override filter {filter:?} covers on line {line}"
+                )
+            })?;
             overrides.push(Override {
+                #[cfg(test)]
+                raw_filter: filter,
                 alternatives,
                 timeout,
             });

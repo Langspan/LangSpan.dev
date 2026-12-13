@@ -1,4 +1,4 @@
-use super::common::{Outcome, git, new_sites};
+use super::common::{Outcome, git, new_sites_with_base};
 use crate::lex::{self, block_comment_end, strip};
 use crate::py::{self, char_before, is_space, read_text, write_text};
 use crate::pylex::Tokenizer;
@@ -328,16 +328,16 @@ pub fn check(root: &str) -> Outcome {
         let cap = caps.get(kind).copied().unwrap_or(0);
         let actual = files.values().map(Vec::len).sum::<usize>() as i64;
         if actual > cap {
-            let new = new_sites(root, files);
+            let (new, has_base) = new_sites_with_base(root, files);
             let place = if new.is_empty() {
-                let mut top: Vec<(&String, &Vec<usize>)> = files.iter().collect();
-                top.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(b.0)));
-                let listed: Vec<String> = top
-                    .iter()
-                    .take(3)
-                    .map(|(p, l)| format!("{p} ({})", l.len()))
-                    .collect();
-                format!("; most are in {}", listed.join(", "))
+                let why = if has_base {
+                    "no added comment lines found against HEAD or the base comparison"
+                } else {
+                    "no base comparison available (set LANGSPAN_GATE_BASE, configure an upstream branch, or fetch origin/main)"
+                };
+                format!(
+                    "; cannot identify added lines: {why}; rerun with `LANGSPAN_GATE_BASE=HEAD~1 cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check`"
+                )
             } else {
                 format!(
                     " in {}",
