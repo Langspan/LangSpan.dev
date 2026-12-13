@@ -85,6 +85,36 @@ fn an_exit_seen_before_any_binding_releases_nothing_and_ends_nothing() {
 }
 
 #[test]
+fn exit_cleanup_requires_a_witnessed_live_incarnation_even_after_restart() {
+    for (first, restart, exit_token, ends) in [
+        ("unknown", false, "host", false),
+        ("exited", true, "host", false),
+        ("unknown", true, "host", false),
+        ("alive", true, "host", true),
+        ("alive", true, "other", false),
+    ] {
+        let mut state = ready();
+        run(&mut state, "first", probe(first, 42, "host"), 20);
+        if restart {
+            apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
+            state = serde_json::from_slice(&serde_json::to_vec(&state).unwrap()).unwrap();
+        }
+        let decision = decide(&state, &probe("exited", 42, exit_token), "exit", 30);
+        assert!(matches!(decision.outcome, Outcome::SessionLiveness { .. }));
+        let ended = decision.events.iter().any(
+            |event| matches!(event, Event::SessionEnded { session_id } if session_id == "alice"),
+        );
+        assert_eq!(ended, ends, "{first}, restart={restart}: {decision:?}");
+        if !ends {
+            assert!(matches!(
+                decision.events.as_slice(),
+                [Event::SessionLivenessObserved { .. }]
+            ));
+        }
+    }
+}
+
+#[test]
 fn restart_marks_liveness_unknown_and_old_times_remain_generation_scoped() {
     let mut state = ready();
     run(&mut state, "alive", probe("alive", 42, "boot-start-1"), 100);

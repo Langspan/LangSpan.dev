@@ -2,7 +2,7 @@
 //! form. Code outside the core reads it; only `apply` and the constructors
 //! here change it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +28,8 @@ pub struct State {
     pub(crate) leases: BTreeMap<String, Lease>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) session_liveness: BTreeMap<String, SessionLiveness>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) previously_alive: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) workspace_git: BTreeMap<String, WorkspaceGit>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

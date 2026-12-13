@@ -185,7 +185,9 @@ daemon samples the bound process and the new host. If the former exited and
 the latter is alive, `SessionResumed` replaces the binding and invalidates
 that session's active leases in one transition. A duplicate start for the
 same process only records liveness. Restart makes the projected status
-unknown until re-observed.
+unknown until re-observed. The coordinator remembers whether it saw this PID
+and start token alive, including across inconclusive probes and restarts. That
+evidence authorizes cleanup once when the same process is observed to have exited.
 
 The daemon polls up to 64 bindings per one-second maintenance pass, rotating
 through larger sets. Unchanged non-exited results are coalesced for 15 seconds;
@@ -203,7 +205,8 @@ A client built with this command talking to an older daemon
 records no liveness on a resume ([ADR 0037](0037-protocol-capabilities.md),
 `session_resume`). Linux reads `/proc`; macOS reads the kernel's
 process table through `/bin/ps` ([ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md),
-row J12); other platforms report unknown or unsupported. A recent hook run
+row J12). Windows probes creation time and exit status for a recorded PID.
+Automatic host ancestry discovery runs on Linux and macOS. A recent hook run
 also keeps a session current where no process is bound (row J12).
 
 ### Bounded, passive Git observations

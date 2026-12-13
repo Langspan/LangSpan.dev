@@ -1433,6 +1433,9 @@ fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreError> {
         }
     }
     for liveness in state.session_liveness.values_mut() {
+        if liveness.status == LivenessStatus::Alive {
+            state.previously_alive.insert(liveness.session_id.clone());
+        }
         liveness.status = LivenessStatus::Unknown;
     }
     for activity in state.activity.values_mut() {

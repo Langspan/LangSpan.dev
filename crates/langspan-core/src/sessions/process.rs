@@ -6,6 +6,14 @@ use crate::{
 };
 
 impl State {
+    fn observed_alive(&self, observation: &SessionLiveness) -> bool {
+        let id = &observation.session_id;
+        self.session_liveness.get(id).is_some_and(|previous| {
+            previous.process == observation.process
+                && (previous.status == LivenessStatus::Alive || self.previously_alive.contains(id))
+        })
+    }
+
     pub(crate) fn invalidate_session_leases(&mut self, session_id: &crate::SessionId) {
         for lease in self.leases.values_mut() {
             if lease.session_id == session_id.as_str() && lease.status == LeaseStatus::Active {
@@ -59,10 +67,7 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
         let mut events = vec![Event::SessionLivenessObserved {
             liveness: liveness.clone(),
         }];
-        if status == LivenessStatus::Exited
-            && (state.session_liveness.get(session_id))
-                .is_some_and(|was| was.process == *process && was.status != LivenessStatus::Exited)
-        {
+        if status == LivenessStatus::Exited && state.observed_alive(&liveness) {
             events.extend(ended(state, session_id, now_ms)?);
         }
         events
@@ -98,6 +103,11 @@ pub(crate) fn apply(
         _ => None,
     };
     validate_session_liveness(state, liveness, exited)?;
+    if liveness.status == LivenessStatus::Unknown && state.observed_alive(liveness) {
+        state.previously_alive.insert(liveness.session_id.clone());
+    } else {
+        state.previously_alive.remove(&liveness.session_id);
+    }
     if exited.is_some() {
         state.invalidate_session_leases(&liveness.session_id.as_str().into());
         if let Some(activity) = state.activity.get_mut(&liveness.session_id) {
