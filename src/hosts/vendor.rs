@@ -28,62 +28,46 @@ pub enum Hooks {
 }
 
 pub struct HostRow {
-    vendor: Option<Vendor>,
     pub id: &'static str,
     pub display_name: &'static str,
     pub hooks: Hooks,
 }
 
-const fn row(
-    vendor: Option<Vendor>,
-    id: &'static str,
-    display_name: &'static str,
-    hooks: Hooks,
-) -> HostRow {
-    HostRow {
-        vendor,
-        id,
-        display_name,
-        hooks,
-    }
-}
+const CLAUDE_CODE: HostRow = HostRow {
+    id: super::CLAUDE_CODE_SOURCE,
+    display_name: "Claude Code",
+    hooks: Hooks::Reliable,
+};
+const CODEX: HostRow = HostRow {
+    id: super::CODEX_SOURCE,
+    display_name: "Codex",
+    hooks: Hooks::Reliable,
+};
+const CURSOR: HostRow = HostRow {
+    id: super::CURSOR_SOURCE,
+    display_name: "Cursor",
+    hooks: Hooks::Native,
+};
+const ANTIGRAVITY: HostRow = HostRow {
+    id: super::ANTIGRAVITY_SOURCE,
+    display_name: "Antigravity",
+    hooks: Hooks::Native,
+};
+const HERMES: HostRow = HostRow {
+    id: super::HERMES_SOURCE,
+    display_name: "Hermes",
+    hooks: Hooks::PerProfile,
+};
+const GROK_BUILD: HostRow = HostRow {
+    id: "grok",
+    display_name: "Grok Build",
+    hooks: Hooks::Native,
+};
 
 /// Every tool LangSpan names: one row per `Vendor`, then Grok Build, whose
 /// native hooks install with `--hosts claude-code` (#1505). Hermes hooks are
 /// per profile (ADR 0053), so it stays out of `Vendor::ALL`.
-pub const HOST_TABLE: [HostRow; 6] = [
-    row(
-        Some(Vendor::ClaudeCode),
-        super::CLAUDE_CODE_SOURCE,
-        "Claude Code",
-        Hooks::Reliable,
-    ),
-    row(
-        Some(Vendor::Codex),
-        super::CODEX_SOURCE,
-        "Codex",
-        Hooks::Reliable,
-    ),
-    row(
-        Some(Vendor::Cursor),
-        super::CURSOR_SOURCE,
-        "Cursor",
-        Hooks::Native,
-    ),
-    row(
-        Some(Vendor::Antigravity),
-        super::ANTIGRAVITY_SOURCE,
-        "Antigravity",
-        Hooks::Native,
-    ),
-    row(
-        Some(Vendor::Hermes),
-        super::HERMES_SOURCE,
-        "Hermes",
-        Hooks::PerProfile,
-    ),
-    row(None, "grok", "Grok Build", Hooks::Native),
-];
+pub const HOST_TABLE: [HostRow; 6] = [CLAUDE_CODE, CODEX, CURSOR, ANTIGRAVITY, HERMES, GROK_BUILD];
 
 pub fn display_name(id: &str) -> Option<&'static str> {
     HOST_TABLE
@@ -94,19 +78,22 @@ pub fn display_name(id: &str) -> Option<&'static str> {
 
 pub(crate) const fn ids_with<const N: usize>(hooks: Hooks) -> [&'static str; N] {
     let mut out = [""; N];
+    let mut matched = 0;
     let (mut rows, mut slots): (&[HostRow], &mut [&str]) = (&HOST_TABLE, &mut out);
     while let [row, rest @ ..] = rows {
         if row.hooks as u8 == hooks as u8 {
-            let taken = slots;
-            let [slot, more @ ..] = taken else {
-                panic!("more hosts than slots");
+            matched += 1;
+            slots = match slots {
+                [slot, more @ ..] => {
+                    *slot = row.id;
+                    more
+                }
+                empty => empty,
             };
-            *slot = row.id;
-            slots = more;
         }
         rows = rest;
     }
-    assert!(slots.is_empty());
+    assert!(matched == N && slots.is_empty());
     out
 }
 
@@ -122,31 +109,33 @@ impl Vendor {
     /// The hosts help text, checks and the guide list, in table order.
     pub const ALL: [Self; 4] = {
         let mut out = [Self::ClaudeCode; 4];
+        let mut matched = 0;
         let (mut every, mut slots): (&[Self], &mut [Self]) = (&Self::EVERY, &mut out);
         while let [vendor, rest @ ..] = every {
             if !matches!(vendor.hooks(), Hooks::PerProfile) {
-                let taken = slots;
-                let [slot, more @ ..] = taken else {
-                    panic!("more hosts than slots");
+                matched += 1;
+                slots = match slots {
+                    [slot, more @ ..] => {
+                        *slot = *vendor;
+                        more
+                    }
+                    empty => empty,
                 };
-                *slot = *vendor;
-                slots = more;
             }
             every = rest;
         }
-        assert!(slots.is_empty());
+        assert!(matched == 4 && slots.is_empty());
         out
     };
 
     const fn row(self) -> &'static HostRow {
-        let mut rows: &[HostRow] = &HOST_TABLE;
-        while let [row, rest @ ..] = rows {
-            if matches!(row.vendor, Some(vendor) if vendor as u8 == self as u8) {
-                return row;
-            }
-            rows = rest;
+        match self {
+            Self::ClaudeCode => &CLAUDE_CODE,
+            Self::Codex => &CODEX,
+            Self::Cursor => &CURSOR,
+            Self::Antigravity => &ANTIGRAVITY,
+            Self::Hermes => &HERMES,
         }
-        panic!("every vendor has a host table row");
     }
 
     pub const fn name(self) -> &'static str {
