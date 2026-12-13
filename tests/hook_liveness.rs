@@ -369,7 +369,11 @@ fn a_headless_session_ends_with_its_host(
     event: fn(&str, &str) -> Value,
 ) {
     let f = Fixture::new();
-    for args in [&["init", "-q"][..], &["add", "."], &["commit", "-qm", "start"]] {
+    for args in [
+        &["init", "-q"][..],
+        &["add", "."],
+        &["commit", "-qm", "start"],
+    ] {
         support::git(&f.root(), args);
     }
     f.prompt(BOB, "Take over what the other session left");
@@ -431,7 +435,8 @@ fn a_headless_session_ends_with_its_host(
         if phase == "PostToolUse" {
             fs::write(f.root().join("a.txt"), "goodbye\n").unwrap();
         }
-        let mut hook = support::hook_command(&f.state_dir(), vendor, "work", &f.root(), &args(phase));
+        let mut hook =
+            support::hook_command(&f.state_dir(), vendor, "work", &f.root(), &args(phase));
         let output = support::hook_output(&mut hook, &event(&root, phase));
         let stderr = String::from_utf8(output.stderr).unwrap();
         let line: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
@@ -488,27 +493,25 @@ fn a_headless_session_ends_with_its_host(
     assert_eq!(report["paths"], json!(["a.txt"]), "{name}: {report}");
     let mine = cli(&["status", "--mine"]);
     let owned = |file: &Value| file["path"] == "a.txt" && file["owner"] == "mine";
-    assert!(mine["files"].as_array().unwrap().iter().any(owned), "{name}: {mine}");
+    assert!(
+        mine["files"].as_array().unwrap().iter().any(owned),
+        "{name}: {mine}"
+    );
 }
 
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn a_headless_antigravity_session_ends_when_its_host_exits() {
-    a_headless_session_ends_with_its_host(
-        "antigravity",
-        "antigravity",
-        &[],
-        |root, phase| {
-            let text = match phase {
-                "SessionStart" => {
-                    include_str!("../fixtures/antigravity-constructed/session-start.json")
-                }
-                "PreToolUse" => include_str!("../fixtures/antigravity-constructed/pre-replace.json"),
-                _ => include_str!("../fixtures/antigravity-constructed/post-replace.json"),
-            };
-            serde_json::from_str(&text.replace("/work/demo", root)).unwrap()
-        },
-    );
+    a_headless_session_ends_with_its_host("antigravity", "antigravity", &[], |root, phase| {
+        let text = match phase {
+            "SessionStart" => {
+                include_str!("../fixtures/antigravity-constructed/session-start.json")
+            }
+            "PreToolUse" => include_str!("../fixtures/antigravity-constructed/pre-replace.json"),
+            _ => include_str!("../fixtures/antigravity-constructed/post-replace.json"),
+        };
+        serde_json::from_str(&text.replace("/work/demo", root)).unwrap()
+    });
 }
 
 #[test]

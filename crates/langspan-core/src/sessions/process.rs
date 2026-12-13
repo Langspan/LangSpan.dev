@@ -1,5 +1,5 @@
-//! A process observation keeps its binding; its first exit ends the session and
-//! completes its leases. A verified resume starts a new incarnation.
+//! A process observation keeps its binding; the exit of the bound process
+//! ends the session and completes its leases. A verified resume starts a new incarnation.
 use crate::{
     Command, CoreError, Decision, ErrorCode, Event, LeaseStatus, LivenessStatus, Outcome,
     SessionLiveness, State, error, validate_session_liveness,
@@ -61,7 +61,7 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
         }];
         if status == LivenessStatus::Exited
             && (state.session_liveness.get(session_id))
-                .is_none_or(|was| was.status != LivenessStatus::Exited)
+                .is_some_and(|was| was.process == *process && was.status != LivenessStatus::Exited)
         {
             events.extend(ended(state, session_id, now_ms)?);
         }
