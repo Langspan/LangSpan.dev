@@ -4,7 +4,7 @@
 task in a shared checkout.
 **Covers:** starting Claude Code and Codex in `tmux` panes,
 the control pane, the task ledger and stopping a swarm.
-Antigravity can also start as a lead or member.
+Antigravity can also start as a lead or member. Native swarm acceptance is pending.
 
 A **swarm** is the group of agents you start together on one task. You pick one
 **lead** and up to three other agents (4 members at most). LangSpan opens each
