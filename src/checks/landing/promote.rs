@@ -58,6 +58,7 @@ mod resume;
 #[path = "promote_squash_base.rs"]
 mod squash_base;
 
+use crate::git::oid::Oid;
 use merge_method::MergeMethods;
 pub use squash_base::integration_branch_sync_base;
 
@@ -884,7 +885,6 @@ fn promoted(
     mut merged: Vec<Merged>,
     deadline: Instant,
 ) -> (Vec<String>, bool) {
-    let oid = |text: &str| text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit());
     merged.sort_by(|a, b| b.merged_at.cmp(&a.merged_at));
     let ancestor = |commit: &str| {
         let args = ["merge-base", "--is-ancestor", commit, head];
@@ -896,7 +896,7 @@ fn promoted(
         git::output(root, &args, deadline, 64)
             .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
             .ok()
-            .filter(|tree| oid(tree))
+            .filter(|tree| Oid::is_valid(tree))
     };
     let mut by_tree: Option<BTreeMap<String, String>> = None;
     let mut placed = Vec::new();
@@ -904,7 +904,7 @@ fn promoted(
     for pr in merged {
         let expected = pr.promotion_branch(onto);
         let commit = pr.head_ref_oid;
-        if !oid(&commit) {
+        if !Oid::is_valid(&commit) {
             lost |= expected;
             continue;
         }
@@ -934,7 +934,7 @@ fn promoted(
             None if pr
                 .merge_commit
                 .as_ref()
-                .is_some_and(|merge| oid(&merge.oid) && ancestor(&merge.oid)) =>
+                .is_some_and(|merge| Oid::is_valid(&merge.oid) && ancestor(&merge.oid)) =>
             {
                 placed.push(commit);
             }

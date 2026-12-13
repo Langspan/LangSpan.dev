@@ -1,4 +1,5 @@
 use super::{Check, Line, Merged, call, record_line, repair::Context, snapshot_branch};
+use crate::git::oid::Oid;
 use crate::{
     Error,
     checks::{integrate, landing::line},
@@ -47,7 +48,6 @@ pub(super) fn green_merge<'a>(
     merged: &'a [Merged],
     job: Option<&str>,
 ) -> Result<Option<&'a Merged>, Error> {
-    let valid_oid = |s: &str| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit());
     let hub = &ctx.hub;
     let mut candidates = Vec::new();
     for pr in merged {
@@ -64,8 +64,8 @@ pub(super) fn green_merge<'a>(
                 .as_ref()
                 .is_some_and(|h| h.name_with_owner.eq_ignore_ascii_case(hub.repo))
             && (pr.head_ref_name == hub.onto || pr.head_ref_name == snapshot_branch(head))
-            && valid_oid(head)
-            && valid_oid(&commit.oid)
+            && Oid::is_valid(head)
+            && Oid::is_valid(&commit.oid)
         {
             candidates.push(pr);
         }
