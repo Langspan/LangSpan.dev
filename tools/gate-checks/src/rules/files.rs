@@ -4,6 +4,8 @@ use crate::py::{self, is_digits, read_text, repr, write_text};
 pub const FILE_CEILINGS: &str = "scripts/ratchets/file-ceilings.tsv";
 const PYTHON_FILES: &str = "python_files";
 const FROZEN_PYTHON_FILES: &str = "frozen_benchmark_python_files";
+const OWN_GIT_TEST_FILES: &str = "own_git_test_files";
+const OWN_GIT_OR_HOOK_TEST_FILES: &str = "own_git_or_hook_test_files";
 const FROZEN_DIRS: [&str; 2] = ["benchmarks/coordination/", "benchmarks/skills/"];
 const EXEMPT_PYTHON: [&str; 2] = [
     "tests/fixtures/conformance/sessions_coordinator.py",
@@ -13,6 +15,8 @@ const EXEMPT_PYTHON: [&str; 2] = [
 enum Measure {
     PythonFiles,
     FrozenPythonFiles,
+    OwnGitTestFiles,
+    OwnGitOrHookTestFiles,
     Bytes(String),
     Lines(String),
 }
@@ -28,6 +32,12 @@ impl Measure {
         }
         if key == FROZEN_PYTHON_FILES {
             return Some(Measure::FrozenPythonFiles);
+        }
+        if key == OWN_GIT_TEST_FILES {
+            return Some(Measure::OwnGitTestFiles);
+        }
+        if key == OWN_GIT_OR_HOOK_TEST_FILES {
+            return Some(Measure::OwnGitOrHookTestFiles);
         }
         let (file, unit) = key.rsplit_once(':')?;
         let plain = !file.is_empty()
@@ -54,6 +64,14 @@ impl Measure {
                     .collect();
                 Ok((files.len() as i64, files.join(", ")))
             }
+            Measure::OwnGitTestFiles | Measure::OwnGitOrHookTestFiles => {
+                let names: &[&str] = match self {
+                    Measure::OwnGitTestFiles => &["git"],
+                    _ => &["git", "hook"],
+                };
+                let files = own_helper_test_files(root, names)?;
+                Ok((files.len() as i64, files.join(", ")))
+            }
             Measure::Bytes(file) => Ok((prose(root, file)?.len() as i64, String::new())),
             Measure::Lines(file) => {
                 let text = prose(root, file)?;
@@ -75,6 +93,16 @@ impl Measure {
             Measure::FrozenPythonFiles => {
                 return format!(
                     "{FILE_CEILINGS}: {actual} frozen benchmark Python files, ceiling {cap}; benchmarks/coordination and benchmarks/skills are frozen, so add no Python there: {named}"
+                );
+            }
+            Measure::OwnGitTestFiles => {
+                return format!(
+                    "{FILE_CEILINGS}: {actual} test files define their own `fn git(`, ceiling {cap}; use tests/support's `git` instead: {named}"
+                );
+            }
+            Measure::OwnGitOrHookTestFiles => {
+                return format!(
+                    "{FILE_CEILINGS}: {actual} test files define their own `fn git(` or `fn hook(`, ceiling {cap}; use tests/support's `git` or `hook_call` instead: {named}"
                 );
             }
             Measure::Bytes(file) => (file, "bytes"),
@@ -108,7 +136,7 @@ fn load(root: &str) -> Result<Option<Rows>, String> {
         let measure = fields.first().and_then(|key| Measure::parse(key));
         let Some(measure) = measure.filter(|_| fields.len() == 2 && is_digits(fields[1])) else {
             return Err(format!(
-                "{at}: expected `{PYTHON_FILES}\\tN`, `{FROZEN_PYTHON_FILES}\\tN`, `FILE:bytes\\tN` or `FILE:lines\\tN`, tab-separated, FILE relative to the root; got {}",
+                "{at}: expected `{PYTHON_FILES}\\tN`, `{FROZEN_PYTHON_FILES}\\tN`, `FILE:bytes\\tN` or `FILE:lines\\tN`, or `{OWN_GIT_TEST_FILES}\\tN` or `{OWN_GIT_OR_HOOK_TEST_FILES}\\tN`, tab-separated, FILE relative to the root; got {}",
                 repr(line)
             ));
         };
@@ -235,6 +263,51 @@ fn prose(root: &str, file: &str) -> Result<Vec<u8>, String> {
         return Ok(Vec::new());
     }
     std::fs::read(&path).map_err(|e| format!("{FILE_CEILINGS}: {file}: {e}"))
+}
+
+fn defines_fn(source: &str, name: &str) -> bool {
+    let needle = format!("fn {name}(");
+    source.lines().any(|line| {
+        let mut rest = line.trim_start();
+        for prefix in ["pub(crate) ", "pub(super) ", "pub ", "async ", "unsafe "] {
+            if let Some(after) = rest.strip_prefix(prefix) {
+                rest = after.trim_start();
+            }
+        }
+        rest.starts_with(&needle)
+    })
+}
+
+fn own_helper_test_files(root: &str, names: &[&str]) -> Result<Vec<String>, String> {
+    let mut pending = vec![py::join(root, "tests")];
+    let mut files = Vec::new();
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry
+                .map_err(|e| format!("{FILE_CEILINGS}: {}: {e}", dir.display()))?
+                .path();
+            let relative = path
+                .strip_prefix(root)
+                .map_err(|e| format!("{FILE_CEILINGS}: {}: {e}", path.display()))?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if path.is_dir() {
+                if relative != "tests/support" {
+                    pending.push(path);
+                }
+            } else if relative.ends_with(".rs") {
+                let text = read_text(&path)?;
+                if names.iter().any(|name| defines_fn(&text, name)) {
+                    files.push(relative);
+                }
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
 }
 
 fn python_files(root: &str) -> Result<Vec<String>, String> {
