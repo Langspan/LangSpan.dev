@@ -155,7 +155,7 @@ fn select_packages(metadata: &Value, paths: &[&str]) -> Result<Vec<String>, Stri
             .parent()
             .and_then(|dir| dir.strip_prefix(root).ok())
             .ok_or_else(|| format!("{} is outside {}", manifest.display(), root.display()))?;
-        let library = package["targets"]
+        let has_reverse_dependents = package["targets"]
             .as_array()
             .into_iter()
             .flatten()
@@ -165,21 +165,21 @@ fn select_packages(metadata: &Value, paths: &[&str]) -> Result<Vec<String>, Stri
             dir.to_path_buf(),
             (
                 package["name"].as_str().unwrap_or_default().to_owned(),
-                library,
+                has_reverse_dependents,
             ),
         );
     }
     let mut selected = std::collections::BTreeSet::new();
     for path in paths {
         let first = path.split('/').next().unwrap_or_default();
-        // Workspace-wide inputs: every package's lint result can change.
-        if matches!(
+        let workspace_wide_input = matches!(
             *path,
             "Cargo.toml" | "Cargo.lock" | "clippy.toml" | ".clippy.toml"
         ) || matches!(
             first,
             ".cargo" | ".config" | "rust-toolchain" | "rust-toolchain.toml"
-        ) {
+        );
+        if workspace_wide_input {
             return Ok(words(&["--workspace"]));
         }
         let parent = Path::new(path)
@@ -187,8 +187,6 @@ fn select_packages(metadata: &Value, paths: &[&str]) -> Result<Vec<String>, Stri
             .skip(1)
             .find(|dir| roots.contains_key(*dir));
         match parent {
-            // A library crate under crates/ has reverse dependencies (the
-            // root langspan crate at least) that must be linted too.
             Some(dir) if first == "crates" && (dir.as_os_str().is_empty() || roots[dir].1) => {
                 return Ok(words(&["--workspace"]));
             }
