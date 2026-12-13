@@ -15,6 +15,7 @@ mod remote_worker;
 mod report_worker;
 mod repository;
 mod request_id;
+mod request_validation;
 mod scan_worker;
 mod seen;
 mod subscriptions;
@@ -49,7 +50,7 @@ mod unix {
         protocol::{self, PROTOCOL_VERSION, Request, Response, reads_event},
         store::{Execution, Store},
     };
-    use langspan_core::{Command, ErrorCode, Outcome, Route, State, validate_request_id};
+    use langspan_core::{Command, ErrorCode, Outcome, Route, State};
     use serde::Deserialize;
     use std::{
         fs,
@@ -1162,16 +1163,10 @@ mod unix {
         let granted = protocol::Capabilities::negotiate(version, request.capabilities.as_deref());
         let request_id = request.request_id;
         let command = request.command;
-        if !protocol::answers(version) {
-            return error(
-                request_id,
-                store.state().generation(),
-                ErrorCode::UnsupportedVersion,
-                unsupported_version(),
-            );
-        }
-        if let Err(e) = validate_request_id(&request_id) {
-            return relayed(request_id, store.state().generation(), e.code, e.message);
+        if let Err((code, message)) =
+            super::request_validation::validate(version, granted, &request_id, &command)
+        {
+            return relayed(request_id, store.state().generation(), code, message);
         }
         if let Command::AutoCheckEnable {
             argv,
