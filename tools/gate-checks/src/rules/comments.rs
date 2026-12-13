@@ -1,4 +1,4 @@
-use super::common::{Outcome, git, new_sites_with_base};
+use super::common::{Outcome, git, land_target, new_sites_with_base};
 use crate::lex::{self, block_comment_end, strip};
 use crate::py::{self, char_before, is_space, read_text, write_text};
 use crate::pylex::Tokenizer;
@@ -330,14 +330,57 @@ pub fn check(root: &str) -> Outcome {
         if actual > cap {
             let (new, has_base) = new_sites_with_base(root, files);
             let place = if new.is_empty() {
-                let why = if has_base {
-                    "no added comment lines found against HEAD or the base comparison"
+                let has_parent =
+                    git(root, &["rev-parse", "--verify", "-q", "HEAD~1^{commit}"]).is_some();
+                let is_shallow = git(root, &["rev-parse", "--is-shallow-repository"])
+                    .is_some_and(|s| py::strip(&s) == "true");
+                let (remote, onto) = land_target(root);
+                let (why, rerun) = if has_parent {
+                    let why = if has_base {
+                        "no added comment lines found against HEAD or the base comparison"
+                            .to_string()
+                    } else {
+                        format!(
+                            "no base comparison available (set LANGSPAN_GATE_BASE, configure an upstream branch, or fetch {remote}/{onto})"
+                        )
+                    };
+                    (
+                        why,
+                        "rerun with `LANGSPAN_GATE_BASE=HEAD~1 cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check`"
+                            .to_string(),
+                    )
+                } else if is_shallow {
+                    let why = if has_base {
+                        "shallow checkout has no parent commit and no added comment lines found against HEAD or the base comparison"
+                            .to_string()
+                    } else {
+                        format!(
+                            "shallow checkout has no parent commit or base comparison (fetch history or {remote}/{onto})"
+                        )
+                    };
+                    (
+                        why,
+                        format!(
+                            "fetch history and rerun with `git fetch --deepen=1 && LANGSPAN_GATE_BASE=HEAD~1 cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check` (or `git fetch {remote} {onto} && LANGSPAN_GATE_BASE=FETCH_HEAD cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check`)"
+                        ),
+                    )
                 } else {
-                    "no base comparison available (set LANGSPAN_GATE_BASE, configure an upstream branch, or fetch origin/main)"
+                    let why = if has_base {
+                        "no parent commit and no added comment lines found against HEAD or the base comparison"
+                            .to_string()
+                    } else {
+                        format!(
+                            "no parent commit or base comparison available (set LANGSPAN_GATE_BASE or fetch {remote}/{onto})"
+                        )
+                    };
+                    (
+                        why,
+                        format!(
+                            "fetch a base commit and rerun with `git fetch {remote} {onto} && LANGSPAN_GATE_BASE=FETCH_HEAD cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check`"
+                        ),
+                    )
                 };
-                format!(
-                    "; cannot identify added lines: {why}; rerun with `LANGSPAN_GATE_BASE=HEAD~1 cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --check`"
-                )
+                format!("; cannot identify added lines: {why}; {rerun}")
             } else {
                 format!(
                     " in {}",

@@ -1,4 +1,4 @@
-use super::common::Outcome;
+use super::common::{Outcome, has_embedded_line_break};
 use crate::lex::{self, block_end, matching_brace, strip};
 use crate::py::{self, char_before, finds, finds_where, is_word, read_text, repr, write_text};
 use crate::re;
@@ -136,13 +136,14 @@ fn load_caps(root: &str) -> Result<Option<Vec<Row>>, String> {
         if stripped.is_empty() || stripped.starts_with('#') {
             continue;
         }
-        let fields: Vec<&str> = line
-            .strip_suffix('\n')
-            .unwrap_or(line)
-            .split('\t')
-            .collect();
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let fields: Vec<&str> = body.split('\t').collect();
         let at = format!("{REGISTRIES}:{}", number + 1);
-        if fields.len() != 3 || !METRICS.contains(&fields[1]) || !py::is_digits(fields[2]) {
+        if fields.len() != 3
+            || !METRICS.contains(&fields[1])
+            || !py::is_digits(fields[2])
+            || has_embedded_line_break(body)
+        {
             return Err(bad_row(number + 1, line));
         }
         let key = (fields[0].to_string(), fields[1].to_string());
@@ -205,9 +206,12 @@ fn rewrite_table(text: &str, counts: &BTreeMap<(String, String), i64>) -> Result
             continue;
         }
         let fields: Vec<&str> = line.split('\t').collect();
-        let [path, metric, _] = fields[..] else {
+        let [path, metric, cap] = fields[..] else {
             return Err(bad_row(number + 1, line));
         };
+        if !METRICS.contains(&metric) || !py::is_digits(cap) || has_embedded_line_break(line) {
+            return Err(bad_row(number + 1, line));
+        }
         let n = counts
             .get(&(path.to_string(), metric.to_string()))
             .copied()
