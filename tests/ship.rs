@@ -310,45 +310,8 @@ if [ -f "$state/fail_cmd" ] && [ "$1 $2" = "$(cat "$state/fail_cmd")" ]; then
   exit 1
 fi
 case "$1 $2" in
-  "pr list")
-    head=""
-    base=""
-    limit=""
-    shift 2
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        --head) head="$2"; shift 2 ;;
-        --base) base="$2"; shift 2 ;;
-        -L|--limit) limit="$2"; shift 2 ;;
-        *) shift ;;
-      esac
-    done
-    if [ ! -f "$state/open.jsonl" ]; then
-      echo "[]"
-      exit 0
-    fi
-    out="["
-    sep=""
-    count=0
-    while IFS='|' read -r num url_repo h_owner h_name h_ref b_ref cross; do
-      [ -z "$num" ] && continue
-      if [ -n "$head" ] && [ "$h_ref" != "$head" ]; then
-        continue
-      fi
-      if [ -n "$base" ] && [ "$b_ref" != "$base" ]; then
-        continue
-      fi
-      if [ -n "$limit" ] && [ "$count" -ge "$limit" ]; then
-        break
-      fi
-      row="{\"number\":${num},\"url\":\"https://github.com/${url_repo}/pull/${num}\",\"headRefName\":\"${h_ref}\",\"baseRefName\":\"${b_ref}\",\"isCrossRepository\":${cross},\"headRepository\":{\"name\":\"${h_name}\",\"nameWithOwner\":\"${h_owner}/${h_name}\"},\"headRepositoryOwner\":{\"login\":\"${h_owner}\"}}"
-      out="${out}${sep}${row}"
-      sep=","
-      count=$((count + 1))
-    done < "$state/open.jsonl"
-    printf '%s]\n' "$out" ;;
   "api repos/"*)
-    method="GET"
+    method=""
     head=""
     base=""
     limit=""
@@ -538,11 +501,19 @@ fn ship_pr_opens_a_pull_request_and_never_merges() {
 
     let calls = world.gh_calls();
     assert_eq!(calls.len(), 2, "{calls:?}");
-    assert_eq!(&calls[0][..2], ["pr", "list"]);
-    assert_eq!(flag_value(&calls[0], "-R"), "acme/shop");
-    assert_eq!(flag_value(&calls[0], "--base"), "main");
-    assert_eq!(flag_value(&calls[0], "--head"), "feat");
-    assert_eq!(flag_value(&calls[0], "--state"), "open");
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
+    assert_eq!(flag_value(&calls[0], "-X"), "GET");
+    assert!(
+        calls[0].contains(&"state=open".to_owned()),
+        "{:?}",
+        calls[0]
+    );
+    assert!(
+        calls[0].contains(&"head=acme:feat".to_owned()),
+        "{:?}",
+        calls[0]
+    );
+    assert!(calls[0].contains(&"base=main".to_owned()), "{:?}", calls[0]);
     assert_eq!(&calls[1][..2], ["pr", "create"]);
     assert_eq!(flag_value(&calls[1], "-R"), "acme/shop");
     assert_eq!(flag_value(&calls[1], "--head"), "feat");
@@ -581,7 +552,16 @@ fn ship_pr_opens_a_pull_request_and_never_merges() {
     );
     assert_eq!(answer["pr"]["action"], "created", "{out}");
     let calls = world.gh_calls();
-    assert_eq!(flag_value(&calls[0], "--base"), "release");
+    assert!(
+        calls[0].contains(&"head=acme:feat-base".to_owned()),
+        "{:?}",
+        calls[0]
+    );
+    assert!(
+        calls[0].contains(&"base=release".to_owned()),
+        "{:?}",
+        calls[0]
+    );
     assert_eq!(flag_value(&calls[1], "--base"), "release");
     assert!(
         calls
@@ -630,7 +610,12 @@ fn ship_pr_updates_an_existing_open_pull_request_and_never_merges() {
 
     let calls = world.gh_calls();
     assert_eq!(calls.len(), 2, "{calls:?}");
-    assert_eq!(&calls[0][..2], ["pr", "list"]);
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
+    assert!(
+        calls[0].contains(&"head=acme:feat".to_owned()),
+        "{:?}",
+        calls[0]
+    );
     assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
     assert_eq!(flag_value(&calls[1], "-R"), "acme/shop");
     assert_eq!(flag_value(&calls[1], "--title"), "feat: updated");
@@ -730,7 +715,7 @@ fn ship_pr_reports_gh_missing_auth_failure_and_flag_errors() {
     assert!(err.contains("gh auth login"), "{err}");
     assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
 
-    world.fail_gh_command("pr list");
+    world.fail_gh_command("api repos/acme/shop/pulls");
     let (code, _, err) = world.ship_with_stub_gh(&[
         "feat",
         &mine,
@@ -744,7 +729,10 @@ fn ship_pr_reports_gh_missing_auth_failure_and_flag_errors() {
     let pushed_tip = git_out(&world.hub(), &["rev-parse", "feat"]);
     assert!(err.contains("origin/feat"), "{err}");
     assert!(err.contains(&pushed_tip), "{err}");
-    assert!(err.contains("gh pr list failed (exit 1)"), "{err}");
+    assert!(
+        err.contains("gh api repos/acme/shop/pulls failed (exit 1)"),
+        "{err}"
+    );
     assert!(err.contains("gh auth status"), "{err}");
 
     world.clear_fail_gh();
@@ -877,10 +865,13 @@ fn ship_pr_ignores_fork_pull_requests_with_same_branch_name() {
     assert_eq!(answer["pr"]["action"], "created", "{out}");
     let calls = world.gh_calls();
     assert_eq!(calls.len(), 2, "{calls:?}");
-    assert_eq!(&calls[0][..2], ["pr", "list"]);
-    let fields = flag_value(&calls[0], "--json");
-    assert!(fields.contains("isCrossRepository"), "{fields}");
-    assert!(fields.contains("headRepository"), "{fields}");
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
+    assert!(
+        calls[0].contains(&"head=acme:feat".to_owned()),
+        "{:?}",
+        calls[0]
+    );
+    assert!(calls[0].contains(&"base=main".to_owned()), "{:?}", calls[0]);
     assert_eq!(&calls[1][..2], ["pr", "create"]);
 
     world.set_open_prs(&[
@@ -908,7 +899,7 @@ fn ship_pr_ignores_fork_pull_requests_with_same_branch_name() {
     assert_eq!(answer["pr"]["action"], "updated", "{out}");
     let calls = world.gh_calls();
     assert_eq!(calls.len(), 2, "{calls:?}");
-    assert_eq!(&calls[0][..2], ["pr", "list"]);
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
     assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
 }
 
@@ -966,6 +957,12 @@ fn ship_pr_finds_same_repo_pull_request_past_hundred_fork_prs() {
     assert_eq!(answer["pr"]["action"], "updated", "{out}");
     let calls = world.gh_calls();
     assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
+    assert!(
+        calls[0].contains(&"head=acme:feat".to_owned()),
+        "{:?}",
+        calls[0]
+    );
     assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
     assert!(
         calls

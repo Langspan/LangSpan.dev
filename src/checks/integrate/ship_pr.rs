@@ -6,9 +6,6 @@ use std::{
 };
 
 const MAX_URL: usize = 256;
-const OPEN_FIELDS: &str =
-    "number,url,isCrossRepository,headRefName,baseRefName,headRepository,headRepositoryOwner";
-const OPEN_LIMIT: &str = "100";
 
 pub(super) struct Target {
     repository: String,
@@ -17,110 +14,52 @@ pub(super) struct Target {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct HeadRepository {
-    #[serde(default)]
-    name: Option<String>,
-    #[serde(default)]
-    name_with_owner: Option<String>,
+struct PullRepo {
+    full_name: String,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct HeadRepositoryOwner {
-    login: String,
+struct PullHead {
+    #[serde(rename = "ref")]
+    ref_name: String,
+    #[serde(default)]
+    repo: Option<PullRepo>,
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+struct PullBase {
+    #[serde(rename = "ref")]
+    ref_name: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct OpenPull {
     number: u64,
-    url: String,
-    head_ref_name: String,
-    base_ref_name: String,
-    is_cross_repository: bool,
-    #[serde(default)]
-    head_repository: Option<HeadRepository>,
-    #[serde(default)]
-    head_repository_owner: Option<HeadRepositoryOwner>,
+    html_url: String,
+    head: PullHead,
+    base: PullBase,
 }
 
 impl OpenPull {
     fn matches_target(&self, repository: &str, branch: &str, base: &str) -> bool {
-        if self.is_cross_repository || self.head_ref_name != branch || self.base_ref_name != base {
-            return false;
-        }
-        if let Some(full) = self
-            .head_repository
-            .as_ref()
-            .and_then(|repo| repo.name_with_owner.as_deref())
-        {
-            return full.eq_ignore_ascii_case(repository);
-        }
-        match (
-            self.head_repository_owner.as_ref(),
-            self.head_repository
+        self.head.ref_name == branch
+            && self.base.ref_name == base
+            && self
+                .head
+                .repo
                 .as_ref()
-                .and_then(|repo| repo.name.as_deref()),
-        ) {
-            (Some(owner), Some(name)) => {
-                format!("{}/{name}", owner.login).eq_ignore_ascii_case(repository)
-            }
-            _ => false,
-        }
+                .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(repository))
     }
 }
 
-fn git_config_all(root: &Path, key: &str, deadline: Instant) -> Vec<String> {
-    let raw = git::output(
-        root,
-        &["config", "--null", "--get-all", key],
-        deadline,
-        16 * 1024,
-    )
-    .unwrap_or_default();
-    raw.split(|&b| b == 0)
-        .map(|entry| String::from_utf8_lossy(entry).trim().to_owned())
-        .filter(|entry| !entry.is_empty())
+fn git_remote_urls(root: &Path, args: &[&str], deadline: Instant) -> Vec<String> {
+    let raw = git::output(root, args, deadline, 16 * 1024).unwrap_or_default();
+    String::from_utf8_lossy(&raw)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
         .collect()
-}
-
-fn rewrite_push_instead_of(url: &str, raw_rules: &[u8]) -> Option<String> {
-    let mut best: Option<(usize, String)> = None;
-    for entry in raw_rules.split(|&b| b == 0) {
-        if entry.is_empty() {
-            continue;
-        }
-        let text = String::from_utf8_lossy(entry);
-        let Some((key, prefix)) = text.split_once('\n') else {
-            continue;
-        };
-        if prefix.is_empty() {
-            continue;
-        }
-        let Some(tail) = url.strip_prefix(prefix) else {
-            continue;
-        };
-        let Some(rest) = key.strip_prefix("url.") else {
-            continue;
-        };
-        let Some(split) = rest.len().checked_sub(".pushinsteadof".len()) else {
-            continue;
-        };
-        let (Some(replacement), Some(suffix)) = (rest.get(..split), rest.get(split..)) else {
-            continue;
-        };
-        if replacement.is_empty() || !suffix.eq_ignore_ascii_case(".pushinsteadof") {
-            continue;
-        }
-        if best
-            .as_ref()
-            .is_none_or(|(best_len, _)| prefix.len() > *best_len)
-        {
-            best = Some((prefix.len(), format!("{replacement}{tail}")));
-        }
-    }
-    best.map(|(_, rewritten)| rewritten)
 }
 
 fn validate_push_url(remote: &str, fetch_repo: &str, push_url: &str) -> Result<(), crate::Error> {
@@ -144,41 +83,22 @@ fn resolve_repository(
     remote: &str,
     deadline: Instant,
 ) -> Result<String, crate::Error> {
-    let fetch_urls = git_config_all(root, &format!("remote.{remote}.url"), deadline);
+    let fetch_urls = git_remote_urls(root, &["remote", "get-url", "--", remote], deadline);
     let fetch_url = fetch_urls.first().map(String::as_str).unwrap_or("");
     let fetch_repo = github::require_repository(remote, fetch_url, "ship --pr")?;
-    let push_urls = git_config_all(root, &format!("remote.{remote}.pushurl"), deadline);
+    let push_urls = git_remote_urls(
+        root,
+        &["remote", "get-url", "--push", "--all", "--", remote],
+        deadline,
+    );
     if push_urls.len() > 1 {
         return Err(format!(
-            "{remote} has multiple push URLs (remote.{remote}.pushurl); ship --pr requires one GitHub repository so the pushed branch and pull request match; nothing was pushed"
+            "{remote} has multiple push URLs; ship --pr requires one GitHub repository so the pushed branch and pull request match; nothing was pushed"
         )
         .into());
     }
-    if let Some(push_url) = push_urls.first() {
-        validate_push_url(remote, &fetch_repo, push_url)?;
-        return Ok(fetch_repo);
-    }
-    if fetch_urls.len() > 1 {
-        return Err(format!(
-            "{remote} has multiple URLs (remote.{remote}.url); ship --pr requires one GitHub repository so the pushed branch and pull request match; nothing was pushed"
-        )
-        .into());
-    }
-    let rules = git::output(
-        root,
-        &[
-            "config",
-            "--null",
-            "--get-regexp",
-            "^url\\..*\\.pushinsteadof$",
-        ],
-        deadline,
-        64 * 1024,
-    )
-    .unwrap_or_default();
-    if let Some(rewritten) = rewrite_push_instead_of(fetch_url, &rules) {
-        validate_push_url(remote, &fetch_repo, &rewritten)?;
-    }
+    let push_url = push_urls.first().map(String::as_str).unwrap_or("");
+    validate_push_url(remote, &fetch_repo, push_url)?;
     Ok(fetch_repo)
 }
 
@@ -219,21 +139,25 @@ pub(super) fn open_or_update(
     body: &str,
     deadline: Instant,
 ) -> Result<(u64, String, &'static str), crate::Error> {
+    let Some((owner, _)) = target.repository.split_once('/') else {
+        return Err(format!("invalid GitHub repository: {}", target.repository).into());
+    };
+    let endpoint = format!("repos/{}/pulls", target.repository);
+    let head_filter = format!("head={owner}:{branch}");
+    let base_filter = format!("base={}", target.base);
     let list_args = [
-        "pr",
-        "list",
-        "-R",
-        &target.repository,
-        "--base",
-        &target.base,
-        "--head",
-        branch,
-        "--state",
-        "open",
-        "--json",
-        OPEN_FIELDS,
-        "-L",
-        OPEN_LIMIT,
+        "api",
+        &endpoint,
+        "-X",
+        "GET",
+        "-f",
+        "state=open",
+        "-f",
+        &head_filter,
+        "-f",
+        &base_filter,
+        "-f",
+        "per_page=100",
     ];
     let listed = github::call(
         &target.gh,
@@ -241,7 +165,7 @@ pub(super) fn open_or_update(
         deadline.min(Instant::now() + github::CALL_LIMIT),
     )?;
     let open: Vec<OpenPull> = serde_json::from_slice(&listed).map_err(|e| {
-        format!("gh pr list gave an answer that is not a list of pull requests: {e}")
+        format!("gh api {endpoint} gave an answer that is not a list of pull requests: {e}")
     })?;
     if let Some(existing) = open
         .into_iter()
@@ -264,7 +188,7 @@ pub(super) fn open_or_update(
             &edit_args,
             deadline.min(Instant::now() + github::CALL_LIMIT),
         )?;
-        return Ok((existing.number, sanitize(&existing.url), "updated"));
+        return Ok((existing.number, sanitize(&existing.html_url), "updated"));
     }
     let create_args = [
         "pr",
@@ -347,56 +271,39 @@ mod tests {
     fn open_pull_matching_requires_same_repository_and_refs() {
         let same = OpenPull {
             number: 19,
-            url: "https://github.com/acme/shop/pull/19".into(),
-            head_ref_name: "feat".into(),
-            base_ref_name: "main".into(),
-            is_cross_repository: false,
-            head_repository: Some(HeadRepository {
-                name: Some("shop".into()),
-                name_with_owner: Some("Acme/Shop".into()),
-            }),
-            head_repository_owner: Some(HeadRepositoryOwner {
-                login: "Acme".into(),
-            }),
+            html_url: "https://github.com/acme/shop/pull/19".into(),
+            head: PullHead {
+                ref_name: "feat".into(),
+                repo: Some(PullRepo {
+                    full_name: "Acme/Shop".into(),
+                }),
+            },
+            base: PullBase {
+                ref_name: "main".into(),
+            },
         };
         assert!(same.matches_target("acme/shop", "feat", "main"));
         assert!(!same.matches_target("acme/shop", "other", "main"));
         assert!(!same.matches_target("acme/shop", "feat", "release"));
 
-        let fallback = OpenPull {
-            head_repository: Some(HeadRepository {
-                name: Some("shop".into()),
-                name_with_owner: None,
-            }),
-            ..same
-        };
-        assert!(fallback.matches_target("acme/shop", "feat", "main"));
-
         let fork = OpenPull {
-            is_cross_repository: true,
-            ..fallback
+            head: PullHead {
+                ref_name: "feat".into(),
+                repo: Some(PullRepo {
+                    full_name: "other/shop".into(),
+                }),
+            },
+            ..same
         };
         assert!(!fork.matches_target("acme/shop", "feat", "main"));
 
-        let missing_repo = OpenPull {
-            is_cross_repository: false,
-            head_repository: None,
-            head_repository_owner: None,
+        let deleted_fork = OpenPull {
+            head: PullHead {
+                ref_name: "feat".into(),
+                repo: None,
+            },
             ..fork
         };
-        assert!(!missing_repo.matches_target("acme/shop", "feat", "main"));
-    }
-
-    #[test]
-    fn push_instead_of_picks_longest_matching_prefix() {
-        let rules = b"url.https://github.com/short/.pushinsteadof\nhttps://github.com/\0url.https://github.com/fork/.pushinsteadof\nhttps://github.com/acme/\0";
-        assert_eq!(
-            rewrite_push_instead_of("https://github.com/acme/shop.git", rules).as_deref(),
-            Some("https://github.com/fork/shop.git")
-        );
-        assert_eq!(
-            rewrite_push_instead_of("https://gitlab.com/acme/shop.git", rules),
-            None
-        );
+        assert!(!deleted_fork.matches_target("acme/shop", "feat", "main"));
     }
 }
