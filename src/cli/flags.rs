@@ -242,8 +242,8 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| matches!(before, ["ship", _, ..]),
-        switches: &["--sync"],
-        values: &["--remote", "--root"],
+        switches: &["--sync", "--pr"],
+        values: &["--remote", "--root", "--title", "--body-file", "--base"],
         ..Flags::NONE
     },
     Flags {

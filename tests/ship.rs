@@ -296,3 +296,357 @@ fn sync_with_a_conflict_pushes_nothing_and_names_the_paths() {
     assert_eq!(code, 1);
     assert!(err.contains("origin has no branch missing"), "{err}");
 }
+
+const GITHUB_URL: &str = "https://github.com/acme/shop.git";
+
+const GH_STUB: &str = r#"#!/bin/sh
+state=$(dirname "$0")/../gh-state
+mkdir -p "$state/calls"
+n=$(ls "$state/calls" | wc -l | tr -d ' ')
+printf '%s\0' "$@" > "$state/calls/$n"
+printf '%s\n%s\n%s\n' "$GH_PROMPT_DISABLED" "$GH_NO_UPDATE_NOTIFIER" "$NO_COLOR" > "$state/env"
+if [ -f "$state/fail_cmd" ] && [ "$1 $2" = "$(cat "$state/fail_cmd")" ]; then
+  exit 1
+fi
+case "$1 $2" in
+  "pr list")
+    cat "$state/open.json" 2>/dev/null || echo "[]" ;;
+  "pr create")
+    echo "https://github.com/acme/shop/pull/42" ;;
+  "pr edit")
+    exit 0 ;;
+esac
+"#;
+
+impl World {
+    fn with_github_remote(&self) {
+        let hub = self.hub();
+        let work = self.work();
+        git_out(&work, &["remote", "set-url", "origin", GITHUB_URL]);
+        git_out(
+            &work,
+            &[
+                "config",
+                &format!("url.{}.insteadOf", hub.to_str().unwrap()),
+                GITHUB_URL,
+            ],
+        );
+        let bin = self.base.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(self.base.join("gh-state")).unwrap();
+        support::write_executable(bin.join("gh"), GH_STUB);
+    }
+
+    fn set_open_prs(&self, json: &str) {
+        fs::write(self.base.join("gh-state/open.json"), json).unwrap();
+    }
+
+    fn fail_gh_command(&self, subcommand: &str) {
+        fs::write(self.base.join("gh-state/fail_cmd"), subcommand).unwrap();
+    }
+
+    fn clear_fail_gh(&self) {
+        let _ = fs::remove_file(self.base.join("gh-state/fail_cmd"));
+    }
+
+    fn gh_calls(&self) -> Vec<Vec<String>> {
+        let dir = self.base.join("gh-state/calls");
+        let mut calls = Vec::new();
+        for n in 0.. {
+            let Ok(text) = fs::read_to_string(dir.join(n.to_string())) else {
+                break;
+            };
+            calls.push(text.split_terminator('\0').map(str::to_owned).collect());
+        }
+        let _ = fs::remove_dir_all(&dir);
+        calls
+    }
+
+    fn ship_with_path(&self, args: &[&str], path: &str) -> (i32, String, String) {
+        let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .arg("ship")
+            .args(args)
+            .current_dir(self.work())
+            .env("PATH", path)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .output()
+            .unwrap();
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    }
+
+    fn ship_with_stub_gh(&self, args: &[&str]) -> (i32, String, String) {
+        let path = format!(
+            "{}:{}",
+            self.base.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        self.ship_with_path(args, &path)
+    }
+}
+
+fn flag_value<'a>(call: &'a [String], flag: &str) -> &'a str {
+    let at = call.iter().position(|word| word == flag).unwrap();
+    &call[at + 1]
+}
+
+#[test]
+fn ship_pr_opens_a_pull_request_and_never_merges() {
+    let world = World::new();
+    world.with_github_remote();
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    let body_text = "Summary of change\n\nRefs #12\n";
+    fs::write(&body_path, body_text).unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: add a",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Shipped 1 commit(s) to origin/feat"), "{out}");
+    assert!(
+        out.contains("Opened pull request #42: https://github.com/acme/shop/pull/42"),
+        "{out}"
+    );
+    assert!(!out.contains("gh pr create"), "{out}");
+
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["pr", "list"]);
+    assert_eq!(flag_value(&calls[0], "-R"), "acme/shop");
+    assert_eq!(flag_value(&calls[0], "--base"), "main");
+    assert_eq!(flag_value(&calls[0], "--head"), "feat");
+    assert_eq!(flag_value(&calls[0], "--state"), "open");
+    assert_eq!(&calls[1][..2], ["pr", "create"]);
+    assert_eq!(flag_value(&calls[1], "-R"), "acme/shop");
+    assert_eq!(flag_value(&calls[1], "--head"), "feat");
+    assert_eq!(flag_value(&calls[1], "--base"), "main");
+    assert_eq!(flag_value(&calls[1], "--title"), "feat: add a");
+    assert_eq!(flag_value(&calls[1], "--body"), body_text);
+    assert!(
+        calls
+            .iter()
+            .all(|c| c.get(1).map(String::as_str) != Some("merge"))
+    );
+    assert_eq!(
+        fs::read_to_string(world.base.join("gh-state/env")).unwrap(),
+        "1\n1\n1\n"
+    );
+
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat-base",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: custom base",
+        "--body-file",
+        body_arg,
+        "--base",
+        "release",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["result"], "pushed", "{out}");
+    assert_eq!(answer["pr"]["number"], 42, "{out}");
+    assert_eq!(
+        answer["pr"]["url"], "https://github.com/acme/shop/pull/42",
+        "{out}"
+    );
+    assert_eq!(answer["pr"]["action"], "created", "{out}");
+    let calls = world.gh_calls();
+    assert_eq!(flag_value(&calls[0], "--base"), "release");
+    assert_eq!(flag_value(&calls[1], "--base"), "release");
+    assert!(
+        calls
+            .iter()
+            .all(|c| c.get(1).map(String::as_str) != Some("merge"))
+    );
+}
+
+#[test]
+fn ship_pr_updates_an_existing_open_pull_request_and_never_merges() {
+    let world = World::new();
+    world.with_github_remote();
+    world.set_open_prs(r#"[{"number":19,"url":"https://github.com/acme/shop/pull/19"}]"#);
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Updated body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: updated",
+        "--body-file",
+        body_arg,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["result"], "pushed", "{out}");
+    assert_eq!(answer["pr"]["number"], 19, "{out}");
+    assert_eq!(
+        answer["pr"]["url"], "https://github.com/acme/shop/pull/19",
+        "{out}"
+    );
+    assert_eq!(answer["pr"]["action"], "updated", "{out}");
+
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["pr", "list"]);
+    assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
+    assert_eq!(flag_value(&calls[1], "-R"), "acme/shop");
+    assert_eq!(flag_value(&calls[1], "--title"), "feat: updated");
+    assert_eq!(flag_value(&calls[1], "--body"), "Updated body\n");
+    assert!(
+        calls
+            .iter()
+            .all(|c| c.get(1).map(String::as_str) != Some("merge"))
+    );
+
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: updated again",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Nothing to ship"), "{out}");
+    assert!(
+        out.contains("Updated pull request #19: https://github.com/acme/shop/pull/19"),
+        "{out}"
+    );
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
+}
+
+#[test]
+fn ship_pr_reports_gh_missing_auth_failure_and_flag_errors() {
+    let world = World::new();
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    let (code, _, err) = world.ship(&["feat", &mine, "--pr"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("--title"), "{err}");
+
+    let (code, _, err) = world.ship(&["feat", &mine, "--pr", "--title", "t"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("--body-file"), "{err}");
+
+    let (code, _, err) = world.ship(&["feat", &mine, "--title", "t"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("--pr"), "{err}");
+
+    let (code, _, err) = world.ship(&[
+        "feat",
+        "--sync",
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("--sync"), "{err}");
+
+    let (code, _, err) = world.ship(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("is not a github.com remote"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+
+    world.with_github_remote();
+    let no_gh = world.base.join("no-gh");
+    fs::create_dir_all(&no_gh).unwrap();
+    let git_bin = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|d| d.join("git"))
+        .find(|p| p.is_file())
+        .unwrap();
+    std::os::unix::fs::symlink(&git_bin, no_gh.join("git")).unwrap();
+    let (code, _, err) = world.ship_with_path(
+        &[
+            "feat",
+            &mine,
+            "--pr",
+            "--title",
+            "t",
+            "--body-file",
+            body_arg,
+        ],
+        no_gh.to_str().unwrap(),
+    );
+    assert_eq!(code, 1);
+    assert!(err.contains("gh auth login"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+
+    world.fail_gh_command("pr list");
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("gh pr list failed (exit 1)"), "{err}");
+    assert!(err.contains("gh auth status"), "{err}");
+
+    world.fail_gh_command("pr create");
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("gh pr create failed (exit 1)"), "{err}");
+    assert!(err.contains("gh auth status"), "{err}");
+
+    world.set_open_prs(r#"[{"number":19,"url":"https://github.com/acme/shop/pull/19"}]"#);
+    world.fail_gh_command("pr edit");
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("gh pr edit failed (exit 1)"), "{err}");
+    assert!(err.contains("gh auth status"), "{err}");
+    world.clear_fail_gh();
+}
