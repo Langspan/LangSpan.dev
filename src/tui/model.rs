@@ -159,6 +159,7 @@ pub struct Fixture {
     pub workers: Vec<Worker>,
     pub cap_percent: u8,
     pub tokens_per_min: usize,
+    pub summary: StateSummary,
 }
 
 impl Fixture {
@@ -201,24 +202,7 @@ impl Fixture {
     }
 
     pub fn summary(&self) -> StateSummary {
-        let mut summary = StateSummary {
-            collisions_avoided_today: self.collisions_avoided() as u32,
-            broken_builds_today: self.broken_builds as u32,
-            usage_pct: Some(self.cap_percent.min(100)),
-            ..StateSummary::default()
-        };
-        for worker in &self.workers {
-            match worker.state.bucket() {
-                Bucket::Active => summary.active += 1,
-                Bucket::Waiting => summary.waiting += 1,
-                Bucket::NeedsYou => summary.needs_human += 1,
-                Bucket::Settled => summary.settled += 1,
-                Bucket::Snoozed => summary.snoozed += 1,
-            }
-        }
-        summary.total = summary.active + summary.waiting + summary.needs_human;
-        summary.shipped_today = self.landed_earlier as u32 + summary.settled;
-        summary
+        self.summary.clone()
     }
 }
 
@@ -235,6 +219,7 @@ pub struct App {
     pub detail_scroll: u16,
     pub motion: Motion,
     pub palette: Palette,
+    pub summary: Option<StateSummary>,
 }
 
 impl Default for App {
@@ -251,6 +236,7 @@ impl Default for App {
             detail_scroll: 0,
             motion: Motion::frozen(),
             palette: Palette::color(),
+            summary: None,
         }
     }
 }
@@ -270,6 +256,11 @@ impl App {
         }
     }
 
+    pub fn with_summary(mut self, summary: StateSummary) -> Self {
+        self.summary = Some(summary);
+        self
+    }
+
     pub fn data(&self) -> &Fixture {
         static EMPTY: LazyLock<Fixture> =
             LazyLock::new(|| fixtures::fixture("empty", 0, 0, 0, Vec::new()));
@@ -280,7 +271,9 @@ impl App {
     }
 
     pub fn summary(&self) -> StateSummary {
-        self.data().summary()
+        self.summary
+            .clone()
+            .unwrap_or_else(|| self.data().summary.clone())
     }
 
     pub fn visible(&self) -> Vec<usize> {
@@ -330,6 +323,7 @@ impl App {
             self.detail_scroll = 0;
             self.expanded = false;
             self.motion.recent_change = None;
+            self.summary = None;
             return false;
         }
         if self.expanded {
