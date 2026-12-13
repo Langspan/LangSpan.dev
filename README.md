@@ -54,7 +54,7 @@ A swarm holds a lead and up to three other agents. If setup needs attention, `la
 
 ## Follow the work in the terminal
 
-The terminal interface shows agents, held edits, messages, checks and delivery; **Swarm** shows members and their tasks.
+The terminal shows agents, held edits, messages and checks. **Swarm** (`9`) shows members and their tasks.
 
 | Key | Action |
 | --- | --- |

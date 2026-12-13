@@ -28,9 +28,6 @@ pub(super) struct Tones {
     pub(super) surface: Option<Color>,
     /// The border of the pane the keys move in.
     pub(super) focus: Style,
-    /// What the terminal can show, for Ember's own colours.
-    pub(super) depth: Depth,
-    pub(super) on_light: bool,
 }
 
 /// How many colours the terminal says it can show.
@@ -111,8 +108,6 @@ impl Tones {
             warn: paint(Color::Yellow),
             bad: paint(Color::Red),
             colors: depth != Depth::None,
-            depth,
-            on_light: light,
         }
     }
 
