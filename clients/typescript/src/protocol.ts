@@ -69,6 +69,7 @@ export const CAPABILITIES = [
   "subscriptions",
   "swarm_add",
   "swarm_end",
+  "swarm_headless",
   "swarm_observations",
   "swarm_pane_watcher",
   "swarm_wait_source",

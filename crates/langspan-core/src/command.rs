@@ -448,6 +448,11 @@ pub enum Command {
         host: String,
         session_id: String,
     },
+    SwarmHeadless {
+        session_id: crate::SessionId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<String>,
+    },
     SwarmAttach {
         session_id: crate::SessionId,
         swarm_id: String,

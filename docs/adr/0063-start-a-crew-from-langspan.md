@@ -24,6 +24,12 @@ operations must enforce the readiness, ownership and concurrency limits they can
 observe. [Start a swarm](../feature-map.md#start-a-swarm)
 [Task ledger](../feature-map.md#task-ledger)
 
+Headless sessions may form a swarm for the task ledger. The lead starts it in
+its registered workspace and workers join explicitly. The coordinator records
+membership without launching processes or reserving panes. Headless runs share
+the ledger transitions and the four-live, sixteen-total member limits with
+interactive runs. Earlier swarm records replay as interactive.
+
 ## Context
 
 This is how the owner works with several agents today:

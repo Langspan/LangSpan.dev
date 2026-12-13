@@ -127,6 +127,7 @@ mod tests {
                 at_ms: 0,
                 generation: 1,
             },
+            headless: false,
             stopped: false,
             terminal: None,
             ended: None,

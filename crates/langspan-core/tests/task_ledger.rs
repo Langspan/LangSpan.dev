@@ -61,6 +61,44 @@ fn update(id: &str, action: &str) -> Value {
 }
 
 #[test]
+fn headless_members_join_without_panes_and_compete_for_one_claim() {
+    let mut state = State::default();
+    let register = |id: &str| json!({"op":"session_register","session_id":id,"workspace_id":"w","headless":true});
+    let join = |id: &str| json!({"op":"swarm_headless","session_id":id});
+    for command in [
+        json!({"op":"workspace_register","workspace_id":"w","root":"/work"}),
+        register(LEAD),
+        register(WORKER),
+        register(PEER),
+        json!({"op":"swarm_headless","session_id":LEAD,"start":"s"}),
+        join(WORKER),
+        join(PEER),
+        add(LEAD, "work"),
+    ] {
+        let (out, count) = send(&mut state, command);
+        assert_eq!(count, 1, "{out}");
+    }
+    let (won, count) = send(&mut state, update(WORKER, "claim"));
+    assert_eq!(count, 1);
+    assert_eq!(won["tasks"][0]["owner"], WORKER);
+    let (lost, count) = send(&mut state, update(PEER, "claim"));
+    assert_eq!(count, 0);
+    assert_eq!(lost["code"], "invalid_task");
+    let mut block = update(WORKER, "block");
+    block["reason"] = json!("waiting");
+    assert_eq!(send(&mut state, block).1, 1);
+    assert_eq!(send(&mut state, update(WORKER, "release")).1, 1);
+    assert_eq!(send(&mut state, update(PEER, "claim")).1, 1);
+    let mut verify = update(PEER, "verify");
+    verify["evidence"] = json!("passed");
+    assert_eq!(send(&mut state, verify).1, 1);
+    assert_eq!(send(&mut state, update(PEER, "done")).1, 0);
+    assert_eq!(send(&mut state, update(LEAD, "done")).1, 1);
+    let list = json!({"op":"task_list","session_id":WORKER});
+    assert_eq!(send(&mut state, list).0["tasks"][0]["state"], "done");
+}
+
+#[test]
 fn ledger_limits_count_utf8_bytes_and_refuse_the_65th_task() {
     let mut state = setup();
     let title = "é".repeat(100);
