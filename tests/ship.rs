@@ -297,7 +297,8 @@ fn sync_with_a_conflict_pushes_nothing_and_names_the_paths() {
     assert!(err.contains("origin has no branch missing"), "{err}");
 }
 
-const GITHUB_URL: &str = "https://github.com/acme/shop.git";
+const GITHUB_URL: &str = "git@github.com:acme/shop.git";
+const GITHUB_HTTPS_URL: &str = "https://github.com/acme/shop.git";
 
 const GH_STUB: &str = r#"#!/bin/sh
 state=$(dirname "$0")/../gh-state
@@ -329,24 +330,78 @@ case "$1 $2" in
     out="["
     sep=""
     count=0
-    while IFS= read -r line || [ -n "$line" ]; do
-      [ -z "$line" ] && continue
-      if [ -n "$head" ]; then
-        case "$line" in
-          *"\"headRefName\":\"$head\""*) ;;
-          *) continue ;;
-        esac
+    while IFS='|' read -r num url_repo h_owner h_name h_ref b_ref cross; do
+      [ -z "$num" ] && continue
+      if [ -n "$head" ] && [ "$h_ref" != "$head" ]; then
+        continue
       fi
-      if [ -n "$base" ]; then
-        case "$line" in
-          *"\"baseRefName\":\"$base\""*) ;;
-          *) continue ;;
-        esac
+      if [ -n "$base" ] && [ "$b_ref" != "$base" ]; then
+        continue
       fi
       if [ -n "$limit" ] && [ "$count" -ge "$limit" ]; then
         break
       fi
-      out="${out}${sep}${line}"
+      row="{\"number\":${num},\"url\":\"https://github.com/${url_repo}/pull/${num}\",\"headRefName\":\"${h_ref}\",\"baseRefName\":\"${b_ref}\",\"isCrossRepository\":${cross},\"headRepository\":{\"name\":\"${h_name}\",\"nameWithOwner\":\"${h_owner}/${h_name}\"},\"headRepositoryOwner\":{\"login\":\"${h_owner}\"}}"
+      out="${out}${sep}${row}"
+      sep=","
+      count=$((count + 1))
+    done < "$state/open.jsonl"
+    printf '%s]\n' "$out" ;;
+  "api repos/"*)
+    method="GET"
+    head=""
+    base=""
+    limit=""
+    state_filter=""
+    shift 2
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -X|--method) method="$2"; shift 2 ;;
+        -f|--raw-field)
+          case "$2" in
+            head=*) head="${2#head=}" ;;
+            base=*) base="${2#base=}" ;;
+            per_page=*) limit="${2#per_page=}" ;;
+            state=*) state_filter="${2#state=}" ;;
+          esac
+          shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [ "$method" != "GET" ] || [ "$state_filter" != "open" ]; then
+      exit 1
+    fi
+    if [ ! -f "$state/open.jsonl" ]; then
+      echo "[]"
+      exit 0
+    fi
+    out="["
+    sep=""
+    count=0
+    while IFS='|' read -r num url_repo h_owner h_name h_ref b_ref cross; do
+      [ -z "$num" ] && continue
+      if [ -n "$head" ]; then
+        case "$head" in
+          *:*)
+            want_owner="${head%%:*}"
+            want_ref="${head#*:}"
+            if [ "$h_owner" != "$want_owner" ] || [ "$h_ref" != "$want_ref" ]; then
+              continue
+            fi ;;
+          *)
+            if [ "$h_ref" != "$head" ]; then
+              continue
+            fi ;;
+        esac
+      fi
+      if [ -n "$base" ] && [ "$b_ref" != "$base" ]; then
+        continue
+      fi
+      if [ -n "$limit" ] && [ "$count" -ge "$limit" ]; then
+        break
+      fi
+      row="{\"number\":${num},\"html_url\":\"https://github.com/${url_repo}/pull/${num}\",\"head\":{\"ref\":\"${h_ref}\",\"repo\":{\"full_name\":\"${h_owner}/${h_name}\"}},\"base\":{\"ref\":\"${b_ref}\"}}"
+      out="${out}${sep}${row}"
       sep=","
       count=$((count + 1))
     done < "$state/open.jsonl"
@@ -367,23 +422,18 @@ fn pr_row(
     base: &str,
     cross: bool,
 ) -> String {
-    format!(
-        r#"{{"number":{number},"url":"https://github.com/{url_repo}/pull/{number}","headRefName":"{head}","baseRefName":"{base}","isCrossRepository":{cross},"headRepository":{{"name":"{head_name}","nameWithOwner":"{head_owner}/{head_name}"}},"headRepositoryOwner":{{"login":"{head_owner}"}}}}"#
-    )
+    format!("{number}|{url_repo}|{head_owner}|{head_name}|{head}|{base}|{cross}")
 }
 
 impl World {
     fn with_github_remote(&self) {
         let hub = self.hub();
+        let fork = self.base.join("fork.git");
         let work = self.work();
         git_out(&work, &["remote", "set-url", "origin", GITHUB_URL]);
         git_out(
             &work,
-            &[
-                "config",
-                &format!("url.{}.insteadOf", hub.to_str().unwrap()),
-                GITHUB_URL,
-            ],
+            &["config", "core.sshCommand", fake_ssh.to_str().unwrap()],
         );
         let bin = self.base.join("bin");
         fs::create_dir_all(&bin).unwrap();
@@ -855,6 +905,68 @@ fn ship_pr_ignores_fork_pull_requests_with_same_branch_name() {
 }
 
 #[test]
+fn ship_pr_finds_same_repo_pull_request_past_hundred_fork_prs() {
+    let world = World::new();
+    world.with_github_remote();
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    let mut rows: Vec<String> = (1..=100)
+        .map(|i| {
+            pr_row(
+                1000 + i,
+                "acme/shop",
+                &format!("fork-{i}"),
+                "shop",
+                "feat",
+                "main",
+                true,
+            )
+        })
+        .collect();
+    rows.push(pr_row(
+        19,
+        "acme/shop",
+        "acme",
+        "shop",
+        "feat",
+        "main",
+        false,
+    ));
+    world.set_open_prs(&rows);
+
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: past 100 forks",
+        "--body-file",
+        body_arg,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["result"], "pushed", "{out}");
+    assert_eq!(answer["pr"]["number"], 19, "{out}");
+    assert_eq!(
+        answer["pr"]["url"], "https://github.com/acme/shop/pull/19",
+        "{out}"
+    );
+    assert_eq!(answer["pr"]["action"], "updated", "{out}");
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
+    assert!(
+        calls
+            .iter()
+            .all(|c| c.get(1).map(String::as_str) != Some("merge"))
+    );
+}
+
+#[test]
 fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
     let world = World::new();
     world.with_github_remote();
@@ -870,15 +982,7 @@ fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
             fork_hub.to_str().unwrap(),
         ],
     );
-    let fork_url = "https://github.com/fork/shop.git";
-    git_out(
-        &work,
-        &[
-            "config",
-            &format!("url.{}.insteadOf", fork_hub.to_str().unwrap()),
-            fork_url,
-        ],
-    );
+    let fork_url = "git@github.com:fork/shop.git";
     git_out(&work, &["remote", "set-url", "--push", "origin", fork_url]);
 
     let mine = world.commit("a.txt", "mine\n", "me");
@@ -919,11 +1023,15 @@ fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
     assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
     assert!(world.gh_calls().is_empty());
 
-    let push_instead_of = "url.https://github.com/fork/.pushInsteadOf";
+    let push_instead_of = "url.git@github.com:fork/.pushInsteadOf";
     git_out(&work, &["config", "--unset-all", "remote.origin.pushurl"]);
     git_out(
         &work,
-        &["config", push_instead_of, "https://github.com/acme/"],
+        &["remote", "set-url", "--push", "origin", GITHUB_HTTPS_URL],
+    );
+    git_out(
+        &work,
+        &["config", https_to_ssh_fork, "https://github.com/acme/"],
     );
     let (code, _, err) = world.ship_with_stub_gh(&[
         "feat",
@@ -940,19 +1048,33 @@ fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
     assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
     assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
     assert!(world.gh_calls().is_empty());
+    git_out(&work, &["config", "--unset-all", https_to_ssh_fork]);
 
     git_out(&work, &["config", "--unset-all", push_instead_of]);
     let ssh_same = "git@github.com:acme/shop.git";
     git_out(
         &work,
-        &[
-            "config",
-            "--add",
-            &format!("url.{}.insteadOf", world.hub().to_str().unwrap()),
-            ssh_same,
-        ],
+        &["config", https_to_https_fork, "https://github.com/acme/"],
     );
-    git_out(&work, &["remote", "set-url", "--push", "origin", ssh_same]);
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("acme/shop"), "{err}");
+    assert!(err.contains("fork/shop"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+    assert!(world.gh_calls().is_empty());
+    git_out(&work, &["config", "--unset-all", https_to_https_fork]);
+
+    let https_to_ssh_same = "url.git@github.com:.insteadOf";
+    git_out(&work, &["config", https_to_ssh_same, "https://github.com/"]);
     let (code, out, err) = world.ship_with_stub_gh(&[
         "feat",
         &mine,
@@ -968,4 +1090,5 @@ fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
         "{out}"
     );
     assert!(!git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
 }
