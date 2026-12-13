@@ -4,7 +4,13 @@ mod support;
 
 use serde_json::json;
 use std::{fs, path::Path, process::Output};
-use support::{coordinator, git, hook_call, langspan_executable, private_dir, scratch_dir};
+use rustix::process::{Pid, Signal, getpgid, getpgrp, kill_process, kill_process_group};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+use support::{
+    alive, coordinator, git, hook_call, langspan_executable, private_dir, scratch_dir, wait_for,
+    wait_until,
+};
 
 const ALICE: &str = "00000000-0000-4000-8000-00000000000a";
 const BOB: &str = "00000000-0000-4000-8000-00000000000b";
@@ -147,7 +153,7 @@ fn check_mine_runs_against_only_the_callers_lines_and_leaves_the_checkout() {
     let before_head = git(&work, &["rev-parse", "HEAD"]);
     let before_shared = fs::read_to_string(work.join("shared.txt")).unwrap();
     let target = base.join("cargo-target");
-    let script = "cat shared.txt; echo ---; if test -e bob-new.txt; then echo YES; else echo NO; fi; echo \"target:$CARGO_TARGET_DIR\"";
+    let script = "cat shared.txt; echo ---; if test -e bob-new.txt; then echo YES; else echo NO; fi; echo \"target:$CARGO_TARGET_DIR\"; pwd";
 
     let alice = check(&state, &work, ALICE, script, target.to_str().unwrap());
     let alice_out = String::from_utf8_lossy(&alice.stdout);
@@ -174,6 +180,7 @@ fn check_mine_runs_against_only_the_callers_lines_and_leaves_the_checkout() {
         alice_out.contains(&format!("target:{}\n", target.display())),
         "CARGO_TARGET_DIR was not passed through:\n{alice_out}"
     );
+    assert_tree_removed(&alice_out);
 
     let bob = check(&state, &work, BOB, script, target.to_str().unwrap());
     let bob_out = String::from_utf8_lossy(&bob.stdout);
@@ -196,13 +203,21 @@ fn check_mine_runs_against_only_the_callers_lines_and_leaves_the_checkout() {
         bob_out.contains("---\nYES\n"),
         "bob's new file was missing from his tree:\n{bob_out}"
     );
-    let failed = check(&state, &work, ALICE, "exit 7", target.to_str().unwrap());
+    assert_tree_removed(&bob_out);
+    let failed = check(
+        &state,
+        &work,
+        ALICE,
+        "pwd; exit 7",
+        target.to_str().unwrap(),
+    );
     assert_eq!(
         failed.status.code(),
         Some(7),
         "{}",
         String::from_utf8_lossy(&failed.stderr)
     );
+    assert_tree_removed(&String::from_utf8_lossy(&failed.stdout));
 
     assert_eq!(git(&work, &["status", "--porcelain=v1"]), before_status);
     assert_eq!(git(&work, &["diff"]), before_diff);
@@ -216,4 +231,155 @@ fn check_mine_runs_against_only_the_callers_lines_and_leaves_the_checkout() {
         "bob half-done\n"
     );
     assert!(!target.exists(), "the check wrote into CARGO_TARGET_DIR");
+}
+
+fn assert_tree_removed(output: &str) {
+    let tree = output.lines().next_back().unwrap_or("").trim();
+    assert!(tree.starts_with('/'), "the command did not print its tree:\n{output}");
+    assert!(
+        !Path::new(tree).exists(),
+        "the temporary tree was left behind: {tree}"
+    );
+}
+
+#[test]
+fn check_mine_removes_the_tree_and_stops_the_command_when_interrupted() {
+    for (signal, code) in [(Signal::INT, 130i32), (Signal::TERM, 143)] {
+        interrupt_removes_the_tree(signal, code);
+    }
+}
+
+fn interrupt_removes_the_tree(signal: Signal, code: i32) {
+    let base = scratch_dir("ls-check-mine-stop");
+    let work = base.join("work");
+    let state = base.join("state");
+    fs::create_dir(&work).unwrap();
+    private_dir(&state);
+    fs::write(work.join("a.txt"), "a\n").unwrap();
+    git(&work, &["init", "-q"]);
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-q", "-m", "start"]);
+    let marker = base.join("marker");
+    let mut run = Interrupt {
+        langspan: Some(
+            Command::new(langspan_executable())
+                .env("LANGSPAN_AUTOSTART", "off")
+                .env("LANGSPAN_CHECK_MINE_MARKER", &marker)
+                .args(["--state-dir"])
+                .arg(&state)
+                .args(["check", "--mine", "--session", &session_of(ALICE), "--root"])
+                .arg(&work)
+                .args([
+                    "--",
+                    "/bin/sh",
+                    "-c",
+                    "printf '%s\\n%s\\n' \"$PWD\" \"$$\" > \"$LANGSPAN_CHECK_MINE_MARKER\"; exec sleep 120",
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        ),
+        group: None,
+        tree: None,
+    };
+    let (tree, pid) = {
+        let child = run.langspan.as_mut().unwrap();
+        wait_for(
+            "the command to start in its temporary tree",
+            Duration::from_secs(30),
+            || {
+                if let Some(status) = child.try_wait().unwrap() {
+                    return Err(format!(
+                        "langspan exited before the command started: {status}"
+                    ));
+                }
+                let text = fs::read_to_string(&marker).map_err(|error| error.to_string())?;
+                let mut lines = text.lines();
+                let tree = lines
+                    .next()
+                    .filter(|line| line.starts_with('/'))
+                    .ok_or_else(|| format!("marker: {text:?}"))?
+                    .to_owned();
+                let pid = lines
+                    .next()
+                    .ok_or_else(|| format!("marker: {text:?}"))?
+                    .parse::<i32>()
+                    .map_err(|error| error.to_string())?;
+                if !Path::new(&tree).is_dir() {
+                    return Err(format!("tree is not ready: {tree}"));
+                }
+                if !alive(pid) {
+                    return Err(format!("command {pid} is not alive"));
+                }
+                Ok((tree, pid))
+            },
+        )
+    };
+    let group = getpgid(Pid::from_raw(pid)).unwrap();
+    assert_eq!(group, Pid::from_raw(pid).unwrap());
+    assert_ne!(group, getpgrp());
+    run.group = Some(group);
+    run.tree = Some(Path::new(&tree).to_path_buf());
+    kill_process(Pid::from_child(run.langspan.as_mut().unwrap()), signal).unwrap();
+    let status = wait_for("langspan to exit after the signal", Duration::from_secs(10), || {
+        run.langspan
+            .as_mut()
+            .unwrap()
+            .try_wait()
+            .unwrap()
+            .ok_or_else(|| "still running".to_owned())
+    });
+    let mut stderr = String::new();
+    if let Some(mut err) = run.langspan.as_mut().unwrap().stderr.take() {
+        use std::io::Read;
+        let _ = err.read_to_string(&mut stderr);
+    }
+    assert_eq!(
+        status.code(),
+        Some(code),
+        "{signal:?} left {status:?}\n{stderr}"
+    );
+    assert!(
+        !Path::new(&tree).exists(),
+        "the temporary tree was left behind: {tree}"
+    );
+    wait_until("the command's process group to end", Duration::from_secs(5), || {
+        !alive(pid)
+            && rustix::process::test_kill_process_group(group) == Err(rustix::io::Errno::SRCH)
+    });
+    let leaked = fs::read_dir(work.join(".git"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("langspan-mine-")
+        });
+    assert!(!leaked, "a private index was left in .git");
+    run.tree = None;
+    run.group = None;
+}
+
+struct Interrupt {
+    langspan: Option<Child>,
+    group: Option<Pid>,
+    tree: Option<std::path::PathBuf>,
+}
+
+impl Drop for Interrupt {
+    fn drop(&mut self) {
+        if let Some(group) = self.group.take() {
+            let _ = kill_process_group(group, Signal::KILL);
+        }
+        if let Some(mut child) = self.langspan.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(tree) = self.tree.take() {
+            let _ = fs::remove_dir_all(tree);
+        }
+    }
 }

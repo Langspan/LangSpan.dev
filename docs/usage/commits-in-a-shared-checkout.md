@@ -250,12 +250,15 @@ langspan check --mine [--session ID] [--root DIR] -- COMMAND...
 ```
 
 The command's exit code is this command's. It sees `CARGO_TARGET_DIR` as
-this process was given it. `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`
+this process was given it. When that variable is unset, Cargo builds inside
+the temporary tree, and that build is removed with the tree, so the next
+run builds again. `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`
 are not passed on, so the command cannot use this checkout's index. The
-temporary tree is removed when the command finishes, when it fails, and
-when it does not finish within 30 minutes (that wait exits 1; it is not
-the command's exit code). A patch that does not apply is reported and the
-command is not run. Hunks `commit --mine` would refuse stay as they are in
+temporary tree is removed when the command finishes, when it fails, when
+this process is interrupted, and when it does not finish within 30 minutes
+(that wait exits 1; an interrupt exits 130 for SIGINT and 143 for SIGTERM;
+neither is the command's exit code). A patch that does not apply is
+reported and the command is not run. Hunks `commit --mine` would refuse stay as they are in
 `HEAD`. With nothing of this session's to take, the command runs against
 `HEAD`.
 

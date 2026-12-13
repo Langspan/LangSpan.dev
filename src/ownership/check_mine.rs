@@ -13,6 +13,59 @@ use std::{
 
 const COMMAND_LIMIT: Duration = Duration::from_secs(30 * 60);
 
+struct Stop {
+    #[cfg(unix)]
+    signals: crate::cli::exit_signals::ExitSignals,
+}
+
+impl Stop {
+    fn install() -> Result<Self, crate::Error> {
+        #[cfg(unix)]
+        {
+            return Ok(Self {
+                signals: crate::cli::exit_signals::ExitSignals::install().map_err(|error| {
+                    crate::Error::from(format!("cannot handle termination: {error}"))
+                })?,
+            });
+        }
+        #[cfg(not(unix))]
+        Ok(Self {})
+    }
+
+    fn requested(&self) -> bool {
+        #[cfg(unix)]
+        {
+            self.signals.requested()
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = self;
+            false
+        }
+    }
+
+    fn code(&self) -> u8 {
+        #[cfg(unix)]
+        {
+            let signal = self
+                .signals
+                .signal()
+                .unwrap_or(signal_hook::consts::SIGINT);
+            u8::try_from(128u32.saturating_add(u32::try_from(signal).unwrap_or(0))).unwrap_or(1)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = self;
+            1
+        }
+    }
+}
+
+enum Waited {
+    Exited(std::process::ExitStatus),
+    Interrupted,
+}
+
 struct Scratch {
     index: PathBuf,
     tree: PathBuf,
@@ -37,6 +90,7 @@ pub fn check_mine(
                 .into(),
         );
     }
+    let stop = Stop::install()?;
     let deadline = Instant::now() + Duration::from_secs(60);
     let (root, git_dir) = checkout_paths(root, deadline)?;
     no_operation_under_way(&git_dir)?;
@@ -63,7 +117,7 @@ pub fn check_mine(
         tree: std::env::temp_dir().join(name),
     };
     materialize(&root, &git_dir, &head, &planned.staged, &scratch, deadline)?;
-    run_in(&scratch.tree, command)
+    run_in(&scratch.tree, command, &stop)
 }
 
 fn materialize(
@@ -114,10 +168,13 @@ fn checkout_prefix(dir: &Path) -> Result<String, crate::Error> {
     }
 }
 
-fn run_in(tree: &Path, command: &[String]) -> Result<u8, crate::Error> {
+fn run_in(tree: &Path, command: &[String], stop: &Stop) -> Result<u8, crate::Error> {
     let (program, args) = command.split_first().ok_or(
         "a command is required: langspan check --mine [--session ID] [--root DIR] -- COMMAND...",
     )?;
+    if stop.requested() {
+        return Ok(stop.code());
+    }
     let (mut child, group) =
         crate::process::group::GroupCommand::configured(Path::new(program), |child_cmd| {
             child_cmd
@@ -132,7 +189,7 @@ fn run_in(tree: &Path, command: &[String]) -> Result<u8, crate::Error> {
         })
         .spawn()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
-    wait_for(&mut child, &group, Instant::now(), COMMAND_LIMIT)
+    wait_for(&mut child, &group, Instant::now(), COMMAND_LIMIT, stop)
 }
 
 fn wait_for(
@@ -140,18 +197,35 @@ fn wait_for(
     group: &crate::process::group::ProcessGroup,
     started: Instant,
     limit: Duration,
+    stop: &Stop,
 ) -> Result<u8, crate::Error> {
     let deadline = started + limit;
     let status = crate::process::bounded::poll_until(deadline, Duration::from_millis(20), || {
-        child.try_wait()
+        if stop.requested() {
+            return Ok(Some(Waited::Interrupted));
+        }
+        Ok(child.try_wait()?.map(Waited::Exited))
     })
     .map_err(|error| format!("cannot wait for the command: {error}"))?;
+    match status {
+        Some(Waited::Interrupted) | None if stop.requested() => {
+            end_group(child, group);
+            Ok(stop.code())
+        }
+        Some(Waited::Exited(status)) => {
+            end_group(child, group);
+            Ok(command_code(status))
+        }
+        Some(Waited::Interrupted) | None => {
+            end_group(child, group);
+            Err("the command did not finish within 30 minutes".into())
+        }
+    }
+}
+
+fn end_group(child: &mut std::process::Child, group: &crate::process::group::ProcessGroup) {
     let _ = group.kill();
-    let Some(status) = status else {
-        let _ = child.wait();
-        return Err("the command did not finish within 30 minutes".into());
-    };
-    Ok(command_code(status))
+    let _ = child.wait();
 }
 
 fn command_code(status: std::process::ExitStatus) -> u8 {
