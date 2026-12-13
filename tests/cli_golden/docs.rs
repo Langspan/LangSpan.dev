@@ -1,10 +1,7 @@
-//! Offline checks for commands, links and wording in the user documentation.
-
 use super::{Scratch, option_table};
 use std::{collections::BTreeSet, fmt, fs, path::Path};
 
-/// Documentation links published by the website at 00f875c.
-const EXTERNAL: &[&str] = &[
+const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/adr/0006-remote-awareness-through-git-refs.md",
     "docs/adr/0043-coordination-protocol.md",
     "docs/adr/0046-shared-checkout-by-default.md",
@@ -86,8 +83,6 @@ const EXTERNAL: &[&str] = &[
 ];
 
 const STUBS: &[(&str, &[&str])] = &[];
-/// The list can only shrink. A change that cleans a page must remove its entry.
-/// Delete the list once it is empty.
 const NOT_YET_CLEAN: &[(&str, &str)] = &[
     ("README.md", "alignment"),
     ("README.md", "banned"),
@@ -238,7 +233,6 @@ struct Variant {
     synopsis_flags: Vec<String>,
 }
 
-/// Visit content lines with their enclosing fence language, if any.
 fn markdown_lines(text: &str) -> impl Iterator<Item = (usize, Option<&str>, &str)> {
     let mut fence: Option<(char, usize, &str)> = None;
     text.lines().enumerate().filter_map(move |(i, line)| {
@@ -313,7 +307,6 @@ enum Token {
     Pipe,
 }
 
-/// Tokenize only the documented command. Shell syntax is never evaluated.
 fn tokens(mut input: &str) -> Result<Vec<Token>, String> {
     let mut result = Vec::new();
     let mut word = String::new();
@@ -509,11 +502,11 @@ fn static_check(variant: &Variant) -> Option<String> {
     let mut command = command_path(words);
     let first = command.next()?;
     let second = command.next();
-    // The option matrix samples git-hook install and run. The CLI also accepts remove.
+    let accepted_forms_missing_from_option_table = ["git-hook remove"];
     let forms: Vec<_> = option_table::COMMANDS
         .iter()
         .copied()
-        .chain(["git-hook remove"])
+        .chain(accepted_forms_missing_from_option_table)
         .map(|f| f.split_whitespace().collect::<Vec<_>>())
         .filter(|f| f[0] == first)
         .collect();
@@ -550,7 +543,6 @@ fn static_check(variant: &Variant) -> Option<String> {
     None
 }
 
-/// Ignore options and their values when identifying the command path.
 fn command_path(words: &[String]) -> impl Iterator<Item = &str> {
     let mut words = words.iter().map(String::as_str);
     std::iter::from_fn(move || {
@@ -712,7 +704,6 @@ fn heading(line: &str) -> Option<&str> {
         .then(|| line[len..].trim().trim_end_matches('#').trim_end())
 }
 
-/// Mask matched backtick spans while preserving byte offsets into the original line.
 fn outside_code(line: &str) -> String {
     let mut output = String::new();
     let mut rest = line;
@@ -765,7 +756,6 @@ fn link_targets(line: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Code spans can cross a soft line break within a paragraph.
 fn prose_links(text: &str) -> Vec<(usize, String)> {
     let lines: Vec<_> = markdown_lines(text)
         .filter(|(_, lang, line)| lang.is_none() && !line.trim().is_empty())
@@ -880,7 +870,7 @@ fn anchors(root: &Path, pages: &BTreeSet<String>) -> Vec<Finding> {
         .map(|p| (p.as_str(), slugs(&read(root, p))))
         .collect();
     let mut findings = Vec::new();
-    for &url in EXTERNAL {
+    for &url in WEBSITE_DOC_URLS_AT_00F875C {
         let (page, fragment) = url.split_once('#').unwrap_or((url, ""));
         if !pages.contains(page) {
             continue;
@@ -1159,23 +1149,19 @@ impl Runner {
     fn new(_name: &str) -> Self {
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
             let scratch = Scratch::new(_name);
             let dir = &scratch.0;
             option_table::prepare("status", dir);
             let bin = dir.join("bin");
             fs::create_dir(&bin).unwrap();
             for name in ["gh", "npm"] {
-                let path = bin.join(name);
-                fs::write(
-                    &path,
+                super::support::write_prewarmed_executable(
+                    bin.join(name),
                     format!(
                         "#!/bin/sh\necho \"$0 $*\" >> '{}/stub-calls.log'\nexit 1\n",
                         dir.display()
                     ),
-                )
-                .unwrap();
-                fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+                );
             }
             let mut path = bin.into_os_string();
             path.push(":");
@@ -1288,7 +1274,7 @@ fn usage_or_reference(page: &str) -> bool {
 fn assert_clean(errors: Vec<String>) {
     assert!(
         errors.is_empty(),
-        "{}\nFix the page, or (only for a page that already failed) keep its not-yet-clean entry.",
+        "{}\nThe not-yet-clean list can only shrink. Remove each entry when its page passes and delete the list when empty.\nFix the page, or (only for a page that already failed) keep its not-yet-clean entry.",
         errors.join("\n")
     );
 }

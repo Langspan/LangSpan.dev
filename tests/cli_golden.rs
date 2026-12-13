@@ -8,7 +8,7 @@
 
 #[path = "cli_golden/docs.rs"]
 mod docs;
-#[allow(dead_code)] // `refused_as_not_valid` is used by the in-process check.
+#[allow(dead_code)]
 #[path = "../src/cli/run/option_table.rs"]
 mod option_table;
 mod support;
