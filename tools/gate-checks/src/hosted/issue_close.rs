@@ -47,7 +47,7 @@ struct Close {
     issue: Option<String>,
 }
 
-type Values = BTreeMap<&'static str, Vec<String>>;
+type Values = BTreeMap<&'static str, Vec<shell::Word>>;
 
 fn close_flag(name: &str) -> Option<Option<&'static str>> {
     Some(match name {
@@ -74,10 +74,17 @@ fn any_flag(name: &str) -> Option<Option<&'static str>> {
     close_flag(name).or_else(|| api_flag(name))
 }
 
+fn kept(word: &shell::Word, text: &str) -> shell::Word {
+    shell::Word {
+        text: text.to_string(),
+        substitutes: word.substitutes,
+    }
+}
+
 fn options(
-    args: &[String],
+    args: &[shell::Word],
     table: fn(&str) -> Option<Option<&'static str>>,
-) -> (Values, Vec<String>) {
+) -> (Values, Vec<shell::Word>) {
     let mut values = Values::new();
     let mut words = Vec::new();
     let mut args = args.iter();
@@ -88,14 +95,14 @@ fn options(
         };
         let two: String = word.chars().take(2).collect();
         let (key, value) = if name.starts_with("--") && eq && table(name).is_some() {
-            (table(name), value.to_string())
+            (table(name), kept(word, value))
         } else if table(word).is_some() {
             (table(word), args.next().cloned().unwrap_or_default())
         } else if table(&two).is_some() && !word.starts_with("--") && word.chars().count() > 2 {
-            let rest = &word[two.len()..];
+            let rest = &word.text[two.len()..];
             (
                 table(&two),
-                rest.strip_prefix('=').unwrap_or(rest).to_string(),
+                kept(word, rest.strip_prefix('=').unwrap_or(rest)),
             )
         } else {
             if !word.starts_with('-') {
@@ -148,7 +155,9 @@ fn closes(command: &str) -> Result<Vec<Close>, String> {
 }
 
 fn last(values: &Values, key: &str) -> Option<String> {
-    values.get(key).and_then(|v| v.last()).cloned()
+    values
+        .get(key)
+        .and_then(|v| v.last().map(|w| w.text.clone()))
 }
 
 fn py_isdigit(text: &str) -> bool {
@@ -160,15 +169,15 @@ fn py_isdigit(text: &str) -> bool {
         })
 }
 
-fn close_args(args: &[String], global: &Values) -> Close {
+fn close_args(args: &[shell::Word], global: &Values) -> Close {
     let (values, words) = options(args, close_flag);
-    let issue = words.get(2).cloned().unwrap_or_default();
+    let issue = words.get(2).map(|w| w.text.clone()).unwrap_or_default();
     let url = crate::re!(r"^https?://[^/]+/([^/]+/[^/]+)/issues/(\d+)").captures(&issue);
     let repo = values
         .get("repo")
         .filter(|v| !v.is_empty())
         .or_else(|| global.get("repo").filter(|v| !v.is_empty()))
-        .and_then(|v| v.last().cloned());
+        .and_then(|v| v.last().map(|w| w.text.clone()));
     let bare = issue.trim_start_matches('#');
     let number = match &url {
         Some(found) => found.get(2).map(|m| m.as_str().to_string()),
@@ -183,13 +192,18 @@ fn close_args(args: &[String], global: &Values) -> Close {
         reason: last(&values, "reason").unwrap_or_default(),
         comment: values
             .get("comment")
-            .map(|v| v.join(" "))
+            .map(|v| {
+                v.iter()
+                    .map(|w| w.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
             .unwrap_or_default(),
         issue: number,
     }
 }
 
-fn api_close(values: &Values, words: &[String]) -> Option<Close> {
+fn api_close(values: &Values, words: &[shell::Word]) -> Option<Close> {
     let listed = values.get("field").cloned().unwrap_or_default();
     let mut fields: Vec<(String, String)> = Vec::new();
     for f in &listed {
@@ -205,7 +219,11 @@ fn api_close(values: &Values, words: &[String]) -> Option<Close> {
             .find(|(k, _)| k == key)
             .map_or("", |(_, v)| v.as_str())
     };
-    let text = listed.join(" ");
+    let text = listed
+        .iter()
+        .map(|word| word.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
     let graphql = words.first().is_some_and(|w| w == "graphql");
     let query = field("query");
     let unread: Vec<&str> = fields
@@ -1040,6 +1058,55 @@ mod tests {
             "gh api -X POST repos/a/b/issues/1/comments -f body=ok -f assignee='{link}'"
         ));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn single_quoted_backticks_are_scanned_and_unquoted_substitution_is_unreadable() {
+        assert_allowed("gh issue comment 12 --body 'Fixed `foo`'");
+        assert_allowed("gh pr review 4 --body 'Check `bodies.rs`'");
+        assert_allowed("gh issue comment 12 --body 'cost is $(dollars)'");
+        assert_allowed("gh issue comment 9 --body-file - <<'EOF'\nCheck `bodies.rs`.\nEOF\n");
+        assert_allowed("gh issue comment 9 --body-file - <<EOF\nAll clean.\nEOF\n");
+        assert_refused(
+            &format!(
+                "gh issue comment 12 --body 'Fixed `foo`\n{link}'",
+                link = session_link()
+            ),
+            "comment:2: agent session link",
+        );
+
+        for command in [
+            "gh issue comment 9 --body $(cat dirty.md)",
+            "gh api -X POST repos/a/b/issues/1/comments -f body=$(cat dirty.md)",
+            "gh issue comment 9 --body-file - <<EOF\n$(cat dirty.md)\nEOF\n",
+            "gh issue comment 9 --body \"$(cat <<EOF\n$(cat dirty.md)\nEOF\n)\"",
+            "gh issue comment 9 --body \"$(cat <<'EOF'\nok\nEOF\n)$(cat dirty.md)\"",
+        ] {
+            let reason = decide(command, "/tmp").expect_err(command);
+            assert!(reason.contains("can't read a body"), "{command}\n{reason}");
+            assert!(!reason.contains("session_"), "{reason}");
+        }
+    }
+
+    #[test]
+    fn unreadable_graphql_queries_stay_opaque_without_a_literal_mutation() {
+        let cwd = Path::new("/tmp");
+        for command in [
+            "gh api graphql --input -",
+            "gh api graphql --input /dev/stdin",
+            "cat mut.json | gh api graphql --input -",
+            "gh api graphql -F query=@-",
+            "gh api graphql -f query=\"$(cat mut.graphql)\"",
+            "gh api graphql -f query=`cat mut.graphql`",
+            "gh api graphql -F query=@missing-d06c-query.graphql",
+        ] {
+            let found = bodies::publication(command, &shell::body_file_stdin(command), cwd)
+                .unwrap_or_else(|error| panic!("{command}: {error}"));
+            assert!(found.opaque, "{command}");
+        }
+        let readable = "gh api graphql -f query='query { viewer { login } }'";
+        let found = bodies::publication(readable, &[], cwd).unwrap();
+        assert!(!found.opaque, "{readable}");
     }
 
     #[test]

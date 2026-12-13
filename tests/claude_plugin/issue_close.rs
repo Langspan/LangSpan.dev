@@ -1149,3 +1149,20 @@ fn a_bot_review_with_a_session_link_is_refused_and_a_clean_comment_is_allowed() 
     assert!(!reason.contains(&link), "{reason}");
     assert!(calls.is_empty(), "{calls:?}");
 }
+
+#[test]
+fn an_unreadable_graphql_query_is_denied_when_main_ci_is_green() {
+    let f = Fixture::new();
+    for command in [
+        "gh api graphql --input -",
+        "gh api graphql -F query=@-",
+        "gh api graphql -f query=\"$(cat mut.graphql)\"",
+        "gh api graphql -F query=@missing-d06c-query.graphql",
+    ] {
+        let (stdout, calls) = f.run(command, green(), None);
+        assert!(!stdout.is_empty(), "{command} was allowed on green main CI");
+        let reason = denial(&stdout);
+        assert!(reason.contains("can't read a body"), "{command}: {reason}");
+        assert!(!calls.is_empty(), "{command}: {calls:?}");
+    }
+}
