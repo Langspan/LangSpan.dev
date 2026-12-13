@@ -106,14 +106,18 @@ pub fn ask(state_dir: &Path, dir: &Path, from_ms: u64, deadline: Instant) -> Ans
 /// root that cannot be resolved (gone, or over 4096 bytes) is made absolute
 /// or kept as given. The daemon applies it to every client's query.
 pub(crate) fn resolved(root: &str, from_ms: u64) -> Command {
+    Command::StatusLine {
+        root: resolved_root(root),
+        from_ms,
+    }
+}
+
+pub(crate) fn resolved_root(root: &str) -> String {
     let given = Path::new(root);
     let path = (root.len() <= 4096)
         .then(|| std::fs::canonicalize(given).or_else(|_| std::path::absolute(given)))
         .and_then(Result::ok);
-    Command::StatusLine {
-        root: path.map_or_else(|| root.to_owned(), |path| path.to_string_lossy().into()),
-        from_ms,
-    }
+    path.map_or_else(|| root.to_owned(), |path| path.to_string_lossy().into())
 }
 
 /// The whole command: the answer within `budget` of `started`.

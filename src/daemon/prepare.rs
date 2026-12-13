@@ -335,6 +335,14 @@ pub(super) fn prepare(
                     .into(),
             );
         }
+        Command::StateSummary { root, from_ms } => {
+            return Ok(Command::StateSummary {
+                root: root
+                    .as_deref()
+                    .map(crate::person::status_line::resolved_root),
+                from_ms: *from_ms,
+            });
+        }
         Command::StatusLine { root, from_ms } => {
             return Ok(crate::person::status_line::resolved(root, *from_ms));
         }

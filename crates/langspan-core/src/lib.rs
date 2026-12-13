@@ -967,6 +967,7 @@ fn decide_checked(
         Command::Events { .. }
         | Command::Today { .. }
         | Command::GitTrouble { .. }
+        | Command::StateSummary { .. }
         | Command::Collisions { .. }
         | Command::CollisionResolve { .. }
         | Command::Report { .. }

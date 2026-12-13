@@ -135,6 +135,8 @@ fn print_error(code: &str, message: &str) -> Result<(), crate::Error> {
     Ok(())
 }
 
+use std::io::Write as _;
+
 pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(), crate::Error> {
     if response.replayed {
         println!(
@@ -632,6 +634,9 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             utc(count.to_ms)
         ),
         o @ (Outcome::Usage { .. } | Outcome::UsageRecorded { .. }) => usage::print(o, state_dir)?,
+        Outcome::StateSummary { summary } => {
+            writeln!(std::io::stdout().lock(), "{} working", summary.total)?
+        }
         Outcome::StatusLine { line } => println!("{}", line.text()),
         Outcome::RefusalRecorded { session_id } => {
             println!("Refusal recorded for session {session_id}.")

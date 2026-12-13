@@ -201,3 +201,19 @@ export interface UsageRecordedOutcome {
   type: "usage_recorded";
   session_id: string;
 }
+
+export interface StateSummaryOutcome {
+  type: "state_summary";
+  summary: {
+    active: number;
+    waiting: number;
+    needs_human: number;
+    total: number;
+    settled: number;
+    snoozed: number;
+    collisions_avoided_today: number;
+    shipped_today: number;
+    broken_builds_today: number;
+    usage_pct?: number;
+  };
+}

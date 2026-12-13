@@ -158,30 +158,41 @@ impl Store {
         wall_ms: u64,
         now_ms: u64,
     ) -> StoreResult<Outcome> {
+        self.daily(workspace_id, from_ms, wall_ms, now_ms, |query| {
+            let mut today = langspan_core::today(&self.state, query);
+            today.shrink_until(|today| {
+                serde_json::to_vec(today).is_ok_and(|bytes| bytes.len() <= PAGE_BUDGET_BYTES)
+            });
+            Outcome::Today { today }
+        })
+    }
+
+    pub(super) fn daily(
+        &self,
+        workspace_id: Option<&str>,
+        from_ms: u64,
+        wall_ms: u64,
+        now_ms: u64,
+        derive: impl FnOnce(&TodayQuery) -> Outcome,
+    ) -> StoreResult<Outcome> {
         if let Some(refused) = self.refused_window(workspace_id, from_ms, wall_ms) {
             return Ok(refused);
         }
         let (events, anchor, earlier) = Self::newest_events(&self.connection, self.today_events)?;
         let retained_from_ms = retention::since_ms(&self.connection)?;
-        let mut today = langspan_core::today(
-            &self.state,
-            &TodayQuery {
-                workspace_id,
-                window: TodayWindow {
-                    from_ms,
-                    to_ms: wall_ms,
-                },
-                events: &events,
-                anchor,
-                earlier,
-                retained_from_ms,
-                now_ms,
+        let query = TodayQuery {
+            workspace_id,
+            window: TodayWindow {
+                from_ms,
+                to_ms: wall_ms,
             },
-        );
-        today.shrink_until(|today| {
-            serde_json::to_vec(today).is_ok_and(|bytes| bytes.len() <= PAGE_BUDGET_BYTES)
-        });
-        Ok(Outcome::Today { today })
+            events: &events,
+            anchor,
+            earlier,
+            retained_from_ms,
+            now_ms,
+        };
+        Ok(derive(&query))
     }
 
     /// Why a window of the event log cannot be read: an unknown workspace,

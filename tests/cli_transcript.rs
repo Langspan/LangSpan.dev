@@ -1202,10 +1202,9 @@ fn transcript_of_the_remaining_outcomes() {
         "read",
         json!({"op": "git_trouble", "workspace_id": "w2"}),
     );
-    t.request(
+    t.case(
         "state summary request",
-        "read",
-        json!({"op":"state_summary","root":null,"from_ms":0}),
+        &["request", r#"{"version":10,"request_id":"read","command":{"op":"state_summary","root":null,"from_ms":0},"capabilities":["state_summary"]}"#],
     );
     t.request(
         "collisions request",

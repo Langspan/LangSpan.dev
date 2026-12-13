@@ -1170,6 +1170,16 @@ mod unix {
                 unsupported_version(),
             );
         }
+        if matches!(command, Command::StateSummary { .. })
+            && !protocol::fits_with(granted, &command)
+        {
+            return error(
+                request_id,
+                store.state().generation(),
+                ErrorCode::InvalidRequest,
+                "state_summary capability required",
+            );
+        }
         if let Err(e) = validate_request_id(&request_id) {
             return relayed(request_id, store.state().generation(), e.code, e.message);
         }

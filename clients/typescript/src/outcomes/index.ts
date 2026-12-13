@@ -98,6 +98,7 @@ import type {
   TodayOutcome,
   GitTroubleOutcome,
   CollisionResolvedOutcome,
+  StateSummaryOutcome,
   CollisionsOutcome,
   ReportOutcome,
   CountOutcome,
@@ -154,6 +155,7 @@ export const OUTCOME_TYPES = [
   "checkout_run_observed",
   "checks",
   "collision_resolved",
+  "state_summary",
   "collisions",
   "compaction",
   "completed",
@@ -355,6 +357,7 @@ export type Outcome =
   | TodayOutcome
   | GitTroubleOutcome
   | CollisionResolvedOutcome
+  | StateSummaryOutcome
   | CollisionsOutcome
   | ReportOutcome
   | CountOutcome

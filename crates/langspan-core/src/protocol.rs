@@ -76,6 +76,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("session_limits", None),
     ("session_resume", None),
     ("standing_decisions", None),
+    ("state_summary", None),
     ("subscriptions", None),
     ("swarm_add", None),
     ("swarm_end", None),
