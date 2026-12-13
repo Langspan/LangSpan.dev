@@ -385,18 +385,21 @@ impl ProcessTable for HostProcessTable {
     }
 }
 
-/// Whether a process name is the named host's. Cursor and Antigravity are
-/// added once their process names are recorded from a real host (roadmap
-/// J12). Claude Code's native install runs the file
-/// `~/.local/share/claude/versions/VERSION`, so its process is named after
-/// its version, such as `2.1.332` (observed on 30 November 2026, issue #883).
+/// Whether a process name is the named host's (roadmap J12); Cursor's waits
+/// for a name recorded from a real host. Claude Code's native install runs
+/// `~/.local/share/claude/versions/VERSION`, named like `2.1.332` (30 November
+/// 2026, issue #883); Antigravity CLI 1.5.25 runs as `antigravity` and Grok
+/// Build, on Claude Code hooks, as `grok-1.0.104` (13 December 2026).
 fn is_host(source: &str, name: &str) -> bool {
     let version = name.split('.').count() == 3
         && (name.split('.'))
             .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
     match source {
         "codex" => name == "codex" || name.starts_with("codex-"),
-        "claude-code" => name == "claude" || name == "claude-code" || version,
+        "claude-code" => {
+            name == "claude" || name == "claude-code" || version || name.starts_with("grok-")
+        }
+        "antigravity" => name == "antigravity",
         _ => false,
     }
 }
@@ -412,6 +415,19 @@ mod host_name_tests {
             assert!(!super::is_host("claude-code", name), "{name}");
         }
         assert!(!super::is_host("codex", "2.1.332"), "only Claude Code's");
+    }
+
+    #[test]
+    fn antigravity_and_grok_build_are_known_by_their_recorded_names() {
+        assert!(super::is_host("antigravity", "antigravity"));
+        assert!(super::is_host("claude-code", "grok-1.0.104"));
+        for (source, name) in [
+            ("antigravity", "agy"),
+            ("antigravity", "claude"),
+            ("codex", "grok-1.0.104"),
+        ] {
+            assert!(!super::is_host(source, name), "{source} {name}");
+        }
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -456,7 +472,7 @@ pub fn host_parent(source: &str) -> Option<ProcessIdentity> {
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        if !matches!(source, "codex" | "claude-code") {
+        if !matches!(source, "codex" | "claude-code" | "antigravity") {
             return None;
         }
         #[cfg(target_os = "macos")]
