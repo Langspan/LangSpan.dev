@@ -255,6 +255,13 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         );
     }
     match words.as_slice() {
+        ["release", paths @ ..] if !paths.is_empty() => {
+            let session = options
+                .remove("--session")
+                .ok_or("release requires --session ID")?;
+            no_unused_options(&options)?;
+            wcp::release(&state_dir, &session, paths, json)
+        }
         ["session", "list"] | ["session", "show", _] => {
             no_unused_options(&options)?;
             wcp::sessions(&state_dir, words.get(2).copied(), json)

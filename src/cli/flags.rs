@@ -404,6 +404,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| words.first() == Some(&"release"),
+        values: &["--session"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words.first() == Some(&"claim"),
         switches: &["--shared"],
         values: &["--session", "--ttl-ms"],

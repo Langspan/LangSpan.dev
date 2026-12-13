@@ -104,3 +104,57 @@ pub(super) fn sessions(
     }
     Ok(0)
 }
+
+pub(super) fn release(
+    state_dir: &Path,
+    session: &str,
+    paths: &[&str],
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    let state = state(state_dir)?;
+    let mut released = Vec::new();
+    for lease in
+        live(&state, session).filter(|l| l.paths.iter().any(|p| paths.contains(&p.as_str())))
+    {
+        let id = &lease.lease_id;
+        let command = langspan_core::Command::Complete {
+            session_id: session.into(),
+            lease_id: id.clone(),
+        };
+        let result = langspan::cli::ask(
+            state_dir,
+            langspan::hook::wire_id("release", &[session, id]),
+            command,
+        )
+        .map_err(|e| {
+            format!(
+                "could not release lease {id} ({} already released): {e}",
+                released.len()
+            )
+        })?;
+        if !matches!(result, langspan_core::Outcome::Completed { lease_id } if lease_id == *id) {
+            return Err(format!("unexpected response completing lease {id}").into());
+        }
+        if !json {
+            let extra: Vec<_> = lease
+                .paths
+                .iter()
+                .map(String::as_str)
+                .filter(|p| !paths.contains(p))
+                .collect();
+            if extra.is_empty() {
+                println!("released lease {id}");
+            } else {
+                println!("released lease {id} (also covered: {})", extra.join(", "));
+            }
+        }
+        released.push(json!({"lease_id":id, "paths":lease.paths}));
+    }
+    if released.is_empty() {
+        return Err(format!("no lease of {session} covers {}", paths.join(", ")).into());
+    }
+    if json {
+        println!("{}", json!({"released":released}));
+    }
+    Ok(0)
+}
