@@ -1,4 +1,4 @@
-use crate::py::{self, read_text, write_text};
+use crate::py::{self, read_text, repr, write_text};
 use crate::re;
 use crate::source::Source;
 use crate::tables::load_crate_rows;
@@ -85,6 +85,53 @@ pub fn pattern_check(root: &str, uses: &Uses, rule: &PatternRule) -> Outcome {
     Ok((failures, improvements))
 }
 
+pub(crate) fn has_embedded_line_break(line: &str) -> bool {
+    line.chars().any(|c| {
+        matches!(
+            c,
+            '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    })
+}
+
+fn bad_two_col_row(table: &str, line_number: usize, line: &str) -> String {
+    format!(
+        "{table}:{line_number}: expected `PATH\\tN`, tab-separated (use tabs, not spaces); got {}",
+        repr(line)
+    )
+}
+
+fn rewrite_two_col(
+    table: &str,
+    raw: &str,
+    counts: &BTreeMap<String, usize>,
+) -> Result<String, String> {
+    let mut out = String::new();
+    for (number, raw_line) in raw.split_inclusive('\n').enumerate() {
+        let line = raw_line.strip_suffix('\n').unwrap_or(raw_line);
+        if py::strip(line).is_empty() || line.starts_with('#') {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        let [path, cap] = fields[..] else {
+            return Err(bad_two_col_row(table, number + 1, line));
+        };
+        if !py::is_digits(cap) || has_embedded_line_break(line) {
+            return Err(bad_two_col_row(table, number + 1, line));
+        }
+        let new = cap
+            .parse::<usize>()
+            .unwrap_or(0)
+            .min(counts.get(path).copied().unwrap_or(0));
+        if new > 0 {
+            out.push_str(&format!("{path}\t{new}\n"));
+        }
+    }
+    Ok(out)
+}
+
 pub fn tighten_two_col(
     root: &str,
     table: &str,
@@ -94,26 +141,8 @@ pub fn tighten_two_col(
     if !full.is_file() {
         return Err(format!("{table}: file not found"));
     }
-    load_crate_rows(root, table)?;
     let raw = read_text(&full)?;
-    let mut out = String::new();
-    for line in py::splitlines(&raw) {
-        if py::strip(line).is_empty() || line.starts_with('#') {
-            out.push_str(line);
-            out.push('\n');
-            continue;
-        }
-        let Some((path, cap)) = line.split_once('\t') else {
-            return Err(format!("{table}: not enough values to unpack"));
-        };
-        let new = cap
-            .parse::<usize>()
-            .unwrap_or(0)
-            .min(counts.get(path).copied().unwrap_or(0));
-        if new > 0 {
-            out.push_str(&format!("{path}\t{new}\n"));
-        }
-    }
+    let out = rewrite_two_col(table, &raw, counts)?;
     write_text(&full, &out)
 }
 
@@ -144,7 +173,7 @@ pub fn git(root: &str, args: &[&str]) -> Option<String> {
         .then(|| py::universal_newlines(String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
-pub fn land_refs(root: &str) -> [String; 2] {
+pub fn land_target(root: &str) -> (String, String) {
     let config =
         read_text(&std::path::Path::new(root).join(".langspan/land.json")).unwrap_or_default();
     let field = |name: &str, default: &str| {
@@ -158,7 +187,11 @@ pub fn land_refs(root: &str) -> [String; 2] {
             .unwrap_or(default)
             .to_string()
     };
-    let (remote, onto) = (field("remote", "origin"), field("onto", "main"));
+    (field("remote", "origin"), field("onto", "main"))
+}
+
+pub fn land_refs(root: &str) -> [String; 2] {
+    let (remote, onto) = land_target(root);
     [
         format!("refs/langspan/land/{remote}/{onto}"),
         format!("refs/remotes/{remote}/{onto}"),
@@ -199,14 +232,53 @@ fn added_lines(root: &str, base: &str) -> BTreeMap<String, HashSet<usize>> {
     added
 }
 
-pub fn new_sites(root: &str, files: &BTreeMap<String, Vec<usize>>) -> Vec<String> {
-    let upstream = git(root, &["rev-parse", "--verify", "-q", "@{upstream}"]);
-    let base = upstream
+fn resolve_base(root: &str, target: &str) -> Option<String> {
+    git(root, &["merge-base", "HEAD", target])
+        .or_else(|| {
+            git(
+                root,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "-q",
+                    &format!("{target}^{{commit}}"),
+                ],
+            )
+        })
+        .map(|b| py::strip(&b).to_string())
+        .filter(|b| !b.is_empty())
+}
+
+fn comparison_base(root: &str) -> Option<String> {
+    if let Some(explicit) = std::env::var("LANGSPAN_GATE_BASE")
+        .ok()
+        .filter(|base| !base.is_empty())
+    {
+        return resolve_base(root, &explicit);
+    }
+    let mut targets = Vec::new();
+    if let Some(upstream) = git(root, &["rev-parse", "--verify", "-q", "@{upstream}"])
+        .map(|u| py::strip(&u).to_string())
         .filter(|u| !u.is_empty())
-        .and_then(|u| git(root, &["merge-base", "HEAD", u.trim()]))
-        .filter(|b| !b.is_empty());
+    {
+        targets.push(upstream);
+    }
+    targets.extend(land_refs(root));
+    targets
+        .into_iter()
+        .find_map(|target| resolve_base(root, &target))
+}
+
+pub fn new_sites_with_base(
+    root: &str,
+    files: &BTreeMap<String, Vec<usize>>,
+) -> (Vec<String>, bool) {
+    let base = comparison_base(root);
+    let has_base = base.is_some();
     let mut since = vec!["HEAD".to_string()];
-    since.extend(base.map(|b| py::strip(&b).to_string()));
+    if let Some(base) = base {
+        since.push(base);
+    }
     let mut out: Vec<String> = Vec::new();
     for rev in since {
         let added = added_lines(root, &rev);
@@ -220,5 +292,38 @@ pub fn new_sites(root: &str, files: &BTreeMap<String, Vec<usize>>) -> Vec<String
             }
         }
     }
-    out
+    (out, has_base)
+}
+
+pub fn new_sites(root: &str, files: &BTreeMap<String, Vec<usize>>) -> Vec<String> {
+    new_sites_with_base(root, files).0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewrite_two_col_rejects_malformed_rows_with_file_line_shape_and_tab_hint() {
+        let err = rewrite_two_col(
+            "scripts/ratchets/stdout.tsv",
+            "# c\nsrc/a.rs 2\n",
+            &BTreeMap::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "scripts/ratchets/stdout.tsv:2: expected `PATH\\tN`, tab-separated (use tabs, not spaces); got 'src/a.rs 2'"
+        );
+        let extra = rewrite_two_col(
+            "scripts/ratchets/stdout.tsv",
+            "src/a.rs\t2\textra\n",
+            &BTreeMap::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            extra,
+            "scripts/ratchets/stdout.tsv:1: expected `PATH\\tN`, tab-separated (use tabs, not spaces); got 'src/a.rs\\t2\\textra'"
+        );
+    }
 }
