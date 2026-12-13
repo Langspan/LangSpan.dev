@@ -1,12 +1,12 @@
 #![cfg(unix)]
 
-use release_smoke::proc::{BUSY_ATTEMPTS, start};
+use release_smoke::proc::{
+    TEXT_FILE_BUSY_ATTEMPTS, start_retrying_while_a_forked_child_holds_the_binary_open as start,
+};
 use std::io;
 
-const TEXT_FILE_BUSY: i32 = 26;
-
 fn busy() -> io::Error {
-    io::Error::from_raw_os_error(TEXT_FILE_BUSY)
+    io::Error::from(io::ErrorKind::ExecutableFileBusy)
 }
 
 #[test]
@@ -32,13 +32,15 @@ fn a_start_that_stays_text_file_busy_fails_after_the_bound_with_a_clear_error() 
         Err::<(), _>(busy())
     })
     .unwrap_err();
-    assert_eq!(attempts, BUSY_ATTEMPTS);
+    assert_eq!(attempts, TEXT_FILE_BUSY_ATTEMPTS);
     assert!(
         error.starts_with("could not start bin/langspan --version: "),
         "{error}"
     );
     assert!(
-        error.contains(&format!("still busy after {BUSY_ATTEMPTS} attempts")),
+        error.contains(&format!(
+            "still busy after {TEXT_FILE_BUSY_ATTEMPTS} attempts"
+        )),
         "{error}"
     );
 }

@@ -6,24 +6,22 @@ use std::time::{Duration, Instant};
 
 pub const PAST_LIMIT: &str = "ran past its";
 
-pub const BUSY_ATTEMPTS: u32 = 10;
+pub const TEXT_FILE_BUSY_ATTEMPTS: u32 = 10;
 
-const TEXT_FILE_BUSY: i32 = 26;
-
-/// Retries ETXTBSY because Linux refuses to exec a file held open for writing.
-/// When another thread forks, its child can inherit the write descriptor of a
-/// just-copied binary and hold it until the child execs.
-pub fn start<T>(shown: &str, mut spawn: impl FnMut() -> io::Result<T>) -> Result<T, String> {
+pub fn start_retrying_while_a_forked_child_holds_the_binary_open<T>(
+    shown: &str,
+    mut spawn: impl FnMut() -> io::Result<T>,
+) -> Result<T, String> {
     let mut attempt = 1;
     loop {
         match spawn() {
             Ok(started) => return Ok(started),
-            Err(error) if error.raw_os_error() != Some(TEXT_FILE_BUSY) => {
+            Err(error) if error.kind() != io::ErrorKind::ExecutableFileBusy => {
                 return Err(format!("could not start {shown}: {error}"));
             }
-            Err(error) if attempt == BUSY_ATTEMPTS => {
+            Err(error) if attempt == TEXT_FILE_BUSY_ATTEMPTS => {
                 return Err(format!(
-                    "could not start {shown}: {error}; still busy after {BUSY_ATTEMPTS} attempts"
+                    "could not start {shown}: {error}; still busy after {TEXT_FILE_BUSY_ATTEMPTS} attempts"
                 ));
             }
             Err(_) => {
@@ -111,7 +109,8 @@ pub fn run(command: &mut Command, limit: Duration) -> Result<Ran, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
-    let mut child = start(&shown, || command.spawn())?;
+    let mut child =
+        start_retrying_while_a_forked_child_holds_the_binary_open(&shown, || command.spawn())?;
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
     let pid = child.id();
@@ -163,7 +162,8 @@ impl Background {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .process_group(0);
-        let mut child = start(&shown, || command.spawn())?;
+        let mut child =
+            start_retrying_while_a_forked_child_holds_the_binary_open(&shown, || command.spawn())?;
         let (sender, lines) = mpsc::channel();
         let stderr = child.stderr.take();
         std::thread::spawn(move || {
