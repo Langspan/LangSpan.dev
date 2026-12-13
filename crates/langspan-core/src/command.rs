@@ -800,6 +800,11 @@ pub enum Command {
         workspace_id: Option<String>,
         from_ms: u64,
     },
+    StateSummary {
+        #[serde(default)]
+        root: Option<String>,
+        from_ms: u64,
+    },
     /// Read-only, answered from the event log: the Git trouble hooks saw in
     /// one workspace's agents' shells (issue #83).
     GitTrouble {

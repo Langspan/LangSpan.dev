@@ -37,6 +37,9 @@ CREATE TABLE calls (
                     workspace_id TEXT NOT NULL, path TEXT NOT NULL, caller TEXT,
                     callee TEXT NOT NULL, line INTEGER NOT NULL, args INTEGER);
 
+-- table extractor on extractor
+CREATE TABLE extractor (revision INTEGER NOT NULL);
+
 -- table files on files
 CREATE TABLE files (
                     workspace_id TEXT NOT NULL, path TEXT NOT NULL,

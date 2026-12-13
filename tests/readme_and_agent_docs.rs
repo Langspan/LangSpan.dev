@@ -563,3 +563,13 @@ fn the_quickstart_gates_every_step_on_the_one_before() {
     assert_eq!(*last, "langspan doctor");
     assert!(!block.contains("||"), "no step may excuse a failure");
 }
+
+#[test]
+fn the_readme_lists_each_headless_command_on_its_own_line() {
+    let readme = read("README.md");
+    let status = readme
+        .lines()
+        .find(|line| line.contains("status --json") && line.contains("`summary`"));
+    let watch = readme.lines().find(|line| line.contains("watch --ndjson"));
+    assert!(status.is_some() && watch.is_some() && status != watch);
+}

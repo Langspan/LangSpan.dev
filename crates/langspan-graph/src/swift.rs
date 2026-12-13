@@ -110,6 +110,7 @@ fn symbol(declaration: Node, name: &str, kind: SymbolKind, source: &[u8]) -> Sym
 fn enum_cases(entry: Node, source: &[u8], graph: &mut FileGraph) {
     let mut cursor = entry.walk();
     let parts: Vec<Node> = entry.children(&mut cursor).collect();
+    let exported = exported(entry, source);
     for (index, name) in parts.iter().enumerate() {
         if name.kind() != "simple_identifier" {
             continue;
@@ -131,7 +132,8 @@ fn enum_cases(entry: Node, source: &[u8], graph: &mut FileGraph) {
                 String::from_utf8_lossy(source.get(name.start_byte()..end).unwrap_or(&[])).trim(),
                 SIGNATURE_BYTES,
             ),
-            exported: exported(entry, source),
+            exported,
+            public: exported,
             bytes: name.start_byte()..end.max(name.start_byte()),
             block: None,
             block_digest: None,

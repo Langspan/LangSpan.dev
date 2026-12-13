@@ -100,6 +100,58 @@ impl Home {
         self.write(".codex/hooks.json", CODEX_HOOKS);
         self.write(".codex/config.toml", CODEX_CONFIG);
     }
+    fn record_codex_hook_review(&self) {
+        use sha2::{Digest, Sha256};
+        let path = self
+            .home()
+            .join(".codex/hooks.json")
+            .canonicalize()
+            .unwrap();
+        let installed: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let mut config = fs::OpenOptions::new()
+            .append(true)
+            .open(self.home().join(".codex/config.toml"))
+            .unwrap();
+        for (event, groups) in installed["hooks"].as_object().unwrap() {
+            let event = match event.as_str() {
+                "PermissionRequest" => "permission_request",
+                "PreToolUse" => "pre_tool_use",
+                "PostToolUse" => "post_tool_use",
+                "SessionStart" => "session_start",
+                "SessionEnd" => "session_end",
+                "UserPromptSubmit" => "user_prompt_submit",
+                "Stop" => "stop",
+                other => panic!("unexpected installed event {other}"),
+            };
+            for (g, group) in groups.as_array().unwrap().iter().enumerate() {
+                for (h, hook) in group["hooks"].as_array().unwrap().iter().enumerate() {
+                    if !hook["command"]
+                        .as_str()
+                        .unwrap()
+                        .contains("langspan-managed:")
+                    {
+                        continue;
+                    }
+                    let mut handler = hook.clone();
+                    handler["async"] = false.into();
+                    let mut identity = group.clone();
+                    identity["hooks"] = json!([handler]);
+                    identity["event_name"] = event.into();
+                    identity.sort_all_objects();
+                    let hash: String = Sha256::digest(identity.to_string())
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect();
+                    let key = json!(format!("{}:{event}:{g}:{h}", path.display()));
+                    writeln!(
+                        config,
+                        "\n[hooks.state.{key}]\ntrusted_hash = \"sha256:{hash}\""
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
     fn files(&self) -> Vec<(PathBuf, Option<String>)> {
         [
             ".claude/settings.json",
@@ -1182,6 +1234,7 @@ fn guidance_files_that_are_symlinks_do_not_stop_uninstall_and_are_left_alone() {
     fs::create_dir_all(link.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&target, &link).unwrap();
     home.ok(&["install", "--hosts", SKILL_HOSTS, "--apply"]);
+    home.record_codex_hook_review();
     let text = home.doctor_lines();
     assert!(
         text.contains("ok codex: ") && text.contains("is a symlink"),
@@ -1251,6 +1304,7 @@ fn doctor_warns_when_codex_would_not_read_the_whole_section() {
     let long = format!("# Notes\n\n{}\n", "x".repeat(30 * 1024));
     home.write(".codex/AGENTS.md", &long);
     home.ok(&["install", "--skill", "--hosts", "codex", "--apply"]);
+    home.record_codex_hook_review();
     let text = home.doctor_lines();
     assert!(
         text.contains("FIX codex: ") && text.contains("32 KiB"),

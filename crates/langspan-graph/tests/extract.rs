@@ -1890,3 +1890,94 @@ fn rust_enum_variants_keep_their_declaring_enum_and_visibility() {
     assert!(variants.contains(&("Status", "Outcome::Status { value: bool }", false)));
     assert_eq!(variants.len(), 3);
 }
+
+#[test]
+fn any_rust_visibility_is_exported_and_only_bare_pub_is_public() {
+    let source = r#"
+pub fn open() {}
+pub(crate) fn inside() {}
+pub(super) fn parent() {}
+pub(in crate::store) fn scoped() {}
+fn hidden() {}
+pub(crate) enum Mode { Fast }
+pub enum Kind { Slow }
+impl Kind {
+    pub fn total(&self) -> u32 { 0 }
+    pub(crate) fn audit(&self) {}
+}
+pub(crate) const CAP: usize = 1;
+pub(crate) mod inner {}
+"#;
+    let graph = extract(Language::Rust, source.as_bytes()).unwrap();
+    let found: Vec<(&str, bool, bool)> = graph
+        .symbols
+        .iter()
+        .map(|symbol| (symbol.name.as_str(), symbol.exported, symbol.public))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("open", true, true),
+            ("inside", true, false),
+            ("parent", true, false),
+            ("scoped", true, false),
+            ("hidden", false, false),
+            ("Fast", true, false),
+            ("Mode", true, false),
+            ("Kind", true, true),
+            ("Slow", true, true),
+            ("total", true, true),
+            ("audit", true, false),
+            ("CAP", true, false),
+            ("inner", true, false),
+        ]
+    );
+}
+
+#[test]
+fn a_typescript_declaration_inside_a_body_or_a_private_member_is_not_exported() {
+    let typescript = extract(
+        Language::TypeScript,
+        b"export function outer(): number {\n  function inner(): number { return 1 }\n  const local = () => 2;\n  return inner() + local();\n}\nexport class Store {\n  get(): number { return 1 }\n  private secret(): void {}\n  #hidden(): void {}\n  protected guarded(): void {}\n}\nexport namespace Tools {\n  function internal(): void {}\n  export function shared(): void {}\n}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        names(&typescript),
+        [
+            ("outer", SymbolKind::Function, true),
+            ("inner", SymbolKind::Function, false),
+            ("local", SymbolKind::Function, false),
+            ("Store", SymbolKind::Type, true),
+            ("get", SymbolKind::Method, true),
+            ("secret", SymbolKind::Method, false),
+            ("#hidden", SymbolKind::Method, false),
+            ("guarded", SymbolKind::Method, true),
+            ("Tools", SymbolKind::Module, true),
+            ("internal", SymbolKind::Function, false),
+            ("shared", SymbolKind::Function, true),
+        ]
+    );
+    assert!(typescript.symbols.iter().all(|s| s.public == s.exported));
+}
+
+#[test]
+fn a_python_function_inside_a_function_is_not_exported() {
+    let python = extract(
+        Language::Python,
+        b"def outer():\n    def inner():\n        return 1\n    class Local:\n        def run(self):\n            pass\n    return inner()\nclass Store:\n    def get(self):\n        def helper():\n            pass\n        return 1\n",
+    )
+    .unwrap();
+    assert_eq!(
+        names(&python),
+        [
+            ("outer", SymbolKind::Function, true),
+            ("inner", SymbolKind::Function, false),
+            ("Local", SymbolKind::Type, false),
+            ("run", SymbolKind::Method, false),
+            ("Store", SymbolKind::Type, true),
+            ("get", SymbolKind::Method, true),
+            ("helper", SymbolKind::Method, false),
+        ]
+    );
+    assert!(python.symbols.iter().all(|s| s.public == s.exported));
+}

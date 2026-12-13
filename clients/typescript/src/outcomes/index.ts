@@ -98,6 +98,7 @@ import type {
   TodayOutcome,
   GitTroubleOutcome,
   CollisionResolvedOutcome,
+  StateSummaryOutcome,
   CollisionsOutcome,
   ReportOutcome,
   CountOutcome,
@@ -229,6 +230,7 @@ export const OUTCOME_TYPES = [
   "session_stopped",
   "source_observed",
   "stale_base",
+  "state_summary",
   "status",
   "status_line",
   "status_records",
@@ -355,6 +357,7 @@ export type Outcome =
   | TodayOutcome
   | GitTroubleOutcome
   | CollisionResolvedOutcome
+  | StateSummaryOutcome
   | CollisionsOutcome
   | ReportOutcome
   | CountOutcome
