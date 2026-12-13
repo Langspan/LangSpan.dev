@@ -66,11 +66,10 @@ impl Fixture {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + START_HANG;
-        while client::call(&self.state_dir(), &request("ready", Command::Status)).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        support::wait_for("daemon readiness", START_HANG, || {
+            client::call(&self.state_dir(), &request("ready", Command::Status))
+                .map_err(|error| error.to_string())
+        });
     }
     fn call(&self, id: &str, command: Command) -> Response {
         client::call(&self.state_dir(), &request(id, command)).unwrap()
@@ -221,20 +220,18 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
     let leases_before = f.status().0.leases().clone();
     host.kill().unwrap();
     host.wait().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
+    let state = support::wait_for("host exit", Duration::from_secs(20), || {
         let (state, _) = f.status();
-        if state.session_liveness()[&alice].status == LivenessStatus::Exited {
-            assert_eq!(
-                *state.leases(),
-                leases_before,
-                "Alice held no lease to release"
-            );
-            break;
-        }
-        assert!(Instant::now() < deadline, "the exit was not observed");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+        let status = state.session_liveness()[&alice].status;
+        (status == LivenessStatus::Exited)
+            .then_some(state)
+            .ok_or_else(|| format!("{status:?}"))
+    });
+    assert_eq!(
+        *state.leases(),
+        leases_before,
+        "Alice held no lease to release"
+    );
     let briefing = f.bobs_briefing();
     assert!(!lists(&briefing, &alice), "{briefing:?}");
     f.read(ALICE, "after-exit");
@@ -399,24 +396,18 @@ fn a_headless_session_ends_with_its_host(
         )
         .outcome
     };
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let session = loop {
+    let session = support::wait_for("hook process binding", Duration::from_secs(20), || {
         let (state, _) = f.status();
         let bound = state.session_liveness().iter().find(|(id, liveness)| {
-            **id != bob && liveness.process.pid == host.id() && state.sessions().contains_key(*id)
+            **id != bob
+                && liveness.process.pid == host.id()
+                && liveness.status == LivenessStatus::Alive
+                && state.sessions().contains_key(*id)
         });
-        if let Some((id, _)) = bound {
-            break id.clone();
-        }
-        assert!(
-            Instant::now() < deadline,
-            "{name}: no process was bound: {:?} {:?} {:?}",
-            fs::read_to_string(f.base.join(format!("{name}.json.err"))),
-            host.try_wait(),
-            state.session_liveness()
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    };
+        bound
+            .map(|(id, _)| id.clone())
+            .ok_or_else(|| format!("{name}: no live binding: {:?}", state.session_liveness()))
+    });
     let admit = |id: &str, owner: &str| {
         let paths = vec!["a.txt".into()];
         let ttl_ms = 60_000;
@@ -455,14 +446,12 @@ fn a_headless_session_ends_with_its_host(
     );
     drop(host.stdin.take());
     assert!(host.wait().unwrap().success());
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while f.status().0.session_liveness()[&session].status != LivenessStatus::Exited {
-        assert!(
-            Instant::now() < deadline,
-            "{name}: the exit was not observed"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    support::wait_for("headless host exit", Duration::from_secs(20), || {
+        let status = f.status().0.session_liveness()[&session].status;
+        (status == LivenessStatus::Exited)
+            .then_some(())
+            .ok_or_else(|| format!("{name}: {status:?}"))
+    });
     let ended = |event: &Event| matches!(event, Event::SessionEnded { session_id } if *session_id == session);
     assert_eq!(f.recorded(ended), 1, "{name}: the session was not ended");
     let leases = f.status().0.leases().clone();
