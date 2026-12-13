@@ -103,6 +103,15 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 
 The terminal interface, hooks, CLI, and MCP tools use the same local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
 
+## WCP commands
+
+- `langspan session list` lists sessions and their live lease counts.
+- `langspan session show ID` shows the session's intent and leases.
+- `langspan claim PATH... --session ID --request-id KEY` acquires an exclusive lease.
+- `langspan release PATH... --session ID` releases every matching lease in full.
+- `langspan handoff SESSION TEXT [PATH...] --request-id KEY` leaves a note for the next session.
+- `langspan gate status [OID] [--root DIR]` reads check receipts for the commit's tree.
+
 ## Hosts
 
 <a id="supported-agents"></a>

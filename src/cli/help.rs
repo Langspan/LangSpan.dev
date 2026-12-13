@@ -97,6 +97,12 @@ Usage: langspan --help
                                  dashboard; its events stay. Refused while a session
                                  holds an admission there, a landing holds or waits
                                  for its push turn, or remote sharing is on
+  session list [--json]          List sessions, generation and live lease counts
+  session show ID [--json]       Show the session, its leases and intent
+  claim PATH... --session ID --request-id ID [--ttl-ms N] [--shared]
+                                 Request an exclusive lease. Shared claims are refused.
+  release PATH... --session ID   Complete each matching lease, including its other paths
+  gate status [OID] [--root DIR] Read check receipts for a commit tree (default HEAD)
   session start ID WORKSPACE      Register or reattach a logical session
   session attach-pid SESSION PID  Observe an owned process incarnation (Linux, macOS)
   intent set SESSION PATH...     Declare work; optional --summary TEXT, --changes/--reads KEYS,
