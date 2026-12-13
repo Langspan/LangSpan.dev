@@ -103,7 +103,6 @@ const NOT_YET_CLEAN: &[(&str, &str)] = &[
     ("docs/hosts/claude-code.md", "banned"),
     ("docs/hosts/codex.md", "banned"),
     ("docs/hosts/cursor.md", "banned"),
-    ("docs/hosts/hermes.md", "banned"),
     ("docs/reference/what-leaves-your-machine.md", "banned"),
     ("docs/troubleshooting.md", "banned"),
     ("docs/usage/automatic-peer-briefings.md", "banned"),
