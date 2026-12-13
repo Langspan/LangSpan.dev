@@ -79,11 +79,25 @@ fn line(out: &mut impl Write, value: Value) -> io::Result<()> {
     out.flush()
 }
 
+#[cfg(unix)]
+fn reader_closed(out: &io::StdoutLock<'_>) -> io::Result<bool> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = [PollFd::new(out, PollFlags::OUT)];
+    match poll(&mut fds, Some(&Timespec::default())) {
+        Ok(_) => Ok(fds.first().is_some_and(|fd| {
+            fd.revents()
+                .intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)
+        })),
+        Err(rustix::io::Errno::INTR) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn stream(
     state: &Path,
     root: Option<&str>,
     mut remaining: u64,
-    out: &mut impl Write,
+    out: &mut io::StdoutLock<'_>,
 ) -> Result<u8, crate::Error> {
     let mut seq = head_seq(state)?;
     if remaining == 0 {
@@ -103,6 +117,10 @@ fn stream(
     remaining -= 1;
     while remaining > 0 {
         crate::process::bounded::wait_for_deadline(Instant::now() + Duration::from_millis(500));
+        #[cfg(unix)]
+        if reader_closed(out)? {
+            return Ok(0);
+        }
         let page = events(state, seq, 100)?;
         if page.is_empty() {
             continue;
@@ -132,7 +150,7 @@ pub fn watch(
     state: &Path,
     root: Option<&str>,
     limit: u64,
-    out: &mut impl Write,
+    out: &mut io::StdoutLock<'_>,
 ) -> Result<u8, crate::Error> {
     let root = root.map(std::path::absolute).transpose()?;
     let root = root.as_deref().map(Path::to_string_lossy);
