@@ -370,6 +370,7 @@ pub fn findings(
     for (ok, text) in user_level
         .into_iter()
         .chain(hermes_finding(state_dir, home))
+        .chain(grok_findings(home))
         .chain(state_split::finding(home))
     {
         note(ok, text);
@@ -915,6 +916,30 @@ fn version_findings(
         findings.push(finding);
     }
     findings
+}
+
+fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
+    use crate::install::{self, Vendor, grok};
+    let Some(dir) = grok::home(home) else {
+        return Vec::new();
+    };
+    let path = grok::hooks_path(&dir);
+    let location = path.display();
+    let native = match install::read(&path) {
+        Ok(Some(settings))
+            if install::missing_events(Vendor::ClaudeCode, &settings, grok::managed).is_empty() =>
+        {
+            (true, format!("grok: LangSpan's hooks are in {location}"))
+        }
+        Ok(_) => (
+            false,
+            format!("grok: LangSpan's hooks are not in {location}; run langspan install --apply"),
+        ),
+        Err(error) => (false, format!("grok: {error}")),
+    };
+    std::iter::once(native)
+        .chain(grok::import_finding(home, &dir))
+        .collect()
 }
 
 /// The Hermes agent's install, when its profile holds LangSpan's block

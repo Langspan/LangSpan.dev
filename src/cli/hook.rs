@@ -7,6 +7,9 @@ use langspan::hook::{antigravity, claude_code, codex, cursor, hermes};
 use langspan::install::Vendor;
 use std::{path::PathBuf, process::ExitCode};
 
+/// Grok 10-hooks.md, Runner-injected variables: set for native and imported hooks.
+const GROK_HOOK_ENV: &str = "GROK_HOOK_EVENT";
+
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     if input
         .get(1)
@@ -57,8 +60,23 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             _ => None,
         }
         .ok_or(
-            "usage: langspan hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--workspace ID --root DIR]",
+            "usage: langspan hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--caller grok] [--workspace ID --root DIR]",
         )?;
+        let native_grok = match options.remove("--caller").as_deref() {
+            None => false,
+            Some("grok") if vendor == Vendor::ClaudeCode => true,
+            Some(_) => return Err("--caller takes grok on a claude-code hook".into()),
+        };
+        // Grok runs even the imported between-steps watcher in the foreground.
+        if vendor == Vendor::ClaudeCode
+            && !native_grok
+            && std::env::var_os(GROK_HOOK_ENV).is_some_and(|event| !event.is_empty())
+        {
+            return Ok(0);
+        }
+        if native_grok && background_watcher {
+            return Err("--caller grok cannot run the between-steps watcher".into());
+        }
         let event = match (vendor.names_event(), options.remove("--event")) {
             (true, Some(event)) if vendor.hook_events().contains(&event.as_str()) => Some(event),
             (true, Some(event)) => {

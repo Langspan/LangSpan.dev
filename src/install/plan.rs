@@ -71,7 +71,7 @@ pub fn plan_for(
         existing,
         command.as_ref().map(|c| c as &dyn Fn(&str) -> String),
         &|hook| is_managed_for(vendor, hook),
-        false,
+        HookFile::Project,
         registration.is_some_and(|r| r.outline_reads),
     )
 }
@@ -89,7 +89,7 @@ pub fn plan_user_for(
         existing,
         command.as_ref().map(|c| c as &dyn Fn(&str) -> String),
         &|hook| is_user_managed_for(vendor, hook),
-        true,
+        HookFile::User,
         registration.is_some_and(|r| r.outline_reads),
     )
 }
@@ -131,15 +131,23 @@ fn is_watcher(vendor: Vendor, hook: &Value, user: bool, ours: &dyn Fn(&Value) ->
             })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum HookFile {
+    Project,
+    User,
+    Grok,
+}
+
 /// `command` gives the generated command for each event.
-fn plan_hooks(
+pub(super) fn plan_hooks(
     vendor: Vendor,
     existing: Option<Value>,
     command: Option<&dyn Fn(&str) -> String>,
     ours: &dyn Fn(&Value) -> bool,
-    user: bool,
+    file: HookFile,
     outline_reads: bool,
 ) -> Result<Value, String> {
+    let user = file != HookFile::Project;
     let ours = &|hook: &Value| ours(hook) || is_watcher(vendor, hook, user, ours);
     let mut settings = match existing {
         None => Map::new(),
@@ -204,7 +212,7 @@ fn plan_hooks(
             if vendor.flat(event) {
                 groups.push(Value::Object(entry));
             } else {
-                let watcher = (vendor.watcher_event() == Some(event))
+                let watcher = (file != HookFile::Grok && vendor.watcher_event() == Some(event))
                     .then(|| watcher_entry(vendor, &command(event), user))
                     .flatten();
                 let entries = std::iter::once(entry).chain(watcher).map(Value::Object);

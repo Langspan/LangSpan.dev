@@ -598,6 +598,7 @@ pub fn user_install(
             ));
         }
     }
+    let grok = hooks::grok::home(&home);
     let registration = registration.as_ref();
     let hooks_remove = |vendor: Vendor| {
         if install {
@@ -616,40 +617,25 @@ pub fn user_install(
             plans.push(hermes_plan(&files, registration)?);
             continue;
         }
-        let original = crate::fs::settings_file::read_bytes(&files.hooks)?;
-        let existing = hooks::parse_json(&files.hooks, original.as_deref())?;
-        let plan_file = move |existing: Option<serde_json::Value>| {
-            let planned = hooks::plan_user_for(vendor, existing, registration)?;
-            if vendor == Vendor::ClaudeCode {
-                user_install::plan_status_line(planned, status_line)
-            } else {
-                Ok((planned, None))
-            }
-        };
-        let (planned, note) =
-            plan_file(existing.clone()).map_err(|e| format!("{}: {e}", files.hooks.display()))?;
-        notes.extend(note);
-        let path = files.hooks.clone();
-        let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
-            let existing = hooks::parse_json(&path, now)?;
-            if existing.is_none() && registration.is_none() {
-                return Err(format!(
-                    "{} was removed meanwhile; nothing to remove",
-                    path.display()
-                )
-                .into());
-            }
-            let (planned, _) =
-                plan_file(existing).map_err(|e| format!("{}: {e}", path.display()))?;
-            hooks::json_bytes(&planned)
-        };
-        plans.push(FilePlan {
-            path: files.hooks.clone(),
-            planned: Planned::Json(existing, planned, None),
-            original,
-            replan: Box::new(replan),
-            remove: hooks_remove(vendor),
-        });
+        let native = grok.as_ref().filter(|_| vendor == Vendor::ClaudeCode);
+        for (hook_path, is_grok) in std::iter::once((files.hooks.clone(), false))
+            .chain(native.map(|dir| (hooks::grok::hooks_path(dir), true)))
+        {
+            let plan_file = move |existing: Option<serde_json::Value>| {
+                if is_grok {
+                    return Ok((hooks::grok::plan(existing, registration)?, None));
+                }
+                let planned = hooks::plan_user_for(vendor, existing, registration)?;
+                if vendor == Vendor::ClaudeCode {
+                    user_install::plan_status_line(planned, status_line)
+                } else {
+                    Ok((planned, None))
+                }
+            };
+            let (file, note) = plan::hook_file(hook_path, hooks_remove(vendor), plan_file)?;
+            plans.push(file);
+            notes.extend(note);
+        }
         let original = crate::fs::settings_file::read_bytes(&files.mcp)?;
         match vendor {
             Vendor::ClaudeCode => match hooks::parse_json(&files.mcp, original.as_deref())? {
@@ -815,6 +801,12 @@ pub fn user_install(
         notes
             .iter()
             .for_each(|note| println!("{}", brand::literal(note)));
+    }
+    if install
+        && let Some(dir) = grok
+        && let Some((ok, finding)) = hooks::grok::import_finding(&home, &dir)
+    {
+        println!("{} {finding}", if ok { "ok" } else { "warning" });
     }
     Ok(changed)
 }
