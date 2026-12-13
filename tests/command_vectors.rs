@@ -450,3 +450,15 @@ fn state_summary_requires_an_explicit_grant_at_every_supported_version() {
         ));
     }
 }
+
+#[test]
+fn the_state_summary_request_names_its_own_capability() {
+    let wire = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/capabilities/state_summary/request.json"
+    ))
+    .unwrap();
+    let request: Request = serde_json::from_slice(&wire).unwrap();
+    assert_eq!(request.capabilities.unwrap(), ["state_summary"]);
+    assert!(matches!(request.command, Command::StateSummary { .. }));
+}
