@@ -360,6 +360,150 @@ fn wire_contracts_run_in_langspan_core_within_the_tier1_budget() {
     assert_eq!(wire, 1);
 }
 
+const ACTIONLINT_PREFIX: &str = "actionlint -shellcheck= ";
+const GENERATED_DOCS: &[&str] = if cfg!(target_os = "macos") {
+    &["doc-read-set", "--generated-docs"]
+} else {
+    &["gen-docs", "--check", "--root", "."]
+};
+
+fn tier1_expected_commands(checks: &str) -> Vec<String> {
+    vec![
+        format!("{checks} {}", GENERATED_DOCS.join(" ")),
+        format!("{checks} knowledge-check --check"),
+        format!("{checks} fixed-sleeps tests"),
+        format!("{checks} test-budgets tests tools/gate-checks/tests"),
+        ACTIONLINT_PREFIX.to_owned(),
+        "cargo fmt --all --check".to_owned(),
+        format!("{checks} model-refs"),
+        format!("{checks} skill-size"),
+    ]
+}
+
+fn tier1_lane_gaps(commands: &[String], expected: &[String]) -> Vec<String> {
+    let mut gaps = Vec::new();
+    if commands.len() != 8 {
+        gaps.push(format!("expected 8 commands, found {}", commands.len()));
+    }
+    for (index, wanted) in expected.iter().enumerate() {
+        let matches = commands.get(index).is_some_and(|command| {
+            if wanted == ACTIONLINT_PREFIX {
+                command.starts_with(wanted)
+            } else {
+                command == wanted
+            }
+        });
+        if !matches {
+            gaps.push(format!("expected {wanted} at index {index}"));
+        }
+    }
+    gaps
+}
+
+const DOCS_LANE_STEPS: &[&[&str]] = &[
+    GENERATED_DOCS,
+    &["knowledge-check", "--check"],
+    &["fixed-sleeps", "tests"],
+    &["test-budgets", "tests", "tools/gate-checks/tests"],
+    &["model-refs"],
+    &["skill-size"],
+];
+
+fn docs_lane_gaps(checks: &[Value], prefix: &[Value]) -> Vec<String> {
+    let mut gaps = Vec::new();
+    if checks.len() != 6 {
+        gaps.push(format!("expected 6 steps, found {}", checks.len()));
+    }
+    for args in [
+        &["test-budgets", "tests", "tools/gate-checks/tests"][..],
+        &["model-refs"],
+        &["skill-size"],
+    ] {
+        let mut command = prefix.to_vec();
+        command.extend(args.iter().map(|arg| json!(arg)));
+        if !checks
+            .iter()
+            .any(|step| step[1].as_array() == Some(&command))
+        {
+            gaps.push(format!("missing {}", args.join(" ")));
+        }
+    }
+    for step in checks {
+        if !step[1]
+            .as_array()
+            .is_some_and(|args| args.starts_with(prefix))
+        {
+            gaps.push(format!("expected gate-checks prefix in {step}"));
+        }
+    }
+    gaps
+}
+
+const TIER1_PLAN_FIX: &str = "restore it in tools/gate-checks tier1 plan or update the expected list in tests/land_gate_ci.rs";
+
+#[test]
+fn tier1_lane_tolerates_an_added_command() {
+    let expected = tier1_expected_commands("bash scripts/gate-checks.sh");
+    let mut commands = expected.clone();
+    commands[4].push_str(".github/workflows/check.yml");
+    commands.insert(0, "new-check".into());
+    let gaps = tier1_lane_gaps(&commands, &expected);
+    assert!(gaps.is_empty(), "{gaps:?}");
+}
+
+#[test]
+fn tier1_lane_reports_a_renamed_command() {
+    let expected = tier1_expected_commands("bash scripts/gate-checks.sh");
+    let mut commands = expected.clone();
+    commands[4].push_str(".github/workflows/check.yml");
+    for (index, name) in expected.iter().enumerate() {
+        let mut renamed = commands.clone();
+        renamed[index] = "renamed".into();
+        let gaps = tier1_lane_gaps(&renamed, &expected);
+        assert!(
+            gaps.iter()
+                .any(|gap| gap.contains(name) && gap.contains(TIER1_PLAN_FIX)),
+            "{name}: {gaps:?}"
+        );
+    }
+}
+
+fn fixture_docs_step(args: &[&str]) -> Value {
+    let mut command = vec!["bash", "scripts/gate-checks.sh"];
+    command.extend_from_slice(args);
+    json!([2, command])
+}
+
+#[test]
+fn docs_lane_tolerates_an_added_command() {
+    let mut checks: Vec<_> = DOCS_LANE_STEPS
+        .iter()
+        .map(|args| fixture_docs_step(args))
+        .collect();
+    checks.insert(0, fixture_docs_step(&["new-check"]));
+    let gaps = docs_lane_gaps(&checks, fixture_docs_step(&[])[1].as_array().unwrap());
+    assert!(gaps.is_empty(), "{gaps:?}");
+}
+
+#[test]
+fn docs_lane_reports_a_renamed_command() {
+    let checks: Vec<_> = DOCS_LANE_STEPS
+        .iter()
+        .map(|args| fixture_docs_step(args))
+        .collect();
+    for (index, args) in DOCS_LANE_STEPS.iter().enumerate() {
+        let mut renamed = checks.clone();
+        renamed[index] = fixture_docs_step(&["renamed"]);
+        let gaps = docs_lane_gaps(&renamed, fixture_docs_step(&[])[1].as_array().unwrap());
+        assert!(
+            gaps.iter()
+                .any(|gap| gap.contains(args[0]) && gap.contains(TIER1_PLAN_FIX)),
+            "{}: {gaps:?}",
+            args[0]
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
@@ -408,30 +552,10 @@ fn the_declared_tier1_subset_fits_the_wall_clock_budget() {
                 .join(" ")
         })
         .collect();
-    assert_eq!(commands.len(), 8);
-    assert!(commands[4].starts_with("actionlint -shellcheck= "));
-    let checks = format!("bash {}/scripts/gate-checks.sh", policy_root());
-    for (index, expected) in [
-        (
-            0,
-            if cfg!(target_os = "macos") {
-                format!("{checks} doc-read-set --generated-docs")
-            } else {
-                format!("{checks} gen-docs --check --root .")
-            },
-        ),
-        (1, format!("{checks} knowledge-check --check")),
-        (2, format!("{checks} fixed-sleeps tests")),
-        (
-            3,
-            format!("{checks} test-budgets tests tools/gate-checks/tests"),
-        ),
-        (5, "cargo fmt --all --check".to_owned()),
-        (6, format!("{checks} model-refs")),
-        (7, format!("{checks} skill-size")),
-    ] {
-        assert_eq!(commands[index], expected);
-    }
+    let expected =
+        tier1_expected_commands(&format!("bash {}/scripts/gate-checks.sh", policy_root()));
+    let gaps = tier1_lane_gaps(&commands, &expected);
+    assert!(gaps.is_empty(), "{gaps:#?}");
     assert_eq!(lanes[2..], ratchets_and_content_lanes());
     assert_eq!(
         lanes[1][0][1],
@@ -463,28 +587,12 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
         let plan = gate_plan(paths);
         assert!(plan[2][1].as_array().unwrap().is_empty());
         let checks = plan[2][0].as_array().unwrap();
-        assert_eq!(checks.len(), 6);
-        assert!(checks.iter().any(|step| step[1]
-            == gate_checks_step(&["test-budgets", "tests", "tools/gate-checks/tests"])));
+        let prefix = gate_checks_step(&[]);
+        let gaps = docs_lane_gaps(checks, prefix.as_array().unwrap());
+        assert!(gaps.is_empty(), "{gaps:#?}");
         assert_eq!(
             plan[2].as_array().unwrap()[2..],
             ratchets_and_content_lanes()
-        );
-        let prefix = gate_checks_step(&[]);
-        assert!(
-            checks
-                .iter()
-                .all(|step| step[1].as_array().unwrap()[..2] == prefix.as_array().unwrap()[..])
-        );
-        assert!(
-            checks
-                .iter()
-                .any(|step| step[1] == gate_checks_step(&["model-refs"]))
-        );
-        assert!(
-            checks
-                .iter()
-                .any(|step| step[1] == gate_checks_step(&["skill-size"]))
         );
     }
     let model = gate_plan(&["docs/evidence/models/fixture/README.md"]);
