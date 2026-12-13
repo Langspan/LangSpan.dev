@@ -937,6 +937,112 @@ mod tests {
     }
 
     #[test]
+    fn magic_fields_graphql_variables_and_nested_bodies_are_checked() {
+        let link = session_link();
+        let dir = std::env::temp_dir().join(format!("gh-write-fields-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap();
+        std::fs::write(dir.join("notes"), format!("ok\n{link}\n")).unwrap();
+        std::fs::write(dir.join("clean"), "ok\n").unwrap();
+        std::fs::write(
+            dir.join("readq"),
+            format!("query {{ viewer {{ login }} }}\n{link}\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("mutfile"),
+            format!("mutation {{ addComment(input: {{body: \"x\"}}) {{ id }} }}\n{link}\n"),
+        )
+        .unwrap();
+
+        let allow = |command: &str| {
+            decide(command, cwd).unwrap_or_else(|reason| panic!("{command}: {reason}"));
+        };
+        let refuse = |command: &str, line: &str| {
+            let reason = decide(command, cwd).expect_err(command);
+            assert!(reason.contains(line), "{command}\n{reason}");
+            assert!(!reason.contains(&link), "{reason}");
+        };
+        let quiet = |command: &str| {
+            let found = bodies::publication(command, &[], Path::new(cwd))
+                .unwrap_or_else(|error| panic!("{command}: {error}"));
+            let hits = bodies::content_hits(&found, Path::new(cwd))
+                .unwrap_or_else(|error| panic!("{command}: {error}"));
+            assert!(!found.opaque, "{command}");
+            assert!(hits.is_empty(), "{command}\n{hits:?}");
+        };
+
+        refuse(
+            "gh api -X POST repos/a/b/issues/1/comments -F body=@notes",
+            "body:2: agent session link",
+        );
+        refuse(
+            "gh api -X POST repos/a/b/issues/1/comments -Fbody=@notes",
+            "body:2: agent session link",
+        );
+        allow("gh api -X POST repos/a/b/issues/1/comments -F body=@clean");
+        allow("gh api -X POST repos/a/b/issues/1/comments -f body=@notes");
+        allow("gh api -X POST repos/a/b/issues/1/comments -f body=@-");
+        allow("gh api -X POST repos/a/b/issues/1/comments -F body=@@notes");
+        allow("gh api -X POST repos/a/b/issues/1/comments -f body=@missing");
+        refuse(
+            &format!("gh api -X POST repos/a/b/issues/1/comments -F body='@@{link}'"),
+            "body:1: agent session link",
+        );
+        let stdin = decide("gh api -X POST repos/a/b/issues/1/comments -F body=@-", cwd)
+            .expect_err("stdin field");
+        assert!(stdin.contains("can't read a body"), "{stdin}");
+        assert!(!stdin.contains(&link), "{stdin}");
+        let missing = decide(
+            "gh api -X POST repos/a/b/issues/1/comments -F body=@missing",
+            cwd,
+        )
+        .expect_err("missing field file");
+        assert!(missing.contains("can't read a body"), "{missing}");
+
+        let query =
+            "mutation($b:String!){addComment(input:{subjectId:\"X\",body:$b}){clientMutationId}}";
+        refuse(
+            &format!("gh api graphql -f query='{query}' -f b='{link}'"),
+            "body:1: agent session link",
+        );
+        allow(&format!("gh api graphql -f query='{query}' -f b='ship it'"));
+        refuse(
+            &format!("gh api graphql -f query='{query}' -F b=@notes"),
+            "body:2: agent session link",
+        );
+        quiet(&format!("gh api graphql -f query='{query}' -F b=@clean"));
+        refuse(
+            "gh api graphql -F query=@mutfile",
+            "query:2: agent session link",
+        );
+        quiet("gh api graphql -F query=@readq");
+        refuse(
+            "gh api graphql --input mutfile",
+            "body:2: agent session link",
+        );
+        quiet("gh api graphql --input readq");
+        allow(&format!(
+            "gh api graphql -f query='query($b:String!){{ repository(owner:\"a\",name:$b){{ id }} }}' -f b='{link}'"
+        ));
+
+        refuse(
+            &format!("gh api repos/a/b/pulls/1/reviews -f body=ok -f 'comments[][body]={link}'"),
+            "body:1: agent session link",
+        );
+        allow("gh api repos/a/b/pulls/1/reviews -f body=ok -f 'comments[][body]=ship it'");
+        refuse(
+            &format!("gh api repos/a/b/issues/1/comments -f body=ok -f 'comments[][title]={link}'"),
+            "title:1: agent session link",
+        );
+        allow(&format!(
+            "gh api -X POST repos/a/b/issues/1/comments -f body=ok -f assignee='{link}'"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_missing_comment_input_is_not_a_content_denial() {
         assert_allowed("gh api repos/acme/widgets/issues/5/comments --input body.json");
     }

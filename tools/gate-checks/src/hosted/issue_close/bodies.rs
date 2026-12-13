@@ -195,7 +195,8 @@ fn opens_editor(args: &[String]) -> bool {
 fn api_body_flag(name: &str) -> Option<Option<&'static str>> {
     Some(match name {
         "-X" | "--method" => Some("method"),
-        "-f" | "-F" | "--field" | "--raw-field" => Some("field"),
+        "-f" | "--raw-field" => Some("raw-field"),
+        "-F" | "--field" => Some("field"),
         "--input" => Some("input"),
         "-H" | "--header" | "-q" | "--jq" | "-t" | "--template" | "-p" | "--preview"
         | "--hostname" | "--cache" | "--paginate" | "--slurp" | "-i" | "--include" | "-R"
@@ -220,72 +221,138 @@ fn collect_api(
         return;
     }
     let graphql = words.iter().any(|word| word == "graphql");
-    let fields = field_pairs(&values);
-    let query = fields
-        .iter()
-        .find(|(key, _)| key == "query")
-        .map(|(_, value)| value.as_str())
-        .unwrap_or("");
-    if graphql {
-        if !query.to_lowercase().contains("mutation") {
-            return;
-        }
-    } else if method.is_empty() {
-        let has_input = values.get("input").is_some_and(|items| !items.is_empty());
-        if fields.is_empty() && !has_input {
-            return;
-        }
+    let raw = field_pairs(&values, "raw-field");
+    let magic = field_pairs(&values, "field");
+    let inputs = values.get("input").map(Vec::as_slice).unwrap_or(&[]);
+    if !graphql && method.is_empty() && raw.is_empty() && magic.is_empty() && inputs.is_empty() {
+        return;
     }
-    for (key, value) in &fields {
-        let label = match key.as_str() {
-            "body" => "body",
-            "title" => "title",
-            "comment" => "comment",
-            "query" if graphql => "query",
-            _ => continue,
-        };
-        if let Some(path) = at_file(value) {
-            match read_text(cwd, path) {
-                Ok(text) => texts.push((label, text)),
-                Err(_) => *opaque = true,
-            }
+    if graphql && !graphql_write(&raw, &magic, inputs, cwd) {
+        return;
+    }
+    for (key, value) in &raw {
+        accept_field(key, value, false, graphql, cwd, texts, opaque);
+    }
+    for (key, value) in &magic {
+        accept_field(key, value, true, graphql, cwd, texts, opaque);
+    }
+    for path in inputs {
+        if path == "-" || path == "/dev/stdin" {
+            *opaque = true;
         } else {
-            push_inline(label, value, texts, opaque);
-        }
-    }
-    if let Some(inputs) = values.get("input") {
-        for path in inputs {
-            if path == "-" || path == "/dev/stdin" {
-                *opaque = true;
-            } else {
-                match read_text(cwd, path) {
-                    Ok(text) => texts.push(("body", text)),
-                    Err(ReadFail::Missing) => {}
-                    Err(ReadFail::Unreadable) => *opaque = true,
-                }
+            match read_text(cwd, path) {
+                Ok(text) => texts.push(("body", text)),
+                Err(ReadFail::Missing) => {}
+                Err(ReadFail::Unreadable) => *opaque = true,
             }
         }
     }
 }
 
-fn field_pairs(values: &Values) -> Vec<(String, String)> {
+fn field_pairs(values: &Values, key: &str) -> Vec<(String, String)> {
     values
-        .get("field")
+        .get(key)
         .into_iter()
         .flatten()
         .map(|raw| {
-            let (key, value) = raw.split_once('=').unwrap_or((raw.as_str(), ""));
-            (key.to_string(), value.to_string())
+            let (name, value) = raw.split_once('=').unwrap_or((raw.as_str(), ""));
+            (name.to_string(), value.to_string())
         })
         .collect()
 }
 
-fn at_file(value: &str) -> Option<&str> {
-    let path = value.strip_prefix('@')?;
-    if path.is_empty() || path.starts_with('@') {
-        return None;
+fn graphql_write(
+    raw: &[(String, String)],
+    magic: &[(String, String)],
+    inputs: &[String],
+    cwd: &Path,
+) -> bool {
+    let writes = |text: &str| text.to_lowercase().contains("mutation");
+    if raw
+        .iter()
+        .any(|(key, value)| key == "query" && writes(value))
+    {
+        return true;
     }
-    (path.contains('/') || path.contains('.')).then_some(path)
+    if magic.iter().any(|(key, value)| {
+        key == "query" && resolved_magic(value, cwd).is_some_and(|text| writes(&text))
+    }) {
+        return true;
+    }
+    inputs.iter().any(|path| {
+        path != "-" && path != "/dev/stdin" && read_text(cwd, path).is_ok_and(|text| writes(&text))
+    })
+}
+
+fn publish_label(key: &str, graphql: bool) -> Option<&'static str> {
+    let tail = key
+        .rsplit(['[', ']', '.'])
+        .find(|part| !part.is_empty())
+        .unwrap_or(key);
+    match tail {
+        "body" => Some("body"),
+        "title" => Some("title"),
+        "comment" => Some("comment"),
+        "query" if graphql => Some("query"),
+        _ if graphql => Some("body"),
+        _ => None,
+    }
+}
+
+enum Magic<'a> {
+    Literal(&'a str),
+    File(&'a str),
+    Stdin,
+}
+
+fn magic_source(value: &str) -> Magic<'_> {
+    let Some(rest) = value.strip_prefix('@') else {
+        return Magic::Literal(value);
+    };
+    if rest.is_empty() {
+        return Magic::Literal(value);
+    }
+    if rest.starts_with('@') {
+        return Magic::Literal(rest);
+    }
+    if rest == "-" || rest == "/dev/stdin" {
+        return Magic::Stdin;
+    }
+    Magic::File(rest)
+}
+
+fn resolved_magic(value: &str, cwd: &Path) -> Option<String> {
+    match magic_source(value) {
+        Magic::Literal(text) => Some(text.to_string()),
+        Magic::Stdin => None,
+        Magic::File(path) => read_text(cwd, path).ok(),
+    }
+}
+
+fn accept_field(
+    key: &str,
+    value: &str,
+    magic: bool,
+    graphql: bool,
+    cwd: &Path,
+    texts: &mut Vec<(&'static str, String)>,
+    opaque: &mut bool,
+) {
+    let Some(label) = publish_label(key, graphql) else {
+        return;
+    };
+    if !magic {
+        push_inline(label, value, texts, opaque);
+        return;
+    }
+    match magic_source(value) {
+        Magic::Stdin => *opaque = true,
+        Magic::File(path) => match read_text(cwd, path) {
+            Ok(text) => texts.push((label, text)),
+            Err(_) => *opaque = true,
+        },
+        Magic::Literal(text) => push_inline(label, text, texts, opaque),
+    }
 }
 
 fn push_inline(
