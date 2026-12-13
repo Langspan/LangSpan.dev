@@ -594,8 +594,9 @@ Usage: langspan --help
                                  -->, or take out only that block; every other byte of
                                  FILE stays. A missing FILE is created only with
                                  --create. A hand-edited block stops it, with its lines
-  status                         Show workspaces, live or recent sessions, intents and
-                                 open admissions; closed ones are counted per session
+  status [--json]                Show workspaces, live or recent sessions, intents and
+                                 open admissions; closed ones are counted per session.
+                                 JSON includes the all-workspace state summary
   status --mine [--session ID] [--root DIR]
                                  This session's uncommitted changes in a shared
                                  checkout, file by file and hunk by hunk: each file
