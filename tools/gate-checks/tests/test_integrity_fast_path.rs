@@ -204,15 +204,18 @@ fn a_weakened_assertion_beside_a_cleared_golden_update_is_still_flagged() {
     let diff = run_diff(&golden_base(), &head, true);
     assert_eq!(diff.run.code, Some(1), "{}", diff.run.all());
     assert!(
-        diff.run.stdout.contains(
-            "removed assertion in tests/other.rs: assert_eq!(app::schema().len(), 1);"
-        ),
+        diff.run
+            .stdout
+            .contains("removed assertion in tests/other.rs: assert_eq!(app::schema().len(), 1);"),
         "{}",
         diff.run.all()
     );
     let data = diff.data.expect("a report");
     assert_eq!(cleared(&data), vec![pair("changed_golden_file", GOLDEN)]);
-    assert_eq!(kinds(&data), vec![pair("removed_assertion", "tests/other.rs")]);
+    assert_eq!(
+        kinds(&data),
+        vec![pair("removed_assertion", "tests/other.rs")]
+    );
 }
 
 #[test]
@@ -226,7 +229,8 @@ fn a_weakened_assertion_alone_is_still_flagged() {
 
 const DASH: &str = "pub fn render() -> u8 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn renders() {\n        assert_eq!(super::render(), 1);\n    }\n}\n";
 const KEEP: &str = "pub fn kept() -> u8 {\n    2\n}\n";
-const DASH_IT: &str = "use app::ui::dash::render;\n\n#[test]\nfn dash_renders() {\n    assert_eq!(render(), 1);\n}\n";
+const DASH_IT: &str =
+    "use app::ui::dash::render;\n\n#[test]\nfn dash_renders() {\n    assert_eq!(render(), 1);\n}\n";
 
 fn cut_base() -> Files {
     files! {
@@ -266,7 +270,10 @@ fn tests_deleted_with_the_code_they_cover_are_cleared() {
         pair("deleted_test_file", "src/ui/panel/tests.rs"),
         pair("removed_test", "src/ui/panel/tests.rs"),
     ] {
-        assert!(cleared.contains(&expected), "{expected:?} not in {cleared:?}");
+        assert!(
+            cleared.contains(&expected),
+            "{expected:?} not in {cleared:?}"
+        );
     }
     assert!(
         diff.run
