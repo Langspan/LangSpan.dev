@@ -132,6 +132,23 @@ pub(crate) mod owner_confirm {
     }
 }
 
+fn admit(
+    session: &str,
+    paths: &[&str],
+    options: &mut BTreeMap<String, String>,
+) -> Result<Command, langspan::Error> {
+    Ok(Command::Admit {
+        session_id: session.into(),
+        paths: paths.iter().map(|p| (*p).into()).collect(),
+        ttl_ms: options
+            .remove("--ttl-ms")
+            .as_deref()
+            .unwrap_or("5000")
+            .parse()
+            .map_err(|_| "--ttl-ms must be an integer")?,
+    })
+}
+
 fn request_id(
     options: &mut BTreeMap<String, String>,
     optional: bool,
@@ -219,16 +236,16 @@ pub(crate) fn request(
                     .map_err(|_| "AFTER must be an unsigned integer, the highest number you see")?
                     .unwrap_or(0),
             },
-            ["admit", session, paths @ ..] if !paths.is_empty() => Command::Admit {
-                session_id: (*session).into(),
-                paths: paths.iter().map(|p| (*p).into()).collect(),
-                ttl_ms: options
-                    .remove("--ttl-ms")
-                    .as_deref()
-                    .unwrap_or("5000")
-                    .parse()
-                    .map_err(|_| "--ttl-ms must be an integer")?,
-            },
+            ["admit", session, paths @ ..] if !paths.is_empty() => admit(session, paths, &mut options)?,
+            ["claim", paths @ ..] if !paths.is_empty() => {
+                if options.remove("--shared").is_some() {
+                    let message = "shared claims are not supported yet: LangSpan leases are exclusive";
+                    if json { println!("{}", serde_json::json!({"message":message})); } else { println!("{message}"); }
+                    return Ok(2);
+                }
+                let session = options.remove("--session").ok_or("claim requires --session ID")?;
+                admit(&session, paths, &mut options)?
+            }
             ["complete", session, lease] => Command::Complete {
                 session_id: (*session).into(),
                 lease_id: (*lease).into(),
