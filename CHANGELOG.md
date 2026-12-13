@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.60.0](https://github.com/Langspan/LangSpan.dev/compare/v0.59.2...v0.60.0) (2026-12-13)
+
+
+### Features
+
+* **gate-checks:** allowlist the langspan-reviewer app (id 368378232) ([2ebdde4](https://github.com/Langspan/LangSpan.dev/commit/2ebdde493f7dcd277b392a4a0e3f559161cb18ec))
+* **gate-checks:** let an allowlisted reviewer app clear golden-only findings ([0622a28](https://github.com/Langspan/LangSpan.dev/commit/0622a283dd67162dea8d0f14f1821b90c66dcd39))
+* **gate-checks:** refuse a test time limit nextest never lets run out ([#1480](https://github.com/Langspan/LangSpan.dev/issues/1480)) ([6b0e366](https://github.com/Langspan/LangSpan.dev/commit/6b0e3662ceb5b9f95d53f9b1b7a427cd154b06aa))
+
+
+### Bug fixes
+
+* **briefing:** swarm brief prints --request-id on mutation commands ([#1424](https://github.com/Langspan/LangSpan.dev/issues/1424)) ([3091a7f](https://github.com/Langspan/LangSpan.dev/commit/3091a7f241a9e03b30a8aab7eca03649b02bd9b0))
+* **gate-checks:** bind reviewer-app approval to the head and keep golden deletions human ([829ff2d](https://github.com/Langspan/LangSpan.dev/commit/829ff2df7741674d9bca2a88ed1a9920aa90cc81))
+* **gate-checks:** name the golden rename rule instead of commenting it ([164d400](https://github.com/Langspan/LangSpan.dev/commit/164d400a835c7cd076c02f5469e0f8f1954dc9f6))
+* **gate-checks:** test-budgets fails closed on what it can't read, scoped to what sets a kill time ([#1480](https://github.com/Langspan/LangSpan.dev/issues/1480)) ([69faf0f](https://github.com/Langspan/LangSpan.dev/commit/69faf0f2a97a5d91d04fd8bb94e25f929109b51a))
+* **gate-checks:** test-budgets reads nextest's config and test names as nextest does ([#1480](https://github.com/Langspan/LangSpan.dev/issues/1480)) ([14ada93](https://github.com/Langspan/LangSpan.dev/commit/14ada936d5c1ba9ddc4d83d53c5b808f53fba9ea))
+* **gate:** name the workspace-wide inputs instead of commenting them ([#1452](https://github.com/Langspan/LangSpan.dev/issues/1452)) ([5c1c7fa](https://github.com/Langspan/LangSpan.dev/commit/5c1c7fa19587bb84616573cb869591fd456f19bd))
+* **gate:** Tier 1 clippy lints the workspace for shared inputs ([#1452](https://github.com/Langspan/LangSpan.dev/issues/1452)) ([d07f3e0](https://github.com/Langspan/LangSpan.dev/commit/d07f3e0e22e43328696dc9a9cee3201f97f3e74d))
+* **recap:** measure the away gap on the anchored clock ([#1418](https://github.com/Langspan/LangSpan.dev/issues/1418)) ([821378a](https://github.com/Langspan/LangSpan.dev/commit/821378a58b6526fe81f848df39f5b7e4b0d0409f))
+* **recap:** measure the away gap on the anchored clock ([#1423](https://github.com/Langspan/LangSpan.dev/issues/1423)) ([a8f70fa](https://github.com/Langspan/LangSpan.dev/commit/a8f70fa753ef3b60a0bfe79cda967a114ab93021))
+* **release-smoke:** measure the replay ceiling against an injectable clock ([#1500](https://github.com/Langspan/LangSpan.dev/issues/1500)) ([1f151ce](https://github.com/Langspan/LangSpan.dev/commit/1f151ce3dad206232e6cca7753d978f918548c7a))
+* **remote:** drop baselines and in-flight results when the link was turned on again ([#1486](https://github.com/Langspan/LangSpan.dev/issues/1486)) ([b8820a5](https://github.com/Langspan/LangSpan.dev/commit/b8820a5e2bdc9fd8d4984db4d88f7249a0ded42d))
+* **remote:** end a pass on a refused forget without counting it as a recovery ([#1486](https://github.com/Langspan/LangSpan.dev/issues/1486)) ([1096637](https://github.com/Langspan/LangSpan.dev/commit/10966371533cc1619e180f8d86ff45eb4a4d679c))
+* **tests:** each test's own time limit fits the time nextest gives it ([#1480](https://github.com/Langspan/LangSpan.dev/issues/1480), [#1476](https://github.com/Langspan/LangSpan.dev/issues/1476)) ([fb5a65e](https://github.com/Langspan/LangSpan.dev/commit/fb5a65e2a88b9e23623f19901f576f2c2b4b85ea)), Fixes [#1476](https://github.com/Langspan/LangSpan.dev/issues/1476)
+* **upgrade:** measure the replay ceiling against an injectable clock ([#1500](https://github.com/Langspan/LangSpan.dev/issues/1500)) ([7c8a8e8](https://github.com/Langspan/LangSpan.dev/commit/7c8a8e86ccfd4becfee7d796881cefe987b6ad0f))
+
 ## [0.59.2](https://github.com/Langspan/LangSpan.dev/compare/v0.59.1...v0.59.2) (2026-12-12)
 
 
