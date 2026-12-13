@@ -951,8 +951,8 @@ The Rust grammar treats macro inputs as token trees. The extractor parses the co
 
 The derived index and export schema advance from 4 to 5. An older stored index is rebuilt on subsequent scans so unchanged source files acquire the new rows. An old export cannot silently restore stale caller or variant data.
 
-### Restricted visibility and nested definitions (13 December 2026)
+### Public Rust definitions and nested definitions (13 December 2026)
 
-Only a bare `pub` exports a Rust definition. `pub(crate)`, `pub(super)`, `pub(self)` and `pub(in path)` do not, because no other crate can reach them. A TypeScript declaration inside a function or namespace body is exported only when it carries its own `export`, and a `private` or `#private` class member is never exported. A Python definition inside a function is not exported. A body or signature change to any of these raises no interface notice.
+A Rust definition is still exported when it carries any visibility modifier, because `pub(crate)`, `pub(super)` and `pub(in path)` all reach callers in other files. Rename holds and interface notices depend on that. The extractor also reports a separate `public` flag, set only by a bare `pub`, which is what another crate can reach. The index does not store it yet. In every other language, `public` equals `exported`. A TypeScript declaration inside a function or namespace body is exported only when it has its own `export`. A `private` or `#private` class member is never exported, and neither is a Python definition inside a function.
 
-The schema stays at 5. A stored index records its extractor revision in an `extractor` table. When the revision is older, the index re-parses its Rust, Python and TypeScript files on later scans even when their content is unchanged. It drops their baselines first, so the re-parse raises no notices. An export written by an older version keeps its `exported` flags until the file's content changes.
+The schema stays at 5. A stored index records its extractor revision in an `extractor` table. When the revision is older, later scans re-parse the index's Rust, Python and TypeScript files even when their content is unchanged. Their baselines are dropped first, so the re-parse raises no notices. An imported index file keeps its `exported` flags as written until the file's content changes.

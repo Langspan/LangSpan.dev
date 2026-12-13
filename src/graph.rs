@@ -1411,7 +1411,6 @@ mod review_regressions {
             .connection
             .execute_batch(
                 "UPDATE symbols SET exported = 1;
-                 ALTER TABLE symbols DROP COLUMN public;
                  INSERT INTO baselines(workspace_id, path, name, kind, signature)
                     VALUES ('w', 'src/lib.py', 'inner', 'function', 'def inner()');
                  DROP TABLE IF EXISTS extractor;",
@@ -1421,23 +1420,23 @@ mod review_regressions {
         let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
         let notices = pass(&dir, &mut index, &fixture);
         assert!(notices.is_empty(), "{notices:?}");
-        let flags = |index: &Index| -> Vec<(String, bool, Option<bool>)> {
+        let flags = |index: &Index| -> Vec<(String, bool)> {
             index
                 .query_all(
-                    "SELECT name, exported, public FROM symbols ORDER BY name",
+                    "SELECT name, exported FROM symbols ORDER BY name",
                     [],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .unwrap()
         };
-        let row = |name: &str, exported, public| (name.to_owned(), exported, Some(public));
+        let row = |name: &str, exported| (name.to_owned(), exported);
         assert_eq!(
             flags(&index),
             [
-                row("inner", false, false),
-                row("inside", true, false),
-                row("open", true, true),
-                row("outer", true, true),
+                row("inner", false),
+                row("inside", true),
+                row("open", true),
+                row("outer", true),
             ]
         );
         let baselines: Vec<String> = index
@@ -1457,7 +1456,7 @@ mod review_regressions {
         pass(&dir, &mut index, &fixture);
         assert_eq!(
             flags(&index)[0],
-            row("inner", true, false),
+            row("inner", true),
             "a current index is not parsed again"
         );
     }

@@ -308,6 +308,7 @@ impl Index {
                     end_line: r.get::<_, Option<u32>>(5)?.unwrap_or(0),
                     signature: r.get(2)?,
                     exported: true,
+                    public: true,
                     bytes: 0..0,
                     block: None,
                     block_digest: r.get(3)?,
