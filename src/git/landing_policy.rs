@@ -10,6 +10,19 @@ const MAX_IGNORED_NAMED: usize = 8;
 const MAX_NAME_BYTES: usize = 64;
 const THIS_RELEASE: &str = env!("CARGO_PKG_VERSION");
 
+pub(crate) fn issue_repository(root: &Path, remote: &str, deadline: Instant) -> Option<String> {
+    let urls = super::output(
+        root,
+        &["remote", "get-url", "--push", "--all", remote],
+        deadline,
+        8192,
+    )
+    .ok()?;
+    let mut urls = std::str::from_utf8(&urls).ok()?.lines();
+    let repo = super::github::repository(urls.next()?)?;
+    urls.next().is_none().then_some(repo)
+}
+
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
 pub(crate) struct File {
@@ -20,6 +33,7 @@ pub(crate) struct File {
     pub(crate) gate: Vec<String>,
     pub(crate) timeout_s: Option<u64>,
     pub(crate) close_issue: Option<Vec<String>>,
+    pub(crate) issue_ci: Option<Vec<String>>,
     pub(crate) max_batch: Option<usize>,
     pub(crate) snapshot: Option<bool>,
     pub(crate) commit_override: Option<bool>,
@@ -50,6 +64,7 @@ const KNOWN_KEYS: &[&str] = &[
     "gate",
     "timeout_s",
     "close_issue",
+    "issue_ci",
     "max_batch",
     "snapshot",
     "commit_override",
@@ -299,7 +314,7 @@ mod tests {
                     "version" => serde_json::json!(1),
                     "requires" => serde_json::json!("0.0.1"),
                     "onto" | "remote" | "quarantine" => serde_json::json!("main"),
-                    "gate" | "close_issue" => serde_json::json!(["true"]),
+                    "gate" | "close_issue" | "issue_ci" => serde_json::json!(["true"]),
                     "timeout_s" | "max_batch" => serde_json::json!(1),
                     "snapshot" | "commit_override" | "promote" => serde_json::json!(true),
                     "repair_checks" => serde_json::json!({"Linux": ["true"]}),
