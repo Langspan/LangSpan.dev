@@ -128,6 +128,11 @@ impl Fixture {
         }))
     }
     fn sightings(&self, session: &str) -> usize {
+        self.recorded(
+            |event| matches!(event, Event::SessionSeen { session_id, .. } if session_id == session),
+        )
+    }
+    fn recorded(&self, wanted: impl Fn(&Event) -> bool) -> usize {
         let mut after = 0;
         let mut count = 0;
         loop {
@@ -144,10 +149,7 @@ impl Fixture {
             after = last.seq;
             count += events
                 .iter()
-                .filter(|recorded| {
-                    matches!(&recorded.event, Event::SessionSeen { session_id, .. }
-                        if session_id == session)
-                })
+                .filter(|recorded| wanted(&recorded.event))
                 .count();
         }
     }
@@ -399,6 +401,17 @@ fn a_headless_session_ends_with_its_host(
         );
         std::thread::sleep(Duration::from_millis(100));
     };
+    let admit = |id: &str, owner: &str| {
+        let paths = vec!["a.txt".into()];
+        let ttl_ms = 60_000;
+        let session_id = owner.into();
+        f.call(id, Command::Admit { session_id, paths, ttl_ms }).outcome
+    };
+    let leased = Instant::now();
+    let held = admit("held", &session);
+    assert!(matches!(held, Outcome::Admitted { .. }), "{held:?}");
+    let early = admit("bob-early", &bob);
+    assert!(!matches!(early, Outcome::Admitted { .. }), "{early:?}");
     assert!(
         matches!(adopt("early", &session), Outcome::Error { ref code, .. } if code == "session_live")
     );
@@ -412,6 +425,15 @@ fn a_headless_session_ends_with_its_host(
         );
         std::thread::sleep(Duration::from_millis(100));
     }
+    let ended = |event: &Event| matches!(event, Event::SessionEnded { session_id } if *session_id == session);
+    assert_eq!(f.recorded(ended), 1, "{name}: the session was not ended");
+    assert_ne!(
+        f.status().0.leases()["held"].status,
+        langspan_core::LeaseStatus::Active
+    );
+    let late = admit("bob-late", &bob);
+    assert!(matches!(late, Outcome::Admitted { .. }), "{name}: {late:?}");
+    assert!(leased.elapsed() < Duration::from_secs(60), "the lease lapsed first");
     let adopted = adopt("late", &session);
     assert!(
         matches!(adopted, Outcome::Adopted { recorded: true, .. }),

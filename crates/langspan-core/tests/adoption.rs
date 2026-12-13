@@ -113,6 +113,87 @@ fn a_session_whose_process_exited_can_be_adopted_without_an_end_report() {
 }
 
 #[test]
+fn an_observed_exit_ends_the_session_and_releases_its_leases_before_their_ttl() {
+    let mut state = ready();
+    let observe = |pid: u32, status| Command::ObserveSessionLiveness {
+        session_id: "carol".into(),
+        process: ProcessIdentity {
+            pid,
+            start_token: format!("boot-{pid}"),
+        },
+        status,
+    };
+    let admit = |session: &str| Command::Admit {
+        session_id: session.into(),
+        paths: vec!["a.txt".into()],
+        ttl_ms: 60_000,
+    };
+    let ends = |events: &[Event]| {
+        events
+            .iter()
+            .filter(|event| {
+                matches!(event, Event::SessionEnded { session_id } if session_id == "carol")
+                    || matches!(event, Event::LeaseCompleted { .. })
+            })
+            .count()
+    };
+    run(&mut state, "l1", observe(4242, LivenessStatus::Alive), 3);
+    let held = run(&mut state, "carol-lease", admit("carol"), 3);
+    assert!(matches!(held, Outcome::Admitted { .. }), "{held:?}");
+    let early = run(&mut state.clone(), "bob-early", admit("bob"), 4);
+    assert!(!matches!(early, Outcome::Admitted { .. }), "{early:?}");
+    assert_eq!(ends(&events(&state, observe(4242, LivenessStatus::Unknown))), 0);
+    assert_eq!(ends(&events(&state, observe(4242, LivenessStatus::Exited))), 2);
+    run(&mut state, "l2", observe(4242, LivenessStatus::Exited), 5);
+    assert_eq!(
+        state.leases()["carol-lease"].status,
+        langspan_core::LeaseStatus::Completed
+    );
+    assert!(events(&state, observe(4242, LivenessStatus::Exited)).is_empty());
+    let late = run(&mut state, "bob-lease", admit("bob"), 6);
+    assert!(matches!(late, Outcome::Admitted { .. }), "{late:?}");
+    match adopt(&mut state, "bob", "carol") {
+        Outcome::Adopted { recorded, .. } => assert!(recorded),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_stale_exit_of_the_process_a_resume_replaced_ends_nothing() {
+    let mut state = ready();
+    let process = |pid: u32| ProcessIdentity {
+        pid,
+        start_token: format!("boot-{pid}"),
+    };
+    let observe = |pid: u32, status| Command::ObserveSessionLiveness {
+        session_id: "carol".into(),
+        process: process(pid),
+        status,
+    };
+    run(&mut state, "l1", observe(4242, LivenessStatus::Alive), 3);
+    let resume = Command::SessionResume {
+        session_id: "carol".into(),
+        process: process(5151),
+        exited: Some(process(4242)),
+    };
+    run(&mut state, "resume", resume, 4);
+    let lease = Command::Admit {
+        session_id: "carol".into(),
+        paths: vec!["a.txt".into()],
+        ttl_ms: 60_000,
+    };
+    run(&mut state, "carol-lease", lease, 4);
+    let before = state.clone();
+    let stale = run(&mut state, "stale", observe(4242, LivenessStatus::Exited), 5);
+    assert!(
+        matches!(&stale, Outcome::Error { code, .. } if code == "process_identity_mismatch"),
+        "{stale:?}"
+    );
+    assert_eq!(state, before);
+    assert_eq!(refused(adopt(&mut state, "bob", "carol")), "session_live");
+}
+
+#[test]
 fn an_adoption_is_one_event_naming_both_sessions_and_a_retry_records_nothing_more() {
     let mut state = ready();
     let command = Command::Adopt {
