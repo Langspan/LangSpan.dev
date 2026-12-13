@@ -89,3 +89,4 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0063](0063-start-a-crew-from-langspan.md): Start a swarm of agents from LangSpan
 - [ADR 0064](0064-block-code-comments-in-favor-of-checks.md): Block code comments in favor of checks
 - [ADR 0065](0065-delivery-pipeline.md): Deliver each change through a bounded trunk gate and verified promotion
+- [ADR 0066](0066-grok-build-native-hooks.md): Grok Build's native hooks

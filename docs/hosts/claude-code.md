@@ -36,6 +36,22 @@ To use the Claude Code plugin instead of setup, see
 [the plugin](../install.md#use-the-claude-code-plugin). Use one or the other,
 not both: with both, each hook runs twice.
 
+## Grok Build
+
+When Grok Build is present, install writes `~/.grok/hooks/langspan.json`.
+Grok runs every hook in the foreground, so this file omits the between-steps
+watcher. Grok sets `GROK_HOOK_EVENT` even for imported Claude Code hooks.
+LangSpan's imported hooks drain stdin and exit. Only the native entries act, and
+their sessions appear as Claude Code. Doctor reports a missing native file.
+
+LangSpan never edits `~/.grok/config.toml`. When Grok imports Claude Code
+hooks, setup and doctor warn. Import can stay on. To turn it off, add:
+
+```toml
+[compat.claude]
+hooks = false
+```
+
 ## What the agent sees
 
 Claude Code runs `langspan hook claude-code` at these events:

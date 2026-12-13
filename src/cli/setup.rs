@@ -598,6 +598,7 @@ pub fn user_install(
             ));
         }
     }
+    let grok = hooks::grok::home(&home.home, home.env_path("GROK_HOME"));
     let registration = registration.as_ref();
     let hooks_remove = |vendor: Vendor| {
         if install {
@@ -616,40 +617,25 @@ pub fn user_install(
             plans.push(hermes_plan(&files, registration)?);
             continue;
         }
-        let original = crate::fs::settings_file::read_bytes(&files.hooks)?;
-        let existing = hooks::parse_json(&files.hooks, original.as_deref())?;
-        let plan_file = move |existing: Option<serde_json::Value>| {
-            let planned = hooks::plan_user_for(vendor, existing, registration)?;
-            if vendor == Vendor::ClaudeCode {
-                user_install::plan_status_line(planned, status_line)
-            } else {
-                Ok((planned, None))
-            }
-        };
-        let (planned, note) =
-            plan_file(existing.clone()).map_err(|e| format!("{}: {e}", files.hooks.display()))?;
-        notes.extend(note);
-        let path = files.hooks.clone();
-        let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
-            let existing = hooks::parse_json(&path, now)?;
-            if existing.is_none() && registration.is_none() {
-                return Err(format!(
-                    "{} was removed meanwhile; nothing to remove",
-                    path.display()
-                )
-                .into());
-            }
-            let (planned, _) =
-                plan_file(existing).map_err(|e| format!("{}: {e}", path.display()))?;
-            hooks::json_bytes(&planned)
-        };
-        plans.push(FilePlan {
-            path: files.hooks.clone(),
-            planned: Planned::Json(existing, planned, None),
-            original,
-            replan: Box::new(replan),
-            remove: hooks_remove(vendor),
-        });
+        let native = grok.as_ref().filter(|_| vendor == Vendor::ClaudeCode);
+        for (hook_path, is_grok) in std::iter::once((files.hooks.clone(), false))
+            .chain(native.map(|dir| (hooks::grok::hooks_path(dir), true)))
+        {
+            let plan_file = move |existing: Option<serde_json::Value>| {
+                if is_grok {
+                    return Ok((hooks::grok::plan(existing, registration)?, None));
+                }
+                let planned = hooks::plan_user_for(vendor, existing, registration)?;
+                if vendor == Vendor::ClaudeCode {
+                    user_install::plan_status_line(planned, status_line).map_err(Into::into)
+                } else {
+                    Ok((planned, None))
+                }
+            };
+            let (file, note) = plan::hook_file(hook_path, hooks_remove(vendor), plan_file)?;
+            plans.push(file);
+            notes.extend(note);
+        }
         let original = crate::fs::settings_file::read_bytes(&files.mcp)?;
         match vendor {
             Vendor::ClaudeCode => match hooks::parse_json(&files.mcp, original.as_deref())? {
@@ -816,7 +802,23 @@ pub fn user_install(
             .iter()
             .for_each(|note| println!("{}", brand::literal(note)));
     }
+    if install && matches!(mode, Mode::DryRun | Mode::Apply) {
+        show_grok_import(&home);
+    }
     Ok(changed)
+}
+
+fn show_grok_import(home: &UserHome) {
+    use crate::install::{Vendor, grok};
+    if let Some(dir) = grok::home(&home.home, home.env_path("GROK_HOME"))
+        && let Some((off, finding)) = grok::import_finding(
+            &home.files(Vendor::ClaudeCode).hooks,
+            &dir,
+            home.env_value("GROK_CLAUDE_HOOKS_ENABLED").as_deref(),
+        )
+    {
+        println!("{} {finding}", if off { "ok" } else { "warning" });
+    }
 }
 
 /// Starts a coordinator for `state_dir` if none runs and no login service is
@@ -995,6 +997,7 @@ fn setup_plan(
         std::time::Instant::now() + std::time::Duration::from_millis(500),
     );
     if files == 0 && !service_changes && running {
+        show_grok_import(&home);
         if !guided {
             println!("Already set up; nothing to change.");
             next_steps();
@@ -1009,22 +1012,15 @@ fn setup_plan(
             println!(
                 "Not run from a terminal and no --yes, so nothing was changed. Run `langspan setup --yes` to apply this plan."
             );
+            show_grok_import(&home);
             return Ok(PlanResult::Cancelled);
         }
-        let prompt = if guided {
-            "Apply these changes? [Y/n] (f lists files)"
-        } else {
-            "Set this up? [Y/n]"
-        };
-        let approved = if matches!(guide, Some(Guide::Inline)) {
-            inline::approve(options)?
-        } else if confirmed(prompt, guided.then_some(&*options))? {
-            PlanResult::Applied
-        } else {
-            PlanResult::Cancelled
-        };
+        let approved = approve_setup(options, guide)?;
         if approved != PlanResult::Applied {
             println!("Nothing was changed.");
+            if approved == PlanResult::Cancelled {
+                show_grok_import(&home);
+            }
             return Ok(approved);
         }
     }
@@ -1068,12 +1064,33 @@ fn setup_plan(
             plan::show_start(outcome, &state_dir, guided);
         }
     }
-    if !guided {
+    if guided {
+        show_grok_import(&home);
+    } else {
         println!("langspan doctor:");
         doctor(&state_dir, None, &home, false)?;
         next_steps();
     }
     Ok(PlanResult::Applied)
+}
+
+fn approve_setup(
+    options: &BTreeMap<String, String>,
+    guide: Option<Guide>,
+) -> Result<PlanResult, crate::Error> {
+    if matches!(guide, Some(Guide::Inline)) {
+        return inline::approve(options);
+    }
+    let prompt = if guide.is_some() {
+        "Apply these changes? [Y/n] (f lists files)"
+    } else {
+        "Set this up? [Y/n]"
+    };
+    if confirmed(prompt, guide.map(|_| options))? {
+        Ok(PlanResult::Applied)
+    } else {
+        Ok(PlanResult::Cancelled)
+    }
 }
 
 fn confirmed(

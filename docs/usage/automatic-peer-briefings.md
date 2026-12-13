@@ -462,6 +462,7 @@ files the session works on or has read mention.
 | Host | Between-step delivery | Mechanism |
 | --- | --- | --- |
 | Claude Code | Yes | A command hook with `"asyncRewake": true` runs in the background; when it exits with code 2, Claude Code wakes the model and shows the hook's stderr as a system reminder ([hooks reference](https://code.claude.com/docs/en/hooks), command hook fields). |
+| Grok Build | No: the next hook's briefing | Grok runs every hook in the foreground. Its hooks guide lists `async` and `asyncRewake` as unsupported. |
 | Codex | No: the next hook's briefing | Its [hooks](https://developers.openai.com/codex/hooks) run at a session's start, a prompt, a tool call and a reply's end; LangSpan uses no background hook there. |
 | Cursor | No: the next hook's briefing | Its [hooks](https://cursor.com/docs/agent/hooks) run at a session's start, a prompt and a tool call ([ADR 0032](../adr/0032-cursor-adapter.md)). |
 | Antigravity | No: the next hook's briefing | Its [hooks](https://antigravity.google/docs/hooks/) run at a session's start, an invocation and a tool call ([ADR 0035](../adr/0035-antigravity-adapter.md)). |
@@ -483,6 +484,13 @@ For Claude Code, `install` and `hooks install claude-code` add a second entry
 to LangSpan's `UserPromptSubmit` group: the prompt hook's own command with
 `--mode between-steps`, `"asyncRewake": true` and a `timeout` of 1,260
 seconds. Install again to add it to an existing install.
+
+When Grok Build is present, the user install also writes
+`~/.grok/hooks/langspan.json` without the watcher. Grok sets `GROK_HOOK_EVENT`
+for every hook. LangSpan's imported Claude Code hook drains stdin and exits, so only
+the native entry acts. LangSpan never edits `~/.grok/config.toml`. When Grok
+still imports Claude Code hooks, setup and doctor print the `[compat.claude]`
+setting `hooks = false` as an option. Leaving import on passes this check.
 
 ```mermaid
 sequenceDiagram

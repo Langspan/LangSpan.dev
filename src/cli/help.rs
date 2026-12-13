@@ -652,7 +652,7 @@ Usage: langspan --help
   changes WORKSPACE [--after SEQ] [--limit N]
                                  Read disk and local-branch observations and scan freshness
   request JSON                   Send a complete version 3 request envelope
-  hook claude-code|codex|cursor|antigravity|hermes [--event NAME]
+  hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--caller grok]
        [--workspace ID --root DIR]
                                  PreToolUse/PostToolUse(Failure) adapter for Edit,
                                  Write, MultiEdit, NotebookEdit, Read, Grep and Bash

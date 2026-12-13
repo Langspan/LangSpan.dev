@@ -267,6 +267,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--mcp-tools", Some("all")),
     ("--wait-ms", Some("100")),
     ("--max-hops", Some("2")),
+    ("--caller", Some("grok")),
     ("--mode", Some("between-steps")),
     ("--outline-reads", Some("on")),
     ("--usage", Some("on")),

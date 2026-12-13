@@ -7,6 +7,7 @@
 
 pub(crate) mod agy;
 pub(crate) mod binary_version;
+pub(crate) mod grok;
 pub mod guidance;
 pub(crate) mod hermes_profile;
 mod plan;

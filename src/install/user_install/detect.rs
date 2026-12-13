@@ -38,12 +38,14 @@ impl UserHome {
         self.explicit
     }
 
+    pub(crate) fn env_value(&self, name: &str) -> Option<std::ffi::OsString> {
+        (!self.explicit).then(|| std::env::var_os(name)).flatten()
+    }
+
     /// A path from the environment variable `name`, unless the home was
     /// named with `--home` or the variable is empty.
     pub(crate) fn env_path(&self, name: &str) -> Option<PathBuf> {
-        (!self.explicit)
-            .then(|| std::env::var_os(name))
-            .flatten()
+        self.env_value(name)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     }

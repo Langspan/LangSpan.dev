@@ -366,10 +366,14 @@ pub fn findings(
             note(ok, text);
         }
     }
+    if std::env::var_os("GROK_HOOK_EVENT").is_some_and(|event| !event.is_empty()) {
+        note(true, "warning: GROK_HOOK_EVENT is set. Unset it before starting Claude Code so LangSpan's hooks can run.".into());
+    }
     let user_level = user_level_findings(state_dir, home, in_use.as_ref(), &mut binaries)?;
     for (ok, text) in user_level
         .into_iter()
         .chain(hermes_finding(state_dir, home))
+        .chain(grok_findings(home))
         .chain(state_split::finding(home))
     {
         note(ok, text);
@@ -915,6 +919,48 @@ fn version_findings(
         findings.push(finding);
     }
     findings
+}
+
+fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
+    use crate::install::{self, Vendor, grok};
+    let Some(dir) = grok::home(&home.home, home.env_path("GROK_HOME")) else {
+        return Vec::new();
+    };
+    let path = grok::hooks_path(&dir);
+    let location = path.display();
+    let native = match install::read(&path) {
+        Ok(Some(settings))
+            if install::missing_events(Vendor::ClaudeCode, &settings, grok::managed)
+                .into_iter()
+                .all(|event| !grok::supports_event(event)) =>
+        {
+            (true, format!("grok: LangSpan's hooks are in {location}"))
+        }
+        Ok(_) => (
+            false,
+            format!("grok: LangSpan's hooks are not in {location}; run langspan install --apply"),
+        ),
+        Err(error) => (false, format!("grok: {error}")),
+    };
+    std::iter::once(native)
+        .chain(
+            grok::import_finding(
+                &home.files(Vendor::ClaudeCode).hooks,
+                &dir,
+                home.env_value("GROK_CLAUDE_HOOKS_ENABLED").as_deref(),
+            )
+            .map(|(off, text)| {
+                (
+                    true,
+                    if off {
+                        text
+                    } else {
+                        format!("warning: {text}")
+                    },
+                )
+            }),
+        )
+        .collect()
 }
 
 /// The Hermes agent's install, when its profile holds LangSpan's block

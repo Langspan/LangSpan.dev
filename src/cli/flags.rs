@@ -122,6 +122,7 @@ const COMMANDS: &[Flags] = &[
             "--workspace",
             "--root",
             "--mode",
+            "--caller",
             "--ttl-ms",
             "--budget-ms",
             "--prompt-summary",

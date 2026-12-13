@@ -59,7 +59,15 @@ const TERMS: &[(&str, &str, usize)] = &[
     ("fairly", "nothing: cut the hedge or give the number", 1),
 ];
 
-const PROPER_NOUNS: &[&str] = &["Claude", "Code", "Cursor", "Codex", "Antigravity"];
+const PROPER_NOUNS: &[&str] = &[
+    "Claude",
+    "Code",
+    "Cursor",
+    "Codex",
+    "Antigravity",
+    "Grok",
+    "Build",
+];
 
 const TITLE_CASE_HEADINGS: usize = 9;
 
@@ -364,6 +372,8 @@ fn headings_links_and_urls_are_found() {
     assert!(title_case("Agentic Workflows Router"));
     assert!(!title_case("Use the Claude Code plugin"));
     assert!(!title_case("LangSpan with Claude Code"));
+    assert!(!title_case("ADR 0066: Grok Build's native hooks"));
+    assert!(title_case("Grok Build Native Hooks Guide"));
     assert!(vague_link("click here"));
     assert!(vague_link("https://example.com"));
     assert!(!vague_link("the install guide"));

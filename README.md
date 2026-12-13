@@ -119,6 +119,8 @@ You can coordinate sessions you open yourself with any host in this table. The s
 
 A Codex member needs a sandbox that lets it reach LangSpan's socket; the picker warns when Codex's sandbox may block it. [Starting a swarm](docs/usage/start-a-swarm.md) covers each host's lead and member limits.
 
+Grok Build gets native hooks without the between-steps watcher.
+
 <a id="limits"></a>
 
 ## Limits
