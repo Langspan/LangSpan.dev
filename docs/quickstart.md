@@ -1,7 +1,9 @@
 # Quickstart
 
-**For:** a developer who has Claude Code, Codex or the Antigravity CLI and
-wants to see LangSpan coordinate several agents on one task.
+**For:** a developer who has Claude Code, Codex, Cursor or the Antigravity
+CLI and wants to see LangSpan coordinate several agents on one task. A swarm
+starts Claude Code, Codex or Antigravity; Cursor works with
+[two sessions you open yourself](#two-sessions-you-open-yourself).
 **Covers:** installing LangSpan, connecting your agent, starting a swarm,
 seeing a refused edit and landing the result. It is the long version of the
 README's quickstart.
@@ -13,7 +15,8 @@ step 3.
 
 ## 1. Install
 
-From the Git checkout where your agents will work, run:
+Close Claude Code first: setup writes `~/.claude.json`, and a running Claude
+Code can overwrite it. From the Git checkout where your agents will work, run:
 
 ```shell
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh

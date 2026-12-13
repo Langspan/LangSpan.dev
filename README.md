@@ -107,13 +107,13 @@ The terminal interface, hooks, CLI, and MCP tools use the same local coordinator
 
 <a id="supported-agents"></a>
 
-You can coordinate sessions you open yourself with any host in this table. The swarm picker starts Claude Code, Codex and Antigravity, and warns when the host's version isn't one a swarm was recorded on.
+You can coordinate sessions you open yourself with any host in this table. The swarm picker starts Claude Code, Codex and Antigravity, and warns when the host's version has no recorded evidence.
 
 | Host | Coordination | Swarm picker |
 | --- | --- | --- |
-| [Claude Code](docs/hosts/claude-code.md) | Hooks and briefings. [Recorded swarm on macOS](docs/evidence/swarm-claude-code/README.md) | Lead or member, recorded on 2.1.337 |
-| [Codex](docs/hosts/codex.md) | Requires enabled, trusted hooks. [Recorded swarm with Codex CLI 0.174.0](docs/evidence/swarm-host-codex/README.md) | Lead or member, recorded on 0.174.0 |
-| [Antigravity](docs/hosts/antigravity.md) | CLI edits verified on `agy` 1.5.14, with [limits](docs/usage/connect-a-native-agent.md#antigravity) | Lead or member, recorded on `agy` 1.5.25; joins at its first prompt |
+| [Claude Code](docs/hosts/claude-code.md) | Hooks and briefings. [Recorded swarm on macOS](docs/evidence/swarm-claude-code/README.md) | Lead or member; native swarm run on 2.1.337 |
+| [Codex](docs/hosts/codex.md) | Requires enabled, trusted hooks. [Recorded swarm with Codex CLI 0.174.0](docs/evidence/swarm-host-codex/README.md) | Lead or member; native swarm run on 0.174.0 |
+| [Antigravity](docs/hosts/antigravity.md) | CLI edits verified on `agy` 1.5.14, with [limits](docs/usage/connect-a-native-agent.md#antigravity) | Lead or member; join evidence on `agy` 1.5.25, where it joins at its first prompt |
 | [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Not offered |
 | [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Not offered |
 

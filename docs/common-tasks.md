@@ -20,8 +20,10 @@ langspan swarm start --lead claude-code --with codex
 ```
 
 Each pane runs `claude-code`, `codex` or `antigravity`, up to four in all.
-Give the task to the lead in its pane. The lead splits the work into tasks;
-to see them, run `langspan task list --session SESSION`.
+Give the task to the lead in its pane. The lead splits the work into tasks,
+and the terminal interface's Swarm section lists them. From a shell, run
+`langspan task list --session SESSION` with a member's session ID, which
+`langspan status` lists.
 [Start a swarm](usage/start-a-swarm.md) covers the requirements, layouts and
 each host's limits as a lead.
 
