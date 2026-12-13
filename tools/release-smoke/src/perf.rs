@@ -15,12 +15,30 @@ pub struct Ceiling {
     pub enforced: bool,
 }
 
+/// `Wall` records each run's real elapsed time. `Fixed` records every timed run
+/// as the given duration so a test decides what was measured. Commands still run and must succeed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clock {
+    Wall,
+    Fixed(Duration),
+}
+
+impl Clock {
+    fn read(self, elapsed: Duration) -> Duration {
+        match self {
+            Self::Wall => elapsed,
+            Self::Fixed(duration) => duration,
+        }
+    }
+}
+
 pub struct Options {
     pub candidate: PathBuf,
     pub gate_checks: Option<PathBuf>,
     pub fixture: PathBuf,
     pub ceilings: PathBuf,
     pub runs: usize,
+    pub clock: Clock,
 }
 
 pub struct Measured {
@@ -175,12 +193,13 @@ pub fn gate_fixture(sandbox: &Sandbox, root: &Path) -> Result<(), String> {
 fn samples(
     sandbox: &Sandbox,
     runs: usize,
+    clock: Clock,
     mut make: impl FnMut() -> std::process::Command,
 ) -> Result<(Duration, Vec<Duration>), String> {
-    let first = sandbox.ok(&mut make(), QUICK)?.elapsed;
+    let first = clock.read(sandbox.ok(&mut make(), QUICK)?.elapsed);
     let mut rest = Vec::with_capacity(runs);
     for _ in 0..runs {
-        rest.push(sandbox.ok(&mut make(), QUICK)?.elapsed);
+        rest.push(clock.read(sandbox.ok(&mut make(), QUICK)?.elapsed));
     }
     Ok((first, rest))
 }
@@ -202,7 +221,7 @@ pub fn measure(options: &Options) -> Result<Measured, String> {
         fs::create_dir_all(&bin).map_err(|error| format!("create {}: {error}", bin.display()))?;
         let langspan = bin.join("langspan");
         copy(&options.candidate, &langspan)?;
-        let (first, runs) = samples(&sandbox, options.runs, || {
+        let (first, runs) = samples(&sandbox, options.runs, options.clock, || {
             let mut command = sandbox.command(&langspan, &sandbox.home);
             command.arg("--version");
             command
@@ -216,7 +235,7 @@ pub fn measure(options: &Options) -> Result<Measured, String> {
             Some(gate_checks) => {
                 let root = sandbox.base.join("gate-fixture");
                 gate_fixture(&sandbox, &root)?;
-                let (_, runs) = samples(&sandbox, options.runs, || {
+                let (_, runs) = samples(&sandbox, options.runs, options.clock, || {
                     let mut command = sandbox.command(gate_checks, &root);
                     command.args(["ratchets", "--check", "."]);
                     command
@@ -229,7 +248,7 @@ pub fn measure(options: &Options) -> Result<Measured, String> {
             ),
         }
         crate::upgrade::unpack_store(&sandbox, &options.fixture)?;
-        let (_, runs) = samples(&sandbox, options.runs, || {
+        let (_, runs) = samples(&sandbox, options.runs, options.clock, || {
             let mut command = sandbox.command(&langspan, &sandbox.home);
             command.arg("replay");
             command
