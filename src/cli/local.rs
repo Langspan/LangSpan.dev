@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-fn root_dir(options: &mut BTreeMap<String, String>) -> Result<PathBuf, langspan::Error> {
+pub(crate) fn root_dir(options: &mut BTreeMap<String, String>) -> Result<PathBuf, langspan::Error> {
     match options.remove("--root") {
         Some(root) => Ok(PathBuf::from(root)),
         None => Ok(std::env::current_dir()?),

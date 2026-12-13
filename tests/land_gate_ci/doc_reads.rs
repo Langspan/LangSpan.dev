@@ -168,3 +168,57 @@ fn prunable_agent_docs_are_optional_inputs_and_required_inputs_stay_required() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn tool_count_reads_whichever_terminal_ui_exists_and_nothing_undeclared() {
+    let root = super::support::scratch_dir("ls-ui-reads");
+    let old_ui = ["src/cli/live.rs", "src/dashboard/dashboard.html"];
+    let listed = doc_read_set()
+        .args(["--required", "langspan::tool_count_in_docs"])
+        .output()
+        .unwrap();
+    assert!(listed.status.success(), "{listed:?}");
+    for rel in String::from_utf8(listed.stdout).unwrap().lines() {
+        let path = root.join(rel);
+        if old_ui.contains(&rel) {
+            continue;
+        }
+        if Path::new(rel).extension().is_some() {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, rel).unwrap();
+        } else {
+            fs::create_dir_all(&path).unwrap();
+        }
+    }
+    let new_ui = ["src/tui.rs", "src/tui/flow.rs"];
+    for source in new_ui.iter().chain(&["src/undeclared.rs"]) {
+        let path = root.join(source);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
+    }
+    let run = |input: &str| {
+        doc_read_set()
+            .args(["/bin/cat", input])
+            .env("NEXTEST_BINARY_ID", "langspan::tool_count_in_docs")
+            .current_dir(&root)
+            .output()
+            .unwrap()
+    };
+    for source in new_ui {
+        let read = run(source);
+        assert!(read.status.success(), "{read:?}");
+        assert_eq!(read.stdout, source.as_bytes());
+    }
+    let refused = run("src/undeclared.rs");
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("Operation not permitted"));
+    for source in old_ui {
+        let path = root.join(source);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
+        let read = run(source);
+        assert!(read.status.success(), "{read:?}");
+        assert_eq!(read.stdout, source.as_bytes());
+    }
+    fs::remove_dir_all(root).unwrap();
+}
