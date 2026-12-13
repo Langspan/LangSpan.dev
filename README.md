@@ -105,12 +105,12 @@ The terminal interface, hooks, CLI, and MCP tools use the same local coordinator
 
 ## WCP commands
 
-- `langspan session list` lists sessions and their live lease counts.
-- `langspan session show ID` shows the session's intent and leases.
-- `langspan claim PATH... --session ID --request-id KEY` acquires an exclusive lease.
-- `langspan release PATH... --session ID` releases every matching lease in full.
-- `langspan handoff SESSION TEXT [PATH...] --request-id KEY` leaves a note for the next session.
-- `langspan gate status [OID] [--root DIR]` reads check receipts for the commit's tree.
+- `langspan session list` lists sessions and lease counts.
+- `langspan session show ID` shows intent and leases.
+- `langspan claim` holds paths exclusively.
+- `langspan release` ends matching leases.
+- `langspan handoff` leaves a session note.
+- `langspan gate status` reads commit-tree check receipts.
 
 ## Hosts
 

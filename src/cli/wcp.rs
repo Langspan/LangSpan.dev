@@ -52,7 +52,7 @@ fn session_row<'a>(state: &State, s: &'a langspan_core::Session) -> SessionRow<'
         } else {
             "earlier"
         },
-        live_lease_count: live(&state, &s.session_id).count(),
+        live_lease_count: live(state, &s.session_id).count(),
     }
 }
 
