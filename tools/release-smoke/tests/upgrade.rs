@@ -246,6 +246,7 @@ fn a_ceiling_below_the_measured_time_fails_and_record_only_passes() {
         fixture: default_fixture(),
         ceilings,
         runs: 3,
+        clock: perf::Clock::Fixed(Duration::from_millis(16)),
     };
     let measured = perf::measure(&options(tight)).unwrap();
     assert!(
@@ -256,7 +257,13 @@ fn a_ceiling_below_the_measured_time_fails_and_record_only_passes() {
         "{:?}",
         measured.over
     );
-    let recorded = perf::measure(&options(perf::default_ceilings())).unwrap();
+    let record_only = dir.join("record_only.tsv");
+    std::fs::write(
+        &record_only,
+        "startup\t0\trecord-only\nreplay\t0\trecord-only\n",
+    )
+    .unwrap();
+    let recorded = perf::measure(&options(record_only)).unwrap();
     assert!(recorded.over.is_empty(), "{:?}", recorded.over);
     assert_eq!(
         recorded
