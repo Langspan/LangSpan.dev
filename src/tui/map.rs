@@ -8,7 +8,7 @@ use ratatui::{
 use super::{
     model::{App, Fixture, State, Worker},
     progress::host,
-    shell::{column, panel, put, rows, truncate_middle, width},
+    shell::{column, panel, put, rows, truncate_end, truncate_middle, width},
 };
 
 fn is_root(data: &Fixture, id: usize) -> bool {
@@ -46,6 +46,12 @@ fn node(app: &App, area: Rect, ids: &[usize], pos: usize) -> Option<Line<'static
     let data = app.data();
     let id = *ids.get(pos)?;
     let worker = data.workers.get(id)?;
+    let connector = worker.wait.map_or("", |_| "──✗ ");
+    let tail = suffix(worker, area.width < 60);
+    let name = host(worker, false);
+    let glyph = app.palette.state_glyph(&app.motion, id, worker.state);
+    let badge = width(&format!("[{} {name}] ", glyph.content));
+    let fixed = 6 + width(connector) + badge + width(tail) + width(worker.file).min(12);
     let prefix = worker.wait.map_or_else(String::new, |edge| {
         let sibling = ids.get(pos + 1).is_some_and(|&next| {
             data.workers
@@ -54,13 +60,9 @@ fn node(app: &App, area: Rect, ids: &[usize], pos: usize) -> Option<Line<'static
                 .is_some_and(|e| e.owner == edge.owner)
         });
         let branch = if sibling { "├─" } else { "└─" };
-        format!("  {branch} {} ", edge.relation.label())
+        let room = usize::from(area.width).saturating_sub(fixed);
+        format!("  {branch} {} ", truncate_end(&edge.relation.label(), room))
     });
-    let connector = worker.wait.map_or("", |_| "──✗ ");
-    let tail = suffix(worker, area.width < 60);
-    let name = host(worker, false);
-    let glyph = app.palette.state_glyph(&app.motion, id, worker.state);
-    let badge = width(&format!("[{} {name}] ", glyph.content));
     let used = width(&prefix) + width(connector) + badge + width(tail);
     let path = truncate_middle(worker.file, usize::from(area.width).saturating_sub(used));
     let name = match is_root(data, id) {
