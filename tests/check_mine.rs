@@ -2,11 +2,11 @@
 
 mod support;
 
-use serde_json::json;
-use std::{fs, path::Path, process::Output};
 use rustix::process::{Pid, Signal, getpgid, getpgrp, kill_process, kill_process_group};
+use serde_json::json;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
+use std::{fs, path::Path, process::Output};
 use support::{
     alive, coordinator, git, hook_call, langspan_executable, private_dir, scratch_dir, wait_for,
     wait_until,
@@ -235,7 +235,10 @@ fn check_mine_runs_against_only_the_callers_lines_and_leaves_the_checkout() {
 
 fn assert_tree_removed(output: &str) {
     let tree = output.lines().next_back().unwrap_or("").trim();
-    assert!(tree.starts_with('/'), "the command did not print its tree:\n{output}");
+    assert!(
+        tree.starts_with('/'),
+        "the command did not print its tree:\n{output}"
+    );
     assert!(
         !Path::new(tree).exists(),
         "the temporary tree was left behind: {tree}"
@@ -323,14 +326,18 @@ fn interrupt_removes_the_tree(signal: Signal, code: i32) {
     run.group = Some(group);
     run.tree = Some(Path::new(&tree).to_path_buf());
     kill_process(Pid::from_child(run.langspan.as_mut().unwrap()), signal).unwrap();
-    let status = wait_for("langspan to exit after the signal", Duration::from_secs(10), || {
-        run.langspan
-            .as_mut()
-            .unwrap()
-            .try_wait()
-            .unwrap()
-            .ok_or_else(|| "still running".to_owned())
-    });
+    let status = wait_for(
+        "langspan to exit after the signal",
+        Duration::from_secs(10),
+        || {
+            run.langspan
+                .as_mut()
+                .unwrap()
+                .try_wait()
+                .unwrap()
+                .ok_or_else(|| "still running".to_owned())
+        },
+    );
     let mut stderr = String::new();
     if let Some(mut err) = run.langspan.as_mut().unwrap().stderr.take() {
         use std::io::Read;
@@ -345,10 +352,14 @@ fn interrupt_removes_the_tree(signal: Signal, code: i32) {
         !Path::new(&tree).exists(),
         "the temporary tree was left behind: {tree}"
     );
-    wait_until("the command's process group to end", Duration::from_secs(5), || {
-        !alive(pid)
-            && rustix::process::test_kill_process_group(group) == Err(rustix::io::Errno::SRCH)
-    });
+    wait_until(
+        "the command's process group to end",
+        Duration::from_secs(5),
+        || {
+            !alive(pid)
+                && rustix::process::test_kill_process_group(group) == Err(rustix::io::Errno::SRCH)
+        },
+    );
     let leaked = fs::read_dir(work.join(".git"))
         .unwrap()
         .filter_map(Result::ok)

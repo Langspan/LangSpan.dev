@@ -90,7 +90,12 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
     {
         return langspan::cli::setup::guide::interactive(input.get(1), true).map(Some);
     }
-    if input.is_empty() || input.iter().any(|v| v == "--help" || v == "-h") {
+    if input.is_empty()
+        || input
+            .iter()
+            .take_while(|word| word.as_str() != "--")
+            .any(|word| word == "--help" || word == "-h")
+    {
         print!("{HELP}");
         return Ok(Some(0));
     }
