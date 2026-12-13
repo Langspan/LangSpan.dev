@@ -80,6 +80,10 @@ During each trial pin the candidate, follower and supervisor binaries, restart p
 
 Retain the supported dashboard routes and fourteen embedded assets pending the owner's browser, phone and benchmark Replay decision. The table identifies the TUI replacements, the shared readers and the cost of each remaining operation. [Dashboard retirement](dashboard-retirement.md)
 
+## Decisions of 13 December 2026
+
+The owner decided to replace every browser and legacy terminal UI with one TUI rooted at `src/tui.rs` and `src/tui/` in the `interface` layer. Because the new TUI builds behind its CLI entry switch before the web dashboard (`src/dashboard.rs` and `src/dashboard/`) is deleted, `scripts/ratchets/src-top-level.tsv` carries a temporary +1 exception (`30` to `31` for `src_top_level_modules` and `namespace_rows`). Deleting `dashboard` in the UI-retirement slice restores both ceilings to `30` via `ratchets --tighten scripts/ratchets/src-top-level.tsv` and removes the temporary exception note.
+
 ## Adapter and binary inventory at the original baseline
 
 Paths in this historical table are relative to `src/`. The decisions and branch summary above give each new home. Combine the directory with each filename. Open the capability's `.rs` file or its `mod.rs` for its entry. For example, a native hook starts in `hook`, asks the core to decide through the client and daemon, and receives the reply after the store commits the events and receipt. A person reading the result starts in `cli/render.rs`. [Module layers and dependency direction](../architecture.md#module-map)
