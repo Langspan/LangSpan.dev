@@ -8,10 +8,26 @@ use crate::dashboard::terminal::ago;
 use ratatui::{
     Frame,
     layout::Rect,
-    style::Style,
+    style::{Color, Style},
     text::{Line, Span},
     widgets::Paragraph,
 };
+
+fn sweep(text: &str, now_ms: u64) -> Vec<Span<'static>> {
+    let count = text.chars().count().max(1) as f64;
+    let phase = (now_ms % 2000) as f64 / 2000.0;
+    let centre = phase * (count + 12.0) - 6.0;
+    text.chars()
+        .enumerate()
+        .map(|(i, c)| {
+            let distance = (i as f64 - centre).abs();
+            let glow = (1.0 - distance / 6.0).clamp(0.0, 1.0);
+            let shade = (130.0 + 90.0 * glow).round() as u8;
+            let colour = Color::Rgb(shade, shade, shade);
+            Span::styled(c.to_string(), Style::new().fg(colour))
+        })
+        .collect()
+}
 
 /// The spans of time the section can show, narrowest first.
 pub(super) const WINDOWS: [u64; 6] = [
@@ -244,12 +260,7 @@ pub(super) fn draw(
             .last()
             .is_some_and(|c| now_ms.saturating_sub(c.last_ms) <= WORKING_MS);
         if working && !current && t.blend {
-            spans.extend(super::logo::sweep(
-                &label,
-                [232, 230, 224],
-                [216, 120, 89],
-                crate::store::wall_now_ms(),
-            ));
+            spans.extend(sweep(&label, crate::store::wall_now_ms()));
         } else {
             spans.push(Span::styled(label, style));
         }
