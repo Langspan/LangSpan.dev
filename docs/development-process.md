@@ -65,3 +65,33 @@ If the runner or the network caused the failure, rerun the failed jobs. Then run
 ## Metrics
 
 Review the DORA, flow and quality metrics in each status report: deployment frequency, lead time, change failure rate, time to restore, throughput, cycle time, work in progress, aging, CI feedback time, [person-touches per merged change](usage/person-touches-per-merged-change.md), bugs per feature, escaped defects, flaky tests and open review follow-ups.
+
+### Proof of autonomy
+
+Four figures measure how much of the path from merged pull request to published `@latest` release runs without routine owner action. They narrow the [product scorecard](factory/scorecard.md) measures [Issue to release](factory/scorecard.md) (which starts at issue creation and records branch, tag, promotion mapping and verified installation) and [Human intervention](factory/scorecard.md) (which counts every clarification, manual relay, correction and approval decision per attempted feature). A TWO-WAY pull request changes no `.github/workflows/` file, no path in `.langspan/promotion.json` (`hosted_policy`), and no other ONE-WAY door defined in [Gates](engineering.md#gates).
+
+| Figure | Definition | Data source |
+| --- | --- | --- |
+| Merged-PR-to-`@latest` lead time (median / max) | Elapsed time from each merged non-release pull request's `mergedAt` on `main` to the npm publication time of the first verified `@latest` release (`X.Y.Z`, excluding `-next.*`) whose `vX.Y.Z` tag contains `mergeCommit.oid` (`git merge-base --is-ancestor`). Narrows [Issue to release](factory/scorecard.md). | `gh pr list --state merged --base main` (`number`, `mergedAt`, `mergeCommit`, `headRefName`) and `npm view langspan time --json` |
+| Human approvals per merged TWO-WAY PR | Human approvals divided by merged non-release TWO-WAY pull requests in the train window. Narrows [Human intervention](factory/scorecard.md). | `gh pr list --state merged --base main` (`number`, `mergedAt`, `mergedBy`, `reviews`, `files`, `headRefName`) classified against `.langspan/promotion.json` (`hosted_policy`) and `.github/workflows/` |
+| Train-merged `@latest` releases per week | Published `@latest` (`X.Y.Z`) releases per 7-day week whose release pull request (`headRefName == "release-please--branches--main--components--langspan"`) was merged by the release automation actor from [`latest-train.yml`](../.github/workflows/latest-train.yml) rather than a user account. | Release pull request merge actors from `gh pr list --state merged --base main --head release-please--branches--main--components--langspan` (`number`, `mergedAt`, `mergedBy`), `latest-train.yml` `promote` runs and `npm view langspan time --json` |
+| Longest owner wait gating a train | Maximum elapsed time a train waited on an owner gate: from a ONE-WAY pull request's ready time (required checks green and cross-harness review approved) to its `mergedAt`, plus any owner-gated pause (`@next paused`, `@latest train paused` or `release-blocker`). | ONE-WAY ready timestamps (train ready log or PR check and review completion times), `gh pr list --state merged` (`mergedAt`) and pause-issue open and close times |
+
+**What counts as a human approval.** On a merged non-release TWO-WAY pull request, count each `APPROVED` review submitted by a user account (`reviews[].state == "APPROVED"` where the author is a human `User`, not a bot or GitHub App) and count `1` when a user account merges the pull request (`mergedBy.is_bot == false`). Bot and app actors (`app/langspan-agent`, `app/langspan-automation`, `langspan-reviewer[bot]`) do not count. For broader owner touches (reviews, comments, commits and `needs-owner` labels), see [person-touches per merged change](usage/person-touches-per-merged-change.md).
+
+Collect the read-only GitHub and npm inputs with:
+
+```sh
+gh pr list -R Langspan/LangSpan.dev --state merged --base main --limit 100 \
+  --search "merged:>=2026-12-12" \
+  --json number,title,headRefName,mergedAt,mergedBy,mergeCommit,reviews,files
+npm view langspan time --json
+```
+
+Join each non-release `mergeCommit.oid` to its first containing `vX.Y.Z` tag with `git merge-base --is-ancestor`, read release pull request merge actors from rows with `headRefName == "release-please--branches--main--components--langspan"`, and pair ONE-WAY `mergedAt` values with each ONE-WAY pull request's ready timestamp (from the train ready log or `gh pr view NUMBER --json statusCheckRollup,reviews`). When an input or full window is missing, record `unobserved`; zero requires observing the entire stated window ([product scorecard](factory/scorecard.md)).
+
+| Train | Window | Merged-PR-to-`@latest` lead time (median / max) | Human approvals / merged TWO-WAY PR | Train-merged `@latest` releases / week | Longest owner wait gating a train |
+| --- | --- | --- | --- | --- | --- |
+| 0 | `v0.59.2..v0.60.0` (2026-12-12 to 2026-12-13) | unobserved | 0.63 (5 / 8) | unobserved | unobserved |
+
+Train 0 (`v0.59.2..v0.60.0`, 2026-12-12 to 2026-12-13) merged 16 non-release pull requests on `main` (8 ONE-WAY and 8 TWO-WAY: `#1493`, `#1496`, `#1498`, `#1504`, `#1506`, `#1508`, `#1509`, `#1512`), with 1 user `APPROVED` review (`#1496`) and 4 user merges (`#1493`, `#1496`, `#1504`, `#1509`). Lead time is `unobserved` because `npm view langspan time` was not queried in that capture. Train-merged `@latest` releases per week is `unobserved` because `latest-train.yml` landed in `#1484` on 2026-12-12 (under 7 days observed; `v0.60.0` `#1495` was user-merged). Longest owner wait is `unobserved` because ONE-WAY ready timestamps were not logged for train 0.
