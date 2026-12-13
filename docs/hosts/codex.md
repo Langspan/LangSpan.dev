@@ -64,14 +64,18 @@ Run:
 langspan doctor
 ```
 
-Look for three `ok` lines for Codex. From a development build of 0.16.2,
-with the home directory shown as `~`:
+With trusted user-level hooks, look for lines like these:
 
 ```text
 ok codex: the LangSpan skill is installed and up to date in ~/.codex/AGENTS.md.
-ok codex: user-level hooks installed in ~/.codex/hooks.json for 6 event(s), state directory ~/.local/state/langspan. Codex runs them only after you review and trust them with /hooks.
+ok codex: user-level hooks installed in ~/.codex/hooks.json for 6 event(s), state directory ~/.local/state/langspan.
 ok codex: MCP server `langspan` registered in ~/.codex/config.toml, state directory ~/.local/state/langspan.
 ```
+
+Doctor compares each LangSpan hook in the project and user hook files with
+its recorded trust hash in the user's Codex config. If a hash is stale or
+missing, follow the `FIX codex: hook trust` line. Open Codex at the indicated
+checkout and review the affected hooks with `/hooks`.
 
 Then start Codex in a Git repository, send a prompt, and run
 `langspan status`: it lists the workspace and the session.

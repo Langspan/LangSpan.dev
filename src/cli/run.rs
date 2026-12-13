@@ -16,6 +16,21 @@ use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup, user_inst
 use langspan::install::user_install::detect::UserHome;
 use std::path::PathBuf;
 
+#[path = "wcp.rs"]
+mod wcp;
+
+fn run_live(
+    state_dir: &std::path::Path,
+    options: &std::collections::BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    no_unused_options(options)?;
+    if json {
+        return Err("Use langspan in a terminal or langspan status --json for a snapshot.".into());
+    }
+    langspan::cli::live::run(state_dir)
+}
+
 fn run_doctor(
     state_dir: &std::path::Path,
     rest: &[&str],
@@ -44,6 +59,8 @@ mod option_matrix;
 mod option_table;
 #[path = "swarm.rs"]
 mod swarm;
+#[path = "run/watch.rs"]
+mod watch;
 
 fn setup_command(
     options: &mut std::collections::BTreeMap<String, String>,
@@ -185,6 +202,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
                 json,
             );
         }
+        ["watch"] => return watch::run(&state_dir, &mut options),
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["count"] => return refusal_count(&state_dir, &mut options, json),
         ["git-trouble", workspace] if command.is_empty() => {
@@ -252,15 +270,13 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         );
     }
     match words.as_slice() {
-        ["live"] => {
-            no_unused_options(&options)?;
-            if json {
-                return Err(
-                    "Use langspan in a terminal or langspan status --json for a snapshot.".into(),
-                );
-            }
-            langspan::cli::live::run(&state_dir)
+        words
+            if let Some(code) =
+                wcp::run(&state_dir, words, command.is_empty(), &mut options, json)? =>
+        {
+            Ok(code)
         }
+        ["live"] => run_live(&state_dir, &options, json),
         ["swarm", rest @ ..] => swarm::run(&state_dir, rest, &mut options, json),
         ["dashboard"] => dashboard(state_dir, options, json).await,
         ["daemon"] => daemon(state_dir, &options).await,

@@ -103,6 +103,13 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 
 The terminal interface, hooks, CLI, and MCP tools use the same local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
 
+## Headless commands
+
+- `langspan statusline` shows a one-line summary for a shell prompt.
+- `langspan status --json` adds `summary` counts.
+- `langspan watch --ndjson` streams them. [Headless output](docs/usage/the-day-so-far.md#follow-state-changes)
+- `langspan session list|show`, `claim`, `release`, `handoff` and `gate status` script sessions, leases and check receipts.
+
 ## Hosts
 
 <a id="supported-agents"></a>

@@ -155,6 +155,7 @@ pub(crate) fn make_symbol(
         end_line: end_line(whole),
         signature,
         exported,
+        public: exported,
         bytes: start.start_byte()..whole.end_byte(),
         block: block
             .filter(|_| matches!(kind, SymbolKind::Function | SymbolKind::Method))

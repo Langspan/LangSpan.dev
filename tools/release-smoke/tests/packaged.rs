@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-const LIMIT: Duration = Duration::from_secs(600);
+const LIMIT: Duration = Duration::from_secs(120);
 
 fn candidate() -> PathBuf {
     let binary = std::env::var_os("LANGSPAN_SMOKE_BINARY").expect(
