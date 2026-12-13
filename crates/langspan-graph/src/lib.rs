@@ -192,7 +192,7 @@ pub struct Symbol {
     /// The declaration up to its body, on one line. Two versions of a symbol
     /// with the same signature text may still differ in behavior.
     pub signature: String,
-    /// Visible outside its file by the language's own rule: `pub` in Rust,
+    /// Visible outside its file by the language's own rule: bare `pub` in Rust,
     /// `export` in TypeScript, a capital in Go, no leading underscore in
     /// Python, `public` or `protected` in Java (see `java_exported`) and in
     /// C# (see `csharp::exported`); in C, not `static` in a `.c` file and
@@ -261,9 +261,9 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
         ..FileGraph::default()
     };
     // An explicit stack: source nesting depth is attacker-controlled.
-    let mut stack = vec![(tree.root_node(), false)];
+    let mut stack = vec![(tree.root_node(), false, false)];
     let mut names = std::collections::HashSet::new();
-    while let Some((node, in_type)) = stack.pop() {
+    while let Some((node, in_type, in_python_function)) = stack.pop() {
         if language == Language::Rust
             && node.kind() == "mod_item"
             && let Some(path) = rust_scope::module_path(node, source)
@@ -272,7 +272,16 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
                 .rust_module_paths
                 .insert(node.start_byte(), path.to_owned());
         }
-        names.extend(visit(language, node, in_type, source, &mut graph));
+        names.extend(visit(
+            language,
+            node,
+            in_type,
+            in_python_function,
+            source,
+            &mut graph,
+        ));
+        let child_in_python_function = in_python_function
+            || (language == Language::Python && node.kind() == "function_definition");
         let child_in_type = in_type || is_type_body(language, node.kind());
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
@@ -280,7 +289,7 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
             if names.remove(&child.id()) {
                 continue;
             }
-            stack.push((child, child_in_type));
+            stack.push((child, child_in_type, child_in_python_function));
         }
         if graph.symbols.len() >= MAX_SYMBOLS
             || graph.references.len() >= MAX_REFERENCES
@@ -385,16 +394,30 @@ fn has_child_kind(node: Node, kind: &str) -> bool {
     node.children(&mut cursor).any(|child| child.kind() == kind)
 }
 
-fn exported(language: Language, node: Node, name: &str) -> bool {
+fn exported(language: Language, node: Node, name: &str, in_python_function: bool) -> bool {
     match language {
-        Language::Rust => has_child_kind(node, "visibility_modifier"),
-        Language::Python => !name.starts_with('_'),
+        Language::Rust => node.children(&mut node.walk()).any(|child| {
+            child.kind() == "visibility_modifier"
+                && child.child_count() == 1
+                && has_child_kind(child, "pub")
+        }),
+        Language::Python => !in_python_function && !name.starts_with('_'),
         Language::Go => name.chars().next().is_some_and(char::is_uppercase),
         Language::TypeScript | Language::Tsx => {
+            if node
+                .child_by_field_name("name")
+                .is_some_and(|name| name.kind() == "private_property_identifier")
+                || node.children(&mut node.walk()).any(|child| {
+                    child.kind() == "accessibility_modifier" && has_child_kind(child, "private")
+                })
+            {
+                return false;
+            }
             let mut current = node;
             for _ in 0..3 {
                 match current.parent() {
                     Some(parent) if parent.kind() == "export_statement" => return true,
+                    Some(parent) if parent.kind() == "statement_block" => return false,
                     Some(parent) => current = parent,
                     None => break,
                 }
@@ -724,6 +747,7 @@ fn visit(
     language: Language,
     node: Node,
     in_type: bool,
+    in_python_function: bool,
     source: &[u8],
     graph: &mut FileGraph,
 ) -> Option<usize> {
@@ -797,7 +821,7 @@ fn visit(
                     .trim_end_matches(['{', '=', '>', ' ', '\n']),
                 SIGNATURE_BYTES,
             ),
-            exported: exported(language, node, name_text),
+            exported: exported(language, node, name_text, in_python_function),
             bytes: node.start_byte()..node.end_byte(),
             block: value
                 .child_by_field_name("body")
@@ -820,10 +844,13 @@ fn visit(
                     &format!("{enum_name}::{}", text(node, source)),
                     SIGNATURE_BYTES,
                 ),
-                exported(language, owner, enum_name),
+                exported(language, owner, enum_name, in_python_function),
             )
         } else {
-            (signature(node, source), exported(language, node, name_text))
+            (
+                signature(node, source),
+                exported(language, node, name_text, in_python_function),
+            )
         };
         graph.symbols.push(Symbol {
             name: name_text.to_owned(),

@@ -950,3 +950,9 @@ Rust enum variants are definitions of kind `variant`. Their signatures identify 
 The Rust grammar treats macro inputs as token trees. The extractor parses the comparison operands of `assert_eq!`, `assert_ne!` and their debug forms, and the condition of `assert!` and `debug_assert!`, as Rust expressions. It recognizes ordinary spellings and explicit `std::` or `core::` paths. It records written call sites by name, including receiver calls. The extractor does not resolve methods, macro shadowing or expansions. Other macro inputs and assertion message operands remain opaque.
 
 The derived index and export schema advance from 4 to 5. An older stored index is rebuilt on subsequent scans so unchanged source files acquire the new rows. An old export cannot silently restore stale caller or variant data.
+
+### Restricted visibility and nested definitions (13 December 2026)
+
+Only a bare `pub` exports a Rust definition. `pub(crate)`, `pub(super)`, `pub(self)` and `pub(in path)` do not, because no other crate can reach them. A TypeScript declaration inside a function or namespace body is exported only when it carries its own `export`, and a `private` or `#private` class member is never exported. A Python definition inside a function is not exported. A body or signature change to any of these raises no interface notice.
+
+The schema stays at 5. A stored index records its extractor revision in an `extractor` table. When the revision is older, the index re-parses its Rust, Python and TypeScript files on later scans even when their content is unchanged. It drops their baselines first, so the re-parse raises no notices. An export written by an older version keeps its `exported` flags until the file's content changes.
