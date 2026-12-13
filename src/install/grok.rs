@@ -101,6 +101,11 @@ mod tests {
     use super::imports;
 
     #[test]
+    fn empty_grok_claude_hooks_enabled_is_unset_per_config_reference_line_134() {
+        assert!(!imports("[compat.claude]\nhooks = false", Some("")));
+    }
+
+    #[test]
     fn only_an_unquoted_false_in_the_claude_hook_setting_disables_import() {
         for config in [
             "  [compat.claude] # comment\r\n hooks = false # comment\r\n",
@@ -109,7 +114,7 @@ mod tests {
             "[compat]\nclaude.hooks = false",
         ] {
             assert!(!imports(config, None));
-            for value in ["1", "true", "", "other"] {
+            for value in ["1", "true", "other"] {
                 assert!(imports(config, Some(value)));
             }
         }

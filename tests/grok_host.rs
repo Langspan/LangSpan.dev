@@ -63,16 +63,19 @@ impl Home {
         command
     }
 
-    fn cli(&self, args: &[&str]) -> String {
-        let output = self
-            .process(env!("CARGO_BIN_EXE_langspan"))
+    fn cli_command(&self, args: &[&str]) -> Process {
+        let mut command = self.process(env!("CARGO_BIN_EXE_langspan"));
+        command
             .args(args)
             .arg("--home")
             .arg(&self.home)
             .arg("--state-dir")
-            .arg(&self.state)
-            .output()
-            .unwrap();
+            .arg(&self.state);
+        command
+    }
+
+    fn cli(&self, args: &[&str]) -> String {
+        let output = self.cli_command(args).output().unwrap();
         if args != ["doctor"] {
             assert!(output.status.success(), "{args:?}: {output:?}");
         }
@@ -169,10 +172,15 @@ impl Drop for Home {
 }
 
 #[test]
-fn native_hook_groups_round_trip_without_the_claude_watcher() {
+fn grok_native_hook_groups_round_trip_without_the_claude_watcher_or_post_tool_batch() {
     let h = Home::with_grok();
     h.cli(&["install", "--apply"]);
     let mut expected = h.settings(CLAUDE)["hooks"].clone();
+    expected
+        .as_object_mut()
+        .unwrap()
+        .remove("PostToolBatch")
+        .unwrap();
     let watcher = h.prompt_command(CLAUDE, true);
     assert!(watcher.contains("--mode between-steps"));
 
@@ -248,9 +256,11 @@ fn has_snippet(text: &str) -> bool {
 }
 
 #[test]
-fn import_on_warns_at_install_and_doctor_with_the_config_snippet() {
+fn grok_import_on_warns_without_adding_a_doctor_failure() {
     let h = Home::with_grok();
     fs::write(h.home.join(CONFIG), "[compat.cursor]\nhooks = false\n").unwrap();
+    fs::write(h.home.join(".claude.json"), "{}").unwrap();
+    let (_daemon, _repo) = h.start();
     let install = h.cli(&["install", "--apply"]);
     let doctor = h.cli(&["doctor"]);
     for text in [&install, &doctor] {
@@ -265,8 +275,24 @@ fn import_on_warns_at_install_and_doctor_with_the_config_snippet() {
     assert!(
         doctor
             .lines()
-            .any(|line| line.trim_start().starts_with("FIX grok:") && line.contains("Claude Code")),
+            .any(|line| line.contains("warn") && line.contains("grok:")),
         "{doctor}"
+    );
+    assert!(!doctor.contains("FIX grok:"), "{doctor}");
+    fs::write(h.home.join(CONFIG), SNIPPET).unwrap();
+    let import_off = h.cli(&["doctor"]);
+    assert_eq!(
+        import_off.lines().last(),
+        Some("Nothing needs attention."),
+        "{import_off}"
+    );
+    fs::remove_file(h.home.join(CONFIG)).unwrap();
+    assert!(
+        h.cli_command(&["doctor"])
+            .output()
+            .unwrap()
+            .status
+            .success()
     );
 }
 
@@ -385,4 +411,58 @@ fn imported_and_native_hooks_record_exactly_one_grok_prompt() {
         .wait_with_output();
     assert!(plain.status.success(), "{plain:?}");
     assert_eq!(prompt_count(&h.events(), "plain"), 1);
+}
+
+#[test]
+fn exported_grok_hook_event_warns_in_doctor() {
+    let h = Home::with_grok();
+    h.cli(&["install", "--apply"]);
+    let plain = h.cli(&["doctor"]);
+    assert!(!plain.contains("GROK_HOOK_EVENT"));
+    let output = h
+        .cli_command(&["doctor"])
+        .env("GROK_HOOK_EVENT", "PreToolUse")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        text.lines()
+            .any(|line| line.contains("warn") && line.contains("GROK_HOOK_EVENT")),
+        "{text}"
+    );
+    assert_eq!(text.lines().last(), plain.lines().last());
+}
+
+#[test]
+fn imported_grok_command_accepts_a_large_prompt() {
+    let h = Home::with_grok();
+    h.cli(&["install", "--apply"]);
+    let command = h.prompt_command(CLAUDE, false);
+    let mut child = support::Owned::spawn(
+        h.process("/bin/sh")
+            .args(["-c", &format!("exec {command}")])
+            .env("GROK_HOOK_EVENT", "UserPromptSubmit")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()),
+    );
+    let payload = json!({"prompt": "x".repeat(200 * 1024)}).to_string();
+    child
+        .child()
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(payload.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
+fn grok_import_warning_appears_once_per_install_or_setup() {
+    for args in [&["install", "--apply"][..], &["setup"], &["setup", "--yes"]] {
+        let h = Home::with_grok();
+        let text = h.cli(args);
+        assert_eq!(text.matches(SNIPPET).count(), 1, "{args:?}: {text}");
+    }
 }
