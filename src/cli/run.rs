@@ -106,6 +106,18 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
     Ok(None)
 }
 
+fn live(
+    state_dir: &std::path::Path,
+    options: &std::collections::BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    no_unused_options(options)?;
+    if json {
+        return Err("Use langspan in a terminal or langspan status --json for a snapshot.".into());
+    }
+    langspan::cli::live::run(state_dir)
+}
+
 pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
     if let Some(code) = entry(&input)? {
         return Ok(code);
@@ -255,15 +267,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         );
     }
     match words.as_slice() {
-        ["live"] => {
-            no_unused_options(&options)?;
-            if json {
-                return Err(
-                    "Use langspan in a terminal or langspan status --json for a snapshot.".into(),
-                );
-            }
-            langspan::cli::live::run(&state_dir)
-        }
+        ["live"] => live(&state_dir, &options, json),
         ["swarm", rest @ ..] => swarm::run(&state_dir, rest, &mut options, json),
         ["dashboard"] => dashboard(state_dir, options, json).await,
         ["daemon"] => daemon(state_dir, &options).await,

@@ -11,7 +11,7 @@ use std::{
 
 fn summary_command(root: Option<&str>) -> Command {
     Command::StateSummary {
-        root: root.map(super::status_line::resolved_root),
+        root: root.map(str::to_owned),
         from_ms: crate::time::midnight_now_ms(crate::store::wall_now_ms()),
     }
 }
@@ -134,7 +134,9 @@ pub fn watch(
     limit: u64,
     out: &mut impl Write,
 ) -> Result<u8, crate::Error> {
-    let result = match stream(state, root, limit, out) {
+    let root = root.map(std::path::absolute).transpose()?;
+    let root = root.as_deref().map(Path::to_string_lossy);
+    let result = match stream(state, root.as_deref(), limit, out) {
         Err(e) if matches!(e.downcast_ref(), Some(ClientError::Unavailable(_))) => {
             line(out, json!({"type":"unavailable"}))
                 .map(|()| 1)
