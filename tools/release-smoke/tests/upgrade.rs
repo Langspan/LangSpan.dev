@@ -246,6 +246,7 @@ fn a_ceiling_below_the_measured_time_fails_and_record_only_passes() {
         fixture: default_fixture(),
         ceilings,
         runs: 3,
+        clock: perf::Clock::Fixed(Duration::from_millis(16)),
     };
     let measured = perf::measure(&options(tight)).unwrap();
     assert!(
@@ -256,7 +257,13 @@ fn a_ceiling_below_the_measured_time_fails_and_record_only_passes() {
         "{:?}",
         measured.over
     );
-    let recorded = perf::measure(&options(perf::default_ceilings())).unwrap();
+    let record_only = dir.join("record_only.tsv");
+    std::fs::write(
+        &record_only,
+        "startup\t0\trecord-only\nreplay\t0\trecord-only\n",
+    )
+    .unwrap();
+    let recorded = perf::measure(&options(record_only)).unwrap();
     assert!(recorded.over.is_empty(), "{:?}", recorded.over);
     assert_eq!(
         recorded
@@ -267,6 +274,37 @@ fn a_ceiling_below_the_measured_time_fails_and_record_only_passes() {
         ["startup", "replay"]
     );
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+#[ignore = "measures the candidate; set LANGSPAN_SMOKE_BINARY and pass --ignored"]
+fn the_ceiling_check_judges_the_injected_time_not_the_wall_clock() {
+    let options = |millis| perf::Options {
+        candidate: candidate(),
+        gate_checks: None,
+        fixture: default_fixture(),
+        ceilings: perf::default_ceilings(),
+        runs: 3,
+        clock: perf::Clock::Fixed(Duration::from_millis(millis)),
+    };
+    let measured = perf::measure(&options(16)).unwrap();
+    assert_eq!(
+        measured.over,
+        ["replay took 16 ms (median), over its enforced ceiling of 15 ms"]
+    );
+    let replay = measured
+        .rows
+        .iter()
+        .find(|row| row.metric == "replay")
+        .unwrap();
+    assert_eq!(replay.measured_ms, 16);
+
+    let measured = perf::measure(&options(4)).unwrap();
+    assert!(measured.over.is_empty(), "{:?}", measured.over);
+    assert_eq!(measured.rows.len(), 2);
+    for row in measured.rows {
+        assert_eq!(row.measured_ms, 4, "{}", row.metric);
+    }
 }
 
 #[test]

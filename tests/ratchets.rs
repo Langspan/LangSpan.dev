@@ -235,7 +235,7 @@ fn slow_gate_checks_unit_tests_pass_after_a_cold_build() {
         "slow because {GATE_CHECKS_UNIT_TESTS_ARE_SLOW_BECAUSE}: {report}"
     );
     assert!(
-        report.contains("test result: ok. 60 passed; 0 failed"),
+        report.contains("test result: ok. 89 passed; 0 failed"),
         "{report}"
     );
     for test in [
