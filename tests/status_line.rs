@@ -662,3 +662,35 @@ fn statusline_honors_width_before_columns_and_ignores_color_settings() {
         );
     }
 }
+
+#[test]
+fn watch_exits_successfully_when_the_snapshot_reader_closes() {
+    use std::io::{BufRead, BufReader};
+    let fixture = Fixture::new();
+    let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    cmd.arg("--state-dir")
+        .arg(fixture.state())
+        .args(["watch", "--ndjson"])
+        .stdout(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut cmd);
+    let mut reader = BufReader::new(child.child().stdout.take().unwrap());
+    let mut snapshot = String::new();
+    reader.read_line(&mut snapshot).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&snapshot).unwrap()["type"],
+        "snapshot"
+    );
+    drop(reader);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if let Some(status) = child.child().try_wait().unwrap() {
+            assert_eq!(status.code(), Some(0));
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "watch still polling after stdout closed"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
