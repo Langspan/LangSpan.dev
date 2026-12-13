@@ -302,6 +302,12 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |_, before| before == ["watch"],
+        switches: &["--ndjson"],
+        values: &["--root", "--max-lines"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |_, before| before == ["statusline"],
         values: &["--root", "--deadline-ms"],
         ..Flags::NONE

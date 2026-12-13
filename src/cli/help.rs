@@ -615,6 +615,9 @@ Usage: langspan --help
   websocket token|revoke NAME    A client token for the opt-in loopback WebSocket
                                  ("websocket" in config.json), printed once and kept
                                  only as a digest; revoke stops it at once
+  watch --ndjson [--root DIR] [--max-lines N]
+                                 Stream a snapshot followed by one line per event.
+                                 Stop after N lines when --max-lines is given
   statusline [--root DIR] [--deadline-ms N]
                                  One line for the person: current sessions of this
                                  repository and refusals since local midnight, as

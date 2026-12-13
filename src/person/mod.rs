@@ -10,3 +10,4 @@ pub mod today;
 pub mod tokens;
 pub(crate) mod usage_report;
 pub(crate) mod value;
+pub mod watch;

@@ -185,6 +185,15 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
                 json,
             );
         }
+        ["watch"] => {
+            if options.remove("--ndjson").is_none() {
+                return Err("Use langspan watch --ndjson.".into());
+            }
+            let root = options.remove("--root");
+            let limit = crate::flags::number(&mut options, "--max-lines", u64::MAX)?;
+            no_unused_options(&options)?;
+            return langspan::person::watch::watch(&state_dir, root.as_deref(), limit);
+        }
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["count"] => return refusal_count(&state_dir, &mut options, json),
         ["git-trouble", workspace] if command.is_empty() => {
