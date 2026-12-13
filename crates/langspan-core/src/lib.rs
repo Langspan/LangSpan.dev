@@ -39,6 +39,7 @@ mod plan;
 mod policy;
 mod protocol;
 mod push;
+mod semantic;
 pub use push::{Delivery, PushReason};
 mod ledger;
 mod rank;
@@ -180,6 +181,7 @@ pub use report::{
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
+pub use semantic::{DirectUse, SemanticAdmission, SemanticClaims, SymbolEdit, SymbolEffect};
 pub(crate) use sessions::activity::*;
 pub use sessions::*;
 pub(crate) use shared::*;
@@ -304,7 +306,23 @@ pub struct Decision {
 /// The caller persists the returned events and receipt atomically before applying
 /// them. Receipt replay and request-id ownership are storage responsibilities.
 pub fn decide(state: &State, command: &Command, request_id: &str, now_ms: u64) -> Decision {
-    match decide_checked(state, command, request_id, now_ms) {
+    decide_with_semantics(
+        state,
+        command,
+        request_id,
+        now_ms,
+        SemanticAdmission::Disabled,
+    )
+}
+
+pub fn decide_with_semantics(
+    state: &State,
+    command: &Command,
+    request_id: &str,
+    now_ms: u64,
+    semantic: SemanticAdmission<'_>,
+) -> Decision {
+    match decide_checked(state, command, request_id, now_ms, semantic) {
         Ok(mut decision) => {
             let settled = policy::settle(state, &decision.events, now_ms);
             decision.events.extend(settled);
@@ -325,6 +343,7 @@ fn decide_checked(
     command: &Command,
     request_id: &str,
     now_ms: u64,
+    semantic: SemanticAdmission<'_>,
 ) -> Result<Decision, CoreError> {
     validate_request_id(request_id)?;
     command.require_core_route()?;
@@ -361,6 +380,7 @@ fn decide_checked(
             },
             request_id,
             now_ms,
+            semantic,
         ),
         Command::ObserveNoteAnchors { workspace_id } => {
             messages::decide_observe_note_anchors(state, workspace_id)
@@ -890,7 +910,7 @@ fn decide_checked(
         } => sessions::decide_session_stop(state, session_id, failure, prompt_id, now_ms),
         Command::Adopt { .. } => adopt(state, command, now_ms),
         Command::Admit { .. } | Command::AdmitExpected { .. } | Command::AdmitTool { .. } => {
-            admission::decide_admit(state, command, request_id, now_ms)
+            admission::decide_admit(state, command, request_id, now_ms, semantic)
         }
         Command::Complete {
             session_id,

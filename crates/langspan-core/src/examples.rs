@@ -189,7 +189,13 @@ pub(crate) fn decide(
                 "invalid_command",
                 "A prepared check holds a check record",
             )?;
-            let mut decision = crate::decide_checked(state, check, request_id, now_ms)?;
+            let mut decision = crate::decide_checked(
+                state,
+                check,
+                request_id,
+                now_ms,
+                crate::SemanticAdmission::Disabled,
+            )?;
             if let Outcome::CheckRecorded { check } = &decision.outcome {
                 decision
                     .events
