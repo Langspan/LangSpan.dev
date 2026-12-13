@@ -600,6 +600,74 @@ mod tests {
     }
 
     #[test]
+    fn grok_starts_plain_grok_and_is_recorded_as_claude_code() {
+        let grok = get("grok").unwrap();
+        assert_eq!(
+            (grok.binary, grok.records_as, grok.session_prefix),
+            ("grok", CLAUDE_CODE_HOST, "claude-code.")
+        );
+        assert!(matches!(grok.joins, Joins::AtLaunch));
+        assert_eq!(pane_argv(grok), ["program"]);
+        assert_eq!(role_argv(grok, true), ["program"]);
+        assert!(grok.lead.notice.starts_with("LangSpan can't remove"));
+    }
+
+    #[test]
+    fn the_start_dialog_offers_grok_only_when_it_is_on_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ls-grok-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(offered(Some(dir.as_os_str())), langspan_core::SWARM_HOSTS);
+        let grok = dir.join("grok");
+        std::fs::write(&grok, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&grok, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut expected = langspan_core::SWARM_HOSTS.to_vec();
+        expected.push("grok");
+        assert_eq!(offered(Some(dir.as_os_str())), expected);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn grok_needs_its_native_hook_file_for_this_coordinator() {
+        use crate::install::{Presence, UserRegistration, grok};
+        let home = std::env::temp_dir().join(format!("ls-grok-hooks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let state = home.join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let fix = "langspan install --hosts claude-code --apply";
+        let refused = grok_hooks(&state, Some(&home)).unwrap_err().to_string();
+        assert!(
+            refused.contains(fix) && refused.contains(".grok"),
+            "{refused}"
+        );
+        let file = grok::hooks_path(&home.join(".grok"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let refused = grok_hooks(&state, Some(&home)).unwrap_err().to_string();
+        assert!(
+            refused.contains(fix) && refused.contains(&file.display().to_string()),
+            "{refused}"
+        );
+        let registration = |state_dir: &Path| UserRegistration {
+            executable: std::env::current_exe().unwrap(),
+            state_dir: state_dir.to_owned(),
+            share_prompt: true,
+            presence: Presence::default(),
+            outline_reads: false,
+            usage: false,
+        };
+        let write = |state_dir: &Path| {
+            let hooks = grok::plan(None, Some(&registration(state_dir))).unwrap();
+            std::fs::write(&file, serde_json::to_vec(&hooks).unwrap()).unwrap();
+        };
+        write(&home.join("elsewhere"));
+        assert!(grok_hooks(&state, Some(&home)).is_err());
+        write(&state);
+        grok_hooks(&state, Some(&home)).unwrap();
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn first_prompt_matches_the_owner_decision() {
         assert_eq!(
             FIRST_PROMPT.as_bytes(),
