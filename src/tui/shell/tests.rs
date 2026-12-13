@@ -154,6 +154,66 @@ fn empty_and_tiny_screens_stay_honest() {
 }
 
 #[test]
+fn needs_you_panel_stays_pinned_on_the_map_tab() {
+    let mut app = fixture("bad-day");
+    app.handle_key(crossterm::event::KeyCode::Char('2'));
+    let rows = screen(&app, 80, 24);
+    assert!(rows[1].starts_with(" ! 3 need you · "), "{}", rows[1]);
+    assert!(rows[3].starts_with(" ╭ Needs you "), "{}", rows.join("\n"));
+    assert!(rows[4].contains("! Cursor       Needs your OK"));
+    assert!(rows[5].contains("■ Claude Code  Stuck 18m"));
+    assert!(rows[6].contains("✗ Grok Build   Checks failed"));
+}
+
+#[test]
+fn needs_you_rows_never_disagree_with_the_header_count() {
+    for (name, needs) in [("bad-day", 1), ("bad-day", 5), ("steady-swarm", 2)] {
+        let app = fixture(name).with_summary(StateSummary {
+            needs_human: needs,
+            ..StateSummary::default()
+        });
+        let rows = screen(&app, 80, 24);
+        let lead = if needs == 1 {
+            "! 1 needs you".to_owned()
+        } else {
+            format!("! {needs} need you")
+        };
+        assert!(rows[1].starts_with(&format!(" {lead} · ")), "{}", rows[1]);
+        assert!(rows[3].starts_with(" ╭ Needs you "), "{}", rows.join("\n"));
+        assert!(rows[4].contains(&lead), "{}", rows.join("\n"));
+        assert!(rows[5].starts_with(" ╰"), "{}", rows.join("\n"));
+        let text = rows.join("\n");
+        assert!(!text.contains("Needs your OK"), "{text}");
+    }
+}
+
+#[test]
+fn empty_claim_follows_the_live_count() {
+    let app = fixture("empty").with_summary(StateSummary {
+        active: 1,
+        total: 1,
+        ..StateSummary::default()
+    });
+    let text = screen(&app, 80, 24).join("\n");
+    assert!(text.contains(" 1 working"), "{text}");
+    assert!(!text.contains("No agents are working here yet"), "{text}");
+    assert!(text.contains("Agent details are not available yet"), "{text}");
+}
+
+#[test]
+fn history_key_shows_which_way_it_is_toggled() {
+    let mut app = fixture("steady-swarm");
+    let rows = screen(&app, 120, 36);
+    assert_eq!(rows[34], " s  3 settled · 1 snoozed");
+    app.handle_key(crossterm::event::KeyCode::Char('s'));
+    let rows = screen(&app, 120, 36);
+    assert_eq!(rows[34], " s  ✓ 3 settled · ◷ 1 snoozed");
+    assert!(rows[4].contains("Queue 5 ━━━━"), "{}", rows[4]);
+    app.handle_key(crossterm::event::KeyCode::Char('s'));
+    assert_eq!(screen(&app, 120, 36)[34], " s  3 settled · 1 snoozed");
+}
+
+#[test]
 fn footer_offers_only_keys_this_screen_answers() {
     for name in ["steady-swarm", "bad-day", "empty"] {
         let rows = screen(&fixture(name), 120, 36);
