@@ -103,13 +103,13 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 
 **In development on main.** Unknown `.langspan/land.json` keys only warn ([ADR 0054](docs/adr/0054-landing-gate-declared-in-the-repository.md)).
 
-The terminal interface, hooks, CLI, and MCP tools use the same local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
+The terminal interface, hooks, CLI, and MCP tools share one local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
 
 ## Hosts
 
 <a id="supported-agents"></a>
 
-You can coordinate sessions you open yourself with any host in this table. The swarm picker starts Claude Code and Codex. [Release v0.53.0, 6 December 2026](https://github.com/Langspan/LangSpan.dev/releases/tag/v0.53.0)
+You can coordinate sessions you open yourself with any host below. The swarm picker starts Claude Code and Codex. [Release v0.53.0, 6 December 2026](https://github.com/Langspan/LangSpan.dev/releases/tag/v0.53.0)
 
 | Host | Coordination in v0.53.0 | Swarm picker in v0.53.0 |
 | --- | --- | --- |
@@ -119,7 +119,7 @@ You can coordinate sessions you open yourself with any host in this table. The s
 | [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Planned for the CLI |
 | [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Unavailable |
 
-**In development on main.** Grok Build gets native hooks without the between-steps watcher (#1374). The picker warns about host versions without recorded evidence. Experimental support lets an `agy` session join at its first prompt if exactly one reserved pane matches. It joins at `SessionStart` or, when agy sends none, at the prompt's first model call. A message to the ID the lead's brief gives it reaches the session that joined. Only main offers Antigravity CLI (`agy`) as a swarm member or lead as of 6 December 2026. The project installer writes a separate `langspan-project` hook group. A v0.53.0 user hook still sends the same events. With the swarm's coordinator, the launcher refuses the Antigravity member and gives upgrade commands. With another coordinator, it warns that both receive the member's events. The launcher also refuses user hooks it recognizes as LangSpan commands but cannot verify. This feature still awaits native swarm acceptance. Since v0.53.0 the launcher warns when the Codex sandbox may block the coordinator socket. The owner controls socket access. [Host plan and acceptance checks](docs/plans/0063-slice-4-more-harnesses.md)
+**In development on main.** Grok Build gets native hooks without the between-steps watcher. The picker warns about host versions without recorded evidence. Experimental support lets an `agy` session join at its first prompt if exactly one reserved pane matches. It joins at `SessionStart` or, when agy sends none, at the prompt's first model call. A message to the ID the lead's brief gives it reaches the session that joined. As of 6 December 2026, only main offers Antigravity CLI (`agy`) as a member or lead at swarm start. The project installer writes a separate `langspan-project` hook group. A v0.53.0 user hook still sends the same events. If it uses the swarm's coordinator, the launcher refuses the Antigravity member and gives upgrade commands. If it uses another coordinator, the launcher warns that the member's events also reach that coordinator. The launcher also refuses user hooks it recognizes as LangSpan commands but cannot verify. This feature still awaits native swarm acceptance. After v0.53.0, the launcher gained a warning when the Codex sandbox may block the coordinator socket. The owner controls socket access. [Host plan and acceptance checks](docs/plans/0063-slice-4-more-harnesses.md)
 
 <a id="limits"></a>
 
@@ -127,7 +127,7 @@ You can coordinate sessions you open yourself with any host in this table. The s
 
 LangSpan runs locally and requires no LangSpan account. [Sharing through a Git remote](docs/usage/share-context-through-a-git-remote.md) is opt-in. Your coding agent's provider has its own data handling.
 
-Coordination covers edits that go through the hooks. A write outside them can bypass it. The November 2026 checkout comparisons used Claude Code on one Mac with at most ten agents. In one checkout, one agent's unfinished edit can break another's build. [Limits and what isn't verified](docs/concepts/limits.md) lists the rest.
+Coordination covers edits that go through the hooks. Writes outside them can bypass it. The November 2026 checkout comparisons used Claude Code on one Mac with at most ten agents. In one checkout, one agent's unfinished edit can break another's build. [Limits and what isn't verified](docs/concepts/limits.md) lists the rest.
 
 One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)). To give each agent its own worktree instead, see [when to use worktrees](docs/adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
 
