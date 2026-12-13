@@ -515,7 +515,7 @@ fn ship_pr_opens_a_pull_request_and_never_merges() {
     );
     assert!(calls[0].contains(&"base=main".to_owned()), "{:?}", calls[0]);
     assert_eq!(&calls[1][..2], ["pr", "create"]);
-    assert_eq!(flag_value(&calls[1], "-R"), "acme/shop");
+    assert_eq!(flag_value(&calls[1], "-R"), "github.com/acme/shop");
     assert_eq!(flag_value(&calls[1], "--head"), "feat");
     assert_eq!(flag_value(&calls[1], "--base"), "main");
     assert_eq!(flag_value(&calls[1], "--title"), "feat: add a");
@@ -617,7 +617,7 @@ fn ship_pr_updates_an_existing_open_pull_request_and_never_merges() {
         calls[0]
     );
     assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
-    assert_eq!(flag_value(&calls[1], "-R"), "acme/shop");
+    assert_eq!(flag_value(&calls[1], "-R"), "github.com/acme/shop");
     assert_eq!(flag_value(&calls[1], "--title"), "feat: updated");
     assert_eq!(flag_value(&calls[1], "--body"), "Updated body\n");
     assert!(
@@ -1114,4 +1114,78 @@ fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
     );
     assert!(!git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
     assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+}
+
+fn effective_host(call: &[String], ambient: &str) -> String {
+    if let Some(at) = call.iter().position(|word| word == "--hostname") {
+        return call[at + 1].clone();
+    }
+    if let Some(at) = call.iter().position(|word| word == "-R") {
+        let repo = &call[at + 1];
+        if repo.matches('/').count() == 2 {
+            return repo.split('/').next().unwrap().to_owned();
+        }
+    }
+    ambient.to_owned()
+}
+
+#[test]
+fn ship_pr_pins_the_remote_host_over_an_ambient_enterprise_gh_host() {
+    let world = World::new();
+    world.with_github_remote();
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+    let ambient = "ghe.example.com";
+    let path = format!(
+        "{}:{}",
+        world.base.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let run = |branch: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .args(["ship", branch, &mine, "--pr", "--title", "t"])
+            .args(["--body-file", body_arg])
+            .current_dir(world.work())
+            .env("PATH", &path)
+            .env("GH_HOST", ambient)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&output.stdout).into_owned();
+        let err = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(0), "{out}{err}");
+        out
+    };
+
+    let out = run("feat");
+    assert!(out.contains("Opened pull request #42"), "{out}");
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
+    assert_eq!(&calls[1][..2], ["pr", "create"]);
+    for call in &calls {
+        assert_eq!(effective_host(call, ambient), "github.com", "{call:?}");
+    }
+    assert_eq!(flag_value(&calls[1], "-R"), "github.com/acme/shop");
+
+    world.set_open_prs(&[pr_row(
+        19,
+        "acme/shop",
+        "acme",
+        "shop",
+        "feat-two",
+        "main",
+        false,
+    )]);
+    let out = run("feat-two");
+    assert!(out.contains("Updated pull request #19"), "{out}");
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
+    for call in &calls {
+        assert_eq!(effective_host(call, ambient), "github.com", "{call:?}");
+    }
+    assert_eq!(flag_value(&calls[1], "-R"), "github.com/acme/shop");
 }

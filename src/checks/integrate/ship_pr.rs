@@ -8,6 +8,7 @@ use std::{
 const MAX_URL: usize = 256;
 
 pub(super) struct Target {
+    host: String,
     repository: String,
     gh: PathBuf,
     base: String,
@@ -62,6 +63,21 @@ fn git_remote_urls(root: &Path, args: &[&str], deadline: Instant) -> Vec<String>
         .collect()
 }
 
+fn remote_host(url: &str) -> Option<String> {
+    let url = url.trim();
+    let authority = match url.split_once("://") {
+        Some((_, rest)) => rest.split('/').next()?,
+        None => url.split_once(':')?.0,
+    };
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let host = host.split(':').next()?.to_ascii_lowercase();
+    let valid = !host.is_empty()
+        && host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b));
+    valid.then_some(host)
+}
+
 fn validate_push_url(remote: &str, fetch_repo: &str, push_url: &str) -> Result<(), crate::Error> {
     let Some(push_repo) = github::repository(push_url.trim()) else {
         return Err(format!(
@@ -82,10 +98,12 @@ fn resolve_repository(
     root: &Path,
     remote: &str,
     deadline: Instant,
-) -> Result<String, crate::Error> {
+) -> Result<(String, String), crate::Error> {
     let fetch_urls = git_remote_urls(root, &["remote", "get-url", "--", remote], deadline);
     let fetch_url = fetch_urls.first().map(String::as_str).unwrap_or("");
     let fetch_repo = github::require_repository(remote, fetch_url, "ship --pr")?;
+    let host = remote_host(fetch_url)
+        .ok_or_else(|| format!("{remote} names no GitHub host; nothing was pushed"))?;
     let push_urls = git_remote_urls(
         root,
         &["remote", "get-url", "--push", "--all", "--", remote],
@@ -99,7 +117,7 @@ fn resolve_repository(
     }
     let push_url = push_urls.first().map(String::as_str).unwrap_or("");
     validate_push_url(remote, &fetch_repo, push_url)?;
-    Ok(fetch_repo)
+    Ok((host, fetch_repo))
 }
 
 pub(super) fn prepare(
@@ -123,9 +141,10 @@ pub(super) fn prepare(
         }
         None => default_branch.to_owned(),
     };
-    let repository = resolve_repository(root, remote, deadline)?;
+    let (host, repository) = resolve_repository(root, remote, deadline)?;
     let gh = github::require_cli("ship --pr")?;
     Ok(Target {
+        host,
         repository,
         gh,
         base,
@@ -145,9 +164,12 @@ pub(super) fn open_or_update(
     let endpoint = format!("repos/{}/pulls", target.repository);
     let head_filter = format!("head={owner}:{branch}");
     let base_filter = format!("base={}", target.base);
+    let qualified = format!("{}/{}", target.host, target.repository);
     let list_args = [
         "api",
         &endpoint,
+        "--hostname",
+        &target.host,
         "-X",
         "GET",
         "-f",
@@ -177,7 +199,7 @@ pub(super) fn open_or_update(
             "edit",
             &number_text,
             "-R",
-            &target.repository,
+            &qualified,
             "--title",
             title,
             "--body",
@@ -194,7 +216,7 @@ pub(super) fn open_or_update(
         "pr",
         "create",
         "-R",
-        &target.repository,
+        &qualified,
         "--head",
         branch,
         "--base",
@@ -266,6 +288,23 @@ fn parse_created_url(raw: &str) -> Result<(u64, String), crate::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_host_comes_from_the_remote_url_for_any_host() {
+        let cases = [
+            ("git@github.com:acme/shop.git", Some("github.com")),
+            ("https://github.com/acme/shop.git", Some("github.com")),
+            ("ssh://git@github.com/acme/shop.git", Some("github.com")),
+            ("https://token@GHE.Example.com/acme/shop", Some("ghe.example.com")),
+            ("ssh://git@ghe.example.com:2222/acme/shop", Some("ghe.example.com")),
+            ("git@ghe.example.com:acme/shop.git", Some("ghe.example.com")),
+            ("https:///acme/shop", None),
+            ("/srv/git/shop.git", None),
+        ];
+        for (url, host) in cases {
+            assert_eq!(remote_host(url).as_deref(), host, "{url}");
+        }
+    }
 
     #[test]
     fn open_pull_matching_requires_same_repository_and_refs() {
