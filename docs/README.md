@@ -114,6 +114,7 @@ take over an ended session's work.
 | [Automatic peer briefings](usage/automatic-peer-briefings.md) | What a briefing contains and when a hook sends one |
 | [Source versions](usage/source-versions.md) | How a write is checked against the version the agent read |
 | [Coordination protocol](protocol/README.md) | The wire format a client or another coordinator implements, with [embedding](protocol/embedding.md) |
+| [Workspace Coordination Protocol](wcp.md) | The WCP v0.1 primitives, invariants and bindings, with LangSpan conformance by item |
 | [Changelog](../CHANGELOG.md) | What changed in each release |
 
 ## Concepts
