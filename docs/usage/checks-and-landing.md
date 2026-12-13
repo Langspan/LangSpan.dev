@@ -219,7 +219,9 @@ An `// INVARIANT:` note on a limit that is never meant to be reached allows it.
 Workflow changes also run actionlint.
 Rust changes run format and `cargo clippy --all-targets -- -D warnings` for
 the changed packages, so a test that no longer compiles, or code with a clippy
-warning, is refused too. The ratchets include the caps on test files that
+warning, is refused too. A change to a library crate under `crates/`, the root
+`Cargo.toml`, `Cargo.lock`, `clippy.toml`, the toolchain file, `.cargo/` or
+`.config/` lints the whole workspace instead. The ratchets include the caps on test files that
 define their own `fn git(` or `fn hook(` (`scripts/ratchets/file-ceilings.tsv`).
 Docs-only and scripts-only changes skip Cargo. The checks run in parallel
 lanes: ratchets, the content check, format with the other small checks, and

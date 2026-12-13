@@ -155,20 +155,31 @@ fn select_packages(metadata: &Value, paths: &[&str]) -> Result<Vec<String>, Stri
             .parent()
             .and_then(|dir| dir.strip_prefix(root).ok())
             .ok_or_else(|| format!("{} is outside {}", manifest.display(), root.display()))?;
+        let library = package["targets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|target| target["kind"].as_array().into_iter().flatten())
+            .any(|kind| kind == "lib");
         roots.insert(
             dir.to_path_buf(),
-            package["name"].as_str().unwrap_or_default().to_owned(),
+            (
+                package["name"].as_str().unwrap_or_default().to_owned(),
+                library,
+            ),
         );
     }
     let mut selected = std::collections::BTreeSet::new();
     for path in paths {
         let first = path.split('/').next().unwrap_or_default();
-        if matches!(*path, "Cargo.toml" | "Cargo.lock")
-            || matches!(
-                first,
-                ".cargo" | ".config" | "rust-toolchain" | "rust-toolchain.toml"
-            )
-        {
+        // Workspace-wide inputs: every package's lint result can change.
+        if matches!(
+            *path,
+            "Cargo.toml" | "Cargo.lock" | "clippy.toml" | ".clippy.toml"
+        ) || matches!(
+            first,
+            ".cargo" | ".config" | "rust-toolchain" | "rust-toolchain.toml"
+        ) {
             return Ok(words(&["--workspace"]));
         }
         let parent = Path::new(path)
@@ -176,10 +187,15 @@ fn select_packages(metadata: &Value, paths: &[&str]) -> Result<Vec<String>, Stri
             .skip(1)
             .find(|dir| roots.contains_key(*dir));
         match parent {
-            Some(dir) if !(dir.as_os_str().is_empty() && first == "crates") => {
-                selected.insert(roots[dir].clone());
+            // A library crate under crates/ has reverse dependencies (the
+            // root langspan crate at least) that must be linted too.
+            Some(dir) if first == "crates" && (dir.as_os_str().is_empty() || roots[dir].1) => {
+                return Ok(words(&["--workspace"]));
             }
-            _ => return Ok(words(&["--workspace"])),
+            Some(dir) => {
+                selected.insert(roots[dir].0.clone());
+            }
+            None => return Ok(words(&["--workspace"])),
         }
     }
     Ok(selected

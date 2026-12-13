@@ -504,10 +504,7 @@ fn docs_and_scripts_skip_cargo_and_rust_selects_its_packages() {
             "clippy",
             "--locked",
             "--all-targets",
-            "-p",
-            "langspan",
-            "-p",
-            "langspan-core",
+            "--workspace",
             "--",
             "-D",
             "warnings"
