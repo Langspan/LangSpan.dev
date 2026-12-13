@@ -7,6 +7,7 @@
 //! are checked here too.
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
     process::Command,
@@ -164,6 +165,11 @@ const HOSTED_GATE: [&str; 22] = [
     "scripts/land-gate.sh",
 ];
 
+const HOSTED_WRITE_TOKEN: [&str; 2] = [
+    ".github/workflows/ratchet-tighten.yml",
+    ".github/workflows/prune-landed-branches.yml",
+];
+
 fn hosted_policy() -> Vec<String> {
     let policy: serde_json::Value =
         serde_json::from_str(&read(".langspan/promotion.json")).unwrap();
@@ -309,13 +315,27 @@ fn hosted_policy_holds_every_file_stage_js_copies_into_the_npm_package() {
 #[test]
 fn hosted_policy_is_the_publishing_and_gate_sets_as_literal_paths_that_exist() {
     let paths = hosted_policy();
-    let mut expected: Vec<&str> = HOSTED_PUBLISH.into_iter().chain(HOSTED_GATE).collect();
-    expected.sort_unstable();
-    let mut listed: Vec<&str> = paths.iter().map(String::as_str).collect();
-    listed.sort_unstable();
-    assert_eq!(
-        listed, expected,
-        "hosted_policy must hold each publishing and gate path once and nothing else"
+    let mut expected = BTreeSet::new();
+    let repeated_constants: Vec<_> = HOSTED_PUBLISH
+        .into_iter()
+        .chain(HOSTED_GATE)
+        .chain(HOSTED_WRITE_TOKEN)
+        .filter(|path| !expected.insert(*path))
+        .collect();
+    let mut listed = BTreeSet::new();
+    let repeated_policy: Vec<_> = paths
+        .iter()
+        .map(String::as_str)
+        .filter(|path| !listed.insert(*path))
+        .collect();
+    assert!(
+        listed == expected && repeated_constants.is_empty() && repeated_policy.is_empty(),
+        "Missing from HOSTED_PUBLISH/HOSTED_GATE/HOSTED_WRITE_TOKEN in tests/ci_workflows.rs: {:?}\n\
+         Missing from .langspan/promotion.json hosted_policy: {:?}\n\
+         Duplicate paths in hosted_policy: {repeated_policy:?}; in the constants: {repeated_constants:?}\n\
+         Edit the owner-reviewed .langspan/promotion.json hosted_policy and the matching constant in tests/ci_workflows.rs (the reviewed second copy) together.",
+        listed.difference(&expected).collect::<Vec<_>>(),
+        expected.difference(&listed).collect::<Vec<_>>(),
     );
     for implied in [".langspan/promotion.json", ".github/workflows/check.yml"] {
         assert!(
@@ -337,6 +357,129 @@ fn hosted_policy_is_the_publishing_and_gate_sets_as_literal_paths_that_exist() {
             "{path} is hosted policy but missing, so every merge group and promotion would be refused"
         );
     }
+}
+
+fn workflow_write_scopes(text: &str) -> BTreeSet<String> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.starts_with('#') {
+                return None;
+            }
+            let line = line.split_once(" #").map_or(line, |(code, _)| code);
+            let (key, value) = line.trim_start_matches("- ").split_once(':')?;
+            match (key.trim(), value.trim().trim_matches(['\'', '"'])) {
+                ("uses", action) if action.starts_with("actions/create-github-app-token@") => {
+                    Some("app-token".into())
+                }
+                ("permissions", "write-all") => Some("write-all".into()),
+                (scope, "write") => Some(match scope.strip_prefix("permission-") {
+                    Some(input) => format!("app-token {input}"),
+                    None => scope.to_owned(),
+                }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn every_workflow_holding_a_write_token_is_hosted_policy_or_a_named_exception() {
+    const REPORT: &str = "Only the nightly or flake report job writes issues. It checks out nothing and runs no repository code.";
+    const COMPILED: &str = "gh aw compile builds this workflow from the adjacent .md. The agent has read-only repository scopes and sends writes through gh-aw safe-output jobs.";
+    const EXCEPTIONS: [(&str, &[&str], &str); 11] = [
+        ("bench.yml", &["issues"], REPORT),
+        ("coverage.yml", &["issues"], REPORT),
+        ("dst-nightly.yml", &["issues"], REPORT),
+        ("fuzz.yml", &["issues"], REPORT),
+        ("load.yml", &["issues"], REPORT),
+        (
+            "codeql.yml",
+            &["security-events"],
+            "Only uploads code scanning results.",
+        ),
+        (
+            "scorecard.yml",
+            &["security-events", "id-token"],
+            "The pinned Scorecard action publishes to the Scorecard API and produces SARIF for upload. Publishing requires a workflow free of other writes and publishes no project artifacts.",
+        ),
+        (
+            "rerun-failed.yml",
+            &["actions"],
+            "Reruns failed jobs of a check.yml run. It checks out nothing and runs no repository code.",
+        ),
+        (
+            "cla.yml",
+            &["contents", "statuses"],
+            "Writes only the cla-signatures branch and the CLA status. It runs gate-checks cla built from hosted policy tools/gate-checks on the base branch and never runs pull request code.",
+        ),
+        (
+            "ci-doctor.lock.yml",
+            &["copilot-requests", "issues", "pull-requests"],
+            COMPILED,
+        ),
+        (
+            "agentic-wiki-writer.lock.yml",
+            &["contents", "copilot-requests", "issues", "pull-requests"],
+            COMPILED,
+        ),
+    ];
+    let policy: serde_json::Value =
+        serde_json::from_str(&read(".langspan/promotion.json")).unwrap();
+    let gate = policy
+        .get("workflow")
+        .and_then(|name| name.as_str())
+        .expect("promotion.json names its workflow");
+    let mut hosted = hosted_policy();
+    hosted.push(format!(".github/workflows/{gate}"));
+    let mut workflows = BTreeMap::new();
+    for entry in fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name().into_string().unwrap();
+        if (name.ends_with(".yml") || name.ends_with(".yaml")) && entry.path().is_file() {
+            let scopes = workflow_write_scopes(&workflow(&name));
+            workflows.insert(name, scopes);
+        }
+    }
+
+    let mut violations = Vec::new();
+    for writer in ["next.yml", "ratchet-tighten.yml"] {
+        if workflows.get(writer).is_none_or(BTreeSet::is_empty) {
+            violations.push(format!(
+                "The workflow scan must detect write scopes in {writer}"
+            ));
+        }
+    }
+    for (name, allowed, reason) in EXCEPTIONS {
+        if hosted.contains(&format!(".github/workflows/{name}")) {
+            violations.push(format!("{name} is hosted policy. Remove its exception."));
+        }
+        let Some(scopes) = workflows.remove(name) else {
+            violations.push(format!("{name} is missing. Remove its exception."));
+            continue;
+        };
+        if scopes.is_empty() {
+            violations.push(format!(
+                "{name} holds no write scope. Remove its exception."
+            ));
+        }
+        let extra: Vec<_> = scopes
+            .iter()
+            .map(String::as_str)
+            .filter(|scope| !allowed.contains(scope))
+            .collect();
+        if !extra.is_empty() {
+            violations.push(format!("{name} exceeds its exception ({reason}) with {}. Make it hosted policy or justify the extra scopes.", extra.join(", ")));
+        }
+    }
+    for (name, scopes) in workflows {
+        let path = format!(".github/workflows/{name}");
+        if !scopes.is_empty() && !hosted.contains(&path) {
+            let scopes = scopes.into_iter().collect::<Vec<_>>().join(", ");
+            violations.push(format!("{name} holds a write token ({scopes}) but is not hosted policy: add {path} to hosted_policy in .langspan/promotion.json and to HOSTED_WRITE_TOKEN (or the matching constant) in tests/ci_workflows.rs, or, if its writes cannot change code, releases or refs, name it with a reason in this test's exception table"));
+        }
+    }
+    assert!(violations.is_empty(), "{}", violations.join("\n"));
 }
 
 fn assert_actions_pinned_by_commit_or_local(name: &str) {
