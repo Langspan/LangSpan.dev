@@ -834,6 +834,19 @@ fn land_in_batch(
     Ok((landing, closed, not_closed, promotion))
 }
 
+fn issue_repository(root: &Path, remote: &str) -> Option<String> {
+    let urls = crate::git::output(
+        root,
+        &["remote", "get-url", "--push", "--all", remote],
+        Instant::now() + BUDGET,
+        8192,
+    )
+    .ok()?;
+    let mut urls = std::str::from_utf8(&urls).ok()?.lines();
+    let repo = crate::git::github::repository(urls.next()?)?;
+    urls.next().is_none().then_some(repo)
+}
+
 /// The holder closes what every landing of its batch fixes; returns what
 /// the landing `key` fixes that was closed, and what was not.
 fn close_batch(
@@ -854,7 +867,7 @@ fn close_batch(
         .chain(config.issue_ci.iter().flatten())
         .any(|word| word.contains("{repo}"));
     let repo = if needs_repo {
-        crate::git::landing_policy::issue_repository(root, &config.remote, Instant::now() + BUDGET)
+        issue_repository(root, &config.remote)
     } else {
         Some(String::new())
     };
