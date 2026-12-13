@@ -195,18 +195,7 @@ pub fn findings(
                     Ok(None) => (Vec::new(), Vec::new(), Vec::new()),
                     Ok(Some(settings)) => {
                         let ours = |hook: &serde_json::Value| install::is_managed_for(vendor, hook);
-                        if vendor == Vendor::Codex
-                            && let Some(problem) = codex_trust::problem(
-                                &path,
-                                &home.files(vendor).mcp,
-                                Some(root),
-                                &settings,
-                                ours,
-                            )
-                        {
-                            note(false, problem);
-                        }
-                        for problem in project_group_findings(vendor, &settings, &path) {
+                        for problem in project_hook_findings(vendor, &settings, &path, root, home) {
                             note(false, problem);
                         }
                         (
@@ -1233,13 +1222,24 @@ fn user_level_findings(
     Ok(findings)
 }
 
-fn project_group_findings(
+fn project_hook_findings(
     vendor: crate::install::Vendor,
     settings: &serde_json::Value,
     path: &std::path::Path,
+    root: &std::path::Path,
+    home: &UserHome,
 ) -> Vec<String> {
     use crate::install::{self, Vendor};
     let mut findings = Vec::new();
+    if vendor == Vendor::Codex {
+        findings.extend(codex_trust::problem(
+            path,
+            &home.files(vendor).mcp,
+            Some(root),
+            settings,
+            |hook| install::is_managed_for(vendor, hook),
+        ));
+    }
     let table = vendor.installed_table(settings);
     if vendor == Vendor::Antigravity
         && table == install::ANTIGRAVITY_HOOK_NAME
