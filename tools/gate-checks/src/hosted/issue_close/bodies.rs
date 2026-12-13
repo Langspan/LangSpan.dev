@@ -19,7 +19,7 @@ enum Action {
 
 pub(super) fn publication(
     resolved: &str,
-    stdin_bodies: &[String],
+    stdin_bodies: &[shell::StdinBody],
     cwd: &Path,
 ) -> Result<Publication, String> {
     let mut texts = Vec::new();
@@ -88,7 +88,7 @@ fn global_flag(name: &str) -> Option<Option<&'static str>> {
     })
 }
 
-fn kind(words: &[String]) -> Option<Action> {
+fn kind(words: &[shell::Word]) -> Option<Action> {
     let (first, second) = (words.first()?.as_str(), words.get(1)?.as_str());
     Some(match (first, second) {
         ("issue" | "pr", "create") => Action::Create,
@@ -130,9 +130,9 @@ fn body_label(action: &Action) -> &'static str {
 
 fn collect_work(
     action: Action,
-    args: &[String],
+    args: &[shell::Word],
     cwd: &Path,
-    stdin_bodies: &[String],
+    stdin_bodies: &[shell::StdinBody],
     stdin_at: &mut usize,
     texts: &mut Vec<(&'static str, String)>,
     opaque: &mut bool,
@@ -148,16 +148,19 @@ fn collect_work(
     take_values(&values, "title", "title", texts, opaque);
     if let Some(files) = values.get("body-file") {
         for path in files {
-            if path == "-" || path == "/dev/stdin" {
+            if path.text == "-" || path.text == "/dev/stdin" {
                 match stdin_bodies.get(*stdin_at) {
-                    Some(text) => {
+                    Some(body) => {
                         *stdin_at += 1;
-                        texts.push((label, text.clone()));
+                        if body.opaque {
+                            *opaque = true;
+                        }
+                        texts.push((label, body.text.clone()));
                     }
                     None => *opaque = true,
                 }
             } else {
-                match read_text(cwd, path) {
+                match read_text(cwd, &path.text) {
                     Ok(text) => texts.push((label, text)),
                     Err(_) => *opaque = true,
                 }
@@ -184,7 +187,7 @@ fn take_values(
     }
 }
 
-fn opens_editor(args: &[String]) -> bool {
+fn opens_editor(args: &[shell::Word]) -> bool {
     args.iter().any(|word| {
         matches!(word.as_str(), "-e" | "--editor" | "-w" | "--web")
             || word.starts_with("--editor=")
@@ -206,7 +209,7 @@ fn api_body_flag(name: &str) -> Option<Option<&'static str>> {
 }
 
 fn collect_api(
-    args: &[String],
+    args: &[shell::Word],
     cwd: &Path,
     texts: &mut Vec<(&'static str, String)>,
     opaque: &mut bool,
@@ -237,10 +240,10 @@ fn collect_api(
         accept_field(key, value, true, graphql, cwd, texts, opaque);
     }
     for path in inputs {
-        if path == "-" || path == "/dev/stdin" {
+        if path.substitutes || path.text == "-" || path.text == "/dev/stdin" {
             *opaque = true;
         } else {
-            match read_text(cwd, path) {
+            match read_text(cwd, &path.text) {
                 Ok(text) => texts.push(("body", text)),
                 Err(ReadFail::Missing) => {}
                 Err(ReadFail::Unreadable) => *opaque = true,
@@ -249,38 +252,68 @@ fn collect_api(
     }
 }
 
-fn field_pairs(values: &Values, key: &str) -> Vec<(String, String)> {
+fn field_pairs(values: &Values, key: &str) -> Vec<(String, shell::Word)> {
     values
         .get(key)
         .into_iter()
         .flatten()
         .map(|raw| {
-            let (name, value) = raw.split_once('=').unwrap_or((raw.as_str(), ""));
-            (name.to_string(), value.to_string())
+            let (name, value) = raw.text.split_once('=').unwrap_or((raw.as_str(), ""));
+            (
+                name.to_string(),
+                shell::Word {
+                    text: value.to_string(),
+                    substitutes: raw.substitutes,
+                },
+            )
         })
         .collect()
 }
 
+fn query_is_write(value: &shell::Word) -> bool {
+    match concrete(value) {
+        Ok(text) => text.to_lowercase().contains("mutation"),
+        Err(()) => true,
+    }
+}
+
 fn graphql_write(
-    raw: &[(String, String)],
-    magic: &[(String, String)],
-    inputs: &[String],
+    raw: &[(String, shell::Word)],
+    magic: &[(String, shell::Word)],
+    inputs: &[shell::Word],
     cwd: &Path,
 ) -> bool {
-    let writes = |text: &str| text.to_lowercase().contains("mutation");
     if raw
         .iter()
-        .any(|(key, value)| key == "query" && writes(value))
+        .any(|(key, value)| key == "query" && query_is_write(value))
     {
         return true;
     }
     if magic.iter().any(|(key, value)| {
-        key == "query" && resolved_magic(value, cwd).is_some_and(|text| writes(&text))
+        key == "query"
+            && match magic_source(&value.text) {
+                Magic::Stdin => true,
+                Magic::File(path) => match read_text(cwd, path) {
+                    Ok(text) => text.to_lowercase().contains("mutation"),
+                    Err(_) => true,
+                },
+                Magic::Literal(text) => query_is_write(&shell::Word {
+                    text: text.to_string(),
+                    substitutes: value.substitutes,
+                }),
+            }
     }) {
         return true;
     }
     inputs.iter().any(|path| {
-        path != "-" && path != "/dev/stdin" && read_text(cwd, path).is_ok_and(|text| writes(&text))
+        if path.substitutes || path.text == "-" || path.text == "/dev/stdin" {
+            return true;
+        }
+        match read_text(cwd, &path.text) {
+            Ok(text) => text.to_lowercase().contains("mutation"),
+            Err(ReadFail::Unreadable) => true,
+            Err(ReadFail::Missing) => false,
+        }
     })
 }
 
@@ -321,17 +354,9 @@ fn magic_source(value: &str) -> Magic<'_> {
     Magic::File(rest)
 }
 
-fn resolved_magic(value: &str, cwd: &Path) -> Option<String> {
-    match magic_source(value) {
-        Magic::Literal(text) => Some(text.to_string()),
-        Magic::Stdin => None,
-        Magic::File(path) => read_text(cwd, path).ok(),
-    }
-}
-
 fn accept_field(
     key: &str,
-    value: &str,
+    value: &shell::Word,
     magic: bool,
     graphql: bool,
     cwd: &Path,
@@ -345,19 +370,27 @@ fn accept_field(
         push_inline(label, value, texts, opaque);
         return;
     }
-    match magic_source(value) {
+    match magic_source(&value.text) {
         Magic::Stdin => *opaque = true,
         Magic::File(path) => match read_text(cwd, path) {
             Ok(text) => texts.push((label, text)),
             Err(_) => *opaque = true,
         },
-        Magic::Literal(text) => push_inline(label, text, texts, opaque),
+        Magic::Literal(text) => push_inline(
+            label,
+            &shell::Word {
+                text: text.to_string(),
+                substitutes: value.substitutes,
+            },
+            texts,
+            opaque,
+        ),
     }
 }
 
 fn push_inline(
     label: &'static str,
-    raw: &str,
+    raw: &shell::Word,
     texts: &mut Vec<(&'static str, String)>,
     opaque: &mut bool,
 ) {
@@ -367,14 +400,30 @@ fn push_inline(
     }
 }
 
-fn concrete(raw: &str) -> Result<String, ()> {
-    if let Some(body) = first_heredoc_body(raw) {
+fn concrete(raw: &shell::Word) -> Result<String, ()> {
+    if let Some(body) = first_heredoc_body(&raw.text) {
         return Ok(body);
     }
-    if raw.contains("$(") || raw.contains('`') {
+    if raw.substitutes {
         return Err(());
     }
-    Ok(raw.to_string())
+    Ok(raw.text.clone())
+}
+
+fn has_substitution(text: &str) -> bool {
+    text.contains("$(") || text.contains('`')
+}
+
+fn outside_is_plain(before: &str, after: &str) -> bool {
+    if has_substitution(after) {
+        return false;
+    }
+    let before = before.trim();
+    let rest = before
+        .strip_prefix("$(cat")
+        .map(str::trim)
+        .unwrap_or(before);
+    !has_substitution(rest)
 }
 
 fn first_heredoc_body(text: &str) -> Option<String> {
@@ -383,13 +432,18 @@ fn first_heredoc_body(text: &str) -> Option<String> {
             .unwrap_or_else(|error| panic!("{error}"))
     });
     let found = MARK.captures(text)?;
+    let whole = found.get(0)?.as_str();
     let delimiter = (2..=4).find_map(|group| found.get(group))?.as_str();
     if delimiter.is_empty() {
         return None;
     }
+    let expands = found.get(4).is_some() && !whole.contains('\\');
     let strip = found.get(1).is_some_and(|item| item.as_str() == "-");
+    let start = found.get(0)?.start();
     let rest = text.get(found.get(0)?.end()..)?.strip_prefix('\n')?;
     let mut body = Vec::new();
+    let mut offset = 0usize;
+    let mut after = None;
     for line in rest.split('\n') {
         let compare = if strip {
             line.trim_start_matches('\t')
@@ -397,11 +451,22 @@ fn first_heredoc_body(text: &str) -> Option<String> {
             line
         };
         if compare == delimiter {
-            return Some(body.join("\n"));
+            let tail = rest.get(offset + line.len()..).unwrap_or("");
+            after = Some(tail.strip_prefix('\n').unwrap_or(tail));
+            break;
         }
         body.push(line);
+        offset += line.len() + 1;
     }
-    None
+    let after = after?;
+    let body_text = body.join("\n");
+    if expands && has_substitution(&body_text) {
+        return None;
+    }
+    if !outside_is_plain(&text[..start], after) {
+        return None;
+    }
+    Some(body_text)
 }
 
 enum ReadFail {
