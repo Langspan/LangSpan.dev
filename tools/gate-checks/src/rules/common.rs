@@ -85,18 +85,18 @@ pub fn pattern_check(root: &str, uses: &Uses, rule: &PatternRule) -> Outcome {
     Ok((failures, improvements))
 }
 
-pub fn tighten_two_col(
-    root: &str,
+fn bad_two_col_row(table: &str, line_number: usize, line: &str) -> String {
+    format!(
+        "{table}:{line_number}: expected `PATH\\tN`, tab-separated (use tabs, not spaces); got {}",
+        repr(line)
+    )
+}
+
+fn rewrite_two_col(
     table: &str,
     raw: &str,
     counts: &BTreeMap<String, usize>,
-) -> Result<(), String> {
-    let full = py::join(root, table);
-    if !full.is_file() {
-        return Err(format!("{table}: file not found"));
-    }
-    load_crate_rows(root, table)?;
-    let raw = read_text(&full)?;
+) -> Result<String, String> {
     let mut out = String::new();
     for (number, line) in py::splitlines(raw).into_iter().enumerate() {
         if py::strip(line).is_empty() || line.starts_with('#') {
@@ -119,6 +119,20 @@ pub fn tighten_two_col(
             out.push_str(&format!("{path}\t{new}\n"));
         }
     }
+    Ok(out)
+}
+
+pub fn tighten_two_col(
+    root: &str,
+    table: &str,
+    counts: &BTreeMap<String, usize>,
+) -> Result<(), String> {
+    let full = py::join(root, table);
+    if !full.is_file() {
+        return Err(format!("{table}: file not found"));
+    }
+    let raw = read_text(&full)?;
+    let out = rewrite_two_col(table, &raw, counts)?;
     write_text(&full, &out)
 }
 
@@ -204,9 +218,14 @@ fn added_lines(root: &str, base: &str) -> BTreeMap<String, HashSet<usize>> {
     added
 }
 
-pub fn new_sites(root: &str, files: &BTreeMap<String, Vec<usize>>) -> Vec<String> {
-    let upstream = git(root, &["rev-parse", "--verify", "-q", "@{upstream}"]);
-    let base = upstream
+fn comparison_bases(root: &str) -> Vec<String> {
+    let mut targets: Vec<String> = std::env::var("LANGSPAN_GATE_BASE")
+        .ok()
+        .filter(|base| !base.is_empty())
+        .into_iter()
+        .collect();
+    if let Some(upstream) = git(root, &["rev-parse", "--verify", "-q", "@{upstream}"])
+        .map(|u| py::strip(&u).to_string())
         .filter(|u| !u.is_empty())
     {
         targets.push(upstream);
@@ -258,5 +277,38 @@ pub fn new_sites_with_base(
             }
         }
     }
-    out
+    (out, has_base)
+}
+
+pub fn new_sites(root: &str, files: &BTreeMap<String, Vec<usize>>) -> Vec<String> {
+    new_sites_with_base(root, files).0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewrite_two_col_rejects_malformed_rows_with_file_line_shape_and_tab_hint() {
+        let err = rewrite_two_col(
+            "scripts/ratchets/stdout.tsv",
+            "# c\nsrc/a.rs 2\n",
+            &BTreeMap::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "scripts/ratchets/stdout.tsv:2: expected `PATH\\tN`, tab-separated (use tabs, not spaces); got 'src/a.rs 2'"
+        );
+        let extra = rewrite_two_col(
+            "scripts/ratchets/stdout.tsv",
+            "src/a.rs\t2\textra\n",
+            &BTreeMap::new(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            extra,
+            "scripts/ratchets/stdout.tsv:1: expected `PATH\\tN`, tab-separated (use tabs, not spaces); got 'src/a.rs\\t2\\textra'"
+        );
+    }
 }

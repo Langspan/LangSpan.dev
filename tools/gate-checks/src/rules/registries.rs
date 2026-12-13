@@ -94,33 +94,6 @@ fn vendor_match_arms(text: &str) -> usize {
     total
 }
 
-fn check_rule_calls(text: &str) -> Result<usize, String> {
-    let tokens = Tokenizer::tokenize(text)
-        .map_err(|e| format!("cannot parse Python for check_rule_calls: {e}"))?;
-    let def = re!(r"^def\s+check\s*\(");
-    let mut tops = tokens.statements.iter().filter(|s| s.1 == 0).map(|s| s.0);
-    let Some(first) = tops.by_ref().find(|&l| def.is_match(tokens.line(l))) else {
-        return Ok(0);
-    };
-    let next = tops.next().unwrap_or(usize::MAX);
-    let last = tokens
-        .code
-        .iter()
-        .copied()
-        .filter(|&l| l >= first && l < next)
-        .max()
-        .unwrap_or(first);
-    let call = re!(
-        r"^\s*failures\s*(?:\+=|,\s*improvements\s*=\s*\(?\s*failures\s*\+.*,\s*improvements\s*\+)"
-    );
-    Ok(py::splitlines(text)
-        .iter()
-        .skip(first - 1)
-        .take(last + 1 - first)
-        .filter(|l| call.is_match(l))
-        .count())
-}
-
 fn count(metric: &str, text: &str) -> Result<usize, String> {
     Ok(match metric {
         "mcp_tool_names" => text.matches("\"langspan_").count(),
@@ -223,6 +196,27 @@ pub fn check(root: &str) -> Outcome {
     Ok((failures, improvements))
 }
 
+fn rewrite_table(text: &str, counts: &BTreeMap<(String, String), i64>) -> Result<String, String> {
+    let mut lines = Vec::new();
+    for (number, line) in text.split('\n').enumerate() {
+        let stripped = py::strip(line);
+        if stripped.is_empty() || stripped.starts_with('#') {
+            lines.push(line.to_string());
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\t').collect();
+        let [path, metric, _] = fields[..] else {
+            return Err(bad_row(number + 1, line));
+        };
+        let n = counts
+            .get(&(path.to_string(), metric.to_string()))
+            .copied()
+            .unwrap_or(0);
+        lines.push(format!("{path}\t{metric}\t{n}"));
+    }
+    Ok(lines.join("\n"))
+}
+
 pub fn tighten(root: &str) -> Result<(), String> {
     let Some(rows) = load_caps(root)? else {
         return Err(format!("{REGISTRIES}: file not found"));
@@ -238,21 +232,27 @@ pub fn tighten(root: &str) -> Result<(), String> {
     }
     let table = py::join(root, REGISTRIES);
     let text = read_text(&table)?;
-    let mut lines = Vec::new();
-    for line in text.split('\n') {
-        let stripped = py::strip(line);
-        if stripped.is_empty() || stripped.starts_with('#') {
-            lines.push(line.to_string());
-            continue;
-        }
-        let fields: Vec<&str> = line.split('\t').collect();
-        let [path, metric, _] = fields[..] else {
-            return Err(format!("too many values to unpack: {}", repr(line)));
-        };
-        let n = counts
-            .get(&(path.to_string(), metric.to_string()))
-            .copied()
-            .unwrap_or(0);
-        lines.push(format!("{path}\t{metric}\t{n}"));
+    let out = rewrite_table(&text, &counts)?;
+    write_text(&table, &out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewrite_table_rejects_malformed_rows_with_file_line_shape_and_tab_hint() {
+        let err =
+            rewrite_table("# header\nsrc/mcp.rs mcp_tool_names 2\n", &BTreeMap::new()).unwrap_err();
+        assert_eq!(
+            err,
+            "scripts/ratchets/registries.tsv:2: expected `PATH\\tMETRIC\\tN`, tab-separated (use tabs, not spaces) with metric in (mcp_tool_names, host_literals, vendor_match_arms, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs mcp_tool_names 2'"
+        );
+        let extra =
+            rewrite_table("src/mcp.rs\tmcp_tool_names\t2\textra\n", &BTreeMap::new()).unwrap_err();
+        assert_eq!(
+            extra,
+            "scripts/ratchets/registries.tsv:1: expected `PATH\\tMETRIC\\tN`, tab-separated (use tabs, not spaces) with metric in (mcp_tool_names, host_literals, vendor_match_arms, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs\\tmcp_tool_names\\t2\\textra'"
+        );
     }
 }

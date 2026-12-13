@@ -214,14 +214,10 @@ pub fn check(ws: &Workspace) -> Outcome {
     Ok((failures, improvements))
 }
 
-pub fn tighten(root: &str) -> Result<(), String> {
-    let table = py::join(root, RESTRICTED);
-    if !table.is_file() {
-        return Err(format!("{RESTRICTED}: file not found"));
-    }
-    load_counts(root)?;
-    let found = uses(&Workspace::new(root)?);
-    let raw = read_text(&table)?;
+fn rewrite_table(
+    raw: &str,
+    found: &BTreeMap<(String, String), Vec<usize>>,
+) -> Result<String, String> {
     let mut out = String::new();
     for (number, line) in py::splitlines(raw).into_iter().enumerate() {
         if py::strip(line).is_empty() || line.starts_with('#') {
@@ -241,6 +237,18 @@ pub fn tighten(root: &str) -> Result<(), String> {
             out.push_str(&format!("{api}\t{path}\t{new}\n"));
         }
     }
+    Ok(out)
+}
+
+pub fn tighten(root: &str) -> Result<(), String> {
+    let table = py::join(root, RESTRICTED);
+    if !table.is_file() {
+        return Err(format!("{RESTRICTED}: file not found"));
+    }
+    load_counts(root)?;
+    let found = uses(&Workspace::new(root)?);
+    let raw = read_text(&table)?;
+    let out = rewrite_table(&raw, &found)?;
     write_text(&table, &out)
 }
 
