@@ -388,3 +388,31 @@ fn navigation_keys_respect_two_tabs_visibility_and_bounds() {
     }
     assert!(app.handle_key(KeyCode::Char('q')));
 }
+
+#[test]
+fn settled_worker_without_shipment_renders_zero_shipped() {
+    let settled = super::fixtures::fixture(
+        "settled-no-ship",
+        0,
+        0,
+        0,
+        vec![super::fixtures::worker(0, 4, State::Settled, 12, 0)],
+    );
+    let app = App {
+        fixtures: vec![settled],
+        fixture: 0,
+        ..App::default()
+    };
+    let summary = app.summary();
+    assert_eq!(summary.settled, 1);
+    assert_eq!(summary.shipped_today, 0);
+    assert_eq!(summary.total, 0);
+    for (width, height) in TEST_SIZES {
+        let text = render_text(&app, width, height);
+        assert!(
+            text.contains("Today: 0 shipped"),
+            "expected 0 shipped at {width}x{height}:\n{text}"
+        );
+        check_value_line(&text, &summary);
+    }
+}
