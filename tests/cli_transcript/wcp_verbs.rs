@@ -178,3 +178,47 @@ fn release_completes_whole_matching_leases_and_unblocks_peer() {
         "{human}"
     );
 }
+
+#[test]
+fn gate_reads_only_receipts_for_the_resolved_commit_tree() {
+    let t = setup();
+    let root = t.work();
+    let dir = root.to_str().unwrap();
+    let git = |args: &[&str]| {
+        super::support::git_fixed_date(&root, args)
+            .trim()
+            .to_owned()
+    };
+    let head = git(&["rev-parse", "HEAD"]);
+    let tree = git(&["rev-parse", "HEAD^{tree}"]);
+    let status = |rev| answer(&t, &["gate", "status", rev, "--root", dir]);
+    let empty = answer(&t, &["gate", "status", "--root", dir]);
+    assert_eq!(
+        empty,
+        json!({"oid":head, "tree_oid":tree, "receipts":[], "verdict":"none"})
+    );
+    output(
+        &t,
+        &["check", "run", "w", "--name", "smoke", "--", "true"],
+        0,
+    );
+    let pass = status("HEAD");
+    assert_eq!(pass["verdict"], "pass");
+    let receipt = &pass["receipts"][0];
+    assert_eq!(receipt["name"], "smoke");
+    assert_eq!(receipt["result"], "pass");
+    assert!(receipt["command"].as_str().unwrap().contains("true"));
+    assert!(receipt["recorded_ms"].is_u64());
+    output(
+        &t,
+        &["check", "run", "w", "--name", "lint", "--", "false"],
+        1,
+    );
+    assert_eq!(status(&head)["verdict"], "fail");
+    std::fs::write(root.join("next"), "next").unwrap();
+    git(&["add", "next"]);
+    git(&["commit", "-qm", "next"]);
+    assert_eq!(status("HEAD")["receipts"], json!([]));
+    assert_eq!(status(&head)["receipts"].as_array().unwrap().len(), 2);
+    assert!(output(&t, &["gate", "status", "missing", "--root", dir], 1).contains("missing"));
+}
