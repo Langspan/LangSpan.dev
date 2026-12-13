@@ -35,7 +35,8 @@ mod unix {
         graph_query, observe_elsewhere, outline_read, prepare_brief,
     };
     use super::index_worker::{
-        IndexJob, Transfer, forward_transfer, index_worker, is_transfer, open_index,
+        IndexJob, IndexWork, PruneJob, Transfer, forward_transfer, index_worker, is_transfer,
+        open_index,
     };
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
@@ -553,7 +554,7 @@ mod unix {
             .spawn(move || scan_worker::run(scan_receiver, scan_result_sender))?;
         let report_sender = start_report_reader(&directory, &store)?;
         let hub = Hub::start(&directory, &store)?;
-        let (index_sender, index_receiver) = mpsc::sync_channel::<IndexJob>(1);
+        let (index_sender, index_receiver) = mpsc::sync_channel::<IndexWork>(1);
         let (transfer_sender, transfer_receiver) = mpsc::sync_channel::<Transfer>(1);
         let index_ready = {
             let sender = sender.clone();

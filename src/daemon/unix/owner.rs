@@ -1,10 +1,10 @@
 use super::{
-    Activity, COMPACTION_EVERY, Execution, IndexJob, Job, LivenessWorker, MAX_HELD, Reader,
-    Registration, ScanResult, StateAnchor, Store, Transfer, WATCH_EVERY, auto_check_of,
-    boundary_session, compact_daily, forward_report, forward_transfer, handle, indexed_workspaces,
-    interface_message, is_report, is_transfer, next_workspace, note_turned_on, notify,
-    observe_elsewhere, panic_for_test, scan_due, scan_timing_of, stale_pass, stale_report,
-    touched_workspace, turning_on,
+    Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
+    PruneJob, Reader, Registration, ScanResult, StateAnchor, Store, Transfer, WATCH_EVERY,
+    auto_check_of, boundary_session, compact_daily, forward_report, forward_transfer, handle,
+    indexed_workspaces, interface_message, is_report, is_transfer, next_workspace, note_turned_on,
+    notify, observe_elsewhere, panic_for_test, retired, scan_due, scan_timing_of, stale_pass,
+    stale_report, touched_workspace, turning_on,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
 use crate::daemon::report_worker::ReportJob;
@@ -13,8 +13,8 @@ use crate::daemon::wake_worker::Wakes;
 use crate::time::clock::Clock;
 use langspan_core::{Command, Outcome};
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
-    path::PathBuf,
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
@@ -32,7 +32,7 @@ pub(super) struct Parts {
     pub(super) hub: Hub,
     pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
     pub(super) scan_results: mpsc::Receiver<ScanResult>,
-    pub(super) index_sender: mpsc::SyncSender<IndexJob>,
+    pub(super) index_sender: mpsc::SyncSender<IndexWork>,
     pub(super) promotion_tick: tokio::sync::watch::Sender<()>,
     pub(super) wakes: Wakes,
     pub(super) notice_sender: mpsc::SyncSender<notify::Notice>,
@@ -79,6 +79,9 @@ pub(super) struct Owner {
     next_compaction: Instant,
     next_watch: Instant,
     refusals: langspan_core::Refusals,
+    retired_workspaces: BTreeSet<String>,
+    pending_forget: BTreeSet<String>,
+    prune_pending: bool,
 }
 
 fn raise(notice_sender: &mpsc::SyncSender<notify::Notice>, notice: notify::Notice) {
@@ -100,7 +103,7 @@ impl Owner {
         let next_liveness = clock.instant();
         let next_compaction = clock.instant();
         let next_watch = clock.instant() + WATCH_EVERY;
-        Self {
+        let mut owner = Self {
             parts,
             handoffs,
             scan_pending: false,
@@ -118,7 +121,21 @@ impl Owner {
             next_compaction,
             next_watch,
             refusals: langspan_core::Refusals::default(),
+            retired_workspaces: BTreeSet::new(),
+            pending_forget: BTreeSet::new(),
+            prune_pending: false,
+        };
+        for (id, workspace) in owner.parts.store.state().workspaces() {
+            if retired(Path::new(&workspace.root)) {
+                owner.retired_workspaces.insert(id.as_str().to_owned());
+            }
         }
+        if !owner.retired_workspaces.is_empty()
+            && !indexed_workspaces(owner.parts.store.state()).is_empty()
+        {
+            owner.prune_pending = true;
+        }
+        owner
     }
 
     pub(super) fn wait(&self) -> Duration {
@@ -166,8 +183,10 @@ impl Owner {
                 code: 0,
             };
         }
+        let mut watch_ticked = false;
         if clock.instant() >= self.next_watch {
             self.next_watch = clock.instant() + WATCH_EVERY;
+            watch_ticked = true;
             if let Some((reason, detail)) = parts.anchor.lost() {
                 return Flow::Stop {
                     level: "warn",
@@ -195,7 +214,11 @@ impl Owner {
         for notice in notify::notices_for(parts.store.state(), &tapped) {
             raise(&parts.notice_sender, notice);
         }
+        if watch_ticked {
+            self.check_retired_workspaces();
+        }
         self.start_scan(clock);
+        self.flush_prune();
         let parts = &mut self.parts;
         let counts = parts.store.state().writes();
         let mut published = parts.write_counts.lock().unwrap_or_else(|e| e.into_inner());
@@ -234,6 +257,25 @@ impl Owner {
             let registration = crate::daemon::refusals::registration(&job.request.command);
             let turning_on = turning_on(store.state(), &job.request.command);
             let mut response = handle(store, graph_reader, &parts.directory, job.request, inputs);
+            let removed = (!response.replayed)
+                .then(|| match &response.outcome {
+                    Outcome::WorkspaceRemoval {
+                        workspace_id,
+                        applied: true,
+                        ..
+                    } => Some(workspace_id.clone()),
+                    _ => None,
+                })
+                .flatten();
+            let activated = (!response.replayed)
+                .then(|| match &response.outcome {
+                    Outcome::Workspace { workspace }
+                    | Outcome::WorkspaceMoved { workspace, .. } => {
+                        Some(workspace.workspace_id.clone())
+                    }
+                    _ => None,
+                })
+                .flatten();
             note_turned_on(&parts.link_epochs, store.state(), turning_on);
             crate::daemon::refusals::note(
                 &mut self.refusals,
@@ -266,6 +308,12 @@ impl Owner {
                 self.urgent.push_back(id);
             }
             parts.hub.1.answer(store.state(), response, job.reply);
+            if let Some(id) = removed {
+                self.note_removed(&id);
+            }
+            if let Some(id) = activated {
+                self.note_workspace_active(&id);
+            }
         }
     }
 
@@ -298,11 +346,11 @@ impl Owner {
             snapshot
                 .and_then(|(snapshot, baseline)| {
                     store.record_verified_scan(&workspace_id, &snapshot, baseline, now)?;
-                    let _ = parts.index_sender.try_send(IndexJob {
+                    let _ = parts.index_sender.try_send(IndexWork::Update(IndexJob {
                         of,
                         scan: crate::graph::ScanView::of(&snapshot),
                         live: indexed_workspaces(store.state()),
-                    });
+                    }));
                     Ok(crate::store::bound_scan_coverage(
                         &workspace_id,
                         snapshot.coverage,
@@ -335,6 +383,7 @@ impl Owner {
             }
             observe_elsewhere(store, self.graph_reader.as_ref(), &workspace_id, now);
         }
+        let scan_failed = recorded.is_err();
         match recorded {
             Ok(_) => {
                 if self.scan_errors.remove(&workspace_id).is_some() {
@@ -352,6 +401,9 @@ impl Owner {
                 }
             }
         }
+        if scan_failed {
+            self.check_retired_workspaces();
+        }
     }
 
     fn start_scan(&mut self, clock: &impl Clock) {
@@ -366,7 +418,7 @@ impl Owner {
             clock.instant(),
             self.next_scan,
             self.scan_pending,
-            self.urgent.iter().any(due),
+            urgent_due,
         ) {
             return;
         }
@@ -398,5 +450,69 @@ impl Owner {
             }
         }
         self.next_scan = clock.instant() + self.scan_every;
+    }
+
+    fn drop_workspace_tracking(&mut self, workspace_id: &str) {
+        self.urgent.retain(|id| id != workspace_id);
+        self.last_scanned.remove(workspace_id);
+        self.scan_errors.remove(workspace_id);
+    }
+
+    fn note_removed(&mut self, workspace_id: &str) {
+        self.drop_workspace_tracking(workspace_id);
+        self.retired_workspaces.remove(workspace_id);
+        self.pending_forget.insert(workspace_id.to_owned());
+        self.prune_pending = true;
+    }
+
+    fn note_workspace_active(&mut self, workspace_id: &str) {
+        self.pending_forget.remove(workspace_id);
+        self.retired_workspaces.remove(workspace_id);
+    }
+
+    fn check_retired_workspaces(&mut self) {
+        let workspaces = self.parts.store.state().workspaces();
+        self.retired_workspaces
+            .retain(|id| workspaces.contains_key(id.as_str()));
+        let mut newly_retired = Vec::new();
+        for (id, workspace) in workspaces {
+            let key = id.as_str();
+            if retired(Path::new(&workspace.root)) {
+                if self.retired_workspaces.insert(key.to_owned()) {
+                    newly_retired.push(key.to_owned());
+                }
+            } else {
+                self.retired_workspaces.remove(key);
+            }
+        }
+        for id in newly_retired {
+            self.drop_workspace_tracking(&id);
+            self.pending_forget.insert(id);
+            self.prune_pending = true;
+        }
+    }
+
+    fn flush_prune(&mut self) {
+        if !self.prune_pending {
+            return;
+        }
+        let live = indexed_workspaces(self.parts.store.state());
+        self.pending_forget
+            .retain(|id| !live.iter().any(|kept| kept == id));
+        if live.is_empty() && self.pending_forget.is_empty() {
+            self.prune_pending = false;
+            return;
+        }
+        let job = PruneJob {
+            live,
+            forget: self.pending_forget.iter().cloned().collect(),
+        };
+        match self.parts.index_sender.try_send(IndexWork::Prune(job)) {
+            Ok(()) | Err(mpsc::TrySendError::Disconnected(_)) => {
+                self.prune_pending = false;
+                self.pending_forget.clear();
+            }
+            Err(mpsc::TrySendError::Full(_)) => {}
+        }
     }
 }

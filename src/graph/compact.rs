@@ -30,17 +30,40 @@ impl Index {
                 })?
                 .collect::<Result<_, _>>()?
             };
-            for workspace in &gone {
-                for table in WORKSPACE_TABLES.iter().chain(&["roots"]) {
-                    tx.execute(
-                        &format!("DELETE FROM {table} WHERE workspace_id = ?1"),
-                        [workspace],
-                    )?;
-                }
-            }
+            delete_workspaces(&tx, &gone)?;
             tx.commit()?;
             forgotten = u32::try_from(gone.len()).unwrap_or(u32::MAX);
         }
+        self.compact_pages()?;
+        Ok(forgotten)
+    }
+
+    pub(crate) fn forget(&mut self, workspaces: &[String]) -> Result<u32, Failure> {
+        let mut forgotten = 0u32;
+        if !workspaces.is_empty() {
+            let tx = self.connection.transaction()?;
+            let marks = vec!["?"; workspaces.len()].join(",");
+            let gone: Vec<String> = {
+                let mut stmt = tx.prepare(&format!(
+                    "SELECT workspace_id FROM roots WHERE workspace_id IN ({marks})
+                     UNION SELECT workspace_id FROM files WHERE workspace_id IN ({marks})
+                     UNION SELECT workspace_id FROM passes WHERE workspace_id IN ({marks})"
+                ))?;
+                stmt.query_map(
+                    params_from_iter(workspaces.iter().chain(workspaces).chain(workspaces)),
+                    |r| r.get(0),
+                )?
+                .collect::<Result<_, _>>()?
+            };
+            delete_workspaces(&tx, &gone)?;
+            tx.commit()?;
+            forgotten = u32::try_from(gone.len()).unwrap_or(u32::MAX);
+        }
+        self.compact_pages()?;
+        Ok(forgotten)
+    }
+
+    fn compact_pages(&mut self) -> Result<(), Failure> {
         let pages: i64 = self
             .connection
             .pragma_query_value(None, "page_count", |r| r.get(0))?;
@@ -58,6 +81,7 @@ impl Index {
                 })?;
         Ok(forgotten)
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -138,6 +162,47 @@ mod tests {
             .unwrap();
         assert_eq!(rows, 1);
         assert_eq!(index.retain(&[]).unwrap(), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn forget_removes_named_workspaces_even_when_none_remain() {
+        let dir = std::env::temp_dir().join(format!("ls-graph-forget-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        let body = "pub fn lone() -> u32 { 1 }\n";
+        fs::write(dir.join("src/lib.rs"), body).unwrap();
+        let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
+        let scan = ScanView {
+            files: BTreeMap::from([("src/lib.rs".to_owned(), digest)]),
+            ..ScanView::default()
+        };
+        let path = dir.join("graph.sqlite3");
+        let mut index = Index::open(&path).unwrap();
+        index
+            .update(
+                "only",
+                &dir,
+                0,
+                &scan,
+                1,
+                Instant::now() + Duration::from_secs(30),
+            )
+            .unwrap();
+        assert_eq!(index.retain(&[]).unwrap(), 0);
+        assert_eq!(index.forget(&["only".to_owned()]).unwrap(), 1);
+        assert_eq!(index.forget(&["only".to_owned()]).unwrap(), 0);
+        for table in WORKSPACE_TABLES.iter().chain(&["roots"]) {
+            let count: i64 = index
+                .connection
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE workspace_id = 'only'"),
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 0, "{table} still has rows");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -26,6 +26,18 @@ pub(super) struct IndexJob {
     pub(super) live: Vec<String>,
 }
 
+pub(super) struct PruneJob {
+    pub(super) live: Vec<String>,
+    pub(super) forget: Vec<String>,
+}
+
+pub(super) enum IndexWork {
+    Update(IndexJob),
+    Prune(PruneJob),
+}
+
+const RETAIN_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// An export or import of the source index (roadmap D5), handed by
 /// the state owner to the indexer, which writes the index alone and
 /// replies itself.
@@ -263,11 +275,37 @@ pub(super) fn open_index(
 /// Why the index could not be opened, as the index reports it.
 pub(super) type OpenFailure = Box<dyn std::error::Error + Send + Sync>;
 
+fn prune_index(
+    index: &mut crate::graph::Index,
+    scans: &mut std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
+    prune: &PruneJob,
+) {
+    if !prune.live.is_empty() {
+        scans.retain(|id, _| prune.live.iter().any(|kept| kept == id));
+    } else {
+        for id in &prune.forget {
+            scans.remove(id);
+        }
+    }
+    let result = if !prune.live.is_empty() {
+        index.retain(&prune.live)
+    } else if !prune.forget.is_empty() {
+        index.forget(&prune.forget)
+    } else {
+        Ok(0)
+    };
+    if let Err(error) = result {
+        crate::text::log_line::log_json(
+            &serde_json::json!({"level":"warn","event":"index_compaction_failed","detail":error.to_string()}),
+        );
+    }
+}
+
 /// The index's single writer. It only ever reads working trees and its
 /// own file; what it learns reaches coordination state as a request to
 /// the state owner, like any other client's.
 pub(super) fn index_worker(
-    jobs: mpsc::Receiver<IndexJob>,
+    jobs: mpsc::Receiver<IndexWork>,
     transfers: mpsc::Receiver<Transfer>,
     sender: mpsc::SyncSender<Job>,
     index: Result<crate::graph::Index, OpenFailure>,
@@ -306,8 +344,8 @@ pub(super) fn index_worker(
                 outcome,
             });
         }
-        let job = match jobs.recv_timeout(Duration::from_millis(50)) {
-            Ok(job) => job,
+        let work = match jobs.recv_timeout(Duration::from_millis(50)) {
+            Ok(work) => work,
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
@@ -528,5 +566,64 @@ mod tests {
             let (code, message) = refusal(answer(&transfers, command, version));
             assert_eq!(code, expected, "{message}");
         }
+    }
+
+    #[test]
+    fn prune_index_drops_dead_workspaces_from_sqlite_and_in_memory_scans() {
+        let dir = std::env::temp_dir().join(format!("ls-index-prune-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src")).unwrap();
+        let body = "pub fn live_fn() -> u32 { 1 }\n";
+        fs::write(dir.join("src/lib.rs"), body).unwrap();
+        let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
+        let scan = crate::graph::ScanView {
+            files: std::collections::BTreeMap::from([("src/lib.rs".to_owned(), digest)]),
+            ..crate::graph::ScanView::default()
+        };
+        let path = dir.join("graph.sqlite3");
+        let mut index = crate::graph::Index::open(&path).unwrap();
+        let mut scans = std::collections::HashMap::new();
+        for id in ["keep", "gone"] {
+            let reg = Registration {
+                workspace_id: id.into(),
+                root: dir.clone(),
+                revision: 0,
+            };
+            index
+                .update(
+                    id,
+                    &dir,
+                    0,
+                    &scan,
+                    1,
+                    Instant::now() + Duration::from_secs(30),
+                )
+                .unwrap();
+            scans.insert(id.to_owned(), (reg, scan.clone()));
+        }
+        prune_index(
+            &mut index,
+            &mut scans,
+            &PruneJob {
+                live: vec!["keep".into()],
+                forget: vec!["gone".into()],
+            },
+        );
+        assert!(scans.contains_key("keep"));
+        assert!(!scans.contains_key("gone"));
+        assert_eq!(index.symbol("keep", "live_fn", 10).unwrap().len(), 1);
+        assert!(index.symbol("gone", "live_fn", 10).unwrap().is_empty());
+
+        prune_index(
+            &mut index,
+            &mut scans,
+            &PruneJob {
+                live: Vec::new(),
+                forget: vec!["keep".into()],
+            },
+        );
+        assert!(scans.is_empty());
+        assert!(index.symbol("keep", "live_fn", 10).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
