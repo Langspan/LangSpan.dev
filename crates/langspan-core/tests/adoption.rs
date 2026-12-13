@@ -142,14 +142,23 @@ fn an_observed_exit_ends_the_session_and_releases_its_leases_before_their_ttl() 
     assert!(matches!(held, Outcome::Admitted { .. }), "{held:?}");
     let early = run(&mut state.clone(), "bob-early", admit("bob"), 4);
     assert!(!matches!(early, Outcome::Admitted { .. }), "{early:?}");
-    assert_eq!(ends(&events(&state, observe(4242, LivenessStatus::Unknown))), 0);
-    assert_eq!(ends(&events(&state, observe(4242, LivenessStatus::Exited))), 2);
+    assert_eq!(
+        ends(&events(&state, observe(4242, LivenessStatus::Unknown))),
+        0
+    );
+    assert_eq!(
+        ends(&events(&state, observe(4242, LivenessStatus::Exited))),
+        2
+    );
     run(&mut state, "l2", observe(4242, LivenessStatus::Exited), 5);
     assert_eq!(
         state.leases()["carol-lease"].status,
         langspan_core::LeaseStatus::Completed
     );
-    assert!(events(&state, observe(4242, LivenessStatus::Exited)).is_empty());
+    assert_eq!(
+        ends(&events(&state, observe(4242, LivenessStatus::Exited))),
+        0
+    );
     let late = run(&mut state, "bob-lease", admit("bob"), 6);
     assert!(matches!(late, Outcome::Admitted { .. }), "{late:?}");
     match adopt(&mut state, "bob", "carol") {
@@ -184,7 +193,12 @@ fn a_stale_exit_of_the_process_a_resume_replaced_ends_nothing() {
     };
     run(&mut state, "carol-lease", lease, 4);
     let before = state.clone();
-    let stale = run(&mut state, "stale", observe(4242, LivenessStatus::Exited), 5);
+    let stale = run(
+        &mut state,
+        "stale",
+        observe(4242, LivenessStatus::Exited),
+        5,
+    );
     assert!(
         matches!(&stale, Outcome::Error { code, .. } if code == "process_identity_mismatch"),
         "{stale:?}"

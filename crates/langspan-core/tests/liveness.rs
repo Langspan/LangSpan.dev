@@ -33,10 +33,10 @@ fn record(state: &State) -> Value {
 }
 
 #[test]
-fn process_observations_do_not_grant_renew_release_or_reattach() {
+fn process_observations_do_not_grant_renew_or_reattach_and_only_an_exit_releases() {
     let mut state = ready();
     let before = state.clone();
-    for (status, at) in [("alive", 20), ("unknown", 30), ("exited", 40)] {
+    for (status, at) in [("alive", 20), ("unknown", 30)] {
         let outcome = run(&mut state, status, probe(status, 42, "boot-start-1"), at);
         assert_eq!(
             serde_json::to_value(outcome).unwrap()["type"],
@@ -50,7 +50,15 @@ fn process_observations_do_not_grant_renew_release_or_reattach() {
         assert_eq!(state.intents(), before.intents());
         assert_eq!(state.workspaces(), before.workspaces());
     }
-    assert_eq!(state.leases()["lease"].status, LeaseStatus::Active);
+    run(
+        &mut state,
+        "exited",
+        probe("exited", 42, "boot-start-1"),
+        40,
+    );
+    assert_eq!(record(&state)["status"], "exited");
+    assert_eq!(state.sessions(), before.sessions());
+    assert_eq!(state.leases()["lease"].status, LeaseStatus::Completed);
     assert_eq!(state.leases()["lease"].expires_at_ms, 1010);
 }
 
