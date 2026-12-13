@@ -199,6 +199,7 @@ pub fn findings(
                             && let Some(problem) = codex_trust::problem(
                                 &path,
                                 &home.files(vendor).mcp,
+                                Some(root),
                                 &settings,
                                 ours,
                             )
@@ -380,7 +381,7 @@ pub fn findings(
     if std::env::var_os("GROK_HOOK_EVENT").is_some_and(|event| !event.is_empty()) {
         note(true, "warning: GROK_HOOK_EVENT is set. Unset it before starting Claude Code so LangSpan's hooks can run.".into());
     }
-    let user_level = user_level_findings(state_dir, home, in_use.as_ref(), &mut binaries)?;
+    let user_level = user_level_findings(state_dir, root, home, in_use.as_ref(), &mut binaries)?;
     for (ok, text) in user_level
         .into_iter()
         .chain(hermes_finding(state_dir, home))
@@ -1038,6 +1039,7 @@ fn default_state_dir_finding(
 
 fn user_level_findings(
     state_dir: &std::path::Path,
+    root: Option<&std::path::Path>,
     home: &UserHome,
     in_use: Option<&InUse>,
     binaries: &mut Vec<(String, PathBuf)>,
@@ -1082,7 +1084,7 @@ fn user_level_findings(
                         |hook: &serde_json::Value| install::is_user_managed_for(vendor, hook);
                     if vendor == Vendor::Codex
                         && let Some(problem) =
-                            codex_trust::problem(&files.hooks, &files.mcp, &settings, ours)
+                            codex_trust::problem(&files.hooks, &files.mcp, root, &settings, ours)
                     {
                         findings.push((false, problem));
                     }
