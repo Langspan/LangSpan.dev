@@ -509,9 +509,9 @@ the head of each update to `main` gets runs, so name that head in the
 comment, or leave the ID out to use the head of `origin/main`. The hook
 takes the repository from `-R`/`--repo` (before or after `issue close`), an
 issue URL, the API path or a `GH_REPO=` prefix. It checks only the Bash
-tool's commands. This repository's `.langspan/land.json` sets no
-`close_issue`, so `langspan land` leaves fixed issues open; close each one
-after main CI on its landing commit is green.
+tool's commands. In this repository, use a `Closes-after-green: #12`
+commit trailer to have landing close issue 12 after Linux, Windows and
+macOS CI pass for the landed commit. Use `Refs #12` for related work.
 The hook guards against slips, not evasion. It doesn't see a close in:
 
 - a command run through `bash -c`, `eval` or backticks;
@@ -623,6 +623,7 @@ again. Until qualification the client holds the final merge. See
 | `remote` | Optional; default `origin`. |
 | `timeout_s` | Optional; default 1800, at most 3600. |
 | `close_issue` | Optional: a command run after a landing is pushed, once for each issue a landed commit's message closes (`Fixes #12`, `closes #12`, `resolves #12`; not `Part of #12`), with `{issue}` and `{commit}` in its words replaced. |
+| `issue_ci` | Optional command that waits for CI on `main`. Its words must include `{commit}`, the pushed SHA, and can use `{base}`, the revision supplying the policy. Exit zero to run `close_issue`. Failure, interruption or a two-hour timeout leaves issues open. The `Closes-after-green: #12` trailer requires this check. |
 | `max_batch` | Optional; default 20, at most 10000: the number of landings one promotion may carry before `promote` warns. |
 | `promote` | Optional; default `false`. When `true`, the landing that pushes a batch then starts `promote --follow` in the background, and its output and `--json` (`promotion`) give the follower's log. Nobody runs `promote` by hand: landed work reaches the default branch through its required checks. A follower that can't start leaves the landing in place and prints `Not promoted:` with the reason. |
 | `repair_checks` | Optional: a map from a failed check or platform name (such as `"Linux"` or `"Linux build"`) to a focused verification command run on a repaired candidate before retrying full promotion. |
@@ -630,9 +631,10 @@ again. Until qualification the client holds the final merge. See
 | Any other key | Refused. |
 
 ```json
-"close_issue": ["gh", "issue", "close", "{issue}", "--comment", "Landed as {commit}."]
+"close_issue": ["gh", "issue", "close", "{issue}", "--repo", "{repo}", "--comment", "Landed as {commit}."]
 ```
 
+Both commands can use `{repo}` for the GitHub owner and repository of the landing's push remote.
 `land` then prints `Closed #12`, or `Not closed: #12` when the command failed;
 the landing stands either way.
 
