@@ -1,5 +1,5 @@
-//! A process observation keeps its binding. Only an explicit, verified
-//! resume starts a new incarnation and retires that session's leases.
+//! A process observation keeps its binding; its first exit ends the session and
+//! completes its leases. A verified resume starts a new incarnation.
 use crate::{
     Command, CoreError, Decision, ErrorCode, Event, LeaseStatus, LivenessStatus, Outcome,
     SessionLiveness, State, error, validate_session_liveness,
@@ -56,14 +56,36 @@ pub(crate) fn decide(state: &State, command: &Command, now_ms: u64) -> Result<De
     } else if state.session_liveness.get(session_id) == Some(&liveness) {
         Vec::new()
     } else {
-        vec![Event::SessionLivenessObserved {
+        let mut events = vec![Event::SessionLivenessObserved {
             liveness: liveness.clone(),
-        }]
+        }];
+        if status == LivenessStatus::Exited
+            && (state.session_liveness.get(session_id))
+                .is_none_or(|was| was.status != LivenessStatus::Exited)
+        {
+            events.extend(ended(state, session_id, now_ms)?);
+        }
+        events
     };
     Ok(Decision {
         events,
         outcome: Outcome::SessionLiveness { liveness },
     })
+}
+
+fn ended(state: &State, session_id: &String, now_ms: u64) -> Result<Vec<Event>, CoreError> {
+    let mut events: Vec<Event> = (state.leases.values())
+        .filter(|lease| {
+            lease.session_id == *session_id
+                && lease.status == LeaseStatus::Active
+                && lease.generation == state.generation
+        })
+        .map(|lease| Event::LeaseCompleted {
+            lease_id: lease.lease_id.clone(),
+        })
+        .collect();
+    events.extend(crate::sessions::decide_session_end(state, session_id, &None, now_ms)?.events);
+    Ok(events)
 }
 
 pub(crate) fn apply(

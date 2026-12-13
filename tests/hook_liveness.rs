@@ -228,7 +228,7 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
             assert_eq!(
                 *state.leases(),
                 leases_before,
-                "liveness changes no admission"
+                "Alice held no lease to release"
             );
             break;
         }
@@ -405,7 +405,15 @@ fn a_headless_session_ends_with_its_host(
         let paths = vec!["a.txt".into()];
         let ttl_ms = 60_000;
         let session_id = owner.into();
-        f.call(id, Command::Admit { session_id, paths, ttl_ms }).outcome
+        f.call(
+            id,
+            Command::Admit {
+                session_id,
+                paths,
+                ttl_ms,
+            },
+        )
+        .outcome
     };
     let leased = Instant::now();
     let held = admit("held", &session);
@@ -427,13 +435,18 @@ fn a_headless_session_ends_with_its_host(
     }
     let ended = |event: &Event| matches!(event, Event::SessionEnded { session_id } if *session_id == session);
     assert_eq!(f.recorded(ended), 1, "{name}: the session was not ended");
-    assert_ne!(
-        f.status().0.leases()["held"].status,
-        langspan_core::LeaseStatus::Active
+    let leases = f.status().0.leases().clone();
+    let active = langspan_core::LeaseStatus::Active;
+    assert!(
+        leases.get("held").is_none_or(|l| l.status != active),
+        "{leases:?}"
     );
     let late = admit("bob-late", &bob);
     assert!(matches!(late, Outcome::Admitted { .. }), "{name}: {late:?}");
-    assert!(leased.elapsed() < Duration::from_secs(60), "the lease lapsed first");
+    assert!(
+        leased.elapsed() < Duration::from_secs(60),
+        "the lease lapsed first"
+    );
     let adopted = adopt("late", &session);
     assert!(
         matches!(adopted, Outcome::Adopted { recorded: true, .. }),

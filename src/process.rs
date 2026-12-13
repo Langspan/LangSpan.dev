@@ -391,13 +391,18 @@ impl ProcessTable for HostProcessTable {
 /// 2026, issue #883); Antigravity CLI 1.5.25 runs as `antigravity` and Grok
 /// Build, on Claude Code hooks, as `grok-1.0.104` (13 December 2026).
 fn is_host(source: &str, name: &str) -> bool {
-    let version = name.split('.').count() == 3
-        && (name.split('.'))
-            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
+    let version = |name: &str| {
+        name.split('.').count() == 3
+            && (name.split('.'))
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    };
     match source {
         "codex" => name == "codex" || name.starts_with("codex-"),
         "claude-code" => {
-            name == "claude" || name == "claude-code" || version || name.starts_with("grok-")
+            name == "claude"
+                || name == "claude-code"
+                || version(name)
+                || name.strip_prefix("grok-").is_some_and(version)
         }
         "antigravity" => name == "antigravity",
         _ => false,
