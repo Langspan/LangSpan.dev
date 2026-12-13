@@ -1,5 +1,6 @@
 use super::filters::{self, NEXTEST_CONFIG};
 use super::git::{self, Fail, R};
+use super::literals::{self, LiteralUpdate};
 use super::model::{Func, Guard, Hit, Model, Side, cfg_value};
 use crate::py;
 use regex::Regex;
@@ -8,11 +9,19 @@ use std::sync::LazyLock;
 use std::time::Instant;
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum RemovedFunction {
+    Test(std::sync::Arc<str>),
+    Helper,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Finding {
     pub line: String,
     pub kind: String,
     pub path: String,
     pub detail: String,
+    pub literal_update: Option<LiteralUpdate>,
+    pub removed_function: Option<RemovedFunction>,
 }
 
 pub fn finding(kind: &str, path: &str, detail: &str) -> Finding {
@@ -34,6 +43,8 @@ pub fn finding(kind: &str, path: &str, detail: &str) -> Finding {
         kind: kind.into(),
         path: path.into(),
         detail: detail.into(),
+        literal_update: None,
+        removed_function: None,
     }
 }
 
@@ -41,7 +52,7 @@ fn rx(pattern: &str) -> Regex {
     Regex::new(pattern).unwrap_or_else(|e| panic!("{e}"))
 }
 
-static TEST_PATH: LazyLock<Regex> =
+pub(super) static TEST_PATH: LazyLock<Regex> =
     LazyLock::new(|| rx(r"(^|/)(tests/|fuzz/)|(^|/)tests?\.rs$|_tests?\.rs$"));
 static GOLDEN: LazyLock<Regex> = LazyLock::new(|| rx(r"(^|/)tests/golden/"));
 static SELECTION: LazyLock<Regex> = LazyLock::new(|| {
@@ -100,6 +111,8 @@ pub fn file_findings(since: &str, head: Option<&str>) -> R<Vec<Finding>> {
                 kind: "renamed_test_file".into(),
                 path: first.into(),
                 detail,
+                literal_update: None,
+                removed_function: None,
             });
         }
         if GOLDEN.is_match(path) && !status.starts_with('A') {
@@ -515,6 +528,8 @@ fn compare(
             }
         }
     }
+    let base_counts = literals::assertion_counts(old);
+    let head_counts = literals::assertion_counts(new);
     let mut remainings: Vec<Vec<Hit>> = Vec::new();
     let mut dropped: Vec<Dropped> = Vec::new();
     for &(fi, gi) in &pairs {
@@ -562,6 +577,7 @@ fn compare(
                 out.push(finding("removed_assertion", &f.file, line));
             }
         }
+        let mut missing = Vec::new();
         let mut remaining = g.asserts.clone();
         for a in &f.asserts {
             match remaining
@@ -571,8 +587,19 @@ fn compare(
                 Some(at) => {
                     remaining.remove(at);
                 }
-                None => out.push(finding("removed_assertion", &f.file, &a.line)),
+                None => missing.push(a),
             }
+        }
+        let mut candidates = remaining.iter().collect::<Vec<_>>();
+        for a in missing {
+            let mut removed = finding("removed_assertion", &f.file, &a.line);
+            removed.literal_update = literals::pair_update(
+                a,
+                &mut candidates,
+                base_counts[&f.file[..]],
+                head_counts.get(&f.file[..]).copied().unwrap_or(0),
+            );
+            out.push(removed);
         }
         for r in &remaining {
             *added.entry(r.text.clone()).or_default() += 1;
@@ -606,6 +633,7 @@ fn compare(
         if !f.on {
             continue;
         }
+        let first = out.len();
         if f.test {
             out.push(finding("removed_test", &f.file, &f.line));
         }
@@ -613,6 +641,16 @@ fn compare(
             match added.get_mut(&a.text) {
                 Some(n) if *n > 0 => *n -= 1,
                 _ => out.push(finding("removed_assertion", &f.file, &a.line)),
+            }
+        }
+        if first < out.len() {
+            let function = if f.test {
+                RemovedFunction::Test(f.body.as_str().into())
+            } else {
+                RemovedFunction::Helper
+            };
+            for removed in &mut out[first..] {
+                removed.removed_function = Some(function.clone());
             }
         }
     }
@@ -1025,6 +1063,8 @@ pub fn combine(files: Vec<Finding>, result: R<Parsed>, require_parse: bool) -> E
                 kind: "parse_engine_incomplete".into(),
                 path: "-".into(),
                 detail: w.clone(),
+                literal_update: None,
+                removed_function: None,
             });
             w.push_str("; failing closed because the parse engine is required");
         } else {

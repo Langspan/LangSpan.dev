@@ -51,8 +51,8 @@ timeout:
 
 ## Check that it works
 
-Run `langspan doctor` and look for the line for Hermes. From a run of a trunk
-build of 0.16.2, with the home directory shown as `~`:
+Run `langspan doctor` and look for the line for Hermes. From a run of a
+development build of 0.16.2, with the home directory shown as `~`:
 
 ```text
 ok hermes: LangSpan's hooks are in ~/.hermes/config.yaml. A Hermes session is placed in the directory its profile's state.db records for it, since the hooks report the gateway's directory, not the session's; a session with no row there gets no decision (ADR 0053, issue #719). The Hermes agent asks before it first runs each hook command; `hermes hooks list` shows which it approved.
