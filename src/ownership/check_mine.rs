@@ -114,7 +114,7 @@ pub fn check_mine(
     let name = private_name();
     let scratch = Scratch {
         index: git_dir.join(format!("{name}.index")),
-        tree: std::env::temp_dir().join(name),
+        tree: scratch_tree(&name),
     };
     materialize(&root, &git_dir, &head, &planned.staged, &scratch, deadline)?;
     run_in(&scratch.tree, command, &stop)
@@ -143,6 +143,13 @@ fn materialize(
     )?;
     let _ = std::fs::remove_file(&scratch.index);
     Ok(())
+}
+
+fn scratch_tree(name: &str) -> PathBuf {
+    match std::env::var_os("LANGSPAN_TEST_CHECK_MINE_TREE") {
+        Some(path) if !path.is_empty() => PathBuf::from(path),
+        _ => std::env::temp_dir().join(name),
+    }
 }
 
 fn create_private(path: &Path) -> Result<(), crate::Error> {
