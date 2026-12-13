@@ -102,8 +102,9 @@ fn explain(app: &App, worker: &Worker, waiting: &[&str], room: usize) -> String 
             worker.blast_radius
         ),
         State::Stalled => format!(
-            "{name} has been stuck for {} minutes and is still using tokens.",
-            worker.minutes_in_stage
+            "{name} has been stuck for {}{}.",
+            pluralize(worker.minutes_in_stage as u32, "minute", "minutes"),
+            [" and is still using tokens", ""][usize::from(worker.tokens_per_min == 0)]
         ),
         State::Failed => format!(
             "Checks failed for {name}. {}.",
@@ -199,7 +200,14 @@ fn details(app: &App, id: usize, worker: &Worker, room: usize) -> Vec<Line<'stat
         field("title", title.clone());
     }
     if let Some(error) = &worker.error {
-        field("failure", error.clone());
+        let key = match worker.state {
+            State::Failed => "failure",
+            State::Hold => "needs your OK",
+            State::Stalled => "stuck",
+            State::Soaking => "watching",
+            _ => "note",
+        };
+        field(key, error.clone());
     }
     field("worktree", worker.worktree.clone());
     field("file", worker.file.into());
