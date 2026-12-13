@@ -39,6 +39,7 @@ mod plan;
 mod policy;
 mod protocol;
 mod push;
+mod semantic;
 pub use push::{Delivery, PushReason};
 mod ledger;
 mod rank;
