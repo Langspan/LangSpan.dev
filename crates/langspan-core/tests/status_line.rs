@@ -616,3 +616,63 @@ fn the_kept_refusals_are_bounded() {
     );
     assert_eq!(refusals(&state), 1);
 }
+
+#[test]
+fn summary_scopes_sessions_and_daily_collisions_to_linked_worktrees() {
+    use langspan_core::{RecordedEvent, TodayQuery, TodayWindow, state_summary};
+    let mut state = ready();
+    let mut events = Vec::new();
+    for (i, workspace) in ["main", "tree", "other"].into_iter().enumerate() {
+        let session = format!("agent{i}");
+        register(&mut state, &session, workspace, None);
+        prompt(&mut state, &session, 10);
+        let event = Event::WriteRefused {
+            session_id: session,
+            workspace_id: workspace.into(),
+            kind: RefusalKind::Conflict,
+            paths: vec!["file".into()],
+            peer_session_id: None,
+            input_digest: None,
+            renamed: Vec::new(),
+            at_ms: 10,
+            generation: 1,
+        };
+        events.push(RecordedEvent {
+            seq: i as u64 + 1,
+            event,
+        });
+    }
+    for (root, count) in [
+        (None, 3),
+        (Some("/repos/app/src"), 2),
+        (Some("/repos/app-tree"), 2),
+        (Some("/repos/other"), 1),
+        (Some("/outside"), 0),
+    ] {
+        let summary = state_summary(
+            &state,
+            root,
+            &TodayQuery {
+                workspace_id: None,
+                window: TodayWindow {
+                    from_ms: WALL_AT_ZERO,
+                    to_ms: WALL_AT_ZERO + 10,
+                },
+                events: &events,
+                anchor: Some(ClockAnchor {
+                    generation: 1,
+                    wall_ms: WALL_AT_ZERO,
+                    clock_ms: 0,
+                }),
+                earlier: false,
+                retained_from_ms: None,
+                now_ms: 10,
+            },
+        );
+        assert_eq!(
+            (summary.total, summary.collisions_avoided_today),
+            (count, count),
+            "{root:?}"
+        );
+    }
+}

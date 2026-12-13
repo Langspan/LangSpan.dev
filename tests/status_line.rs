@@ -633,3 +633,32 @@ fn status_line_falls_back_on_a_capability_refusal_and_preserves_legacy_counts() 
     server.join().unwrap();
     fs::remove_dir_all(base).unwrap();
 }
+
+#[test]
+fn statusline_honors_width_before_columns_and_ignores_color_settings() {
+    let fixture = Fixture::new();
+    let render = |width: Option<&str>, no_color: bool| {
+        let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        cmd.arg("--state-dir")
+            .arg(fixture.state())
+            .args(["statusline", "--root"])
+            .arg(fixture.work())
+            .env("COLUMNS", "1");
+        if let Some(width) = width {
+            cmd.args(["--width", width]);
+        }
+        if no_color {
+            cmd.env("NO_COLOR", "1");
+        } else {
+            cmd.env_remove("NO_COLOR");
+        }
+        text(&cmd.output().unwrap())
+    };
+    for no_color in [false, true] {
+        assert_eq!(render(None, no_color), "◆ langspan  0 working · all clear");
+        assert_eq!(
+            render(Some("200"), no_color),
+            "◆ langspan  0 working · all clear · checks ✓"
+        );
+    }
+}
