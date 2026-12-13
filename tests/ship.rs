@@ -430,14 +430,22 @@ impl World {
         let hub = self.hub();
         let fork = self.base.join("fork.git");
         let work = self.work();
+        let bin = self.base.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(self.base.join("gh-state")).unwrap();
+        let fake_ssh = bin.join("fake-ssh");
+        let ssh_script = format!(
+            "#!/bin/sh\nfor arg in \"$@\"; do cmd=\"$arg\"; done\ncase \"$cmd\" in\n  *\"acme/shop.git\"*) repo='{}' ;;\n  *\"fork/shop.git\"*) repo='{}' ;;\n  *) echo \"unexpected remote: $cmd\" >&2; exit 1 ;;\nesac\ncase \"$cmd\" in\n  git-upload-pack*) exec git upload-pack \"$repo\" ;;\n  git-receive-pack*) exec git receive-pack \"$repo\" ;;\n  *) echo \"unexpected ssh command: $cmd\" >&2; exit 1 ;;\nesac\n",
+            hub.display(),
+            fork.display()
+        );
+        support::write_executable(&fake_ssh, &ssh_script);
         git_out(&work, &["remote", "set-url", "origin", GITHUB_URL]);
         git_out(
             &work,
             &["config", "core.sshCommand", fake_ssh.to_str().unwrap()],
         );
-        let bin = self.base.join("bin");
-        fs::create_dir_all(&bin).unwrap();
-        fs::create_dir_all(self.base.join("gh-state")).unwrap();
+        git_out(&work, &["config", "http.proxy", "http://127.0.0.1:1"]);
         support::write_executable(bin.join("gh"), GH_STUB);
     }
 
@@ -1025,6 +1033,25 @@ fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
 
     let push_instead_of = "url.git@github.com:fork/.pushInsteadOf";
     git_out(&work, &["config", "--unset-all", "remote.origin.pushurl"]);
+    git_out(&work, &["config", push_instead_of, "git@github.com:acme/"]);
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("acme/shop"), "{err}");
+    assert!(err.contains("fork/shop"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+    assert!(world.gh_calls().is_empty());
+    git_out(&work, &["config", "--unset-all", push_instead_of]);
+
+    let https_to_ssh_fork = "url.git@github.com:fork/.insteadOf";
     git_out(
         &work,
         &["remote", "set-url", "--push", "origin", GITHUB_HTTPS_URL],
@@ -1050,8 +1077,7 @@ fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
     assert!(world.gh_calls().is_empty());
     git_out(&work, &["config", "--unset-all", https_to_ssh_fork]);
 
-    git_out(&work, &["config", "--unset-all", push_instead_of]);
-    let ssh_same = "git@github.com:acme/shop.git";
+    let https_to_https_fork = "url.https://github.com/fork/.insteadOf";
     git_out(
         &work,
         &["config", https_to_https_fork, "https://github.com/acme/"],
