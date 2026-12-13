@@ -607,7 +607,7 @@ impl Lexer {
                         let first_heredoc = segments.len() == 1 && !self.pending.is_empty();
                         self.skip_heredoc_bodies()?;
                         if first_heredoc && let Some(first) = segments.first_mut() {
-                            first.heredoc_prefix = Some(self.chars[..self.at].iter().collect());
+                            first.heredoc_prefix = Some(self.chars.iter().take(self.at).collect());
                         }
                         owners.resize(self.substituted.len(), segments.len().saturating_sub(1));
                     }
