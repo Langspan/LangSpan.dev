@@ -310,13 +310,67 @@ if [ -f "$state/fail_cmd" ] && [ "$1 $2" = "$(cat "$state/fail_cmd")" ]; then
 fi
 case "$1 $2" in
   "pr list")
-    cat "$state/open.json" 2>/dev/null || echo "[]" ;;
+    head=""
+    base=""
+    limit=""
+    shift 2
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --head) head="$2"; shift 2 ;;
+        --base) base="$2"; shift 2 ;;
+        -L|--limit) limit="$2"; shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [ ! -f "$state/open.jsonl" ]; then
+      echo "[]"
+      exit 0
+    fi
+    out="["
+    sep=""
+    count=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      [ -z "$line" ] && continue
+      if [ -n "$head" ]; then
+        case "$line" in
+          *"\"headRefName\":\"$head\""*) ;;
+          *) continue ;;
+        esac
+      fi
+      if [ -n "$base" ]; then
+        case "$line" in
+          *"\"baseRefName\":\"$base\""*) ;;
+          *) continue ;;
+        esac
+      fi
+      if [ -n "$limit" ] && [ "$count" -ge "$limit" ]; then
+        break
+      fi
+      out="${out}${sep}${line}"
+      sep=","
+      count=$((count + 1))
+    done < "$state/open.jsonl"
+    printf '%s]\n' "$out" ;;
   "pr create")
     echo "https://github.com/acme/shop/pull/42" ;;
   "pr edit")
     exit 0 ;;
 esac
 "#;
+
+fn pr_row(
+    number: u64,
+    url_repo: &str,
+    head_owner: &str,
+    head_name: &str,
+    head: &str,
+    base: &str,
+    cross: bool,
+) -> String {
+    format!(
+        r#"{{"number":{number},"url":"https://github.com/{url_repo}/pull/{number}","headRefName":"{head}","baseRefName":"{base}","isCrossRepository":{cross},"headRepository":{{"name":"{head_name}","nameWithOwner":"{head_owner}/{head_name}"}},"headRepositoryOwner":{{"login":"{head_owner}"}}}}"#
+    )
+}
 
 impl World {
     fn with_github_remote(&self) {
@@ -337,8 +391,12 @@ impl World {
         support::write_executable(bin.join("gh"), GH_STUB);
     }
 
-    fn set_open_prs(&self, json: &str) {
-        fs::write(self.base.join("gh-state/open.json"), json).unwrap();
+    fn set_open_prs(&self, rows: &[String]) {
+        let mut body = rows.join("\n");
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        fs::write(self.base.join("gh-state/open.jsonl"), body).unwrap();
     }
 
     fn fail_gh_command(&self, subcommand: &str) {
@@ -478,7 +536,7 @@ fn ship_pr_opens_a_pull_request_and_never_merges() {
 fn ship_pr_updates_an_existing_open_pull_request_and_never_merges() {
     let world = World::new();
     world.with_github_remote();
-    world.set_open_prs(r#"[{"number":19,"url":"https://github.com/acme/shop/pull/19"}]"#);
+    world.set_open_prs(&[pr_row(19, "acme/shop", "acme", "shop", "feat", "main", false)]);
     let mine = world.commit("a.txt", "mine\n", "me");
     let body_path = world.base.join("body.md");
     fs::write(&body_path, "Updated body\n").unwrap();
@@ -617,8 +675,29 @@ fn ship_pr_reports_gh_missing_auth_failure_and_flag_errors() {
         body_arg,
     ]);
     assert_eq!(code, 1);
+    let pushed_tip = git_out(&world.hub(), &["rev-parse", "feat"]);
+    assert!(err.contains("origin/feat"), "{err}");
+    assert!(err.contains(&pushed_tip), "{err}");
     assert!(err.contains("gh pr list failed (exit 1)"), "{err}");
     assert!(err.contains("gh auth status"), "{err}");
+
+    world.clear_fail_gh();
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Nothing to ship"), "{out}");
+    assert!(
+        out.contains("Opened pull request #42: https://github.com/acme/shop/pull/42"),
+        "{out}"
+    );
+    assert_eq!(git_out(&world.hub(), &["rev-parse", "feat"]), pushed_tip);
 
     world.fail_gh_command("pr create");
     let (code, _, err) = world.ship_with_stub_gh(&[
@@ -634,7 +713,45 @@ fn ship_pr_reports_gh_missing_auth_failure_and_flag_errors() {
     assert!(err.contains("gh pr create failed (exit 1)"), "{err}");
     assert!(err.contains("gh auth status"), "{err}");
 
-    world.set_open_prs(r#"[{"number":19,"url":"https://github.com/acme/shop/pull/19"}]"#);
+    let create_branch = "feat-create-fail";
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        create_branch,
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    let create_tip = git_out(&world.hub(), &["rev-parse", create_branch]);
+    assert!(err.contains("origin/feat-create-fail"), "{err}");
+    assert!(err.contains(&create_tip), "{err}");
+    assert!(err.contains("gh pr create failed (exit 1)"), "{err}");
+    assert!(err.contains("gh auth status"), "{err}");
+
+    world.clear_fail_gh();
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        create_branch,
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Nothing to ship"), "{out}");
+    assert!(
+        out.contains("Opened pull request #42: https://github.com/acme/shop/pull/42"),
+        "{out}"
+    );
+    assert_eq!(
+        git_out(&world.hub(), &["rev-parse", create_branch]),
+        create_tip
+    );
+
+    world.set_open_prs(&[pr_row(19, "acme/shop", "acme", "shop", "feat", "main", false)]);
     world.fail_gh_command("pr edit");
     let (code, _, err) = world.ship_with_stub_gh(&[
         "feat",
@@ -649,4 +766,196 @@ fn ship_pr_reports_gh_missing_auth_failure_and_flag_errors() {
     assert!(err.contains("gh pr edit failed (exit 1)"), "{err}");
     assert!(err.contains("gh auth status"), "{err}");
     world.clear_fail_gh();
+}
+
+#[test]
+fn ship_pr_ignores_fork_pull_requests_with_same_branch_name() {
+    let world = World::new();
+    world.with_github_remote();
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    world.set_open_prs(&[pr_row(77, "acme/shop", "other", "shop", "feat", "main", true)]);
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: same-repo",
+        "--body-file",
+        body_arg,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["result"], "pushed", "{out}");
+    assert_eq!(answer["pr"]["number"], 42, "{out}");
+    assert_eq!(answer["pr"]["action"], "created", "{out}");
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["pr", "list"]);
+    let fields = flag_value(&calls[0], "--json");
+    assert!(fields.contains("isCrossRepository"), "{fields}");
+    assert!(fields.contains("headRepository"), "{fields}");
+    assert_eq!(&calls[1][..2], ["pr", "create"]);
+
+    world.set_open_prs(&[
+        pr_row(77, "acme/shop", "other", "shop", "feat", "main", true),
+        pr_row(19, "acme/shop", "acme", "shop", "feat", "main", false),
+    ]);
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: update same-repo",
+        "--body-file",
+        body_arg,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["result"], "nothing_to_ship", "{out}");
+    assert_eq!(answer["pr"]["number"], 19, "{out}");
+    assert_eq!(
+        answer["pr"]["url"], "https://github.com/acme/shop/pull/19",
+        "{out}"
+    );
+    assert_eq!(answer["pr"]["action"], "updated", "{out}");
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["pr", "list"]);
+    assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
+}
+
+#[test]
+fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
+    let world = World::new();
+    world.with_github_remote();
+    let work = world.work();
+    let fork_hub = world.base.join("fork.git");
+    git_out(
+        &world.base,
+        &[
+            "init",
+            "--quiet",
+            "--bare",
+            "--initial-branch=main",
+            fork_hub.to_str().unwrap(),
+        ],
+    );
+    let fork_url = "https://github.com/fork/shop.git";
+    git_out(
+        &work,
+        &[
+            "config",
+            &format!("url.{}.insteadOf", fork_hub.to_str().unwrap()),
+            fork_url,
+        ],
+    );
+    git_out(&work, &["remote", "set-url", "--push", "origin", fork_url]);
+
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("acme/shop"), "{err}");
+    assert!(err.contains("fork/shop"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+    assert!(world.gh_calls().is_empty());
+
+    git_out(
+        &work,
+        &[
+            "remote",
+            "set-url",
+            "--add",
+            "--push",
+            "origin",
+            GITHUB_URL,
+        ],
+    );
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("multiple"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+    assert!(world.gh_calls().is_empty());
+
+    git_out(&work, &["config", "--unset-all", "remote.origin.pushurl"]);
+    git_out(
+        &work,
+        &[
+            "config",
+            "url.https://github.com/fork/.pushInsteadOf",
+            "https://github.com/acme/",
+        ],
+    );
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("acme/shop"), "{err}");
+    assert!(err.contains("fork/shop"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+    assert!(world.gh_calls().is_empty());
+
+    git_out(
+        &work,
+        &["config", "--unset-all", "url.https://github.com/fork/.pushInsteadOf"],
+    );
+    let ssh_same = "git@github.com:acme/shop.git";
+    git_out(
+        &work,
+        &[
+            "config",
+            &format!("url.{}.insteadOf", world.hub().to_str().unwrap()),
+            ssh_same,
+        ],
+    );
+    git_out(&work, &["remote", "set-url", "--push", "origin", ssh_same]);
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("Opened pull request #42: https://github.com/acme/shop/pull/42"),
+        "{out}"
+    );
+    assert!(!git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
 }
