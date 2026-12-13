@@ -85,6 +85,7 @@ fn hook_hash(event: &str, group: &Value, hook: &Value) -> String {
 pub(super) fn problem(
     path: &Path,
     config: &Path,
+    root: Option<&Path>,
     settings: &Value,
     ours: impl Fn(&Value) -> bool,
 ) -> Option<String> {
@@ -130,8 +131,13 @@ pub(super) fn problem(
         };
         problems.push(format!("{event} ({suffix}) {reason}"));
     }
-    (!problems.is_empty()).then(|| format!(
-        "codex: hook trust in {}: {}. To trust the current LangSpan hooks, open Codex at the checkout and review them with /hooks.",
-        config.display(), problems.join(", ")
-    ))
+    (!problems.is_empty()).then(|| {
+        let checkout = root
+            .map(|p| p.canonicalize().unwrap_or_else(|_| p.to_owned()).display().to_string())
+            .unwrap_or_else(|| "the checkout where you use LangSpan".into());
+        format!(
+            "codex: hook trust in {}: {}. To trust the current LangSpan hooks, open Codex at {checkout} and review them with /hooks.",
+            config.display(), problems.join(", ")
+        )
+    })
 }
