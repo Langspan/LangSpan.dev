@@ -184,7 +184,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     let fixture = Fixture::new();
     assert_eq!(
         fixture.line(),
-        "langspan · 0 sessions here · 0 refusals today"
+        "◆ langspan  0 working · all clear · checks ✓"
     );
     for session in [ALICE, BOB, CAROL, DAVE] {
         fixture.prompt(session);
@@ -195,7 +195,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     }));
     assert_eq!(
         fixture.line(),
-        "langspan · 3 sessions here · 0 refusals today"
+        "◆ langspan  3 working · all clear · checks ✓"
     );
 
     let (bob_event, bob) = fixture.edit(BOB);
@@ -221,7 +221,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     }
     assert_eq!(
         fixture.line(),
-        "langspan · 3 sessions here · 1 refusal today"
+        "◆ langspan  3 working · all clear · 1 conflict prevented · checks ✓"
     );
     assert_eq!(fixture.hook(&alice_event), "unknown");
     assert_eq!(fixture.refusals().len(), 1);
@@ -255,6 +255,8 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
         json!({
             "workspace_id": "work", "sessions_here": 3,
             "refusals_today": 1, "coordinator": "running",
+            "summary": {"active":3,"waiting":0,"needs_human":0,"total":3,"settled":1,"snoozed":0,
+            "collisions_avoided_today":1,"shipped_today":0,"broken_builds_today":0},
         })
     );
     assert!(!fixture.line().contains("a.txt"));
@@ -512,4 +514,40 @@ fn watch_reports_unavailability_and_requires_ndjson() {
     let missing = ask(&[]);
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("--ndjson"));
+}
+
+#[test]
+fn summary_line_grammar_and_width_keep_human_attention_visible() {
+    use langspan::person::status_line::summary_text;
+    use langspan_core::StateSummary;
+    for (n, attention, conflicts, checks) in [
+        (0, "all clear", "", "checks ✓"),
+        (
+            1,
+            "1 needs you",
+            " · 1 conflict prevented",
+            "1 broken build",
+        ),
+        (
+            2,
+            "2 need you",
+            " · 2 conflicts prevented",
+            "2 broken builds",
+        ),
+    ] {
+        let s = StateSummary {
+            needs_human: n,
+            total: n,
+            collisions_avoided_today: n,
+            broken_builds_today: n,
+            ..Default::default()
+        };
+        let short = format!("◆ langspan  {n} working · {attention}");
+        let middle = format!("{short} · {checks}");
+        let full = format!("{short}{conflicts} · {checks}");
+        assert_eq!(summary_text(&s, None), full);
+        assert_eq!(summary_text(&s, Some(full.chars().count())), full);
+        assert_eq!(summary_text(&s, Some(middle.chars().count())), middle);
+        assert_eq!(summary_text(&s, Some(1)), short);
+    }
 }
