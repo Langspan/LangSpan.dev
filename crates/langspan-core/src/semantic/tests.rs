@@ -1,7 +1,7 @@
-#[path = "support/records.rs"]
+#[path = "../../tests/support/records.rs"]
 mod records;
 
-use langspan_core::*;
+use super::*;
 use proptest::prelude::*;
 
 const MODULE: &str = "src/core.rs";

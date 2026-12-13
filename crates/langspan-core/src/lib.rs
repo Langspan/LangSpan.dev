@@ -1,6 +1,9 @@
 //! Pure coordination decisions and event replay. Time and identifiers are supplied
 //! by the caller; this crate performs no I/O and cannot fence filesystem writers.
 
+#[cfg(test)]
+extern crate self as langspan_core;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -181,7 +184,7 @@ pub use report::{
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
-pub use semantic::{DirectUse, SemanticAdmission, SemanticClaims, SymbolEdit, SymbolEffect};
+use semantic::{SemanticAdmission, decide_with_semantics};
 pub(crate) use sessions::activity::*;
 pub use sessions::*;
 pub(crate) use shared::*;
@@ -313,29 +316,6 @@ pub fn decide(state: &State, command: &Command, request_id: &str, now_ms: u64) -
         now_ms,
         SemanticAdmission::Disabled,
     )
-}
-
-pub fn decide_with_semantics(
-    state: &State,
-    command: &Command,
-    request_id: &str,
-    now_ms: u64,
-    semantic: SemanticAdmission<'_>,
-) -> Decision {
-    match decide_checked(state, command, request_id, now_ms, semantic) {
-        Ok(mut decision) => {
-            let settled = policy::settle(state, &decision.events, now_ms);
-            decision.events.extend(settled);
-            decision
-        }
-        Err(error) => Decision {
-            events: Vec::new(),
-            outcome: Outcome::Error {
-                code: error.code,
-                message: error.message,
-            },
-        },
-    }
 }
 
 fn decide_checked(
