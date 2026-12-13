@@ -98,10 +98,8 @@ const STUBS: &[(&str, &[&str])] = &[
 const NOT_YET_CLEAN: &[(&str, &str)] = &[
     ("docs/concepts/land-and-promote.md", "banned"),
     ("docs/concepts/message-delivery.md", "banned"),
-    ("docs/concepts/shared-checkout.md", "banned"),
     ("docs/hosts/antigravity.md", "banned"),
     ("docs/hosts/claude-code.md", "banned"),
-    ("docs/hosts/codex.md", "banned"),
     ("docs/hosts/cursor.md", "banned"),
     ("docs/hosts/hermes.md", "banned"),
     ("docs/reference/what-leaves-your-machine.md", "banned"),

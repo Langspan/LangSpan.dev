@@ -64,7 +64,7 @@ Run:
 langspan doctor
 ```
 
-Look for three `ok` lines for Codex. From a run of a trunk build of 0.16.2,
+Look for three `ok` lines for Codex. From a development build of 0.16.2,
 with the home directory shown as `~`:
 
 ```text
