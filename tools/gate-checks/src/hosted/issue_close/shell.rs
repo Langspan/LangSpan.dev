@@ -287,7 +287,7 @@ impl Lexer<'_> {
     }
 
     fn note_expansion(&mut self, c: char, single: bool) {
-        if !single && (c == '`' || (c == '$' && self.peek() == Some('('))) {
+        if !single && expansion_start(c, self.peek()) {
             self.substitutes = true;
         }
     }
@@ -351,6 +351,7 @@ impl Lexer<'_> {
                     if let State::Quote(q) = escaped
                         && c != e
                         && c != q
+                        && !matches!(c, '$' | '`')
                     {
                         token.push(e);
                     }
@@ -403,6 +404,11 @@ impl Lexer<'_> {
     }
 }
 
+pub(super) fn expansion_start(c: char, next: Option<char>) -> bool {
+    c == '`'
+        || c == '$' && next.is_some_and(|n| n.is_ascii_alphanumeric() || "_{(*@#?$!-".contains(n))
+}
+
 pub fn body_file_stdin(command: &str) -> Vec<StdinBody> {
     static FEED: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
@@ -450,7 +456,7 @@ pub fn body_file_stdin(command: &str) -> Vec<StdinBody> {
             break;
         }
         let text = body.join("\n");
-        let opaque = expands && (text.contains("$(") || text.contains('`'));
+        let opaque = expands && super::bodies::has_substitution(&text);
         out.push(StdinBody { text, opaque });
         from = (after + used).min(command.len());
     }
