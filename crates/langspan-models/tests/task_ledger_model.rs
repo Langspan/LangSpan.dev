@@ -56,6 +56,7 @@ struct Fact {
     last: Option<u8>,
     last_old: bool,
     dones: u8,
+    epoch: u8,
 }
 
 fn bit(actor: u8) -> u8 {
@@ -64,8 +65,25 @@ fn bit(actor: u8) -> u8 {
 
 #[derive(Clone, Debug)]
 struct Snap {
-    state: String,
+    state: TaskState,
     owner: Option<String>,
+}
+
+struct Feed<'a, H>(&'a mut H);
+
+impl<H: Hasher> std::io::Write for Feed<'_, H> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.write(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn feed<H: Hasher>(state: &State, hasher: &mut H) {
+    serde_json::to_writer(Feed(hasher), state).unwrap();
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,7 +99,7 @@ enum Action {
 struct World {
     core: State,
     bare: State,
-    shadow: State,
+    shadow: Option<State>,
     log: Vec<Event>,
     ticks: u8,
     replaced: [bool; 2],
@@ -117,9 +135,12 @@ impl Eq for World {}
 
 impl Hash for World {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        serde_json::to_string(&self.core).unwrap().hash(state);
-        serde_json::to_string(&self.bare).unwrap().hash(state);
-        serde_json::to_string(&self.shadow).unwrap().hash(state);
+        feed(&self.core, state);
+        feed(&self.bare, state);
+        self.shadow.is_some().hash(state);
+        if let Some(shadow) = &self.shadow {
+            feed(shadow, state);
+        }
         self.held.hash(state);
         self.ticks.hash(state);
         self.replaced.hash(state);
@@ -271,15 +292,20 @@ fn ledger_view(state: &State) -> String {
 }
 
 fn snaps(state: &State) -> Vec<Snap> {
-    swarm_json(state)["swarms"][SWARM]["ledger"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|task| Snap {
-            state: task["state"].as_str().unwrap_or_default().to_owned(),
-            owner: task["owner"].as_str().map(str::to_owned),
-        })
-        .collect()
+    let list = Command::TaskList {
+        session_id: HOME[0].to_owned(),
+        after: None,
+    };
+    match decide(state, &list, "model", T0).outcome {
+        Outcome::TaskLedger { tasks, .. } => tasks
+            .into_iter()
+            .map(|task| Snap {
+                state: task.state,
+                owner: task.owner,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
 }
 
 fn task_count(state: &State) -> u8 {
@@ -344,7 +370,7 @@ impl World {
         Self {
             core: origin.clone(),
             bare: origin.clone(),
-            shadow: origin.clone(),
+            shadow: None,
             log: Vec::new(),
             ticks: 0,
             replaced: [false, false],
@@ -458,7 +484,7 @@ impl World {
             Outcome::Error { message, .. } => Some(message.as_str()),
             _ => None,
         };
-        if before.state != "open" {
+        if before.state != TaskState::Open {
             let Some(owner) = before.owner.as_deref() else {
                 return;
             };
@@ -474,7 +500,7 @@ impl World {
             if !named {
                 self.fair = false;
             } else if fact.stale & bit(actor) != 0
-                && matches!(before.state.as_str(), "claimed" | "blocked")
+                && matches!(before.state, TaskState::Claimed | TaskState::Blocked)
                 && fact.last_old
                 && fact.last == member
                 && member.is_some_and(|m| self.replaced_actor(m))
@@ -508,17 +534,18 @@ impl World {
         let claimer = owner.and_then(|id| self.actor_of(id));
         let claimer_old = owner.is_some_and(|id| HOME.contains(&id));
         let fact = &mut self.facts[task as usize];
-        if to == TaskState::Done && before.state != "done" {
+        if to == TaskState::Done && before.state != TaskState::Done {
             fact.dones = fact.dones.saturating_add(1);
         }
-        if to == TaskState::Claimed && before.state != "claimed" {
+        if to == TaskState::Claimed && before.state != TaskState::Claimed {
+            fact.epoch = fact.epoch.saturating_add(1);
             fact.stale |= fact.fresh;
             fact.fresh = 0;
             fact.fresh_old = 0;
             fact.last = claimer;
             fact.last_old = claimer_old;
         }
-        if to != TaskState::Open || before.state == "open" {
+        if to != TaskState::Open || before.state == TaskState::Open {
             return;
         }
         let Some(member) = held else {
@@ -527,7 +554,7 @@ impl World {
         fact.fresh &= !bit(member);
         fact.fresh_old &= !bit(member);
         fact.stale &= !bit(member);
-        if member != by && matches!(before.state.as_str(), "claimed" | "blocked") {
+        if member != by && matches!(before.state, TaskState::Claimed | TaskState::Blocked) {
             fact.fresh |= bit(member);
             if held_old {
                 fact.fresh_old |= bit(member);
@@ -536,17 +563,14 @@ impl World {
     }
 
     fn add(&mut self) {
-        let title = if task_count(&self.core) == 0 {
-            "One"
-        } else {
-            "Two"
-        };
         let command = Command::TaskAdd {
             session_id: self.session(0).to_owned(),
-            title: title.to_owned(),
+            title: "Two".to_owned(),
         };
         let now = self.now();
-        drive(&mut self.shadow, &command, now);
+        if let Some(shadow) = &mut self.shadow {
+            drive(shadow, &command, now);
+        }
         self.exec(command);
     }
 
@@ -558,13 +582,13 @@ impl World {
         let session = self.session(actor).to_owned();
         let decision = self.exec(update_cmd(&session, task, op));
         let now = self.now();
-        let mirror = drive(
-            &mut self.shadow,
-            &update_cmd(HOME[actor as usize], task, op),
-            now,
-        );
-        if self.in_core_ids(format!("{:?}", mirror.outcome)) != format!("{:?}", decision.outcome) {
-            self.rebind_same = false;
+        if let Some(shadow) = &mut self.shadow {
+            let mirror = drive(shadow, &update_cmd(HOME[actor as usize], task, op), now);
+            if self.in_core_ids(format!("{:?}", mirror.outcome))
+                != format!("{:?}", decision.outcome)
+            {
+                self.rebind_same = false;
+            }
         }
         let action = OPS[op as usize];
         if action == TaskAction::Verify {
@@ -585,6 +609,7 @@ impl World {
         let old = self.session(actor).to_owned();
         let new_id = NEXT[worker as usize];
         let before = self.mask(&old);
+        self.shadow = Some(self.core.clone());
         self.exec(register(new_id));
         let decision = self.exec(Command::SwarmAttach {
             swarm_id: SWARM.to_owned(),
@@ -611,16 +636,21 @@ impl World {
 
     fn boot(&mut self) {
         let before = ledger_view(&self.core);
-        let generation = swarm_json(&self.core)["generation"].as_u64().unwrap_or(0) + 1;
-        let event = Event::Booted { generation };
+        let event = Event::Booted {
+            generation: self.core.generation() + 1,
+        };
         apply(&mut self.core, &event).expect("boot applies");
         apply(&mut self.bare, &event).expect("bare boot applies");
-        apply(&mut self.shadow, &event).expect("shadow boot applies");
+        if let Some(shadow) = &mut self.shadow {
+            apply(shadow, &event).expect("shadow boot applies");
+        }
         self.log.push(event);
         for actor in 0..3 {
             self.exec(register(self.session(actor)));
             let now = self.now();
-            drive(&mut self.shadow, &register(HOME[actor as usize]), now);
+            if let Some(shadow) = &mut self.shadow {
+                drive(shadow, &register(HOME[actor as usize]), now);
+            }
         }
         if ledger_view(&self.core) != before {
             self.boot_same = false;
@@ -634,8 +664,11 @@ impl World {
             apply(&mut self.bare, &event).expect("bare expiry applies");
             self.log.push(event);
         }
-        for event in expiry_events(&self.shadow, self.now()) {
-            apply(&mut self.shadow, &event).expect("shadow expiry applies");
+        let now = self.now();
+        if let Some(shadow) = &mut self.shadow {
+            for event in expiry_events(shadow, now) {
+                apply(shadow, &event).expect("shadow expiry applies");
+            }
         }
     }
 }
@@ -653,11 +686,12 @@ impl Model for Ledger {
     }
 
     fn actions(&self, world: &World, actions: &mut Vec<Action>) {
-        if task_count(&world.core) < 2 {
+        let tasks = task_count(&world.core);
+        if tasks < 2 {
             actions.push(Action::Add);
         }
         for actor in 0..3 {
-            for task in 0..task_count(&world.core) {
+            for task in 0..tasks {
                 for op in 0..u8::try_from(OPS.len()).unwrap_or(0) {
                     actions.push(Action::Update(actor, task, op));
                 }
@@ -667,7 +701,7 @@ impl Model for Ledger {
             actions.push(Action::Rebind(0));
             actions.push(Action::Rebind(1));
         }
-        if swarm_json(&world.core)["generation"].as_u64() == Some(1) {
+        if world.core.generation() == 1 {
             actions.push(Action::Boot);
         }
         if world.ticks < 2 {
@@ -676,11 +710,10 @@ impl Model for Ledger {
     }
 
     fn within_boundary(&self, world: &World) -> bool {
-        swarm_json(&world.core)["swarms"][SWARM]["claim_history_by_task"]
-            .as_object()
-            .into_iter()
-            .flat_map(|map| map.values())
-            .all(|history| history["epoch"].as_u64().unwrap_or(0) <= MAX_EPOCH)
+        world
+            .facts
+            .iter()
+            .all(|fact| u64::from(fact.epoch) <= MAX_EPOCH)
     }
 
     fn next_state(&self, last: &World, action: Action) -> Option<World> {
@@ -692,7 +725,7 @@ impl Model for Ledger {
             Action::Boot => world.boot(),
             Action::Tick => world.tick(),
         }
-        Some(world)
+        (world != *last).then_some(world)
     }
 
     fn properties(&self) -> Vec<Property<Self>> {
@@ -742,6 +775,7 @@ fn rebind_keeps_late_verify_and_the_ledger_promises() {
     let checker = Ledger { origin: build() }
         .checker()
         .target_max_depth(MAX_DEPTH)
+        .threads(std::thread::available_parallelism().map_or(1, usize::from))
         .spawn_bfs()
         .join();
     eprintln!(
