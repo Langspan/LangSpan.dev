@@ -10,19 +10,6 @@ const MAX_IGNORED_NAMED: usize = 8;
 const MAX_NAME_BYTES: usize = 64;
 const THIS_RELEASE: &str = env!("CARGO_PKG_VERSION");
 
-pub(crate) fn issue_repository(root: &Path, remote: &str, deadline: Instant) -> Option<String> {
-    let urls = super::output(
-        root,
-        &["remote", "get-url", "--push", "--all", remote],
-        deadline,
-        8192,
-    )
-    .ok()?;
-    let mut urls = std::str::from_utf8(&urls).ok()?.lines();
-    let repo = super::github::repository(urls.next()?)?;
-    urls.next().is_none().then_some(repo)
-}
-
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(serde::Serialize))]
 pub(crate) struct File {
