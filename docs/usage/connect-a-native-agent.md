@@ -139,17 +139,14 @@ gone at the next check.
 message:
 
 ```text
-langspan · 3 sessions here · 1 refusal today
+◆ langspan  3 working · 1 needs you · 1 conflict prevented · checks ✓
 ```
 
-| Count | What it counts |
-| --- | --- |
-| Sessions here | The conversations (not host subagents) of this checkout's repository, including its linked worktrees, that are of the running coordinator, not ended and active within the last 30 minutes, this one included. |
-| Refusals today | What LangSpan refused in that repository since local midnight: a write held by another session, a stale or unread edit, and a held commit. Each refusal counts once; a retry of the same call adds none. |
-
-Refusals recorded by a build without this feature, or before the coordinator
-first started with it, are not counted. The line shows counts, never paths, and
-nothing of it reaches the model.
+The working count includes active sessions, sessions waiting for a landing
+turn, and swarm members waiting for permission or an answer. The line covers
+this repository and its linked worktrees. Conflicts prevented and failed checks
+count from local midnight. Set `--width N` or `COLUMNS` to drop the conflict
+count and then the check result as space runs out. Requests for input stay visible.
 
 The setting is written only where no `statusLine` is set: a status line of your
 own is never replaced, and the dry run says so. `install` without
@@ -161,16 +158,16 @@ same line with:
 ```sh
 langspan statusline --root /path/to/checkout
 langspan statusline --root /path/to/checkout --json
-# {"workspace_id":"...","sessions_here":3,"refusals_today":1,"coordinator":"running"}
+
 ```
 
 | Behavior | Detail |
 | --- | --- |
 | Directory | Without `--root` it takes the directory from the status-line input Claude Code sends on stdin (`workspace.current_dir`, then `cwd`), or else the current directory. |
-| Deadline | It asks the coordinator once with a 200 ms deadline (`--deadline-ms`, 100 to 5000). |
+| Deadline | The whole command has a 200 ms deadline (`--deadline-ms`, 100 to 5000). |
 | Coordinator down or slow | It prints `langspan · coordinator not running` and exits 0; it never starts the coordinator, never uses the network, and writes nothing. |
 | Local midnight | Follows the system's time zone (honoring `TZ`): LangSpan reads the zone's rules from the system's zone files (`/etc/localtime`, or the file or POSIX rule `TZ` names; Windows has no zone files, so there it uses the POSIX rule `TZ` gives, or else this year's rules from the system's time-zone settings) and takes the offset at the instants around midnight, so on a day the clocks change the count still starts at that day's 00:00. No `date` program is started. If the rules cannot be read, midnight UTC is used. |
-| Cap | A day of more than 1024 refusals shows 1024. |
+| JSON | The `summary` object accompanies the existing `sessions_here` and `refusals_today` counts. An older coordinator supplies the previous text and a null summary. |
 
 ### A shorter MCP tool list
 

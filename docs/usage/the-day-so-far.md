@@ -80,3 +80,19 @@ window, or says nothing is recorded.
 
 - [Recap, notes and messages](recap-notes-and-messages.md)
 - [The coordination report](the-coordination-report.md)
+
+## Follow state changes
+
+`langspan status --json` includes a top-level `summary` across all workspaces.
+It groups local sessions of the current coordinator run into active, waiting
+for a landing turn, needing human input, settled and snoozed. The first three
+counts add up to `total`. Since local midnight it counts prevented conflicts,
+successful landings and failed checks. The summary is null when the coordinator
+lacks the capability. Usage percentage is omitted until a plan limit is known.
+
+`langspan watch --ndjson` prints a snapshot with its event sequence number,
+then polls every 500 ms. Each new persisted event has a line with its sequence
+number, event type and the summary read for that page. Each line is flushed.
+Use `--root DIR` for a summary of one repository and its linked worktrees.
+Use `--max-lines N` to stop after N lines, including the snapshot. With the
+coordinator down, watch prints `{"type":"unavailable"}` and exits 1.

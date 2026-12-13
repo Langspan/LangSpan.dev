@@ -6,8 +6,6 @@ pub struct Tokenizer<'a> {
     parenlev: i64,
     continued: bool,
     indents: Vec<usize>,
-    pub statements: Vec<(usize, usize, usize)>,
-    pub code: Vec<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -91,7 +89,7 @@ impl<'a> Tokenizer<'a> {
         Ok(Tokenizer::tokenize(src)?.spans)
     }
 
-    pub fn tokenize(src: &'a str) -> Result<Tokenizer<'a>, String> {
+    fn tokenize(src: &'a str) -> Result<Tokenizer<'a>, String> {
         let lines: Vec<&str> = src.split_inclusive('\n').collect();
         let mut t = Tokenizer {
             lines,
@@ -99,15 +97,9 @@ impl<'a> Tokenizer<'a> {
             parenlev: 0,
             continued: false,
             indents: vec![0],
-            statements: Vec::new(),
-            code: Vec::new(),
         };
         t.run()?;
         Ok(t)
-    }
-
-    pub fn line(&self, lnum: usize) -> &str {
-        self.lines.get(lnum.wrapping_sub(1)).copied().unwrap_or("")
     }
 
     fn run(&mut self) -> Result<(), String> {
@@ -118,9 +110,6 @@ impl<'a> Tokenizer<'a> {
             let line = self.lines.get(lnum).copied().unwrap_or("");
             lnum += 1;
             let mut pos = 0;
-            if !matches!(open, Open::None) {
-                self.code.push(lnum);
-            }
             match open {
                 Open::Triple { quote, start } => {
                     if line.is_empty() {
@@ -174,7 +163,6 @@ impl<'a> Tokenizer<'a> {
                         continue;
                     }
                     self.indent(column, lnum)?;
-                    self.statements.push((lnum, column, pos));
                 }
                 Open::None => {
                     if line.is_empty() {
@@ -222,9 +210,6 @@ impl<'a> Tokenizer<'a> {
             if c == b'\r' || c == b'\n' {
                 pos += 1;
                 continue;
-            }
-            if self.code.last() != Some(&lnum) {
-                self.code.push(lnum);
             }
             if c == b'\\' && re_at!(r"\\\r?\n").is_match(&line[pos..]) {
                 self.continued = true;

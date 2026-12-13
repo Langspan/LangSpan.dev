@@ -488,3 +488,23 @@ fn answers_longer_than_one_frame_are_cut_to_fit_and_say_so() {
     );
     golden::check("frames/cut-to-one-frame.txt", &summary);
 }
+
+#[test]
+fn the_summary_vector_reads_counts_only_when_it_requests_the_capability() {
+    let daemon = Daemon::start();
+    let vector = include_bytes!("../fixtures/state-summary-command-v10.json");
+    for version in OLDEST_PROTOCOL_VERSION..=PROTOCOL_VERSION {
+        let mut request: Value = serde_json::from_slice(vector).unwrap();
+        request["version"] = json!(version);
+        let reply = daemon.exchange(&frame(&request));
+        let response: Response = serde_json::from_str(&reply).unwrap();
+        assert!(
+            matches!(response.outcome, Outcome::StateSummary { .. }),
+            "{reply}"
+        );
+        request.as_object_mut().unwrap().remove("capabilities");
+        let reply = daemon.exchange(&frame(&request));
+        let response: Response = serde_json::from_str(&reply).unwrap();
+        assert_eq!(error_code(&response.outcome), "invalid_request", "{reply}");
+    }
+}

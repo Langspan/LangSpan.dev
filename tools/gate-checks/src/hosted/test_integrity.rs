@@ -1,7 +1,9 @@
+mod clear;
 mod engine;
-mod filters;
+pub(crate) mod filters;
 mod git;
 mod json;
+mod literals;
 mod model;
 mod reviewers;
 
@@ -27,9 +29,15 @@ const USAGE: &str = "Check that a green test result is real.
       functions, removed assertions, new ignore markers, deleted or renamed
       test files, changed golden files, and changed CI workflows or test
       selection. With --json PATH, write the structured findings to PATH as
-      JSON without changing stdout or exit codes. Exit 1 when anything is
-      listed, so each item gets a stated reason in the pull request. It
-      reports; it judges nothing.
+      JSON without changing stdout or exit codes. Exit 1 when any finding remains.
+
+      A modified golden is cleared when its crate has an unchanged reader
+      and all its readers and golden comparators are unchanged. Deleted tests
+      and their assertions can be cleared when all their subjects were deleted.
+      An assertion whose string literals alone changed under the same guards is
+      cleared when the old text is absent from production, added production strings
+      account for the new text, and the file kept its assertion count or gained assertions.
+      The optional JSON key `cleared` lists each cleared item and its reason.
 
       Rust is read by the parse engine (tree-sitter, linked in), named on the
       last line of stdout. It compares functions by file, module and name, then
@@ -313,6 +321,8 @@ fn diff(io: &mut Io, args: &DiffArgs) -> i32 {
         warning,
         renamed,
     } = result;
+    let report = clear::partition(&since, findings);
+    let findings = report.kept;
     if let Some(json_path) = &args.json_path {
         let renamed_json: Vec<J> = renamed
             .iter()
@@ -335,6 +345,12 @@ fn diff(io: &mut Io, args: &DiffArgs) -> i32 {
             ),
             ("renamed_tests".into(), J::List(renamed_json)),
         ];
+        if !report.cleared.is_empty() {
+            payload.push((
+                "cleared".into(),
+                J::List(report.cleared.iter().map(clear::Cleared::json).collect()),
+            ));
+        }
         if let Some(w) = warning.as_ref().filter(|w| !w.is_empty()) {
             payload.push(("engine_warning".into(), J::str(w)));
         }
@@ -345,6 +361,12 @@ fn diff(io: &mut Io, args: &DiffArgs) -> i32 {
     }
     for f in &findings {
         io.say(&format!("test-integrity: {}", f.line));
+    }
+    for message in report.diagnostics {
+        io.say(&message);
+    }
+    for item in report.cleared {
+        io.say(&item.line());
     }
     if findings.is_empty() {
         io.say(&format!(

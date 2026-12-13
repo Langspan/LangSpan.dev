@@ -59,6 +59,8 @@ mod since;
 mod state;
 mod status;
 mod status_line;
+mod summary;
+pub use summary::{StateSummary, state_summary};
 mod subscription;
 mod swarm;
 mod today;
@@ -965,6 +967,7 @@ fn decide_checked(
         Command::Events { .. }
         | Command::Today { .. }
         | Command::GitTrouble { .. }
+        | Command::StateSummary { .. }
         | Command::Collisions { .. }
         | Command::CollisionResolve { .. }
         | Command::Report { .. }
