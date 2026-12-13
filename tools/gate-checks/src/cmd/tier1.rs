@@ -143,6 +143,10 @@ fn package_args(paths: &[&str]) -> Result<Vec<String>, String> {
         "--locked",
     ])?)
     .map_err(|e| format!("cargo metadata: {e}"))?;
+    select_packages(&metadata, paths)
+}
+
+fn select_packages(metadata: &Value, paths: &[&str]) -> Result<Vec<String>, String> {
     let root = Path::new(metadata["workspace_root"].as_str().unwrap_or_default());
     let mut roots = std::collections::HashMap::new();
     for package in metadata["packages"].as_array().into_iter().flatten() {
@@ -667,5 +671,94 @@ pub fn land_target_main(args: &[String]) -> i32 {
             eprintln!("land-gate: failed: {error}");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn metadata() -> Value {
+        let package = |name: &str, dir: &str, kinds: &[&str]| {
+            json!({
+                "name": name,
+                "manifest_path": format!("/w/{dir}Cargo.toml"),
+                "targets": kinds.iter().map(|kind| json!({"kind": [kind]})).collect::<Vec<_>>(),
+            })
+        };
+        json!({
+            "workspace_root": "/w",
+            "packages": [
+                package("langspan", "", &["bin", "lib", "test"]),
+                package("langspan-core", "crates/langspan-core/", &["lib", "test"]),
+                package("langspan-windows", "crates/langspan-windows/", &["lib"]),
+            ],
+        })
+    }
+
+    fn selected(paths: &[&str]) -> Vec<String> {
+        select_packages(&metadata(), paths).unwrap()
+    }
+
+    fn assert_workspace(paths: &[&str]) {
+        assert_eq!(selected(paths), ["--workspace"], "{paths:?}");
+    }
+
+    #[test]
+    fn a_change_confined_to_the_root_crate_selects_only_that_package() {
+        assert_eq!(selected(&["src/lib.rs"]), ["-p", "langspan"]);
+        assert_eq!(
+            selected(&["src/cli/mod.rs", "tests/ratchets.rs"]),
+            ["-p", "langspan"]
+        );
+    }
+
+    #[test]
+    fn a_library_crate_source_change_lints_the_whole_workspace() {
+        assert_workspace(&["crates/langspan-core/src/lib.rs"]);
+        assert_workspace(&["src/lib.rs", "crates/langspan-windows/src/acl.rs"]);
+    }
+
+    #[test]
+    fn a_library_crate_test_or_manifest_change_lints_the_whole_workspace() {
+        assert_workspace(&["crates/langspan-core/tests/event_vectors.rs"]);
+        assert_workspace(&["crates/langspan-core/Cargo.toml"]);
+    }
+
+    #[test]
+    fn the_root_manifest_lints_the_whole_workspace() {
+        assert_workspace(&["Cargo.toml"]);
+    }
+
+    #[test]
+    fn the_lockfile_lints_the_whole_workspace() {
+        assert_workspace(&["Cargo.lock"]);
+    }
+
+    #[test]
+    fn clippy_toml_lints_the_whole_workspace() {
+        assert_workspace(&["clippy.toml"]);
+    }
+
+    #[test]
+    fn dot_clippy_toml_lints_the_whole_workspace() {
+        assert_workspace(&[".clippy.toml"]);
+    }
+
+    #[test]
+    fn rust_toolchain_toml_lints_the_whole_workspace() {
+        assert_workspace(&["rust-toolchain.toml"]);
+    }
+
+    #[test]
+    fn legacy_rust_toolchain_file_lints_the_whole_workspace() {
+        assert_workspace(&["rust-toolchain"]);
+    }
+
+    #[test]
+    fn cargo_and_config_dirs_and_unowned_crates_paths_lint_the_whole_workspace() {
+        assert_workspace(&[".cargo/config.toml"]);
+        assert_workspace(&[".config/nextest.toml"]);
+        assert_workspace(&["crates/README.txt"]);
     }
 }
