@@ -190,11 +190,16 @@ unknown until re-observed.
 The daemon polls up to 64 bindings per one-second maintenance pass, rotating
 through larger sets. Unchanged non-exited results are coalesced for 15 seconds;
 an unchanged exited incarnation needs no repeated event. This is scheduling
-behavior, not a freshness SLA. Liveness never re-registers a session, renews,
-releases or grants a lease. The one exception is the verified resume above:
-the daemon, not the client's claim, establishes that the old process exited,
-and only then do that session's own old leases end. Other sessions' leases
-are untouched. A client built with this command talking to an older daemon
+behavior, not a freshness SLA. Liveness never re-registers a session, renews
+or grants a lease. It ends leases in two cases, both established by the
+daemon's own probe rather than the client's claim. On the verified resume
+above, that session's own old leases are invalidated. When a process already
+bound to the session (by a hook or `session attach-pid`) is then probed as
+exited, the daemon ends the session and completes its active leases, so a peer
+can take its paths and `adopt` its lines before the lease TTL. An exit seen
+before any binding for that session ends nothing, and a stale exit after a
+resume is refused as a process mismatch. Other sessions' leases are untouched.
+A client built with this command talking to an older daemon
 records no liveness on a resume ([ADR 0037](0037-protocol-capabilities.md),
 `session_resume`). Linux reads `/proc`; macOS reads the kernel's
 process table through `/bin/ps` ([ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md),

@@ -329,9 +329,13 @@ batches, stops and shell commands included. The daemon records one
 `langspan status` prints each session's last hook run and process
 observation. Its `--json` form and `langspan_status` give them as
 `summary.last_hook_age_ms` and `state.session_liveness`. Process observations
-are made on Linux and macOS for Claude Code and Codex hosts; a probe that
-fails, or of another user's process, records `unknown`, which does not drop a
-session.
+are made on Linux and macOS for Claude Code, Codex and Antigravity hosts, and
+for Grok through its Claude Code hooks, headless or not; a probe that fails,
+or of another user's process, records `unknown`, which does not drop a
+session. When the process a session was bound to exits, the daemon ends the
+session and completes its leases within a few seconds: peers can edit its
+paths and `langspan adopt` its uncommitted lines without waiting for the lease
+TTL. An exit seen before the session was bound to that process ends nothing.
 
 ## CLI exit codes
 
