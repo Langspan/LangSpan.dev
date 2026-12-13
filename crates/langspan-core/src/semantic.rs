@@ -46,7 +46,7 @@ pub(super) fn replay_events(
 }
 
 impl SemanticClaims {
-    fn observe_edit(&mut self, edit: &SymbolEdit<'_>) {
+    pub(crate) fn observe_edit(&mut self, edit: &SymbolEdit<'_>) {
         if edit.public
             && (edit.claimed || edit.interface_changed)
             && !edit.symbol.is_empty()
@@ -88,9 +88,7 @@ impl SemanticClaims {
                     if message.from.as_ref() == Some(&held.session)
                         && message.workspace_id == held.workspace
                     {
-                        held.paths.retain(|path, _| {
-                            !message.paths.is_empty() && !message.paths.contains(path)
-                        });
+                        held.paths.retain(|path, _| !message.paths.contains(path));
                     }
                     !held.paths.is_empty()
                 });
