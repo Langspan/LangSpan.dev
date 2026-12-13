@@ -1193,6 +1193,9 @@ mod tests {
 }
 
 #[cfg(test)]
+mod issue_1472;
+
+#[cfg(test)]
 mod issue_1412 {
     use super::*;
 
