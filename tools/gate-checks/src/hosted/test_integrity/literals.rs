@@ -8,9 +8,15 @@ use tree_sitter::Parser;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiteralUpdate {
-    changes: Vec<(String, String)>,
+    change: Change,
     pub base_asserts: usize,
     pub head_asserts: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Change {
+    Literals(Vec<(String, String)>),
+    AddedKeys(Vec<String>),
 }
 
 pub(super) fn assertion_counts(funcs: &[Func]) -> HashMap<&str, usize> {
@@ -121,38 +127,120 @@ fn shape(parser: &mut Parser, hit: &Hit) -> Option<(Vec<String>, Vec<String>)> {
     Some((gaps, values.into_iter().collect::<Option<_>>()?))
 }
 
+fn inserted_keys(old: &str, head: &str, object: tree_sitter::Node) -> Option<Vec<String>> {
+    let mut cursor = object.walk();
+    let children: Vec<_> = object.children(&mut cursor).collect();
+    let [_, body @ .., _] = children.as_slice() else {
+        return None;
+    };
+    let entries: Vec<_> = body.split(|n| n.kind() == ",").collect();
+    let extra = head.len().checked_sub(old.len())?;
+    for start in 0..entries.len() {
+        let mut keys = Vec::new();
+        for (end, entry) in entries.iter().enumerate().skip(start) {
+            let [key, colon, values @ ..] = *entry else {
+                break;
+            };
+            if !matches!(key.kind(), "string_literal" | "raw_string_literal")
+                || colon.kind() != ":"
+                || values.is_empty()
+            {
+                break;
+            }
+            let Some(key) = value(&head[key.byte_range()]) else {
+                break;
+            };
+            keys.push(key);
+            let first = entries[start][0].start_byte();
+            let last = values.last()?.end_byte();
+            let range = if start > 0 {
+                entries[start - 1].last()?.end_byte()..last
+            } else if end + 1 < entries.len() {
+                first..entries[end + 1].first()?.start_byte()
+            } else {
+                break;
+            };
+            if range.len() > extra {
+                break;
+            }
+            if range.len() == extra
+                && old.starts_with(&head[..range.start])
+                && old.ends_with(&head[range.end..])
+            {
+                return Some(keys);
+            }
+        }
+    }
+    None
+}
+
+fn object_extension(parser: &mut Parser, old: &Hit, head: &Hit) -> Option<Vec<String>> {
+    let (name, _) = old.text.split_once(' ')?;
+    if !matches!(name, "assert_eq" | "prop_assert_eq") || head.text.len() <= old.text.len() {
+        return None;
+    }
+    let old = format!("m!{{{}}}", old.text);
+    let head = format!("m!{{{}}}", head.text);
+    let tree = parser.parse(&head, None)?;
+    if tree.root_node().has_error() {
+        return None;
+    }
+    let mut cursor = tree.walk();
+    loop {
+        let node = cursor.node();
+        if node.kind() == "token_tree"
+            && head[node.byte_range()].starts_with('{')
+            && head[..node.start_byte()].ends_with(" json ! ( ")
+            && let Some(keys) = inserted_keys(&old, &head, node)
+        {
+            return Some(keys);
+        }
+        if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return None;
+            }
+        }
+    }
+}
+
 pub(super) fn pair_update(
     old: &Hit,
     heads: &mut Vec<&Hit>,
     base_asserts: usize,
     head_asserts: usize,
 ) -> Option<LiteralUpdate> {
-    if !old.text.contains('"') {
-        return None;
-    }
     let mut parser = parser()?;
-    let (mask, values) = shape(&mut parser, old)?;
-    let (index, changes) = heads.iter().enumerate().find_map(|(index, head)| {
+    let old_shape = old
+        .text
+        .contains('"')
+        .then(|| shape(&mut parser, old))
+        .flatten();
+    let (index, change) = heads.iter().enumerate().find_map(|(index, head)| {
         if !old.guards.iter().all(|g| head.guards.contains(g))
             || !head.guards.iter().all(|g| old.guards.contains(g))
         {
             return None;
         }
-        let (other, replacements) = shape(&mut parser, head)?;
-        if mask != other {
-            return None;
+        if let Some((mask, values)) = &old_shape
+            && let Some((other, replacements)) = shape(&mut parser, head)
+            && *mask == other
+        {
+            let changes: Vec<_> = values
+                .iter()
+                .cloned()
+                .zip(replacements)
+                .filter(|(o, n)| o != n)
+                .collect();
+            return (!changes.is_empty()).then_some((index, Change::Literals(changes)));
         }
-        let changes: Vec<_> = values
-            .iter()
-            .cloned()
-            .zip(replacements)
-            .filter(|(o, n)| o != n)
-            .collect();
-        (!changes.is_empty()).then_some((index, changes))
+        object_extension(&mut parser, old, head).map(|keys| (index, Change::AddedKeys(keys)))
     })?;
     heads.remove(index);
     Some(LiteralUpdate {
-        changes,
+        change,
         base_asserts,
         head_asserts,
     })
@@ -184,12 +272,18 @@ fn produced(value: &str, fragments: &HashSet<String>) -> bool {
     }
     let mut reachable = vec![false; value.len() + 1];
     for f in fragments {
-        if f.contains(value) {
-            return true;
-        }
-        for (i, _) in f.char_indices() {
+        for (i, c) in f.char_indices() {
+            if f[i..]
+                .strip_prefix(value)
+                .is_some_and(|tail| !tail.contains(char::is_alphanumeric))
+            {
+                return true;
+            }
             if value.starts_with(&f[i..]) {
                 reachable[f.len() - i] = true;
+            }
+            if c.is_alphanumeric() {
+                break;
             }
         }
     }
@@ -203,7 +297,9 @@ fn produced(value: &str, fragments: &HashSet<String>) -> bool {
         }
         let rest = &value[i..];
         for f in fragments {
-            if f.starts_with(rest) {
+            if f.strip_prefix(rest)
+                .is_some_and(|tail| !tail.contains(char::is_alphanumeric))
+            {
                 return true;
             }
             if rest.starts_with(f) {
@@ -319,9 +415,23 @@ impl Production {
     }
 
     pub(super) fn reason(&self, update: &LiteralUpdate) -> Option<String> {
+        let changes = match &update.change {
+            Change::AddedKeys(keys) => {
+                return keys
+                    .iter()
+                    .all(|key| self.fragments.contains(key))
+                    .then(|| {
+                        format!(
+                            "the expected object gains keys production now emits ({})",
+                            keys.join(", ")
+                        )
+                    });
+            }
+            Change::Literals(changes) => changes,
+        };
         let mut pairs = Vec::new();
         let short = |s: &str| s.chars().take(60).collect::<String>();
-        for (old, new) in &update.changes {
+        for (old, new) in changes {
             if self.sources.iter().any(|s| s.contains(old)) || !produced(new, &self.fragments) {
                 return None;
             }
