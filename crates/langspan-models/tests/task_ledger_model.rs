@@ -35,6 +35,7 @@ const BOOT_SAME: &str = "a restart keeps the ledger and claim history";
 const CLAIM_GRANTS: &str = "a claim grants nothing else";
 const LATE_LANDED: &str = "late verify after take-back and rebind";
 const CONTESTED: &str = "competing claim during rebind names the current claimer";
+const HELD: &str = "late verify while a rebound worker holds the task names it";
 const DONE_ONCE: &str = "a task reaches done";
 const ALWAYS: [&str; 7] = [
     ONE_HOLDER,
@@ -45,14 +46,20 @@ const ALWAYS: [&str; 7] = [
     BOOT_SAME,
     CLAIM_GRANTS,
 ];
-const WITNESS: [&str; 3] = [LATE_LANDED, CONTESTED, DONE_ONCE];
+const WITNESS: [&str; 4] = [LATE_LANDED, CONTESTED, HELD, DONE_ONCE];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 struct Fact {
-    owed: Option<u8>,
-    later: Option<u8>,
+    fresh: u8,
+    fresh_old: u8,
+    stale: u8,
+    last: Option<u8>,
+    last_old: bool,
     dones: u8,
-    owed_old: bool,
+}
+
+fn bit(actor: u8) -> u8 {
+    1 << actor
 }
 
 #[derive(Clone, Debug)]
@@ -74,6 +81,7 @@ enum Action {
 struct World {
     core: State,
     bare: State,
+    shadow: State,
     log: Vec<Event>,
     ticks: u8,
     replaced: [bool; 2],
@@ -84,12 +92,15 @@ struct World {
     boot_same: bool,
     late_landed: bool,
     contested: bool,
+    held: bool,
 }
 
 impl PartialEq for World {
     fn eq(&self, other: &Self) -> bool {
         self.core == other.core
             && self.bare == other.bare
+            && self.shadow == other.shadow
+            && self.held == other.held
             && self.ticks == other.ticks
             && self.replaced == other.replaced
             && self.facts == other.facts
@@ -108,6 +119,8 @@ impl Hash for World {
     fn hash<H: Hasher>(&self, state: &mut H) {
         serde_json::to_string(&self.core).unwrap().hash(state);
         serde_json::to_string(&self.bare).unwrap().hash(state);
+        serde_json::to_string(&self.shadow).unwrap().hash(state);
+        self.held.hash(state);
         self.ticks.hash(state);
         self.replaced.hash(state);
         self.facts.hash(state);
@@ -236,6 +249,13 @@ fn build() -> State {
             },
         );
     }
+    must(
+        &mut state,
+        Command::TaskAdd {
+            session_id: HOME[0].to_owned(),
+            title: "One".to_owned(),
+        },
+    );
     must(&mut state, admit(HOME[2]));
     must(&mut state, turn(HOME[2]));
     state
@@ -324,6 +344,7 @@ impl World {
         Self {
             core: origin.clone(),
             bare: origin.clone(),
+            shadow: origin.clone(),
             log: Vec::new(),
             ticks: 0,
             replaced: [false, false],
@@ -334,6 +355,7 @@ impl World {
             boot_same: true,
             late_landed: false,
             contested: false,
+            held: false,
         }
     }
 
@@ -414,77 +436,103 @@ impl World {
         mask
     }
 
+    fn current(&self, id: &str) -> String {
+        self.actor_of(id)
+            .map_or_else(|| id.to_owned(), |actor| self.session(actor).to_owned())
+    }
+
+    fn in_core_ids(&self, text: String) -> String {
+        (0..2)
+            .filter(|worker| self.replaced[*worker])
+            .fold(text, |text, worker| {
+                text.replace(HOME[worker + 1], NEXT[worker])
+            })
+    }
+
     fn judge_verify(&mut self, actor: u8, task: u8, before: &Snap, outcome: &Outcome) {
-        if before.state != "open" {
+        if actor == 0 {
             return;
         }
         let fact = self.facts[task as usize];
-        if fact.owed != Some(actor) {
-            return;
-        }
-        match fact.later {
-            None => match outcome {
-                Outcome::Error { .. } => self.fair = false,
-                _ if fact.owed_old && self.replaced_actor(actor) => self.late_landed = true,
-                _ => {}
-            },
-            Some(later) if later != actor => {
-                let Outcome::Error { message, .. } = outcome else {
-                    self.fair = false;
-                    return;
-                };
-                let current = self.session(later).to_owned();
-                let current = current.as_str();
-                if !names_claim(message, current) {
-                    self.fair = false;
-                }
-                if self.replaced_actor(later) {
-                    let old = HOME[later as usize];
-                    if names_claim(message, old) {
-                        self.fair = false;
-                    } else if names_claim(message, current) {
-                        self.contested = true;
-                    }
-                }
+        let message = match outcome {
+            Outcome::Error { message, .. } => Some(message.as_str()),
+            _ => None,
+        };
+        if before.state != "open" {
+            let Some(owner) = before.owner.as_deref() else {
+                return;
+            };
+            let member = self.actor_of(owner);
+            if member == Some(actor) {
+                return;
             }
-            Some(_) => {}
+            let holder = self.current(owner);
+            let named = message.is_some_and(|m| {
+                m.contains(&format!("{holder} holds task"))
+                    || m.contains(&format!("{holder} completed task"))
+            });
+            if !named {
+                self.fair = false;
+            } else if fact.stale & bit(actor) != 0
+                && matches!(before.state.as_str(), "claimed" | "blocked")
+                && fact.last_old
+                && fact.last == member
+                && member.is_some_and(|m| self.replaced_actor(m))
+            {
+                self.held = true;
+            }
+        } else if fact.fresh & bit(actor) != 0 {
+            if message.is_some() {
+                self.fair = false;
+            } else if fact.fresh_old & bit(actor) != 0 && self.replaced_actor(actor) {
+                self.late_landed = true;
+            }
+        } else if fact.stale & bit(actor) != 0 {
+            let current = fact.last.map(|last| self.session(last).to_owned());
+            let named = current
+                .as_deref()
+                .is_some_and(|id| message.is_some_and(|m| names_claim(m, id)));
+            if !named {
+                self.fair = false;
+            } else if fact.last_old && fact.last.is_some_and(|last| self.replaced_actor(last)) {
+                self.contested = true;
+            }
+        } else if message.is_none() {
+            self.fair = false;
         }
     }
 
-    fn record(&mut self, task: u8, before: &Snap, to: TaskState, by: u8) {
-        let owner = before.owner.as_deref().and_then(|id| self.actor_of(id));
-        let owed_old = owner.is_some_and(|actor| self.actor_was_home(actor));
+    fn record(&mut self, task: u8, before: &Snap, to: TaskState, owner: Option<&str>, by: u8) {
+        let held = before.owner.as_deref().and_then(|id| self.actor_of(id));
+        let held_old = before.owner.as_deref().is_some_and(|id| HOME.contains(&id));
+        let claimer = owner.and_then(|id| self.actor_of(id));
+        let claimer_old = owner.is_some_and(|id| HOME.contains(&id));
         let fact = &mut self.facts[task as usize];
         if to == TaskState::Done && before.state != "done" {
-            let dones = fact.dones.saturating_add(1);
-            *fact = Fact {
-                dones,
-                ..Fact::default()
-            };
-            return;
+            fact.dones = fact.dones.saturating_add(1);
         }
-        if to == TaskState::Claimed && before.state != "claimed" && fact.owed.is_some() {
-            fact.later = Some(by);
-            return;
+        if to == TaskState::Claimed && before.state != "claimed" {
+            fact.stale |= fact.fresh;
+            fact.fresh = 0;
+            fact.fresh_old = 0;
+            fact.last = claimer;
+            fact.last_old = claimer_old;
         }
         if to != TaskState::Open || before.state == "open" {
             return;
         }
-        fact.dones = 0;
-        let take_back = matches!(before.state.as_str(), "claimed" | "blocked")
-            && owner.is_some_and(|actor| actor != by);
-        let later_released = fact.later == Some(by) && owner == Some(by) && fact.owed != Some(by);
-        if take_back {
-            fact.owed = owner;
-            fact.later = None;
-            fact.owed_old = owed_old;
-        } else if !later_released {
-            *fact = Fact::default();
+        let Some(member) = held else {
+            return;
+        };
+        fact.fresh &= !bit(member);
+        fact.fresh_old &= !bit(member);
+        fact.stale &= !bit(member);
+        if member != by && matches!(before.state.as_str(), "claimed" | "blocked") {
+            fact.fresh |= bit(member);
+            if held_old {
+                fact.fresh_old |= bit(member);
+            }
         }
-    }
-
-    fn actor_was_home(&self, actor: u8) -> bool {
-        actor > 0 && !self.replaced[(actor - 1) as usize]
     }
 
     fn add(&mut self) {
@@ -493,10 +541,13 @@ impl World {
         } else {
             "Two"
         };
-        self.exec(Command::TaskAdd {
+        let command = Command::TaskAdd {
             session_id: self.session(0).to_owned(),
             title: title.to_owned(),
-        });
+        };
+        let now = self.now();
+        drive(&mut self.shadow, &command, now);
+        self.exec(command);
     }
 
     fn update(&mut self, actor: u8, task: u8, op: u8) {
@@ -506,18 +557,26 @@ impl World {
         };
         let session = self.session(actor).to_owned();
         let decision = self.exec(update_cmd(&session, task, op));
-        if op
-            == OPS
-                .iter()
-                .position(|action| *action == TaskAction::Verify)
-                .unwrap_or(2) as u8
-        {
+        let now = self.now();
+        let mirror = drive(
+            &mut self.shadow,
+            &update_cmd(HOME[actor as usize], task, op),
+            now,
+        );
+        if self.in_core_ids(format!("{:?}", mirror.outcome)) != format!("{:?}", decision.outcome) {
+            self.rebind_same = false;
+        }
+        let action = OPS[op as usize];
+        if action == TaskAction::Verify {
             self.judge_verify(actor, task, &before, &decision.outcome);
         }
-        if let Some(Event::TaskChanged { to, .. }) = decision.events.iter().find(|event| {
+        if action == TaskAction::Reopen && !matches!(decision.outcome, Outcome::Error { .. }) {
+            self.facts[task as usize].dones = 0;
+        }
+        if let Some(Event::TaskChanged { to, owner, .. }) = decision.events.iter().find(|event| {
             matches!(event, Event::TaskChanged { task_id, .. } if task_id == &format!("t{}", task + 1))
         }) {
-            self.record(task, &before, *to, actor);
+            self.record(task, &before, *to, owner.as_deref(), actor);
         }
     }
 
@@ -556,9 +615,12 @@ impl World {
         let event = Event::Booted { generation };
         apply(&mut self.core, &event).expect("boot applies");
         apply(&mut self.bare, &event).expect("bare boot applies");
+        apply(&mut self.shadow, &event).expect("shadow boot applies");
         self.log.push(event);
         for actor in 0..3 {
             self.exec(register(self.session(actor)));
+            let now = self.now();
+            drive(&mut self.shadow, &register(HOME[actor as usize]), now);
         }
         if ledger_view(&self.core) != before {
             self.boot_same = false;
@@ -571,6 +633,9 @@ impl World {
             apply(&mut self.core, &event).expect("expiry applies");
             apply(&mut self.bare, &event).expect("bare expiry applies");
             self.log.push(event);
+        }
+        for event in expiry_events(&self.shadow, self.now()) {
+            apply(&mut self.shadow, &event).expect("shadow expiry applies");
         }
     }
 }
@@ -647,6 +712,7 @@ impl Model for Ledger {
             }),
             Property::sometimes(LATE_LANDED, |_, world: &World| world.late_landed),
             Property::sometimes(CONTESTED, |_, world: &World| world.contested),
+            Property::sometimes(HELD, |_, world: &World| world.held),
             Property::sometimes(DONE_ONCE, |_, world: &World| {
                 world.facts.iter().any(|fact| fact.dones > 0)
             }),
