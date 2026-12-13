@@ -1,85 +1,120 @@
 # Quickstart
 
-**For:** a developer who has Claude Code, Codex or Cursor and wants to see
-LangSpan coordinate two agents.
-**Covers:** installing LangSpan, connecting your agents and working in one checkout. It takes about five
-minutes.
-**Before you start:** you need macOS or Linux, Git, and one agent host that
-you have started at least once.
+**For:** a developer who has Claude Code, Codex or the Antigravity CLI and
+wants to see LangSpan coordinate several agents on one task.
+**Covers:** installing LangSpan, connecting your agent, starting a swarm,
+seeing a refused edit and landing the result. It is the long version of the
+README's quickstart.
+**Before you start:** you need macOS or Linux, Git, `tmux` 3.2 or later, and
+one agent host that you have started once and signed in to. Work from a Git
+checkout. Without `tmux`, follow
+[two sessions you open yourself](#two-sessions-you-open-yourself) instead of
+step 3.
 
 ## 1. Install
 
-Close Claude Code. To install the latest release, run:
+From the Git checkout where your agents will work, run:
 
 ```shell
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
 The script checks the download against the release's `SHA256SUMS`. It
-installs `langspan` in `~/.local/bin` without root and opens setup in a
-foreground interactive terminal. If
-the script prints a line that adds `~/.local/bin` to your `PATH`, run it. To
+installs `langspan` in `~/.local/bin` without root and, in an interactive
+terminal, opens the setup guide. If the script prints a line that adds
+`~/.local/bin` to your `PATH`, run it. To install with Homebrew or npm,
 verify the download yourself or install by hand, see the
 [install guide](install.md).
 
-## 2. Connect your agents
+## 2. Connect your agent
 
-If the installer opened the guide, continue there. To open it again, run
-this from a checkout you use with your agents. Once an agent is set up,
-`langspan` alone opens the terminal interface.
+If the installer opened the guide, continue there. Otherwise, run this from
+your checkout:
 
 ```shell
 langspan setup --interactive
 ```
 
-When the guide suggests agents to set up, press Enter to review them. Use
-**Choose agents myself** to pick agents individually.
-When Claude Code's settings are ready, the suggested setup can also enable
-LangSpan's status line to show session and refusal counts. If you already
-use a custom status line, the guide keeps it.
-Review the files and coordinator setup, then approve the changes. The guide shows
-which settings are in place and whether LangSpan has seen the startup hook
-and a successful MCP briefing in this checkout. Follow the next step for
-your agent. In Codex, use `/hooks` to review and trust the LangSpan hooks.
+In **Choose agents**, use Space to select your host and Enter to review its
+hooks and configuration. Review the files the plan changes, then apply them.
+Then start your agent in this checkout. The guide waits until LangSpan has
+seen the agent's startup hook and an MCP briefing there, and says when the
+connection is verified; you can exit and resume later. In Codex, enable
+`features.hooks` and use `/hooks` to review and trust the LangSpan hooks.
 
-In a Git checkout, review the repository's landing settings if you want
-LangSpan to help integrate changes. The release branch comes from the chosen
-remote's default branch. Choose which existing branch agents land on and
-which command must pass before a push. To revisit these choices from that
-checkout, run `langspan setup repository`.
+To land work later, the repository needs a landing policy: the branch agents
+land on and the command that must pass before a push. Choose
+**More actions**, then **Review repository policy**, or run
+`langspan setup repository` from the checkout. The release branch comes from
+the chosen remote's default branch.
 
-At the end, choose whether to open the local dashboard. It shows agent
-sessions as they start. Keep that terminal open while you watch. You can
-also open the dashboard later with `langspan dashboard --open`.
+Choose **Open LangSpan** when setup finishes. From then on, `langspan` in a
+terminal opens the terminal interface. For a still welcome screen, set
+`LANGSPAN_NO_ANIMATION=1`. For plain text without color or animation, set
+`NO_COLOR=1`.
 
-For a still welcome screen, set `LANGSPAN_NO_ANIMATION=1`. For plain
-text without color or animation, set `NO_COLOR=1`.
-
-To check the result at any time, run:
+To check the setup at any time, run:
 
 ```shell
 langspan doctor
 ```
 
-Every line should start with `ok`. With Claude Code and Codex connected,
-`doctor` prints lines like these (from a run of release 0.40.0, home
-directory shown as `~`, some lines left out):
+Each line starts with `ok`, or with `FIX` and the command that fixes it.
+On a new install, `doctor` reports that no workspace is registered yet; your
+first agent session registers one. [Troubleshooting](troubleshooting.md)
+explains each problem.
 
-```text
-ok Coordinator reachable, generation 1, protocol 10.
-ok No workspace yet. Start an agent session in a Git repository; its first hook registers one.
-ok claude-code: user-level hooks installed in ~/.claude/settings.json for 10 event(s), state directory ~/.local/state/langspan.
-ok claude-code: MCP server `langspan` registered in ~/.claude.json, state directory ~/.local/state/langspan.
-ok codex: user-level hooks installed in ~/.codex/hooks.json for 6 event(s), state directory ~/.local/state/langspan. Codex runs them only after you review and trust them with /hooks.
-Nothing needs attention.
-```
+## 3. Start a swarm
 
-A line that starts with `FIX` names the command that fixes it.
-[Troubleshooting](troubleshooting.md) explains each one.
+A swarm is a group of agents working on one task in `tmux` panes. The lead
+plans the work and hands parts to the other members.
 
-## 3. Work with two agents
+1. In LangSpan, press `n` for **Start a swarm**.
+2. Pick a lead and one member. Use up and down to select each role and Space
+   to pick the host you connected. Press Enter to open their panes.
+3. In the lead's pane, give it a task with a check you can review. For
+   example: "Fix the failing parser test. Ask the other agent to check the
+   callers, then run the parser suite and show me the result."
 
-In one checkout of a Git repository, open two agent sessions.
+The control pane shows each member and the task it claimed. Press `w` to go
+to an agent that is waiting for you, and answer permission prompts in that
+agent's own pane. Closing the outer terminal leaves the swarm running; run
+`langspan swarm attach` to return. [Start a swarm](usage/start-a-swarm.md)
+covers layouts, each host's limits as a lead, and recovery.
+
+## 4. See a refused edit
+
+When one agent edits a function, LangSpan holds it until that edit ends. If
+another agent tries to change the same function meanwhile, its hook refuses
+the edit and tells it which session holds the function. The agent can choose
+other work or retry after it rereads the file. A lead's own edits to files
+the repository keeps are refused too, with the name of a member to hand them
+to.
+
+The terminal interface shows held edits and refusals as they happen. To see a
+refusal without waiting for one, run the [demo](#optional-example-without-an-agent).
+
+## 5. Land the result
+
+Ask the lead to have each agent commit its own lines with
+`langspan commit --mine` and land the commits with `langspan land`. Claude
+Code agents have a landing skill for these steps. `land` replays the
+commits onto the newest tip of the branch your landing policy names, runs
+the policy's command on exactly that result, and pushes only if it passes. A
+landing prints a line that starts with `LANDED`.
+[Checks and landing](usage/checks-and-landing.md) covers every option.
+
+## Check that it worked
+
+1. Run `langspan status`. It lists the workspace and the swarm's sessions.
+2. Run `git log --stat`. Each agent's commit holds only its own lines.
+3. In the terminal interface, the **Swarm** section shows the members and
+   their tasks, and **Lanes** shows each session's recent activity.
+
+## Two sessions you open yourself
+
+Without `tmux`, open two agent sessions yourself in one checkout of a Git
+repository.
 
 1. Ask the first session to change a function, and leave its edit waiting at
    the permission prompt.
@@ -90,16 +125,10 @@ In one checkout of a Git repository, open two agent sessions.
 4. Ask each session to commit with `langspan commit --mine`. Each commit takes
    only that session's lines.
 
-## Check that it worked
-
-1. Run `langspan status`. It lists the workspace and both sessions.
-2. Run `git log --stat -2`. Each of the two commits holds only its own
-   session's lines.
-3. Run `langspan dashboard --open`. The Live view shows both sessions, the
-   files each one edited, and the refused write.
-
-To see the dashboard before you run any agents, run
-`langspan dashboard --demo --open`, which shows labeled, simulated data.
+Run `langspan dashboard --open` to watch both sessions, the files each one
+edited, and the refused write in a browser. To see the dashboard before you
+run any agents, run `langspan dashboard --demo --open`, which shows labeled,
+simulated data.
 
 ## Optional example without an agent
 
@@ -136,7 +165,8 @@ draws the exchange.
 - Connect your host in detail: [Claude Code](hosts/claude-code.md),
   [Codex](hosts/codex.md), [Cursor](hosts/cursor.md),
   [Antigravity](hosts/antigravity.md) or [Hermes](hosts/hermes.md).
-- [Common tasks](common-tasks.md): commit, land, message and look up names.
+- [Common tasks](common-tasks.md): swarms, commit, land, message and look up
+  names.
 - [How LangSpan works](concepts/how-langspan-works.md): the parts and one hook
   call.
 - [Documentation index](README.md): every page.

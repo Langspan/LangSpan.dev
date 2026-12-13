@@ -6,7 +6,9 @@ people who work on LangSpan itself are at the end.
 
 LangSpan lets several coding agents work in one checkout of a repository at the
 same time. Its hooks brief each agent about the others' work and refuse an
-edit that overlaps another session's.
+edit that overlaps another session's. A lead agent can start a swarm of
+agents in `tmux` panes, and LangSpan checks their combined work before it
+lands.
 
 ## Find your page
 
@@ -37,9 +39,9 @@ host, then go to a task or the reference.*
 
 ## Tutorial
 
-- [Quickstart](quickstart.md): install LangSpan, connect your agents, see a
-  refused edit without an agent, then try it with two agents. About five
-  minutes.
+- [Quickstart](quickstart.md): install LangSpan, connect your agent, start a
+  swarm, see a refused edit and land the result. It also covers two sessions
+  you open yourself, and a demo that needs no agent.
 
 ## How-to guides
 
@@ -49,7 +51,7 @@ Each guide does one task and starts from its goal.
 
 | Goal | Guide |
 | --- | --- |
-| Install with the script, npm, the Claude Code plugin or by hand, and verify the download | [Install and verify](install.md) |
+| Install with the script, Homebrew, npm, the Claude Code plugin or by hand; verify the download; upgrade or remove LangSpan | [Install and verify](install.md) |
 | Install and connect every host in one command | [Set up in one command](usage/set-up-in-one-command.md) |
 | Connect one host: install, what the agent sees, check, remove, limits | [Claude Code](hosts/claude-code.md), [Codex](hosts/codex.md), [Cursor](hosts/cursor.md), [Antigravity](hosts/antigravity.md), [Hermes](hosts/hermes.md) |
 | Every install option, project installs and the skill | [Connect a native agent](usage/connect-a-native-agent.md) |
@@ -57,11 +59,19 @@ Each guide does one task and starts from its goal.
 | Build `langspan` from source | [Build from source](usage/build-from-source.md) |
 | Move a checkout, or remove a workspace | [Move, switch and remove a workspace](usage/move-switch-and-remove-a-workspace.md) |
 
+### Run a swarm
+
+| Goal | Guide |
+| --- | --- |
+| Start a lead and up to three members in `tmux` panes, and follow their tasks | [Start a swarm](usage/start-a-swarm.md) |
+| Keep a few agents working through an ordered list of GitHub issues | [Dispatch agents from an issue queue](usage/dispatch-agents.md) |
+| Start Claude Code headless for a message no session took up | [Wake an agent for a message nobody took](usage/wake-an-agent.md) |
+
 ### Work with several agents
 
 [Common tasks](common-tasks.md) gives the short steps for the everyday ones:
-commit, land, message, look up and rename a name, and take over an ended
-session's work.
+start and stop a swarm, commit, land, message, look up and rename a name, and
+take over an ended session's work.
 
 | Goal | Guide |
 | --- | --- |
@@ -103,7 +113,6 @@ session's work.
 | [Configuration and limits](usage/configuration-and-limits.md) | Configuration keys, environment variables, retention and size limits |
 | [Automatic peer briefings](usage/automatic-peer-briefings.md) | What a briefing contains and when a hook sends one |
 | [Source versions](usage/source-versions.md) | How a write is checked against the version the agent read |
-| [Product reference](reference-overview.md) | What agents see, and the evidence and host versions behind each feature |
 | [Coordination protocol](protocol/README.md) | The wire format a client or another coordinator implements, with [embedding](protocol/embedding.md) |
 | [Changelog](../CHANGELOG.md) | What changed in each release |
 

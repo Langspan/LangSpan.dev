@@ -14,7 +14,7 @@
           "where": ["the install script", "`brew install`", "`langspan --version`"],
           "commands": [],
           "modules": ["scripts/install.sh", "release-please-config.json"],
-          "docs": ["docs/usage/install-a-release.md", "docs/install.md"],
+          "docs": ["docs/install.md"],
           "tests": ["tests/install_script.rs", "tests/homebrew_formula.rs"],
           "verify": "langspan --version"
         },
@@ -578,7 +578,7 @@
           "where": ["the release pull request", "GitHub releases", "CHANGELOG.md"],
           "commands": [],
           "modules": ["release-please-config.json", ".github/workflows/release.yml"],
-          "docs": ["docs/usage/install-a-release.md", "docs/adr/0031-releases.md"],
+          "docs": ["docs/install.md", "docs/adr/0031-releases.md"],
           "tests": ["tests/release_fixtures.rs", "tests/homebrew_formula.rs"],
           "verify": "gh release list --limit 1 names the version langspan --version prints"
         }

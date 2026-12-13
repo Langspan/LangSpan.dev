@@ -2,13 +2,39 @@
 
 **For:** developers who have LangSpan connected and want the steps for one
 everyday task.
-**Covers:** committing your own lines, landing, messaging another session,
-seeing what others are doing, looking up a name, renaming it, and taking over
-an ended session's work.
+**Covers:** starting and stopping a swarm, committing your own lines,
+landing, messaging another session, seeing what others are doing, looking up
+a name, renaming it, and taking over an ended session's work.
 **Before you start:** finish the [quickstart](quickstart.md). Commands that
 take `WORKSPACE` need the workspace ID that `langspan status` prints.
 
 Each task gives the common path. The linked guide has every option.
+
+## Start a swarm from the command line
+
+In LangSpan, press `n` for **Start a swarm**. To start one from a shell in
+your checkout instead, name the lead's host and the other members' hosts:
+
+```sh
+langspan swarm start --lead claude-code --with codex
+```
+
+Each pane runs `claude-code`, `codex` or `antigravity`, up to four in all.
+Give the task to the lead in its pane. The lead splits the work into tasks;
+to see them, run `langspan task list --session SESSION`.
+[Start a swarm](usage/start-a-swarm.md) covers the requirements, layouts and
+each host's limits as a lead.
+
+## Return to or stop a swarm
+
+Closing the outer terminal leaves the swarm running. To return to it, run:
+
+```sh
+langspan swarm attach
+```
+
+To stop it and close its agent panes, run `langspan swarm stop`. In the
+terminal interface's Swarm section, press `X`, then `y`, for the same.
 
 ## Commit only your session's lines
 
@@ -42,13 +68,13 @@ has every option.
 1. Commit `.langspan/land.json` once, naming the branch and the gate:
 
    ```json
-   {"version": 1, "onto": "trunk", "gate": ["sh", "scripts/land-gate.sh"]}
+   {"version": 1, "onto": "main", "gate": ["cargo", "test"]}
    ```
 
 2. Land the commits `commit --mine` printed, oldest first:
 
    ```sh
-   langspan land 40997ee
+   langspan land 4d4ab73
    ```
 
 `land` replays the commits onto the newest tip, runs the gate on exactly that

@@ -25,7 +25,7 @@ LangSpan helps developers take a task from parallel edits in one checkout to a c
 
 ## Quickstart
 
-For a first swarm, you need macOS or Linux, Git, `tmux` 3.2 or later, and Claude Code or Codex. Start your agent once and sign in. From the Git checkout where the agents will work, install LangSpan. The installer opens setup in an interactive terminal.
+For a first swarm, you need macOS or Linux, Git, `tmux` 3.2 or later, and Claude Code, Codex or the Antigravity CLI (`agy`). Start your agent once and sign in. From the Git checkout where the agents will work, install LangSpan. The installer opens setup in an interactive terminal.
 
 ```shell
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
@@ -39,19 +39,19 @@ langspan setup --interactive
 
 In **Choose agents**, use Space to select your host and Enter to review its hooks and configuration. Apply the changes. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open LangSpan** when setup finishes.
 
-**In development on main.** `langspan setup` leaves the state directory out of user-level host entries when it is the default under HOME and `XDG_STATE_HOME` is unset, so they follow `LANGSPAN_STATE_DIR`. `langspan doctor` reports older entries that still name it.
+In a terminal, `langspan` opens the setup guide on a computer with no agent set up and the terminal interface once one is; without a terminal, it prints the command help. Release builds cover macOS on Apple silicon and Intel, and Linux on ARM64 and x86-64 with glibc 2.35 or later. Other ways to install, including Homebrew and npm, are in the [install guide](docs/install.md).
 
 ## Start a swarm
 
 A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work.
-On main, a Claude Code lead starts without built-in edit, write or subagent tools; its effect on MCP tools is unverified.
-On main, hooks refuse a lead's edits to kept files, naming a worker.
+Hooks refuse a lead's edits to files the repository keeps and name a worker to hand them to. A Claude Code lead also starts without built-in edit, write or subagent tools; the effect on MCP tools is unverified.
 
 1. In LangSpan, press `n` for **Start a swarm**. To return here later, run `langspan` in your checkout.
 2. Start with a lead and one member. Use up and down to select each role and Space to pick the host you configured. Press Enter to open their panes.
 3. Give the lead a task with a check you can review. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.” In the control pane, watch who claimed each task. Press `w` when an agent needs your input.
+4. To land the result, ask the lead to have each agent commit its own lines with `langspan commit --mine` and run `langspan land`. It pushes only if the check your landing policy names passes; `langspan setup repository` creates that policy.
 
-The launcher supports a lead and up to three other agents. In v0.53.0 the lead can also request another Claude Code member while the control pane is open. If setup needs attention, `langspan doctor` names the fix. See [starting a swarm](docs/usage/start-a-swarm.md) for layouts and recovery.
+The launcher supports a lead and up to three other agents. While the control pane is open, the lead can ask for another Claude Code member with `langspan swarm add`. If setup needs attention, `langspan doctor` names the fix. See [starting a swarm](docs/usage/start-a-swarm.md) for layouts and recovery.
 
 ## Follow the work in the terminal
 
@@ -101,25 +101,23 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
 - **Reusable tools and task skills.** An agent can look up a checked example of a similar task to see which files changed and which helpers it used. Claude Code also gets task skills for landing, recovering after a restart, and committing its own lines without you relaying the steps. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
 
-**In development on main.** Unknown `.langspan/land.json` keys only warn ([ADR 0054](docs/adr/0054-landing-gate-declared-in-the-repository.md)).
-
 The terminal interface, hooks, CLI, and MCP tools use the same local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
 
 ## Hosts
 
 <a id="supported-agents"></a>
 
-You can coordinate sessions you open yourself with any host in this table. The swarm picker starts Claude Code and Codex. [Release v0.53.0, 6 December 2026](https://github.com/Langspan/LangSpan.dev/releases/tag/v0.53.0)
+You can coordinate sessions you open yourself with any host in this table. The swarm picker starts Claude Code, Codex and Antigravity, and warns when the host's version isn't one a swarm was recorded on.
 
-| Host | Coordination in v0.53.0 | Swarm picker in v0.53.0 |
+| Host | Coordination | Swarm picker |
 | --- | --- | --- |
-| [Claude Code](docs/hosts/claude-code.md) | Hooks and briefings. [Recorded swarm on macOS](docs/evidence/swarm-claude-code/README.md) | Lead or member |
-| [Codex](docs/hosts/codex.md) | Requires enabled, trusted hooks. [Recorded swarm with Codex CLI 0.174.0](docs/evidence/swarm-host-codex/README.md) | Lead or member |
-| [Antigravity](docs/hosts/antigravity.md) | CLI edits verified on `agy` 1.5.14, with [limits](docs/usage/connect-a-native-agent.md#antigravity) | Unavailable |
-| [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Planned for the CLI |
-| [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Unavailable |
+| [Claude Code](docs/hosts/claude-code.md) | Hooks and briefings. [Recorded swarm on macOS](docs/evidence/swarm-claude-code/README.md) | Lead or member, recorded on 2.1.337 |
+| [Codex](docs/hosts/codex.md) | Requires enabled, trusted hooks. [Recorded swarm with Codex CLI 0.174.0](docs/evidence/swarm-host-codex/README.md) | Lead or member, recorded on 0.174.0 |
+| [Antigravity](docs/hosts/antigravity.md) | CLI edits verified on `agy` 1.5.14, with [limits](docs/usage/connect-a-native-agent.md#antigravity) | Lead or member, recorded on `agy` 1.5.25; joins at its first prompt |
+| [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Not offered |
+| [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Not offered |
 
-**In development on main.** The picker shows a host version warning for versions without recorded evidence. Experimental support lets an `agy` session join at its first prompt if exactly one reserved pane matches. It joins at `SessionStart` or, when agy sends none, at the prompt's first model call. A message to the ID the lead's brief gives it reaches the session that joined. As of 6 December 2026, only main offers Antigravity CLI (`agy`) as a member or lead at swarm start. The project installer writes a separate `langspan-project` hook group. A v0.53.0 user hook still sends the same events. If it uses the swarm's coordinator, the launcher refuses the Antigravity member and gives the upgrade commands. If it uses another coordinator, the launcher warns that the member's events also reach that coordinator. The launcher also refuses user hooks it recognizes as LangSpan commands but cannot verify. This feature still awaits native swarm acceptance. After v0.53.0, the launcher gained a warning when the Codex sandbox may block the coordinator socket. The owner controls socket access. [Host plan and acceptance checks](docs/plans/0063-slice-4-more-harnesses.md)
+A Codex member needs a sandbox that lets it reach LangSpan's socket; the picker warns when Codex's sandbox may block it. [Starting a swarm](docs/usage/start-a-swarm.md) covers each host's lead and member limits.
 
 <a id="limits"></a>
 
@@ -134,8 +132,8 @@ One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default
 ## Documentation
 
 - [Documentation index](docs/README.md): every page, by what you want to do
-- [Quickstart](docs/quickstart.md): two coordinated agents in one checkout; try the optional example with `langspan demo`
-- [Install and verify](docs/install.md): Homebrew, npm, the script, the Claude Code plugin, by hand, and removal
+- [Quickstart](docs/quickstart.md): a first swarm, from install to a landed change; try the optional example with `langspan demo`
+- [Install and verify](docs/install.md): Homebrew, npm, the script, the Claude Code plugin, by hand, upgrades and removal
 - [Concepts](docs/concepts/how-langspan-works.md): the shared checkout, landing and message delivery
 - [Common tasks](docs/common-tasks.md) and [troubleshooting](docs/troubleshooting.md)
 - [Command reference](docs/reference/cli.md) and [MCP tools](docs/usage/mcp.md): every command and tool
