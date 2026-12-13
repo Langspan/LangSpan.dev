@@ -344,6 +344,7 @@ impl Host {
         member: &'a SwarmReservation,
         root: &Path,
         settings: &Path,
+        home: Option<&Path>,
     ) -> Result<(&'a str, PaneSpec), crate::Error> {
         let uuid = member
             .session_id
@@ -357,13 +358,17 @@ impl Host {
         if member.lead {
             argv.extend(self.lead.argv.iter().map(OsString::from));
         }
+        let mut env = vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())];
+        if self.id == GROK.id {
+            env.extend(grok::pane_env(home)?);
+        }
         Ok((
             uuid,
             PaneSpec {
                 cwd: root.to_owned(),
                 title: member.name.clone(),
                 argv,
-                env: vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())],
+                env,
             },
         ))
     }
@@ -431,6 +436,7 @@ mod tests {
             &member,
             Path::new("."),
             Path::new("settings"),
+            Some(Path::new("/nonexistent-home")),
         )
         .unwrap()
         .1

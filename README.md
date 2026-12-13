@@ -117,7 +117,7 @@ The terminal interface, hooks, CLI, and MCP tools use the same local coordinator
 
 <a id="supported-agents"></a>
 
-You can coordinate sessions you open yourself with any host in this table. The swarm picker starts Claude Code, Codex and Antigravity, and warns when the host's version has no recorded evidence.
+You can coordinate sessions you open yourself with any host in this table. The swarm picker starts Claude Code, Codex and Antigravity, plus Grok Build when `grok` is on `PATH` (no live Grok swarm run is verified yet), and warns when the host's version has no recorded evidence.
 
 | Host | Coordination | Swarm picker |
 | --- | --- | --- |

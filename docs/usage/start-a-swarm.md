@@ -58,12 +58,18 @@ The start screen lists Grok Build when `grok` is on `PATH`. LangSpan records
 Grok sessions as Claude Code ([ADR 0066](../adr/0066-grok-build-native-hooks.md),
 issue #1201), so the roster and control pane show a Grok member as a Claude
 Code session named `grok-N`. Each Grok pane starts `grok` with no arguments
-at the checkout. Grok picks its own session ID, so its first session-start
-hook joins the member named in its pane in the same way as a rejoin.
+at the checkout, with `GROK_HOME` set to the Grok home the launcher checked.
+Grok picks its own session ID, so its first session-start hook joins the
+member named in its pane in the same way as a rejoin. The native Grok hook
+does not step aside for a project-level Claude Code hook, because Grok skips
+LangSpan's imported Claude hooks.
 
-What is verified: unit tests cover the launch command, the hook-file check
-(every event Grok supports must reach this coordinator) and the start-screen
-listing. Known gap: messages sent to a Grok member's reserved session ID are
+What is verified: unit tests cover the launch command, the pane's
+`GROK_HOME`, the hook-file check (every event Grok supports must reach this
+coordinator, with the tool matcher this version writes) and the start-screen
+listing. A test runs the real native hook command in a checkout with a
+project Claude hook and a recorded pane, and the member joins and gets its
+brief. Known gap: messages sent to a Grok member's reserved session ID are
 not routed, and the lead gets no "joined as" notice when the member binds its
 own session ID. Reserved-ID routing covers Antigravity sessions only, and Grok
 sessions are recorded as Claude Code. Address a Grok member by the session ID
