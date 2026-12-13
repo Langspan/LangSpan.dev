@@ -576,49 +576,71 @@ fn denied(words: &[String]) -> bool {
 }
 
 #[cfg(unix)]
+const ENVIRONMENT_FAILURE_PREFIXES: &[&str] = &[
+    "coordination unavailable: ",
+    "no session is running this command through its shell tool in the state directory ",
+    "git rev-parse --path-format=absolute --show-toplevel --absolute-git-dir failed (exit status: 128). Git said: fatal: not a git repository",
+    "could not verify the event log: no coordination store at ",
+    "could not replay the event log: no coordination store",
+    "cannot read --units ",
+    "no recipe tidy: write its steps as a JSON array to ",
+    "no Claude Code transcripts at ",
+];
+
+#[cfg(unix)]
 fn parse_refusal(stderr: &str) -> Option<String> {
-    stderr.lines().find_map(|line| {
-        let json: serde_json::Value = serde_json::from_str(line).ok()?;
-        let msg = json.get("message")?.as_str()?;
-        let (first, rest) = msg.split_once(' ').unwrap_or((msg, ""));
-        let option_error = option_table::OPTIONS.iter().any(|(name, _)| *name == first)
-            && (rest.split_once(" is required").is_some_and(|(arg, suffix)| {
-                !arg.contains(' ') && (suffix.is_empty() || suffix.starts_with([':', ' ']))
-            }) || rest.starts_with("is required:")
-                || matches!(rest, "needs a value" | "must not contain a line break" | "must be an integer"
-                    | "must be on or off" | "is too large" | "must be between 1 and 3"
-                    | "must be between 1 and 6" | "must be an integer from 0 to 2000"
-                    | "must be a whole event sequence number, as `langspan events` lists them"
-                    | "and --symbol go together, and --to needs both"
-                    | "is rename, change_signature, remove or move"
-                    | "needs at least one PATH after the text"));
-        let rejected = option_error || msg.starts_with("unknown option -")
-            || msg.starts_with("duplicate option --")
-            || (msg.starts_with("option --") && msg.ends_with(" is not valid for this command"))
-            || msg.starts_with("--at takes an event's sequence number, not ")
-            || msg.starts_with("usage: langspan ")
-            || msg.starts_with("`commit` needs --mine:")
-            || msg.starts_with("a commit message is required:")
-            || msg.starts_with("`tokens` needs --onto BRANCH,")
-            || msg.starts_with("unknown case ") && msg.contains("; the cases are ")
-            || matches!(msg,
-                "unknown or incomplete command; run `langspan --help`"
-                | "mutation requires --request-id ID; reuse it only for an identical retry"
-                | "--forget requires --request-id ID; reuse it only for an identical retry"
-                | "example retire requires --request-id ID; reuse it only for an identical retry"
-                | "swarm end requires --request-id ID" | "swarm add requires --request-id ID"
-                | "an intent's typed part names one symbol: give --symbol once"
-                | "a rename names one definition: give --symbol once"
-                | "a parameter is added to one definition: give --symbol once"
-                | "a move names one definition: give --symbol once"
-                | "a note is anchored to one definition: give --symbol once"
-                | "recap filters by one tag: give --tag once"
-                | "PID must be an unsigned integer"
-                | "AFTER must be an unsigned integer, the highest number you see"
-                | "the policy is refuse, wait or advisory"
-                | "request exceeds 64 KiB");
-        rejected.then(|| msg.to_owned())
-    })
+    for line in stderr.lines().filter(|line| !line.trim().is_empty()) {
+        let json = serde_json::from_str::<serde_json::Value>(line).ok();
+        let Some(message) = json.as_ref().and_then(|v| v["message"].as_str()) else {
+            return Some(line.to_owned());
+        };
+        if !ENVIRONMENT_FAILURE_PREFIXES
+            .iter()
+            .any(|prefix| message.starts_with(prefix))
+        {
+            return Some(message.to_owned());
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+fn output_refusal(output: &std::process::Output) -> Option<String> {
+    if output.status.success() {
+        return None;
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if output.status.code().is_none() {
+        return Some(output.status.to_string());
+    }
+    if output.status.code() == Some(1)
+        && stderr.lines().all(|line| {
+            line.trim().is_empty()
+                || serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| {
+                    matches!(
+                        v["level"].as_str(),
+                        Some("trace" | "debug" | "info" | "warn")
+                    )
+                })
+        })
+    {
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        if (stdout.lines().any(|line| line.starts_with("FIX "))
+            && stdout
+                .lines()
+                .last()
+                .is_some_and(|line| line.ends_with(" thing(s) need attention.")))
+            || serde_json::from_str::<serde_json::Value>(&stdout).is_ok_and(|v| {
+                v["findings"].is_array() && v["problems"].as_u64().is_some_and(|n| n > 0)
+            })
+        {
+            return None;
+        }
+    }
+    if stderr.trim().is_empty() {
+        return Some(format!("{} without an error message", output.status));
+    }
+    parse_refusal(&stderr)
 }
 
 fn finding(page: &str, line: usize, check: Check, detail: impl Into<String>) -> Finding {
@@ -1244,10 +1266,9 @@ impl Runner {
             return result.clone();
         }
         let output = super::run_with(dir, &dir.join("state"), &args, &self.env);
-        let result = if output.status.code() == Some(1) {
-            parse_refusal(&String::from_utf8_lossy(&output.stderr))
-        } else {
-            None
+        let result = match output {
+            Some(output) => output_refusal(&output),
+            None => Some("ran past 30 s".into()),
         };
         self.results.insert(args, result.clone());
         result
@@ -1476,6 +1497,36 @@ fn docs_status_doctor_and_commit_have_no_parse_findings() {
 
 #[cfg(unix)]
 #[test]
+fn docs_an_option_valid_only_elsewhere_is_drift() {
+    let mut runner = Runner::new("misplaced-option");
+    let home = runner.refusal(&form(&["status", "--home", "foo"]).words);
+    let apply = runner.refusal(&form(&["status", "--apply"]).words);
+    assert!(
+        home.as_deref()
+            .is_some_and(|m| m.starts_with("--home is valid only for "))
+            && apply
+                .as_deref()
+                .is_some_and(|m| m.starts_with("--apply is valid only for ")),
+        "expected both binary refusals, got {home:?} and {apply:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn docs_misplaced_home_is_a_command_finding() {
+    let findings = Runner::new("misplaced-home")
+        .commands("example.md", "```sh\nlangspan status --home foo\n```");
+    expect_finding(
+        &findings,
+        "example.md",
+        2,
+        Check::Command,
+        "--home is valid only for ",
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn docs_commit_with_a_flag_it_does_not_take_is_drift() {
     let findings = Runner::new("commit-doc").commands(
         "example.md",
@@ -1496,6 +1547,7 @@ fn docs_parse_errors_and_runtime_errors_are_distinct() {
     for (message, rejected) in [
         ("--message needs a value", true),
         ("duplicate option --mine", true),
+        ("unknown refusal: coordination unavailable: offline", true),
         ("--limit must be an integer", true),
         (
             "a commit message is required: use -m MESSAGE or --message MESSAGE for each paragraph",
@@ -1515,6 +1567,33 @@ fn docs_parse_errors_and_runtime_errors_are_distinct() {
             parse_refusal(&stderr).as_deref(),
             rejected.then_some(message)
         );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn docs_unsuccessful_exits_require_a_known_explanation() {
+    use std::os::unix::process::ExitStatusExt;
+    let report = "FIX missing hook\n1 thing(s) need attention.\n";
+    let offline = r#"{"level":"error","message":"coordination unavailable: offline"}"#;
+    let unknown = r#"{"level":"error","message":"unexpected refusal"}"#;
+    for (status, stdout, stderr, drift) in [
+        (0, "", unknown, false),
+        (1 << 8, report, "", false),
+        (1 << 8, report, unknown, true),
+        (1 << 8, "partial output", "", true),
+        (2 << 8, report, "", true),
+        (2 << 8, "", offline, false),
+        (2 << 8, "", unknown, true),
+        (2 << 8, "", "unstructured failure", true),
+        (9, report, offline, true),
+    ] {
+        let output = std::process::Output {
+            status: std::process::ExitStatus::from_raw(status),
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+        };
+        assert_eq!(output_refusal(&output).is_some(), drift, "{output:?}");
     }
 }
 

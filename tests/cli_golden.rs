@@ -53,7 +53,7 @@ fn run_with(
     state: &Path,
     args: &[String],
     env: &[(&str, std::ffi::OsString)],
-) -> Output {
+) -> Option<Output> {
     let home = dir.join("owner");
     std::fs::create_dir_all(&home).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
@@ -69,17 +69,18 @@ fn run_with(
     let mut child = support::Owned::spawn(&mut command);
     let deadline = Instant::now() + Duration::from_secs(30);
     while child.child().try_wait().unwrap().is_none() {
-        assert!(
-            Instant::now() < deadline,
-            "`langspan {args:?}` ran past 30 s"
-        );
+        if Instant::now() >= deadline {
+            return None;
+        }
         std::thread::sleep(Duration::from_millis(5));
     }
-    child.wait_with_output()
+    Some(child.wait_with_output())
 }
 
 fn run(dir: &Path, state: &Path, args: &[String]) -> Output {
-    run_with(dir, state, args, &[])
+    let output = run_with(dir, state, args, &[]);
+    assert!(output.is_some(), "`langspan {args:?}` ran past 30 s");
+    output.unwrap()
 }
 
 fn shown(args: &[String]) -> String {
