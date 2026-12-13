@@ -10,6 +10,7 @@ use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
 
 mod build_report;
+mod codex_trust;
 mod in_use;
 mod stale_copy;
 mod state_split;
@@ -194,6 +195,16 @@ pub fn findings(
                     Ok(None) => (Vec::new(), Vec::new(), Vec::new()),
                     Ok(Some(settings)) => {
                         let ours = |hook: &serde_json::Value| install::is_managed_for(vendor, hook);
+                        if vendor == Vendor::Codex
+                            && let Some(problem) = codex_trust::problem(
+                                &path,
+                                &home.files(vendor).mcp,
+                                &settings,
+                                ours,
+                            )
+                        {
+                            note(false, problem);
+                        }
                         for problem in project_group_findings(vendor, &settings, &path) {
                             note(false, problem);
                         }
@@ -1069,6 +1080,12 @@ fn user_level_findings(
                 Ok(Some(settings)) => {
                     let ours =
                         |hook: &serde_json::Value| install::is_user_managed_for(vendor, hook);
+                    if vendor == Vendor::Codex
+                        && let Some(problem) =
+                            codex_trust::problem(&files.hooks, &files.mcp, &settings, ours)
+                    {
+                        findings.push((false, problem));
+                    }
                     if let Some(problem) = switched_off_finding(vendor, &files.hooks, &settings) {
                         findings.push((false, problem));
                     }
@@ -1175,15 +1192,10 @@ fn user_level_findings(
                 findings.push((
                     problems.is_empty(),
                     format!(
-                        "{name}: user-level hooks installed in {} for {} event(s), state directory {}{problems}{}",
+                        "{name}: user-level hooks installed in {} for {} event(s), state directory {}{problems}.",
                         files.hooks.display(),
                         hooks.len(),
                         first.state_dir.display(),
-                        if vendor == Vendor::Codex {
-                            ". Codex runs them only after you review and trust them with /hooks."
-                        } else {
-                            "."
-                        }
                     ),
                 ));
             }
