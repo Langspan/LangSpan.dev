@@ -1,4 +1,6 @@
-use super::model::{Fixture, Proof, Relation, State, Wait, Worker};
+use langspan_core::StateSummary;
+
+use super::model::{Bucket, Fixture, Proof, Relation, State, Wait, Worker};
 use State::*;
 
 const NAMES: [&str; 12] = [
@@ -89,25 +91,54 @@ pub fn worker(id: usize, stage: usize, state: State, minutes: usize, burn: usize
     }
 }
 
-pub fn fixture(
+pub fn fixture_with_summary(
     name: &'static str,
-    cap_percent: u8,
-    landed_earlier: usize,
-    broken_builds: usize,
+    summary: StateSummary,
     workers: Vec<Worker>,
 ) -> Fixture {
     let tokens_per_min = workers.iter().map(|w| w.tokens_per_min).sum();
+    let conflicts = workers.iter().filter(|w| w.wait.is_some()).count() as u32;
     Fixture {
         name,
-        landed_earlier,
-        past_collisions: usize::from(name == "steady-swarm") * 3,
+        landed_earlier: summary.shipped_today.saturating_sub(summary.settled) as usize,
+        past_collisions: summary.collisions_avoided_today.saturating_sub(conflicts) as usize,
         detected: [true; 5],
         history: HISTORY_PCT.map(|p| p * tokens_per_min as u64 / 100),
-        broken_builds,
-        cap_percent,
+        broken_builds: summary.broken_builds_today as usize,
+        cap_percent: summary.usage_pct.unwrap_or(0).min(100),
         workers,
         tokens_per_min,
+        summary,
     }
+}
+
+pub fn fixture(
+    name: &'static str,
+    cap_percent: u8,
+    shipped_today: usize,
+    broken_builds: usize,
+    workers: Vec<Worker>,
+) -> Fixture {
+    let past_collisions = usize::from(name == "steady-swarm") * 3;
+    let conflicts = workers.iter().filter(|w| w.wait.is_some()).count();
+    let mut summary = StateSummary {
+        collisions_avoided_today: (past_collisions + conflicts) as u32,
+        shipped_today: shipped_today as u32,
+        broken_builds_today: broken_builds as u32,
+        usage_pct: Some(cap_percent.min(100)),
+        ..StateSummary::default()
+    };
+    for worker in &workers {
+        match worker.state.bucket() {
+            Bucket::Active => summary.active += 1,
+            Bucket::Waiting => summary.waiting += 1,
+            Bucket::NeedsYou => summary.needs_human += 1,
+            Bucket::Settled => summary.settled += 1,
+            Bucket::Snoozed => summary.snoozed += 1,
+        }
+    }
+    summary.total = summary.active + summary.waiting + summary.needs_human;
+    fixture_with_summary(name, summary, workers)
 }
 
 fn waiting_on(
@@ -123,8 +154,8 @@ fn waiting_on(
     worker
 }
 
-pub fn all() -> Vec<Fixture> {
-    let steady = vec![
+fn steady_workers() -> Vec<Worker> {
+    vec![
         worker(0, 0, Moving, 1, 3400),
         worker(1, 1, Moving, 5, 8700),
         worker(2, 2, Moving, 3, 6600),
@@ -134,8 +165,10 @@ pub fn all() -> Vec<Fixture> {
         worker(6, 4, Settled, 22, 0),
         worker(7, 4, Settled, 41, 0),
         worker(8, 4, Settled, 52, 0),
-    ];
+    ]
+}
 
+fn bad_day_workers() -> Vec<Worker> {
     let mut bad_3 = waiting_on(
         worker(3, 1, Waiting, 3, 400),
         9,
@@ -143,7 +176,7 @@ pub fn all() -> Vec<Fixture> {
         None,
     );
     bad_3.switching_owner = true;
-    let bad = vec![
+    vec![
         worker(0, 1, Moving, 6, 8000),
         waiting_on(
             worker(1, 0, Waiting, 9, 0),
@@ -171,12 +204,14 @@ pub fn all() -> Vec<Fixture> {
             Relation::SameFile,
             Some("queue/train.rs"),
         ),
-    ];
+    ]
+}
 
+fn overflow_workers() -> Vec<Worker> {
     let long_file = "crates/langspan-core/src/admission/dependencies/worker_changes.rs";
     let mut owner_2 = worker(2, 1, Moving, 5, 4100);
     owner_2.file = long_file;
-    let mut overflow_workers = vec![
+    let mut workers = vec![
         worker(0, 3, Failed, 11, 9200),
         waiting_on(
             worker(1, 0, Waiting, 8, 0),
@@ -189,7 +224,7 @@ pub fn all() -> Vec<Fixture> {
         worker(4, 4, Hold, 7, 0),
         worker(5, 1, Moving, 2, 3200),
     ];
-    for (i, w) in overflow_workers.iter_mut().enumerate() {
+    for (i, w) in workers.iter_mut().enumerate() {
         let issue = 1511 + i;
         w.branch = format!(
             "fix/{issue}-{}",
@@ -215,13 +250,81 @@ pub fn all() -> Vec<Fixture> {
             w.error = Some(format!("{reason} in {}", w.worktree));
         }
     }
+    workers
+}
 
+pub fn all() -> Vec<Fixture> {
     vec![
-        fixture("empty", 0, 0, 0, Vec::new()),
-        fixture("single", 8, 1, 0, vec![worker(0, 1, Moving, 3, 4100)]),
-        fixture("steady-swarm", 42, 11, 0, steady),
-        fixture("bad-day", 91, 5, 1, bad),
-        fixture("overflow-stress", 57, 2, 1, overflow_workers),
-        fixture("first-run", 0, 0, 0, Vec::new()),
+        fixture_with_summary(
+            "empty",
+            StateSummary {
+                usage_pct: Some(0),
+                ..StateSummary::default()
+            },
+            Vec::new(),
+        ),
+        fixture_with_summary(
+            "single",
+            StateSummary {
+                active: 1,
+                total: 1,
+                shipped_today: 1,
+                usage_pct: Some(8),
+                ..StateSummary::default()
+            },
+            vec![worker(0, 1, Moving, 3, 4100)],
+        ),
+        fixture_with_summary(
+            "steady-swarm",
+            StateSummary {
+                active: 5,
+                total: 5,
+                settled: 3,
+                snoozed: 1,
+                collisions_avoided_today: 3,
+                shipped_today: 14,
+                usage_pct: Some(42),
+                ..StateSummary::default()
+            },
+            steady_workers(),
+        ),
+        fixture_with_summary(
+            "bad-day",
+            StateSummary {
+                active: 5,
+                waiting: 4,
+                needs_human: 3,
+                total: 12,
+                collisions_avoided_today: 4,
+                shipped_today: 5,
+                broken_builds_today: 1,
+                usage_pct: Some(91),
+                ..StateSummary::default()
+            },
+            bad_day_workers(),
+        ),
+        fixture_with_summary(
+            "overflow-stress",
+            StateSummary {
+                active: 2,
+                waiting: 1,
+                needs_human: 3,
+                total: 6,
+                collisions_avoided_today: 1,
+                shipped_today: 2,
+                broken_builds_today: 1,
+                usage_pct: Some(57),
+                ..StateSummary::default()
+            },
+            overflow_workers(),
+        ),
+        fixture_with_summary(
+            "first-run",
+            StateSummary {
+                usage_pct: Some(0),
+                ..StateSummary::default()
+            },
+            Vec::new(),
+        ),
     ]
 }
