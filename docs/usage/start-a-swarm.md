@@ -62,12 +62,16 @@ at the checkout. Grok picks its own session ID, so its first session-start
 hook joins the member named in its pane in the same way as a rejoin.
 
 What is verified: unit tests cover the launch command, the hook-file check
-and the start-screen listing. Not yet verified: a live Grok swarm run,
-that Grok passes the pane's `LANGSPAN_SWARM`, `LANGSPAN_SWARM_MEMBER` and
-`TMUX_PANE` variables to its hooks, the brief reaching Grok's first turn, and
-messages sent to the reserved ID that a lead's brief names before the Grok
-member joins. Waiting flags for Grok panes are also unverified: Claude Code's
-extra waiting hooks come from `--settings`, which `grok` does not take.
+(every event Grok supports must reach this coordinator) and the start-screen
+listing. Known gap: messages sent to a Grok member's reserved session ID are
+not routed, and the lead gets no "joined as" notice when the member binds its
+own session ID. Reserved-ID routing covers Antigravity sessions only, and Grok
+sessions are recorded as Claude Code. Address a Grok member by the session ID
+the roster shows once it joins. Not yet verified: a live Grok swarm run, that
+Grok passes the pane's `LANGSPAN_SWARM`, `LANGSPAN_SWARM_MEMBER` and
+`TMUX_PANE` variables to its hooks, and the brief reaching Grok's first turn.
+Waiting flags for Grok panes are also unverified: Claude Code's extra waiting
+hooks come from `--settings`, which `grok` does not take.
 
 The launcher uses the workspace of the offered hosts' project hooks
 that run in this checkout. In a linked worktree, the inherited hook resolves

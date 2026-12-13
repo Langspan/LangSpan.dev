@@ -35,26 +35,25 @@ fn grok_hooks(state: &Path, home: Option<&Path>) -> Result<(), crate::Error> {
         Some(file) => install::read(file)?.unwrap_or_default(),
         None => serde_json::Value::Null,
     };
-    let joins = settings["hooks"]["SessionStart"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|group| group["hooks"].as_array())
-        .flatten()
-        .filter_map(grok::registration)
-        .any(|hook| {
+    let ours = |entry: &serde_json::Value| {
+        grok::registration(entry).is_some_and(|hook| {
             install::same_directory(&hook.state_dir, state)
                 && hook
                     .executable
                     .metadata()
                     .is_ok_and(|m| crate::fs::local::is_executable(&m))
-        });
-    if joins {
+        })
+    };
+    if file.is_some()
+        && install::missing_events(Vendor::ClaudeCode, &settings, ours)
+            .into_iter()
+            .all(|event| !grok::supports_event(event))
+    {
         return Ok(());
     }
     let install = detect::install_command(Vendor::ClaudeCode, &home, state);
     Err(match file {
-        Some(file) => format!("Grok Build's native LangSpan hooks in {} don't send this coordinator's session-start hook, so a Grok agent could not join a swarm. Run `{install}` first.", file.display()),
+        Some(file) => format!("Grok Build's native LangSpan hooks in {} don't send every supported event to this coordinator, so a Grok agent would not be coordinated in a swarm. Run `{install}` first.", file.display()),
         None => format!("Grok Build's home (~/.grok or GROK_HOME) is missing, so LangSpan has not installed its native Grok hooks. Start `grok` once, then run `{install}`."),
     }
     .into())
