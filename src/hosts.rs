@@ -42,3 +42,15 @@ pub(crate) fn display_name(host: &str) -> String {
         other => other.into(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn display_name_reads_the_host_table_and_keeps_unknown_ids() {
+        assert_eq!(super::display_name("gemini-cli"), "gemini-cli");
+        assert_eq!(super::display_name("hermes"), "Hermes");
+        assert_eq!(super::display_name("grok"), "Grok Build");
+        assert_eq!(super::display_name("codex"), "Codex");
+        assert_eq!(super::display_name("other"), "other");
+    }
+}
