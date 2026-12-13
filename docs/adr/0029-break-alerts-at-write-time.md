@@ -1,6 +1,12 @@
 # ADR 0029: Break alerts at write time, with argument counts
 
-**Status:** Implementation decision for launch track L5 of the
+**Status:** Superseded in part by: [ADR 0067](0067-block-direct-dependents-of-a-held-exported-symbol.md),
+13 December 2026: the rule that a write is never refused for a break no
+longer covers a write to a direct importer or caller of an exported symbol
+that another active session holds or has changed; that write is blocked
+until the holder releases or hands off. The alerts, argument counts and
+every other clause stand.
+Implementation decision for launch track L5 of the
 [roadmap](../roadmap.md), 25 November 2026. Extends
 [ADR 0008](0008-derived-source-index.md) (interface notices) and uses the edit
 placement of [ADR 0012](0012-region-admission.md). Tested with the real daemon,
@@ -21,6 +27,8 @@ go on writing calls in the old shape. Roadmap rows B9 and B10 ask for a
 check of the write itself: name the calls in the write that a teammate's
 change makes wrong, with the old and new argument counts. Refusing the write
 for this would take the tool away, which LangSpan does not do: a name match is not proof, and the write may be the fix.
+(Superseded in part by ADR 0067 for a resolved 1-hop dependent of a held
+exported symbol.)
 
 ## Decision
 

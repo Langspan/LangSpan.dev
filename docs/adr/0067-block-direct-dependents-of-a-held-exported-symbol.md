@@ -1,0 +1,144 @@
+# ADR 0067: Block a write to a direct dependent of a held exported symbol
+
+**Status:** Accepted (13 December 2026, by the owner). Supersedes in part
+[ADR 0029](0029-break-alerts-at-write-time.md): its rule that a write is
+never refused for a break, for the one case below. ADR 0029's write-time
+alerts, argument counts and every other clause stand. Extends the interface
+hold of [ADR 0008](0008-derived-source-index.md) (issue #881) and works
+beside the rename hold (issue #213). Not built yet: this record fixes the
+rule that the implementation slices follow.
+
+## Context
+
+ADR 0029 decided that LangSpan tells a session about a break at its write
+and never refuses the write for it: "a name match is not proof, and the
+write may be the fix". The interface hold (issue #881,
+`interface_hold` in `crates/langspan-core/src/notices/delivery.rs`) and the
+rename hold (issue #213) relaxed that only a little. Each refuses a write
+once, and only so the session is told; the retry goes through.
+
+That leaves a gap between two agents in different files. Session A claims
+or changes an exported symbol, such as a public type in `langspan-core`.
+Session B keeps editing a file that imports and uses it. No file overlaps,
+so literal locks admit both. B is told once, may ignore the alert, and the
+two changes meet at integration as a broken build.
+
+The owner decided on 13 December 2026 that this case is a hard block from
+day one, with no advisory phase first, because "warnings agents can ignore
+fail the same way prose rules do". An alert that the model can ignore is a
+prose rule.
+
+The source graph (ADR 0008, [ADR 0042](0042-semantic-layer.md)) records
+references and calls by name only, and imports as raw text that is resolved
+when asked. Rust `pub(crate)` is stored as exported today. A block keyed on
+a bare name would refuse writes that use a different `Active`, `Conflict` or
+`Failed`. So the block needs a stricter test than the alerts use.
+
+## Decision
+
+**What is blocked.** A write by session B is refused while all of these
+hold:
+
+1. Session A is active and holds a claim on, or has changed, a symbol that
+   is exported from its module.
+2. The file B writes is a direct (1-hop) dependent of that module: its
+   imports resolve to the holder's file or module.
+3. The file B writes references or calls the exported symbol by name.
+
+The refusal lasts until A releases the claim, hands it off
+([ADR 0009](0009-agent-messages-and-handoff.md)) or its session ends. It is
+not refused once and then admitted, as the interface hold is.
+
+**Precision first.** When a condition can't be shown, the write is not
+blocked.
+
+- *Exported* means visible outside its crate or package. In Rust only a bare
+  `pub` counts. `pub(crate)`, `pub(super)` and `pub(in path)` are internal.
+  The graph stores the narrower visibility next to the current flag, by
+  adding a column in place without a schema version bump.
+- A change to a private item, or to the body of an exported item that
+  leaves its signature as it was, never blocks.
+- A dependent two or more hops away never blocks.
+- An import that doesn't resolve to the holder's file or module never
+  blocks, even when a name matches.
+- B's own claims and writes never block B.
+
+**A cold graph.** When the workspace's graph hasn't been built, no import
+can be resolved, so nothing is blocked semantically. Literal scope locks
+(file, directory, glob) still apply as before. Status and the refusal
+report `semantic_status: "cold"` so that agents and the terminal view can
+say that semantic blocking is off for now, not that it found nothing. Once
+the graph is built, the status is `"warm"`.
+
+**No human approval path.** A blocked agent backs off, works on something
+else, or waits. It resumes on its own when the holder releases or hands
+off. The hook's existing wait for a holder (policy `wait`,
+[ADR 0036](0036-coordination-policies.md), `wait_for_holders`) is reused
+for this refusal. Nobody is asked to approve or override it.
+
+**Where the rule lives.** The decision is made in `langspan-core`'s pure
+admission. Core has no graph dependency. The daemon keeps an in-memory
+index per workspace (each exported symbol's module, and the files whose
+imports resolve to it). It is loaded from the graph database, refreshed
+from indexer passes on touched files, and passed to admission as facts. The
+check stays within the refusal latency cap. The index for an ended
+session's worktree is dropped when the session unregisters or the worktree
+is removed.
+
+**The outcome and the error code.** Core answers with a new string-coded
+outcome, `semantic_conflict`. Its data names the holder session, the
+symbol, the edge (`relation`, `symbol`, `hops: 1`), the requested scope,
+the holder's scope and `retry_after_ms`, with a plain-English summary. The
+numeric code `-32005` (`SEMANTIC_CONFLICT`) is used only in the JSON-RPC
+and MCP layer, next to `-32001` (`LEASE_CONFLICT`) for literal locks. Core
+uses no `-320xx` codes. The outcome is additive. It ships with a new
+decision vector file, and existing vectors and the protocol version's
+meaning stay as they are ([ADR 0037](0037-protocol-capabilities.md)).
+
+**Relation to the interface hold and the rename hold.**
+
+- The semantic block extends the interface hold rather than adding a
+  parallel path. The interface hold stays as it is for what this block
+  leaves out: a dependent found by name only, a session not yet told, and
+  changes that ADR 0029 alerts on. It still refuses once and then admits.
+- When a write meets both, the semantic block wins: being told doesn't
+  admit it.
+- The rename hold stays a once-per-session, file and name hold that
+  suggests a forwarding alias. A rename or removal of an exported symbol
+  that meets the three conditions above is blocked until release like any
+  other change to it.
+
+**Advertised.** A coordinator that builds this advertises
+`conflicts.semantic { maxHops: 1, mode: "block" }`. Literal scope locks
+stay required for every coordinator. A coordinator without semantic
+conflicts advertises nothing and still meets the protocol.
+
+**Tests before it is switched on.** Red-first unit, property and
+deterministic simulation tests show that:
+
+1. a private or body-only change never blocks a caller;
+2. a claim on, or a change to, an exported symbol always blocks a resolved
+   1-hop caller with `semantic_conflict`;
+3. a release or handoff unblocks at once;
+4. a cold graph falls back to literal locks and reports `"cold"`.
+
+## Consequences
+
+- An agent can be refused a write that ADR 0029 would only have warned
+  about. The refusal names the holder and the symbol, gives a retry time,
+  and clears on release, so the agent can wait or switch tasks without a
+  person.
+- Recall is lower by design. A dependent the graph can't resolve, a
+  dependent two hops away and a language the indexer doesn't read are not
+  blocked. The interface hold and ADR 0029's alerts still cover them.
+- A long-held claim on a widely imported type stalls its importers. Claims
+  are leases and expire, and the terminal view shows who waits on whom.
+- The same 1-hop subgraph is meant to drive the covered-tree invalidation
+  of gate receipts. That change touches the landing gate and is decided
+  separately.
+
+## Revisit
+
+Revisit if measured false blocks show that the import test is too loose,
+or if missed breaks between agents show that two hops are needed. Either
+change is a new record that supersedes this one.
