@@ -536,7 +536,15 @@ fn ship_pr_opens_a_pull_request_and_never_merges() {
 fn ship_pr_updates_an_existing_open_pull_request_and_never_merges() {
     let world = World::new();
     world.with_github_remote();
-    world.set_open_prs(&[pr_row(19, "acme/shop", "acme", "shop", "feat", "main", false)]);
+    world.set_open_prs(&[pr_row(
+        19,
+        "acme/shop",
+        "acme",
+        "shop",
+        "feat",
+        "main",
+        false,
+    )]);
     let mine = world.commit("a.txt", "mine\n", "me");
     let body_path = world.base.join("body.md");
     fs::write(&body_path, "Updated body\n").unwrap();
@@ -751,7 +759,15 @@ fn ship_pr_reports_gh_missing_auth_failure_and_flag_errors() {
         create_tip
     );
 
-    world.set_open_prs(&[pr_row(19, "acme/shop", "acme", "shop", "feat", "main", false)]);
+    world.set_open_prs(&[pr_row(
+        19,
+        "acme/shop",
+        "acme",
+        "shop",
+        "feat",
+        "main",
+        false,
+    )]);
     world.fail_gh_command("pr edit");
     let (code, _, err) = world.ship_with_stub_gh(&[
         "feat",
@@ -777,7 +793,15 @@ fn ship_pr_ignores_fork_pull_requests_with_same_branch_name() {
     fs::write(&body_path, "Body\n").unwrap();
     let body_arg = body_path.to_str().unwrap();
 
-    world.set_open_prs(&[pr_row(77, "acme/shop", "other", "shop", "feat", "main", true)]);
+    world.set_open_prs(&[pr_row(
+        77,
+        "acme/shop",
+        "other",
+        "shop",
+        "feat",
+        "main",
+        true,
+    )]);
     let (code, out, err) = world.ship_with_stub_gh(&[
         "feat",
         &mine,
@@ -878,17 +902,8 @@ fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
     assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
     assert!(world.gh_calls().is_empty());
 
-    git_out(
-        &work,
-        &[
-            "remote",
-            "set-url",
-            "--add",
-            "--push",
-            "origin",
-            GITHUB_URL,
-        ],
-    );
+    let add_push = ["remote", "set-url", "--add", "--push", "origin", GITHUB_URL];
+    git_out(&work, &add_push);
     let (code, _, err) = world.ship_with_stub_gh(&[
         "feat",
         &mine,
@@ -904,14 +919,11 @@ fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
     assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
     assert!(world.gh_calls().is_empty());
 
+    let push_instead_of = "url.https://github.com/fork/.pushInsteadOf";
     git_out(&work, &["config", "--unset-all", "remote.origin.pushurl"]);
     git_out(
         &work,
-        &[
-            "config",
-            "url.https://github.com/fork/.pushInsteadOf",
-            "https://github.com/acme/",
-        ],
+        &["config", push_instead_of, "https://github.com/acme/"],
     );
     let (code, _, err) = world.ship_with_stub_gh(&[
         "feat",
@@ -929,15 +941,13 @@ fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
     assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
     assert!(world.gh_calls().is_empty());
 
-    git_out(
-        &work,
-        &["config", "--unset-all", "url.https://github.com/fork/.pushInsteadOf"],
-    );
+    git_out(&work, &["config", "--unset-all", push_instead_of]);
     let ssh_same = "git@github.com:acme/shop.git";
     git_out(
         &work,
         &[
             "config",
+            "--add",
             &format!("url.{}.insteadOf", world.hub().to_str().unwrap()),
             ssh_same,
         ],

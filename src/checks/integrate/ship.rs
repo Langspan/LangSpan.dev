@@ -215,7 +215,12 @@ pub fn ship(
             },
             Some((target, title, body)),
         ) => {
-            let opened = pr::open_or_update(&target, &branch, title, body, deadline)?;
+            let opened =
+                pr::open_or_update(&target, &branch, title, body, deadline).map_err(|e| {
+                    format!(
+                        "pushed {commit} to {remote}/{branch}, but opening or updating its pull request failed: {e}; rerun the same `langspan ship` command after fixing gh to open or update the pull request without pushing again"
+                    )
+                })?;
             Ok(Shipped::Pushed {
                 branch,
                 commit,

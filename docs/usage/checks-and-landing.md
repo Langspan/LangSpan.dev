@@ -871,16 +871,21 @@ langspan ship BRANCH COMMIT... --pr --title TEXT --body-file FILE [--base BRANCH
 ```
 
 After cherry-picking `COMMIT...` onto `REMOTE/BRANCH` (or the default branch
-when `BRANCH` is new) and pushing a fast-forward, `--pr` looks up an open pull
-request for `BRANCH` targeting `--base` (default: the remote's default branch)
-on GitHub through `gh`. If one is open, it updates its title and body with
+when `BRANCH` is new) and pushing a fast-forward, `--pr` looks up an open
+same-repository pull request for `BRANCH` targeting `--base` (default: the
+remote's default branch) on GitHub through `gh`, ignoring fork pull requests
+with the same branch name. If one is open, it updates its title and body with
 `gh pr edit`; otherwise it opens one with `gh pr create`. It prints the pull
 request number and URL and never merges.
 
 With `--json`, the result includes a `pr` object with `number`, `url`, and
-`action` (`created` or `updated`). On a non-GitHub remote, when `gh` is missing
-from `PATH`, or when `gh` exits non-zero, `ship --pr` exits 1 with the same
-diagnostic messages as `promote`. See
+`action` (`created` or `updated`). Before pushing, `ship --pr` checks that
+`REMOTE`'s fetch and effective push URLs target the same GitHub repository and
+refuses split fetch/push remotes or multiple push URLs. On a non-GitHub remote,
+when `gh` is missing from `PATH`, or when `gh` exits non-zero, `ship --pr` exits
+1 with the same diagnostic messages as `promote`; if `gh` fails after the push
+succeeded, the error names the pushed branch and commit so rerunning the same
+command opens or updates the pull request without pushing again. See
 [Ship your commits to a pull-request branch](commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch)
 for push, conflict and `--sync` details.
 
