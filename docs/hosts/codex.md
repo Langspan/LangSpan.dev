@@ -64,8 +64,7 @@ Run:
 langspan doctor
 ```
 
-Look for three `ok` lines for Codex. From a development build of 0.16.2,
-with the home directory shown as `~`:
+With trusted user-level hooks, look for lines like these:
 
 ```text
 ok codex: the LangSpan skill is installed and up to date in ~/.codex/AGENTS.md.
