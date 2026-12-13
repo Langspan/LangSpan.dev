@@ -63,7 +63,12 @@ fn headline(frame: &mut Frame, area: Rect, app: &App, summary: &StateSummary) {
     );
     let x = used + width(&burn) + 2;
     if usize::from(area.width) >= x + 10 {
-        chart(frame, rows(column(area, x as u16, area.width), 0, 1), app, usage);
+        chart(
+            frame,
+            rows(column(area, x as u16, area.width), 0, 1),
+            app,
+            usage,
+        );
     }
 }
 
