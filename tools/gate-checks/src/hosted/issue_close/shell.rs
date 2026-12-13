@@ -342,6 +342,56 @@ impl Lexer<'_> {
     }
 }
 
+pub fn body_file_stdin(command: &str) -> Vec<String> {
+    static FEED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r#"(?i)(?:--body-file|-F)(?:=|[ \t]+)-[ \t]+<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([A-Za-z0-9_.-]+))"#,
+        )
+        .unwrap_or_else(|e| panic!("{e}"))
+    });
+    let mut out = Vec::new();
+    let mut from = 0;
+    while from < command.len() {
+        let Some(found) = FEED.captures(&command[from..]) else {
+            break;
+        };
+        let matched = found.get(0).map_or(0, |m| m.end());
+        let delimiter = (2..=4)
+            .find_map(|group| found.get(group))
+            .map_or("", |m| m.as_str());
+        let strip = found.get(1).is_some_and(|m| m.as_str() == "-");
+        let after = from + matched;
+        let rest = &command[after..];
+        let Some(nl) = rest.find('\n') else {
+            break;
+        };
+        let mut body = Vec::new();
+        let mut closed = false;
+        let mut used = nl + 1;
+        for line in rest[nl + 1..].split('\n') {
+            let compare = if strip {
+                line.trim_start_matches('\t')
+            } else {
+                line
+            };
+            let step = line.len() + 1;
+            if compare == delimiter {
+                closed = true;
+                used += step;
+                break;
+            }
+            body.push(line);
+            used += step;
+        }
+        if !closed || delimiter.is_empty() {
+            break;
+        }
+        out.push(body.join("\n"));
+        from = (after + used).min(command.len());
+    }
+    out
+}
+
 pub fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
     let text = without_comments(command);
     let mut lexer = Lexer {

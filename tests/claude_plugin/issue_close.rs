@@ -1133,3 +1133,19 @@ fn a_not_planned_graphql_close_of_an_unknown_issue_needs_green_main_ci() {
     assert!(denial(&stdout).contains("Check: failure"), "{stdout}");
     assert_eq!(calls.len(), 1, "{calls:?}");
 }
+
+#[test]
+fn a_bot_review_with_a_session_link_is_refused_and_a_clean_comment_is_allowed() {
+    let f = Fixture::new();
+    let (stdout, calls) = f.run("gh issue comment 12 --body 'close soon'", json!([]), None);
+    assert_eq!(stdout, "");
+    assert!(calls.is_empty(), "{calls:?}");
+
+    let link = format!("https://{}/code/session_{}", "claude.ai", "0123");
+    let command = format!("gh pr review 4 --body 'looks fine\n{link}'");
+    let (stdout, calls) = f.run(&command, json!([]), None);
+    let reason = denial(&stdout);
+    assert!(reason.contains("review:2: agent session link"), "{reason}");
+    assert!(!reason.contains(&link), "{reason}");
+    assert!(calls.is_empty(), "{calls:?}");
+}
