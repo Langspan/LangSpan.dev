@@ -7,8 +7,7 @@ use langspan::hook::{antigravity, claude_code, codex, cursor, hermes};
 use langspan::install::Vendor;
 use std::{path::PathBuf, process::ExitCode};
 
-/// Grok 10-hooks.md, Runner-injected variables: set for native and imported hooks.
-const GROK_HOOK_ENV: &str = "GROK_HOOK_EVENT";
+const GROK_RUNNER_INJECTED_HOOK_EVENT_ENV: &str = "GROK_HOOK_EVENT";
 
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     if input
@@ -67,10 +66,10 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             Some("grok") if vendor == Vendor::ClaudeCode => true,
             Some(_) => return Err("--caller takes grok on a claude-code hook".into()),
         };
-        // Grok runs even the imported between-steps watcher in the foreground.
         if vendor == Vendor::ClaudeCode
             && !native_grok
-            && std::env::var_os(GROK_HOOK_ENV).is_some_and(|event| !event.is_empty())
+            && std::env::var_os(GROK_RUNNER_INJECTED_HOOK_EVENT_ENV)
+                .is_some_and(|event| !event.is_empty())
         {
             return Ok(0);
         }

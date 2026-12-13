@@ -1,5 +1,4 @@
 #![cfg(unix)]
-//! Exercise the installed commands as Claude Code and Grok would invoke them.
 mod support;
 
 use langspan::{ipc::client, protocol::Request};
@@ -119,7 +118,6 @@ impl Home {
 
     fn prompt(&self, command: &str, repo: &Path, session: &str, grok: bool) -> support::Owned {
         let mut shell = self.process("/bin/sh");
-        // exec makes the owned child the actual watcher, including on timeout.
         shell
             .args(["-c", &format!("exec {command}")])
             .current_dir(repo)
@@ -194,7 +192,6 @@ fn native_hook_groups_round_trip_without_the_claude_watcher() {
                 let command = hook["command"].as_str().unwrap();
                 assert!(!command.contains("--mode between-steps"));
                 let body = command.strip_suffix(GROK_MARK).expect("native marker");
-                // Remove the one extra CLI option and compare every group and handler field.
                 let (before, after) = body.split_once(" --caller grok").expect("native caller");
                 assert!(after.is_empty() || after.starts_with(' '));
                 hook["command"] = json!(format!("{before}{after}{CLAUDE_MARK}"));
@@ -365,8 +362,6 @@ fn imported_and_native_hooks_record_exactly_one_grok_prompt() {
     let h = Home::with_grok();
     let (_daemon, repo) = h.start();
     let imported = h.prompt_command(CLAUDE, false);
-    // Use a fresh coordinator so background indexing from a plain Claude
-    // prompt cannot be mistaken for an effect of the imported hook.
     let before = h.events();
 
     let ignored = h

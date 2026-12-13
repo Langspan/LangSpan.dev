@@ -598,7 +598,7 @@ pub fn user_install(
             ));
         }
     }
-    let grok = hooks::grok::home(&home);
+    let grok = hooks::grok::home(&home.home, home.env_path("GROK_HOME"));
     let registration = registration.as_ref();
     let hooks_remove = |vendor: Vendor| {
         if install {
@@ -627,7 +627,7 @@ pub fn user_install(
                 }
                 let planned = hooks::plan_user_for(vendor, existing, registration)?;
                 if vendor == Vendor::ClaudeCode {
-                    user_install::plan_status_line(planned, status_line)
+                    user_install::plan_status_line(planned, status_line).map_err(Into::into)
                 } else {
                     Ok((planned, None))
                 }
@@ -804,7 +804,11 @@ pub fn user_install(
     }
     if install
         && let Some(dir) = grok
-        && let Some((ok, finding)) = hooks::grok::import_finding(&home, &dir)
+        && let Some((ok, finding)) = hooks::grok::import_finding(
+            &home.files(Vendor::ClaudeCode).hooks,
+            &dir,
+            home.env_value("GROK_CLAUDE_HOOKS_ENABLED").as_deref(),
+        )
     {
         println!("{} {finding}", if ok { "ok" } else { "warning" });
     }

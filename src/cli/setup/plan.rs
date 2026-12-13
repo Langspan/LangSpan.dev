@@ -4,11 +4,13 @@ use super::{FilePlan, Mode, Planned, ServicePlan, UserHome};
 use crate::install::{self as hooks, Vendor};
 use std::path::Path;
 
-/// Read the hook file once for the preview and replan against current bytes at apply.
 pub(super) fn hook_file<'a>(
     path: std::path::PathBuf,
     remove: super::RemovePolicy,
-    plan: impl Fn(Option<serde_json::Value>) -> Result<(serde_json::Value, Option<String>), String> + 'a,
+    plan: impl Fn(
+        Option<serde_json::Value>,
+    ) -> Result<(serde_json::Value, Option<String>), crate::Error>
+    + 'a,
 ) -> Result<(FilePlan<'a>, Option<String>), crate::Error> {
     let original = crate::fs::settings_file::read_bytes(&path)?;
     let existing = hooks::parse_json(&path, original.as_deref())?;

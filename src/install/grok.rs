@@ -1,15 +1,12 @@
-//! Grok Build runs Claude Code commands, including imported hooks, in the foreground.
-use super::{UserRegistration, Vendor, user_install::detect::UserHome};
+use super::{UserRegistration, Vendor};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 const CLAUDE: Vendor = Vendor::ClaudeCode;
 const SUFFIX: &str = " --caller grok # langspan-managed:grok:v1";
 
-pub(crate) fn home(home: &UserHome) -> Option<PathBuf> {
-    let dir = home
-        .env_path("GROK_HOME")
-        .unwrap_or_else(|| home.home.join(".grok"));
+pub(crate) fn home(home: &Path, grok_home: Option<PathBuf>) -> Option<PathBuf> {
+    let dir = grok_home.unwrap_or_else(|| home.join(".grok"));
     dir.is_dir().then_some(dir)
 }
 
@@ -18,14 +15,14 @@ pub(crate) fn hooks_path(dir: &Path) -> PathBuf {
 }
 
 pub(crate) fn managed(hook: &Value) -> bool {
-    hook["command"]
-        .as_str()
+    hook.get("command")
+        .and_then(Value::as_str)
         .and_then(|command| command.strip_suffix(SUFFIX))
         .is_some_and(|body| {
             super::is_user_managed_for(
                 CLAUDE,
                 &json!({
-                    "type": hook["type"], "command": CLAUDE.mark(body, true)
+                    "type": hook.get("type"), "command": CLAUDE.mark(body, true)
                 }),
             )
         })
@@ -34,7 +31,7 @@ pub(crate) fn managed(hook: &Value) -> bool {
 pub(crate) fn plan(
     existing: Option<Value>,
     registration: Option<&UserRegistration>,
-) -> Result<Value, String> {
+) -> Result<Value, crate::Error> {
     let command = registration
         .map(|r| move |event: &str| format!("{}{SUFFIX}", r.command_body(CLAUDE, Some(event))));
     super::plan::plan_hooks(
@@ -45,6 +42,7 @@ pub(crate) fn plan(
         super::plan::HookFile::Grok,
         registration.is_some_and(|r| r.outline_reads),
     )
+    .map_err(Into::into)
 }
 
 fn imports(config: &str, env: Option<&str>) -> bool {
@@ -75,17 +73,17 @@ fn imports(config: &str, env: Option<&str>) -> bool {
     true
 }
 
-pub(crate) fn import_finding(home: &UserHome, dir: &Path) -> Option<(bool, String)> {
-    let settings = home.files(CLAUDE).hooks;
+pub(crate) fn import_finding(
+    settings: &Path,
+    dir: &Path,
+    env: Option<&std::ffi::OsStr>,
+) -> Option<(bool, String)> {
     if !settings.is_file() {
         return None;
     }
     let config = dir.join("config.toml");
-    let env = (!home.explicit())
-        .then(|| std::env::var_os("GROK_CLAUDE_HOOKS_ENABLED"))
-        .flatten();
     let text = super::read_text(&config).ok().flatten().unwrap_or_default();
-    if !imports(&text, env.as_ref().map(|s| s.to_str().unwrap_or(""))) {
+    if !imports(&text, env.map(|s| s.to_str().unwrap_or(""))) {
         return Some((true, "grok: Claude Code hook import is off".into()));
     }
     Some((

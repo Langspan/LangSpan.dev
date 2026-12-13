@@ -920,7 +920,7 @@ fn version_findings(
 
 fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
     use crate::install::{self, Vendor, grok};
-    let Some(dir) = grok::home(home) else {
+    let Some(dir) = grok::home(&home.home, home.env_path("GROK_HOME")) else {
         return Vec::new();
     };
     let path = grok::hooks_path(&dir);
@@ -938,7 +938,11 @@ fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
         Err(error) => (false, format!("grok: {error}")),
     };
     std::iter::once(native)
-        .chain(grok::import_finding(home, &dir))
+        .chain(grok::import_finding(
+            &home.files(Vendor::ClaudeCode).hooks,
+            &dir,
+            home.env_value("GROK_CLAUDE_HOOKS_ENABLED").as_deref(),
+        ))
         .collect()
 }
 
