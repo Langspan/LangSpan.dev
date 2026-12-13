@@ -6,7 +6,9 @@
 //! binary's own unit test `every_option_against_every_command_matches_the_table`
 //! checks every option against every command in-process.
 
-#[allow(dead_code)] // `OPTIONS` and `refused_as_not_valid` are for the in-process check.
+#[path = "cli_golden/docs.rs"]
+mod docs;
+#[allow(dead_code)] // `refused_as_not_valid` is used by the in-process check.
 #[path = "../src/cli/run/option_table.rs"]
 mod option_table;
 mod support;
@@ -46,13 +48,19 @@ impl Drop for Scratch {
 /// Runs the binary in `dir` with `dir/owner` as its home (as in
 /// `option_table::prepare`), no coordinator autostart, `state` as its state
 /// directory and stdin closed; kills it after 30 seconds.
-fn run(dir: &Path, state: &Path, args: &[String]) -> Output {
+fn run_with(
+    dir: &Path,
+    state: &Path,
+    args: &[String],
+    env: &[(&str, std::ffi::OsString)],
+) -> Output {
     let home = dir.join("owner");
     std::fs::create_dir_all(&home).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut command, &home)
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_STATE_DIR", state)
+        .envs(env.iter().map(|(key, value)| (*key, value)))
         .current_dir(dir)
         .args(args)
         .stdin(Stdio::null())
@@ -68,6 +76,10 @@ fn run(dir: &Path, state: &Path, args: &[String]) -> Output {
         std::thread::sleep(Duration::from_millis(5));
     }
     child.wait_with_output()
+}
+
+fn run(dir: &Path, state: &Path, args: &[String]) -> Output {
+    run_with(dir, state, args, &[])
 }
 
 fn shown(args: &[String]) -> String {
