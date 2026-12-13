@@ -33,7 +33,6 @@ paths are off by default.*
 | Promotion | Never automatic | `langspan promote` | Opens or updates one pull request: title, and a body listing the landed commits' IDs and subjects; `--merge` asks GitHub to merge | GitHub, through your signed-in `gh` | `promote --dry-run` prints the title and body and sends nothing |
 | Issue closing | A `close_issue` command in `.langspan/land.json` | After a landing pushes | Whatever that command sends, such as `gh issue close` | Wherever the command goes | Remove `close_issue` |
 | Dashboard GitHub data | `git config langspan.dashboardGithub true` | While the Value view is open, at most every 10 minutes | Read-only `gh api --method GET` requests for CI runs, issues and pull requests | GitHub, through your `gh` | `git config --unset langspan.dashboardGithub` |
-| Dashboard listener | Never off loopback without `--allow-network` | `langspan dashboard` | The read-only page and its API, to whoever holds the URL's token | `127.0.0.1` unless you pass `--allow-network` | Stop the command |
 | Automatic checks | `langspan check auto WORKSPACE --name NAME -- COMMAND` | After a session's batch of writes | Whatever your command sends | Wherever your command goes | `check auto WORKSPACE --off` |
 
 The `langspan` binary makes no network request of its own: it reaches the
