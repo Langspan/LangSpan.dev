@@ -211,7 +211,7 @@ fn release(
 }
 
 fn gate(state_dir: &Path, dir: &Path, rev: &str, json: bool) -> Result<u8, langspan::Error> {
-    use langspan::person::status_line::{self, Answer};
+    use langspan::protocol::Request;
     use langspan_core::{CheckResult, Command, Outcome};
     use std::time::{Duration, Instant};
 
@@ -230,7 +230,19 @@ fn gate(state_dir: &Path, dir: &Path, rev: &str, json: bool) -> Result<u8, langs
     };
     let oid = resolve(rev, "commit")?;
     let tree_oid = resolve(&oid, "tree")?;
-    let Answer::Line(line) = status_line::ask(state_dir, dir, 0, deadline) else {
+    let given = dir.to_string_lossy();
+    let path = Path::new(given.as_ref());
+    let resolved = (given.len() <= 4096)
+        .then(|| std::fs::canonicalize(path).or_else(|_| std::path::absolute(path)))
+        .and_then(Result::ok);
+    let command = Command::StatusLine {
+        root: resolved.map_or_else(|| given.into_owned(), |path| path.to_string_lossy().into()),
+        from_ms: 0,
+    };
+    let request = Request::new("read", command);
+    let Ok(Outcome::StatusLine { line }) =
+        client::call_until(state_dir, &request, deadline).map(|response| response.outcome)
+    else {
         return Err("cannot read workspace from coordinator".into());
     };
     let workspace_id = line
