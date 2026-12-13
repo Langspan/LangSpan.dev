@@ -65,6 +65,14 @@ struct SessionRow<'a> {
     live_lease_count: usize,
 }
 
+#[derive(Serialize)]
+struct SessionDetail<'a> {
+    #[serde(flatten)]
+    row: SessionRow<'a>,
+    intent_summary: Option<&'a str>,
+    leases: Vec<serde_json::Value>,
+}
+
 impl SessionRow<'_> {
     fn print(&self) {
         println!(
@@ -106,10 +114,21 @@ fn sessions(state_dir: &Path, id: Option<&str>, json: bool) -> Result<u8, langsp
             .find(|i| i.session_id == id)
             .map(|i| i.summary.as_str());
         if json {
-            let mut value = serde_json::to_value(row)?;
-            value["intent_summary"] = json!(summary);
-            value["leases"] = json!(live(&state, id).map(|l| json!({"lease_id": l.lease_id, "paths": l.paths, "expires_at_ms": l.expires_at_ms})).collect::<Vec<_>>());
-            println!("{value}");
+            let leases = live(&state, id)
+                .map(|lease| {
+                    json!({
+                        "lease_id": lease.lease_id,
+                        "paths": lease.paths,
+                        "expires_at_ms": lease.expires_at_ms,
+                    })
+                })
+                .collect();
+            let detail = SessionDetail {
+                row,
+                intent_summary: summary,
+                leases,
+            };
+            println!("{}", serde_json::to_value(detail)?);
         } else {
             row.print();
             if let Some(summary) = summary {
