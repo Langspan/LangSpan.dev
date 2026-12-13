@@ -60,8 +60,7 @@ fn update(id: &str, action: &str) -> Value {
     json!({"op":"task_update","session_id":id,"task_id":"t1","action":action})
 }
 
-#[test]
-fn headless_members_join_without_panes_and_compete_for_one_claim() {
+fn headless_swarm_with_task() -> State {
     let mut state = State::default();
     let register = |id: &str| json!({"op":"session_register","session_id":id,"workspace_id":"w","headless":true});
     let join = |id: &str| json!({"op":"swarm_headless","session_id":id});
@@ -78,6 +77,32 @@ fn headless_members_join_without_panes_and_compete_for_one_claim() {
         let (out, count) = send(&mut state, command);
         assert_eq!(count, 1, "{out}");
     }
+    state
+}
+
+#[test]
+fn headless_session_end_releases_the_owners_tasks_for_a_peer() {
+    for owner in [LEAD, WORKER] {
+        for blocked in [false, true] {
+            let mut state = headless_swarm_with_task();
+            assert_eq!(send(&mut state, update(owner, "claim")).1, 1);
+            if blocked {
+                let mut block = update(owner, "block");
+                block["reason"] = json!("waiting");
+                assert_eq!(send(&mut state, block).1, 1);
+            }
+            let end = json!({"op":"session_end","session_id":owner});
+            assert_eq!(send(&mut state, end).1, 2);
+            let (out, count) = send(&mut state, update(PEER, "claim"));
+            assert_eq!(count, 1, "{owner} exited (blocked={blocked}): {out}");
+            assert_eq!(out["tasks"][0]["owner"], PEER);
+        }
+    }
+}
+
+#[test]
+fn headless_members_join_without_panes_and_compete_for_one_claim() {
+    let mut state = headless_swarm_with_task();
     let (won, count) = send(&mut state, update(WORKER, "claim"));
     assert_eq!(count, 1);
     assert_eq!(won["tasks"][0]["owner"], WORKER);
