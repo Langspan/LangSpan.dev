@@ -425,6 +425,8 @@ mod host_name_tests {
             ("antigravity", "agy"),
             ("antigravity", "claude"),
             ("codex", "grok-1.0.104"),
+            ("claude-code", "grok-helper"),
+            ("claude-code", "grok-1.0"),
         ] {
             assert!(!super::is_host(source, name), "{source} {name}");
         }
