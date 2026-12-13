@@ -524,7 +524,16 @@ pub(crate) fn mine(input: &[String]) -> Result<u8, langspan::Error> {
 }
 
 fn mine_positionals(args: &[String], command: &[String]) -> Result<(), langspan::Error> {
-    let before = &args[..args.len() - command.len()];
+    let Some(before) = args
+        .len()
+        .checked_sub(command.len())
+        .and_then(|end| args.get(..end))
+    else {
+        return Err(
+            "argument is not valid for langspan check --mine [--session ID] [--root DIR] -- COMMAND..."
+                .into(),
+        );
+    };
     let mut saw_check = false;
     for word in before {
         if !saw_check && word == "check" {

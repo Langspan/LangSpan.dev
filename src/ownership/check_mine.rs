@@ -15,7 +15,7 @@ const COMMAND_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 struct Stop {
     #[cfg(unix)]
-    signals: crate::cli::exit_signals::ExitSignals,
+    signals: crate::process::exit_signals::ExitSignals,
 }
 
 impl Stop {
@@ -23,7 +23,7 @@ impl Stop {
         #[cfg(unix)]
         {
             return Ok(Self {
-                signals: crate::cli::exit_signals::ExitSignals::install().map_err(|error| {
+                signals: crate::process::exit_signals::ExitSignals::install().map_err(|error| {
                     crate::Error::from(format!("cannot handle termination: {error}"))
                 })?,
             });

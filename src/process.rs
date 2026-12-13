@@ -3,6 +3,8 @@ use langspan_core::{LivenessStatus, ProcessIdentity};
 
 pub(crate) mod bounded;
 pub(crate) mod demo_daemon;
+#[cfg(unix)]
+pub(crate) mod exit_signals;
 pub(crate) mod group;
 pub(crate) mod replay;
 pub(crate) mod terminal;
