@@ -1,7 +1,9 @@
 use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Modifier};
 
 use super::{height, render};
-use crate::tui::model::App;
+use crate::tui::model::{App, Relation, Wait};
+
+const LONG_SYMBOL: &str = "WorkerChangeAdmissionDependencySnapshotReconciliationBuilderFactoryImpl";
 
 fn app(name: &str) -> App {
     let mut app = App::default();
@@ -77,9 +79,30 @@ fn contested_clusters_sit_above_independent_islands() {
     let rows = draw(&app("bad-day"), 160, 18).0;
     let header = rows
         .iter()
-        .position(|r| r.contains("Independent (no overlap)"));
-    let last_edge = rows.iter().rposition(|r| r.contains("──✗ ["));
-    assert!(last_edge < header && header.is_some(), "{rows:#?}");
+        .position(|r| r.contains("Independent (no overlap)"))
+        .expect("independent header");
+    let last_edge = rows
+        .iter()
+        .rposition(|r| r.contains("──✗ ["))
+        .expect("contested edge");
+    assert!(last_edge < header, "{rows:#?}");
+}
+
+#[test]
+fn long_symbols_leave_room_for_the_waiting_worker() {
+    let mut bad = app("bad-day");
+    bad.fixtures[bad.fixture].workers[1].wait = Some(Wait {
+        owner: 0,
+        relation: Relation::Uses(LONG_SYMBOL),
+    });
+    let rows = draw(&bad, 80, 24).0;
+    let row = rows
+        .iter()
+        .find(|r| r.contains("uses Worker"))
+        .expect("edge row");
+    assert!(row.contains("──✗ [◐ Codex]"), "{row}");
+    let tail = row.trim_end_matches('│').trim_end();
+    assert!(tail.ends_with("(paused · waiting)"), "{row}");
 }
 
 #[test]

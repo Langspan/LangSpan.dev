@@ -1,7 +1,7 @@
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 use super::{content, render};
-use crate::tui::model::App;
+use crate::tui::model::{App, Relation, Wait};
 
 fn app(name: &str, layout: usize, selection: usize) -> App {
     let mut app = App::default();
@@ -119,6 +119,71 @@ fn wide_terminals_put_the_drawer_beside_the_list() {
     let rows = draw(&app("steady-swarm", 1, 0), 120, 36, body, true);
     assert!(rows[3].starts_with(&format!("{}╭ core/clock.rs ", " ".repeat(71))));
     assert!(rows[4].contains("│ Claude Code is editing core/clock.rs."));
+}
+
+fn open(name: &str, id: usize) -> App {
+    let mut app = app(name, 0, 0);
+    app.show_hidden = true;
+    app.selection = app
+        .visible()
+        .iter()
+        .position(|&i| i == id)
+        .expect("worker is listed");
+    app
+}
+
+fn side(app: &App) -> String {
+    draw(app, 240, 40, Rect::new(1, 1, 238, 38), true).join("\n")
+}
+
+#[test]
+fn note_label_follows_the_worker_state() {
+    let soaking = side(&open("steady-swarm", 5));
+    assert!(
+        soaking.contains("watching        0.59.3-next.20261213145851.830a203 until 15:23Z"),
+        "{soaking}"
+    );
+    let approval = side(&open("bad-day", 4));
+    assert!(
+        approval.contains("needs your OK   approve promotion"),
+        "{approval}"
+    );
+    for text in [&soaking, &approval] {
+        assert!(!text.contains("failure"), "{text}");
+    }
+    let failed = side(&open("bad-day", 7));
+    assert!(
+        failed.contains("failure         Saved model changed when reopened"),
+        "{failed}"
+    );
+}
+
+#[test]
+fn one_idle_stuck_minute_reads_honestly() {
+    let mut idle = open("bad-day", 5);
+    let burning = side(&idle);
+    assert!(
+        burning.contains("stuck for 18 minutes and is still using tokens."),
+        "{burning}"
+    );
+    let worker = &mut idle.fixtures[idle.fixture].workers[5];
+    worker.minutes_in_stage = 1;
+    worker.tokens_per_min = 0;
+    let text = side(&idle);
+    assert!(text.contains("has been stuck for 1 minute."), "{text}");
+    assert!(!text.contains("using tokens"), "{text}");
+}
+
+#[test]
+fn drawer_keeps_the_whole_long_symbol() {
+    let symbol = "WorkerChangeAdmissionDependencySnapshotReconciliationBuilderFactoryImpl";
+    let mut long = open("bad-day", 1);
+    long.fixtures[long.fixture].workers[1].wait = Some(Wait {
+        owner: 0,
+        relation: Relation::Uses(symbol),
+    });
+    let text = side(&long);
+    assert!(text.contains(&format!("symbol          {symbol}")), "{text}");
 }
 
 #[test]
