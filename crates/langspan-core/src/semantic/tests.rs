@@ -21,23 +21,28 @@ struct Run {
     claims: SemanticClaims,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum SymbolEffect {
+    Claim,
+    InterfaceChange,
+    Body,
+}
+
 impl Run {
     fn start(public: bool, effect: SymbolEffect) -> Self {
         let mut state = records::ready_with("ws", "/repo", &["holder", "writer"]);
-        let (_, events) = records::run_events(&mut state, "lease", write("holder", MODULE), 1);
+        let events = decide(&state, &write("holder", MODULE), "lease", 1).events;
         assert!(matches!(events.first(), Some(Event::LeaseGranted { .. })));
         let mut claims = SemanticClaims::default();
-        for event in &events {
-            claims.observe(
-                event,
-                &[SymbolEdit {
-                    path: MODULE,
-                    symbol: "Clock",
-                    public,
-                    effect,
-                }],
-            );
-        }
+        let edits = [SymbolEdit {
+            lease_id: "lease",
+            path: MODULE,
+            symbol: "Clock",
+            public,
+            claimed: effect == SymbolEffect::Claim,
+            interface_changed: effect == SymbolEffect::InterfaceChange,
+        }];
+        replay_events(&mut state, &events, Some((&mut claims, &edits))).unwrap();
         Self { state, claims }
     }
 
@@ -53,8 +58,8 @@ impl Run {
             &write(by, CALLER),
             "attempt",
             now,
-            SemanticAdmission::Enabled {
-                claims: &self.claims,
+            SemanticAdmission {
+                claims: Some(&self.claims),
                 uses: &uses,
             },
         );
@@ -70,11 +75,14 @@ impl Run {
     }
 
     fn transition(&mut self, cmd: Command) {
-        let (outcome, events) = records::run_events(&mut self.state, "transition", cmd, 3);
-        records::ok(outcome);
-        for event in &events {
-            self.claims.observe(event, &[]);
-        }
+        let decision = decide(&self.state, &cmd, "transition", 3);
+        records::ok(decision.outcome);
+        replay_events(
+            &mut self.state,
+            &decision.events,
+            Some((&mut self.claims, &[])),
+        )
+        .unwrap();
     }
 }
 
@@ -96,21 +104,33 @@ fn exported_claim_holds_before_any_notice_and_on_retry() {
 fn later_interface_mutation_holds_only_until_its_lease_hands_off() {
     let mut run = Run::start(true, SymbolEffect::Body);
     let change = SymbolEdit {
+        lease_id: "lease",
         path: MODULE,
         symbol: "Clock",
         public: true,
-        effect: SymbolEffect::InterfaceChange,
+        claimed: false,
+        interface_changed: true,
     };
     assert!(!run.blocked("writer", Some(MODULE), "Clock", 2));
-    run.claims.observe_edit("lease", &change);
+    run.claims.observe_edit(&change);
     assert!(run.blocked("writer", Some(MODULE), "Clock", 2));
     run.transition(Command::Handoff {
         session_id: "holder".into(),
         text: "Take over".into(),
         paths: vec![MODULE.into()],
     });
-    run.claims.observe_edit("lease", &change);
+    run.claims.observe_edit(&change);
     assert!(!run.blocked("writer", Some(MODULE), "Clock", 4));
+}
+
+#[test]
+fn rejected_boot_keeps_the_live_claim() {
+    let mut run = Run::start(true, SymbolEffect::Claim);
+    let boot = Event::Booted {
+        generation: run.state.generation,
+    };
+    assert!(replay_events(&mut run.state, &[boot], Some((&mut run.claims, &[]))).is_err());
+    assert!(run.blocked("writer", Some(MODULE), "Clock", 2));
 }
 
 proptest! {
