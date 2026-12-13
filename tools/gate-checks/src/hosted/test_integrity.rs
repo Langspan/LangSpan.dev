@@ -3,6 +3,7 @@ mod filters;
 mod git;
 mod json;
 mod model;
+mod reviewers;
 
 use crate::py;
 use engine::{Evaluation, Finding};
@@ -91,9 +92,15 @@ const USAGE: &str = "Check that a green test result is real.
       run in FILE.
 
   gate-checks test-integrity approval --head-sha SHA --author LOGIN --reviews-json FILE
-      Exit 0 when FILE contains an active APPROVED review on SHA from a
+      [--findings-json FILE] [--policy-root DIR]
+      Exit 0 when the reviews contain an active APPROVED review on SHA from a
       GitHub User other than LOGIN with OWNER, MEMBER or COLLABORATOR
-      association; exit 1 otherwise.
+      association. An allowlisted reviewer app other than LOGIN can also approve
+      findings only for modified (not deleted) golden files. The findings head
+      must be the approved head or its merge ref, and the diff must leave
+      hosted policy untouched.
+      Findings default to $RUNNER_TEMP/test-integrity-findings.json and the
+      policy root defaults to $LANGSPAN_GATE_CHECKS_POLICY. Exit 1 if uncleared.
 
   gate-checks test-integrity merge-group-pr REF [--base REV] [--head REV]
       Print the pull request number from a GitHub merge-queue head ref
@@ -740,7 +747,209 @@ fn approving_humans(reviews: &J, head_sha: &str, author: &str) -> Result<Vec<Str
     Ok(approvers)
 }
 
+fn approving_apps(
+    reviews: &J,
+    head_sha: &str,
+    author: &str,
+    apps: &[(&str, u64)],
+) -> Result<Vec<String>, String> {
+    let J::List(items) = reviews else {
+        return Err("reviews payload must be a JSON array".into());
+    };
+    let mut approved = std::collections::BTreeSet::new();
+    if apps.is_empty() || author.is_empty() || !hex_sha(&head_sha.to_ascii_lowercase()) {
+        return Ok(Vec::new());
+    }
+    for review in items.iter().flat_map(|item| match item {
+        J::List(page) => page.as_slice(),
+        single => std::slice::from_ref(single),
+    }) {
+        let Some(J::Str(commit)) = review.get("commit_id") else {
+            continue;
+        };
+        let Some(user) = review.get("user") else {
+            continue;
+        };
+        let (Some(J::Str(kind)), Some(J::Str(login)), Some(J::Int(id))) =
+            (user.get("type"), user.get("login"), user.get("id"))
+        else {
+            continue;
+        };
+        if !commit.eq_ignore_ascii_case(head_sha)
+            || kind != "Bot"
+            || login.eq_ignore_ascii_case(author)
+            || !id
+                .parse::<u64>()
+                .is_ok_and(|id| apps.contains(&(login.as_str(), id)))
+        {
+            continue;
+        }
+        if let Some(J::Str(state)) = review.get("state") {
+            if state.eq_ignore_ascii_case("APPROVED") {
+                approved.insert(login.clone());
+            } else if state.eq_ignore_ascii_case("CHANGES_REQUESTED")
+                || state.eq_ignore_ascii_case("DISMISSED")
+            {
+                approved.remove(login);
+            }
+        }
+    }
+    Ok(approved.into_iter().collect())
+}
+
+fn findings_bound(findings_head: &str, parents: &[String], head_sha: &str) -> bool {
+    findings_head.eq_ignore_ascii_case(head_sha)
+        || matches!(parents, [_, second] if second.eq_ignore_ascii_case(head_sha))
+}
+
+fn golden_deletions(finding_paths: &[String], deleted: &[String]) -> Result<(), String> {
+    let renamed_or_deleted_golden =
+        |path: &String| path.starts_with("tests/golden/") || path.contains("/tests/golden/");
+    if let Some(path) = deleted
+        .iter()
+        .find(|path| finding_paths.contains(path) || renamed_or_deleted_golden(path))
+    {
+        return Err(format!("golden file deleted: {path:?}"));
+    }
+    Ok(())
+}
+
+fn app_scope(kinds: &[String], changed: &[String], hosted: &[String]) -> Result<(), String> {
+    if kinds.is_empty() {
+        return Err("no findings".into());
+    }
+    if let Some(kind) = kinds.iter().find(|kind| *kind != "changed_golden_file") {
+        return Err(format!("finding {kind:?} requires human approval"));
+    }
+    for path in changed {
+        if hosted
+            .iter()
+            .map(|entry| entry.trim_end_matches('/'))
+            .filter(|entry| !entry.is_empty())
+            .chain([
+                ".langspan/promotion.json",
+                "tools/gate-checks/src/hosted/test_integrity/reviewers.rs",
+            ])
+            .any(|entry| {
+                path == entry
+                    || path
+                        .strip_prefix(entry)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
+        {
+            return Err(format!("hosted policy changed: {path:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn read_app_scope(
+    findings_path: Option<&Path>,
+    policy_root: Option<&Path>,
+    repo: &str,
+    head_sha: &str,
+) -> Result<(), String> {
+    let read = |path: &Path, label: &str| {
+        py::read_text(path)
+            .and_then(|text| json::loads(&text))
+            .map_err(|e| format!("cannot read {label}: {e}"))
+    };
+    let findings = read(
+        findings_path.ok_or("no findings file specified")?,
+        "findings",
+    )?;
+    let Some(J::List(items)) = findings.get("findings") else {
+        return Err("expected findings array".into());
+    };
+    let finding_strings = |key: &str| {
+        items
+            .iter()
+            .map(|item| match item.get(key) {
+                Some(J::Str(value)) => Ok(value.clone()),
+                _ => Err(format!("missing or invalid finding {key}")),
+            })
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let kinds = finding_strings("kind")?;
+    let paths = finding_strings("path")?;
+    let sha = |key| match findings.get(key) {
+        Some(J::Str(s)) if hex_sha(&s.to_ascii_lowercase()) => Ok(s.as_str()),
+        _ => Err(format!("invalid findings {key} SHA")),
+    };
+    let (base, head) = (sha("base")?, sha("head")?);
+    let git_error = |e| match e {
+        git::Fail::Timeout(m) | git::Fail::Failed(m) => m,
+    };
+    let revision =
+        git::git(&["-C", repo, "rev-list", "--parents", "-n", "1", head]).map_err(git_error)?;
+    let parents = revision
+        .split_whitespace()
+        .skip(1)
+        .map(String::from)
+        .collect::<Vec<_>>();
+    if !findings_bound(head, &parents, head_sha) {
+        return Err(format!(
+            "findings head {} is not the approved head or its merge ref",
+            &head[..10]
+        ));
+    }
+    let diff_paths = |filter: Option<&str>| {
+        let mut args = vec![
+            "-C",
+            repo,
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--no-color",
+            "--no-ext-diff",
+        ];
+        args.extend(filter);
+        args.extend([base, head]);
+        let diff = git::git(&args).map_err(git_error)?;
+        Ok::<_, String>(
+            diff.split_terminator('\0')
+                .map(String::from)
+                .collect::<Vec<_>>(),
+        )
+    };
+    let deleted = diff_paths(Some("--diff-filter=D"))?;
+    golden_deletions(&paths, &deleted)?;
+    let changed = diff_paths(None)?;
+    let policy = read(
+        &policy_root
+            .filter(|p| !p.as_os_str().is_empty())
+            .ok_or("no policy root specified")?
+            .join(".langspan/promotion.json"),
+        "promotion.json",
+    )?;
+    let Some(J::List(entries)) = policy.get("hosted_policy") else {
+        return Err("expected hosted_policy array".into());
+    };
+    let mut hosted = entries
+        .iter()
+        .map(|entry| match entry {
+            J::Str(s) => Ok(s.clone()),
+            _ => Err("invalid hosted_policy entry"),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(J::Str(workflow)) = policy.get("workflow") {
+        hosted.push(format!(".github/workflows/{workflow}"));
+    }
+    app_scope(&kinds, &changed, &hosted)
+}
+
 fn approval(io: &mut Io, args: &[String]) -> i32 {
+    approval_with(io, args, reviewers::REVIEWER_APPS)
+}
+
+fn approval_with(io: &mut Io, args: &[String], apps: &[(&str, u64)]) -> i32 {
+    use std::path::PathBuf;
+    let mut findings = std::env::var_os("RUNNER_TEMP")
+        .filter(|v| !v.is_empty())
+        .map(|root| PathBuf::from(root).join("test-integrity-findings.json"));
+    let mut repo = ".".to_owned();
+    let mut policy = std::env::var_os("LANGSPAN_GATE_CHECKS_POLICY").map(PathBuf::from);
     let (mut head_sha, mut author, mut reviews_path) = (None, None, None);
     let mut index = 0;
     while index < args.len() {
@@ -749,6 +958,9 @@ fn approval(io: &mut Io, args: &[String]) -> i32 {
             ("--head-sha", Some(v)) => head_sha = Some(v),
             ("--author", Some(v)) => author = Some(v),
             ("--reviews-json", Some(v)) => reviews_path = Some(v),
+            ("--findings-json", Some(v)) => findings = Some(v.into()),
+            ("--repo", Some(v)) => repo = v,
+            ("--policy-root", Some(v)) => policy = Some(v.into()),
             _ => return io.usage(),
         }
         index += 2;
@@ -767,7 +979,17 @@ fn approval(io: &mut Io, args: &[String]) -> i32 {
     let author = py::strip(&author).to_string();
     let evaluated = py::read_text(Path::new(&reviews_path))
         .and_then(|text| json::loads(&text))
-        .and_then(|reviews| approving_humans(&reviews, &head_sha, &author));
+        .and_then(|reviews| {
+            let humans = approving_humans(&reviews, &head_sha, &author)?;
+            let app = if humans.is_empty() {
+                approving_apps(&reviews, &head_sha, &author, apps)?
+                    .into_iter()
+                    .next()
+            } else {
+                None
+            };
+            Ok((humans, app))
+        });
     let short: String = head_sha.chars().take(10).collect();
     match evaluated {
         Err(e) => {
@@ -776,15 +998,30 @@ fn approval(io: &mut Io, args: &[String]) -> i32 {
             ));
             2
         }
-        Ok(approvers) if !approvers.is_empty() => {
+        Ok((approvers, _)) if !approvers.is_empty() => {
             io.say(&format!(
                 "test-integrity: approved on {short} by {}",
                 approvers.join(", ")
             ));
             0
         }
-        Ok(_) => {
-            io.say(&format!("test-integrity: no human approval on {short}"));
+        Ok((_, app)) => {
+            if let Some(login) = app {
+                match read_app_scope(findings.as_deref(), policy.as_deref(), &repo, &head_sha) {
+                    Ok(()) => {
+                        io.say(&format!("test-integrity: approved on {short} by {login} (reviewer app; modified golden-file findings only)"));
+                        return 0;
+                    }
+                    Err(reason) => {
+                        io.say(&format!("test-integrity: no human approval on {short}"));
+                        io.say(&format!(
+                            "test-integrity: reviewer app approval of {login} not counted: {reason}"
+                        ));
+                    }
+                }
+            } else {
+                io.say(&format!("test-integrity: no human approval on {short}"));
+            }
             1
         }
     }
@@ -941,6 +1178,581 @@ pub fn main(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{Value, json};
+
+    const APP: &str = "langspan-reviewer[bot]";
+    const APPS: &[(&str, u64)] = &[(APP, 4242)];
+    const GOLDEN: &str = "changed_golden_file";
+
+    fn bot() -> Value {
+        json!({"type": "Bot", "login": APP, "id": 4242})
+    }
+
+    fn review(sha: &str, user: Value, state: &str, association: &str) -> J {
+        let value = json!({
+            "commit_id": sha, "user": user, "state": state, "author_association": association
+        });
+        json::loads(&value.to_string()).expect("valid review JSON")
+    }
+
+    fn scope(kinds: &[&str], changed: &[&str]) -> Result<(), String> {
+        let strings = |items: &[&str]| items.iter().copied().map(String::from).collect::<Vec<_>>();
+        app_scope(
+            &strings(kinds),
+            &strings(changed),
+            &strings(&["tools/gate-checks", "scripts/check.sh"]),
+        )
+    }
+
+    const GOLDEN_PATH: &str = "tests/golden/x.txt";
+
+    fn run_approval_case(
+        name: &str,
+        kind: Option<&str>,
+        policy: bool,
+        human: bool,
+    ) -> (i32, String, String) {
+        run_approval_case_with(name, kind, policy, human, APPS)
+    }
+
+    fn run_approval_case_with(
+        name: &str,
+        kind: Option<&str>,
+        policy: bool,
+        human: bool,
+        apps: &[(&str, u64)],
+    ) -> (i32, String, String) {
+        use std::fs;
+        let root =
+            std::env::temp_dir().join(format!("gate-approval-{}-{name}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let sha = git::git(&["rev-parse", "HEAD"]).unwrap().trim().to_owned();
+        let mut reviews = vec![review(&sha, bot(), "APPROVED", "NONE")];
+        if human {
+            reviews.push(review(
+                &sha,
+                json!({"type":"User","login":"reviewer"}),
+                "APPROVED",
+                "MEMBER",
+            ));
+        }
+        let (code, out) = run_reviews(&root, None, &sha, &sha, &sha, kind, policy, reviews, apps);
+        fs::remove_dir_all(root).unwrap();
+        (code, out, sha[..10].into())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_reviews(
+        root: &Path,
+        repo: Option<&Path>,
+        base: &str,
+        findings_head: &str,
+        reviewed: &str,
+        kind: Option<&str>,
+        policy: bool,
+        reviews: Vec<J>,
+        apps: &[(&str, u64)],
+    ) -> (i32, String) {
+        use std::fs;
+        let findings = root.join("findings.json");
+        if let Some(kind) = kind {
+            fs::write(
+                &findings,
+                json!({"base":base,"head":findings_head,"findings":[{"kind":kind,"path":GOLDEN_PATH}]}).to_string(),
+            )
+            .unwrap();
+        }
+        if policy {
+            fs::create_dir(root.join(".langspan")).unwrap();
+            fs::write(
+                root.join(".langspan/promotion.json"),
+                r#"{"workflow":"check.yml","hosted_policy":["tools/gate-checks"]}"#,
+            )
+            .unwrap();
+        }
+        let reviews_path = root.join("reviews.json");
+        fs::write(&reviews_path, json::dumps(&J::List(reviews))).unwrap();
+        let mut args = [
+            "--head-sha",
+            reviewed,
+            "--author",
+            "author",
+            "--reviews-json",
+            reviews_path.to_str().unwrap(),
+            "--findings-json",
+            findings.to_str().unwrap(),
+            "--policy-root",
+            root.to_str().unwrap(),
+        ]
+        .map(String::from)
+        .to_vec();
+        if let Some(repo) = repo {
+            args.extend(["--repo".into(), repo.to_str().unwrap().into()]);
+        }
+        let mut io = Io::default();
+        let code = approval_with(&mut io, &args, apps);
+        (code, io.out)
+    }
+
+    #[test]
+    fn approval_counts_golden_app() {
+        let (code, out, short) = run_approval_case("golden", Some(GOLDEN), true, false);
+        assert_eq!(code, 0);
+        assert_eq!(
+            out,
+            format!(
+                "test-integrity: approved on {short} by langspan-reviewer[bot] (reviewer app; modified golden-file findings only)\n"
+            )
+        );
+    }
+
+    struct ApprovalRepo {
+        root: std::path::PathBuf,
+        repo: std::path::PathBuf,
+        base: String,
+        head: String,
+        merge: String,
+    }
+
+    impl Drop for ApprovalRepo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    impl ApprovalRepo {
+        fn new(name: &str) -> Self {
+            use std::fs;
+            let root =
+                std::env::temp_dir().join(format!("gate-approval-{}-{name}", std::process::id()));
+            fs::create_dir(&root).unwrap();
+            let repo = root.join("repo");
+            fs::create_dir_all(repo.join("tests/golden")).unwrap();
+            fixture_git(&repo, &["init"]);
+            fs::write(repo.join(GOLDEN_PATH), "original").unwrap();
+            fs::write(repo.join("other.txt"), "original").unwrap();
+            fixture_git(&repo, &["add", GOLDEN_PATH, "other.txt"]);
+            let base = fixture_commit(&repo, "base", &[]);
+
+            fs::write(repo.join(GOLDEN_PATH), "updated").unwrap();
+            fixture_git(&repo, &["add", GOLDEN_PATH]);
+            let head = fixture_commit(&repo, "pr", &[&base]);
+
+            fixture_git(&repo, &["read-tree", &base]);
+            fs::write(repo.join("other.txt"), "trunk change").unwrap();
+            fixture_git(&repo, &["add", "other.txt"]);
+            let trunk = fixture_commit(&repo, "trunk", &[&base]);
+            fixture_git(&repo, &["add", GOLDEN_PATH]);
+            let merge = fixture_commit(&repo, "merge", &[&trunk, &head]);
+            Self {
+                root,
+                repo,
+                base,
+                head,
+                merge,
+            }
+        }
+
+        fn deletion(&self) -> String {
+            fixture_git(&self.repo, &["read-tree", &self.base]);
+            fixture_git(&self.repo, &["update-index", "--force-remove", GOLDEN_PATH]);
+            fixture_commit(&self.repo, "deleted golden", &[&self.base])
+        }
+
+        fn approval(&self, findings_head: &str, reviewed: &str, review: J) -> (i32, String) {
+            run_reviews(
+                &self.root,
+                Some(&self.repo),
+                &self.base,
+                findings_head,
+                reviewed,
+                Some(GOLDEN),
+                true,
+                vec![review],
+                APPS,
+            )
+        }
+    }
+
+    fn fixture_git(repo: &Path, args: &[&str]) -> String {
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=trunk",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    fn fixture_commit(repo: &Path, message: &str, parents: &[&str]) -> String {
+        let tree = fixture_git(repo, &["write-tree"]);
+        let mut args = vec!["commit-tree", &tree, "-m", message];
+        for parent in parents {
+            args.extend(["-p", parent]);
+        }
+        fixture_git(repo, &args)
+    }
+
+    fn approved_bot(sha: &str) -> J {
+        review(sha, bot(), "APPROVED", "NONE")
+    }
+
+    #[test]
+    fn approval_counts_golden_app_when_findings_head_is_the_merge_ref() {
+        let f = ApprovalRepo::new("merge-ref");
+        let (code, out) = f.approval(&f.merge, &f.head, approved_bot(&f.head));
+        assert_eq!(code, 0, "{out}");
+    }
+
+    #[test]
+    fn approval_counts_golden_app_on_direct_head() {
+        let f = ApprovalRepo::new("direct-head");
+        let (code, out) = f.approval(&f.head, &f.head, approved_bot(&f.head));
+        assert_eq!(code, 0, "{out}");
+    }
+
+    #[test]
+    fn approval_refuses_stale_merge_ref() {
+        let f = ApprovalRepo::new("stale-merge");
+        fixture_git(&f.repo, &["read-tree", &f.head]);
+        std::fs::write(f.repo.join(GOLDEN_PATH), "updated again").unwrap();
+        fixture_git(&f.repo, &["add", GOLDEN_PATH]);
+        let newer = fixture_commit(&f.repo, "updated pr", &[&f.head]);
+        let (code, out) = f.approval(&f.merge, &newer, approved_bot(&newer));
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("not counted"), "{out}");
+    }
+
+    #[test]
+    fn approval_refuses_app_on_golden_deletion() {
+        let f = ApprovalRepo::new("app-deletion");
+        let deleted = f.deletion();
+        let (code, out) = f.approval(&deleted, &deleted, approved_bot(&deleted));
+        assert_eq!(code, 1, "{out}");
+        assert!(out.contains("not counted"), "{out}");
+    }
+
+    #[test]
+    fn approval_counts_collaborator_on_golden_deletion() {
+        let f = ApprovalRepo::new("human-deletion");
+        let deleted = f.deletion();
+        let human = review(
+            &deleted,
+            json!({"type":"User","login":"reviewer"}),
+            "APPROVED",
+            "COLLABORATOR",
+        );
+        let (code, out) = f.approval(&deleted, &deleted, human);
+        assert_eq!(code, 0, "{out}");
+        assert_eq!(
+            out,
+            format!(
+                "test-integrity: approved on {} by reviewer\n",
+                &deleted[..10]
+            )
+        );
+    }
+
+    #[test]
+    fn approval_refuses_removed_assertion() {
+        let (code, out, _) =
+            run_approval_case("removed_assertion", Some("removed_assertion"), true, false);
+        assert_eq!(code, 1);
+        assert!(out.contains("not counted"));
+    }
+
+    #[test]
+    fn approval_refuses_missing_findings() {
+        let (code, out, _) = run_approval_case("missing_findings", None, true, false);
+        assert_eq!(code, 1);
+        assert!(out.contains("not counted: cannot read findings"));
+    }
+
+    #[test]
+    fn approval_refuses_missing_policy() {
+        let (code, out, _) = run_approval_case("missing_policy", Some(GOLDEN), false, false);
+        assert_eq!(code, 1);
+        assert!(out.contains("not counted: cannot read promotion.json"));
+    }
+
+    #[test]
+    fn approval_prefers_human_without_findings() {
+        let (code, out, short) = run_approval_case("human", None, false, true);
+        assert_eq!(code, 0);
+        assert_eq!(
+            out,
+            format!("test-integrity: approved on {short} by reviewer\n")
+        );
+    }
+
+    #[test]
+    fn shipped_allowlist_is_exactly_the_reviewer_app() {
+        assert_eq!(
+            reviewers::REVIEWER_APPS,
+            &[("langspan-reviewer[bot]", 368378232)]
+        );
+    }
+
+    #[test]
+    fn approval_with_empty_allowlist_refuses_app_and_keeps_human_output() {
+        let (code, out, _) =
+            run_approval_case_with("empty-allowlist", Some(GOLDEN), true, false, &[]);
+        assert_eq!(code, 1, "{out}");
+        let sha = "a".repeat(40);
+        let reviews = J::List(vec![review(&sha, bot(), "APPROVED", "NONE")]);
+        assert_eq!(approving_apps(&reviews, &sha, "author", &[]), Ok(vec![]));
+        let (human_code, human_out, short) =
+            run_approval_case_with("empty-allowlist-human", Some(GOLDEN), true, true, &[]);
+        assert_eq!(human_code, 0, "{human_out}");
+        assert_eq!(
+            human_out,
+            format!("test-integrity: approved on {short} by reviewer\n")
+        );
+    }
+
+    #[test]
+    fn app_approves_golden_only() {
+        let sha = "a".repeat(40);
+        let reviews = J::List(vec![review(&sha, bot(), "APPROVED", "NONE")]);
+        assert_eq!(
+            approving_apps(&reviews, &sha, "author", APPS),
+            Ok(vec![APP.into()])
+        );
+        assert_eq!(scope(&[GOLDEN, GOLDEN], &["tests/golden/x.txt"]), Ok(()));
+    }
+
+    #[test]
+    fn app_scope_accepts_hosted_directory_name_prefixes() {
+        for path in ["tools/gate-checks-other/x", "tools/gate-checksX/a"] {
+            assert_eq!(scope(&[GOLDEN], &[path]), Ok(()), "{path}");
+        }
+    }
+
+    #[test]
+    fn findings_bound_equal_head() {
+        assert!(findings_bound(&"a".repeat(40), &[], &"A".repeat(40)));
+    }
+
+    #[test]
+    fn findings_bound_merge_second_parent() {
+        assert!(findings_bound(
+            &"b".repeat(40),
+            &["c".repeat(40), "a".repeat(40)],
+            &"A".repeat(40)
+        ));
+    }
+
+    #[test]
+    fn findings_bound_merge_first_parent() {
+        assert!(!findings_bound(
+            &"b".repeat(40),
+            &["a".repeat(40), "c".repeat(40)],
+            &"A".repeat(40)
+        ));
+    }
+
+    #[test]
+    fn findings_bound_single_parent() {
+        assert!(!findings_bound(
+            &"b".repeat(40),
+            &["a".repeat(40)],
+            &"A".repeat(40)
+        ));
+    }
+
+    #[test]
+    fn findings_bound_three_parents() {
+        assert!(!findings_bound(
+            &"b".repeat(40),
+            &["c".repeat(40), "a".repeat(40), "d".repeat(40)],
+            &"A".repeat(40)
+        ));
+    }
+
+    #[test]
+    fn findings_bound_stale_second_parent() {
+        assert!(!findings_bound(
+            &"b".repeat(40),
+            &["c".repeat(40), "d".repeat(40)],
+            &"A".repeat(40)
+        ));
+    }
+
+    #[test]
+    fn golden_deletions_accepts_modified_finding() {
+        assert_eq!(
+            golden_deletions(&[GOLDEN_PATH.into()], &["other.txt".into()]),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn golden_deletions_refuses_deleted_finding() {
+        assert!(
+            golden_deletions(
+                &["tests/golden/y.txt".into(), GOLDEN_PATH.into()],
+                &["other.txt".into(), GOLDEN_PATH.into()]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn golden_deletions_refuses_a_golden_file_renamed_away() {
+        assert!(
+            golden_deletions(
+                &["tests/golden/renamed.txt".into()],
+                &["tests/golden/x.txt".into()]
+            )
+            .is_err()
+        );
+        assert!(
+            golden_deletions(
+                &["crate/tests/golden/a.txt".into()],
+                &["crate/tests/golden/b.txt".into()]
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn app_scope_matches_hosted_directory_with_trailing_slash() {
+        let check = |path: &str| {
+            app_scope(
+                &[GOLDEN.into()],
+                &[path.into()],
+                &["tools/gate-checks/".into()],
+            )
+        };
+        assert_eq!(check("tools/gate-checksX/a"), Ok(()));
+        assert!(check("tools/gate-checks/src/x.rs").is_err());
+    }
+
+    #[test]
+    fn app_scope_requires_only_golden_findings() {
+        let changed = ["tests/golden/x.txt"];
+        for kind in [
+            "removed_test",
+            "removed_assertion",
+            "deleted_test_file",
+            "renamed_test_file",
+            "new_ignore_marker",
+            "new_cfg_gate",
+            "renamed_into_quarantine",
+            "renamed_into_filter",
+            "changed_ci_or_selection",
+            "parse_engine_incomplete",
+            "unknown_kind",
+        ] {
+            assert!(scope(&[kind], &changed).is_err(), "{kind}");
+        }
+        assert!(scope(&[GOLDEN, "removed_assertion"], &changed).is_err());
+        assert!(scope(&[], &changed).is_err());
+    }
+
+    #[test]
+    fn app_scope_refuses_hosted_policy_changes() {
+        for path in [
+            "tools/gate-checks/src/hosted/test_integrity.rs",
+            "scripts/check.sh",
+            ".langspan/promotion.json",
+        ] {
+            assert!(
+                scope(&[GOLDEN], &["tests/golden/x.txt", path]).is_err(),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn app_requires_listed_identity_current_head_and_non_author() {
+        let sha = "a".repeat(40);
+        let stale = "b".repeat(40);
+        for (user, commit, author) in [
+            (
+                json!({"type":"Bot", "login":"other[bot]", "id":7000}),
+                &sha,
+                "author",
+            ),
+            (
+                json!({"type":"Bot", "login":APP, "id":9999}),
+                &sha,
+                "author",
+            ),
+            (
+                json!({"type":"Bot", "login":"Langspan-Reviewer[bot]", "id":4242}),
+                &sha,
+                "author",
+            ),
+            (
+                json!({"type":"User", "login":"langspan-reviewer", "id":4242}),
+                &sha,
+                "author",
+            ),
+            (
+                json!({"type":"User", "login":APP, "id":4242}),
+                &sha,
+                "author",
+            ),
+            (json!({"type":"Bot", "login":APP}), &sha, "author"),
+            (bot(), &stale, "author"),
+            (bot(), &sha, APP),
+        ] {
+            let reviews = J::List(vec![review(commit, user, "APPROVED", "NONE")]);
+            assert_eq!(
+                approving_apps(&reviews, &sha, author, APPS),
+                Ok(vec![]),
+                "{reviews:?}, author {author}"
+            );
+        }
+    }
+
+    #[test]
+    fn app_approval_can_be_revoked() {
+        let sha = "a".repeat(40);
+        for state in ["CHANGES_REQUESTED", "DISMISSED"] {
+            let reviews = J::List(vec![
+                review(&sha, bot(), "APPROVED", "NONE"),
+                review(&sha, bot(), state, "NONE"),
+            ]);
+            assert_eq!(
+                approving_apps(&reviews, &sha, "author", APPS),
+                Ok(vec![]),
+                "{state}"
+            );
+        }
+    }
+
+    #[test]
+    fn human_approval_counts_only_eligible_collaborators() {
+        let sha = "a".repeat(40);
+        let user = |login| json!({"type": "User", "login": login});
+        let reviews = J::List(vec![
+            review(&sha, user("reviewer"), "APPROVED", "COLLABORATOR"),
+            review(&sha, user("outsider"), "APPROVED", "NONE"),
+            review(&sha, user("author"), "APPROVED", "COLLABORATOR"),
+            review(&sha, bot(), "APPROVED", "COLLABORATOR"),
+        ]);
+        assert_eq!(
+            approving_humans(&reviews, &sha, "author"),
+            Ok(vec!["reviewer".into()])
+        );
+    }
 
     #[test]
     fn counts_requires_every_summary_green() {

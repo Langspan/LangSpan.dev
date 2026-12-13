@@ -273,6 +273,79 @@ fn review(state: &str, commit: &str, association: Option<&str>, login: &str, kin
     review
 }
 
+fn approval_with_golden_findings(user: Value) -> (String, Run) {
+    let repo = Repo::new("trunk");
+    repo.write(
+        ".langspan/promotion.json",
+        r#"{"workflow":"check.yml","hosted_policy":["tools/gate-checks"]}"#,
+    );
+    repo.write("tests/golden/x.txt", "before\n");
+    let base = repo.commit("base");
+    repo.write("tests/golden/x.txt", "after\n");
+    let head = repo.commit("update golden file");
+    let findings = json!({
+        "base": base, "head": head, "findings": [
+            {"kind":"changed_golden_file", "path":"tests/golden/x.txt", "detail":"modified"}
+        ]
+    });
+    repo.write("findings.json", &findings.to_string());
+    let reviews = json!([{
+        "commit_id": head, "state": "APPROVED", "author_association": "COLLABORATOR", "user": user
+    }]);
+    repo.write("reviews.json", &reviews.to_string());
+    let run = repo.checker_env(
+        &[
+            "approval",
+            "--head-sha",
+            &head,
+            "--author",
+            "alice",
+            "--reviews-json",
+            "reviews.json",
+            "--findings-json",
+            "findings.json",
+        ],
+        &[(
+            "LANGSPAN_GATE_CHECKS_POLICY",
+            repo.path().to_str().expect("policy root"),
+        )],
+    );
+    (head, run)
+}
+
+#[test]
+fn golden_findings_preserve_human_approval_output() {
+    let (head, run) = approval_with_golden_findings(json!({"type":"User", "login":"bob"}));
+    assert_eq!(run.code, Some(0), "{}", run.all());
+    assert_eq!(
+        run.stdout,
+        format!("test-integrity: approved on {} by bob\n", &head[..10])
+    );
+}
+
+#[test]
+fn golden_findings_refuse_bot_with_unlisted_id_on_shipped_allowlist() {
+    let (_, run) = approval_with_golden_findings(
+        json!({"type":"Bot", "login":"langspan-reviewer[bot]", "id":4242}),
+    );
+    assert_eq!(run.code, Some(1), "{}", run.all());
+}
+
+#[test]
+fn golden_findings_accept_shipped_reviewer_app() {
+    let (head, run) = approval_with_golden_findings(
+        json!({"type":"Bot", "login":"langspan-reviewer[bot]", "id":368378232}),
+    );
+    assert_eq!(run.code, Some(0), "{}", run.all());
+    assert_eq!(
+        run.stdout,
+        format!(
+            "test-integrity: approved on {} by langspan-reviewer[bot] (reviewer app; modified golden-file findings only)\n",
+            &head[..10]
+        )
+    );
+}
+
 fn approval(fx: &Fixture, head: &str, reviews: Value) -> Run {
     fx.repo.write("reviews.json", &reviews.to_string());
     fx.run(&[
