@@ -32,5 +32,13 @@ pub const WATCHER_TIMEOUT_SECONDS: u64 = WATCH_LIMIT.as_secs() + 60;
 
 /// A host's name as people know it.
 pub(crate) fn display_name(host: &str) -> String {
-    vendor::display_name(host).unwrap_or(host).into()
+    match host {
+        "claude-code" => "Claude Code".into(),
+        "codex" => "Codex".into(),
+        "cursor" => "Cursor".into(),
+        "antigravity" => "Antigravity".into(),
+        "gemini-cli" => "Gemini CLI".into(),
+        "grok" => "Grok Build".into(),
+        other => other.into(),
+    }
 }
