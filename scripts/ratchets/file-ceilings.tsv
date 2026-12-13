@@ -1,9 +1,12 @@
 # Shrink-only ceilings read by tools/gate-checks (src/rules/files.rs). Never raise one.
 # python_files: tracked and untracked, not ignored, *.py files outside benchmarks/coordination and benchmarks/skills (frozen_benchmark_python_files); two fixtures are exempt in files.rs. Write new tooling in Rust.
+# own_git_test_files and own_git_or_hook_test_files: test files outside tests/support that define their own `fn git(` (or `fn hook(`); use tests/support's helpers.
 # FILE:bytes and FILE:lines: the size of a root prose file every agent session loads. Keep it to pointers.
 # Lower ceilings with `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/file-ceilings.tsv`.
 python_files	0
 frozen_benchmark_python_files	131
+own_git_test_files	1
+own_git_or_hook_test_files	32
 AGENTS.md:bytes	1449
 AGENTS.md:lines	19
 CLAUDE.md:bytes	241
