@@ -1,5 +1,5 @@
 use crossterm::event::KeyCode;
-use langspan::tui::{App, demo, fixtures};
+use langspan::tui::{App, fixtures, render};
 use proptest::prelude::*;
 use ratatui::{Terminal, backend::TestBackend};
 
@@ -81,7 +81,13 @@ proptest! {
                 Event::Key(_) => {}
                 Event::Resize(w, h) => terminal.backend_mut().resize(w, h),
             }
-            let text = demo::snapshot(&mut terminal, &app);
+            terminal.draw(|frame| render(frame, &app)).unwrap();
+            let backend = terminal.backend();
+            let text = if backend.buffer().area.width == 0 {
+                String::new()
+            } else {
+                backend.to_string()
+            };
             prop_assert!(app.selection < app.visible().len().max(1));
             if !app.expanded || app.preview || app.help {
                 check_copy(&text);
