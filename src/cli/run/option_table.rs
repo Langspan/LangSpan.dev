@@ -408,8 +408,12 @@ pub(crate) fn broken(form: &str, option: Option<&str>, line: &Line) -> Option<St
         });
     }
     if form.starts_with("claim ") && option == Some("--shared") {
-        return (!(line.code == 2 && line.printed && line.stderr.is_empty()))
-            .then(|| format!("expected a printed shared-claim refusal, exit {}", line.code));
+        return (!(line.code == 2 && line.printed && line.stderr.is_empty())).then(|| {
+            format!(
+                "expected a printed shared-claim refusal, exit {}",
+                line.code
+            )
+        });
     }
     if !matches!(line.code, 0 | 1) {
         return Some(format!("exit {}: {}", line.code, line.stderr));
