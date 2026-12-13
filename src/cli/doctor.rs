@@ -366,6 +366,9 @@ pub fn findings(
             note(ok, text);
         }
     }
+    if std::env::var_os("GROK_HOOK_EVENT").is_some_and(|event| !event.is_empty()) {
+        note(true, "warning: GROK_HOOK_EVENT is set. Unset it before starting Claude Code so LangSpan's hooks can run.".into());
+    }
     let user_level = user_level_findings(state_dir, home, in_use.as_ref(), &mut binaries)?;
     for (ok, text) in user_level
         .into_iter()
@@ -927,7 +930,9 @@ fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
     let location = path.display();
     let native = match install::read(&path) {
         Ok(Some(settings))
-            if install::missing_events(Vendor::ClaudeCode, &settings, grok::managed).is_empty() =>
+            if install::missing_events(Vendor::ClaudeCode, &settings, grok::managed)
+                .into_iter()
+                .all(|event| !grok::supports_event(event)) =>
         {
             (true, format!("grok: LangSpan's hooks are in {location}"))
         }
@@ -938,11 +943,23 @@ fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
         Err(error) => (false, format!("grok: {error}")),
     };
     std::iter::once(native)
-        .chain(grok::import_finding(
-            &home.files(Vendor::ClaudeCode).hooks,
-            &dir,
-            home.env_value("GROK_CLAUDE_HOOKS_ENABLED").as_deref(),
-        ))
+        .chain(
+            grok::import_finding(
+                &home.files(Vendor::ClaudeCode).hooks,
+                &dir,
+                home.env_value("GROK_CLAUDE_HOOKS_ENABLED").as_deref(),
+            )
+            .map(|(off, text)| {
+                (
+                    true,
+                    if off {
+                        text
+                    } else {
+                        format!("warning: {text}")
+                    },
+                )
+            }),
+        )
         .collect()
 }
 

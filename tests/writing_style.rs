@@ -276,6 +276,7 @@ fn rust_messages_leave_out_success_words_and_exclamations() {
 }
 
 fn title_case(heading: &str) -> bool {
+    let heading = heading.replace("Grok Build", "grok build");
     let words: Vec<&str> = heading
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '\'' || c == '-'))
         .filter(|word| word.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
@@ -364,6 +365,8 @@ fn headings_links_and_urls_are_found() {
     assert!(title_case("Agentic Workflows Router"));
     assert!(!title_case("Use the Claude Code plugin"));
     assert!(!title_case("LangSpan with Claude Code"));
+    assert!(!title_case("ADR 0066: Grok Build's native hooks"));
+    assert!(title_case("Grok Build Native Hooks"));
     assert!(vague_link("click here"));
     assert!(vague_link("https://example.com"));
     assert!(!vague_link("the install guide"));

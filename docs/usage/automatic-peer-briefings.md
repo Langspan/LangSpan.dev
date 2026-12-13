@@ -487,10 +487,10 @@ seconds. Install again to add it to an existing install.
 
 When Grok Build is present, the user install also writes
 `~/.grok/hooks/langspan.json` without the watcher. Grok sets `GROK_HOOK_EVENT`
-for every hook. LangSpan's imported Claude Code hook exits at once, so only
+for every hook. LangSpan's imported Claude Code hook drains stdin and exits, so only
 the native entry acts. LangSpan never edits `~/.grok/config.toml`. When Grok
 still imports Claude Code hooks, setup and doctor print the `[compat.claude]`
-setting `hooks = false` to add there.
+setting `hooks = false` as an option. Leaving import on passes this check.
 
 ```mermaid
 sequenceDiagram

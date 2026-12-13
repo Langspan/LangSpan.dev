@@ -180,7 +180,13 @@ pub(super) fn plan_hooks(
             "settings `{table}` must be a JSON object; nothing was changed"
         ));
     }
-    remove_managed(vendor, table, &mut settings, command.is_none(), ours);
+    remove_managed(
+        vendor,
+        table,
+        &mut settings,
+        command.is_none() || file == HookFile::Grok,
+        ours,
+    );
     if let Some(command) = command {
         if vendor == Vendor::Cursor && !settings.contains_key("version") {
             settings.insert("version".into(), json!(CURSOR_CONFIG_VERSION));
@@ -192,6 +198,9 @@ pub(super) fn plan_hooks(
             .ok_or_else(|| format!("settings `{table}` must be a JSON object"))?;
         let tool_events = vendor.events().len();
         for (index, event) in vendor.hook_events().into_iter().enumerate() {
+            if file == HookFile::Grok && !super::grok::supports_event(event) {
+                continue;
+            }
             let groups = hooks
                 .entry(event)
                 .or_insert_with(|| Value::Array(Vec::new()))

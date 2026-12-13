@@ -41,11 +41,11 @@ not both: with both, each hook runs twice.
 When Grok Build is present, install writes `~/.grok/hooks/langspan.json`.
 Grok runs every hook in the foreground, so this file omits the between-steps
 watcher. Grok sets `GROK_HOOK_EVENT` even for imported Claude Code hooks.
-LangSpan's imported hooks exit at once. Only the native entries act, and
+LangSpan's imported hooks drain stdin and exit. Only the native entries act, and
 their sessions appear as Claude Code. Doctor reports a missing native file.
 
 LangSpan never edits `~/.grok/config.toml`. When Grok imports Claude Code
-hooks, setup and doctor show the setting to add there:
+hooks, setup and doctor warn. Import can stay on. To turn it off, add:
 
 ```toml
 [compat.claude]

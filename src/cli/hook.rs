@@ -71,6 +71,8 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             && std::env::var_os(GROK_RUNNER_INJECTED_HOOK_EVENT_ENV)
                 .is_some_and(|event| !event.is_empty())
         {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+            let _ = langspan::hook::read_stdin_until(deadline);
             return Ok(0);
         }
         if native_grok && background_watcher {

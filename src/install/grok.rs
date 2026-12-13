@@ -14,6 +14,27 @@ pub(crate) fn hooks_path(dir: &Path) -> PathBuf {
     dir.join("hooks/langspan.json")
 }
 
+pub(crate) fn supports_event(event: &str) -> bool {
+    matches!(
+        event,
+        "SessionStart"
+            | "UserPromptSubmit"
+            | "PreToolUse"
+            | "PostToolUse"
+            | "PostToolUseFailure"
+            | "PermissionDenied"
+            | "Stop"
+            | "StopFailure"
+            | "StopCancelled"
+            | "Notification"
+            | "SubagentStart"
+            | "SubagentStop"
+            | "PreCompact"
+            | "PostCompact"
+            | "SessionEnd"
+    )
+}
+
 pub(crate) fn managed(hook: &Value) -> bool {
     hook.get("command")
         .and_then(Value::as_str)
@@ -46,7 +67,7 @@ pub(crate) fn plan(
 }
 
 fn imports(config: &str, env: Option<&str>) -> bool {
-    if let Some(value) = env {
+    if let Some(value) = env.filter(|value| !value.is_empty()) {
         return !matches!(value, "0" | "false");
     }
     let mut table = Some("");
@@ -83,7 +104,7 @@ pub(crate) fn import_finding(
     }
     let config = dir.join("config.toml");
     let text = super::read_text(&config).ok().flatten().unwrap_or_default();
-    if !imports(&text, env.map(|s| s.to_str().unwrap_or(""))) {
+    if !imports(&text, env.map(|s| s.to_string_lossy()).as_deref()) {
         return Some((true, "grok: Claude Code hook import is off".into()));
     }
     Some((
