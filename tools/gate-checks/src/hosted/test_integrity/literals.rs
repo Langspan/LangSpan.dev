@@ -127,6 +127,41 @@ fn shape(parser: &mut Parser, hit: &Hit) -> Option<(Vec<String>, Vec<String>)> {
     Some((gaps, values.into_iter().collect::<Option<_>>()?))
 }
 
+fn word_count(value: &str) -> usize {
+    value
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .count()
+}
+
+fn exact_argument(gaps: &[String], index: usize) -> bool {
+    let Some(first) = gaps[0]
+        .strip_prefix("m!{assert_eq ( ")
+        .or_else(|| gaps[0].strip_prefix("m!{prop_assert_eq ( "))
+    else {
+        return false;
+    };
+    let before = &gaps[index];
+    let after = &gaps[index + 1];
+    if !(before.ends_with("( ") || before.ends_with(", "))
+        || !(after.starts_with(" )") || after.starts_with(" ,"))
+    {
+        return false;
+    }
+    let mut depth = 0;
+    for token in std::iter::once(first)
+        .chain(gaps[1..=index].iter().map(String::as_str))
+        .flat_map(str::split_ascii_whitespace)
+    {
+        match token {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth -= 1,
+            _ => {}
+        }
+    }
+    depth == 0
+}
+
 fn inserted_keys(old: &str, head: &str, object: tree_sitter::Node) -> Option<Vec<String>> {
     let mut cursor = object.walk();
     let children: Vec<_> = object.children(&mut cursor).collect();
@@ -228,12 +263,16 @@ pub(super) fn pair_update(
             && let Some((other, replacements)) = shape(&mut parser, head)
             && *mask == other
         {
-            let changes: Vec<_> = values
-                .iter()
-                .cloned()
-                .zip(replacements)
-                .filter(|(o, n)| o != n)
-                .collect();
+            let mut changes = Vec::new();
+            for (k, (old, new)) in values.iter().zip(replacements).enumerate() {
+                if *old == new {
+                    continue;
+                }
+                if word_count(&new) < word_count(old) && !exact_argument(mask, k) {
+                    return None;
+                }
+                changes.push((old.clone(), new));
+            }
             return (!changes.is_empty()).then_some((index, Change::Literals(changes)));
         }
         object_extension(&mut parser, old, head).map(|keys| (index, Change::AddedKeys(keys)))
