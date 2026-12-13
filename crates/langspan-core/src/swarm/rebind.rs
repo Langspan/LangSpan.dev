@@ -208,6 +208,9 @@ pub(super) fn transfer(
             task.owner = Some(to.into());
         }
     }
+    for history in swarm.claim_history_by_task.values_mut() {
+        history.rebind(from, to);
+    }
     if first_agy_bind {
         swarm
             .agy_member_by_reserved_id
