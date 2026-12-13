@@ -2,8 +2,10 @@ pub mod demo;
 pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod harness;
+pub mod header;
 pub mod model;
 pub mod motion;
+pub mod progress;
 pub mod shell;
 #[cfg(test)]
 mod tests;

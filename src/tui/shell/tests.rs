@@ -109,7 +109,7 @@ fn needs_you_panel_is_pinned_above_progress() {
         let rows = screen(&app, width, height);
         assert!(rows[3].starts_with(" ╭ Needs you "), "{}", rows[3]);
         let progress = rows.iter().position(|r| r.contains("╭ Progress"));
-        assert_eq!(progress, Some(8),"{}", rows.join("\n"));
+        assert_eq!(progress, Some(8), "{}", rows.join("\n"));
         assert!(rows[4].contains("! Cursor       Needs your OK"));
         assert!(rows[5].contains("■ Claude Code  Stuck 18m"));
         assert!(rows[6].contains("✗ Grok Build   Checks failed"));
@@ -122,14 +122,22 @@ fn needs_you_panel_is_pinned_above_progress() {
 fn progress_matches_the_locked_frames() {
     let steady = screen(&fixture("steady-swarm"), 80, 24);
     assert_eq!(steady[3..9], STEADY_80);
-    assert!(steady[1].starts_with(" ✓ All clear · 5 working · 0 waiting    31k tok/min  42% usage"));
-    assert_eq!(steady[2], " Today: 14 shipped · 3 conflicts prevented · 0 broken builds");
+    assert!(
+        steady[1].starts_with(" ✓ All clear · 5 working · 0 waiting    31k tok/min  42% usage")
+    );
+    assert_eq!(
+        steady[2],
+        " Today: 14 shipped · 3 conflicts prevented · 0 broken builds"
+    );
     assert_eq!(steady[22], " s  3 settled · 1 snoozed");
 
     let bad = screen(&fixture("bad-day"), 120, 36);
     assert_eq!(bad[3..21], BAD_120);
     assert!(bad[0].starts_with(" ◆ LangSpan ") && bad[0].ends_with(" 1 Progress  2 Map ·4"));
-    assert_eq!(bad[2], " Today: 5 shipped · 4 conflicts prevented · 1 broken build");
+    assert_eq!(
+        bad[2],
+        " Today: 5 shipped · 4 conflicts prevented · 1 broken build"
+    );
 }
 
 #[test]

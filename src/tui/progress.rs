@@ -20,9 +20,10 @@ pub const HOSTS: [(&str, &str); 5] = [
 ];
 
 pub fn host(worker: &Worker, narrow: bool) -> &'static str {
-    HOSTS
-        .get(worker.harness)
-        .map_or(worker.name, |(full, short)| if narrow { short } else { full })
+    HOSTS.get(worker.harness).map_or(
+        worker.name,
+        |(full, short)| if narrow { short } else { full },
+    )
 }
 
 pub fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
@@ -54,7 +55,10 @@ pub fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
         app.palette.focus(false),
     );
     board(frame, inner, app, &ids, selected);
-    if let Some(worker) = selected.filter(|_| strip).and_then(|id| data.workers.get(id)) {
+    if let Some(worker) = selected
+        .filter(|_| strip)
+        .and_then(|id| data.workers.get(id))
+    {
         let info = format!(
             "▸ {} · {} · {}",
             host(worker, false),
@@ -62,7 +66,12 @@ pub fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
             worker.safety()
         );
         let area = column(content, 2, inner.width);
-        put(frame, area, height, truncate_end(&info, area.width.into()).dim());
+        put(
+            frame,
+            area,
+            height,
+            truncate_end(&info, area.width.into()).dim(),
+        );
     }
 }
 
@@ -85,7 +94,12 @@ fn needs_you(frame: &mut Frame, body: Rect, app: &App, needs: u32) -> u16 {
     let border = app.palette.ink(Some(Color::Magenta));
     let pane = panel(frame, rows(body, 0, height), "Needs you", border);
     if alerts.is_empty() {
-        put(frame, pane, 0, Span::styled(lead(needs), app.palette.attention()));
+        put(
+            frame,
+            pane,
+            0,
+            Span::styled(lead(needs), app.palette.attention()),
+        );
     }
     for (row, (id, worker)) in alerts.iter().take(shown).enumerate() {
         let room = usize::from(pane.width).saturating_sub(1);
@@ -201,7 +215,10 @@ fn board(frame: &mut Frame, area: Rect, app: &App, ids: &[usize], selected: Opti
                 frame,
                 lane,
                 y,
-                Line::from(vec![glyph, Span::raw(format!(" {}", truncate_end(name, room)))]),
+                Line::from(vec![
+                    glyph,
+                    Span::raw(format!(" {}", truncate_end(name, room))),
+                ]),
             );
             if Some(id) == selected {
                 frame
