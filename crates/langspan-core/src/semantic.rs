@@ -1,25 +1,30 @@
+#[cfg(test)]
+mod tests;
+
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg_attr(not(test), expect(dead_code, reason = "E04 supplies symbol edits"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum SymbolEffect {
+enum SymbolEffect {
     Claim,
     InterfaceChange,
     Body,
 }
 
-pub struct SymbolEdit<'a> {
-    pub path: &'a str,
-    pub symbol: &'a str,
-    pub public: bool,
-    pub effect: SymbolEffect,
+#[cfg_attr(not(test), expect(dead_code, reason = "E04 supplies symbol edits"))]
+struct SymbolEdit<'a> {
+    path: &'a str,
+    symbol: &'a str,
+    public: bool,
+    effect: SymbolEffect,
 }
 
-pub struct DirectUse<'a> {
-    pub workspace: &'a str,
-    pub path: &'a str,
-    pub imported_module: Option<&'a str>,
-    pub reference: &'a str,
+pub(crate) struct DirectUse<'a> {
+    workspace: &'a str,
+    path: &'a str,
+    imported_module: Option<&'a str>,
+    reference: &'a str,
 }
 
 struct LeaseSymbols {
@@ -29,12 +34,13 @@ struct LeaseSymbols {
 }
 
 #[derive(Default)]
-pub struct SemanticClaims {
+pub(crate) struct SemanticClaims {
     by_lease: BTreeMap<String, LeaseSymbols>,
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "E04 feeds claims"))]
 impl SemanticClaims {
-    pub fn observe_edit(&mut self, lease_id: &str, edit: &SymbolEdit<'_>) {
+    fn observe_edit(&mut self, lease_id: &str, edit: &SymbolEdit<'_>) {
         if edit.public
             && edit.effect != SymbolEffect::Body
             && !edit.symbol.is_empty()
@@ -47,7 +53,7 @@ impl SemanticClaims {
         }
     }
 
-    pub fn observe(&mut self, event: &Event, edits: &[SymbolEdit<'_>]) {
+    fn observe(&mut self, event: &Event, edits: &[SymbolEdit<'_>]) {
         match event {
             Event::LeaseGranted { lease } => {
                 self.by_lease
@@ -93,13 +99,37 @@ impl SemanticClaims {
 }
 
 #[derive(Clone, Copy, Default)]
-pub enum SemanticAdmission<'a> {
+pub(crate) enum SemanticAdmission<'a> {
     #[default]
     Disabled,
+    #[cfg_attr(not(test), expect(dead_code, reason = "E07 enables semantic blocking"))]
     Enabled {
         claims: &'a SemanticClaims,
         uses: &'a [DirectUse<'a>],
     },
+}
+
+pub(crate) fn decide_with_semantics(
+    state: &State,
+    command: &Command,
+    request_id: &str,
+    now_ms: u64,
+    semantic: SemanticAdmission<'_>,
+) -> Decision {
+    match decide_checked(state, command, request_id, now_ms, semantic) {
+        Ok(mut decision) => {
+            let settled = policy::settle(state, &decision.events, now_ms);
+            decision.events.extend(settled);
+            decision
+        }
+        Err(error) => Decision {
+            events: Vec::new(),
+            outcome: Outcome::Error {
+                code: error.code,
+                message: error.message,
+            },
+        },
+    }
 }
 
 impl SemanticAdmission<'_> {
