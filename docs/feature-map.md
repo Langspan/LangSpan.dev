@@ -30,7 +30,7 @@ A status says how far a feature has gone:
 
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
-| [Getting started](#getting-started) | 10 | 10 | 0 | 0 |
+| [Getting started](#getting-started) | 11 | 10 | 1 | 0 |
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 7 | 2 | 2 | 3 |
 | [Live workspace](#live-workspace) | 8 | 7 | 1 | 0 |
@@ -41,6 +41,17 @@ A status says how far a feature has gone:
 ## Getting started
 
 Install LangSpan, connect your agents' harnesses and confirm that coordination works.
+
+### WCP sessions, leases and gate receipts
+
+`wcp-cli`: Inspect sessions, claim and release paths, and read the checks recorded for a commit tree.
+
+- **Status:** on trunk
+- **Where you meet it:** `langspan session list` and `langspan session show`, `langspan claim` and `langspan release`, `langspan gate status`
+- **Code:** `src/cli/wcp.rs`, `src/cli/request.rs`
+- **Docs:** [docs/reference/cli.md#wcp-commands](reference/cli.md#wcp-commands)
+- **Tests:** `tests/cli_transcript/wcp_verbs.rs`
+- **Verify:** cargo nextest run --test cli_transcript -E 'test(wcp_verbs::)'
 
 ### Install a release
 
