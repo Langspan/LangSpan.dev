@@ -113,7 +113,10 @@ fn a_test_file_past_an_own_helper_ceiling_fails_naming_every_such_file() {
         "own-helpers",
         "own_git_test_files\t1\nown_git_or_hook_test_files\t2\n",
     );
-    tree.write("tests/support/mod.rs", "pub fn git() {}\npub fn hook() {}\n");
+    tree.write(
+        "tests/support/mod.rs",
+        "pub fn git() {}\npub fn hook() {}\n",
+    );
     tree.write("tests/a.rs", "fn git(root: &Path) {}\n");
     tree.write("tests/b.rs", "    pub async fn hook(a: i32) {}\n");
     tree.write(
