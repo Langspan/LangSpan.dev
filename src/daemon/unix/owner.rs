@@ -407,13 +407,12 @@ impl Owner {
     }
 
     fn start_scan(&mut self, clock: &impl Clock) {
-        let store = &mut self.parts.store;
-        let (last_scanned, urgent_after) = (&self.last_scanned, self.urgent_after);
-        let due = |id: &String| {
-            last_scanned
+        let urgent_after = self.urgent_after;
+        let urgent_due = self.urgent.iter().any(|id| {
+            self.last_scanned
                 .get(id)
                 .is_none_or(|at| clock.instant().saturating_duration_since(*at) >= urgent_after)
-        };
+        });
         if !scan_due(
             clock.instant(),
             self.next_scan,
@@ -422,6 +421,14 @@ impl Owner {
         ) {
             return;
         }
+        self.check_retired_workspaces();
+        let store = &mut self.parts.store;
+        let last_scanned = &self.last_scanned;
+        let due = |id: &String| {
+            last_scanned
+                .get(id)
+                .is_none_or(|at| clock.instant().saturating_duration_since(*at) >= urgent_after)
+        };
         let urgent = &mut self.urgent;
         let previous_workspace = &mut self.previous_workspace;
         let workspace =

@@ -79,7 +79,18 @@ impl Index {
                 .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
                     Ok((r.get(0)?, r.get(1)?, r.get(2)?))
                 })?;
-        Ok(forgotten)
+        Ok(())
+    }
+}
+
+fn delete_workspaces(tx: &rusqlite::Transaction<'_>, workspaces: &[String]) -> Result<(), Failure> {
+    for workspace in workspaces {
+        for table in WORKSPACE_TABLES.iter().chain(&["roots"]) {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE workspace_id = ?1"),
+                [workspace],
+            )?;
+        }
     }
     Ok(())
 }
