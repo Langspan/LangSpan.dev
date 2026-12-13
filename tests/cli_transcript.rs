@@ -303,6 +303,7 @@ cases! {
     History => "graph history",
     Today => "today",
     GitTrouble => "git trouble request",
+    StateSummary => "state summary request",
     Collisions => "collisions request",
     CollisionResolved => "collision resolve",
     Report => "report",
@@ -1200,6 +1201,11 @@ fn transcript_of_the_remaining_outcomes() {
         "git trouble request",
         "read",
         json!({"op": "git_trouble", "workspace_id": "w2"}),
+    );
+    t.request(
+        "state summary request",
+        "read",
+        json!({"op":"state_summary","root":null,"from_ms":0}),
     );
     t.request(
         "collisions request",
