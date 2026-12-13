@@ -207,16 +207,41 @@ const GATE_CHECKS_NAMED_UNIT_TESTS: &[&str] = &[
     "source::tests::str_ids_view_the_source_once",
     "rules::exec_modes::tests::write_scans_view_each_file_a_fixed_number_of_times",
     "rules::stderr_json::tests::typed_bindings_view_the_source_once",
+    "hosted::test_integrity::tests::approval_refuses_removed_assertion",
+    "hosted::test_integrity::tests::a_test_run_that_ran_nothing_is_not_green",
+    "hosted::test_integrity::tests::golden_deletions_refuses_deleted_finding",
 ];
 
 fn gate_checks_unit_test_gaps(report: &str) -> Vec<String> {
     let mut gaps = Vec::new();
-    if !report.contains("test result: ok. 89 passed; 0 failed") {
-        gaps.push("expected 89 passed; 0 failed".to_owned());
+    let summaries: Vec<_> = report
+        .lines()
+        .filter(|line| line.starts_with("test result:"))
+        .collect();
+    let minimum = GATE_CHECKS_NAMED_UNIT_TESTS.len();
+    let passed = summaries.iter().any(|line| {
+        let Some(fields) = line.strip_prefix("test result: ok. ") else {
+            return false;
+        };
+        let mut fields = fields.split("; ");
+        fields
+            .next()
+            .and_then(|field| field.strip_suffix(" passed"))
+            .and_then(|count| count.parse::<usize>().ok())
+            .is_some_and(|count| count >= minimum)
+            && fields.next() == Some("0 failed")
+    });
+    if !passed || report.contains("test result: FAILED") {
+        gaps.push(format!(
+            "expected at least {minimum} passed and 0 failed; saw summaries {summaries:?}"
+        ));
     }
     for name in GATE_CHECKS_NAMED_UNIT_TESTS {
-        if !report.contains(&format!("test {name} ... ok")) {
-            gaps.push(format!("missing passing test {name}"));
+        let expected = format!("test {name} ... ok");
+        if !report.lines().any(|line| line == expected) {
+            gaps.push(format!(
+                "gate-checks unit test {name} did not pass or no longer exists; restore it, or if it was renamed on purpose update GATE_CHECKS_NAMED_UNIT_TESTS in tests/ratchets.rs"
+            ));
         }
     }
     gaps

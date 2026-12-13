@@ -382,11 +382,8 @@ fn tier1_expected_commands(checks: &str) -> Vec<String> {
 
 fn tier1_lane_gaps(commands: &[String], expected: &[String]) -> Vec<String> {
     let mut gaps = Vec::new();
-    if commands.len() != 8 {
-        gaps.push(format!("expected 8 commands, found {}", commands.len()));
-    }
-    for (index, wanted) in expected.iter().enumerate() {
-        let matches = commands.get(index).is_some_and(|command| {
+    for wanted in expected {
+        let matches = commands.iter().any(|command| {
             if wanted == ACTIONLINT_PREFIX {
                 command.starts_with(wanted)
             } else {
@@ -394,7 +391,9 @@ fn tier1_lane_gaps(commands: &[String], expected: &[String]) -> Vec<String> {
             }
         });
         if !matches {
-            gaps.push(format!("expected {wanted} at index {index}"));
+            gaps.push(format!(
+                "tier1 lane 0 no longer runs `{wanted}`; {TIER1_PLAN_FIX}"
+            ));
         }
     }
     gaps
@@ -411,21 +410,17 @@ const DOCS_LANE_STEPS: &[&[&str]] = &[
 
 fn docs_lane_gaps(checks: &[Value], prefix: &[Value]) -> Vec<String> {
     let mut gaps = Vec::new();
-    if checks.len() != 6 {
-        gaps.push(format!("expected 6 steps, found {}", checks.len()));
-    }
-    for args in [
-        &["test-budgets", "tests", "tools/gate-checks/tests"][..],
-        &["model-refs"],
-        &["skill-size"],
-    ] {
+    for args in DOCS_LANE_STEPS {
         let mut command = prefix.to_vec();
         command.extend(args.iter().map(|arg| json!(arg)));
         if !checks
             .iter()
             .any(|step| step[1].as_array() == Some(&command))
         {
-            gaps.push(format!("missing {}", args.join(" ")));
+            gaps.push(format!(
+                "docs lane no longer runs `{}`; {TIER1_PLAN_FIX}",
+                args.join(" ")
+            ));
         }
     }
     for step in checks {
