@@ -44,6 +44,8 @@ mod option_matrix;
 mod option_table;
 #[path = "swarm.rs"]
 mod swarm;
+#[path = "run/watch.rs"]
+mod watch;
 
 fn setup_command(
     options: &mut std::collections::BTreeMap<String, String>,
@@ -185,15 +187,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
                 json,
             );
         }
-        ["watch"] => {
-            if options.remove("--ndjson").is_none() {
-                return Err("Use langspan watch --ndjson.".into());
-            }
-            let root = options.remove("--root");
-            let limit = crate::flags::number(&mut options, "--max-lines", u64::MAX)?;
-            no_unused_options(&options)?;
-            return langspan::person::watch::watch(&state_dir, root.as_deref(), limit);
-        }
+        ["watch"] => return watch::run(&state_dir, &mut options),
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["count"] => return refusal_count(&state_dir, &mut options, json),
         ["git-trouble", workspace] if command.is_empty() => {

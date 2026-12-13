@@ -9,9 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(crate) fn summary_command(root: Option<&str>) -> Command {
+fn summary_command(root: Option<&str>) -> Command {
     Command::StateSummary {
-        root: root.map(str::to_owned),
+        root: root.map(super::status_line::resolved_root),
         from_ms: crate::time::midnight_now_ms(crate::store::wall_now_ms()),
     }
 }
@@ -111,9 +111,13 @@ fn stream(
         for event in page {
             seq = event.seq;
             let event = serde_json::to_value(event.event)?;
+            let event_type = event
+                .get("type")
+                .and_then(Value::as_str)
+                .ok_or("persisted event has no type")?;
             line(
                 out,
-                json!({"type":"event","seq":seq,"event_type":event["type"],"summary":current}),
+                json!({"type":"event","seq":seq,"event_type":event_type,"summary":current}),
             )?;
             remaining -= 1;
             if remaining == 0 {
@@ -124,11 +128,15 @@ fn stream(
     Ok(0)
 }
 
-pub fn watch(state: &Path, root: Option<&str>, limit: u64) -> Result<u8, crate::Error> {
-    let mut out = io::stdout().lock();
-    let result = match stream(state, root, limit, &mut out) {
+pub fn watch(
+    state: &Path,
+    root: Option<&str>,
+    limit: u64,
+    out: &mut impl Write,
+) -> Result<u8, crate::Error> {
+    let result = match stream(state, root, limit, out) {
         Err(e) if matches!(e.downcast_ref(), Some(ClientError::Unavailable(_))) => {
-            line(&mut out, json!({"type":"unavailable"}))
+            line(out, json!({"type":"unavailable"}))
                 .map(|()| 1)
                 .map_err(Into::into)
         }
