@@ -883,6 +883,7 @@ pub(crate) fn decide_admit(
     command: &Command,
     request_id: &str,
     now_ms: u64,
+    semantic: crate::SemanticAdmission<'_>,
 ) -> Result<Decision, CoreError> {
     let args = parse_admit(command)?;
     crate::swarm::check_replaced(state, args.session_id)?;
@@ -969,7 +970,14 @@ pub(crate) fn decide_admit(
         } => (base_unknown, check),
         BaseCheck::Refused(decision) => return Ok(*decision),
     };
-    if tool_call && let Some(held) = interface_hold(state, session, &paths, args.called, now_ms) {
+    if let Some(held) = interface_hold(
+        state,
+        session,
+        &paths,
+        tool_call.then_some(args.called),
+        now_ms,
+        semantic,
+    ) {
         return Ok(held);
     }
     let lease = Lease {
