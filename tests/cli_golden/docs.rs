@@ -133,6 +133,7 @@ const DENY: &[&str] = &[
     "demo",
     "swarm",
     "task",
+    "review",
     "dispatch",
     "promote",
     "ship",
@@ -144,21 +145,6 @@ const DENY: &[&str] = &[
     "land",
     "land-queue",
     "land-cancel",
-    "check run",
-    "check auto",
-    "integrate",
-    "conformance",
-    "guidance install",
-    "guidance remove",
-    "git-hook",
-    "doctor restore",
-    "commit",
-    "adopt",
-    "websocket",
-    "review",
-    "request",
-    "replay",
-    "compact",
 ];
 const PLACEHOLDERS: &[(&str, &str)] = &[
     ("ROOT", "ROOT"),
@@ -571,15 +557,21 @@ fn denied(words: &[String]) -> bool {
                 .eq(command.split_whitespace())
         })
         || words.iter().any(|w| {
-            matches!(
-                w.split('=').next().unwrap(),
-                "--" | "--apply"
-                    | "--allow-network"
-                    | "--sync"
-                    | "--submit"
-                    | "--open"
-                    | "--follow"
-            )
+            let value = w
+                .strip_prefix("--")
+                .and_then(|flag| flag.split_once('='))
+                .map_or(w.as_str(), |(_, value)| value);
+            value.starts_with(['/', '~'])
+                || value.split('/').any(|part| part == "..")
+                || matches!(
+                    w.split('=').next().unwrap(),
+                    "--" | "--apply"
+                        | "--allow-network"
+                        | "--sync"
+                        | "--submit"
+                        | "--open"
+                        | "--follow"
+                )
         })
 }
 
@@ -588,17 +580,44 @@ fn parse_refusal(stderr: &str) -> Option<String> {
     stderr.lines().find_map(|line| {
         let json: serde_json::Value = serde_json::from_str(line).ok()?;
         let msg = json.get("message")?.as_str()?;
-        ([
-            "unknown option",
-            "is not valid for this command",
-            "unknown or incomplete command",
-            "requires --request-id",
-            "--request-id ID is required",
-        ]
-        .iter()
-        .any(|s| msg.contains(s))
-            || (msg.starts_with("--") && msg.contains(" is required")))
-        .then(|| msg.to_owned())
+        let (first, rest) = msg.split_once(' ').unwrap_or((msg, ""));
+        let option_error = option_table::OPTIONS.iter().any(|(name, _)| *name == first)
+            && (rest.split_once(" is required").is_some_and(|(arg, suffix)| {
+                !arg.contains(' ') && (suffix.is_empty() || suffix.starts_with([':', ' ']))
+            }) || rest.starts_with("is required:")
+                || matches!(rest, "needs a value" | "must not contain a line break" | "must be an integer"
+                    | "must be on or off" | "is too large" | "must be between 1 and 3"
+                    | "must be between 1 and 6" | "must be an integer from 0 to 2000"
+                    | "must be a whole event sequence number, as `langspan events` lists them"
+                    | "and --symbol go together, and --to needs both"
+                    | "is rename, change_signature, remove or move"
+                    | "needs at least one PATH after the text"));
+        let rejected = option_error || msg.starts_with("unknown option -")
+            || msg.starts_with("duplicate option --")
+            || (msg.starts_with("option --") && msg.ends_with(" is not valid for this command"))
+            || msg.starts_with("--at takes an event's sequence number, not ")
+            || msg.starts_with("usage: langspan ")
+            || msg.starts_with("`commit` needs --mine:")
+            || msg.starts_with("a commit message is required:")
+            || msg.starts_with("`tokens` needs --onto BRANCH,")
+            || msg.starts_with("unknown case ") && msg.contains("; the cases are ")
+            || matches!(msg,
+                "unknown or incomplete command; run `langspan --help`"
+                | "mutation requires --request-id ID; reuse it only for an identical retry"
+                | "--forget requires --request-id ID; reuse it only for an identical retry"
+                | "example retire requires --request-id ID; reuse it only for an identical retry"
+                | "swarm end requires --request-id ID" | "swarm add requires --request-id ID"
+                | "an intent's typed part names one symbol: give --symbol once"
+                | "a rename names one definition: give --symbol once"
+                | "a parameter is added to one definition: give --symbol once"
+                | "a move names one definition: give --symbol once"
+                | "a note is anchored to one definition: give --symbol once"
+                | "recap filters by one tag: give --tag once"
+                | "PID must be an unsigned integer"
+                | "AFTER must be an unsigned integer, the highest number you see"
+                | "the policy is refuse, wait or advisory"
+                | "request exceeds 64 KiB");
+        rejected.then(|| msg.to_owned())
     })
 }
 
@@ -1166,11 +1185,20 @@ impl Runner {
             let mut path = bin.into_os_string();
             path.push(":");
             path.push(super::support::path_without_agents());
+            let ceiling = dir
+                .parent()
+                .unwrap()
+                .canonicalize()
+                .unwrap()
+                .into_os_string();
             Self {
                 scratch,
                 results: Default::default(),
                 env: vec![
                     ("PATH", path),
+                    ("GIT_CEILING_DIRECTORIES", ceiling),
+                    ("GIT_CONFIG_NOSYSTEM", "1".into()),
+                    ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
                     ("GIT_ALLOW_PROTOCOL", "file".into()),
                     ("GIT_TERMINAL_PROMPT", "0".into()),
                 ],
@@ -1216,7 +1244,11 @@ impl Runner {
             return result.clone();
         }
         let output = super::run_with(dir, &dir.join("state"), &args, &self.env);
-        let result = parse_refusal(&String::from_utf8_lossy(&output.stderr));
+        let result = if output.status.code() == Some(1) {
+            parse_refusal(&String::from_utf8_lossy(&output.stderr))
+        } else {
+            None
+        };
         self.results.insert(args, result.clone());
         result
     }
@@ -1437,10 +1469,71 @@ fn docs_status_doctor_and_commit_have_no_parse_findings() {
     }
     let commit = form(&["commit", "--mine", "-m", "msg"]);
     assert_eq!(static_check(&commit), None);
-    assert!(
-        denied(&commit.words),
-        "commit must receive only the static check"
+    assert!(!denied(&commit.words));
+    #[cfg(unix)]
+    assert_eq!(runner.refusal(&commit.words), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn docs_commit_with_a_flag_it_does_not_take_is_drift() {
+    let findings = Runner::new("commit-doc").commands(
+        "example.md",
+        "```sh\nlangspan commit --mine --hosts claude-code -m x\n```",
     );
+    expect_finding(
+        &findings,
+        "example.md",
+        2,
+        Check::Command,
+        "option --hosts is not valid for this command",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn docs_parse_errors_and_runtime_errors_are_distinct() {
+    for (message, rejected) in [
+        ("--message needs a value", true),
+        ("duplicate option --mine", true),
+        ("--limit must be an integer", true),
+        (
+            "a commit message is required: use -m MESSAGE or --message MESSAGE for each paragraph",
+            true,
+        ),
+        (
+            "cannot read --units unknown option: No such file or directory",
+            false,
+        ),
+        (
+            "could not replay the event log: no coordination store",
+            false,
+        ),
+    ] {
+        let stderr = serde_json::json!({"level": "error", "message": message}).to_string();
+        assert_eq!(
+            parse_refusal(&stderr).as_deref(),
+            rejected.then_some(message)
+        );
+    }
+}
+
+#[test]
+fn docs_external_paths_stay_static() {
+    for (path, external) in [
+        ("/outside", true),
+        ("--root=/outside", true),
+        ("--home=~someone", true),
+        ("ROOT/file", false),
+        ("--root=STATE", false),
+        ("HOME2", false),
+        ("$HOME/file", false),
+        ("~/file", false),
+        ("ROOT/../../outside", true),
+    ] {
+        let forms = variants(&format!("langspan doctor {path}")).unwrap();
+        assert_eq!(denied(&forms[0].words), external, "{path}");
+    }
 }
 
 #[test]
