@@ -310,6 +310,143 @@ fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {
     assert_eq!(f.status().0.leases(), renewed.leases());
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn hooked_host(f: &Fixture, name: &str, vendor: &str, extra: &[&str], event: &Value) -> Child {
+    let bin = f.base.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let copy = bin.join(name);
+    fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+    let file = f.base.join(format!("{name}.json"));
+    fs::write(&file, event.to_string()).unwrap();
+    let hook = support::hook_command(&f.state_dir(), vendor, "work", &f.root(), extra);
+    let mut host = Process::new(&copy);
+    for (key, value) in hook.get_envs() {
+        match value {
+            Some(value) => host.env(key, value),
+            None => host.env_remove(key),
+        };
+    }
+    let mut argv = vec![hook.get_program().to_str().unwrap()];
+    argv.extend(hook.get_args().map(|arg| arg.to_str().unwrap()));
+    host.env_remove("LANGSPAN_TEST_HOST_PID")
+        .env("LANGSPAN_STAND_IN_HOOK", json!(argv).to_string())
+        .env("LANGSPAN_STAND_IN_EVENT", &file)
+        .args(["--ignored", "--exact", "stand_in_host"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+#[test]
+#[ignore = "runs as the stand-in host of a_headless_session_ends_with_its_host"]
+fn stand_in_host() {
+    let (Ok(argv), Ok(event)) = (
+        std::env::var("LANGSPAN_STAND_IN_HOOK"),
+        std::env::var("LANGSPAN_STAND_IN_EVENT"),
+    ) else {
+        return;
+    };
+    let argv: Vec<String> = serde_json::from_str(&argv).unwrap();
+    let ran = Process::new(&argv[0])
+        .args(&argv[1..])
+        .stdin(fs::File::open(&event).unwrap())
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(format!("{event}.err")).unwrap())
+        .status()
+        .unwrap();
+    assert!(ran.success());
+    std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_headless_session_ends_with_its_host(
+    name: &str,
+    vendor: &str,
+    extra: &[&str],
+    event: fn(&str) -> Value,
+) {
+    let f = Fixture::new();
+    f.prompt(BOB, "Take over what the other session left");
+    let bob = format!("claude-code.{BOB}");
+    let mut host = hooked_host(&f, name, vendor, extra, &event(f.root().to_str().unwrap()));
+    let adopt = |id: &str, from: &str| {
+        f.call(
+            id,
+            Command::Adopt {
+                session_id: bob.clone(),
+                from: from.into(),
+                same_task: false,
+            },
+        )
+        .outcome
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let session = loop {
+        let (state, _) = f.status();
+        let bound = state.session_liveness().iter().find(|(id, liveness)| {
+            **id != bob && liveness.process.pid == host.id() && state.sessions().contains_key(*id)
+        });
+        if let Some((id, _)) = bound {
+            break id.clone();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{name}: no process was bound: {:?} {:?} {:?}",
+            fs::read_to_string(f.base.join(format!("{name}.json.err"))),
+            host.try_wait(),
+            state.session_liveness()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(
+        matches!(adopt("early", &session), Outcome::Error { ref code, .. } if code == "session_live")
+    );
+    drop(host.stdin.take());
+    assert!(host.wait().unwrap().success());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while f.status().0.session_liveness()[&session].status != LivenessStatus::Exited {
+        assert!(
+            Instant::now() < deadline,
+            "{name}: the exit was not observed"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let adopted = adopt("late", &session);
+    assert!(
+        matches!(adopted, Outcome::Adopted { recorded: true, .. }),
+        "{adopted:?}"
+    );
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_headless_antigravity_session_ends_when_its_host_exits() {
+    a_headless_session_ends_with_its_host(
+        "antigravity",
+        "antigravity",
+        &["--event", "SessionStart"],
+        |root| {
+            let text = include_str!("../fixtures/antigravity-constructed/session-start.json");
+            serde_json::from_str(&text.replace("/work/demo", root)).unwrap()
+        },
+    );
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_headless_claude_code_or_grok_session_ends_when_its_host_exits() {
+    for (name, extra) in [
+        ("claude", &[][..]),
+        ("grok-1.0.104", &["--caller", "grok"][..]),
+    ] {
+        a_headless_session_ends_with_its_host(name, "claude-code", extra, |root| {
+            json!({"session_id": ALICE, "cwd": root, "hook_event_name": "SessionStart",
+                   "source": "startup"})
+        });
+    }
+}
+
 #[test]
 fn a_probe_of_another_users_process_is_recorded_as_unknown() {
     if rustix::process::geteuid().is_root() {
