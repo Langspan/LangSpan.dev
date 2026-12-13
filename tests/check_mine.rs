@@ -383,3 +383,73 @@ impl Drop for Interrupt {
         }
     }
 }
+
+#[test]
+fn check_mine_leaves_an_existing_tree_when_creation_collides() {
+    let base = scratch_dir("ls-check-mine-hit");
+    let work = base.join("work");
+    let state = base.join("state");
+    let taken = base.join("taken");
+    fs::create_dir(&work).unwrap();
+    private_dir(&state);
+    fs::create_dir(&taken).unwrap();
+    let sentinel = taken.join("sentinel");
+    fs::write(&sentinel, "keep\n").unwrap();
+    fs::write(work.join("a.txt"), "a\n").unwrap();
+    git(&work, &["init", "-q"]);
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-q", "-m", "start"]);
+    let output = Command::new(langspan_executable())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_TEST_CHECK_MINE_TREE", &taken)
+        .args(["--state-dir"])
+        .arg(&state)
+        .args(["check", "--mine", "--session", &session_of(ALICE), "--root"])
+        .arg(&work)
+        .args(["--", "/bin/sh", "-c", "exit 0"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("cannot create a temporary tree"),
+        "{stderr}"
+    );
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert_eq!(fs::read_to_string(&sentinel).unwrap(), "keep\n");
+}
+
+#[test]
+fn check_mine_runs_a_child_that_receives_a_literal_help_flag() {
+    let base = scratch_dir("ls-check-mine-help");
+    let work = base.join("work");
+    let state = base.join("state");
+    fs::create_dir(&work).unwrap();
+    private_dir(&state);
+    fs::write(work.join("a.txt"), "a\n").unwrap();
+    git(&work, &["init", "-q"]);
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-q", "-m", "start"]);
+    let output = Command::new(langspan_executable())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["--state-dir"])
+        .arg(&state)
+        .args(["check", "--mine", "--session", &session_of(ALICE), "--root"])
+        .arg(&work)
+        .args([
+            "--",
+            "/bin/sh",
+            "-c",
+            r#"if [ "$1" = "--help" ]; then exit 7; fi; exit 2"#,
+            "sh",
+            "--help",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        output.status.code(),
+        Some(7),
+        "stdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+}
