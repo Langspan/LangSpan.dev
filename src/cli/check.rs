@@ -1,4 +1,4 @@
-//! `langspan check run|status|flaky|auto`: the drivers for recorded checks.
+//! `langspan check run|status|flaky|auto` and `check --mine`: recorded checks and a tree of one session's lines.
 
 use crate::flags::number;
 use langspan::cli::ask;
@@ -459,6 +459,63 @@ fn snapshot_with_write_generation<E>(
         head,
         tree,
     })
+}
+
+pub(crate) fn owns_check(input: &[String]) -> bool {
+    let mut mine = false;
+    let mut skip_value = false;
+    let mut command = None;
+    for arg in input {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if arg == "--" {
+            break;
+        }
+        if arg == "--mine" {
+            mine = true;
+            continue;
+        }
+        if crate::flags::takes_value(arg) == Some(true) {
+            skip_value = true;
+            continue;
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        if command.is_none() {
+            command = Some(arg.as_str());
+        }
+    }
+    mine && command == Some("check")
+}
+
+pub(crate) fn mine(input: &[String]) -> Result<u8, langspan::Error> {
+    let crate::flags::ParsedOptions {
+        command,
+        mut options,
+        symbols,
+        tags,
+        apply,
+        ..
+    } = crate::flags::parse_options(input.to_vec())?;
+    if apply {
+        return Err("option --apply is not valid for this command".into());
+    }
+    if !symbols.is_empty() {
+        return Err("option --symbol is not valid for this command".into());
+    }
+    if !tags.is_empty() {
+        return Err("option --tag is not valid for this command".into());
+    }
+    let state = crate::flags::state_dir(&mut options)?;
+    options.remove("--mine");
+    let root = crate::local::root_dir(&mut options)?;
+    let session = options.remove("--session");
+    langspan::cli::options::no_unused_options(&options)?;
+    let session = crate::local::resolve_session(&state, &root, session)?;
+    langspan::ownership::commit::check_mine(&state, &root, &session, &command)
 }
 
 #[cfg(test)]

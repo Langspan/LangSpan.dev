@@ -101,6 +101,9 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         println!("langspan {}", env!("CARGO_PKG_VERSION"));
         return Ok(Some(0));
     }
+    if crate::check::owns_check(input) {
+        return crate::check::mine(input).map(Some);
+    }
     Ok(None)
 }
 
