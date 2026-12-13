@@ -1135,6 +1135,85 @@ fn a_not_planned_graphql_close_of_an_unknown_issue_needs_green_main_ci() {
 }
 
 #[test]
+fn publication_guard_checks_agent_gh_before_running_the_publisher() {
+    let f = Fixture::new();
+    let publisher = f.root.join("bin/agent-gh");
+    let receipt = f.root.join("published");
+    support::write_executable(&publisher, "printf '%s' \"$5\" >> \"$RECEIPT\"\n");
+    let project = &f.root;
+    fs::create_dir_all(project.join("scripts")).unwrap();
+    support::write_executable(
+        project.join("scripts/gate-checks.sh"),
+        format!("exec '{}' \"$@\"\n", support::gate_checks().display()),
+    );
+    let link = format!("https://{}/code/session_{}", "claude.ai", "0123");
+    for body in ["ready".to_owned(), format!("ready\n{link}")] {
+        let args = ["pr", "review", "4", "--body", &body];
+        let command = format!("'{}' pr review 4 --body '{body}'", publisher.display());
+        let event = f.event(&command, &f.root.join("repo")).to_string();
+        let (decision, _) = wrapper(project, &event, &[]);
+        if decision.is_empty() {
+            assert!(
+                Command::new(&publisher)
+                    .args(args)
+                    .env("RECEIPT", &receipt)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        if body == "ready" {
+            assert!(decision.is_empty(), "{decision}");
+        } else {
+            assert!(denial(&decision).contains("review:2: agent session link"));
+        }
+    }
+    assert_eq!(fs::read_to_string(receipt).unwrap(), "ready");
+}
+
+#[test]
+fn publication_guard_distinguishes_parameter_expansions_from_literal_dollars() {
+    let f = Fixture::new();
+    for body in [r#""$BODY""#, r#""prefix ${BODY}""#, r#""$1""#] {
+        let command = format!("gh pr review 4 --body {body}");
+        let (decision, _) = f.run(&command, json!([]), None);
+        assert!(denial(&decision).contains("can't read a body"));
+    }
+    for body in ["'$BODY'", r#""\$BODY""#, r#""cost $""#] {
+        let (decision, _) = f.run(&format!("gh pr review 4 --body {body}"), json!([]), None);
+        assert!(decision.is_empty(), "{body}: {decision}");
+    }
+}
+
+#[test]
+fn publication_guard_scans_decoded_json_values_on_their_body_lines() {
+    let f = Fixture::new();
+    let link = format!("https://{}/code/session_{}", "claude.ai", "0123");
+    for (endpoint, payload) in [
+        (
+            "repos/a/b/pulls/4/reviews",
+            json!({"comments": [{"body": format!("ready\n{link}")}]}),
+        ),
+        (
+            "graphql",
+            json!({"query": "mutation { addComment }", "variables": {"input": {"body": format!("ready\n{link}")}}}),
+        ),
+    ] {
+        let encoded = payload
+            .to_string()
+            .replace("claude", r"\u0063laude")
+            .replace("mutation", r"mut\u0061tion");
+        fs::write(f.root.join("repo/input.json"), encoded).unwrap();
+        let (decision, _) = f.run(
+            &format!("gh api {endpoint} --input input.json"),
+            green(),
+            None,
+        );
+        assert!(denial(&decision).contains("body:2: agent session link"));
+    }
+}
+
+#[test]
 fn a_bot_review_with_a_session_link_is_refused_and_a_clean_comment_is_allowed() {
     let f = Fixture::new();
     let (stdout, calls) = f.run("gh issue comment 12 --body 'close soon'", json!([]), None);
