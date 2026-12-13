@@ -24,12 +24,7 @@ const MODEL_READMES: &[&str] = &[
     "docs/evidence/models/conflicting-edits/README.md",
     "docs/evidence/models/concurrent-landing-and-promotion/README.md",
 ];
-const TOOL_COUNT_EXTRA: &[&str] = &[
-    "src/cli/run/option_table.rs",
-    "src/cli/live.rs",
-    "src/dashboard/dashboard.html",
-    "docs/reference/cli.md",
-];
+const TOOL_COUNT_EXTRA: &[&str] = &["src/cli/run/option_table.rs", "docs/reference/cli.md"];
 
 fn required(reader: &str) -> Option<Vec<&'static str>> {
     let list: Vec<&'static str> = match reader {
@@ -100,6 +95,7 @@ fn optional(reader: &str) -> &'static [&'static str] {
             ".agents/skills",
             ".claude/skills",
         ],
+        "langspan::tool_count_in_docs" => &["src/cli/live.rs", "src/dashboard/dashboard.html"],
         _ => &[],
     }
 }
@@ -113,7 +109,7 @@ fn members(reader: &str) -> &'static [&'static str] {
             r"[.]agents/skills/[^/]+/SKILL[.]md",
             r"[.]claude/skills/[^/]+",
         ],
-        "langspan::tool_count_in_docs" => &[ROWS, r".*[.]md"],
+        "langspan::tool_count_in_docs" => &[ROWS, r".*[.]md", r"src/tui([.]rs|/.+[.]rs)"],
         "langspan::versions_in_docs" => &[r"docs/(security/threat-model|usage)(/[^/]+[.]md)?"],
         _ => &[],
     }
