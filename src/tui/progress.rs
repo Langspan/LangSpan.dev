@@ -11,7 +11,7 @@ use super::{
     shell::{column, panel, put, rows, truncate_end, truncate_middle, width},
 };
 
-pub const HOSTS: [(&str, &str); 5] = [
+const HOSTS: [(&str, &str); 5] = [
     ("Claude Code", "claude"),
     ("Codex", "codex"),
     ("Grok Build", "grok"),
@@ -19,23 +19,19 @@ pub const HOSTS: [(&str, &str); 5] = [
     ("Cursor", "cursor"),
 ];
 
-pub fn host(worker: &Worker, narrow: bool) -> &'static str {
+pub(super) fn host(worker: &Worker, narrow: bool) -> &'static str {
     HOSTS.get(worker.harness).map_or(
         worker.name,
         |(full, short)| if narrow { short } else { full },
     )
 }
 
-pub fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
+pub(super) fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
     let data = app.data();
-    let needs = app.summary().needs_human;
-    let mut body = body;
-    if needs > 0 {
-        let height = needs_you(frame, body, app, needs);
-        body = rows(body, height, body.height.saturating_sub(height));
-    }
     if data.workers.is_empty() {
-        empty(frame, body);
+        let s = app.summary();
+        let nobody = [s.active, s.waiting, s.needs_human, s.total] == [0; 4];
+        empty(frame, body, nobody);
         return;
     }
     let ids = app.visible();
@@ -79,7 +75,7 @@ fn stage_of(app: &App, id: usize) -> usize {
     app.data().workers.get(id).map_or(usize::MAX, |w| w.stage)
 }
 
-fn needs_you(frame: &mut Frame, body: Rect, app: &App, needs: u32) -> u16 {
+pub(super) fn needs_you(frame: &mut Frame, body: Rect, app: &App, needs: u32) -> u16 {
     let mut alerts: Vec<(usize, &Worker)> = app
         .data()
         .workers
@@ -88,6 +84,9 @@ fn needs_you(frame: &mut Frame, body: Rect, app: &App, needs: u32) -> u16 {
         .filter(|(_, w)| w.state.bucket() == Bucket::NeedsYou)
         .collect();
     alerts.sort_by_key(|(_, w)| w.priority());
+    if u32::try_from(alerts.len()) != Ok(needs) {
+        alerts.clear();
+    }
     let room = usize::from(body.height.saturating_sub(8)).max(1);
     let shown = alerts.len().clamp(1, room);
     let height = shown as u16 + 2;
@@ -117,8 +116,12 @@ fn needs_you(frame: &mut Frame, body: Rect, app: &App, needs: u32) -> u16 {
     height
 }
 
-fn empty(frame: &mut Frame, body: Rect) {
-    let text = "No agents are working here yet";
+fn empty(frame: &mut Frame, body: Rect, nobody: bool) {
+    let text = if nobody {
+        "No agents are working here yet"
+    } else {
+        "Agent details are not available yet"
+    };
     let w = (width(text) as u16 + 6).min(body.width);
     let h = 5.min(body.height);
     let area = Rect::new(
