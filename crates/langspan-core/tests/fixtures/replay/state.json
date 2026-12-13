@@ -614,6 +614,9 @@
         "window_ms": 120000
       }
     },
+    "previously_alive": [
+      "alice"
+    ],
     "remote_delivered": {
       "work:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": [
         {
