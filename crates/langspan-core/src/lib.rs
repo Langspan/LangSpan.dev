@@ -311,13 +311,7 @@ pub struct Decision {
 /// The caller persists the returned events and receipt atomically before applying
 /// them. Receipt replay and request-id ownership are storage responsibilities.
 pub fn decide(state: &State, command: &Command, request_id: &str, now_ms: u64) -> Decision {
-    decide_with_semantics(
-        state,
-        command,
-        request_id,
-        now_ms,
-        SemanticAdmission::Disabled,
-    )
+    decide_with_semantics(state, command, request_id, now_ms, Default::default())
 }
 
 fn decide_checked(

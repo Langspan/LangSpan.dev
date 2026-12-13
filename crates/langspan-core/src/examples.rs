@@ -194,7 +194,7 @@ pub(crate) fn decide(
                 check,
                 request_id,
                 now_ms,
-                crate::SemanticAdmission::Disabled,
+                crate::SemanticAdmission::default(),
             )?;
             if let Outcome::CheckRecorded { check } = &decision.outcome {
                 decision

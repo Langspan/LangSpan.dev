@@ -4,20 +4,13 @@ mod tests;
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg_attr(not(test), expect(dead_code, reason = "E04 supplies symbol edits"))]
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SymbolEffect {
-    Claim,
-    InterfaceChange,
-    Body,
-}
-
-#[cfg_attr(not(test), expect(dead_code, reason = "E04 supplies symbol edits"))]
-struct SymbolEdit<'a> {
+pub(super) struct SymbolEdit<'a> {
+    lease_id: &'a str,
     path: &'a str,
     symbol: &'a str,
     public: bool,
-    effect: SymbolEffect,
+    claimed: bool,
+    interface_changed: bool,
 }
 
 pub(crate) struct DirectUse<'a> {
@@ -38,15 +31,28 @@ pub(crate) struct SemanticClaims {
     by_lease: BTreeMap<String, LeaseSymbols>,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "E04 feeds claims"))]
+pub(super) fn replay_events(
+    state: &mut State,
+    events: &[Event],
+    mut tracking: Option<(&mut SemanticClaims, &[SymbolEdit<'_>])>,
+) -> Result<(), CoreError> {
+    for event in events {
+        apply(state, event)?;
+        if let Some((claims, edits)) = &mut tracking {
+            claims.observe(event, edits);
+        }
+    }
+    Ok(())
+}
+
 impl SemanticClaims {
-    fn observe_edit(&mut self, lease_id: &str, edit: &SymbolEdit<'_>) {
+    fn observe_edit(&mut self, edit: &SymbolEdit<'_>) {
         if edit.public
-            && edit.effect != SymbolEffect::Body
+            && (edit.claimed || edit.interface_changed)
             && !edit.symbol.is_empty()
             && let Some(symbols) = self
                 .by_lease
-                .get_mut(lease_id)
+                .get_mut(edit.lease_id)
                 .and_then(|lease| lease.paths.get_mut(edit.path))
         {
             symbols.insert(edit.symbol.into());
@@ -68,8 +74,8 @@ impl SemanticClaims {
                             .map(|p| (p, BTreeSet::new()))
                             .collect(),
                     });
-                for edit in edits {
-                    self.observe_edit(&lease.lease_id, edit);
+                for edit in edits.iter().filter(|edit| edit.lease_id == lease.lease_id) {
+                    self.observe_edit(edit);
                 }
             }
             Event::LeaseCompleted { lease_id } | Event::LeaseExpired { lease_id } => {
@@ -99,14 +105,9 @@ impl SemanticClaims {
 }
 
 #[derive(Clone, Copy, Default)]
-pub(crate) enum SemanticAdmission<'a> {
-    #[default]
-    Disabled,
-    #[cfg_attr(not(test), expect(dead_code, reason = "E07 enables semantic blocking"))]
-    Enabled {
-        claims: &'a SemanticClaims,
-        uses: &'a [DirectUse<'a>],
-    },
+pub(crate) struct SemanticAdmission<'a> {
+    claims: Option<&'a SemanticClaims>,
+    uses: &'a [DirectUse<'a>],
 }
 
 pub(crate) fn decide_with_semantics(
@@ -140,9 +141,7 @@ impl SemanticAdmission<'_> {
         paths: &[String],
         now_ms: u64,
     ) -> Option<Decision> {
-        let Self::Enabled { claims, uses } = self else {
-            return None;
-        };
+        let claims = self.claims?;
         for (id, symbols) in &claims.by_lease {
             let Some(lease) = state.leases.get(id) else {
                 continue;
@@ -156,7 +155,7 @@ impl SemanticAdmission<'_> {
             {
                 continue;
             }
-            for usage in uses {
+            for usage in self.uses {
                 if usage.workspace == me.workspace_id
                     && let Some(module) = usage.imported_module
                     && symbols
