@@ -30,7 +30,7 @@ A status says how far a feature has gone:
 
 | Area | Features | Released | On trunk | Proposed |
 | --- | --- | --- | --- | --- |
-| [Getting started](#getting-started) | 8 | 8 | 0 | 0 |
+| [Getting started](#getting-started) | 11 | 10 | 1 | 0 |
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 7 | 2 | 2 | 3 |
 | [Live workspace](#live-workspace) | 8 | 7 | 1 | 0 |
@@ -41,6 +41,17 @@ A status says how far a feature has gone:
 ## Getting started
 
 Install LangSpan, connect your agents' harnesses and confirm that coordination works.
+
+### WCP sessions, leases and gate receipts
+
+`wcp-cli`: Inspect sessions, claim and release paths, and read the checks recorded for a commit tree.
+
+- **Status:** on trunk
+- **Where you meet it:** `langspan session list` and `langspan session show`, `langspan claim` and `langspan release`, `langspan gate status`
+- **Code:** `src/cli/wcp.rs`, `src/cli/request.rs`
+- **Docs:** [docs/reference/cli.md#wcp-commands](reference/cli.md#wcp-commands)
+- **Tests:** `tests/cli_transcript/wcp_verbs.rs`
+- **Verify:** cargo nextest run --test cli_transcript -E 'test(wcp_verbs::)'
 
 ### Install a release
 
@@ -86,9 +97,31 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Tests:** `tests/guidance.rs`
 - **Verify:** langspan guidance prints the block between its langspan:begin and langspan:end markers
 
+### State summary
+
+`state-summary`: Current session buckets across workspaces and recorded checks, collisions and landings since local midnight.
+
+- **Status:** released
+- **Where you meet it:** `langspan status --json`
+- **Code:** `crates/langspan-core/src/summary.rs`, `src/store/reads.rs`
+- **Docs:** [docs/usage/the-day-so-far.md#follow-state-changes](usage/the-day-so-far.md#follow-state-changes)
+- **Tests:** `crates/langspan-core/tests/state_summary.rs`, `tests/status_line.rs`
+- **Verify:** cargo nextest run -p langspan-core --test state_summary -E 'test(summary_partitions_local_dashboard_sessions)'
+
+### Watch persisted events
+
+`watch-ndjson`: Stream a snapshot and subsequent event sequence numbers with a state summary for each page.
+
+- **Status:** released
+- **Where you meet it:** `langspan watch --ndjson`
+- **Code:** `src/person/watch.rs`
+- **Docs:** [docs/usage/the-day-so-far.md#follow-state-changes](usage/the-day-so-far.md#follow-state-changes)
+- **Tests:** `tests/status_line.rs`
+- **Verify:** cargo nextest run --test status_line -E 'test(headless_status_and_watch_share_the_snapshot_and_stream_persisted_events)'
+
 ### Status line
 
-`status-line`: One line in Claude Code's status line or your shell prompt: sessions in this repository and refusals today.
+`status-line`: One line in Claude Code's status line or your shell prompt: working sessions, human waits, prevented conflicts and failed checks.
 
 - **Status:** released
 - **Where you meet it:** `langspan statusline`, Claude Code's status line after `install --statusline on`

@@ -39,6 +39,11 @@ pub(crate) const COMMANDS: &[&str] = &[
     "workspace list",
     "workspace move w ROOT --request-id r1",
     "workspace remove w",
+    "session list",
+    "session show s1",
+    "claim a.rs --session s1 --request-id r1",
+    "release a.rs --session s1",
+    "gate status",
     "session start s1 w --request-id r1",
     "session attach-pid s1 PID --request-id r1",
     "intent set s1 a.rs --request-id r1",
@@ -135,6 +140,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "notify status",
     "websocket revoke web",
     "statusline",
+    "watch --ndjson",
     "events",
     "events verify",
     "replay",
@@ -220,6 +226,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--onto", Some("main")),
     ("--timeout-s", Some("5")),
     ("--wait-s", Some("0")),
+    ("--shared", None),
     ("--session", Some("s1")),
     ("--lead", Some("claude-code")),
     ("--with", Some("claude-code,claude-code")),
@@ -242,6 +249,9 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("-m", Some("text")),
     ("--message", Some("text")),
     ("--statusline", Some("on")),
+    ("--ndjson", None),
+    ("--width", Some("40")),
+    ("--max-lines", Some("1")),
     ("--deadline-ms", Some("200")),
     ("--forget", Some("t1")),
     ("--since", Some("2026-01-01T00:00:00Z")),
@@ -402,6 +412,14 @@ pub(crate) fn broken(form: &str, option: Option<&str>, line: &Line) -> Option<St
             format!(
                 "help printed: {}, exit {}, asked for: {asked_for_help}",
                 line.help, line.code
+            )
+        });
+    }
+    if form.starts_with("claim ") && option == Some("--shared") {
+        return (!(line.code == 2 && line.printed && line.stderr.is_empty())).then(|| {
+            format!(
+                "expected a printed shared-claim refusal, exit {}",
+                line.code
             )
         });
     }

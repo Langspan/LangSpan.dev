@@ -7,6 +7,18 @@
       "summary": "Install LangSpan, connect your agents' harnesses and confirm that coordination works.",
       "features": [
         {
+          "id": "wcp-cli",
+          "name": "WCP sessions, leases and gate receipts",
+          "status": "on trunk",
+          "summary": "Inspect sessions, claim and release paths, and read the checks recorded for a commit tree.",
+          "where": ["`langspan session list` and `langspan session show`", "`langspan claim` and `langspan release`", "`langspan gate status`"],
+          "commands": ["claim", "release", "gate"],
+          "modules": ["src/cli/wcp.rs", "src/cli/request.rs"],
+          "docs": ["docs/reference/cli.md#wcp-commands"],
+          "tests": ["tests/cli_transcript/wcp_verbs.rs"],
+          "verify": "cargo nextest run --test cli_transcript -E 'test(wcp_verbs::)'"
+        },
+        {
           "id": "install-a-release",
           "name": "Install a release",
           "status": "released",
@@ -55,10 +67,34 @@
           "verify": "langspan guidance prints the block between its langspan:begin and langspan:end markers"
         },
         {
+          "id": "state-summary",
+          "name": "State summary",
+          "status": "released",
+          "summary": "Current session buckets across workspaces and recorded checks, collisions and landings since local midnight.",
+          "where": ["`langspan status --json`"],
+          "commands": ["status"],
+          "modules": ["crates/langspan-core/src/summary.rs", "src/store/reads.rs"],
+          "docs": ["docs/usage/the-day-so-far.md#follow-state-changes"],
+          "tests": ["crates/langspan-core/tests/state_summary.rs", "tests/status_line.rs"],
+          "verify": "cargo nextest run -p langspan-core --test state_summary -E 'test(summary_partitions_local_dashboard_sessions)'"
+        },
+        {
+          "id": "watch-ndjson",
+          "name": "Watch persisted events",
+          "status": "released",
+          "summary": "Stream a snapshot and subsequent event sequence numbers with a state summary for each page.",
+          "where": ["`langspan watch --ndjson`"],
+          "commands": ["watch"],
+          "modules": ["src/person/watch.rs"],
+          "docs": ["docs/usage/the-day-so-far.md#follow-state-changes"],
+          "tests": ["tests/status_line.rs"],
+          "verify": "cargo nextest run --test status_line -E 'test(headless_status_and_watch_share_the_snapshot_and_stream_persisted_events)'"
+        },
+        {
           "id": "status-line",
           "name": "Status line",
           "status": "released",
-          "summary": "One line in Claude Code's status line or your shell prompt: sessions in this repository and refusals today.",
+          "summary": "One line in Claude Code's status line or your shell prompt: working sessions, human waits, prevented conflicts and failed checks.",
           "where": ["`langspan statusline`", "Claude Code's status line after `install --statusline on`"],
           "commands": ["statusline"],
           "modules": ["src/person/status_line.rs", "crates/langspan-core/src/status_line.rs"],

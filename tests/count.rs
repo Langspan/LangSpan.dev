@@ -565,7 +565,7 @@ fn today_count_and_the_status_line_read_the_zone_without_starting_date() {
             .replace("__CWD__", &w.work().to_string_lossy());
         let (code, status, err) = run(&["statusline"], tz, Some(input));
         assert_eq!(code, 0, "{tz:?}: {status}{err}");
-        assert!(status.contains("1 refusal today"), "{tz:?}: {status}");
+        assert!(status.contains("1 conflict prevented"), "{tz:?}: {status}");
     }
     assert!(
         !calls.exists(),

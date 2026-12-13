@@ -17,6 +17,7 @@ import type {
   RefusalCount,
   Report,
   ShownMessage,
+  StateSummary,
   StatusLine,
   Today,
   TrailView,
@@ -200,4 +201,9 @@ export interface WaitRecordedOutcome {
 export interface UsageRecordedOutcome {
   type: "usage_recorded";
   session_id: string;
+}
+
+export interface StateSummaryOutcome {
+  type: "state_summary";
+  summary: StateSummary;
 }

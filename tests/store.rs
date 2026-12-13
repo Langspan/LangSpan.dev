@@ -1991,6 +1991,7 @@ fn store_records_and_replays_each_command_by_its_route() {
         "status",
         "dashboard",
         "status_line",
+        "state_summary",
         "task_list",
         "swarm_get",
         "remote_outbox",
