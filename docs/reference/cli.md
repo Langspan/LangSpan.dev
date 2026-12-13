@@ -114,6 +114,22 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan session attach-pid SESSION PID` | Observes a session's process (Linux, macOS). | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan adopt SESSION` | Takes over an ended session's uncommitted lines as this session's. | [Take over an ended session's work](../usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work) |
 
+## WCP commands
+
+Each command accepts `--json`.
+
+| Command | What it does |
+| --- | --- |
+| `langspan session list` | Lists session IDs, workspaces, harnesses, generations and live lease counts. |
+| `langspan session show ID` | Adds the intent summary and each live lease's ID, paths and expiry. |
+| `langspan claim PATH... --session ID --request-id KEY [--ttl-ms N]` | Alias for `admit`, with the same 5000 ms default. A conflict or a request for `--shared` exits 2. |
+| `langspan release PATH... --session ID` | Completes each live lease held by that session that covers a named path. Reports any additional paths released. |
+| `langspan handoff SESSION TEXT [PATH...] --request-id KEY` | Leaves a handoff for the next other session. |
+| `langspan gate status [OID] [--root DIR]` | Reads recorded checks for the commit's tree. The revision defaults to HEAD and the directory defaults to the current directory. |
+
+The gate verdict is `fail` if any receipt failed, `pass` if at least one passed and none failed, and `none` otherwise.
+Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run` are planned.
+
 ## Coordinate edits
 
 | Command | What it does | Guide |
