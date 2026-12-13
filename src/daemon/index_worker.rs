@@ -349,13 +349,26 @@ pub(super) fn index_worker(
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
-        if Instant::now() >= next_retain {
-            next_retain = Instant::now() + Duration::from_secs(24 * 60 * 60);
-            if let Err(error) = index.retain(&job.live) {
-                crate::text::log_line::log_json(
-                    &serde_json::json!({"level":"warn","event":"index_compaction_failed","detail":error.to_string()}),
-                );
+        let job = match work {
+            IndexWork::Prune(prune) => {
+                prune_index(&mut index, &mut scans, &prune);
+                if !prune.live.is_empty() {
+                    next_retain = Instant::now() + RETAIN_EVERY;
+                }
+                continue;
             }
+            IndexWork::Update(job) => job,
+        };
+        if Instant::now() >= next_retain {
+            next_retain = Instant::now() + RETAIN_EVERY;
+            prune_index(
+                &mut index,
+                &mut scans,
+                &PruneJob {
+                    live: job.live.clone(),
+                    forget: Vec::new(),
+                },
+            );
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         let of = &job.of;
