@@ -618,9 +618,9 @@ Usage: langspan --help
   watch --ndjson [--root DIR] [--max-lines N]
                                  Stream a snapshot followed by one line per event.
                                  Stop after N lines when --max-lines is given
-  statusline [--root DIR] [--deadline-ms N]
-                                 One line for the person: current sessions of this
-                                 repository and refusals since local midnight, as
+  statusline [--root DIR] [--deadline-ms N] [--width N]
+                                 Working sessions, prompts needing you, prevented
+                                 conflicts and broken builds since midnight, as
                                  Claude Code's statusLine (directory from its input
                                  on stdin) or a shell prompt (--root). Never starts
                                  the coordinator; within 200 ms (100-5000) or it

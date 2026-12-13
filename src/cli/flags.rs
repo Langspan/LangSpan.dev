@@ -309,7 +309,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |_, before| before == ["statusline"],
-        values: &["--root", "--deadline-ms"],
+        values: &["--root", "--deadline-ms", "--width"],
         ..Flags::NONE
     },
     Flags {
