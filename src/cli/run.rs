@@ -16,6 +16,9 @@ use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup, user_inst
 use langspan::install::user_install::detect::UserHome;
 use std::path::PathBuf;
 
+#[path = "wcp.rs"]
+mod wcp;
+
 fn run_doctor(
     state_dir: &std::path::Path,
     rest: &[&str],
@@ -252,6 +255,10 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         );
     }
     match words.as_slice() {
+        ["session", "list"] | ["session", "show", _] => {
+            no_unused_options(&options)?;
+            wcp::sessions(&state_dir, words.get(2).copied(), json)
+        }
         ["live"] => {
             no_unused_options(&options)?;
             if json {
