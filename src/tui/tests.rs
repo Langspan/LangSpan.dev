@@ -1,8 +1,11 @@
 use std::collections::HashSet;
 
 use crossterm::event::KeyCode;
-use langspan_core::StateSummary;
+use langspan_core::{
+    ClockAnchor, State as CoreState, StateSummary, TodayQuery, TodayWindow, state_summary,
+};
 use ratatui::{style::Color, text::Line};
+use serde_json::json;
 
 use super::{
     harness::{TEST_SIZES, render_buffer, render_text},
@@ -415,4 +418,106 @@ fn settled_worker_without_shipment_renders_zero_shipped() {
         );
         check_value_line(&text, &summary);
     }
+}
+
+#[test]
+fn app_renders_canonical_state_summary_directly_from_core() {
+    let mut state_value =
+        serde_json::to_value(CoreState::default()).expect("serialize empty state");
+    state_value["generation"] = json!(2);
+    state_value["sessions"]["s1"] = json!({
+        "session_id": "s1",
+        "workspace_id": "w",
+        "generation": 2
+    });
+    state_value["activity"]["s1"] = json!({
+        "session_id": "s1",
+        "generation": 2,
+        "last_ms": 5000,
+        "ended": true
+    });
+    let core_state: CoreState = serde_json::from_value(state_value).expect("deserialize state");
+    let query = TodayQuery {
+        workspace_id: None,
+        events: &[],
+        window: TodayWindow {
+            from_ms: 0,
+            to_ms: 10000,
+        },
+        now_ms: 5000,
+        anchor: Some(ClockAnchor {
+            generation: 2,
+            clock_ms: 0,
+            wall_ms: 0,
+        }),
+        earlier: false,
+        retained_from_ms: None,
+    };
+    let core_summary = state_summary(&core_state, None, &query);
+    assert_eq!(core_summary.settled, 1);
+    assert_eq!(core_summary.shipped_today, 0);
+    assert_eq!(core_summary.total, 0);
+
+    let mut app = App::default().with_summary(core_summary.clone());
+    assert_eq!(app.data().name, "steady-swarm");
+    assert_eq!(app.summary(), core_summary);
+    for (width, height) in TEST_SIZES {
+        let text = render_text(&app, width, height);
+        assert!(
+            text.contains("✓ All clear · 0 working · 0 waiting"),
+            "expected core headline at {width}x{height}:\n{text}"
+        );
+        assert!(
+            text.contains("Today: 0 shipped · 0 conflicts prevented · 0 broken builds"),
+            "expected core value line at {width}x{height}:\n{text}"
+        );
+        check_value_line(&text, &core_summary);
+    }
+
+    app.handle_key(KeyCode::Char('f'));
+    assert_eq!(app.data().name, "bad-day");
+    assert_eq!(app.summary(), app.data().summary);
+}
+
+#[test]
+fn long_rows_survive_at_80_columns_without_truncation() {
+    let mut app = App::default();
+    let mut checked_overflow_file = false;
+    for fixture_index in 0..app.fixtures.len() {
+        app.fixture = fixture_index;
+        for layout in 0..LAYOUTS.len() {
+            app.layout = layout;
+            let text = render_text(&app, 80, 24);
+            let lines: Vec<&str> = text.lines().collect();
+            assert!(
+                lines[1].ends_with(" waiting"),
+                "headline truncated at 80x24: {}",
+                lines[1]
+            );
+            assert!(
+                lines[2].ends_with(" broken build") || lines[2].ends_with(" broken builds"),
+                "value row truncated at 80x24: {}",
+                lines[2]
+            );
+            let data = app.data();
+            for (row, worker_id) in app.visible().into_iter().enumerate() {
+                let y = 4 + row;
+                if y >= 24 {
+                    break;
+                }
+                let worker = &data.workers[worker_id];
+                let line = lines[y];
+                assert!(
+                    line.contains(worker.name) && line.ends_with(worker.file),
+                    "worker row truncated on {} at 80x24: expected tail {}, got {line}",
+                    data.name,
+                    worker.file
+                );
+                if data.name == "overflow-stress" && worker.file.ends_with("worker_changes.rs") {
+                    checked_overflow_file = true;
+                }
+            }
+        }
+    }
+    assert!(checked_overflow_file);
 }

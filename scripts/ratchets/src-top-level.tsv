@@ -1,4 +1,6 @@
 # Shrink-only ceiling for top-level modules in src/ and namespace rows in scripts/ratchets/namespaces.tsv (#1297).
-# Lower each count as top-level modules move under their owning namespace (docs/architecture.md); never raise one.
+# Lower each count as top-level modules move under their owning namespace (docs/architecture.md); never raise one without an explicit recorded owner exception.
+# Temporary exception (owner decision, 13 December 2026): 30 -> 31 for the new `tui` interface module (`src/tui.rs` + `src/tui/`).
+# Removal condition: tighten both counts back to 30 and drop this note when `dashboard` is removed (docs/plans/1297-module-map.md#decisions-of-13-december-2026).
 src_top_level_modules	31
 namespace_rows	31
