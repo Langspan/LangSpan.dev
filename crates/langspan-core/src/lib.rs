@@ -1,9 +1,6 @@
 //! Pure coordination decisions and event replay. Time and identifiers are supplied
 //! by the caller; this crate performs no I/O and cannot fence filesystem writers.
 
-#[cfg(test)]
-extern crate self as langspan_core;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -186,7 +183,7 @@ pub use report::{
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
-use semantic::{SemanticAdmission, decide_with_semantics};
+pub(crate) use semantic::{SemanticAdmission, decide_with_semantics};
 pub(crate) use sessions::activity::*;
 pub use sessions::*;
 pub(crate) use shared::*;

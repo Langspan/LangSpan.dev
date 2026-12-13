@@ -1,19 +1,27 @@
-#[path = "../../tests/support/records.rs"]
-mod records;
-
-use super::*;
-use proptest::prelude::*;
+use crate::semantic::*;
 
 const MODULE: &str = "src/core.rs";
 const CALLER: &str = "src/status.rs";
 
 fn write(by: &str, path: &str) -> Command {
-    records::AdmitTool::default().of(
-        by,
-        vec![path.into()],
-        100,
-        records::tool("edit", "test", "Edit", "a".repeat(64)),
-    )
+    Command::AdmitTool {
+        session_id: by.into(),
+        paths: vec![path.into()],
+        ttl_ms: 100,
+        operation: ToolIdentity {
+            operation_id: "edit".into(),
+            source: "test".into(),
+            tool: "Edit".into(),
+            input_digest: "a".repeat(64),
+        },
+        base: vec![],
+        regions: vec![],
+        overwrites: vec![],
+        whole_file: vec![],
+        keys: vec![],
+        called: vec![],
+        git_ignored: None,
+    }
 }
 
 struct Run {
@@ -30,7 +38,23 @@ enum SymbolEffect {
 
 impl Run {
     fn start(public: bool, effect: SymbolEffect) -> Self {
-        let mut state = records::ready_with("ws", "/repo", &["holder", "writer"]);
+        let mut state = State::default();
+        apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+        let workspace = Command::WorkspaceRegister {
+            workspace_id: "ws".into(),
+            root: "/repo".into(),
+        };
+        let sessions = ["holder", "writer"].map(|id| Command::SessionRegister {
+            session_id: id.into(),
+            workspace_id: "ws".into(),
+            parent: None,
+            headless: false,
+        });
+        for command in [workspace].into_iter().chain(sessions) {
+            let decision = decide(&state, &command, "register", 0);
+            assert!(!matches!(decision.outcome, Outcome::Error { .. }));
+            replay_events(&mut state, &decision.events, None).unwrap();
+        }
         let events = decide(&state, &write("holder", MODULE), "lease", 1).events;
         assert!(matches!(events.first(), Some(Event::LeaseGranted { .. })));
         let mut claims = SemanticClaims::default();
@@ -76,7 +100,7 @@ impl Run {
 
     fn transition(&mut self, cmd: Command) {
         let decision = decide(&self.state, &cmd, "transition", 3);
-        records::ok(decision.outcome);
+        assert!(!matches!(decision.outcome, Outcome::Error { .. }));
         replay_events(
             &mut self.state,
             &decision.events,
@@ -133,22 +157,22 @@ fn rejected_boot_keeps_the_live_claim() {
     assert!(run.blocked("writer", Some(MODULE), "Clock", 2));
 }
 
-proptest! {
-    #![proptest_config(ProptestConfig {
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
         failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::Direct(
             concat!(env!("CARGO_MANIFEST_DIR"), "/proptest-regressions/semantic_hold.txt")
         ))),
-        ..ProptestConfig::default()
+        ..Default::default()
     })]
     #[test]
     fn only_direct_public_interface_dependencies_block(
-        public in any::<bool>(), effect in 0..3u8, import in 0..3u8, referenced in any::<bool>(),
+        public in proptest::bool::ANY, effect in 0..3u8, import in 0..3u8, referenced in proptest::bool::ANY,
     ) {
         let edit = [SymbolEffect::Claim, SymbolEffect::InterfaceChange, SymbolEffect::Body][effect as usize];
         let run = Run::start(public, edit);
         let target = [Some(MODULE), Some("src/middle.rs"), None][import as usize];
         let name = if referenced { "Clock" } else { "Other" };
-        prop_assert_eq!(run.blocked("writer", target, name, 2), public && effect < 2 && import == 0 && referenced);
+        proptest::prop_assert_eq!(run.blocked("writer", target, name, 2), public && effect < 2 && import == 0 && referenced);
     }
 }
 
