@@ -4,8 +4,7 @@
 task in a shared checkout.
 **Covers:** starting Claude Code and Codex in `tmux` panes,
 the control pane, the task ledger and stopping a swarm.
-As of 6 December 2026, Antigravity swarm start is available only on trunk
-(unreleased). Native swarm acceptance is pending.
+Antigravity can also start as a lead or member. Native swarm acceptance is pending.
 
 A **swarm** is the group of agents you start together on one task. You pick one
 **lead** and up to three other agents (4 members at most). LangSpan opens each
@@ -24,7 +23,7 @@ hand stay coordinated as before.
   workspace. For Codex, enable `features.hooks`, open Codex at the resolved
   checkout path and review the LangSpan hooks in `/hooks`. The launcher
   asks Codex which hooks are active and trusted before opening panes.
-  To try Antigravity on trunk, install `agy` and enable the workspace hooks in
+  For Antigravity, install `agy` and enable the workspace hooks in
   `.agents/hooks.json`.
 
 ## Start from your checkout

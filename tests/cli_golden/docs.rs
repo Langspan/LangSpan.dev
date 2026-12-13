@@ -82,11 +82,20 @@ const WEBSITE_DOC_URLS_AT_00F875C: &[&str] = &[
     "docs/usage/wake-an-agent.md",
 ];
 
-const STUBS: &[(&str, &[&str])] = &[];
+const STUBS: &[(&str, &[&str])] = &[
+    (
+        "docs/reference-overview.md",
+        &[
+            "Detailed product reference",
+            "What your agent actually sees",
+            "Connect a native agent",
+            "One project",
+            "Current availability",
+        ],
+    ),
+    ("docs/usage/install-a-release.md", &["Install a release"]),
+];
 const NOT_YET_CLEAN: &[(&str, &str)] = &[
-    ("README.md", "alignment"),
-    ("README.md", "banned"),
-    ("docs/common-tasks.md", "banned"),
     ("docs/concepts/land-and-promote.md", "banned"),
     ("docs/concepts/message-delivery.md", "banned"),
     ("docs/concepts/shared-checkout.md", "banned"),
@@ -95,10 +104,8 @@ const NOT_YET_CLEAN: &[(&str, &str)] = &[
     ("docs/hosts/codex.md", "banned"),
     ("docs/hosts/cursor.md", "banned"),
     ("docs/hosts/hermes.md", "banned"),
-    ("docs/install.md", "banned"),
     ("docs/reference/what-leaves-your-machine.md", "banned"),
     ("docs/troubleshooting.md", "banned"),
-    ("docs/usage.md", "banned"),
     ("docs/usage/automatic-peer-briefings.md", "banned"),
     ("docs/usage/checks-and-landing.md", "banned"),
     ("docs/usage/connect-a-native-agent.md", "banned"),

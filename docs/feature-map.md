@@ -49,7 +49,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Status:** released
 - **Where you meet it:** the install script, `brew install`, `langspan --version`
 - **Code:** `scripts/install.sh`, `release-please-config.json`
-- **Docs:** [docs/usage/install-a-release.md](usage/install-a-release.md), [docs/install.md](install.md)
+- **Docs:** [docs/install.md](install.md)
 - **Tests:** `tests/install_script.rs`, `tests/homebrew_formula.rs`
 - **Verify:** langspan --version
 
@@ -537,7 +537,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Status:** released
 - **Where you meet it:** the release pull request, GitHub releases, CHANGELOG.md
 - **Code:** `release-please-config.json`, `.github/workflows/release.yml`
-- **Docs:** [docs/usage/install-a-release.md](usage/install-a-release.md), [docs/adr/0031-releases.md](adr/0031-releases.md)
+- **Docs:** [docs/install.md](install.md), [docs/adr/0031-releases.md](adr/0031-releases.md)
 - **Tests:** `tests/release_fixtures.rs`, `tests/homebrew_formula.rs`
 - **Verify:** gh release list --limit 1 names the version langspan --version prints
 

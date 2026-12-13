@@ -1,6 +1,6 @@
 # Install and verify LangSpan
 
-LangSpan ships as one binary for macOS and Linux. Each [release](https://github.com/Langspan/LangSpan.dev/releases/latest) has an archive per target, a `SHA256SUMS` file, an SBOM per target and a provenance bundle. You need only the archive for your target and `SHA256SUMS`. To check your platform, run `uname -sm`.
+LangSpan ships as one binary for macOS and Linux. This page covers every way to install it, how to check the download, how to upgrade and how to remove it. Each [release](https://github.com/Langspan/LangSpan.dev/releases/latest) has an archive per target, a `SHA256SUMS` file, an SBOM per target and a provenance bundle. You need only the archive for your target and `SHA256SUMS`. To check your platform, run `uname -sm`.
 
 | Platform | Target |
 | --- | --- |
@@ -19,7 +19,7 @@ Close Claude Code. To install the latest release, run:
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-To install a particular release, give its version: `curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- v0.4.0`.
+To install a particular release, give its version: `curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- v0.59.2`.
 
 The script does the following:
 
@@ -43,6 +43,8 @@ sh install.sh
 ```
 
 To also check that the release workflow built it, run `gh attestation verify install.sh -R Langspan/LangSpan.dev` ([verify where the archive was built](#verify-a-download)). The source is [`scripts/install.sh`](../scripts/install.sh).
+
+To check the install, run `langspan --version`. It prints the version you installed.
 
 <a id="a-browser-download-on-macos"></a>
 
@@ -80,7 +82,7 @@ The package needs Node.js 18 or later and supports the four targets above.
 
 The package holds a launcher, an install step and the SHA-256 of each archive of its release; it has no dependencies. When npm installs it, the install step downloads your target's archive from the package version's release and checks it against the digest the package holds before it extracts anything. That archive is the only download, and nothing is sent. A failed download or a checksum that doesn't match installs nothing, and the install fails with a message that says what to do. The launcher then runs that binary with your arguments, standard input and output, and ends with its exit status or signal. The install step doesn't run `langspan setup` or change any agent's configuration. With `--ignore-scripts`, npm skips it; run `npm rebuild langspan` to run it later.
 
-The `npm publish` workflow (`.github/workflows/npm-publish.yml`) publishes it for every release, once the release workflow has verified the published archives, with npm provenance: it checks each archive against `SHA256SUMS` and with `gh attestation verify`, stages the package with `node packaging/npm/stage.js SHA256SUMS OUT` and publishes `OUT`. It publishes through npm trusted publishing, with no long-lived npm token; npm trusts only the release workflow (`release.yml`), so a manual dispatch of `npm-publish.yml` can't publish until the owner adds it as a second trusted publisher on npmjs.com. Its job runs in the `npm-release` environment, which allows the branch `main` alone, and each trusted publisher of the packages is bound to that environment. The `next pre-release` workflow (`.github/workflows/next.yml`) publishes automatic pre-releases of `trunk` under npm's `next` tag once the owner adds it as a trusted publisher bound to its `next` environment, which allows the branch `trunk` alone; the [threat model](security/threat-model.md#npm-publishing) lists that setup. The checkout's copy is marked `private`, so npm refuses to publish it unstaged. The source is [`packaging/npm`](../packaging/npm).
+Each release is published to npm with provenance, after the release workflow has checked the published archives. npm's `latest` tag names the release these docs describe. The `next` tag names a pre-release built from `main`; install it with `npm install -g langspan@next`. The [threat model](security/threat-model.md#npm-publishing) describes how both are published. The source is [`packaging/npm`](../packaging/npm).
 
 ## Use the Claude Code plugin
 
@@ -158,11 +160,28 @@ langspan
 
 Requires Rust and a C compiler. Restart a running coordinator after upgrading; `langspan doctor` reports one that runs an older build ([mixed versions](usage.md#mixed-versions-after-an-upgrade)). See the [engineering guide](engineering.md).
 
-### Connect a native agent
+## Connect a native agent
 
-For [user-level setup](usage.md#all-repositories-for-this-user), use `langspan setup`. For a single checkout, see [project-level installation](reference-overview.md#one-project). To remove installed hooks, MCP configuration and the service, run `langspan uninstall --apply`.
+For [user-level setup](usage.md#all-repositories-for-this-user), use `langspan setup`. For a single checkout, see [project-level installation](usage/connect-a-native-agent.md#one-project). To remove installed hooks, MCP configuration and the service, run `langspan uninstall --apply`.
 
-### Remove LangSpan
+## Upgrade LangSpan
+
+Upgrade the same way you installed:
+
+| Installed with | Upgrade with |
+| --- | --- |
+| The install script | Run the [install script](#use-the-install-script) again |
+| Homebrew | `brew upgrade langspan` |
+| npm | `npm install -g langspan@latest` |
+| A source build | `git pull`, then the [build](#build-from-source) again |
+
+The Claude Code plugin runs the `langspan` on your `PATH`, so it uses the upgraded binary.
+
+Then run `langspan doctor`. It names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)).
+
+A coordinator store last written by a release before 0.53.0 is refused when it opens, and `doctor` reports it. To start with an empty store, stop the coordinator and move aside only `state.sqlite3`, and `state.sqlite3-wal` and `state.sqlite3-shm` if present, in the state directory. Don't move the whole state directory: it also holds `config.json`, the source index and the landing queue. This discards the coordination history.
+
+## Remove LangSpan
 
 The first line shows what would change. The second removes the hooks, MCP entries, skill and login service, stops the coordinator and deletes its state directory. The third deletes the binary.
 
@@ -174,4 +193,4 @@ rm "$(command -v langspan)"
 
 Without `--purge`, the state directory stays, and uninstall prints the `rm` command for it and for the binary.
 
-See the [host evidence](IMPLEMENTATION_STATUS.md).
+Each host's verified versions and evidence are on its page under [hosts](hosts/claude-code.md), and in [implementation status](IMPLEMENTATION_STATUS.md).
