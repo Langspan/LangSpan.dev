@@ -270,6 +270,37 @@ fn a_ceiling_below_the_measured_time_fails_and_record_only_passes() {
 }
 
 #[test]
+#[ignore = "measures the candidate; set LANGSPAN_SMOKE_BINARY and pass --ignored"]
+fn the_ceiling_check_judges_the_injected_time_not_the_wall_clock() {
+    let options = |millis| perf::Options {
+        candidate: candidate(),
+        gate_checks: None,
+        fixture: default_fixture(),
+        ceilings: perf::default_ceilings(),
+        runs: 3,
+        clock: perf::Clock::Fixed(Duration::from_millis(millis)),
+    };
+    let measured = perf::measure(&options(16)).unwrap();
+    assert_eq!(
+        measured.over,
+        ["replay took 16 ms (median), over its enforced ceiling of 15 ms"]
+    );
+    let replay = measured
+        .rows
+        .iter()
+        .find(|row| row.metric == "replay")
+        .unwrap();
+    assert_eq!(replay.measured_ms, 16);
+
+    let measured = perf::measure(&options(4)).unwrap();
+    assert!(measured.over.is_empty(), "{:?}", measured.over);
+    assert_eq!(measured.rows.len(), 2);
+    for row in measured.rows {
+        assert_eq!(row.measured_ms, 4, "{}", row.metric);
+    }
+}
+
+#[test]
 #[ignore = "needs npm; set LANGSPAN_SMOKE_BINARY and pass --ignored"]
 fn the_npm_latest_mode_skips_with_a_reason_when_the_registry_is_unreachable() {
     let outcome = upgrade::run_from_npm_latest(&Options {
