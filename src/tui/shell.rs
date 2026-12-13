@@ -12,14 +12,14 @@ use super::{
     progress,
 };
 
-pub const MIN_SIZE: (u16, u16) = (60, 16);
+const MIN_SIZE: (u16, u16) = (60, 16);
 const HINTS: &str = "↑↓ select  1 Progress  2 Map  q quit";
 
-pub fn pluralize(count: u32, singular: &str, plural: &str) -> String {
+pub(super) fn pluralize(count: u32, singular: &str, plural: &str) -> String {
     format!("{count} {}", if count == 1 { singular } else { plural })
 }
 
-pub fn width(text: &str) -> usize {
+pub(super) fn width(text: &str) -> usize {
     Line::from(text).width()
 }
 
@@ -40,7 +40,7 @@ fn edges(text: &str, head: usize, tail: usize) -> String {
     format!("{prefix}…{suffix}")
 }
 
-pub fn truncate_end(text: &str, limit: usize) -> String {
+pub(super) fn truncate_end(text: &str, limit: usize) -> String {
     match limit {
         _ if width(text) <= limit => text.into(),
         0 => String::new(),
@@ -48,7 +48,7 @@ pub fn truncate_end(text: &str, limit: usize) -> String {
     }
 }
 
-pub fn truncate_middle(text: &str, limit: usize) -> String {
+pub(super) fn truncate_middle(text: &str, limit: usize) -> String {
     match limit {
         _ if width(text) <= limit => text.into(),
         0 => String::new(),
@@ -56,23 +56,23 @@ pub fn truncate_middle(text: &str, limit: usize) -> String {
     }
 }
 
-pub fn column(area: Rect, x: u16, w: u16) -> Rect {
+pub(super) fn column(area: Rect, x: u16, w: u16) -> Rect {
     let x = x.min(area.width);
     Rect::new(area.x + x, area.y, w.min(area.width - x), area.height)
 }
 
-pub fn rows(area: Rect, y: u16, h: u16) -> Rect {
+pub(super) fn rows(area: Rect, y: u16, h: u16) -> Rect {
     let y = y.min(area.height);
     Rect::new(area.x, area.y + y, area.width, h.min(area.height - y))
 }
 
-pub fn put<'a>(frame: &mut Frame, area: Rect, y: u16, line: impl Into<Line<'a>>) {
+pub(super) fn put<'a>(frame: &mut Frame, area: Rect, y: u16, line: impl Into<Line<'a>>) {
     if y < area.height {
         frame.render_widget(line.into(), rows(area, y, 1));
     }
 }
 
-pub fn panel(frame: &mut Frame, area: Rect, title: &str, border: Style) -> Rect {
+pub(super) fn panel(frame: &mut Frame, area: Rect, title: &str, border: Style) -> Rect {
     let block = Block::bordered()
         .padding(Padding::horizontal(1))
         .border_type(BorderType::Rounded)
@@ -106,13 +106,18 @@ pub fn render(frame: &mut Frame, app: &App) {
     let summary = app.summary();
     let tucked = app.layout == 0 && summary.settled + summary.snoozed > 0;
     if tucked {
+        let (done, later) = if app.show_hidden { ("✓ ", "◷ ") } else { ("", "") };
         let note = format!(
-            "s  {} settled · {} snoozed",
+            "s  {done}{} settled · {later}{} snoozed",
             summary.settled, summary.snoozed
         );
         put(frame, area, area.height - 2, Line::from(note).dim());
     }
-    let body = rows(area, 3, area.height - 4 - u16::from(tucked));
+    let mut body = rows(area, 3, area.height - 4 - u16::from(tucked));
+    if summary.needs_human > 0 {
+        let height = progress::needs_you(frame, body, app, summary.needs_human);
+        body = rows(body, height, body.height.saturating_sub(height));
+    }
     if app.layout == 0 {
         progress::render(frame, body, app, screen.width > 80);
     } else {
