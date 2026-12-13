@@ -174,3 +174,98 @@ fn a_literal_update_in_a_file_that_drops_an_assertion_is_still_flagged() {
     assert_eq!(kinds(&data, "findings"), removed(4));
     assert_eq!(kinds(&data, "cleared"), vec![]);
 }
+
+#[test]
+fn a_contains_literal_cut_down_to_one_word_is_still_flagged() {
+    let test = NEW_TEST.replace(
+        "contains(\"1 conflict prevented\")",
+        "contains(\"conflict\")",
+    );
+    assert_ne!(test, NEW_TEST);
+    let data = run_diff(&base(), &head_with(&test), true)
+        .data
+        .expect("a report");
+    assert_eq!(kinds(&data, "findings"), removed(1));
+    assert_eq!(kinds(&data, "cleared"), removed(2));
+}
+
+const OLD_JSON_LIB: &str =
+    "pub fn report() -> serde_json::Value {\n    serde_json::json!({\"sessions\": 1})\n}\n";
+const NEW_JSON_LIB: &str = "pub fn report() -> serde_json::Value {\n    serde_json::json!({\"sessions\": 1, \"summary\": {\"total\": 1}})\n}\n";
+const OLD_JSON_TEST: &str = "#[test]\nfn report() {\n    assert_eq!(\n        app::report(),\n        json!({\n            \"sessions\": 1,\n        })\n    );\n}\n";
+
+fn json_case(lib: &str, test: &str) -> Value {
+    let base = files! {
+        "Cargo.toml" => CARGO,
+        "src/lib.rs" => OLD_JSON_LIB,
+        "tests/report.rs" => OLD_JSON_TEST,
+    };
+    let head = files! {
+        "Cargo.toml" => CARGO,
+        "src/lib.rs" => lib,
+        "tests/report.rs" => test,
+    };
+    run_diff(&base, &head, true).data.expect("a report")
+}
+
+fn report_removed(n: usize) -> Vec<(String, String)> {
+    vec![
+        (
+            "removed_assertion".to_string(),
+            "tests/report.rs".to_string()
+        );
+        n
+    ]
+}
+
+#[test]
+fn an_expected_object_extended_with_a_key_production_adds_is_cleared() {
+    let test = OLD_JSON_TEST.replace(
+        "            \"sessions\": 1,\n",
+        "            \"sessions\": 1,\n            \"summary\": {\"total\": 1},\n",
+    );
+    let data = json_case(NEW_JSON_LIB, &test);
+    assert_eq!(kinds(&data, "findings"), vec![]);
+    assert_eq!(kinds(&data, "cleared"), report_removed(1));
+}
+
+#[test]
+fn an_expected_object_extended_with_a_key_production_does_not_add_is_still_flagged() {
+    let test = OLD_JSON_TEST.replace(
+        "            \"sessions\": 1,\n",
+        "            \"sessions\": 1,\n            \"other\": {\"total\": 1},\n",
+    );
+    assert_eq!(
+        kinds(&json_case(NEW_JSON_LIB, &test), "findings"),
+        report_removed(1)
+    );
+}
+
+#[test]
+fn an_expected_object_that_loses_a_key_is_still_flagged() {
+    let base_test = OLD_JSON_TEST.replace(
+        "            \"sessions\": 1,\n",
+        "            \"sessions\": 1,\n            \"summary\": {\"total\": 1},\n",
+    );
+    let base = files! {
+        "Cargo.toml" => CARGO,
+        "src/lib.rs" => NEW_JSON_LIB,
+        "tests/report.rs" => base_test,
+    };
+    let head = files! {
+        "Cargo.toml" => CARGO,
+        "src/lib.rs" => OLD_JSON_LIB,
+        "tests/report.rs" => OLD_JSON_TEST,
+    };
+    let data = run_diff(&base, &head, true).data.expect("a report");
+    assert_eq!(kinds(&data, "findings"), report_removed(1));
+}
+
+#[test]
+fn an_extended_object_in_a_loosened_assertion_is_still_flagged() {
+    let test = "#[test]\nfn report() {\n    assert_ne!(\n        app::report(),\n        json!({\n            \"sessions\": 1,\n            \"summary\": {\"total\": 1},\n        })\n    );\n}\n";
+    assert_eq!(
+        kinds(&json_case(NEW_JSON_LIB, test), "findings"),
+        report_removed(1)
+    );
+}
