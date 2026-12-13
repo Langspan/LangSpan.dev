@@ -220,14 +220,18 @@ Usage: langspan --help
                                  --submit hands reviewed commit IDs to a supervised
                                  landing and prints its durable receipt path.
                                  No landing without the coordinator (ADR 0054)
-  ship BRANCH COMMIT... [--remote NAME] [--root DIR]
+  ship BRANCH COMMIT... [--pr --title TEXT --body-file FILE [--base BRANCH]]
+       [--remote NAME] [--root DIR]
                                  Put your own commits (oldest first) on your pull-
                                  request BRANCH without touching your checkout:
                                  cherry-picked in memory onto the remote's BRANCH, or
                                  its default branch when BRANCH is new, and pushed as
                                  a fast-forward. Never forced, never to the default
                                  branch. On a conflict nothing is pushed and the paths
-                                 are named (exit 1)
+                                 are named (exit 1). With --pr, opens the pull request
+                                 for BRANCH on GitHub through gh (or updates title and
+                                 body of the open one), prints its number and URL, and
+                                 never merges; --base defaults to the default branch
   ship BRANCH --sync [--remote NAME] [--root DIR]
                                  Merge the remote's default branch into its BRANCH in
                                  memory and push the merge, as for ship
