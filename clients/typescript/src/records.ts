@@ -244,6 +244,7 @@ export interface Swarm {
   members: SwarmMember[];
   started: Stamp;
   stopped: boolean;
+  headless?: boolean;
   terminal?: SwarmTerminal;
   ended?: SwarmEnd;
   ledger?: LedgerTask[];

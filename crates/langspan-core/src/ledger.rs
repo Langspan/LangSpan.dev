@@ -104,10 +104,13 @@ fn membership<'a>(state: &'a State, by: &str) -> Result<(&'a Swarm, bool), CoreE
         )
     };
     let session = current_session(state, by).map_err(|_| outside())?;
-    if session.headless || state.activity.get(by).is_some_and(|a| a.ended) {
+    if state.activity.get(by).is_some_and(|a| a.ended) {
         return Err(outside());
     }
     let swarm = swarm::live_in(state, &session.workspace_id).ok_or_else(outside)?;
+    if session.headless != swarm.headless || (session.headless && sessions::finished(state, by)) {
+        return Err(outside());
+    }
     let member = swarm
         .members
         .iter()

@@ -6,6 +6,7 @@ use crate::*;
 mod add;
 mod end;
 mod handoff;
+mod headless;
 mod notices;
 mod rebind;
 pub(crate) use add::expired_requests;
@@ -204,6 +205,8 @@ pub struct Swarm {
     pub workspace_id: String,
     pub members: Vec<SwarmMember>,
     pub started: Stamp,
+    #[serde(default, skip_serializing_if = "crate::is_false")]
+    pub headless: bool,
     pub stopped: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<SwarmTerminal>,
@@ -344,7 +347,18 @@ fn reserve(
             waiting: None,
         })
         .collect();
-    Ok(Swarm {
+    Ok(new_swarm(swarm_id, workspace, started, members, false))
+}
+
+fn new_swarm(
+    swarm_id: &str,
+    workspace: &str,
+    started: Stamp,
+    members: Vec<SwarmMember>,
+    headless: bool,
+) -> Swarm {
+    Swarm {
+        headless,
         pending_notices: Vec::new(),
         session_exit_notices: BTreeMap::new(),
         notice_sequence: 0,
@@ -358,7 +372,7 @@ fn reserve(
         ended: None,
         ledger: Vec::new(),
         claim_history_by_task: BTreeMap::new(),
-    })
+    }
 }
 
 impl Swarm {
@@ -383,6 +397,7 @@ impl Swarm {
             workspace_id: self.workspace_id.clone(),
             members: self.members.clone(),
             started: self.started,
+            headless: self.headless,
             stopped: self.stopped,
             terminal: self.terminal.clone(),
             ended: self.ended.clone(),
@@ -437,6 +452,14 @@ impl Swarm {
 /// use the same transitions. An invalid event cannot partly change a swarm.
 fn next(state: &State, event: &Event) -> Result<Swarm, CoreError> {
     let id = match event {
+        Event::HeadlessMemberJoined {
+            swarm_id,
+            session_id,
+            lead,
+            at,
+        } => {
+            return headless::join(state, swarm_id, session_id, *lead, *at);
+        }
         Event::SwarmStarted {
             swarm_id,
             workspace_id,
@@ -467,6 +490,18 @@ fn next(state: &State, event: &Event) -> Result<Swarm, CoreError> {
 }
 
 fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), CoreError> {
+    if swarm.headless
+        && !matches!(
+            event,
+            Event::SwarmMemberExited {
+                reason: Some(SwarmExitReason::SessionEnded),
+                ..
+            } | Event::SwarmEnded { .. }
+                | Event::SwarmStopped { .. }
+        )
+    {
+        return Err(invalid("A headless swarm has no panes."));
+    }
     if !swarm.running()
         && !matches!(event, Event::SwarmStopped { .. })
         && (swarm.stopped
@@ -724,6 +759,9 @@ pub(crate) fn decide_swarm(
             at,
             wall_ms: wall_time(state, at),
         },
+        Command::SwarmHeadless { session_id, start } => {
+            headless::event(state, session_id, start.as_deref(), at)?
+        }
         Command::SwarmStart {
             swarm_id,
             workspace_id,

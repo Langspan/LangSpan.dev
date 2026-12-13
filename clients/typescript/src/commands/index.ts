@@ -3,6 +3,7 @@ import type {
   TaskAddCommand,
   TaskUpdateCommand,
   TaskListCommand,
+  SwarmHeadlessCommand,
   SwarmStartCommand,
   SwarmAddCommand,
   SwarmEndCommand,
@@ -314,6 +315,7 @@ export type Command =
   | TaskAddCommand
   | TaskUpdateCommand
   | TaskListCommand
+  | SwarmHeadlessCommand
   | SwarmStartCommand
   | SwarmAddCommand
   | SwarmEndCommand

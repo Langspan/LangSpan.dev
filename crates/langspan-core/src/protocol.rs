@@ -79,6 +79,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("subscriptions", None),
     ("swarm_add", None),
     ("swarm_end", None),
+    ("swarm_headless", None),
     ("swarm_observations", None),
     ("swarm_pane_watcher", None),
     ("swarm_wait_source", None),
