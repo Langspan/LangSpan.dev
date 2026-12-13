@@ -2,7 +2,7 @@ use std::{fs, io, path::Path};
 
 use ratatui::{Terminal, backend::TestBackend};
 
-use super::{App, Proof, Relation, State, Wait, fixtures, render};
+use langspan::tui::{App, Proof, Relation, State, Wait, fixtures, render};
 
 const STORY: [(&str, u16, &str); 10] = [
     ("01-welcome", 1400, "Set up your workspace"),
@@ -46,55 +46,61 @@ const STORY: [(&str, u16, &str); 10] = [
 ];
 
 fn scene(beat: usize) -> App {
-    let mut workers = Vec::new();
-    if beat >= 3 {
-        for (id, name) in ["Claude Code", "Codex", "Grok Build", "Antigravity"]
-            .into_iter()
-            .enumerate()
-        {
+    let workers = if beat < 3 {
+        Vec::new()
+    } else {
+        let [mut claude, mut codex, mut grok, antigravity] = [
+            (0, "Claude Code"),
+            (1, "Codex"),
+            (2, "Grok Build"),
+            (3, "Antigravity"),
+        ]
+        .map(|(id, name)| {
             let mut worker = fixtures::worker(id, id % 3, State::Moving, 0, 1200 + id * 250);
             worker.name = name;
             worker.proofs.clear();
-            workers.push(worker);
-        }
+            worker
+        });
         if (4..=6).contains(&beat) {
-            workers[2].file = workers[0].file;
-            workers[2].wait = Some(Wait {
+            grok.file = claude.file;
+            grok.wait = Some(Wait {
                 owner: 0,
                 relation: Relation::SameFile,
             });
-            workers[2].state = State::Waiting;
-            workers[2].tokens_per_min = 0;
+            grok.state = State::Waiting;
+            grok.tokens_per_min = 0;
         }
         if (5..=6).contains(&beat) {
-            workers[1].wait = Some(Wait {
+            codex.wait = Some(Wait {
                 owner: 0,
                 relation: Relation::Uses("UnixMs"),
             });
-            workers[1].state = State::Waiting;
-            workers[1].tokens_per_min = 0;
+            codex.state = State::Waiting;
+            codex.tokens_per_min = 0;
         }
         if beat >= 7 {
-            workers[0].stage = 2;
-            workers[0].file = "core/review.rs";
-            workers[0].symbol = None;
-            workers[2].file = "core/clock.rs";
+            claude.stage = 2;
+            claude.file = "core/review.rs";
+            claude.symbol = None;
+            grok.file = "core/clock.rs";
         }
         if beat >= 8 {
-            workers[0].stage = 4;
+            claude.stage = 4;
             for command in ["cargo fmt --check", "cargo test --lib"] {
-                workers[0].proofs.push(Proof {
+                claude.proofs.push(Proof {
                     command,
                     passed: true,
                 });
             }
         }
         if beat == 9 {
-            workers[0].state = State::Settled;
-            workers[0].tokens_per_min = 0;
+            claude.state = State::Settled;
+            claude.tokens_per_min = 0;
         }
-    }
-    let mut fixture = fixtures::fixture("swarm-start", 18, usize::from(beat == 9), 0, workers);
+        vec![claude, codex, grok, antigravity]
+    };
+    let usage = if workers.is_empty() { 0 } else { 18 };
+    let mut fixture = fixtures::fixture("swarm-start", usage, usize::from(beat == 9), 0, workers);
     if beat >= 7 {
         fixture.past_collisions = 2;
         fixture.summary.collisions_avoided_today = 2;
@@ -107,38 +113,39 @@ fn scene(beat: usize) -> App {
         ..App::default()
     };
     if app.expanded {
-        app.selection = app
-            .visible()
-            .iter()
-            .position(|&id| id == 1)
-            .expect("Codex on Map");
+        app.selection = app.visible().iter().position(|&id| id == 1).unwrap_or(0);
     }
     app
 }
 
-pub fn snapshot(terminal: &mut Terminal<TestBackend>, app: &App) -> String {
-    terminal.draw(|frame| render(frame, app)).unwrap();
+pub(super) fn snapshot(terminal: &mut Terminal<TestBackend>, app: &App) -> io::Result<String> {
+    terminal.draw(|frame| render(frame, app))?;
     let buf = terminal.backend().buffer();
     let mut text = String::new();
     for y in 0..buf.area.height {
-        let row: String = (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect();
+        let row: String = (0..buf.area.width)
+            .filter_map(|x| buf.cell((x, y)))
+            .map(|cell| cell.symbol())
+            .collect();
         text.push_str(row.trim_end());
         text.push('\n');
     }
-    text
+    Ok(text)
 }
 
-pub fn dump(dir: &Path) -> io::Result<()> {
+pub(super) fn dump(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let mut playback =
         String::from("set -eu\nprintf '\\033[?25l'\ntrap \"printf '\\033[?25h'\" EXIT\n");
     for (beat, (name, millis, caption)) in STORY.iter().enumerate() {
         let app = scene(beat);
         for (w, h) in [(80, 24), (120, 36)] {
-            let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
-            let screen = snapshot(&mut terminal, &app);
+            let mut terminal = Terminal::new(TestBackend::new(w, h))?;
+            let screen = snapshot(&mut terminal, &app)?;
             let mut lines: Vec<_> = screen.lines().collect();
-            lines[h as usize - 1] = caption;
+            if let Some(last) = lines.last_mut() {
+                *last = caption;
+            }
             fs::write(dir.join(format!("{name}-{w}x{h}.txt")), lines.join("\n"))?;
         }
         playback.push_str(&format!(

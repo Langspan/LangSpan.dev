@@ -1,9 +1,11 @@
 use std::fs;
 
+#[path = "../src/tui/demo.rs"]
+mod demo;
 #[path = "support/scratch.rs"]
 mod scratch;
 
-use langspan::tui::{App, demo, fixtures};
+use langspan::tui::{App, fixtures};
 use ratatui::{Terminal, backend::TestBackend};
 
 #[test]
@@ -52,7 +54,7 @@ fn fixture_headers_and_daily_totals_match_at_three_sizes() {
             };
             for (w, h) in [(80, 24), (120, 36), (160, 48)] {
                 let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
-                let text = demo::snapshot(&mut term, &app);
+                let text = demo::snapshot(&mut term, &app).unwrap();
                 if w <= 120
                     && let Some(dir) = std::env::var_os("LANGSPAN_DEMO_DIR")
                 {
