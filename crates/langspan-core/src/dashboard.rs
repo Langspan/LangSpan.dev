@@ -589,6 +589,34 @@ fn agents(state: &State, now_ms: u64) -> (Vec<AgentRow>, Vec<Touch>) {
     (rows, touches)
 }
 
+pub(crate) fn local_agent_state(
+    state: &State,
+    session: &crate::Session,
+    now_ms: u64,
+    editing: bool,
+) -> AgentState {
+    let id = &session.session_id;
+    let liveness = state.session_liveness.get(id).map(|l| l.status);
+    let active_age_ms = state
+        .activity
+        .get(id)
+        .filter(|a| a.generation == state.generation)
+        .map(|a| now_ms.saturating_sub(a.last_seen_ms()));
+    if session.generation != state.generation {
+        AgentState::EarlierRun
+    } else if liveness == Some(LivenessStatus::Exited) {
+        AgentState::Exited
+    } else if state.activity.get(id).is_some_and(|a| a.ended) {
+        AgentState::Ended
+    } else if editing {
+        AgentState::Editing
+    } else if active_age_ms.is_some_and(|age| crate::replying::working(state, id, age)) {
+        AgentState::Active
+    } else {
+        AgentState::Idle
+    }
+}
+
 fn push_local_agents(
     state: &State,
     now_ms: u64,
@@ -622,19 +650,7 @@ fn push_local_agents(
         let active_age_ms = activity
             .filter(|a| a.generation == state.generation)
             .map(|a| now_ms.saturating_sub(a.last_seen_ms()));
-        let state_now = if session.generation != state.generation {
-            AgentState::EarlierRun
-        } else if liveness == Some(LivenessStatus::Exited) {
-            AgentState::Exited
-        } else if activity.is_some_and(|a| a.ended) {
-            AgentState::Ended
-        } else if !editing.is_empty() {
-            AgentState::Editing
-        } else if active_age_ms.is_some_and(|age| crate::replying::working(state, id, age)) {
-            AgentState::Active
-        } else {
-            AgentState::Idle
-        };
+        let state_now = local_agent_state(state, session, now_ms, !editing.is_empty());
         let (host, prefix) = host_and_prefix(id);
         let identity = format!("local:{id}");
         let group = overlap_group(state, &session.workspace_id);
