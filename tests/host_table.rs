@@ -10,6 +10,24 @@ fn every_vendor_includes_hermes() {
 }
 
 #[test]
+fn each_id_names_its_own_vendor() {
+    let pairs = [
+        ("claude-code", Vendor::ClaudeCode),
+        ("codex", Vendor::Codex),
+        ("cursor", Vendor::Cursor),
+        ("antigravity", Vendor::Antigravity),
+        ("hermes", Vendor::Hermes),
+    ];
+    for (id, vendor) in pairs {
+        assert_eq!(Vendor::from_name(id), Some(vendor), "{id}");
+        assert_eq!(vendor.name(), id, "{vendor:?}");
+    }
+    assert_eq!(Vendor::ClaudeCode.display_name(), "Claude Code");
+    assert_eq!(Vendor::Codex.display_name(), "Codex");
+    assert_eq!(Vendor::from_name("grok"), None);
+}
+
+#[test]
 fn gemini_cli_no_longer_resolves() {
     assert_eq!(display_name("gemini-cli"), None);
     assert_eq!(display_name("gemini"), None);

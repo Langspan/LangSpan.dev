@@ -28,13 +28,20 @@ pub enum Hooks {
 }
 
 pub struct HostRow {
+    vendor: Option<Vendor>,
     pub id: &'static str,
     pub display_name: &'static str,
     pub hooks: Hooks,
 }
 
-const fn row(id: &'static str, display_name: &'static str, hooks: Hooks) -> HostRow {
+const fn row(
+    vendor: Option<Vendor>,
+    id: &'static str,
+    display_name: &'static str,
+    hooks: Hooks,
+) -> HostRow {
     HostRow {
+        vendor,
         id,
         display_name,
         hooks,
@@ -45,12 +52,37 @@ const fn row(id: &'static str, display_name: &'static str, hooks: Hooks) -> Host
 /// native hooks install with `--hosts claude-code` (#1505). Hermes hooks are
 /// per profile (ADR 0053), so it stays out of `Vendor::ALL`.
 pub const HOST_TABLE: [HostRow; 6] = [
-    row(super::CLAUDE_CODE_SOURCE, "Claude Code", Hooks::Reliable),
-    row(super::CODEX_SOURCE, "Codex", Hooks::Reliable),
-    row(super::CURSOR_SOURCE, "Cursor", Hooks::Native),
-    row(super::ANTIGRAVITY_SOURCE, "Antigravity", Hooks::Native),
-    row(super::HERMES_SOURCE, "Hermes", Hooks::PerProfile),
-    row("grok", "Grok Build", Hooks::Native),
+    row(
+        Some(Vendor::ClaudeCode),
+        super::CLAUDE_CODE_SOURCE,
+        "Claude Code",
+        Hooks::Reliable,
+    ),
+    row(
+        Some(Vendor::Codex),
+        super::CODEX_SOURCE,
+        "Codex",
+        Hooks::Reliable,
+    ),
+    row(
+        Some(Vendor::Cursor),
+        super::CURSOR_SOURCE,
+        "Cursor",
+        Hooks::Native,
+    ),
+    row(
+        Some(Vendor::Antigravity),
+        super::ANTIGRAVITY_SOURCE,
+        "Antigravity",
+        Hooks::Native,
+    ),
+    row(
+        Some(Vendor::Hermes),
+        super::HERMES_SOURCE,
+        "Hermes",
+        Hooks::PerProfile,
+    ),
+    row(None, "grok", "Grok Build", Hooks::Native),
 ];
 
 pub fn display_name(id: &str) -> Option<&'static str> {
@@ -107,14 +139,14 @@ impl Vendor {
     };
 
     const fn row(self) -> &'static HostRow {
-        let [claude_code, codex, cursor, antigravity, hermes, _grok] = &HOST_TABLE;
-        match self {
-            Self::ClaudeCode => claude_code,
-            Self::Codex => codex,
-            Self::Cursor => cursor,
-            Self::Antigravity => antigravity,
-            Self::Hermes => hermes,
+        let mut rows: &[HostRow] = &HOST_TABLE;
+        while let [row, rest @ ..] = rows {
+            if matches!(row.vendor, Some(vendor) if vendor as u8 == self as u8) {
+                return row;
+            }
+            rows = rest;
         }
+        panic!("every vendor has a host table row");
     }
 
     pub const fn name(self) -> &'static str {
