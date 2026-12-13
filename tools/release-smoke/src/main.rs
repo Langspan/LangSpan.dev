@@ -316,6 +316,7 @@ fn perf(args: &[String]) -> Result<ExitCode, String> {
             None => perf::default_ceilings(),
         },
         runs,
+        clock: perf::Clock::Wall,
     })?;
     let lines = perf::render(&measured.rows);
     print!("{lines}");
