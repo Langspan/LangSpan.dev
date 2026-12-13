@@ -50,16 +50,38 @@ fn process_observations_do_not_grant_renew_or_reattach_and_only_an_exit_releases
         assert_eq!(state.intents(), before.intents());
         assert_eq!(state.workspaces(), before.workspaces());
     }
-    run(
+    let outcome = run(
         &mut state,
         "exited",
         probe("exited", 42, "boot-start-1"),
         40,
     );
+    assert_eq!(
+        serde_json::to_value(outcome).unwrap()["type"],
+        "session_liveness"
+    );
     assert_eq!(record(&state)["status"], "exited");
+    assert_eq!(record(&state)["observed_at_ms"], 40);
+    assert_eq!(record(&state)["generation"], 1);
     assert_eq!(state.sessions(), before.sessions());
+    assert_eq!(state.workspaces(), before.workspaces());
     assert_eq!(state.leases()["lease"].status, LeaseStatus::Completed);
     assert_eq!(state.leases()["lease"].expires_at_ms, 1010);
+}
+
+#[test]
+fn an_exit_seen_before_any_binding_releases_nothing_and_ends_nothing() {
+    let mut state = ready();
+    let before = state.clone();
+    let decision = decide(&state, &probe("exited", 42, "boot-start-1"), "first", 20);
+    let [Event::SessionLivenessObserved { .. }] = decision.events.as_slice() else {
+        panic!("expected only the observation: {decision:?}");
+    };
+    run(&mut state, "first", probe("exited", 42, "boot-start-1"), 20);
+    assert_eq!(record(&state)["status"], "exited");
+    assert_eq!(state.leases(), before.leases());
+    assert_eq!(state.sessions(), before.sessions());
+    assert_eq!(state.workspaces(), before.workspaces());
 }
 
 #[test]

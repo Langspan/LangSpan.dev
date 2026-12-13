@@ -366,12 +366,24 @@ fn a_headless_session_ends_with_its_host(
     name: &str,
     vendor: &str,
     extra: &[&str],
-    event: fn(&str) -> Value,
+    event: fn(&str, &str) -> Value,
 ) {
     let f = Fixture::new();
+    for args in [&["init", "-q"][..], &["add", "."], &["commit", "-qm", "start"]] {
+        support::git(&f.root(), args);
+    }
     f.prompt(BOB, "Take over what the other session left");
     let bob = format!("claude-code.{BOB}");
-    let mut host = hooked_host(&f, name, vendor, extra, &event(f.root().to_str().unwrap()));
+    let root = f.root().to_str().unwrap().to_owned();
+    let args = |phase: &'static str| {
+        let mut args = extra.to_vec();
+        if vendor == "antigravity" {
+            args.extend(["--event", phase]);
+        }
+        args
+    };
+    let start = event(&root, "SessionStart");
+    let mut host = hooked_host(&f, name, vendor, &args("SessionStart"), &start);
     let adopt = |id: &str, from: &str| {
         f.call(
             id,
@@ -415,6 +427,19 @@ fn a_headless_session_ends_with_its_host(
         )
         .outcome
     };
+    for (phase, wanted) in [("PreToolUse", "admitted"), ("PostToolUse", "observed")] {
+        if phase == "PostToolUse" {
+            fs::write(f.root().join("a.txt"), "goodbye\n").unwrap();
+        }
+        let mut hook = support::hook_command(&f.state_dir(), vendor, "work", &f.root(), &args(phase));
+        let output = support::hook_output(&mut hook, &event(&root, phase));
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let line: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+        assert!(
+            line["coverage"].as_str().unwrap().starts_with(wanted),
+            "{name} {phase}: {stderr}"
+        );
+    }
     let leased = Instant::now();
     let held = admit("held", &session);
     assert!(matches!(held, Outcome::Admitted { .. }), "{held:?}");
@@ -447,11 +472,23 @@ fn a_headless_session_ends_with_its_host(
         leased.elapsed() < Duration::from_secs(60),
         "the lease lapsed first"
     );
-    let adopted = adopt("late", &session);
-    assert!(
-        matches!(adopted, Outcome::Adopted { recorded: true, .. }),
-        "{adopted:?}"
-    );
+    let cli = |args: &[&str]| -> Value {
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .arg("--state-dir")
+            .arg(f.state_dir())
+            .args(args)
+            .args(["--session", &bob, "--root", &root, "--json"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{name} {args:?}: {output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let report = cli(&["adopt", &session, "--request-id", "late"]);
+    assert_eq!(report["paths"], json!(["a.txt"]), "{name}: {report}");
+    let mine = cli(&["status", "--mine"]);
+    let owned = |file: &Value| file["path"] == "a.txt" && file["owner"] == "mine";
+    assert!(mine["files"].as_array().unwrap().iter().any(owned), "{name}: {mine}");
 }
 
 #[test]
@@ -460,9 +497,15 @@ fn a_headless_antigravity_session_ends_when_its_host_exits() {
     a_headless_session_ends_with_its_host(
         "antigravity",
         "antigravity",
-        &["--event", "SessionStart"],
-        |root| {
-            let text = include_str!("../fixtures/antigravity-constructed/session-start.json");
+        &[],
+        |root, phase| {
+            let text = match phase {
+                "SessionStart" => {
+                    include_str!("../fixtures/antigravity-constructed/session-start.json")
+                }
+                "PreToolUse" => include_str!("../fixtures/antigravity-constructed/pre-replace.json"),
+                _ => include_str!("../fixtures/antigravity-constructed/post-replace.json"),
+            };
             serde_json::from_str(&text.replace("/work/demo", root)).unwrap()
         },
     );
@@ -475,9 +518,22 @@ fn a_headless_claude_code_or_grok_session_ends_when_its_host_exits() {
         ("claude", &[][..]),
         ("grok-1.0.104", &["--caller", "grok"][..]),
     ] {
-        a_headless_session_ends_with_its_host(name, "claude-code", extra, |root| {
-            json!({"session_id": ALICE, "cwd": root, "hook_event_name": "SessionStart",
-                   "source": "startup"})
+        a_headless_session_ends_with_its_host(name, "claude-code", extra, |root, phase| {
+            let path = format!("{root}/a.txt");
+            let mut event = json!({"session_id": ALICE, "cwd": root, "hook_event_name": phase});
+            match phase {
+                "SessionStart" => event["source"] = json!("startup"),
+                _ => {
+                    event["tool_name"] = json!("Edit");
+                    event["tool_use_id"] = json!("edit-1");
+                    event["tool_input"] =
+                        json!({"file_path": path, "old_string": "hello", "new_string": "goodbye"});
+                }
+            }
+            if phase == "PostToolUse" {
+                event["tool_response"] = json!({"filePath": path});
+            }
+            event
         });
     }
 }
