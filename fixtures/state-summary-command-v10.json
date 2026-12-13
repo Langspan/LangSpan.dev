@@ -1,1 +1,1 @@
-{"version":10,"request_id":"summary-1","command":{"op":"state_summary","root":"/app","from_ms":100}}
+{"version":10,"request_id":"summary-1","command":{"op":"state_summary","root":"/app","from_ms":100},"capabilities":["state_summary"]}

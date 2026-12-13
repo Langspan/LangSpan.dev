@@ -681,16 +681,21 @@ fn watch_exits_successfully_when_the_snapshot_reader_closes() {
         "snapshot"
     );
     drop(reader);
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if let Some(status) = child.child().try_wait().unwrap() {
-            assert_eq!(status.code(), Some(0));
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "watch still polling after stdout closed"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let started = Instant::now();
+    let status = support::wait_for(
+        "watch to exit after stdout closes",
+        Duration::from_secs(5),
+        || {
+            child
+                .child()
+                .try_wait()
+                .unwrap()
+                .ok_or_else(|| "still running".into())
+        },
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "watch still polling after stdout closed"
+    );
+    assert_eq!(status.code(), Some(0));
 }
