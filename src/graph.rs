@@ -1400,7 +1400,10 @@ mod review_regressions {
                 "src/store.rs",
                 "pub(crate) fn inside(a: u8) -> u8 { a }\npub fn open(a: u8) {}\n",
             ),
-            ("src/lib.py", "def outer():\n    def inner():\n        pass\n"),
+            (
+                "src/lib.py",
+                "def outer():\n    def inner():\n        pass\n",
+            ),
             ("README.md", "# store\n"),
         ];
         pass(&dir, &mut index, &fixture);
@@ -1436,7 +1439,10 @@ mod review_regressions {
             .execute("UPDATE symbols SET exported = 1 WHERE name = 'inside'", [])
             .unwrap();
         pass(&dir, &mut index, &fixture);
-        assert!(exported(&index, "inside"), "a current index is not parsed again");
+        assert!(
+            exported(&index, "inside"),
+            "a current index is not parsed again"
+        );
     }
 
     #[test]
