@@ -85,6 +85,15 @@ pub fn pattern_check(root: &str, uses: &Uses, rule: &PatternRule) -> Outcome {
     Ok((failures, improvements))
 }
 
+pub(crate) fn has_embedded_line_break(line: &str) -> bool {
+    line.chars().any(|c| {
+        matches!(
+            c,
+            '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    })
+}
+
 fn bad_two_col_row(table: &str, line_number: usize, line: &str) -> String {
     format!(
         "{table}:{line_number}: expected `PATH\\tN`, tab-separated (use tabs, not spaces); got {}",
@@ -98,7 +107,8 @@ fn rewrite_two_col(
     counts: &BTreeMap<String, usize>,
 ) -> Result<String, String> {
     let mut out = String::new();
-    for (number, line) in py::splitlines(raw).into_iter().enumerate() {
+    for (number, raw_line) in raw.split_inclusive('\n').enumerate() {
+        let line = raw_line.strip_suffix('\n').unwrap_or(raw_line);
         if py::strip(line).is_empty() || line.starts_with('#') {
             out.push_str(line);
             out.push('\n');
@@ -108,7 +118,7 @@ fn rewrite_two_col(
         let [path, cap] = fields[..] else {
             return Err(bad_two_col_row(table, number + 1, line));
         };
-        if !py::is_digits(cap) {
+        if !py::is_digits(cap) || has_embedded_line_break(line) {
             return Err(bad_two_col_row(table, number + 1, line));
         }
         let new = cap
@@ -163,7 +173,7 @@ pub fn git(root: &str, args: &[&str]) -> Option<String> {
         .then(|| py::universal_newlines(String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
-pub fn land_refs(root: &str) -> [String; 2] {
+pub fn land_target(root: &str) -> (String, String) {
     let config =
         read_text(&std::path::Path::new(root).join(".langspan/land.json")).unwrap_or_default();
     let field = |name: &str, default: &str| {
@@ -177,7 +187,11 @@ pub fn land_refs(root: &str) -> [String; 2] {
             .unwrap_or(default)
             .to_string()
     };
-    let (remote, onto) = (field("remote", "origin"), field("onto", "main"));
+    (field("remote", "origin"), field("onto", "main"))
+}
+
+pub fn land_refs(root: &str) -> [String; 2] {
+    let (remote, onto) = land_target(root);
     [
         format!("refs/langspan/land/{remote}/{onto}"),
         format!("refs/remotes/{remote}/{onto}"),
@@ -218,12 +232,31 @@ fn added_lines(root: &str, base: &str) -> BTreeMap<String, HashSet<usize>> {
     added
 }
 
-fn comparison_bases(root: &str) -> Vec<String> {
-    let mut targets: Vec<String> = std::env::var("LANGSPAN_GATE_BASE")
+fn resolve_base(root: &str, target: &str) -> Option<String> {
+    git(root, &["merge-base", "HEAD", target])
+        .or_else(|| {
+            git(
+                root,
+                &[
+                    "rev-parse",
+                    "--verify",
+                    "-q",
+                    &format!("{target}^{{commit}}"),
+                ],
+            )
+        })
+        .map(|b| py::strip(&b).to_string())
+        .filter(|b| !b.is_empty())
+}
+
+fn comparison_base(root: &str) -> Option<String> {
+    if let Some(explicit) = std::env::var("LANGSPAN_GATE_BASE")
         .ok()
         .filter(|base| !base.is_empty())
-        .into_iter()
-        .collect();
+    {
+        return resolve_base(root, &explicit);
+    }
+    let mut targets = Vec::new();
     if let Some(upstream) = git(root, &["rev-parse", "--verify", "-q", "@{upstream}"])
         .map(|u| py::strip(&u).to_string())
         .filter(|u| !u.is_empty())
@@ -231,39 +264,21 @@ fn comparison_bases(root: &str) -> Vec<String> {
         targets.push(upstream);
     }
     targets.extend(land_refs(root));
-    let mut bases = Vec::new();
-    for target in targets {
-        let resolved = git(root, &["merge-base", "HEAD", &target])
-            .or_else(|| {
-                git(
-                    root,
-                    &[
-                        "rev-parse",
-                        "--verify",
-                        "-q",
-                        &format!("{target}^{{commit}}"),
-                    ],
-                )
-            })
-            .map(|b| py::strip(&b).to_string())
-            .filter(|b| !b.is_empty());
-        if let Some(sha) = resolved
-            && !bases.contains(&sha)
-        {
-            bases.push(sha);
-        }
-    }
-    bases
+    targets
+        .into_iter()
+        .find_map(|target| resolve_base(root, &target))
 }
 
 pub fn new_sites_with_base(
     root: &str,
     files: &BTreeMap<String, Vec<usize>>,
 ) -> (Vec<String>, bool) {
-    let bases = comparison_bases(root);
-    let has_base = !bases.is_empty();
+    let base = comparison_base(root);
+    let has_base = base.is_some();
     let mut since = vec!["HEAD".to_string()];
-    since.extend(bases);
+    if let Some(base) = base {
+        since.push(base);
+    }
     let mut out: Vec<String> = Vec::new();
     for rev in since {
         let added = added_lines(root, &rev);

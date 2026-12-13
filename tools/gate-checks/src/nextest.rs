@@ -153,7 +153,7 @@ impl Parser<'_> {
     fn comment(&mut self) -> Option<()> {
         if self.peek() == Some('#') {
             while let Some(ch) = self.peek() {
-                if ch == '\n' {
+                if ch == '\n' || (ch == '\r' && self.c.get(self.pos + 1) == Some(&'\n')) {
                     break;
                 }
                 if (ch < ' ' && ch != '\t') || ch == '\u{7f}' {
@@ -536,5 +536,21 @@ binary(/^(solo)$/)
         assert_eq!(filters::toml_filters(bad), None);
         let err = test_budgets::override_filter_strings(bad).unwrap_err();
         assert!(err.contains("line 3") && err.contains("filter ="), "{err}");
+    }
+
+    #[test]
+    fn crlf_comments_parse_and_bare_cr_in_comment_is_rejected() {
+        let crlf = "# CI\r\n[profile.default] # def\r\nslow-timeout = \"60s\" # lim\r\n[[profile.default.overrides]]\r\nfilter = \"binary(/^(a)$/) & test(=x)\" # ov\r\nslow-timeout = { period = \"5s\", terminate-after = 1 }\r\n";
+        assert_eq!(
+            filters::toml_filters(crlf),
+            Some(vec!["binary(/^(a)$/) & test(=x)".to_string()])
+        );
+        assert_eq!(
+            test_budgets::override_filter_strings(crlf),
+            Ok(vec!["binary(/^(a)$/) & test(=x)".to_string()])
+        );
+        let bare_cr = "# bad\rcomment\n[profile.default]\nslow-timeout = \"60s\"\n";
+        assert_eq!(filters::toml_filters(bare_cr), None);
+        assert!(test_budgets::override_filter_strings(bare_cr).is_err());
     }
 }

@@ -1,4 +1,4 @@
-use super::common::Outcome;
+use super::common::{Outcome, has_embedded_line_break};
 use crate::py::{self, read_text, repr, write_text};
 use crate::source::Source;
 use crate::ws::Workspace;
@@ -141,13 +141,14 @@ fn load_counts(root: &str) -> Result<Rows, String> {
         return Ok(rows);
     }
     for (number, line) in read_text(&table)?.split_inclusive('\n').enumerate() {
-        let fields: Vec<&str> = line
-            .strip_suffix('\n')
-            .unwrap_or(line)
-            .split('\t')
-            .collect();
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let fields: Vec<&str> = body.split('\t').collect();
         let at = format!("{RESTRICTED}:{}", number + 1);
-        if fields.len() != 3 || !APIS.contains(&fields[0]) || !py::is_digits(fields[2]) {
+        if fields.len() != 3
+            || !APIS.contains(&fields[0])
+            || !py::is_digits(fields[2])
+            || has_embedded_line_break(body)
+        {
             return Err(bad_row(number + 1, line));
         }
         let (api, path, count) = (fields[0], fields[1], fields[2].parse::<i64>().unwrap_or(0));
@@ -219,7 +220,8 @@ fn rewrite_table(
     found: &BTreeMap<(String, String), Vec<usize>>,
 ) -> Result<String, String> {
     let mut out = String::new();
-    for (number, line) in py::splitlines(raw).into_iter().enumerate() {
+    for (number, raw_line) in raw.split_inclusive('\n').enumerate() {
+        let line = raw_line.strip_suffix('\n').unwrap_or(raw_line);
         if py::strip(line).is_empty() || line.starts_with('#') {
             out.push_str(line);
             out.push('\n');
@@ -229,6 +231,9 @@ fn rewrite_table(
         let [api, path, count] = fields[..] else {
             return Err(bad_row(number + 1, line));
         };
+        if !APIS.contains(&api) || !py::is_digits(count) || has_embedded_line_break(line) {
+            return Err(bad_row(number + 1, line));
+        }
         let have = found
             .get(&(api.to_string(), path.to_string()))
             .map_or(0, Vec::len);
