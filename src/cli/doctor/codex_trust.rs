@@ -1,7 +1,7 @@
 use crate::ids::sha256;
 use crate::install;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -34,7 +34,7 @@ fn event_key(event: &str) -> String {
 }
 
 fn hook_hash(event: &str, group: &Value, hook: &Value) -> String {
-    let timeout = hook["timeout"].as_u64();
+    let timeout = hook.get("timeout").and_then(Value::as_u64);
     let timeout = match event {
         "session_end" | "interrupt" => timeout.unwrap_or(1).clamp(1, 3),
         _ => timeout.unwrap_or(600).max(1),
@@ -42,17 +42,19 @@ fn hook_hash(event: &str, group: &Value, hook: &Value) -> String {
     let command = if cfg!(windows) {
         hook.get("commandWindows")
             .or_else(|| hook.get("command_windows"))
-            .unwrap_or(&hook["command"])
+            .or_else(|| hook.get("command"))
     } else {
-        &hook["command"]
+        hook.get("command")
     };
-    let mut handler = json!({
-        "type": "command", "command": command, "timeout": timeout,
-        "async": hook["async"].as_bool().unwrap_or(false)
-    });
+    let mut handler = Map::new();
+    handler.insert("type".into(), "command".into());
+    handler.insert("command".into(), command.cloned().unwrap_or(Value::Null));
+    handler.insert("timeout".into(), timeout.into());
+    let asynchronous = hook.get("async").and_then(Value::as_bool).unwrap_or(false);
+    handler.insert("async".into(), asynchronous.into());
     for field in ["onFailure", "statusMessage"] {
-        if !hook[field].is_null() {
-            handler[field] = hook[field].clone();
+        if let Some(value) = hook.get(field).filter(|v| !v.is_null()) {
+            handler.insert(field.into(), value.clone());
         }
     }
     if matches!(
@@ -62,19 +64,22 @@ fn hook_hash(event: &str, group: &Value, hook: &Value) -> String {
             | "session_start"
             | "user_prompt_submit"
             | "subagent_start"
-    ) && let Some(limit) = hook["additionalContextLimit"].as_u64()
+    ) && let Some(limit) = hook.get("additionalContextLimit").and_then(Value::as_u64)
         && limit != 2500
     {
-        handler["additionalContextLimit"] = limit.into();
+        handler.insert("additionalContextLimit".into(), limit.into());
     }
-    let mut identity = json!({"event_name": event, "hooks": [handler]});
+    let mut identity = Map::new();
+    identity.insert("event_name".into(), event.into());
+    identity.insert("hooks".into(), json!([handler]));
     if !matches!(
         event,
         "stop" | "user_prompt_submit" | "interrupt" | "pre_model_request" | "post_model_request"
-    ) && let Some(matcher) = group["matcher"].as_str()
+    ) && let Some(matcher) = group.get("matcher").and_then(Value::as_str)
     {
-        identity["matcher"] = matcher.into();
+        identity.insert("matcher".into(), matcher.into());
     }
+    let mut identity = Value::Object(identity);
     identity.sort_all_objects();
     format!(
         "sha256:{}",
@@ -90,10 +95,13 @@ pub(super) fn problem(
     ours: impl Fn(&Value) -> bool,
 ) -> Option<String> {
     let mut entries = Vec::new();
-    for (event, groups) in settings["hooks"].as_object()? {
+    for (event, groups) in settings.get("hooks")?.as_object()? {
         let event_key = event_key(event);
         for (g, group) in groups.as_array().into_iter().flatten().enumerate() {
-            for (h, hook) in group["hooks"].as_array().into_iter().flatten().enumerate() {
+            let Some(hooks) = group.get("hooks").and_then(Value::as_array) else {
+                continue;
+            };
+            for (h, hook) in hooks.iter().enumerate() {
                 if ours(hook) {
                     entries.push((
                         event,
