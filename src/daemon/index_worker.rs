@@ -311,6 +311,50 @@ fn prune_index(
     }
 }
 
+fn run_prune(
+    index: &mut crate::graph::Index,
+    scans: &mut std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
+    next_retain: &mut Instant,
+    prune: PruneJob,
+) {
+    let succeeded = prune_index(index, scans, &prune);
+    if succeeded && !prune.live.is_empty() {
+        *next_retain = Instant::now() + RETAIN_EVERY;
+    }
+    if let Some(reply) = prune.reply {
+        let _ = reply.try_send(PruneResult {
+            forget: prune.forget,
+            succeeded,
+        });
+    }
+}
+
+fn retain_if_due(
+    index: &mut crate::graph::Index,
+    scans: &mut std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
+    next_retain: &mut Instant,
+    live: &[String],
+) {
+    if Instant::now() < *next_retain {
+        return;
+    }
+    let succeeded = prune_index(
+        index,
+        scans,
+        &PruneJob {
+            live: live.to_vec(),
+            forget: Vec::new(),
+            reply: None,
+        },
+    );
+    *next_retain = Instant::now()
+        + if succeeded {
+            RETAIN_EVERY
+        } else {
+            Duration::from_secs(60)
+        };
+}
+
 /// The index's single writer. It only ever reads working trees and its
 /// own file; what it learns reaches coordination state as a request to
 /// the state owner, like any other client's.
@@ -361,16 +405,7 @@ pub(super) fn index_worker(
         };
         let job = match work {
             IndexWork::Prune(prune) => {
-                let succeeded = prune_index(&mut index, &mut scans, &prune);
-                if succeeded && !prune.live.is_empty() {
-                    next_retain = Instant::now() + RETAIN_EVERY;
-                }
-                if let Some(reply) = prune.reply {
-                    let _ = reply.try_send(PruneResult {
-                        forget: prune.forget,
-                        succeeded,
-                    });
-                }
+                run_prune(&mut index, &mut scans, &mut next_retain, prune);
                 continue;
             }
             IndexWork::Update(job) => job,
@@ -378,23 +413,7 @@ pub(super) fn index_worker(
         if super::unix::retired(&job.of.root) {
             continue;
         }
-        if Instant::now() >= next_retain {
-            let succeeded = prune_index(
-                &mut index,
-                &mut scans,
-                &PruneJob {
-                    live: job.live.clone(),
-                    forget: Vec::new(),
-                    reply: None,
-                },
-            );
-            next_retain = Instant::now()
-                + if succeeded {
-                    RETAIN_EVERY
-                } else {
-                    Duration::from_secs(60)
-                };
-        }
+        retain_if_due(&mut index, &mut scans, &mut next_retain, &job.live);
         let deadline = Instant::now() + Duration::from_secs(2);
         let of = &job.of;
         match index.update(
