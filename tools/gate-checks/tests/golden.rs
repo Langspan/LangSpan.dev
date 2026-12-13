@@ -398,7 +398,7 @@ golden! {
     planted_exec_mode_cases_match_the_python_reference: "ratchets_exec_modes.cases", 19;
     planted_indexing_cases_match_the_python_reference: "ratchets_indexing.cases", 27;
     planted_interface_cases_match_the_python_reference: "ratchets_interface.cases", 10;
-    planted_io_and_clock_cases_match_the_python_reference: "ratchets_io_and_clock.cases", 69;
+    planted_io_and_clock_cases_match_the_python_reference: "ratchets_io_and_clock.cases", 74;
     planted_lib_alias_cases_match_the_python_reference: "ratchets_lib_aliases.cases", 8;
     planted_namespace_cases_match_the_python_reference: "ratchets_namespaces.cases", 252;
     planted_slice_cases_match_the_python_reference: "ratchets_planted_slices.cases", 47;

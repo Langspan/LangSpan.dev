@@ -505,8 +505,8 @@ fn deadline() {
 blob 91 raw 52
 fn wall() { let _ = std::time::SystemTime::now(); }
 
-blob 92 raw 216
-FAILED: src/a.rs:2: SystemTime::now count 1 exceeds allowlist 0. Use Instant or crate::time::clock::now_ms for deadlines, and crate::store::wall_now_ms for ages shown to people
+blob 92 raw 306
+FAILED: src/a.rs:2: wall-clock call count 1 exceeds allowlist 0. Use langspan::time::clock::BootMs::now() for deadlines and elapsed time on this machine, UnixMs::now() for Unix time shown to people or persisted, and Store::anchored_now_ms to compare with event times
 ratchets: 1 failed, 0 can be tightened
 
 blob 93 raw 65
@@ -514,7 +514,7 @@ blob 93 raw 65
 mod tests { fn t() { let _ = SystemTime::now(); } }
 
 blob 94 raw 266
-improved: scripts/ratchets/wall-clock.tsv: src/a.rs has 0 SystemTime::now uses, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
+improved: scripts/ratchets/wall-clock.tsv: src/a.rs has 0 wall-clock call uses, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
 ratchets: 0 failed, 1 can be tightened
 
 blob 95 raw 35
@@ -529,16 +529,16 @@ blob 97 raw 14
 fn clean() {}
 
 blob 98 raw 493
-improved: scripts/ratchets/wall-clock.tsv: src/a.rs has 1 SystemTime::now uses, allowlist 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
-improved: scripts/ratchets/wall-clock.tsv: src/b.rs has 0 SystemTime::now uses, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
+improved: scripts/ratchets/wall-clock.tsv: src/a.rs has 1 wall-clock call uses, allowlist 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
+improved: scripts/ratchets/wall-clock.tsv: src/b.rs has 0 wall-clock call uses, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
 ratchets: 0 failed, 2 can be tightened
 
 blob 99 raw 78
 fn d() { let _ = (SystemTime::now(), SystemTime::now(), SystemTime::now()); }
 
-blob 100 raw 467
-improved: scripts/ratchets/wall-clock.tsv: src/b.rs has 0 SystemTime::now uses, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
-FAILED: src/a.rs:1, src/a.rs:1, src/a.rs:1: SystemTime::now count 3 exceeds allowlist 2. Use Instant or crate::time::clock::now_ms for deadlines, and crate::store::wall_now_ms for ages shown to people
+blob 100 raw 557
+improved: scripts/ratchets/wall-clock.tsv: src/b.rs has 0 wall-clock call uses, allowlist 1; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
+FAILED: src/a.rs:1, src/a.rs:1, src/a.rs:1: wall-clock call count 3 exceeds allowlist 2. Use langspan::time::clock::BootMs::now() for deadlines and elapsed time on this machine, UnixMs::now() for Unix time shown to people or persisted, and Store::anchored_now_ms to compare with event times
 ratchets: 1 failed, 1 can be tightened
 
 blob 101 raw 31
@@ -550,6 +550,25 @@ src/a.rs	2
 blob 103 raw 24
 # wall clock
 src/a.rs	1
+
+blob 104 raw 41
+fn wall() {
+    let _ = wall_now_ms();
+}
+
+blob 105 raw 49
+fn wall() {
+    let _ = std::time::UNIX_EPOCH;
+}
+
+blob 106 raw 43
+fn wall() {
+    let _ = clock::now_ms();
+}
+
+blob 107 raw 266
+improved: scripts/ratchets/wall-clock.tsv: src/a.rs has 1 wall-clock call uses, allowlist 2; run `cargo run --release --locked --manifest-path tools/gate-checks/Cargo.toml -- ratchets --tighten scripts/ratchets/wall-clock.tsv`
+ratchets: 0 failed, 1 can be tightened
 
 case ratchets tree
 dir crates
@@ -1620,7 +1639,9 @@ file - 1 crates/core/Cargo.toml
 file - 2 crates/core/src/lib.rs
 file - 90 src/a.rs
 file - 5 src/lib.rs
-file - 91 src/store.rs
+dir src/time
+file - 2 src/time.rs
+file - 91 src/time/clock.rs
 arg 6
 arg 7
 code 1
@@ -1640,7 +1661,9 @@ dir scripts/ratchets
 file - 78 scripts/ratchets/wall-clock.tsv
 file - 90 src/a.rs
 file - 5 src/lib.rs
-file - 91 src/store.rs
+dir src/time
+file - 2 src/time.rs
+file - 91 src/time/clock.rs
 arg 6
 arg 7
 code 0
@@ -1660,7 +1683,9 @@ dir scripts/ratchets
 file - 78 scripts/ratchets/wall-clock.tsv
 file - 93 src/a.rs
 file - 5 src/lib.rs
-file - 91 src/store.rs
+dir src/time
+file - 2 src/time.rs
+file - 91 src/time/clock.rs
 arg 6
 arg 7
 code 0
@@ -1790,6 +1815,91 @@ dir scripts/ratchets
 file - 103 scripts/ratchets/wall-clock.tsv
 file - 96 src/a.rs
 file - 97 src/b.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 8
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 104 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 92
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 105 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 92
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 106 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 1
+stdout 92
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+dir scripts
+dir scripts/ratchets
+file - 102 scripts/ratchets/wall-clock.tsv
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+file - 104 src/a.rs
+file - 5 src/lib.rs
+arg 6
+arg 7
+code 0
+stdout 107
+stderr 2
+end
+case ratchets tree
+dir crates
+dir src
+file - 0 Cargo.toml
+dir crates/core
+dir crates/core/src
+file - 1 crates/core/Cargo.toml
+file - 2 crates/core/src/lib.rs
+dir src/time
+file - 2 src/time.rs
+file - 104 src/time/other.rs
 file - 5 src/lib.rs
 arg 6
 arg 7

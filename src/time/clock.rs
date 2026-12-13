@@ -29,13 +29,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Unix-epoch wall time in milliseconds, zero before the epoch.
 ///
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// use langspan::time::clock::{BootMs, UnixMs};
 /// let _ = UnixMs::now() - BootMs::now();
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UnixMs(u64);
 
+/// Milliseconds since boot, restarting at zero on reboot. Never compare with wall time
+/// or another machine's clock.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BootMs(u64);
 
@@ -96,6 +98,12 @@ impl UnixMs {
     }
 }
 
+/// The wall clock in Unix milliseconds; 0 if it reads before the epoch.
+pub fn wall_now_ms() -> u64 {
+    UnixMs::now().as_millis()
+}
+
+/// Returns the anchor's wall time for this boot reading, or the current wall time without an anchor.
 pub fn anchored_wall(anchor: Option<ClockAnchor>, boot: BootMs) -> UnixMs {
     anchor.map_or_else(UnixMs::now, |anchor| UnixMs(anchor.wall(boot.as_millis())))
 }

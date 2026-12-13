@@ -417,10 +417,10 @@ pub fn tighten_scripts_owners(root: &str) -> Result<(), String> {
 }
 
 pub const WALL_CLOCK_RULE: PatternRule = PatternRule {
-    owners: &["src/store.rs"],
+    owners: &["src/time/"],
     table: Some(WALL_CLOCK),
-    label: "SystemTime::now",
-    fix: "Use Instant or crate::time::clock::now_ms for deadlines, and crate::store::wall_now_ms for ages shown to people",
+    label: "wall-clock call",
+    fix: "Use langspan::time::clock::BootMs::now() for deadlines and elapsed time on this machine, UnixMs::now() for Unix time shown to people or persisted, and Store::anchored_now_ms to compare with event times",
 };
 
 pub const STDOUT_RULE: PatternRule = PatternRule {
@@ -431,7 +431,7 @@ pub const STDOUT_RULE: PatternRule = PatternRule {
 };
 
 fn wall_clock_re() -> &'static crate::py::Re {
-    re!(r"\bSystemTime\s*::\s*now\s*\(")
+    re!(r"\b(?:SystemTime\s*::\s*now\s*\(|UNIX_EPOCH\b|wall_now_ms\s*\(|clock\s*::\s*now_ms\s*\()")
 }
 
 fn stdout_re() -> &'static crate::py::Re {

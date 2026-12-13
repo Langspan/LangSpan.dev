@@ -4,7 +4,8 @@
 //! receipts, and published only after commit. Receipts retain original outcomes;
 //! replay validity is calculated from the current recovered state.
 
-use crate::time::clock::{BootMs, UnixMs, anchored_wall};
+pub use crate::time::clock::wall_now_ms;
+use crate::time::clock::{BootMs, anchored_wall};
 use faults::{FaultPoint, Faults, StoreEnv};
 use langspan_core::{
     ClockAnchor, Command, Event, LeaseStatus, Outcome, Route, State, TODAY_EVENTS, apply, decide,
@@ -19,11 +20,6 @@ use std::time::{Duration, Instant};
 /// names another checkout. Admission reads it back from the state.
 pub const IDENTITY_CHANGED: &str =
     "Git identity changed since the previous scan; register the replacement as a new workspace";
-
-/// The wall clock in Unix milliseconds; 0 if it reads before the epoch.
-pub fn wall_now_ms() -> u64 {
-    UnixMs::now().as_millis()
-}
 
 pub(crate) fn anchored_now_ms(anchor: Option<ClockAnchor>) -> u64 {
     anchored_wall(anchor, BootMs::now()).as_millis()
