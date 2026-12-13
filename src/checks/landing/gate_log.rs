@@ -1,3 +1,4 @@
+use crate::git::oid::Oid;
 use crate::{Error, fs::local};
 use std::{
     collections::VecDeque,
@@ -22,10 +23,7 @@ fn run_time(id: &str) -> Option<SystemTime> {
     parts.next()?.parse::<u32>().ok()?;
     parts.next()?.parse::<u32>().ok()?;
     let tree = parts.next()?;
-    if parts.next().is_some()
-        || !matches!(tree.len(), 40 | 64)
-        || !tree.bytes().all(|c| c.is_ascii_hexdigit())
-    {
+    if parts.next().is_some() || !Oid::is_valid(tree) {
         return None;
     }
     UNIX_EPOCH.checked_add(Duration::from_millis(millis))

@@ -409,11 +409,9 @@ pub fn standing(
     let object = |bytes: Vec<u8>| -> Result<String, GitError> {
         let text = String::from_utf8(bytes).map_err(|_| corrupt("Git object ID is not UTF-8"))?;
         let id = text.trim_end_matches('\n');
-        if (id.len() == 40 || id.len() == 64) && id.bytes().all(|b| b.is_ascii_hexdigit()) {
-            Ok(id.to_owned())
-        } else {
-            Err(corrupt("Git did not answer with an object ID"))
-        }
+        oid::Oid::parse(id)
+            .map(String::from)
+            .map_err(|_| corrupt("Git did not answer with an object ID"))
     };
     let (status, committed) = run_with_env(
         changed,

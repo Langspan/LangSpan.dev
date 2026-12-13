@@ -14,6 +14,7 @@ pub mod ship;
 
 pub mod catch_up;
 
+use crate::git::oid::Oid;
 use crate::{git, process::group::ProcessGroup};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -32,11 +33,9 @@ fn text(root: &Path, args: &[&str], deadline: Instant) -> Result<String, String>
 }
 
 fn oid(text: String) -> Result<String, String> {
-    if matches!(text.len(), 40 | 64) && text.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        Ok(text)
-    } else {
-        Err("Git did not return an object ID".into())
-    }
+    Oid::try_from(text)
+        .map(String::from)
+        .map_err(|_| "Git did not return an object ID".into())
 }
 
 /// A branch or commit name supplied by the owner. It is passed to Git as a

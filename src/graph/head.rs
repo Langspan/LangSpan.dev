@@ -4,6 +4,7 @@
 
 use super::write::delete_for_path;
 use super::*;
+use crate::git::oid::Oid;
 use langspan_graph::{Change, FileGraph, Language, MAX_SOURCE_BYTES, SymbolKind};
 use rusqlite::{Connection, params};
 use std::{
@@ -249,7 +250,7 @@ fn head_graph(
     let Some(language) = Language::for_path(path) else {
         return Ok(None);
     };
-    if !(40..=64).contains(&object.len()) || !object.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !Oid::is_valid(object) {
         return Ok(None);
     }
     let cat_file = |args: &[&str], limit| {

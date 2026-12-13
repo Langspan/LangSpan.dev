@@ -7,6 +7,7 @@
 //! before it ever reaches a message or status field.
 
 use super::{Check, call, deciding, not_passed, shown};
+use crate::git::oid::Oid;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -318,7 +319,7 @@ fn normalize_relative_path(raw: &str) -> Option<String> {
 /// Check whether `rel_path` exists in `head`'s Git tree (or inside `root`
 /// when `head` is empty, for unit tests).
 fn path_exists_in_commit(root: &Path, head: &str, rel_path: &str, deadline: Instant) -> bool {
-    if !head.is_empty() && head.len() == 40 && head.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if Oid::is_valid(head) {
         let spec = format!("{head}:{rel_path}");
         if let Ok((status, _)) =
             crate::git::run_with_env(root, &["cat-file", "-e", &spec], &[], deadline, 64)
