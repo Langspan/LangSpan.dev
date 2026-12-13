@@ -1890,3 +1890,120 @@ fn rust_enum_variants_keep_their_declaring_enum_and_visibility() {
     assert!(variants.contains(&("Status", "Outcome::Status { value: bool }", false)));
     assert_eq!(variants.len(), 3);
 }
+
+#[test]
+fn only_bare_pub_is_exported_in_rust() {
+    let source = r#"
+pub fn open() {}
+pub(crate) fn inside() {}
+pub(super) fn parent() {}
+pub(self) fn here() {}
+pub(in crate::store) fn scoped() {}
+pub(crate) struct Ledger;
+pub(crate) enum Mode { Fast }
+pub enum Kind { Slow }
+impl Ledger {
+    pub fn total(&self) -> u32 { 0 }
+    pub(crate) fn audit(&self) {}
+}
+pub(crate) const CAP: usize = 1;
+pub(crate) trait Store {}
+pub(crate) mod inner {}
+"#;
+    let graph = extract(Language::Rust, source.as_bytes()).unwrap();
+    assert_eq!(
+        names(&graph),
+        [
+            ("open", SymbolKind::Function, true),
+            ("inside", SymbolKind::Function, false),
+            ("parent", SymbolKind::Function, false),
+            ("here", SymbolKind::Function, false),
+            ("scoped", SymbolKind::Function, false),
+            ("Ledger", SymbolKind::Type, false),
+            ("Fast", SymbolKind::Variant, false),
+            ("Mode", SymbolKind::Type, false),
+            ("Kind", SymbolKind::Type, true),
+            ("Slow", SymbolKind::Variant, true),
+            ("total", SymbolKind::Method, true),
+            ("audit", SymbolKind::Method, false),
+            ("CAP", SymbolKind::Constant, false),
+            ("Store", SymbolKind::Interface, false),
+            ("inner", SymbolKind::Module, false),
+        ]
+    );
+}
+
+#[test]
+fn a_restricted_visibility_rust_change_is_no_interface_change() {
+    let version = |source: &str| extract(Language::Rust, source.as_bytes()).unwrap();
+    let before = version(
+        "pub(crate) fn inside(a: u8) -> u8 { a }\npub(super) fn parent() {}\npub fn open(a: u8) {}\n",
+    );
+    let body = version(
+        "pub(crate) fn inside(a: u8) -> u8 { a + 1 }\npub(super) fn parent() {}\npub fn open(a: u8) {}\n",
+    );
+    assert!(diff(&before, &body).is_empty());
+    let after = version("pub(crate) fn inside(a: u16) -> u8 { 0 }\npub fn open(a: u16) {}\n");
+    let changes = diff(&before, &after);
+    assert_eq!(
+        changes
+            .iter()
+            .map(|change| change.name.as_str())
+            .collect::<Vec<_>>(),
+        ["open"],
+        "only the bare `pub` function is an interface: {changes:?}"
+    );
+    assert_eq!(
+        changes[0].change,
+        Change::SignatureChanged {
+            before: "pub fn open(a: u8)".into(),
+            after: "pub fn open(a: u16)".into(),
+        }
+    );
+}
+
+#[test]
+fn a_typescript_declaration_inside_a_body_or_a_private_member_is_not_exported() {
+    let typescript = extract(
+        Language::TypeScript,
+        b"export function outer(): number {\n  function inner(): number { return 1 }\n  const local = () => 2;\n  return inner() + local();\n}\nexport class Store {\n  get(): number { return 1 }\n  private secret(): void {}\n  #hidden(): void {}\n  protected guarded(): void {}\n}\nexport namespace Tools {\n  function internal(): void {}\n  export function shared(): void {}\n}\n",
+    )
+    .unwrap();
+    assert_eq!(
+        names(&typescript),
+        [
+            ("outer", SymbolKind::Function, true),
+            ("inner", SymbolKind::Function, false),
+            ("local", SymbolKind::Function, false),
+            ("Store", SymbolKind::Type, true),
+            ("get", SymbolKind::Method, true),
+            ("secret", SymbolKind::Method, false),
+            ("#hidden", SymbolKind::Method, false),
+            ("guarded", SymbolKind::Method, true),
+            ("Tools", SymbolKind::Module, true),
+            ("internal", SymbolKind::Function, false),
+            ("shared", SymbolKind::Function, true),
+        ]
+    );
+}
+
+#[test]
+fn a_python_function_inside_a_function_is_not_exported() {
+    let python = extract(
+        Language::Python,
+        b"def outer():\n    def inner():\n        return 1\n    class Local:\n        def run(self):\n            pass\n    return inner()\nclass Store:\n    def get(self):\n        def helper():\n            pass\n        return 1\n",
+    )
+    .unwrap();
+    assert_eq!(
+        names(&python),
+        [
+            ("outer", SymbolKind::Function, true),
+            ("inner", SymbolKind::Function, false),
+            ("Local", SymbolKind::Type, false),
+            ("run", SymbolKind::Method, false),
+            ("Store", SymbolKind::Type, true),
+            ("get", SymbolKind::Method, true),
+            ("helper", SymbolKind::Method, false),
+        ]
+    );
+}

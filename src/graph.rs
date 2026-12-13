@@ -1393,6 +1393,53 @@ mod review_regressions {
     }
 
     #[test]
+    fn an_index_from_an_older_extractor_reparses_unchanged_sources_without_notices() {
+        let (dir, mut index) = setup("extractor-upgrade");
+        let fixture = [
+            (
+                "src/store.rs",
+                "pub(crate) fn inside(a: u8) -> u8 { a }\npub fn open(a: u8) {}\n",
+            ),
+            ("src/lib.py", "def outer():\n    def inner():\n        pass\n"),
+            ("README.md", "# store\n"),
+        ];
+        pass(&dir, &mut index, &fixture);
+        index
+            .connection
+            .execute_batch(
+                "UPDATE symbols SET exported = 1;
+                 INSERT INTO baselines(workspace_id, path, name, kind, signature)
+                    VALUES ('w', 'src/store.rs', 'inside', 'function',
+                            'pub(crate) fn inside(a: u8) -> u8');
+                 DROP TABLE IF EXISTS extractor;",
+            )
+            .unwrap();
+        drop(index);
+        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
+        let notices = pass(&dir, &mut index, &fixture);
+        assert!(notices.is_empty(), "{notices:?}");
+        let exported = |index: &Index, name: &str| index.symbol("w", name, 10).unwrap()[0].exported;
+        assert!(!exported(&index, "inside") && !exported(&index, "inner"));
+        assert!(exported(&index, "open") && exported(&index, "outer"));
+        let baselines: Vec<String> = index
+            .query_all(
+                "SELECT name FROM baselines WHERE path = 'src/store.rs' ORDER BY name",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(baselines, ["open"]);
+        drop(index);
+        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
+        index
+            .connection
+            .execute("UPDATE symbols SET exported = 1 WHERE name = 'inside'", [])
+            .unwrap();
+        pass(&dir, &mut index, &fixture);
+        assert!(exported(&index, "inside"), "a current index is not parsed again");
+    }
+
+    #[test]
     fn an_index_of_the_previous_schema_is_discarded() {
         let (dir, index) = setup("schema");
         index
