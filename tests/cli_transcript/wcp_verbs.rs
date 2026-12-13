@@ -68,3 +68,73 @@ fn session_lists_and_shows_intent_and_live_leases() {
     assert_eq!(show["intent_summary"], "editing");
     assert!(output(&t, &["session", "show", "missing"], 1).contains("missing"));
 }
+
+#[test]
+fn claim_replays_admit_and_refuses_another_holder() {
+    let t = setup();
+    let id = "claude-code.a";
+    let admitted = answer(
+        &t,
+        &[
+            "admit",
+            id,
+            "src/lib.rs",
+            "--ttl-ms",
+            "60000",
+            "--request-id",
+            "alias",
+        ],
+    );
+    let claimed = answer(
+        &t,
+        &[
+            "claim",
+            "src/lib.rs",
+            "--session",
+            id,
+            "--ttl-ms",
+            "60000",
+            "--request-id",
+            "alias",
+        ],
+    );
+    assert_eq!(claimed["outcome"], admitted["outcome"]);
+    assert_eq!(claimed["replayed"], true);
+    assert_eq!(claimed["lease_valid"], true);
+    assert!(
+        output(
+            &t,
+            &[
+                "claim",
+                "src/lib.rs",
+                "--session",
+                "codex.b",
+                "--request-id",
+                "other"
+            ],
+            2
+        )
+        .contains(id)
+    );
+    assert!(output(&t, &["claim", "src/lib.rs"], 1).contains("--session"));
+}
+
+#[test]
+fn claim_shared_is_refused_without_a_coordinator() {
+    let t = Transcript::new("shared");
+    let absent = t.base.join("absent");
+    let text = output(
+        &t,
+        &[
+            "claim",
+            "src/lib.rs",
+            "--session",
+            "s",
+            "--shared",
+            "--state-dir",
+            absent.to_str().unwrap(),
+        ],
+        2,
+    );
+    assert!(text.contains("shared claims are not supported yet: LangSpan leases are exclusive"));
+}
