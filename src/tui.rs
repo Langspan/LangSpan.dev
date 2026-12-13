@@ -4,6 +4,7 @@ pub mod fixtures;
 pub(crate) mod harness;
 pub mod model;
 pub mod motion;
+pub mod shell;
 #[cfg(test)]
 mod tests;
 pub mod view;
