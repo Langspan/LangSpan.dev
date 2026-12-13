@@ -35,8 +35,8 @@ mod unix {
         graph_query, observe_elsewhere, outline_read, prepare_brief,
     };
     use super::index_worker::{
-        IndexJob, IndexWork, PruneJob, Transfer, forward_transfer, index_worker, is_transfer,
-        open_index,
+        IndexJob, IndexWork, PruneJob, PruneResult, Transfer, forward_transfer, index_worker,
+        is_transfer, open_index,
     };
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;

@@ -26,9 +26,15 @@ pub(super) struct IndexJob {
     pub(super) live: Vec<String>,
 }
 
+pub(super) struct PruneResult {
+    pub(super) forget: Vec<String>,
+    pub(super) succeeded: bool,
+}
+
 pub(super) struct PruneJob {
     pub(super) live: Vec<String>,
     pub(super) forget: Vec<String>,
+    pub(super) reply: Option<mpsc::SyncSender<PruneResult>>,
 }
 
 pub(super) enum IndexWork {
@@ -279,7 +285,7 @@ fn prune_index(
     index: &mut crate::graph::Index,
     scans: &mut std::collections::HashMap<String, (Registration, crate::graph::ScanView)>,
     prune: &PruneJob,
-) {
+) -> bool {
     if !prune.live.is_empty() {
         scans.retain(|id, _| prune.live.iter().any(|kept| kept == id));
     } else {
@@ -294,10 +300,14 @@ fn prune_index(
     } else {
         Ok(0)
     };
-    if let Err(error) = result {
-        crate::text::log_line::log_json(
-            &serde_json::json!({"level":"warn","event":"index_compaction_failed","detail":error.to_string()}),
-        );
+    match result {
+        Ok(_) => true,
+        Err(error) => {
+            crate::text::log_line::log_json(
+                &serde_json::json!({"level":"warn","event":"index_compaction_failed","detail":error.to_string()}),
+            );
+            false
+        }
     }
 }
 
@@ -351,24 +361,39 @@ pub(super) fn index_worker(
         };
         let job = match work {
             IndexWork::Prune(prune) => {
-                prune_index(&mut index, &mut scans, &prune);
-                if !prune.live.is_empty() {
+                let succeeded = prune_index(&mut index, &mut scans, &prune);
+                if succeeded && !prune.live.is_empty() {
                     next_retain = Instant::now() + RETAIN_EVERY;
+                }
+                if let Some(reply) = prune.reply {
+                    let _ = reply.try_send(PruneResult {
+                        forget: prune.forget,
+                        succeeded,
+                    });
                 }
                 continue;
             }
             IndexWork::Update(job) => job,
         };
+        if super::unix::retired(&job.of.root) {
+            continue;
+        }
         if Instant::now() >= next_retain {
-            next_retain = Instant::now() + RETAIN_EVERY;
-            prune_index(
+            let succeeded = prune_index(
                 &mut index,
                 &mut scans,
                 &PruneJob {
                     live: job.live.clone(),
                     forget: Vec::new(),
+                    reply: None,
                 },
             );
+            next_retain = Instant::now()
+                + if succeeded {
+                    RETAIN_EVERY
+                } else {
+                    Duration::from_secs(60)
+                };
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         let of = &job.of;
@@ -620,6 +645,7 @@ mod tests {
             &PruneJob {
                 live: vec!["keep".into()],
                 forget: vec!["gone".into()],
+                reply: None,
             },
         );
         assert!(scans.contains_key("keep"));
@@ -633,6 +659,7 @@ mod tests {
             &PruneJob {
                 live: Vec::new(),
                 forget: vec!["keep".into()],
+                reply: None,
             },
         );
         assert!(scans.is_empty());
