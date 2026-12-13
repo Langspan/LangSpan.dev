@@ -255,6 +255,16 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         );
     }
     match words.as_slice() {
+        ["gate", "status", rev @ ..] if rev.len() <= 1 && command.is_empty() => {
+            let root = crate::local::root_dir(&mut options)?;
+            no_unused_options(&options)?;
+            wcp::gate(
+                &state_dir,
+                &root,
+                rev.first().copied().unwrap_or("HEAD"),
+                json,
+            )
+        }
         ["release", paths @ ..] if !paths.is_empty() => {
             let session = options
                 .remove("--session")

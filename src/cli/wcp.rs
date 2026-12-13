@@ -158,3 +158,80 @@ pub(super) fn release(
     }
     Ok(0)
 }
+
+pub(super) fn gate(
+    state_dir: &Path,
+    dir: &Path,
+    rev: &str,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    use langspan::person::status_line::{self, Answer};
+    use langspan_core::{CheckResult, Command, Outcome};
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let root = langspan::git::identity(dir, deadline)?.root;
+    let resolve = |object: &str, kind: &str| -> Result<String, langspan::Error> {
+        let spec = format!("{object}^{{{kind}}}");
+        let bytes = langspan::git::output(
+            &root,
+            &["rev-parse", "--verify", "--end-of-options", &spec],
+            deadline,
+            128,
+        )
+        .map_err(|e| format!("cannot resolve {object:?} to a {kind}: {e}"))?;
+        Ok(std::str::from_utf8(&bytes)?.trim().to_owned())
+    };
+    let oid = resolve(rev, "commit")?;
+    let tree_oid = resolve(&oid, "tree")?;
+    let Answer::Line(line) = status_line::ask(state_dir, &root, 0, deadline) else {
+        return Err("cannot read workspace from coordinator".into());
+    };
+    let workspace_id = line
+        .workspace_id
+        .unwrap_or_else(|| langspan::hook::user_workspace_id(&root));
+    let command = Command::CheckStatus {
+        workspace_id,
+        tree_oid: Some(tree_oid.clone()),
+    };
+    let Outcome::Checks { checks } = langspan::cli::ask(state_dir, "read".into(), command)? else {
+        return Err("unexpected reply to check status".into());
+    };
+    let mut verdict = "none";
+    let mut receipts = Vec::new();
+    for record in checks
+        .into_iter()
+        .map(|c| c.record)
+        .filter(|r| r.tree_oid == tree_oid)
+    {
+        let result = match record.result {
+            CheckResult::Passed {} => {
+                if verdict != "fail" {
+                    verdict = "pass";
+                }
+                "pass"
+            }
+            CheckResult::Failed { .. } => {
+                verdict = "fail";
+                "fail"
+            }
+            CheckResult::Inconclusive {} => "inconclusive",
+        };
+        if !json {
+            println!(
+                "{} {} {} {}",
+                record.name, result, record.recorded_ms, record.command
+            );
+        }
+        receipts.push(json!({"name":record.name, "result":result, "recorded_ms":record.recorded_ms, "command":record.command}));
+    }
+    if json {
+        println!(
+            "{}",
+            json!({"oid":oid, "tree_oid":tree_oid, "receipts":receipts,"verdict":verdict})
+        );
+    } else {
+        println!("verdict {verdict}");
+    }
+    Ok(0)
+}

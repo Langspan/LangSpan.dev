@@ -404,6 +404,11 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| words.starts_with(&["gate", "status"]),
+        values: &["--root"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words.first() == Some(&"release"),
         values: &["--session"],
         ..Flags::NONE
