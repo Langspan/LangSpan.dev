@@ -138,3 +138,43 @@ fn claim_shared_is_refused_without_a_coordinator() {
     );
     assert!(text.contains("shared claims are not supported yet: LangSpan leases are exclusive"));
 }
+
+#[test]
+fn release_completes_whole_matching_leases_and_unblocks_peer() {
+    let t = setup();
+    let a = "claude-code.a";
+    let b = "codex.b";
+    let path = "src/lib.rs";
+    let claim = |id, paths: &[&str], req, code| {
+        let mut args = vec![
+            "claim",
+            "--session",
+            id,
+            "--ttl-ms",
+            "60000",
+            "--request-id",
+            req,
+        ];
+        args.extend_from_slice(paths);
+        output(&t, &args, code)
+    };
+    claim(a, &[path, "other"], "one", 0);
+    claim(a, &["another"], "two", 0);
+    assert!(claim(b, &[path], "busy", 2).contains(a));
+    let released = answer(&t, &["release", path, "another", "--session", a]);
+    assert_eq!(
+        released,
+        json!({"released":[{"lease_id":"one","paths":["other","src/lib.rs"]},{"lease_id":"two","paths":["another"]}]})
+    );
+    claim(b, &[path, "spare"], "free", 0);
+    let miss = output(&t, &["release", path, "--session", a], 1);
+    assert!(
+        miss.contains("no lease of claude-code.a covers src/lib.rs"),
+        "{miss}"
+    );
+    let human = output(&t, &["release", path, "--session", b], 0);
+    assert!(
+        human.contains("released lease free (also covered: spare)"),
+        "{human}"
+    );
+}
