@@ -99,6 +99,7 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 - **Notices about dependent code.** A local source index alerts related sessions when function signatures, names or references change. It matches names, not resolved types.
 - **Session-owned commits and pull requests.** `langspan commit --mine` commits only the lines attributable to that session, and `langspan ship BRANCH COMMIT... --pr` pushes those commits to a pull-request branch and opens or updates its GitHub pull request without touching the shared checkout.
 - **Promotion toward release.** `langspan promote` can prepare a tested snapshot for the default branch, subject to your GitHub checks and review rules. LangSpan can trace changes to tagged releases; your deployment system handles production.
+- **Session-owned checks.** `langspan check --mine -- COMMAND...` checks those lines in a temporary tree.
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
 - **Reusable tools and task skills.** An agent can look up a checked example of a similar task to see which files changed and which helpers it used. Claude Code also gets task skills for landing, recovering after a restart, and committing its own lines without you relaying the steps. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
 

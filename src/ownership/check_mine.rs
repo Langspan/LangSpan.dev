@@ -47,10 +47,7 @@ impl Stop {
     fn code(&self) -> u8 {
         #[cfg(unix)]
         {
-            let signal = self
-                .signals
-                .signal()
-                .unwrap_or(signal_hook::consts::SIGINT);
+            let signal = self.signals.signal().unwrap_or(signal_hook::consts::SIGINT);
             u8::try_from(128u32.saturating_add(u32::try_from(signal).unwrap_or(0))).unwrap_or(1)
         }
         #[cfg(not(unix))]
@@ -68,13 +65,15 @@ enum Waited {
 
 struct Scratch {
     index: PathBuf,
-    tree: PathBuf,
+    tree: Option<PathBuf>,
 }
 
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.index);
-        let _ = std::fs::remove_dir_all(&self.tree);
+        if let Some(tree) = &self.tree {
+            let _ = std::fs::remove_dir_all(tree);
+        }
     }
 }
 
@@ -112,12 +111,21 @@ pub fn check_mine(
         },
     );
     let name = private_name();
-    let scratch = Scratch {
+    let tree = scratch_tree(&name);
+    let mut scratch = Scratch {
         index: git_dir.join(format!("{name}.index")),
-        tree: scratch_tree(&name),
+        tree: None,
     };
-    materialize(&root, &git_dir, &head, &planned.staged, &scratch, deadline)?;
-    run_in(&scratch.tree, command, &stop)
+    materialize(
+        &root,
+        &git_dir,
+        &head,
+        &planned.staged,
+        &mut scratch,
+        &tree,
+        deadline,
+    )?;
+    run_in(&tree, command, &stop)
 }
 
 fn materialize(
@@ -125,13 +133,15 @@ fn materialize(
     git_dir: &Path,
     head: &str,
     staged: &[(super::commit_diff::FileDiff, super::commit_mine::Choice)],
-    scratch: &Scratch,
+    scratch: &mut Scratch,
+    tree: &Path,
     deadline: Instant,
 ) -> Result<(), crate::Error> {
     git_in(root, &["read-tree", head], Some(&scratch.index), deadline)?;
     stage(root, git_dir, staged, Some(&scratch.index), deadline)?;
-    create_private(&scratch.tree)?;
-    let prefix = checkout_prefix(&scratch.tree)?;
+    create_private(tree)?;
+    scratch.tree = Some(tree.to_path_buf());
+    let prefix = checkout_prefix(tree)?;
     let flags = [String::from("-c"), String::from("core.safecrlf=false")];
     git_safe(
         root,
