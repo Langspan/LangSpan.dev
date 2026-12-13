@@ -426,7 +426,7 @@ mod unix {
             request,
             &state_dir,
             (&exe, &programs, &root),
-            (&swarm_id, &roster, &hosts),
+            (&swarm_id, &roster, &hosts, env),
             &mut opened,
             notices,
         );
@@ -449,7 +449,7 @@ mod unix {
         request: &StartRequest,
         state_dir: &Path,
         (exe, programs, root): (&Path, &std::collections::BTreeMap<&str, PathBuf>, &Path),
-        (swarm_id, roster, hosts): (&str, &[SwarmReservation], &[&hosts::Host]),
+        (swarm_id, roster, hosts, env): (&str, &[SwarmReservation], &[&hosts::Host], &Env),
         opened: &mut Vec<String>,
         notices: Vec<String>,
     ) -> Result<Launched, crate::Error> {
@@ -497,6 +497,7 @@ mod unix {
             root,
             settings: &settings,
             window: &control.window_id,
+            home: env.home.as_deref(),
         };
         let mut members = Vec::new();
         let mut last = control.pane_id.clone();
@@ -538,6 +539,7 @@ mod unix {
         root: &'a Path,
         settings: &'a Path,
         window: &'a str,
+        home: Option<&'a Path>,
     }
 
     impl MemberLauncher<'_> {
@@ -548,7 +550,7 @@ mod unix {
             program: &Path,
             member: &SwarmReservation,
         ) -> Result<tmux::CreatedPane, crate::Error> {
-            let (uuid, pane) = host.pane(program, member, self.root, self.settings)?;
+            let (uuid, pane) = host.pane(program, member, self.root, self.settings, self.home)?;
             let held =
                 self.tmux
                     .hold_pane(target, self.swarm_id, self.state_dir, self.exe, uuid, pane)?;
@@ -779,6 +781,7 @@ mod unix {
             root: &root,
             settings: &settings,
             window: &terminal.window_id,
+            home: env.home.as_deref(),
         };
         for member in swarm
             .members

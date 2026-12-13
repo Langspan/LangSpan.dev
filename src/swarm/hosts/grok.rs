@@ -1,7 +1,7 @@
 use super::{Host, Joins, Lead};
-use crate::tmux;
+use crate::{install::user_install::detect, tmux};
 use langspan_core::CLAUDE_CODE_HOST;
-use std::path::Path;
+use std::{ffi::OsString, path::Path};
 
 pub(super) static GROK: Host = Host {
     id: "grok",
@@ -25,8 +25,19 @@ pub(super) static GROK: Host = Host {
     },
 };
 
+pub(super) fn pane_env(home: Option<&Path>) -> Result<Vec<(String, OsString)>, crate::Error> {
+    let home = detect::UserHome::new(home.map(Path::to_owned))?;
+    let dir = home
+        .env_path("GROK_HOME")
+        .unwrap_or_else(|| home.home.join(".grok"));
+    Ok(vec![(
+        "GROK_HOME".into(),
+        std::path::absolute(dir)?.into_os_string(),
+    )])
+}
+
 fn grok_hooks(state: &Path, home: Option<&Path>) -> Result<(), crate::Error> {
-    use crate::install::{self, Vendor, grok, user_install::detect};
+    use crate::install::{self, Vendor, grok};
 
     let home = detect::UserHome::new(home.map(Path::to_owned))?;
     let dir = grok::home(&home.home, home.env_path("GROK_HOME"));
@@ -48,12 +59,13 @@ fn grok_hooks(state: &Path, home: Option<&Path>) -> Result<(), crate::Error> {
         && install::missing_events(Vendor::ClaudeCode, &settings, ours)
             .into_iter()
             .all(|event| !grok::supports_event(event))
+        && install::stale_matchers(Vendor::ClaudeCode, &settings, ours).is_empty()
     {
         return Ok(());
     }
     let install = detect::install_command(Vendor::ClaudeCode, &home, state);
     Err(match file {
-        Some(file) => format!("Grok Build's native LangSpan hooks in {} don't send every supported event to this coordinator, so a Grok agent would not be coordinated in a swarm. Run `{install}` first.", file.display()),
+        Some(file) => format!("Grok Build's native LangSpan hooks in {} don't send every supported event and tool to this coordinator, so a Grok agent would not be coordinated in a swarm. Run `{install}` first.", file.display()),
         None => format!("Grok Build's home (~/.grok or GROK_HOME) is missing, so LangSpan has not installed its native Grok hooks. Start `grok` once, then run `{install}`."),
     }
     .into())
@@ -109,5 +121,76 @@ mod tests {
         let refused = grok_hooks(&state, Some(&home)).unwrap_err().to_string();
         assert!(refused.contains(fix), "{refused}");
         std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn grok_refuses_a_hook_file_whose_tool_matcher_is_stale() {
+        use crate::install::{Presence, UserRegistration, grok};
+        let home = std::env::temp_dir().join(format!("ls-grok-matcher-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let state = home.join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        let file = grok::hooks_path(&home.join(".grok"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let registration = UserRegistration {
+            executable: std::env::current_exe().unwrap(),
+            state_dir: state.clone(),
+            share_prompt: true,
+            presence: Presence::default(),
+            outline_reads: false,
+            usage: false,
+        };
+        let mut hooks = grok::plan(None, Some(&registration)).unwrap();
+        std::fs::write(&file, serde_json::to_vec(&hooks).unwrap()).unwrap();
+        grok_hooks(&state, Some(&home)).unwrap();
+        let group = hooks
+            .pointer_mut("/hooks/PreToolUse/0")
+            .and_then(serde_json::Value::as_object_mut)
+            .unwrap();
+        assert!(group.contains_key("matcher"));
+        group.insert("matcher".into(), "Read".into());
+        std::fs::write(&file, serde_json::to_vec(&hooks).unwrap()).unwrap();
+        let refused = grok_hooks(&state, Some(&home)).unwrap_err().to_string();
+        assert!(
+            refused.contains("langspan install --hosts claude-code --apply"),
+            "{refused}"
+        );
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_grok_pane_gets_the_grok_home_the_launcher_checked() {
+        use langspan_core::SwarmReservation;
+        let launcher = Path::new("/launcher-home");
+        let member = SwarmReservation {
+            name: "grok-2".into(),
+            host: CLAUDE_CODE_HOST.into(),
+            session_id: "claude-code.abc".into(),
+            lead: false,
+        };
+        let pane = |host: &Host| {
+            host.pane(
+                Path::new("grok"),
+                &member,
+                Path::new("."),
+                Path::new("settings"),
+                Some(launcher),
+            )
+            .unwrap()
+            .1
+            .env
+        };
+        assert_eq!(
+            pane(&GROK),
+            [
+                ("LANGSPAN_SWARM_MEMBER".into(), OsString::from("grok-2")),
+                ("GROK_HOME".into(), launcher.join(".grok").into_os_string()),
+            ]
+        );
+        assert!(
+            !pane(&super::super::CLAUDE)
+                .iter()
+                .any(|(key, _)| key == "GROK_HOME")
+        );
     }
 }
