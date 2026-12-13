@@ -81,12 +81,20 @@ fn headless_members_join_without_panes_and_compete_for_one_claim() {
     let (won, count) = send(&mut state, update(WORKER, "claim"));
     assert_eq!(count, 1);
     assert_eq!(won["tasks"][0]["owner"], WORKER);
+    let brief = json!({"op":"brief","session_id":WORKER,"max_peers":4,"deliver":false});
+    assert_eq!(
+        send(&mut state, brief).0["briefing"]["tasks"][0]["task_id"],
+        "t1"
+    );
+    let end = json!({"op":"swarm_end","swarm_id":"s","by":LEAD,"confirmed":false});
+    assert_eq!(send(&mut state, end.clone()).0["code"], "invalid_swarm");
     let (lost, count) = send(&mut state, update(PEER, "claim"));
     assert_eq!(count, 0);
     assert_eq!(lost["code"], "invalid_task");
     let mut block = update(WORKER, "block");
     block["reason"] = json!("waiting");
     assert_eq!(send(&mut state, block).1, 1);
+    assert_eq!(send(&mut state, end.clone()).0["code"], "invalid_swarm");
     assert_eq!(send(&mut state, update(WORKER, "release")).1, 1);
     assert_eq!(send(&mut state, update(PEER, "claim")).1, 1);
     let mut verify = update(PEER, "verify");
@@ -96,6 +104,10 @@ fn headless_members_join_without_panes_and_compete_for_one_claim() {
     assert_eq!(send(&mut state, update(LEAD, "done")).1, 1);
     let list = json!({"op":"task_list","session_id":WORKER});
     assert_eq!(send(&mut state, list).0["tasks"][0]["state"], "done");
+    assert_eq!(
+        send(&mut state, end).0["swarm"]["ended"]["reason"],
+        "lead_ended"
+    );
 }
 
 #[test]
