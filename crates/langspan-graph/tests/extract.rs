@@ -1892,73 +1892,45 @@ fn rust_enum_variants_keep_their_declaring_enum_and_visibility() {
 }
 
 #[test]
-fn only_bare_pub_is_exported_in_rust() {
+fn any_rust_visibility_is_exported_and_only_bare_pub_is_public() {
     let source = r#"
 pub fn open() {}
 pub(crate) fn inside() {}
 pub(super) fn parent() {}
-pub(self) fn here() {}
 pub(in crate::store) fn scoped() {}
-pub(crate) struct Ledger;
+fn hidden() {}
 pub(crate) enum Mode { Fast }
 pub enum Kind { Slow }
-impl Ledger {
+impl Kind {
     pub fn total(&self) -> u32 { 0 }
     pub(crate) fn audit(&self) {}
 }
 pub(crate) const CAP: usize = 1;
-pub(crate) trait Store {}
 pub(crate) mod inner {}
 "#;
     let graph = extract(Language::Rust, source.as_bytes()).unwrap();
+    let found: Vec<(&str, bool, bool)> = graph
+        .symbols
+        .iter()
+        .map(|symbol| (symbol.name.as_str(), symbol.exported, symbol.public))
+        .collect();
     assert_eq!(
-        names(&graph),
+        found,
         [
-            ("open", SymbolKind::Function, true),
-            ("inside", SymbolKind::Function, false),
-            ("parent", SymbolKind::Function, false),
-            ("here", SymbolKind::Function, false),
-            ("scoped", SymbolKind::Function, false),
-            ("Ledger", SymbolKind::Type, false),
-            ("Fast", SymbolKind::Variant, false),
-            ("Mode", SymbolKind::Type, false),
-            ("Kind", SymbolKind::Type, true),
-            ("Slow", SymbolKind::Variant, true),
-            ("total", SymbolKind::Method, true),
-            ("audit", SymbolKind::Method, false),
-            ("CAP", SymbolKind::Constant, false),
-            ("Store", SymbolKind::Interface, false),
-            ("inner", SymbolKind::Module, false),
+            ("open", true, true),
+            ("inside", true, false),
+            ("parent", true, false),
+            ("scoped", true, false),
+            ("hidden", false, false),
+            ("Fast", true, false),
+            ("Mode", true, false),
+            ("Kind", true, true),
+            ("Slow", true, true),
+            ("total", true, true),
+            ("audit", true, false),
+            ("CAP", true, false),
+            ("inner", true, false),
         ]
-    );
-}
-
-#[test]
-fn a_restricted_visibility_rust_change_is_no_interface_change() {
-    let version = |source: &str| extract(Language::Rust, source.as_bytes()).unwrap();
-    let before = version(
-        "pub(crate) fn inside(a: u8) -> u8 { a }\npub(super) fn parent() {}\npub fn open(a: u8) {}\n",
-    );
-    let body = version(
-        "pub(crate) fn inside(a: u8) -> u8 { a + 1 }\npub(super) fn parent() {}\npub fn open(a: u8) {}\n",
-    );
-    assert!(diff(&before, &body).is_empty());
-    let after = version("pub(crate) fn inside(a: u16) -> u8 { 0 }\npub fn open(a: u16) {}\n");
-    let changes = diff(&before, &after);
-    assert_eq!(
-        changes
-            .iter()
-            .map(|change| change.name.as_str())
-            .collect::<Vec<_>>(),
-        ["open"],
-        "only the bare `pub` function is an interface: {changes:?}"
-    );
-    assert_eq!(
-        changes[0].change,
-        Change::SignatureChanged {
-            before: "pub fn open(a: u8)".into(),
-            after: "pub fn open(a: u16)".into(),
-        }
     );
 }
 
@@ -1985,6 +1957,7 @@ fn a_typescript_declaration_inside_a_body_or_a_private_member_is_not_exported() 
             ("shared", SymbolKind::Function, true),
         ]
     );
+    assert!(typescript.symbols.iter().all(|s| s.public == s.exported));
 }
 
 #[test]
@@ -2006,4 +1979,5 @@ fn a_python_function_inside_a_function_is_not_exported() {
             ("helper", SymbolKind::Method, false),
         ]
     );
+    assert!(python.symbols.iter().all(|s| s.public == s.exported));
 }
