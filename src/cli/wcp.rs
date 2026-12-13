@@ -4,6 +4,42 @@ use serde::Serialize;
 use serde_json::json;
 use std::path::Path;
 
+pub(super) fn run(
+    state_dir: &Path,
+    words: &[&str],
+    no_command: bool,
+    options: &mut std::collections::BTreeMap<String, String>,
+    json: bool,
+) -> Result<Option<u8>, langspan::Error> {
+    use langspan::cli::options::no_unused_options;
+
+    let code = match words {
+        ["gate", "status", rev @ ..] if rev.len() <= 1 && no_command => {
+            let root = crate::local::root_dir(options)?;
+            no_unused_options(options)?;
+            gate(
+                state_dir,
+                &root,
+                rev.first().copied().unwrap_or("HEAD"),
+                json,
+            )?
+        }
+        ["release", paths @ ..] if !paths.is_empty() => {
+            let session = options
+                .remove("--session")
+                .ok_or("release requires --session ID")?;
+            no_unused_options(options)?;
+            release(state_dir, &session, paths, json)?
+        }
+        ["session", "list"] | ["session", "show", _] => {
+            no_unused_options(options)?;
+            sessions(state_dir, words.get(2).copied(), json)?
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(code))
+}
+
 fn state(state_dir: &Path) -> Result<State, langspan::Error> {
     let (state, summary) = client::status_from(state_dir, &["intents"])?;
     if summary.omitted_sessions > 0 || summary.omitted_open > 0 {
@@ -56,11 +92,7 @@ fn session_row<'a>(state: &State, s: &'a langspan_core::Session) -> SessionRow<'
     }
 }
 
-pub(super) fn sessions(
-    state_dir: &Path,
-    id: Option<&str>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
+fn sessions(state_dir: &Path, id: Option<&str>, json: bool) -> Result<u8, langspan::Error> {
     let state = state(state_dir)?;
     if let Some(id) = id {
         let session = state
@@ -105,7 +137,7 @@ pub(super) fn sessions(
     Ok(0)
 }
 
-pub(super) fn release(
+fn release(
     state_dir: &Path,
     session: &str,
     paths: &[&str],
@@ -159,12 +191,7 @@ pub(super) fn release(
     Ok(0)
 }
 
-pub(super) fn gate(
-    state_dir: &Path,
-    dir: &Path,
-    rev: &str,
-    json: bool,
-) -> Result<u8, langspan::Error> {
+fn gate(state_dir: &Path, dir: &Path, rev: &str, json: bool) -> Result<u8, langspan::Error> {
     use langspan::person::status_line::{self, Answer};
     use langspan_core::{CheckResult, Command, Outcome};
     use std::time::{Duration, Instant};

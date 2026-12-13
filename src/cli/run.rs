@@ -19,6 +19,18 @@ use std::path::PathBuf;
 #[path = "wcp.rs"]
 mod wcp;
 
+fn run_live(
+    state_dir: &std::path::Path,
+    options: &std::collections::BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    no_unused_options(options)?;
+    if json {
+        return Err("Use langspan in a terminal or langspan status --json for a snapshot.".into());
+    }
+    langspan::cli::live::run(state_dir)
+}
+
 fn run_doctor(
     state_dir: &std::path::Path,
     rest: &[&str],
@@ -255,36 +267,13 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         );
     }
     match words.as_slice() {
-        ["gate", "status", rev @ ..] if rev.len() <= 1 && command.is_empty() => {
-            let root = crate::local::root_dir(&mut options)?;
-            no_unused_options(&options)?;
-            wcp::gate(
-                &state_dir,
-                &root,
-                rev.first().copied().unwrap_or("HEAD"),
-                json,
-            )
+        words
+            if let Some(code) =
+                wcp::run(&state_dir, words, command.is_empty(), &mut options, json)? =>
+        {
+            Ok(code)
         }
-        ["release", paths @ ..] if !paths.is_empty() => {
-            let session = options
-                .remove("--session")
-                .ok_or("release requires --session ID")?;
-            no_unused_options(&options)?;
-            wcp::release(&state_dir, &session, paths, json)
-        }
-        ["session", "list"] | ["session", "show", _] => {
-            no_unused_options(&options)?;
-            wcp::sessions(&state_dir, words.get(2).copied(), json)
-        }
-        ["live"] => {
-            no_unused_options(&options)?;
-            if json {
-                return Err(
-                    "Use langspan in a terminal or langspan status --json for a snapshot.".into(),
-                );
-            }
-            langspan::cli::live::run(&state_dir)
-        }
+        ["live"] => run_live(&state_dir, &options, json),
         ["swarm", rest @ ..] => swarm::run(&state_dir, rest, &mut options, json),
         ["dashboard"] => dashboard(state_dir, options, json).await,
         ["daemon"] => daemon(state_dir, &options).await,
