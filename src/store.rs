@@ -4,6 +4,7 @@
 //! receipts, and published only after commit. Receipts retain original outcomes;
 //! replay validity is calculated from the current recovered state.
 
+use crate::time::clock::{BootMs, UnixMs, anchored_wall};
 use faults::{FaultPoint, Faults, StoreEnv};
 use langspan_core::{
     ClockAnchor, Command, Event, LeaseStatus, Outcome, Route, State, TODAY_EVENTS, apply, decide,
@@ -21,16 +22,11 @@ pub const IDENTITY_CHANGED: &str =
 
 /// The wall clock in Unix milliseconds; 0 if it reads before the epoch.
 pub fn wall_now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0)
+    UnixMs::now().as_millis()
 }
 
 pub(crate) fn anchored_now_ms(anchor: Option<ClockAnchor>) -> u64 {
-    anchor.map_or_else(wall_now_ms, |anchor| {
-        anchor.wall(crate::time::clock::now_ms())
-    })
+    anchored_wall(anchor, BootMs::now()).as_millis()
 }
 
 /// A read answer's body stops before this many bytes, leaving the rest of
@@ -541,7 +537,7 @@ impl Store {
         };
         let anchor = ClockAnchor {
             generation,
-            clock_ms: crate::time::clock::now_ms(),
+            clock_ms: BootMs::now().as_millis(),
             wall_ms: (store.wall_ms)(),
         };
         faults.at(FaultPoint::BeforeBoot)?;
@@ -1219,7 +1215,7 @@ mod tests {
 
     fn anchored_now_ms(store: &Store) -> u64 {
         let anchor = store.state.clock_anchor().unwrap();
-        anchor.wall(crate::time::clock::now_ms())
+        anchor.wall(BootMs::now().as_millis())
     }
 
     #[test]
@@ -1236,7 +1232,7 @@ mod tests {
         )
         .unwrap();
         let mut run = |id: &str, command: Command| {
-            let now = crate::time::clock::now_ms();
+            let now = BootMs::now().as_millis();
             store.execute(id, &command, &command, now).unwrap().outcome
         };
         run(
@@ -1291,7 +1287,7 @@ mod tests {
             Box::new(|| wall_now_ms() - ANCHOR_AHEAD_OF_WALL_CLOCK_MS),
         )
         .unwrap();
-        let at_ms = crate::time::clock::now_ms().saturating_sub(1_000);
+        let at_ms = BootMs::now().as_millis().saturating_sub(1_000);
         let alice = "claude-code.alice";
         for (id, command) in [
             (
@@ -1352,7 +1348,7 @@ mod tests {
         std::fs::create_dir(&directory).unwrap();
         let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
         let run = |store: &mut Store, id: &str, command: Command| {
-            let now = crate::time::clock::now_ms();
+            let now = BootMs::now().as_millis();
             let outcome = store.execute(id, &command, &command, now).unwrap().outcome;
             assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
             outcome
@@ -1445,7 +1441,7 @@ mod tests {
         std::fs::create_dir(&directory).unwrap();
         let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
         let run = |store: &mut Store, id: &str, command: Command| {
-            let now = crate::time::clock::now_ms();
+            let now = BootMs::now().as_millis();
             let outcome = store.execute(id, &command, &command, now).unwrap().outcome;
             assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
         };
@@ -1474,7 +1470,7 @@ mod tests {
         run(&mut store, "w-work-again", workspace("work"));
         run(&mut store, "s-bob", register(bob));
         let window_after_registrations_ms = anchored_now_ms(&store) + 1;
-        let usage_a_second_later_ms = crate::time::clock::now_ms() + 1000;
+        let usage_a_second_later_ms = BootMs::now().as_millis() + 1000;
         let generation = store.state.generation();
         let usage = |session: &str| Event::UsageRecorded {
             session_id: session.into(),
@@ -1528,7 +1524,7 @@ mod tests {
         let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
         store.today_events = 8;
         let run = |store: &mut Store, id: &str, command: Command| {
-            let now = crate::time::clock::now_ms();
+            let now = BootMs::now().as_millis();
             let outcome = store.execute(id, &command, &command, now).unwrap().outcome;
             assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
         };
@@ -1560,7 +1556,7 @@ mod tests {
         let filler: Vec<Event> = (0..store.today_events)
             .map(|_| Event::SessionSeen {
                 session_id: "claude-code.filler".into(),
-                at_ms: crate::time::clock::now_ms(),
+                at_ms: BootMs::now().as_millis(),
                 generation,
             })
             .collect();
@@ -1652,7 +1648,7 @@ mod tests {
         std::fs::create_dir(&directory).unwrap();
         let mut store = open_with_anchor_ahead_of_wall_clock(&directory.join("state.sqlite"));
         let run = |store: &mut Store, id: &str, command: Command| {
-            let now = crate::time::clock::now_ms();
+            let now = BootMs::now().as_millis();
             store.execute(id, &command, &command, now).unwrap();
         };
         run(
@@ -1719,7 +1715,7 @@ mod tests {
         let filler: Vec<Event> = (0..TODAY_EVENTS)
             .map(|_| Event::SessionSeen {
                 session_id: "claude-code.filler".into(),
-                at_ms: crate::time::clock::now_ms(),
+                at_ms: BootMs::now().as_millis(),
                 generation,
             })
             .collect();
@@ -1782,7 +1778,7 @@ mod tests {
         store.today_events = 4;
         store.report_history_events = 4;
         let run = |store: &mut Store, id: &str, command: Command| {
-            let now = crate::time::clock::now_ms();
+            let now = BootMs::now().as_millis();
             store.execute(id, &command, &command, now).unwrap();
         };
         run(
@@ -1830,7 +1826,7 @@ mod tests {
             .collect();
         store.commit(&history, None).unwrap();
         let anchor = store.state.clock_anchor().unwrap();
-        let from_ms = anchor.wall_ms + (crate::time::clock::now_ms() - anchor.clock_ms);
+        let from_ms = anchor.wall_ms + (BootMs::now().as_millis() - anchor.clock_ms);
         run(
             &mut store,
             "p",

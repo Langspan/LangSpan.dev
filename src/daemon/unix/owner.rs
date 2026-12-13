@@ -131,7 +131,7 @@ impl Owner {
         if let Some(job) = job {
             self.serve(clock, job);
         }
-        let now = clock.now_ms();
+        let now = clock.boot().as_millis();
         self.maintain(now);
         self.take_scan(now);
         let parts = &mut self.parts;
@@ -240,7 +240,7 @@ impl Owner {
                 registration,
                 store.state(),
                 &mut response,
-                clock.now_ms(),
+                clock.boot().as_millis(),
             );
             let messages = [
                 auto_check_message(

@@ -112,7 +112,10 @@ impl Session<'_> {
         if let Err(why) = held_once::mark(&dir, &marks, &ids.operation_id) {
             return Some(Err(format!("decision not held: {why}")));
         }
-        Some(Ok(hold(&held, crate::time::clock::now_ms())))
+        Some(Ok(hold(
+            &held,
+            crate::time::clock::BootMs::now().as_millis(),
+        )))
     }
 }
 

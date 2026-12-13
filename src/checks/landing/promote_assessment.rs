@@ -81,7 +81,7 @@ pub(super) fn assess(
     if equal {
         delivery.changes = 0;
         delivery.fixes.clear();
-        delivery.batch = Batch::new(0, None, config.max_batch, crate::shell::now_ms());
+        delivery.batch = Batch::new(0, None, config.max_batch, UnixMs::now());
         delivery.delivery = "synchronised";
     }
     let synchronised = delivery.changes == 0;
@@ -163,7 +163,7 @@ fn listing(
             since: promoted.first().cloned(),
             changes: total,
             fixes,
-            batch: Batch::new(total, oldest, ctx.config.max_batch, crate::shell::now_ms()),
+            batch: Batch::new(total, oldest, ctx.config.max_batch, UnixMs::now()),
             result: Promoted::NothingToPromote,
             line: None,
             repair: None,

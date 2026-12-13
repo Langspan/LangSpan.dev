@@ -1,5 +1,6 @@
 //! The source graph and write checks.
 
+use crate::time::clock::BootMs;
 use langspan_core::{
     BlindSpots, GraphCoverage, ImpactLevel, InflightNotice, LineRange, MapArea, MapEdge, NameRef,
     PlanEdge, PlanLive, RankReason, Rename, ScanFailure, SymbolPath, SymbolRef, WriteCheck,
@@ -177,8 +178,8 @@ pub(super) fn print_blind_spots(
         println!("No complete scan of this workspace yet: nothing is known.");
         return;
     }
-    let now = crate::time::clock::now_ms();
-    let since = |at: u64| match now.saturating_sub(at) / 1000 {
+    let now = BootMs::now();
+    let since = |at: u64| match (now - BootMs::from_millis(at)).as_secs() {
         s @ 0..=89 => format!("{s}s"),
         s @ 90..=5399 => format!("{}m", s / 60),
         s @ 5400..=129_599 => format!("{}h", s / 3600),

@@ -1,5 +1,6 @@
 use super::{LIMIT, RUNS, local};
 use crate::Error;
+use crate::time::clock::UnixMs;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::{
@@ -125,16 +126,18 @@ pub(super) fn pending(dir: &Path) -> Result<Option<PathBuf>, Error> {
                 .and_then(Value::as_u64)
                 .unwrap_or(u64::MAX),
         );
-    Ok(((unfinished(&state) && due <= crate::shell::now_ms())
-        || (!unfinished(&state) && dir.join("again").try_exists()?))
-    .then(|| {
-        state
-            .get("recovery")?
-            .get("root")?
-            .as_str()
-            .map(PathBuf::from)
-    })
-    .flatten())
+    Ok(
+        ((unfinished(&state) && UnixMs::from_millis(due) <= UnixMs::now())
+            || (!unfinished(&state) && dir.join("again").try_exists()?))
+        .then(|| {
+            state
+                .get("recovery")?
+                .get("root")?
+                .as_str()
+                .map(PathBuf::from)
+        })
+        .flatten(),
+    )
 }
 
 impl<'a> Checkpoint<'a> {
@@ -166,13 +169,8 @@ impl<'a> Checkpoint<'a> {
             } else {
                 Allowance::configured()?
             };
-            let (deadline_ms, attempts) =
-                super::journal::unfinished_bounds(&state).unwrap_or_else(|| {
-                    (
-                        crate::shell::now_ms().saturating_add(LIMIT.as_millis() as u64),
-                        0,
-                    )
-                });
+            let (deadline_ms, attempts) = super::journal::unfinished_bounds(&state)
+                .unwrap_or_else(|| ((UnixMs::now() + LIMIT).as_millis(), 0));
             Recovery::new(root.clone(), deadline_ms, attempts, allowance)
         };
         if data.root != root {
@@ -193,7 +191,7 @@ impl<'a> Checkpoint<'a> {
         let data = self.data.borrow();
         (
             RUNS.saturating_sub(data.attempts),
-            Duration::from_millis(data.deadline_ms.saturating_sub(crate::shell::now_ms())),
+            UnixMs::from_millis(data.deadline_ms) - UnixMs::now(),
         )
     }
 
@@ -255,7 +253,7 @@ impl<'a> Checkpoint<'a> {
             state.insert("decisions".into(), json!([]));
         }
         state.insert("run_id".into(), json!(self.run_id));
-        state.insert("at_ms".into(), json!(crate::shell::now_ms()));
+        state.insert("at_ms".into(), json!(UnixMs::now().as_millis()));
         state.insert(
             "reason".into(),
             json!(self.data.borrow().failure_reason.as_deref().unwrap_or(next)),

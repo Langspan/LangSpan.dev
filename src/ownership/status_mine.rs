@@ -315,6 +315,6 @@ pub(crate) fn private_name() -> String {
         "langspan-mine-{}-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-        crate::shell::now_ms()
+        crate::time::clock::UnixMs::now().as_millis()
     )
 }

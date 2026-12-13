@@ -1,4 +1,5 @@
 use super::*;
+use crate::time::clock::UnixMs;
 use serde_json::{Value, json};
 
 const RETAINED_RUNS: usize = 50;
@@ -50,7 +51,8 @@ fn start_run(dir: &Path, handed_over: bool) -> Result<String, crate::Error> {
         .checked_add(1)
         .ok_or("follower run IDs exhausted")?;
     let id = format!("{prefix}{number}");
-    let started = json!({"run_id":id,"state":state,"at_ms":crate::shell::now_ms(),"decisions":[]});
+    let started =
+        json!({"run_id":id,"state":state,"at_ms":UnixMs::now().as_millis(),"decisions":[]});
     local::replace_private(&runs, &format!("{id}.json"), &serde_json::to_vec(&started)?)?;
     for (_, path) in previous.into_iter().skip(RETAINED_RUNS - 1) {
         #[derive(serde::Deserialize)]
@@ -115,7 +117,9 @@ fn previous_hold(dir: &Path) -> Result<Option<HoldBudget>, crate::Error> {
 
 impl HoldBudget {
     fn interrupted(&self) -> bool {
-        !self.terminal && (self.deadline_ms <= crate::shell::now_ms() || self.hold_attempts >= RUNS)
+        !self.terminal
+            && (UnixMs::from_millis(self.deadline_ms) <= UnixMs::now()
+                || self.hold_attempts >= RUNS)
     }
 }
 
@@ -176,7 +180,7 @@ impl<'a> Journal<'a> {
             checkpoint: None,
             dir,
             run_id: start_run(dir, false)?,
-            deadline_ms: crate::shell::now_ms().saturating_add(LIMIT.as_millis() as u64),
+            deadline_ms: (UnixMs::now() + LIMIT).as_millis(),
             hold,
             decisions: Vec::new(),
         })
@@ -252,10 +256,7 @@ impl<'a> Journal<'a> {
             .hold
             .as_ref()
             .map_or((0, self.deadline_ms), |h| (h.hold_attempts, h.deadline_ms));
-        (
-            attempts,
-            Duration::from_millis(deadline.saturating_sub(crate::shell::now_ms())),
-        )
+        (attempts, UnixMs::from_millis(deadline) - UnixMs::now())
     }
 
     pub(super) fn record(
@@ -266,12 +267,12 @@ impl<'a> Journal<'a> {
         wait: Option<Duration>,
         next: &str,
     ) -> Result<(), crate::Error> {
-        let now = crate::shell::now_ms();
+        let now = UnixMs::now();
         let deadline = self
             .hold
             .as_ref()
             .map_or(self.deadline_ms, |h| h.deadline_ms);
-        let next_check = wait.map(|d| now.saturating_add(d.as_millis() as u64).min(deadline));
+        let next_check = wait.map(|d| (now + d).as_millis().min(deadline));
         let expired = state == "deadline";
         let terminal = expired
             || state == "synchronised"
@@ -294,7 +295,7 @@ impl<'a> Journal<'a> {
         } else {
             "open"
         };
-        let mut decision = json!({"state":state,"at_ms":now,"reason":reason,"delivery":promotion.map_or("unknown", |p| p.delivery),
+        let mut decision = json!({"state":state,"at_ms":now.as_millis(),"reason":reason,"delivery":promotion.map_or("unknown", |p| p.delivery),
             "admission":admission,"candidate":promotion.map(|p| &p.head),"evidence":promotion.map_or(&[][..],|p| &p.evidence),
             "deadline_ms":deadline,"hold_attempts":self.hold.as_ref().map(|h| h.hold_attempts),"terminal":terminal,
             "next_check_at_ms":next_check,"next":next,"recovery_owner":"repository owner"});
@@ -346,7 +347,7 @@ mod tests {
         let dir = super::super::tests::dir("newer-checkpoint");
         local::private_directory(&dir).unwrap();
         let recovery = json!({"root":dir.canonicalize().unwrap(),"destination":null,
-            "deadline_ms":crate::shell::now_ms()+60_000,"attempts":0,"candidate":null,"tree":null,
+            "deadline_ms":UnixMs::now().as_millis()+60_000,"attempts":0,"candidate":null,"tree":null,
             "pr":null,"workflow_attempts":[],"from_the_future":1});
         let state = json!({"run_id":"1","state":"running","decisions":[],"recovery":recovery});
         local::replace_private(&dir, "state.json", &serde_json::to_vec(&state).unwrap()).unwrap();

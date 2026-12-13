@@ -27,7 +27,7 @@ use crate::ids::sha256;
 #[cfg(test)]
 use crate::regions::line_keys::line_keys;
 use crate::regions::line_keys::{Lines, diff_lines, line_key};
-use crate::shell::now_ms;
+use crate::time::clock::UnixMs;
 use langspan_core::FileState;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -240,7 +240,7 @@ pub(crate) fn write_for_test(
     write_entry(
         &workspace_dir(state_dir, root),
         operation,
-        &entry_of(session, path, now_ms()),
+        &entry_of(session, path, UnixMs::now().as_millis()),
     )
     .unwrap();
 }
@@ -349,7 +349,7 @@ pub fn before_edit(state_dir: &Path, operation_id: &str, root: &Path, paths: &[S
         .collect();
     if let Ok(bytes) = serde_json::to_vec(&Before {
         files,
-        at_ms: now_ms(),
+        at_ms: UnixMs::now().as_millis(),
     }) {
         let _ = write_private(&pre_dir(state_dir), operation_id, &bytes);
     }
@@ -462,7 +462,7 @@ pub fn record(
         let entry = Entry {
             session_id: session_id.into(),
             path: path.clone(),
-            at_ms: now_ms(),
+            at_ms: UnixMs::now().as_millis(),
             after,
             lines,
             partial: false,
@@ -599,7 +599,7 @@ pub(crate) fn record_partial(
         let entry = Entry {
             session_id: session_id.clone(),
             path: path.clone(),
-            at_ms: now_ms(),
+            at_ms: UnixMs::now().as_millis(),
             after,
             lines: Some(lines.clone()),
             partial: true,
@@ -703,16 +703,16 @@ fn write_entry(directory: &Path, operation: &str, entry: &Entry) -> Result<(), S
     write_private(&directory, &name, &bytes).or_else(|_| write_private(&directory, &name, &bytes))
 }
 
-fn modified_ms(meta: &fs::Metadata) -> Option<u64> {
+fn modified_ms(meta: &fs::Metadata) -> Option<UnixMs> {
     meta.modified()
         .ok()?
         .duration_since(UNIX_EPOCH)
         .ok()
-        .map(|d| d.as_millis() as u64)
+        .map(|d| UnixMs::from_millis(d.as_millis() as u64))
 }
 
 /// Every kept entry file of a directory with its modification time.
-fn listing(directory: &Path) -> Vec<(PathBuf, u64)> {
+fn listing(directory: &Path) -> Vec<(PathBuf, UnixMs)> {
     let Ok(entries) = fs::read_dir(directory) else {
         return Vec::new();
     };
@@ -725,7 +725,7 @@ fn listing(directory: &Path) -> Vec<(PathBuf, u64)> {
 }
 
 /// Every kept entry file of a workspace, across its path directories.
-fn workspace_listing(directory: &Path) -> Vec<(PathBuf, u64)> {
+fn workspace_listing(directory: &Path) -> Vec<(PathBuf, UnixMs)> {
     let Ok(paths) = fs::read_dir(directory) else {
         return Vec::new();
     };
@@ -743,11 +743,11 @@ fn workspace_listing(directory: &Path) -> Vec<(PathBuf, u64)> {
 
 /// Drop what is older than a week, then the oldest past the count bounds.
 fn prune(state_dir: &Path, directory: &Path) {
-    let now = now_ms();
+    let now = UnixMs::now();
     let recent = fs::metadata(root(state_dir).join(".pruned"))
         .ok()
         .and_then(|m| modified_ms(&m))
-        .is_some_and(|t| now.saturating_sub(t) < PRUNE_EVERY_MS);
+        .is_some_and(|t| now - t < Duration::from_millis(PRUNE_EVERY_MS));
     if recent {
         return;
     }
@@ -759,13 +759,13 @@ fn prune(state_dir: &Path, directory: &Path) {
     ] {
         files.sort_by_key(|(_, modified)| std::cmp::Reverse(*modified));
         for (index, (path, modified)) in files.into_iter().enumerate() {
-            if index >= limit || now.saturating_sub(modified) > age {
+            if index >= limit || now - modified > Duration::from_millis(age) {
                 let _ = fs::remove_file(path);
             }
         }
     }
     for (path, modified) in listing(directory) {
-        if now.saturating_sub(modified) > DAY_MS {
+        if now - modified > Duration::from_millis(DAY_MS) {
             let _ = fs::remove_dir(path);
         }
     }
@@ -779,11 +779,11 @@ pub fn entries(state_dir: &Path, root: &Path) -> Vec<Entry> {
 /// Every entry kept for the physical workspace at `root`, and those a newer
 /// LangSpan wrote, which were skipped.
 pub(crate) fn entries_and_unread(state_dir: &Path, root: &Path) -> (Vec<Entry>, Vec<Unread>) {
-    let now = now_ms();
+    let now = UnixMs::now();
     let mut entries = Vec::new();
     let mut unread = Vec::new();
     for (path, modified) in workspace_listing(&workspace_dir(state_dir, root)) {
-        if now.saturating_sub(modified) > WEEK_MS {
+        if now - modified > Duration::from_millis(WEEK_MS) {
             continue;
         }
         match read_entry_or_unread(&path) {
@@ -804,13 +804,13 @@ pub(crate) fn entries_until(
 ) -> (Vec<Entry>, bool) {
     let mut files = workspace_listing(&workspace_dir(state_dir, root));
     files.sort_by_key(|(_, modified)| std::cmp::Reverse(*modified));
-    let now = now_ms();
+    let now = UnixMs::now();
     let mut entries = Vec::new();
     for (path, modified) in files {
         if Instant::now() >= deadline {
             return (entries, false);
         }
-        if now.saturating_sub(modified) <= WEEK_MS
+        if now - modified <= Duration::from_millis(WEEK_MS)
             && let Some(entry) = read_entry(&path)
         {
             entries.push(entry);
@@ -834,11 +834,11 @@ pub(crate) fn entries_for(state_dir: &Path, root: &Path, paths: &[String]) -> Ve
         .collect()
 }
 
-fn read_entries(files: Vec<(PathBuf, u64)>) -> Vec<Entry> {
-    let now = now_ms();
+fn read_entries(files: Vec<(PathBuf, UnixMs)>) -> Vec<Entry> {
+    let now = UnixMs::now();
     files
         .into_iter()
-        .filter(|(_, modified)| now.saturating_sub(*modified) <= WEEK_MS)
+        .filter(|(_, modified)| now - *modified <= Duration::from_millis(WEEK_MS))
         .filter_map(|(path, _)| read_entry(&path))
         .collect()
 }
@@ -1010,12 +1010,12 @@ pub(crate) fn reassign(
 }
 
 /// Replace one entry file, keeping its modification time.
-fn rewrite_entry(file: &Path, entry: &Entry, modified_ms: u64) -> Result<(), String> {
+fn rewrite_entry(file: &Path, entry: &Entry, modified: UnixMs) -> Result<(), String> {
     let bytes = serde_json::to_vec(entry).map_err(err)?;
     crate::fs::local::replace_file_with_modified(
         file,
         &bytes,
-        UNIX_EPOCH + Duration::from_millis(modified_ms),
+        UNIX_EPOCH + Duration::from_millis(modified.as_millis()),
     )
     .map_err(err)
 }
@@ -1113,7 +1113,7 @@ mod tests {
     fn an_adoption_credits_the_ended_sessions_and_its_subagents_entries_keeping_their_age() {
         let dirs = Dirs::new("reassign");
         let directory = workspace_dir(&dirs.state, &dirs.root);
-        let now = now_ms();
+        let now = UnixMs::now().as_millis();
         for (operation, session, path) in [
             ("op-1", "a", "src/one.rs"),
             ("op-2", "a.helper", "src/two.rs"),
@@ -1123,7 +1123,7 @@ mod tests {
             write_entry(&directory, operation, &entry_of(session, path, now)).unwrap();
         }
         let ages = |dirs: &Dirs| {
-            let mut ages: Vec<u64> = workspace_listing(&workspace_dir(&dirs.state, &dirs.root))
+            let mut ages: Vec<_> = workspace_listing(&workspace_dir(&dirs.state, &dirs.root))
                 .into_iter()
                 .map(|(_, modified)| modified)
                 .collect();
@@ -1163,7 +1163,7 @@ mod tests {
     fn a_write_hooks_lookup_reads_only_the_entries_of_its_own_paths() {
         let dirs = Dirs::new("lookup");
         let directory = workspace_dir(&dirs.state, &dirs.root);
-        let now = now_ms();
+        let now = UnixMs::now().as_millis();
         for index in 0..300 {
             let entry = entry_of("a", &format!("src/m{}.rs", index % 50), now);
             write_entry(&directory, &format!("op-{index}"), &entry).unwrap();
@@ -1200,7 +1200,7 @@ mod tests {
     fn a_read_until_a_deadline_stops_there_and_says_it_is_incomplete() {
         let dirs = Dirs::new("deadline");
         let directory = workspace_dir(&dirs.state, &dirs.root);
-        let now = now_ms();
+        let now = UnixMs::now().as_millis();
         for index in 0..40 {
             let entry = entry_of("a", &format!("src/m{index}.rs"), now);
             write_entry(&directory, &format!("op-{index}"), &entry).unwrap();
@@ -1224,7 +1224,7 @@ mod tests {
             "journal-workspace",
             &[&workspace.to_string_lossy()],
         ));
-        let now = now_ms();
+        let now = UnixMs::now().as_millis();
         write_private(
             &legacy,
             "e1",
@@ -1268,7 +1268,7 @@ mod tests {
     fn concurrent_journal_writes_and_rewrites_keep_mode_and_leave_no_temp_files() {
         let dirs = Dirs::new("durable");
         let directory = workspace_dir(&dirs.state, &dirs.root);
-        let now = now_ms();
+        let now = UnixMs::now().as_millis();
 
         std::thread::scope(|scope| {
             for writer in 0..4 {

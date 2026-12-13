@@ -128,7 +128,7 @@ pub(crate) fn clocks() -> (u64, u64) {
     let wall = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-    (crate::time::clock::now_ms(), wall)
+    (crate::time::clock::BootMs::now().as_millis(), wall)
 }
 
 /// Too old to send, by either clock, or from before a reboot.

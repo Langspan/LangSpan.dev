@@ -1,4 +1,5 @@
 use super::*;
+use crate::time::clock::UnixMs;
 use serde_json::{Value, json};
 
 fn held() -> Result<Promotion, crate::Error> {
@@ -17,7 +18,7 @@ fn write_run(dir: &Path, record: &Value) {
 fn restart_retains_the_outstanding_holds_deadline() {
     let dir = tests::dir("restart-obligation");
     local::private_directory(&dir).unwrap();
-    let past = crate::shell::now_ms() - 1;
+    let past = UnixMs::now().as_millis() - 1;
     let decision = json!({"run_id":"1", "state":"holding", "admission":"held", "deadline_ms":past,
         "hold_attempts":0, "terminal":false, "reason":"open trunk-red issue 7", "decisions":[]});
     let state = dir.join("state.json");
@@ -47,7 +48,7 @@ fn restart_retains_the_outstanding_holds_deadline() {
 #[test]
 fn a_hold_from_before_0_52_is_refused_in_one_line() {
     let dir = tests::dir("hold-before-0-52");
-    let state = json!({"run_id":"1","state":"holding","deadline_ms":crate::shell::now_ms()+60_000,
+    let state = json!({"run_id":"1","state":"holding","deadline_ms":UnixMs::now().as_millis()+60_000,
         "reason":"issue 7","decisions":vec![json!({"state":"holding"}); RUNS - 1]});
     write_run(&dir, &state);
     let before = std::fs::read(dir.join("state.json")).unwrap();
@@ -129,7 +130,7 @@ fn a_git_probe_timeout_keeps_the_outstanding_hold_until_its_deadline() {
 #[test]
 fn restart_counts_a_timed_out_probe_once_and_preserves_terminal_failure() {
     let dir = tests::dir("restart-probe-timeout");
-    let deadline = crate::shell::now_ms() + 60_000;
+    let deadline = UnixMs::now().as_millis() + 60_000;
     let previous = json!({"run_id":"1","state":"holding","deadline_ms":deadline,"hold_attempts":RUNS-1,
         "terminal":false,"reason":"waiting for the push proof","decisions":[]});
     write_run(&dir, &previous);

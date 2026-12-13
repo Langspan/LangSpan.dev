@@ -58,7 +58,7 @@ fn replaced_lines(
     deadline: Instant,
 ) -> Result<Vec<WrittenLines>, crate::Error> {
     let entries = crate::ownership::journal::entries_for(&config.state_dir, &config.root, paths);
-    let now_ms = crate::shell::now_ms();
+    let now_ms = crate::time::clock::UnixMs::now().as_millis();
     let mut found = Vec::new();
     for path in paths {
         if Instant::now() >= deadline {
@@ -159,7 +159,7 @@ pub(crate) fn located_files(
     let mut base = Vec::new();
     let mut regions = Vec::new();
     let mut overwrites: Vec<langspan_core::WrittenLines> = Vec::new();
-    let now_ms = crate::shell::now_ms();
+    let now_ms = crate::time::clock::UnixMs::now().as_millis();
     for key in keys {
         let Some(content) = file_content(root, key) else {
             continue;

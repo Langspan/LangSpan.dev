@@ -199,8 +199,8 @@ fn new_shell_record(
     crate::shell::Record {
         session_id,
         workspace: crate::shell::workspace_identity(root),
-        started_ms: crate::shell::now_ms(),
-        started_clock_ms: crate::time::clock::now_ms(),
+        started_ms: crate::time::clock::UnixMs::now().as_millis(),
+        started_clock_ms: crate::time::clock::BootMs::now().as_millis(),
         admitted: false,
         before,
         finished_ms: None,
@@ -445,8 +445,8 @@ impl Session<'_> {
                 };
                 let mut run = record;
                 run.checkout = checkout;
-                run.finished_ms = Some(crate::shell::now_ms());
-                run.finished_clock_ms = Some(crate::time::clock::now_ms());
+                run.finished_ms = Some(crate::time::clock::UnixMs::now().as_millis());
+                run.finished_clock_ms = Some(crate::time::clock::BootMs::now().as_millis());
                 match result {
                     Ok(changed) => {
                         run.contested =
@@ -617,7 +617,7 @@ impl Session<'_> {
     ) -> Result<CheckoutPublished, Failure> {
         if let Some(left) = &run.checkout {
             self.attach(ids)?;
-            let now = crate::time::clock::now_ms();
+            let now = crate::time::clock::BootMs::now().as_millis();
             let (ran_ms, finished_ago_ms) = run.checkout_timing(now);
             match self.call(
                 wire_id(

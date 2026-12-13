@@ -23,11 +23,12 @@
 
 use super::{Landed, Run, Target};
 use crate::checks::integrate::pick::{self, Picked};
+use crate::time::clock::UnixMs;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 const DIRECTORY: &str = "land-batch";
@@ -72,13 +73,6 @@ pub(super) struct Done {
 
 fn directory(state_dir: &Path, workspace_id: &str) -> PathBuf {
     state_dir.join(DIRECTORY).join(workspace_id)
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
-        .unwrap_or(0)
 }
 
 fn private_dir(path: &Path) -> Result<(), crate::Error> {
@@ -196,7 +190,9 @@ pub(super) fn enqueue(
     let key = super::submission::current_key(state_dir, workspace_id, &key(session, commits))?;
     let path = directory.join(format!("{key}.json"));
     let previous = read_entry(&path);
-    let queued_ms = previous.as_ref().map_or_else(now_ms, |e| e.queued_ms);
+    let queued_ms = previous
+        .as_ref()
+        .map_or_else(|| UnixMs::now().as_millis(), |e| e.queued_ms);
     let receipt = super::submission::directory(state_dir, workspace_id, &key);
     let entry = Entry {
         key: key.clone(),

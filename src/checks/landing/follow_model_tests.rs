@@ -1,4 +1,5 @@
 use super::*;
+use crate::time::clock::UnixMs;
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::fs;
@@ -80,7 +81,7 @@ impl Drop for Obligation {
 }
 
 fn future() -> u64 {
-    crate::shell::now_ms() + 60_000
+    UnixMs::now().as_millis() + 60_000
 }
 
 fn queued() -> Promotion {
@@ -148,7 +149,7 @@ fn supervisor_restart_never_probes_the_same_failed_obligation() {
 #[test]
 fn waiting_and_reconciling_past_deadline_stop_before_a_probe() {
     for state in ["waiting", "reconciling"] {
-        let fixture = Obligation::new(state, state, 100, crate::shell::now_ms() - 1);
+        let fixture = Obligation::new(state, state, 100, UnixMs::now().as_millis() - 1);
         fixture.resume(|_| panic!("late promotion probe")).unwrap();
         let record = fixture.record();
         assert_eq!(record["state"], "failed");
@@ -220,7 +221,7 @@ fn a_landing_submitted_during_a_failing_probe_gets_a_fresh_obligation() {
                     key,
                     "second",
                     "tree",
-                    crate::shell::now_ms(),
+                    UnixMs::now().as_millis(),
                 )?;
                 assert!(push::submit(&fixture.dir, &push)?);
                 return Err("first candidate failed".into());
@@ -276,7 +277,7 @@ fn deleted_worktree_leaves_a_terminal_reason_and_no_pending_probe() {
         "deleted-worktree",
         "waiting",
         100,
-        crate::shell::now_ms() - 1,
+        UnixMs::now().as_millis() - 1,
     );
     fs::remove_dir(&fixture.root).unwrap();
     let _ = fixture.resume(|_| panic!("probed absent worktree"));

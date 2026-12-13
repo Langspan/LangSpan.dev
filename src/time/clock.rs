@@ -22,10 +22,83 @@
 //! So `Instant` stops during a laptop's sleep on Linux and macOS, and this clock does
 //! not: ages shown to people, the activity, teammate and briefing horizons,
 //! and lease expiry all count a night with the lid closed.
-//!
-//! The value is time since boot. It is only ever compared with other values
-//! from this clock on this machine, never with another machine's clock and
-//! never with wall time. A reboot starts it again from zero.
+
+use langspan_core::ClockAnchor;
+use std::ops::{Add, Sub};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// Unix-epoch wall time in milliseconds, zero before the epoch.
+///
+/// ```compile_fail
+/// use langspan::time::clock::{BootMs, UnixMs};
+/// let _ = UnixMs::now() - BootMs::now();
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UnixMs(u64);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BootMs(u64);
+
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+macro_rules! millisecond_arithmetic {
+    ($clock:ty) => {
+        impl $clock {
+            pub const fn from_millis(ms: u64) -> Self {
+                Self(ms)
+            }
+
+            pub const fn as_millis(self) -> u64 {
+                self.0
+            }
+        }
+
+        impl Sub for $clock {
+            type Output = Duration;
+
+            fn sub(self, earlier: Self) -> Duration {
+                Duration::from_millis(self.0.saturating_sub(earlier.0))
+            }
+        }
+
+        impl Add<Duration> for $clock {
+            type Output = Self;
+
+            fn add(self, duration: Duration) -> Self {
+                Self(self.0.saturating_add(millis(duration)))
+            }
+        }
+
+        impl Sub<Duration> for $clock {
+            type Output = Self;
+
+            fn sub(self, duration: Duration) -> Self {
+                Self(self.0.saturating_sub(millis(duration)))
+            }
+        }
+    };
+}
+
+millisecond_arithmetic!(UnixMs);
+millisecond_arithmetic!(BootMs);
+
+impl UnixMs {
+    pub(crate) fn from_system_time(time: SystemTime) -> Option<Self> {
+        time.duration_since(UNIX_EPOCH)
+            .ok()
+            .map(|d| Self(millis(d)))
+    }
+
+    pub fn now() -> Self {
+        Self::from_system_time(SystemTime::now()).unwrap_or_default()
+    }
+}
+
+pub fn anchored_wall(anchor: Option<ClockAnchor>, boot: BootMs) -> UnixMs {
+    anchor.map_or_else(UnixMs::now, |anchor| UnixMs(anchor.wall(boot.as_millis())))
+}
 
 #[cfg(unix)]
 use rustix::time::{ClockId, clock_gettime};
@@ -43,24 +116,24 @@ pub(crate) const SOURCE: ClockId = ClockId::Monotonic;
 )))]
 compile_error!("no sleep-inclusive monotonic clock is known for this platform");
 
-/// Milliseconds since boot on the interrupt-time clock, sleep included.
-#[cfg(windows)]
-pub(crate) fn now_ms() -> u64 {
-    langspan_windows::interrupt_time_ms()
-}
+impl BootMs {
+    #[cfg(windows)]
+    pub fn now() -> Self {
+        Self(langspan_windows::interrupt_time_ms())
+    }
 
-/// Milliseconds since boot on `SOURCE`, sleep included.
-#[cfg(unix)]
-pub(crate) fn now_ms() -> u64 {
-    let now = clock_gettime(SOURCE);
-    let seconds = u64::try_from(now.tv_sec).unwrap_or(0);
-    let millis = u64::try_from(now.tv_nsec).unwrap_or(0) / 1_000_000;
-    seconds.saturating_mul(1000).saturating_add(millis)
+    #[cfg(unix)]
+    pub fn now() -> Self {
+        let now = clock_gettime(SOURCE);
+        let seconds = u64::try_from(now.tv_sec).unwrap_or(0);
+        let millis = u64::try_from(now.tv_nsec).unwrap_or(0) / 1_000_000;
+        Self(seconds.saturating_mul(1000).saturating_add(millis))
+    }
 }
 
 pub(crate) trait Clock {
     fn instant(&self) -> std::time::Instant;
-    fn now_ms(&self) -> u64;
+    fn boot(&self) -> BootMs;
 }
 
 pub(crate) struct HostClock;
@@ -70,8 +143,8 @@ impl Clock for HostClock {
         std::time::Instant::now()
     }
 
-    fn now_ms(&self) -> u64 {
-        now_ms()
+    fn boot(&self) -> BootMs {
+        BootMs::now()
     }
 }
 
@@ -155,14 +228,14 @@ mod tests {
 
     #[test]
     fn the_daemon_clock_never_goes_back() {
-        let before = now_ms();
-        let after = now_ms();
+        let before = BootMs::now().as_millis();
+        let after = BootMs::now().as_millis();
         assert!(after >= before && before > 0);
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {
             let awake = clock_gettime(ClockId::Monotonic);
             let awake_ms = u64::try_from(awake.tv_sec).unwrap() * 1000;
-            assert!(now_ms() + 1 >= awake_ms);
+            assert!(BootMs::now().as_millis() + 1 >= awake_ms);
         }
     }
 

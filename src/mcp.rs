@@ -76,7 +76,7 @@ impl McpAdapter {
                 summary.as_ref(),
                 host,
                 cwd,
-                (crate::time::clock::now_ms(), self.quiet_ms),
+                (crate::time::clock::BootMs::now().as_millis(), self.quiet_ms),
             ),
             _ => false,
         }

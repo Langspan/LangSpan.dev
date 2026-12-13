@@ -387,7 +387,10 @@ pub(crate) fn fetch_for_pass(
             }
         }
     }
-    let publications = baselines.advanced(held.into_values(), crate::time::clock::now_ms());
+    let publications = baselines.advanced(
+        held.into_values(),
+        crate::time::clock::BootMs::now().as_millis(),
+    );
     if complete {
         baselines
             .read

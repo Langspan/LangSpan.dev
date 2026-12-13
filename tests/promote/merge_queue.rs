@@ -165,7 +165,9 @@ fn terminating_a_held_follower_leaves_the_same_obligation_with_the_coordinator()
     );
     let before = wait_decision(&state, "follower", "holding");
     assert_eq!(before["recovery"]["attempts"], 1);
-    assert!(before["deadline_ms"].as_u64().unwrap() > langspan::shell::now_ms());
+    assert!(
+        before["deadline_ms"].as_u64().unwrap() > langspan::time::clock::UnixMs::now().as_millis()
+    );
     assert_ne!(follower.id(), daemon.id());
     ok(&Command::new("kill")
         .args(["-TERM", &follower.id().to_string()])
@@ -294,7 +296,7 @@ fn supervisor_replay_cannot_spend_an_exhausted_budget_or_switch_destinations() {
             .collect();
         let dir = parent.join(name);
         support::private_dir(&dir);
-        let original_deadline = langspan::shell::now_ms() + 60_000;
+        let original_deadline = langspan::time::clock::UnixMs::now().as_millis() + 60_000;
         let journal = dir.join("state.json");
         fs::write(&journal,json!({"state":"reconciling","reason":"interrupted","deadline_ms":original_deadline,
             "recovery":{"root":root,"attempts":239,"deadline_ms":original_deadline,

@@ -1608,7 +1608,7 @@ pub(super) fn check_write(
         .map(|path| (path.as_str(), journal::current_file(&of.root, path)))
         .collect();
     let entries = journal::entries_for(state_dir, &of.root, &files);
-    let wall = crate::shell::now_ms();
+    let wall = crate::time::clock::UnixMs::now().as_millis();
     let path_facts: Vec<PathFacts> = request
         .paths
         .iter()

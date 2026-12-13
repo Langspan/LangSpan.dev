@@ -11,7 +11,7 @@ pub mod text;
 
 mod ids;
 
-mod time;
+pub mod time;
 
 pub mod protocol;
 

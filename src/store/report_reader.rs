@@ -167,7 +167,7 @@ mod tests {
                 },
             ),
         ] {
-            let now = crate::time::clock::now_ms();
+            let now = crate::time::clock::BootMs::now().as_millis();
             let outcome = store.execute(id, &command, &command, now).unwrap().outcome;
             assert!(!matches!(outcome, Outcome::Error { .. }), "{outcome:?}");
         }

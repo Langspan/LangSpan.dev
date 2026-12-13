@@ -1,7 +1,7 @@
 use super::owner::{Flow, Owner, Parts};
 use super::*;
 use crate::process::{LISTING_TIMEOUT, ProcessTable};
-use crate::time::clock::Clock;
+use crate::time::clock::{BootMs, Clock};
 use langspan_core::{LivenessStatus, ProcessIdentity};
 use std::sync::{
     Mutex,
@@ -51,8 +51,8 @@ impl Clock for SimClock {
         self.at(self.ms())
     }
 
-    fn now_ms(&self) -> u64 {
-        1_000_000 + self.ms()
+    fn boot(&self) -> BootMs {
+        BootMs::from_millis(1_000_000 + self.ms())
     }
 }
 

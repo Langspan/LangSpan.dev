@@ -11,6 +11,7 @@ use super::{
     host,
     worker_commit_publisher::{self, PublishInput, PublishResponse, WorkerCommitJob},
 };
+use crate::time::clock::BootMs;
 use crate::{Error, fs::local, ids::sha256};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -566,17 +567,17 @@ fn process_wire_frame(
     if ended.load(Ordering::Acquire) {
         return PublishResponse::refused("worker-commit job has ended");
     }
-    if crate::time::clock::now_ms() >= job.expires_at_ms {
+    if BootMs::now() >= BootMs::from_millis(job.expires_at_ms) {
         return PublishResponse::refused("worker-commit job has expired");
     }
 
     let ended_flag = Arc::clone(ended);
-    let expires_at = job.expires_at_ms;
+    let expires_at = BootMs::from_millis(job.expires_at_ms);
     let live_check = move || -> Result<(), Error> {
         if ended_flag.load(Ordering::Acquire) {
             return Err("worker-commit job has ended".into());
         }
-        if crate::time::clock::now_ms() >= expires_at {
+        if BootMs::now() >= expires_at {
             return Err("worker-commit job has expired".into());
         }
         Ok(())

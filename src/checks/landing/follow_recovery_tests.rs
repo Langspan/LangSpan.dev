@@ -1,4 +1,5 @@
 use super::{recovery::*, *};
+use crate::time::clock::UnixMs;
 use serde_json::{Value, json};
 
 fn fixture(name: &str, attempts: usize, remaining: u64) -> PathBuf {
@@ -6,7 +7,7 @@ fn fixture(name: &str, attempts: usize, remaining: u64) -> PathBuf {
     local::private_directory(&dir).unwrap();
     let record = json!({
         "state":"waiting", "reason":"awaiting queue entry",
-        "recovery":{"root":dir.canonicalize().unwrap(), "deadline_ms":crate::shell::now_ms()+60_000,
+        "recovery":{"root":dir.canonicalize().unwrap(), "deadline_ms":UnixMs::now().as_millis()+60_000,
         "destination":["acme/shop","trunk","main"], "attempts":attempts, "candidate":"a", "tree":"b",
         "pr":"https://github.com/acme/shop/pull/7","workflow_attempts":[[42,1]],
         "remaining_hosted_runs":remaining,"costs":{"enqueue":4}}

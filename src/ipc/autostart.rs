@@ -12,6 +12,7 @@
 //! coordinator that cannot start (a damaged store, a full disk) costs each
 //! hook a lock and a file read, not a process and a wait.
 
+use crate::time::clock::BootMs;
 use crate::{fs::local, process::bounded::wait_for_deadline};
 use std::{
     ffi::OsString,
@@ -330,18 +331,18 @@ fn start(
     if crate::ipc::client::accepts(&directory, probe_deadline(deadline)) {
         return Ok(Outcome::Running);
     }
-    let now = crate::time::clock::now_ms();
+    let now = BootMs::now();
     let mut recorded = String::new();
     (&lock).take(64).read_to_string(&mut recorded)?;
-    if let Ok(last) = recorded.trim().parse::<u64>()
+    if let Ok(last) = recorded.trim().parse::<u64>().map(BootMs::from_millis)
         && last <= now
-        && now - last < RETRY_AFTER_MS
+        && now - last < Duration::from_millis(RETRY_AFTER_MS)
     {
         return Ok(Outcome::Skipped("started_recently"));
     }
     lock.set_len(0)?;
     lock.rewind()?;
-    lock.write_all(now.to_string().as_bytes())?;
+    lock.write_all(now.as_millis().to_string().as_bytes())?;
     let log = open_log(&directory)?;
     let mut note = log.try_clone()?;
     let child = crate::process::group::GroupCommand::configured(executable, |command| {

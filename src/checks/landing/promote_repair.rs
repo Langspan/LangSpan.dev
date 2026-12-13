@@ -18,6 +18,7 @@ use super::{
     postsubmit::{Github, HostedProof},
     promoted, record_line, shown, snapshot_branch, verdict,
 };
+use crate::time::clock::UnixMs;
 use crate::{checks::integrate, fs::local, git};
 use langspan_core::{Command, LivenessStatus, MESSAGE_BYTES, Outcome, State};
 use serde::{Deserialize, Serialize};
@@ -468,7 +469,7 @@ pub(crate) fn record_landed_commits(
     }
     let directory = dir(state_dir);
     let mut store: LandingAttribution = read_json(&directory.join(LANDINGS_FILE));
-    let now = crate::shell::now_ms();
+    let now = UnixMs::now().as_millis();
     for oid in commits {
         if oid.len() != 40 || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
             continue;
@@ -551,7 +552,7 @@ pub(super) fn record_failure(
         raw_log.as_deref(),
         deadline,
     );
-    let detected_at_ms = crate::shell::now_ms();
+    let detected_at_ms = UnixMs::now().as_millis();
     let range_commits = unpromoted_commits(
         ctx.root,
         &open.head_ref_oid,
@@ -744,7 +745,7 @@ fn hosted_verification(
         candidate: tip.to_owned(),
         failed_candidate: active.candidate.clone(),
         passed: true,
-        at_ms: crate::shell::now_ms(),
+        at_ms: UnixMs::now().as_millis(),
         check_key: active.job_name.clone(),
         diagnostic: None,
         location: None,
@@ -992,7 +993,7 @@ fn run_focused_check(
         candidate: tip.to_owned(),
         failed_candidate: active.candidate.clone(),
         passed,
-        at_ms: crate::shell::now_ms(),
+        at_ms: UnixMs::now().as_millis(),
         check_key: check_key.to_owned(),
         diagnostic,
         location,
@@ -1285,7 +1286,7 @@ fn deliver_notice(
         let directory = dir(ctx.state_dir).join("owner");
         let name = state_file_name(ctx.hub.repo, ctx.hub.onto);
         let path = directory.join(&name);
-        let now = crate::shell::now_ms();
+        let now = UnixMs::now().as_millis();
         let notice = serde_json::json!({"failure": notice_key, "text": text, "created_ms": now});
         match local::replace_private(&directory, &name, notice.to_string().as_bytes()) {
             Ok(()) => {
@@ -1328,7 +1329,7 @@ fn deliver_notice(
         crate::ipc::client::call_until(ctx.state_dir, &request, deadline).map(|r| r.outcome);
     match answer {
         Ok(Outcome::MessageSent { .. }) => {
-            let now = crate::shell::now_ms();
+            let now = UnixMs::now().as_millis();
             notified.insert(notice_key.to_owned(), now);
             (true, Some(now))
         }

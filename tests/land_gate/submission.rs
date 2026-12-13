@@ -114,7 +114,7 @@ fn interrupt_after_push(w: &World, env: &[(&str, &Path)]) -> (PathBuf, Value, u6
     let pending = read(&receipt);
     assert_eq!(pending["commit_oid"], w.hub_trunk());
     assert!(pending["confirmed_push_ms"].is_null());
-    let pushed_by = langspan::shell::now_ms();
+    let pushed_by = langspan::time::clock::UnixMs::now().as_millis();
     let pid = pending["owner_pid"].as_u64().unwrap().to_string();
     assert!(
         Process::new("kill")

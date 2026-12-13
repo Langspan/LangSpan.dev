@@ -16,12 +16,13 @@
 
 use super::{Landed, gate};
 use crate::person::value::{Queue, RanLanding};
+use crate::time::clock::UnixMs;
 use langspan_core::{Command, Outcome};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 const DIRECTORY: &str = "land-queue";
@@ -88,12 +89,6 @@ fn read_small<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(path).ok()?).ok()
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
-
 /// Queue `session`'s landing of `commits`, in its place since `queued_ms`
 /// when it already waited in line for the push turn, or from now. The same
 /// commits of the same session are queued once: asking again keeps the
@@ -115,7 +110,7 @@ pub(super) fn enqueue(
     let mut fields = vec![session];
     fields.extend(commits.iter().map(String::as_str));
     let name = crate::ids::wire_id("queued-landing", &fields);
-    let queued_ms = queued_ms.unwrap_or_else(now_ms);
+    let queued_ms = queued_ms.unwrap_or_else(|| UnixMs::now().as_millis());
     let key = super::batch::key(Some(session), commits);
     let key = super::submission::current_key(state_dir, workspace, &key)?;
     let submission = super::submission::directory(state_dir, workspace, &key);
@@ -167,7 +162,7 @@ fn record_ran(state_dir: &Path, path: &Path, entry: &Waiting, result: String) {
     let ran = RanLanding {
         commits: entry.commits.len(),
         queued_ms: entry.queued_ms,
-        ran_ms: now_ms(),
+        ran_ms: UnixMs::now().as_millis(),
         result,
     };
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -211,7 +206,7 @@ fn prune_ran(state_dir: &Path) {
 
 /// What running one waiting landing came to, as told to its session.
 fn told(entry: &Waiting, outcome: &Result<gate::GatedLanding, crate::Error>) -> String {
-    let waited = now_ms().saturating_sub(entry.queued_ms) / 1000;
+    let waited = (UnixMs::now() - UnixMs::from_millis(entry.queued_ms)).as_secs();
     let head = format!(
         "Your queued landing of {} commit(s), held {waited} s while the integration branch was red,",
         entry.commits.len()

@@ -48,7 +48,7 @@ pub(super) fn refresh(
         return Ok(());
     }
     let times = tmux.pane_output_times(terminal)?;
-    let now = Duration::from_millis(crate::time::clock::now_ms());
+    let now = Duration::from_millis(crate::time::clock::BootMs::now().as_millis());
     let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
     for member in members {
         let session = &member.reservation.session_id;

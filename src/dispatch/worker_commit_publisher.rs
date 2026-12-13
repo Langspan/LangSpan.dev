@@ -17,6 +17,7 @@ use super::{
         check_repo_controlled_config,
     },
 };
+use crate::time::clock::BootMs;
 use crate::{
     Error,
     fs::local,
@@ -117,7 +118,7 @@ impl WorkerCommitJob {
         let (canonical_git_dir, canonical_git_common_dir) =
             resolve_git_dirs(&canonical_worktree_root, deadline)?;
         verify_head_branch(&canonical_worktree_root, &branch, &[], deadline)?;
-        let created_at_ms = crate::time::clock::now_ms();
+        let created_at_ms = BootMs::now().as_millis();
         let expires_at_ms = created_at_ms.saturating_add(ttl_ms);
         Ok(Self {
             job_id,
@@ -648,7 +649,7 @@ fn verify_live_authority(
     if git_dir != job.canonical_git_dir || common_dir != job.canonical_git_common_dir {
         return Err("worker checkout no longer resolves to the enrolled Git directories".into());
     }
-    if crate::time::clock::now_ms() >= job.expires_at_ms {
+    if BootMs::now() >= BootMs::from_millis(job.expires_at_ms) {
         return Err("worker-commit job has expired; refusing commit".into());
     }
     let allowed = worker_commit_policy::is_worker_commit_allowed(
@@ -1070,7 +1071,7 @@ fn finalize_committed_publish(
         paths: staged_paths.clone(),
         reconciliation_error: None,
         expected_parent: None,
-        recorded_at_ms: crate::time::clock::now_ms(),
+        recorded_at_ms: BootMs::now().as_millis(),
     };
 
     let committed: Committed = staged_paths
@@ -1263,7 +1264,7 @@ fn try_publish_once(
         expected_parent: Some(expected_head.clone()),
         paths: staged.iter().map(|(diff, _)| diff.path.clone()).collect(),
         reconciliation_error: None,
-        recorded_at_ms: crate::time::clock::now_ms(),
+        recorded_at_ms: BootMs::now().as_millis(),
     };
     if let Some(outcome) = publish_ref(
         state_dir,

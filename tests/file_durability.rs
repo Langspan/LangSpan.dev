@@ -194,7 +194,7 @@ fn concurrent_shell_change_notes_never_collide_and_stay_valid_and_owner_only() {
 #[test]
 fn concurrent_shell_records_and_edit_marks_never_collide_and_leave_no_temp_files() {
     let scratch = Scratch::new("records-marks");
-    let now = shell::now_ms();
+    let now = langspan::time::clock::UnixMs::now().as_millis();
     let initial = sample_record("init", &scratch.work, now, "echo init");
     shell::start(&scratch.state, "shared-op", &initial).unwrap();
 
@@ -384,7 +384,12 @@ fn shell_state_writes_refuse_symlink_targets_and_symlink_parents() {
 
     let run_link = shell_dir.join("op-run.run");
     symlink(&outside, &run_link).unwrap();
-    let record = sample_record("alice", &scratch.work, shell::now_ms(), "echo hi");
+    let record = sample_record(
+        "alice",
+        &scratch.work,
+        langspan::time::clock::UnixMs::now().as_millis(),
+        "echo hi",
+    );
     assert!(shell::start(&scratch.state, "op-run", &record).is_err());
     assert_eq!(fs::read(&outside).unwrap(), b"untouched");
     assert!(
@@ -424,7 +429,12 @@ fn shell_state_writes_refuse_directory_targets_and_leave_no_temp_files() {
     fs::create_dir(&run_dir).unwrap();
     let run_sentinel = run_dir.join("keep");
     fs::write(&run_sentinel, b"stay").unwrap();
-    let record = sample_record("alice", &scratch.work, shell::now_ms(), "echo hi");
+    let record = sample_record(
+        "alice",
+        &scratch.work,
+        langspan::time::clock::UnixMs::now().as_millis(),
+        "echo hi",
+    );
     assert!(shell::start(&scratch.state, "op-dir", &record).is_err());
     assert!(run_dir.is_dir());
     assert_eq!(fs::read(&run_sentinel).unwrap(), b"stay");

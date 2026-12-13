@@ -58,6 +58,7 @@ mod resume;
 #[path = "promote_squash_base.rs"]
 mod squash_base;
 
+use crate::time::clock::UnixMs;
 use merge_method::MergeMethods;
 pub use squash_base::integration_branch_sync_base;
 
@@ -206,14 +207,14 @@ pub struct Batch {
 type Landing = (String, u64, String);
 
 impl Batch {
-    /// The batch of `landings` whose oldest is `oldest`, at `now_ms`.
-    fn new(landings: usize, oldest: Option<Landing>, max_batch: usize, now_ms: u64) -> Self {
+    /// The batch of `landings` whose oldest is `oldest`, at `now`.
+    fn new(landings: usize, oldest: Option<Landing>, max_batch: usize, now: UnixMs) -> Self {
         let (oldest, oldest_landed_ms, oldest_landed_at) = match oldest {
             Some((id, ms, at)) => (Some(id), Some(ms), Some(at)),
             None => (None, None, None),
         };
         Self {
-            oldest_age_s: oldest_landed_ms.map(|at| now_ms.saturating_sub(at) / 1000),
+            oldest_age_s: oldest_landed_ms.map(|at| (now - UnixMs::from_millis(at)).as_secs()),
             oldest,
             oldest_landed_at,
             oldest_landed_ms,
@@ -1471,7 +1472,7 @@ pub(crate) mod tests {
             since: None,
             changes: 0,
             fixes: Vec::new(),
-            batch: Batch::new(0, None, 20, 0),
+            batch: Batch::new(0, None, 20, UnixMs::from_millis(0)),
             result,
             line: None,
             merged_back: None,
@@ -1754,7 +1755,7 @@ pub(crate) mod tests {
             &changes,
             2,
             &[12],
-            &Batch::new(2, None, 20, 0),
+            &Batch::new(2, None, 20, UnixMs::from_millis(0)),
             true,
             false,
         );
@@ -1785,7 +1786,7 @@ pub(crate) mod tests {
         let many: Vec<(String, String)> = (0..MAX_LISTED + 5)
             .map(|n| (format!("c{n}"), "s".into()))
             .collect();
-        let batch = Batch::new(many.len(), None, 20, 0);
+        let batch = Batch::new(many.len(), None, 20, UnixMs::from_millis(0));
         let (_, body) = text(
             "trunk",
             "main",
@@ -1812,9 +1813,9 @@ pub(crate) mod tests {
         let landed = 1_764_410_400_000;
         let at = "2025-11-29T10:00:00+00:00";
         let oldest = || Some(("abc1234".to_owned(), landed, at.to_owned()));
-        let at_limit = Batch::new(3, oldest(), 3, landed + 7_200_500);
+        let at_limit = Batch::new(3, oldest(), 3, UnixMs::from_millis(landed + 7_200_500));
         assert_eq!((at_limit.over, at_limit.oldest_age_s), (false, Some(7200)));
-        let over = Batch::new(4, oldest(), 3, landed + 7_200_500);
+        let over = Batch::new(4, oldest(), 3, UnixMs::from_millis(landed + 7_200_500));
         assert!(over.over);
         let record = over.record(4, "trunk");
         assert!(
@@ -1823,11 +1824,14 @@ pub(crate) mod tests {
         );
         assert!(record.contains("max_batch of 3"), "{record}");
         assert!(!at_limit.record(3, "trunk").contains("max_batch"));
-        let later = Batch::new(4, oldest(), 3, landed + 86_400_000);
+        let later = Batch::new(4, oldest(), 3, UnixMs::from_millis(landed + 86_400_000));
         assert_ne!(later.oldest_age_s, over.oldest_age_s);
         assert_eq!(later.record(4, "trunk"), record);
-        assert_eq!(Batch::new(1, oldest(), 3, 0).oldest_age_s, Some(0));
-        let none = Batch::new(0, None, 3, landed);
+        assert_eq!(
+            Batch::new(1, oldest(), 3, UnixMs::from_millis(0)).oldest_age_s,
+            Some(0)
+        );
+        let none = Batch::new(0, None, 3, UnixMs::from_millis(landed));
         assert_eq!(
             (none.oldest, none.oldest_age_s, none.over),
             (None, None, false)

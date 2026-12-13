@@ -35,7 +35,7 @@ impl Replay {
     }
 
     fn seed(&self, pr: Option<&str>) {
-        let deadline = langspan::shell::now_ms() + 14_400_000;
+        let deadline = langspan::time::clock::UnixMs::now().as_millis() + 14_400_000;
         self.restore(&json!({"state":"reconciling","deadline_ms":deadline,
             "recovery":{"root":self.w.work().canonicalize().unwrap(),"attempts":1,"deadline_ms":deadline,
             "destination":["acme/shop","trunk","main"],"candidate":self.head,

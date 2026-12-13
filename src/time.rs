@@ -1,4 +1,4 @@
-pub(crate) mod clock;
+pub mod clock;
 mod local_day;
 mod zone;
 

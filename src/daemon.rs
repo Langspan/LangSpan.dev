@@ -860,7 +860,7 @@ mod unix {
     }
     /// The time the core is told: see `crate::time::clock` for why it counts sleep.
     pub(super) fn now_ms() -> u64 {
-        crate::time::clock::now_ms()
+        crate::time::clock::BootMs::now().as_millis()
     }
     /// When this daemon started, on the same clock, for the uptime shown.
     static STARTED_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();

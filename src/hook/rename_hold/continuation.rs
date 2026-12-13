@@ -76,7 +76,9 @@ impl Binding {
         let dir = state.join(MARKS);
         let bytes = local::read_private(&dir.join(&self.slot), 1024).ok()??;
         let earlier: Warning = serde_json::from_slice(&bytes).ok()?;
-        let age = crate::shell::now_ms().checked_sub(earlier.recorded_ms)?;
+        let age = crate::time::clock::UnixMs::now()
+            .as_millis()
+            .checked_sub(earlier.recorded_ms)?;
         if age >= 86_400_000 || earlier.request_id == request || earlier.digest != self.digest {
             return None;
         }
@@ -89,7 +91,7 @@ impl Binding {
         let warning = Warning {
             request_id: request.to_owned(),
             digest: self.digest,
-            recorded_ms: crate::shell::now_ms(),
+            recorded_ms: crate::time::clock::UnixMs::now().as_millis(),
         };
         local::replace_private(&dir, &self.slot, &serde_json::to_vec(&warning)?)
     }

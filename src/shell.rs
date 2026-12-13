@@ -7,6 +7,7 @@
 //! bounds and a deadline; when a bound is hit it is incomplete, and nothing is
 //! inferred from it.
 
+use crate::time::clock::UnixMs;
 use langspan_core::FileState;
 use serde::{Deserialize, Serialize};
 
@@ -33,7 +34,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 /// The longest a shell call is supported to run: two hours, the longest
@@ -190,10 +191,12 @@ pub fn committing_sessions(state_dir: &Path, workspace: &Path) -> BTreeSet<Strin
 
 /// Open shell records for sender-taking commands running now in `workspace`.
 pub(crate) fn sending_records(state_dir: &Path, workspace: &Path) -> Vec<Record> {
-    let now = now_ms();
+    let now = UnixMs::now();
     listing(state_dir)
         .into_iter()
-        .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
+        .filter(|(_, done, modified)| {
+            !done && now - *modified < Duration::from_millis(RUN_LIFETIME_MS)
+        })
         .filter_map(|(path, _, _)| read_json::<Record>(&path))
         .filter(|record| {
             record.names_sender && record.finished_ms.is_none() && record.workspace == workspace
@@ -206,10 +209,12 @@ fn running_sessions(
     workspace: &Path,
     wanted: impl Fn(&Record) -> bool,
 ) -> BTreeSet<String> {
-    let now = now_ms();
+    let now = UnixMs::now();
     listing(state_dir)
         .into_iter()
-        .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
+        .filter(|(_, done, modified)| {
+            !done && now - *modified < Duration::from_millis(RUN_LIFETIME_MS)
+        })
         .filter_map(|(path, _, _)| read_json::<Record>(&path))
         .filter(|record| {
             wanted(record) && record.finished_ms.is_none() && record.workspace == workspace
@@ -222,10 +227,12 @@ fn running_sessions(
 /// the physical workspace `workspace`: a commit the Bash pre-tool guard
 /// has already decided, which the Git `pre-commit` hook lets through.
 pub fn commit_command_running(state_dir: &Path, workspace: &Path) -> bool {
-    let now = now_ms();
+    let now = UnixMs::now();
     listing(state_dir)
         .into_iter()
-        .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
+        .filter(|(_, done, modified)| {
+            !done && now - *modified < Duration::from_millis(RUN_LIFETIME_MS)
+        })
         .filter_map(|(path, _, _)| read_json::<Record>(&path))
         .any(|record| {
             record.finished_ms.is_none()
@@ -245,7 +252,7 @@ pub fn commit_command_running(state_dir: &Path, workspace: &Path) -> bool {
 /// overlapping runs as an unobserved run does, but it no longer counts as
 /// running (`committing_sessions`). Returns how many were closed.
 pub fn close_session(state_dir: &Path, session_id: &str, why: &str) -> usize {
-    let now = now_ms();
+    let now = UnixMs::now();
     let mut closed = 0;
     for (path, done, _) in listing(state_dir) {
         if done {
@@ -261,7 +268,7 @@ pub fn close_session(state_dir: &Path, session_id: &str, why: &str) -> usize {
             continue;
         };
         let mut run = record;
-        run.finished_ms = Some(now);
+        run.finished_ms = Some(now.as_millis());
         run.unobserved = Some(format!("the host sent no result for this command; {why}"));
         if finish(state_dir, operation_id, &run).is_ok() {
             closed += 1;
@@ -274,12 +281,6 @@ pub fn close_session(state_dir: &Path, session_id: &str, why: &str) -> usize {
 /// `root` itself when it cannot be resolved.
 pub fn workspace_identity(root: &Path) -> PathBuf {
     fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())
-}
-
-pub fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
 }
 
 fn records(state_dir: &Path) -> PathBuf {
@@ -307,7 +308,7 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 
 /// Every record file in the directory, with its kind and modification time,
 /// up to `MAX_RECORDS + 1` of them.
-fn listing(state_dir: &Path) -> Vec<(PathBuf, bool, u64)> {
+fn listing(state_dir: &Path) -> Vec<(PathBuf, bool, UnixMs)> {
     let Ok(entries) = fs::read_dir(records(state_dir)) else {
         return Vec::new();
     };
@@ -321,14 +322,7 @@ fn listing(state_dir: &Path) -> Vec<(PathBuf, bool, u64)> {
                 "run" => false,
                 _ => return None,
             };
-            let modified = entry
-                .metadata()
-                .ok()?
-                .modified()
-                .ok()?
-                .duration_since(UNIX_EPOCH)
-                .ok()?
-                .as_millis() as u64;
+            let modified = UnixMs::from_system_time(entry.metadata().ok()?.modified().ok()?)?;
             Some((path, done, modified))
         })
         .collect()
@@ -339,23 +333,26 @@ fn listing(state_dir: &Path) -> Vec<(PathBuf, bool, u64)> {
 pub fn start(state_dir: &Path, operation_id: &str, record: &Record) -> Result<(), String> {
     crate::fs::local::private_directory(&records(state_dir))
         .map_err(|e| format!("run records: {e}"))?;
-    let now = now_ms();
+    let now = UnixMs::now();
     let entries = listing(state_dir);
     let earliest_running = entries
         .iter()
-        .filter(|(_, done, modified)| !done && now.saturating_sub(*modified) < RUN_LIFETIME_MS)
+        .filter(|(_, done, modified)| {
+            !done && now - *modified < Duration::from_millis(RUN_LIFETIME_MS)
+        })
         .map(|(_, _, modified)| *modified)
         .min()
         .unwrap_or(now);
     let mut kept = 0;
     for (path, done, modified) in entries {
         let background = done
-            && now.saturating_sub(modified) < RUN_LIFETIME_MS
+            && now - modified < Duration::from_millis(RUN_LIFETIME_MS)
             && read_json::<Record>(&path).is_some_and(|record| record.background);
-        let expired = now.saturating_sub(modified) > DAY_MS
+        let expired = now - modified > Duration::from_millis(DAY_MS)
             || (done
                 && !background
-                && modified + 2_000 < earliest_running.min(now.saturating_sub(60_000)));
+                && modified + Duration::from_secs(2)
+                    < earliest_running.min(now - Duration::from_secs(60)));
         if expired {
             let _ = fs::remove_file(path);
         } else {
@@ -405,7 +402,7 @@ pub fn contested(
     run: &Record,
     changed: &[String],
 ) -> Vec<String> {
-    let now = now_ms();
+    let now = UnixMs::now();
     let mut contested = BTreeSet::new();
     for (path, _, _) in listing(state_dir) {
         if path.file_stem().and_then(|s| s.to_str()) == Some(operation_id) {
@@ -414,13 +411,15 @@ pub fn contested(
         let Some(other) = read_json::<Record>(&path) else {
             continue;
         };
-        if other.session_id == run.session_id || other.started_ms > now {
+        if other.session_id == run.session_id || UnixMs::from_millis(other.started_ms) > now {
             continue;
         }
         if other.workspace != run.workspace {
             continue;
         }
-        let still_running = |started: u64| now.saturating_sub(started) < RUN_LIFETIME_MS;
+        let still_running = |started: u64| {
+            now - UnixMs::from_millis(started) < Duration::from_millis(RUN_LIFETIME_MS)
+        };
         let overlapping = match other.finished_ms {
             Some(_) if other.background => still_running(other.started_ms),
             Some(finished) => finished >= run.started_ms,
@@ -502,13 +501,13 @@ pub fn note_changes(
     crate::fs::local::private_directory(&state_dir.join("shell-changes"))
         .and_then(|()| crate::fs::local::private_directory(&directory))
         .map_err(|e| format!("change notes: {e}"))?;
-    let now = now_ms();
+    let now = UnixMs::now();
     for (path, after) in files.iter().take(MAX_NOTED_PER_RUN) {
         let note = ChangeNote {
             session_id: session_id.to_owned(),
             command: command.map(kept_command),
             after: after.clone(),
-            at_ms: now,
+            at_ms: now.as_millis(),
         };
         let bytes = serde_json::to_vec(&note).map_err(|e| e.to_string())?;
         crate::fs::local::replace_file(&note_path(&directory, path), &bytes, true)
@@ -518,23 +517,23 @@ pub fn note_changes(
     Ok(())
 }
 
-fn prune_notes(directory: &Path, now: u64) {
+fn prune_notes(directory: &Path, now: UnixMs) {
     let Ok(entries) = fs::read_dir(directory) else {
         return;
     };
-    let mut notes: Vec<(u64, PathBuf)> = entries
+    let mut notes: Vec<(UnixMs, PathBuf)> = entries
         .filter_map(Result::ok)
         .take(MAX_NOTES * 2)
         .filter_map(|entry| {
             let modified = entry.metadata().ok()?.modified().ok()?;
-            let at = modified.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+            let at = UnixMs::from_system_time(modified)?;
             Some((at, entry.path()))
         })
         .collect();
     notes.sort();
     let excess = notes.len().saturating_sub(MAX_NOTES);
     for (index, (at, path)) in notes.into_iter().enumerate() {
-        if index < excess || now.saturating_sub(at) > NOTE_LIFETIME_MS {
+        if index < excess || now - at > Duration::from_millis(NOTE_LIFETIME_MS) {
             let _ = fs::remove_file(path);
         }
     }
@@ -554,7 +553,8 @@ pub fn change_note(state_dir: &Path, root: &Path, path: &str) -> Option<ChangeNo
         (bytes.len() as u64 <= NOTE_LIMIT_BYTES).then_some(bytes)?
     };
     let note: ChangeNote = crate::text::read_or_skip(&file, &bytes)?;
-    (now_ms().saturating_sub(note.at_ms) <= NOTE_LIFETIME_MS).then_some(note)
+    (UnixMs::now() - UnixMs::from_millis(note.at_ms) <= Duration::from_millis(NOTE_LIFETIME_MS))
+        .then_some(note)
 }
 
 /// One file of an edit tool call: its version just before the call and, once
@@ -593,7 +593,7 @@ fn write_mark(path: &Path, mark: &EditMark) -> Result<(), String> {
 }
 
 /// Every mark file with its modification time, up to `MAX_RECORDS + 1`.
-fn mark_listing(state_dir: &Path) -> Vec<(PathBuf, u64)> {
+fn mark_listing(state_dir: &Path) -> Vec<(PathBuf, UnixMs)> {
     let Ok(entries) = fs::read_dir(marks(state_dir)) else {
         return Vec::new();
     };
@@ -602,14 +602,7 @@ fn mark_listing(state_dir: &Path) -> Vec<(PathBuf, u64)> {
         .filter(|entry| entry.path().extension().is_some_and(|e| e == "json"))
         .take(MAX_RECORDS + 1)
         .filter_map(|entry| {
-            let modified = entry
-                .metadata()
-                .ok()?
-                .modified()
-                .ok()?
-                .duration_since(UNIX_EPOCH)
-                .ok()?
-                .as_millis() as u64;
+            let modified = UnixMs::from_system_time(entry.metadata().ok()?.modified().ok()?)?;
             Some((entry.path(), modified))
         })
         .collect()
@@ -660,19 +653,20 @@ pub(crate) fn prepare_edit(
 ) -> Result<PreparedEdit, crate::Error> {
     crate::fs::local::private_directory(&marks(state_dir))
         .map_err(|e| format!("edit marks: {e}"))?;
-    let now = now_ms();
+    let now = UnixMs::now();
     let earliest_running = listing(state_dir)
         .iter()
-        .filter(|(_, _, modified)| now.saturating_sub(*modified) < RUN_LIFETIME_MS)
+        .filter(|(_, _, modified)| now - *modified < Duration::from_millis(RUN_LIFETIME_MS))
         .filter_map(|(path, _, _)| read_json::<Record>(path))
         .filter(|record| record.finished_ms.is_none() || record.background)
-        .map(|record| record.started_ms)
+        .map(|record| UnixMs::from_millis(record.started_ms))
         .min()
         .unwrap_or(now);
     let mut kept = 0;
     for (path, modified) in mark_listing(state_dir) {
-        let expired = now.saturating_sub(modified) > DAY_MS
-            || (modified + 2_000 < earliest_running.min(now.saturating_sub(60_000))
+        let expired = now - modified > Duration::from_millis(DAY_MS)
+            || (modified + Duration::from_secs(2)
+                < earliest_running.min(now - Duration::from_secs(60))
                 && read_json::<EditMark>(&path).is_none_or(|mark| mark.finished_ms.is_some()));
         if expired {
             let _ = fs::remove_file(path);
@@ -683,7 +677,7 @@ pub(crate) fn prepare_edit(
     if kept >= MAX_RECORDS {
         let note = crate::fs::local::prepare_file(
             &marks(state_dir).join(OVERFLOW),
-            now.to_string().as_bytes(),
+            now.as_millis().to_string().as_bytes(),
         )
         .map_err(|e| {
             format!("too many edit tool calls are recorded; the overflow note failed too: {e}")
@@ -693,7 +687,7 @@ pub(crate) fn prepare_edit(
     let mark = EditMark {
         session_id: session_id.into(),
         workspace: workspace_identity(root),
-        started_ms: now,
+        started_ms: now.as_millis(),
         finished_ms: None,
         files: before
             .into_iter()
@@ -719,7 +713,7 @@ pub(crate) fn prepare_edit(
 /// and say so. Until `RUN_LIFETIME_MS` after this, a shell run's overlapping
 /// edits are incomplete (`overlapping_edits`). If even this note cannot be
 /// written, the cap error says that too.
-fn mark_overflowed(state_dir: &Path, now: u64) -> String {
+fn mark_overflowed(state_dir: &Path, now: UnixMs) -> String {
     let refused = "too many edit tool calls are recorded";
     match write_overflow(&marks(state_dir).join(OVERFLOW), now) {
         Ok(()) => refused.into(),
@@ -731,8 +725,8 @@ fn mark_overflowed(state_dir: &Path, now: u64) -> String {
 /// `.json` extension, so it is never listed or counted as a mark.
 const OVERFLOW: &str = "overflow";
 
-fn write_overflow(path: &Path, now: u64) -> Result<(), String> {
-    crate::fs::local::replace_file(path, now.to_string().as_bytes(), true)
+fn write_overflow(path: &Path, now: UnixMs) -> Result<(), String> {
+    crate::fs::local::replace_file(path, now.as_millis().to_string().as_bytes(), true)
         .map_err(|e| e.to_string())
 }
 
@@ -762,7 +756,7 @@ pub fn edit_finished(
     after: BTreeMap<String, Option<FileState>>,
 ) -> Result<(), String> {
     let path = mark_path(state_dir, operation_id);
-    let now = now_ms();
+    let now = UnixMs::now();
     let mut mark = match read_json::<EditMark>(&path).filter(|mark| mark.session_id == session_id) {
         Some(mark) => mark,
         None => {
@@ -774,7 +768,7 @@ pub fn edit_finished(
             EditMark {
                 session_id: session_id.into(),
                 workspace: workspace_identity(root),
-                started_ms: now,
+                started_ms: now.as_millis(),
                 finished_ms: None,
                 files: BTreeMap::new(),
             }
@@ -783,7 +777,7 @@ pub fn edit_finished(
     if mark.finished_ms.is_some() {
         return Ok(());
     }
-    mark.finished_ms = Some(now);
+    mark.finished_ms = Some(now.as_millis());
     for (file, state) in after {
         mark.files
             .entry(file)
@@ -801,7 +795,7 @@ pub fn edit_finished(
 /// Close `session_id`'s edit calls whose result never arrived: finished now,
 /// with what they left unknown. Returns how many were closed.
 pub fn close_edits(state_dir: &Path, session_id: &str) -> usize {
-    let now = now_ms();
+    let now = UnixMs::now();
     let mut closed = 0;
     for (path, _) in mark_listing(state_dir) {
         let Some(mut mark) = read_json::<EditMark>(&path) else {
@@ -810,7 +804,7 @@ pub fn close_edits(state_dir: &Path, session_id: &str) -> usize {
         if mark.session_id != session_id || mark.finished_ms.is_some() {
             continue;
         }
-        mark.finished_ms = Some(now);
+        mark.finished_ms = Some(now.as_millis());
         if write_mark(&path, &mark).is_ok() {
             closed += 1;
         }
@@ -836,7 +830,7 @@ pub struct OverlappingEdits {
 /// have been going during the run (within `RUN_LIFETIME_MS` before its start,
 /// as an unfinished mark would count).
 pub fn overlapping_edits(state_dir: &Path, run: &Record) -> OverlappingEdits {
-    let now = now_ms();
+    let now = UnixMs::now();
     let listing = mark_listing(state_dir);
     let overflowed = match read_overflow(state_dir) {
         Ok(None) => false,
@@ -852,7 +846,10 @@ pub fn overlapping_edits(state_dir: &Path, run: &Record) -> OverlappingEdits {
                 && run.workspace == mark.workspace
                 && match mark.finished_ms {
                     Some(finished) => finished >= run.started_ms,
-                    None => now.saturating_sub(mark.started_ms) < RUN_LIFETIME_MS,
+                    None => {
+                        now - UnixMs::from_millis(mark.started_ms)
+                            < Duration::from_millis(RUN_LIFETIME_MS)
+                    }
                 }
         })
         .collect();
@@ -1370,7 +1367,7 @@ mod change_notes {
         let directory = notes_dir(&state, &one);
         let path = note_path(&directory, "f");
         let old = ChangeNote {
-            at_ms: now_ms() - NOTE_LIFETIME_MS - 1,
+            at_ms: UnixMs::now().as_millis() - NOTE_LIFETIME_MS - 1,
             ..change_note(&state, &one, "f").unwrap()
         };
         fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
@@ -1380,7 +1377,8 @@ mod change_notes {
             .open(&path)
             .unwrap()
             .set_modified(
-                SystemTime::now() - std::time::Duration::from_millis(NOTE_LIFETIME_MS + 60_000),
+                fs::metadata(&path).unwrap().modified().unwrap()
+                    - Duration::from_millis(NOTE_LIFETIME_MS + 60_000),
             )
             .unwrap();
         note_changes(&state, &one, "s.a", None, &[("g".into(), present("c"))]).unwrap();
@@ -1575,11 +1573,11 @@ mod diff {
         let state = std::env::temp_dir().join(format!(
             "ls-marks-overflow-{}-{}",
             std::process::id(),
-            now_ms()
+            UnixMs::now().as_millis()
         ));
         crate::fs::local::private_directory(&state).unwrap();
         crate::fs::local::private_directory(&marks(&state)).unwrap();
-        let now = now_ms();
+        let now = UnixMs::now().as_millis();
         let run = Record {
             session_id: "shell".into(),
             workspace: PathBuf::from("/w"),
@@ -1608,11 +1606,11 @@ mod diff {
         let note = marks(&state).join(OVERFLOW);
         assert!(!overlapping_edits(&state, &run).incomplete);
 
-        write_overflow(&note, now - RUN_LIFETIME_MS - 1).unwrap();
+        write_overflow(&note, UnixMs::from_millis(now - RUN_LIFETIME_MS - 1)).unwrap();
         assert!(!overlapping_edits(&state, &run).incomplete);
-        write_overflow(&note, now - RUN_LIFETIME_MS + 1_000).unwrap();
+        write_overflow(&note, UnixMs::from_millis(now - RUN_LIFETIME_MS + 1_000)).unwrap();
         assert!(overlapping_edits(&state, &run).incomplete);
-        write_overflow(&note, now + 1).unwrap();
+        write_overflow(&note, UnixMs::from_millis(now + 1)).unwrap();
         assert!(overlapping_edits(&state, &run).incomplete);
         fs::write(&note, "not a time").unwrap();
         assert!(overlapping_edits(&state, &run).incomplete);
