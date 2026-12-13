@@ -117,17 +117,15 @@ fn options(
     (values, words)
 }
 
-fn basename(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
+fn is_gh(word: &shell::Word) -> bool {
+    let name = word.rsplit('/').next().unwrap_or(word);
+    name.eq_ignore_ascii_case("gh") || name.eq_ignore_ascii_case("agent-gh")
 }
 
 fn closes(command: &str) -> Result<Vec<Close>, String> {
     let mut found = Vec::new();
     for segment in shell::segments(command)? {
-        let Some(at) = segment
-            .iter()
-            .position(|word| basename(word).to_lowercase() == "gh")
-        else {
+        let Some(at) = segment.iter().position(is_gh) else {
             continue;
         };
         let env_repo = segment[..at]
@@ -853,6 +851,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let dirty = dir.join("dirty.txt");
         let clean = dir.join("clean.txt");
+        let input = dir.join("body.json");
+        std::fs::write(&input, json!({"body": format!("ok\n{link}\n")}).to_string()).unwrap();
         std::fs::write(&dirty, format!("ok\n{link}\n")).unwrap();
         std::fs::write(&clean, "ok\n").unwrap();
         let dirty = dirty.display().to_string();
@@ -867,7 +867,7 @@ mod tests {
             "comment:2: agent session link",
         );
         assert_refused(
-            &format!("gh api --method POST --input '{dirty}'"),
+            &format!("gh api --method POST --input '{}'", input.display()),
             "body:2: agent session link",
         );
         assert_refused(
@@ -1036,11 +1036,19 @@ mod tests {
             "query:2: agent session link",
         );
         quiet("gh api graphql -F query=@readq");
+        for name in ["mutfile", "readq"] {
+            let query = std::fs::read_to_string(dir.join(name)).unwrap();
+            std::fs::write(
+                dir.join(format!("{name}.json")),
+                json!({ "query": query }).to_string(),
+            )
+            .unwrap();
+        }
         refuse(
-            "gh api graphql --input mutfile",
+            "gh api graphql --input mutfile.json",
             "body:2: agent session link",
         );
-        quiet("gh api graphql --input readq");
+        quiet("gh api graphql --input readq.json");
         allow(&format!(
             "gh api graphql -f query='query($b:String!){{ repository(owner:\"a\",name:$b){{ id }} }}' -f b='{link}'"
         ));

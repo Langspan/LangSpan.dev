@@ -1,6 +1,7 @@
 use super::shell;
 use super::{Values, options};
 use regex::Regex;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -26,10 +27,7 @@ pub(super) fn publication(
     let mut opaque = false;
     let mut stdin_at = 0;
     for segment in shell::segments(resolved)? {
-        let Some(at) = segment
-            .iter()
-            .position(|word| super::basename(word).to_lowercase() == "gh")
-        else {
+        let Some(at) = segment.iter().position(super::is_gh) else {
             continue;
         };
         let args = &segment[at + 1..];
@@ -148,7 +146,9 @@ fn collect_work(
     take_values(&values, "title", "title", texts, opaque);
     if let Some(files) = values.get("body-file") {
         for path in files {
-            if path.text == "-" || path.text == "/dev/stdin" {
+            if path.substitutes {
+                *opaque = true;
+            } else if path.text == "-" || path.text == "/dev/stdin" {
                 match stdin_bodies.get(*stdin_at) {
                     Some(body) => {
                         *stdin_at += 1;
@@ -230,7 +230,11 @@ fn collect_api(
     if !graphql && method.is_empty() && raw.is_empty() && magic.is_empty() && inputs.is_empty() {
         return;
     }
-    if graphql && !graphql_write(&raw, &magic, inputs, cwd) {
+    let inputs: Vec<_> = inputs
+        .iter()
+        .map(|path| read_json_input(cwd, path))
+        .collect();
+    if graphql && !graphql_write(&raw, &magic, &inputs, cwd) {
         return;
     }
     for (key, value) in &raw {
@@ -239,16 +243,32 @@ fn collect_api(
     for (key, value) in &magic {
         accept_field(key, value, true, graphql, cwd, texts, opaque);
     }
-    for path in inputs {
-        if path.substitutes || path.text == "-" || path.text == "/dev/stdin" {
-            *opaque = true;
-        } else {
-            match read_text(cwd, &path.text) {
-                Ok(text) => texts.push(("body", text)),
-                Err(ReadFail::Missing) => {}
-                Err(ReadFail::Unreadable) => *opaque = true,
-            }
+    for input in inputs {
+        match input {
+            Ok(value) => collect_strings(value, texts),
+            Err(ReadFail::Missing) => {}
+            Err(ReadFail::Unreadable) => *opaque = true,
         }
+    }
+}
+
+fn read_json_input(cwd: &Path, path: &shell::Word) -> Result<Value, ReadFail> {
+    if path.substitutes || matches!(path.as_str(), "-" | "/dev/stdin") {
+        return Err(ReadFail::Unreadable);
+    }
+    serde_json::from_str(&read_text(cwd, path)?).map_err(|_| ReadFail::Unreadable)
+}
+
+fn collect_strings(value: Value, texts: &mut Vec<(&'static str, String)>) {
+    match value {
+        Value::String(text) => texts.push(("body", text)),
+        Value::Array(items) => items
+            .into_iter()
+            .for_each(|item| collect_strings(item, texts)),
+        Value::Object(fields) => fields
+            .into_values()
+            .for_each(|item| collect_strings(item, texts)),
+        _ => {}
     }
 }
 
@@ -280,7 +300,7 @@ fn query_is_write(value: &shell::Word) -> bool {
 fn graphql_write(
     raw: &[(String, shell::Word)],
     magic: &[(String, shell::Word)],
-    inputs: &[shell::Word],
+    inputs: &[Result<Value, ReadFail>],
     cwd: &Path,
 ) -> bool {
     if raw
@@ -293,6 +313,7 @@ fn graphql_write(
         key == "query"
             && match magic_source(&value.text) {
                 Magic::Stdin => true,
+                Magic::File(_) if value.substitutes => true,
                 Magic::File(path) => match read_text(cwd, path) {
                     Ok(text) => text.to_lowercase().contains("mutation"),
                     Err(_) => true,
@@ -305,15 +326,13 @@ fn graphql_write(
     }) {
         return true;
     }
-    inputs.iter().any(|path| {
-        if path.substitutes || path.text == "-" || path.text == "/dev/stdin" {
-            return true;
-        }
-        match read_text(cwd, &path.text) {
-            Ok(text) => text.to_lowercase().contains("mutation"),
-            Err(ReadFail::Unreadable) => true,
-            Err(ReadFail::Missing) => false,
-        }
+    inputs.iter().any(|input| match input {
+        Ok(value) => value
+            .get("query")
+            .and_then(Value::as_str)
+            .is_none_or(|query| query.to_ascii_lowercase().contains("mutation")),
+        Err(ReadFail::Unreadable) => true,
+        Err(ReadFail::Missing) => false,
     })
 }
 
@@ -372,6 +391,7 @@ fn accept_field(
     }
     match magic_source(&value.text) {
         Magic::Stdin => *opaque = true,
+        Magic::File(_) if value.substitutes => *opaque = true,
         Magic::File(path) => match read_text(cwd, path) {
             Ok(text) => texts.push((label, text)),
             Err(_) => *opaque = true,
@@ -401,17 +421,22 @@ fn push_inline(
 }
 
 fn concrete(raw: &shell::Word) -> Result<String, ()> {
-    if let Some(body) = first_heredoc_body(&raw.text) {
-        return Ok(body);
-    }
     if raw.substitutes {
-        return Err(());
+        return first_heredoc_body(&raw.text).ok_or(());
     }
     Ok(raw.text.clone())
 }
 
-fn has_substitution(text: &str) -> bool {
-    text.contains("$(") || text.contains('`')
+pub(super) fn has_substitution(text: &str) -> bool {
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            chars.next();
+        } else if shell::expansion_start(c, chars.peek().copied()) {
+            return true;
+        }
+    }
+    false
 }
 
 fn outside_is_plain(before: &str, after: &str) -> bool {
