@@ -70,7 +70,10 @@ Answer permission prompts in the agent's own pane. Closing the outer terminal de
 
 The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) covers the other views and controls. A [browser dashboard](docs/usage/the-live-dashboard.md) is also available with `langspan dashboard --open`.
 
-For a shell prompt, `langspan statusline --root .` shows how many sessions are working, who needs you, conflicts prevented and failed checks. Scripts can read the top-level `summary` in `langspan status --json` or follow the snapshot and event stream with `langspan watch --ndjson`. [Headless output](docs/usage/the-day-so-far.md#follow-state-changes)
+For a shell prompt, `langspan statusline --root .` shows how many sessions are working, who needs you, conflicts prevented and failed checks.
+
+- `langspan status --json` includes session and daily counts in `summary`.
+- `langspan watch --ndjson` prints a snapshot, then one line per new event. [Headless output](docs/usage/the-day-so-far.md#follow-state-changes)
 
 ## What we've measured
 
