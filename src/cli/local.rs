@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-fn root_dir(options: &mut BTreeMap<String, String>) -> Result<PathBuf, langspan::Error> {
+pub(crate) fn root_dir(options: &mut BTreeMap<String, String>) -> Result<PathBuf, langspan::Error> {
     match options.remove("--root") {
         Some(root) => Ok(PathBuf::from(root)),
         None => Ok(std::env::current_dir()?),
@@ -187,9 +187,21 @@ pub(crate) fn status_line(
     options: &mut BTreeMap<String, String>,
     json: bool,
 ) -> Result<u8, langspan::Error> {
-    use langspan::person::status_line::{DEADLINE_RANGE_MS, DEFAULT_DEADLINE_MS, run};
+    use langspan::person::status_line::{DEADLINE_RANGE_MS, DEFAULT_DEADLINE_MS, run_for_output};
     let started = Instant::now();
     let root = options.remove("--root").map(PathBuf::from);
+    let width = options
+        .remove("--width")
+        .map(|v| v.parse::<usize>())
+        .transpose()
+        .map_err(|_| "--width needs a non-negative integer")?
+        .or_else(|| {
+            std::env::var("COLUMNS")
+                .ok()?
+                .parse()
+                .ok()
+                .filter(|n| *n > 0)
+        });
     let deadline_ms = number(options, "--deadline-ms", DEFAULT_DEADLINE_MS)?;
     no_unused_options(options)?;
     if !DEADLINE_RANGE_MS.contains(&deadline_ms) {
@@ -200,11 +212,17 @@ pub(crate) fn status_line(
         )
         .into());
     }
-    let answer = run(state_dir, root, Duration::from_millis(deadline_ms), started);
+    let answer = run_for_output(
+        state_dir,
+        root,
+        Duration::from_millis(deadline_ms),
+        started,
+        json,
+    );
     if json {
         println!("{}", answer.json());
     } else {
-        println!("{}", answer.text());
+        println!("{}", answer.text_at(width));
     }
     Ok(0)
 }

@@ -10,6 +10,8 @@
 use super::git_commands::{Lexer, MAX_GIT_COMMAND_BYTES, MAX_NESTING, Word, command_words};
 use std::path::PathBuf;
 
+mod data_arguments;
+
 /// The only options a hooked `git push` may have. None takes a value, so no
 /// word of the push can consume one of the dry run's own; anything else is
 /// refused, an abbreviation of these too. `-q` is dropped from the dry run,
@@ -155,14 +157,28 @@ fn read(command: &str, joined: &str, nesting: usize) -> Result<Option<GitPush>, 
             return Err(refuse(why));
         }
     }
+    if let [segment] = segments.as_slice()
+        && nesting == 0
+        && segment.substituted.is_empty()
+        && !segment.redirected_input
+        && data_arguments::only_prints(&segment.words)
+    {
+        return Ok(None);
+    }
     if !segments
         .iter()
         .any(|segment| push_at(command_words(&segment.words)).is_some())
     {
-        if segments
-            .iter()
-            .any(|segment| unread(&segment.words, named, segment.redirected_input))
-        {
+        if segments.iter().any(|segment| {
+            let input_named = match &segment.heredoc_prefix {
+                Some(prefix) if data_arguments::python_stdin(&segment.words) => {
+                    let joined = prefix.replace("\\\n", "");
+                    names_a_push(&joined) || names_a_push(&unquoted(&joined))
+                }
+                _ => named,
+            };
+            unread(&segment.words, input_named, segment.redirected_input)
+        }) {
             return Err(refuse(
                 "this command names `git` and `push` in a command that does not read as a Git command (a shell, `xargs` or a substitution, say), so it may push where LangSpan cannot check",
             ));
@@ -1191,6 +1207,9 @@ mod tests {
         assert!(git_push(&long).unwrap_err().0.contains("longer"));
     }
 }
+
+#[cfg(test)]
+mod issue_1472;
 
 #[cfg(test)]
 mod issue_1412 {

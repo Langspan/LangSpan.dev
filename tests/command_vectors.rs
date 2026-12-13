@@ -114,6 +114,7 @@ vectors! {
         History => "history-command-v10.json",
         Today => "today-command-v10.json",
         GitTrouble => "git-trouble-command-v10.json",
+        StateSummary => "state-summary-command-v10.json",
         Collisions => "collisions-command-v10.json",
         CollisionResolve => "collision-resolve-command-v10.json",
         Report => "report-command-v10.json",
@@ -285,7 +286,7 @@ fn recorded_route(op: &str) -> Route {
         "version" => Route::Internal,
         "check_write" | "check_calls" | "examples" => Route::Index,
         op if op.starts_with("graph_") => Route::Index,
-        "git_trouble" => Route::Store,
+        "git_trouble" | "state_summary" => Route::Store,
         "collisions" | "collision_resolve" => Route::Store,
         "events"
         | "today"
@@ -430,4 +431,34 @@ fn a_rejoining_member_sends_its_pane_and_name() {
             if member == "claude-1" && pane_id == "%3"
     ));
     assert_eq!(encode(&request).unwrap(), wire);
+}
+
+#[test]
+fn state_summary_requires_an_explicit_grant_at_every_supported_version() {
+    let request: Request =
+        serde_json::from_slice(include_bytes!("../fixtures/state-summary-command-v10.json"))
+            .unwrap();
+    for version in 3..=10 {
+        assert!(!fits(version, &request.command));
+        assert!(!fits_with(
+            Capabilities::negotiate(version, Some(&[])),
+            &request.command
+        ));
+        assert!(fits_with(
+            Capabilities::negotiate(version, Some(&["state_summary".into()])),
+            &request.command
+        ));
+    }
+}
+
+#[test]
+fn the_state_summary_request_names_its_own_capability() {
+    let wire = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/fixtures/capabilities/state_summary/request.json"
+    ))
+    .unwrap();
+    let request: Request = serde_json::from_slice(&wire).unwrap();
+    assert_eq!(request.capabilities.unwrap(), ["state_summary"]);
+    assert!(matches!(request.command, Command::StateSummary { .. }));
 }

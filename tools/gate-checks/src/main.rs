@@ -2,6 +2,7 @@ mod cmd;
 mod content;
 mod hosted;
 mod lex;
+mod nextest;
 mod paths;
 mod py;
 mod pylex;

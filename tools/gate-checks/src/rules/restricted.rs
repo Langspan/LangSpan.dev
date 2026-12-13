@@ -1,4 +1,4 @@
-use super::common::Outcome;
+use super::common::{Outcome, has_embedded_line_break};
 use crate::py::{self, read_text, repr, write_text};
 use crate::source::Source;
 use crate::ws::Workspace;
@@ -126,6 +126,14 @@ pub fn restricted_lines(source: &Source) -> BTreeMap<&'static str, Vec<usize>> {
 
 type Rows = BTreeMap<(String, String), (i64, String)>;
 
+fn bad_row(line_number: usize, line: &str) -> String {
+    format!(
+        "{RESTRICTED}:{line_number}: expected `API\\tPATH\\tN`, tab-separated (use tabs, not spaces) with API in ({}); got {}",
+        APIS.join(", "),
+        repr(py::strip_end(line))
+    )
+}
+
 fn load_counts(root: &str) -> Result<Rows, String> {
     let mut rows = Rows::new();
     let table = py::join(root, RESTRICTED);
@@ -133,16 +141,15 @@ fn load_counts(root: &str) -> Result<Rows, String> {
         return Ok(rows);
     }
     for (number, line) in read_text(&table)?.split_inclusive('\n').enumerate() {
-        let fields: Vec<&str> = line
-            .strip_suffix('\n')
-            .unwrap_or(line)
-            .split('\t')
-            .collect();
+        let body = line.strip_suffix('\n').unwrap_or(line);
+        let fields: Vec<&str> = body.split('\t').collect();
         let at = format!("{RESTRICTED}:{}", number + 1);
-        if fields.len() != 3 || !APIS.contains(&fields[0]) || !py::is_digits(fields[2]) {
-            return Err(format!(
-                "{at}: expected API, file and positive count, tab-separated"
-            ));
+        if fields.len() != 3
+            || !APIS.contains(&fields[0])
+            || !py::is_digits(fields[2])
+            || has_embedded_line_break(body)
+        {
+            return Err(bad_row(number + 1, line));
         }
         let (api, path, count) = (fields[0], fields[1], fields[2].parse::<i64>().unwrap_or(0));
         if HARD_BANS.contains(&api) {
@@ -208,16 +215,13 @@ pub fn check(ws: &Workspace) -> Outcome {
     Ok((failures, improvements))
 }
 
-pub fn tighten(root: &str) -> Result<(), String> {
-    let table = py::join(root, RESTRICTED);
-    if !table.is_file() {
-        return Err(format!("{RESTRICTED}: file not found"));
-    }
-    load_counts(root)?;
-    let found = uses(&Workspace::new(root)?);
-    let raw = read_text(&table)?;
+fn rewrite_table(
+    raw: &str,
+    found: &BTreeMap<(String, String), Vec<usize>>,
+) -> Result<String, String> {
     let mut out = String::new();
-    for line in py::splitlines(&raw) {
+    for (number, raw_line) in raw.split_inclusive('\n').enumerate() {
+        let line = raw_line.strip_suffix('\n').unwrap_or(raw_line);
         if py::strip(line).is_empty() || line.starts_with('#') {
             out.push_str(line);
             out.push('\n');
@@ -225,8 +229,11 @@ pub fn tighten(root: &str) -> Result<(), String> {
         }
         let fields: Vec<&str> = line.split('\t').collect();
         let [api, path, count] = fields[..] else {
-            return Err(format!("too many values to unpack: {}", repr(line)));
+            return Err(bad_row(number + 1, line));
         };
+        if !APIS.contains(&api) || !py::is_digits(count) || has_embedded_line_break(line) {
+            return Err(bad_row(number + 1, line));
+        }
         let have = found
             .get(&(api.to_string(), path.to_string()))
             .map_or(0, Vec::len);
@@ -235,5 +242,37 @@ pub fn tighten(root: &str) -> Result<(), String> {
             out.push_str(&format!("{api}\t{path}\t{new}\n"));
         }
     }
+    Ok(out)
+}
+
+pub fn tighten(root: &str) -> Result<(), String> {
+    let table = py::join(root, RESTRICTED);
+    if !table.is_file() {
+        return Err(format!("{RESTRICTED}: file not found"));
+    }
+    load_counts(root)?;
+    let found = uses(&Workspace::new(root)?);
+    let raw = read_text(&table)?;
+    let out = rewrite_table(&raw, &found)?;
     write_text(&table, &out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rewrite_table_rejects_malformed_rows_with_file_line_shape_and_tab_hint() {
+        let err =
+            rewrite_table("sleep\tsrc/a.rs\t1\nsleep src/b.rs 1\n", &BTreeMap::new()).unwrap_err();
+        assert_eq!(
+            err,
+            "scripts/ratchets/restricted-apis.tsv:2: expected `API\\tPATH\\tN`, tab-separated (use tabs, not spaces) with API in (git, process, sql, sleep); got 'sleep src/b.rs 1'"
+        );
+        let extra = rewrite_table("sleep\tsrc/b.rs\t1\textra\n", &BTreeMap::new()).unwrap_err();
+        assert_eq!(
+            extra,
+            "scripts/ratchets/restricted-apis.tsv:1: expected `API\\tPATH\\tN`, tab-separated (use tabs, not spaces) with API in (git, process, sql, sleep); got 'sleep\\tsrc/b.rs\\t1\\textra'"
+        );
+    }
 }
