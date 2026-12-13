@@ -298,6 +298,16 @@ fn checks(policy: &Path, macos: bool) -> Vec<(Scope, u64, Vec<String>)> {
         (Scope::Rust, 9, words(&["cargo", "fmt", "--all", "--check"])),
         (Scope::Always, 2, gate_checks(policy, &["model-refs"])),
         (Scope::Always, 2, gate_checks(policy, &["skill-size"])),
+        (
+            Scope::Always,
+            2,
+            gate_checks(policy, &["fixed-sleeps", "tools/release-smoke/tests"]),
+        ),
+        (
+            Scope::Always,
+            2,
+            gate_checks(policy, &["test-budgets", "tools/release-smoke/tests"]),
+        ),
     ]
 }
 
@@ -359,6 +369,15 @@ fn plan(paths: &[&str], policy: &Path) -> Result<Vec<Lane>, String> {
         )],
     ];
     lanes.extend(contract_steps(paths).into_iter().map(|step| vec![step]));
+    for dir in ["tools/gate-checks/", "tools/release-smoke/"] {
+        if paths.iter().any(|path| path.starts_with(dir)) {
+            let manifest = format!("{dir}Cargo.toml");
+            lanes.push(vec![(
+                9,
+                words(&["cargo", "fmt", "--check", "--manifest-path", &manifest]),
+            )]);
+        }
+    }
     Ok(lanes)
 }
 
