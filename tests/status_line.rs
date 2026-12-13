@@ -441,3 +441,75 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
     home.langspan(&["uninstall", "--apply"]);
     assert_eq!(home.read(), before);
 }
+
+#[test]
+fn headless_status_and_watch_share_the_snapshot_and_stream_persisted_events() {
+    use std::io::{BufRead, BufReader};
+    let fixture = Fixture::new();
+    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .arg("--state-dir")
+        .arg(fixture.state())
+        .args(["status", "--json"])
+        .output()
+        .unwrap();
+    let status: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(status["summary"]["total"], 0);
+    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    command
+        .arg("--state-dir")
+        .arg(fixture.state())
+        .args(["watch", "--ndjson", "--max-lines", "2"])
+        .stdout(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut command);
+    let mut lines = BufReader::new(child.child().stdout.take().unwrap()).lines();
+    let snapshot: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    assert_eq!(snapshot["type"], "snapshot");
+    assert_eq!(snapshot["summary"], status["summary"]);
+    fixture.prompt(ALICE);
+    let event: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    assert_eq!(event["type"], "event");
+    assert_eq!(
+        event["seq"].as_u64(),
+        snapshot["seq"].as_u64().map(|s| s + 1)
+    );
+    let response = client::call(
+        &fixture.state(),
+        &Request::new(
+            "read",
+            Command::Events {
+                after: snapshot["seq"].as_u64().unwrap(),
+                limit: 1,
+            },
+        ),
+    )
+    .unwrap();
+    let Outcome::Events { events } = response.outcome else {
+        panic!("no event page")
+    };
+    assert_eq!(
+        event["event_type"],
+        serde_json::to_value(&events[0].event).unwrap()["type"]
+    );
+    assert!(event["summary"]["total"].is_number());
+    assert!(child.child().wait().unwrap().success());
+}
+
+#[test]
+fn watch_reports_unavailability_and_requires_ndjson() {
+    let base = base("watch-down");
+    let ask = |args: &[&str]| {
+        Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .arg("--state-dir")
+            .arg(base.join("state"))
+            .arg("watch")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let down = ask(&["--ndjson"]);
+    assert_eq!(down.status.code(), Some(1));
+    assert_eq!(down.stdout, b"{\"type\":\"unavailable\"}\n");
+    let missing = ask(&[]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("--ndjson"));
+}
