@@ -876,7 +876,9 @@ same-repository pull request for `BRANCH` targeting `--base` (default: the
 remote's default branch) on GitHub through `gh`, ignoring fork pull requests
 with the same branch name. If one is open, it updates its title and body with
 `gh pr edit`; otherwise it opens one with `gh pr create`. It prints the pull
-request number and URL and never merges.
+request number and URL and never merges. Every `gh` call names the host from
+`REMOTE`'s URL (`gh api --hostname HOST`, `-R HOST/OWNER/REPO`), so an ambient
+`GH_HOST` for another GitHub installation cannot redirect the lookup or edit.
 
 With `--json`, the result includes a `pr` object with `number`, `url`, and
 `action` (`created` or `updated`). Before pushing, `ship --pr` checks that
