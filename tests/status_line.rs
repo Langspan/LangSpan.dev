@@ -551,3 +551,18 @@ fn summary_line_grammar_and_width_keep_human_attention_visible() {
         assert_eq!(summary_text(&s, Some(1)), short);
     }
 }
+
+#[test]
+fn watch_resolves_relative_roots_from_the_calling_checkout() {
+    let fixture = Fixture::new();
+    fixture.prompt(ALICE);
+    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .arg("--state-dir")
+        .arg(fixture.state())
+        .current_dir(fixture.work())
+        .args(["watch", "--ndjson", "--max-lines", "1", "--root", "."])
+        .output()
+        .unwrap();
+    let snapshot: Value = serde_json::from_str(&text(&output)).unwrap();
+    assert_eq!(snapshot["summary"]["active"], 1);
+}
