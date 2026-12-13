@@ -12,7 +12,7 @@ use super::{
     shell::{column, pluralize, put, rows, truncate_end, width},
 };
 
-pub fn lead(needs_human: u32) -> String {
+pub(super) fn lead(needs_human: u32) -> String {
     if needs_human == 0 {
         "✓ All clear".into()
     } else {
@@ -20,7 +20,7 @@ pub fn lead(needs_human: u32) -> String {
     }
 }
 
-pub fn render(frame: &mut Frame, area: Rect, app: &App) {
+pub(super) fn render(frame: &mut Frame, area: Rect, app: &App) {
     let summary = app.summary();
     headline(frame, area, app, &summary);
     today(frame, rows(area, 1, 1), &summary);
