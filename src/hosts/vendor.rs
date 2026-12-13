@@ -17,29 +17,137 @@ pub enum Vendor {
     Codex,
     Cursor,
     Antigravity,
-    /// The Hermes agent (ADR 0053). Not in `ALL`: its hooks are per
-    /// profile, in YAML. The guide offers its own profile choice, and
-    /// scripted installs and uninstalls name it explicitly with `--hosts hermes`.
     Hermes,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hooks {
+    Reliable,
+    Native,
+    PerProfile,
+}
+
+pub struct HostRow {
+    pub id: &'static str,
+    pub display_name: &'static str,
+    pub hooks: Hooks,
+}
+
+const CLAUDE_CODE: HostRow = HostRow {
+    id: super::CLAUDE_CODE_SOURCE,
+    display_name: "Claude Code",
+    hooks: Hooks::Reliable,
+};
+const CODEX: HostRow = HostRow {
+    id: super::CODEX_SOURCE,
+    display_name: "Codex",
+    hooks: Hooks::Reliable,
+};
+const CURSOR: HostRow = HostRow {
+    id: super::CURSOR_SOURCE,
+    display_name: "Cursor",
+    hooks: Hooks::Native,
+};
+const ANTIGRAVITY: HostRow = HostRow {
+    id: super::ANTIGRAVITY_SOURCE,
+    display_name: "Antigravity",
+    hooks: Hooks::Native,
+};
+const HERMES: HostRow = HostRow {
+    id: super::HERMES_SOURCE,
+    display_name: "Hermes",
+    hooks: Hooks::PerProfile,
+};
+const GROK_BUILD: HostRow = HostRow {
+    id: "grok",
+    display_name: "Grok Build",
+    hooks: Hooks::Native,
+};
+
+/// Every tool LangSpan names: one row per `Vendor`, then Grok Build, whose
+/// native hooks install with `--hosts claude-code` (#1505). Hermes hooks are
+/// per profile (ADR 0053), so it stays out of `Vendor::ALL`.
+pub const HOST_TABLE: [HostRow; 6] = [CLAUDE_CODE, CODEX, CURSOR, ANTIGRAVITY, HERMES, GROK_BUILD];
+
+pub fn display_name(id: &str) -> Option<&'static str> {
+    HOST_TABLE
+        .iter()
+        .find(|row| row.id == id)
+        .map(|row| row.display_name)
+}
+
+pub(crate) const fn ids_with<const N: usize>(hooks: Hooks) -> [&'static str; N] {
+    let mut out = [""; N];
+    let mut matched = 0;
+    let (mut rows, mut slots): (&[HostRow], &mut [&str]) = (&HOST_TABLE, &mut out);
+    while let [row, rest @ ..] = rows {
+        if row.hooks as u8 == hooks as u8 {
+            matched += 1;
+            slots = match slots {
+                [slot, more @ ..] => {
+                    *slot = row.id;
+                    more
+                }
+                empty => empty,
+            };
+        }
+        rows = rest;
+    }
+    assert!(matched == N && slots.is_empty());
+    out
+}
+
 impl Vendor {
-    /// Every supported host, in the order help text and checks list them.
-    pub const ALL: [Self; 4] = [
+    pub const EVERY: [Self; 5] = [
         Self::ClaudeCode,
         Self::Codex,
         Self::Cursor,
         Self::Antigravity,
+        Self::Hermes,
     ];
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::ClaudeCode => super::CLAUDE_CODE_SOURCE,
-            Self::Codex => super::CODEX_SOURCE,
-            Self::Cursor => super::CURSOR_SOURCE,
-            Self::Antigravity => super::ANTIGRAVITY_SOURCE,
-            Self::Hermes => super::HERMES_SOURCE,
+    /// The hosts help text, checks and the guide list, in table order.
+    pub const ALL: [Self; 4] = {
+        let mut out = [Self::ClaudeCode; 4];
+        let mut matched = 0;
+        let (mut every, mut slots): (&[Self], &mut [Self]) = (&Self::EVERY, &mut out);
+        while let [vendor, rest @ ..] = every {
+            if !matches!(vendor.hooks(), Hooks::PerProfile) {
+                matched += 1;
+                slots = match slots {
+                    [slot, more @ ..] => {
+                        *slot = *vendor;
+                        more
+                    }
+                    empty => empty,
+                };
+            }
+            every = rest;
         }
+        assert!(matched == 4 && slots.is_empty());
+        out
+    };
+
+    const fn row(self) -> &'static HostRow {
+        match self {
+            Self::ClaudeCode => &CLAUDE_CODE,
+            Self::Codex => &CODEX,
+            Self::Cursor => &CURSOR,
+            Self::Antigravity => &ANTIGRAVITY,
+            Self::Hermes => &HERMES,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        self.row().id
+    }
+
+    pub const fn display_name(self) -> &'static str {
+        self.row().display_name
+    }
+
+    pub const fn hooks(self) -> Hooks {
+        self.row().hooks
     }
 
     /// The host a command-line name stands for, refusing Gemini CLI's.
@@ -52,10 +160,7 @@ impl Vendor {
 
     /// The host a command-line name stands for.
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .chain([Self::Hermes])
-            .find(|vendor| vendor.name() == name)
+        Self::EVERY.into_iter().find(|vendor| vendor.name() == name)
     }
 
     pub(crate) fn headless(self) -> bool {
