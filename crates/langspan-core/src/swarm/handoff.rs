@@ -40,7 +40,7 @@ impl Swarm {
                 .filter(|m| m.state != SwarmMemberState::Joined)
                 .map(|m| &m.reservation)
                 .collect(),
-            can_add: add::can_add(self),
+            can_add: !self.headless && add::can_add(self),
         })
     }
 }
@@ -194,6 +194,9 @@ mod tests {
         let alone = swarm(vec![member("lead", true, Joined)]);
         let to = handoff(&alone, "claude-code.lead").unwrap();
         assert!(to.joined.is_empty() && to.can_add && !to.stuck());
+        let mut headless = alone;
+        headless.headless = true;
+        assert!(handoff(&headless, "claude-code.lead").unwrap().stuck());
         let mut members = vec![member("lead", true, Joined)];
         members.extend(
             (1..add::MAX_MEMBERS_OVER_RUN).map(|n| member(&format!("w{n}"), false, Exited)),

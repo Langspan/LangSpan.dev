@@ -424,23 +424,9 @@ pub(crate) fn brief_tasks(
     session: &Session,
     include_open: bool,
 ) -> (Vec<LedgerTask>, u32) {
-    if session.headless
-        || state
-            .activity
-            .get(&session.session_id)
-            .is_some_and(|a| a.ended)
-    {
-        return (Vec::new(), 0);
-    }
-    let Some(swarm) = swarm::live_in(state, &session.workspace_id) else {
+    let Ok((swarm, _)) = membership(state, &session.session_id) else {
         return (Vec::new(), 0);
     };
-    let joined = swarm.members.iter().any(|m| {
-        m.state == SwarmMemberState::Joined && m.reservation.session_id == session.session_id
-    });
-    if !joined {
-        return (Vec::new(), 0);
-    }
     let mut selected: Vec<LedgerTask> = swarm
         .ledger
         .iter()

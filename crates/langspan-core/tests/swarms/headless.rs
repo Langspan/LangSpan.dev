@@ -45,6 +45,23 @@ fn headless_members_obey_both_caps_and_only_join_in_their_workspace() {
 }
 
 #[test]
+fn headless_session_with_empty_host_prefix_uses_default_host() {
+    let mut r = Run::default();
+    r.workspace("w");
+    r.ok(
+        json!({"op":"session_register","workspace_id":"w","session_id":".lead","headless":true}),
+        0,
+        1,
+    );
+    let roster = r.ok(
+        json!({"op":"swarm_headless","session_id":".lead","start":"s"}),
+        1,
+        1,
+    );
+    assert_eq!(roster["swarm"]["members"][0]["host"], "agent");
+}
+
+#[test]
 fn legacy_start_event_replays_as_a_tmux_reservation() {
     let mut r = Run::default();
     r.workspace("work");

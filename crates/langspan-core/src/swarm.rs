@@ -429,7 +429,8 @@ impl Swarm {
         check_replaced(state, id)?;
         let session = current_session(state, id)?;
         if session.workspace_id != self.workspace_id
-            || session.headless
+            || session.headless != self.headless
+            || (self.headless && sessions::finished(state, id))
             || state.activity.get(id).is_some_and(|a| a.ended)
         {
             return Err(invalid(
@@ -490,16 +491,7 @@ fn next(state: &State, event: &Event) -> Result<Swarm, CoreError> {
 }
 
 fn transition(swarm: &mut Swarm, state: &State, event: &Event) -> Result<(), CoreError> {
-    if swarm.headless
-        && !matches!(
-            event,
-            Event::SwarmMemberExited {
-                reason: Some(SwarmExitReason::SessionEnded),
-                ..
-            } | Event::SwarmEnded { .. }
-                | Event::SwarmStopped { .. }
-        )
-    {
+    if swarm.headless && !headless::accepts(event) {
         return Err(invalid("A headless swarm has no panes."));
     }
     if !swarm.running()

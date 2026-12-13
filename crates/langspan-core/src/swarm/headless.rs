@@ -1,4 +1,15 @@
-use super::*;
+use crate::swarm::*;
+
+pub(super) fn accepts(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::SwarmMemberExited {
+            reason: Some(SwarmExitReason::SessionEnded),
+            ..
+        } | Event::SwarmEnded { .. }
+            | Event::SwarmStopped { .. }
+    )
+}
 
 pub(super) fn event(
     state: &State,
@@ -72,7 +83,11 @@ pub(super) fn join(
     swarm.members.push(SwarmMember {
         reservation: SwarmReservation {
             name: id.into(),
-            host: id.split_once('.').map_or("agent", |(host, _)| host).into(),
+            host: id
+                .split_once('.')
+                .filter(|(host, _)| !host.is_empty())
+                .map_or("agent", |(host, _)| host)
+                .into(),
             session_id: id.into(),
             lead,
         },
