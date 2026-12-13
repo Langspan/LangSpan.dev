@@ -52,6 +52,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "remote outbox w",
     "remote sent w",
     "check run w --name n -- true",
+    "check --mine -- true",
     "check status w",
     "review",
     "review handoff --summary text",
