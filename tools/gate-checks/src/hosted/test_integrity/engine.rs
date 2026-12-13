@@ -1,5 +1,6 @@
 use super::filters::{self, NEXTEST_CONFIG};
 use super::git::{self, Fail, R};
+use super::literals::{self, LiteralUpdate};
 use super::model::{Func, Guard, Hit, Model, Side, cfg_value};
 use crate::py;
 use regex::Regex;
@@ -19,6 +20,7 @@ pub struct Finding {
     pub kind: String,
     pub path: String,
     pub detail: String,
+    pub literal_update: Option<LiteralUpdate>,
     pub removed_function: Option<RemovedFunction>,
 }
 
@@ -41,6 +43,7 @@ pub fn finding(kind: &str, path: &str, detail: &str) -> Finding {
         kind: kind.into(),
         path: path.into(),
         detail: detail.into(),
+        literal_update: None,
         removed_function: None,
     }
 }
@@ -108,6 +111,7 @@ pub fn file_findings(since: &str, head: Option<&str>) -> R<Vec<Finding>> {
                 kind: "renamed_test_file".into(),
                 path: first.into(),
                 detail,
+                literal_update: None,
                 removed_function: None,
             });
         }
@@ -524,6 +528,8 @@ fn compare(
             }
         }
     }
+    let base_counts = literals::assertion_counts(old);
+    let head_counts = literals::assertion_counts(new);
     let mut remainings: Vec<Vec<Hit>> = Vec::new();
     let mut dropped: Vec<Dropped> = Vec::new();
     for &(fi, gi) in &pairs {
@@ -571,6 +577,7 @@ fn compare(
                 out.push(finding("removed_assertion", &f.file, line));
             }
         }
+        let mut missing = Vec::new();
         let mut remaining = g.asserts.clone();
         for a in &f.asserts {
             match remaining
@@ -580,8 +587,19 @@ fn compare(
                 Some(at) => {
                     remaining.remove(at);
                 }
-                None => out.push(finding("removed_assertion", &f.file, &a.line)),
+                None => missing.push(a),
             }
+        }
+        let mut candidates = remaining.iter().collect::<Vec<_>>();
+        for a in missing {
+            let mut removed = finding("removed_assertion", &f.file, &a.line);
+            removed.literal_update = literals::pair_update(
+                a,
+                &mut candidates,
+                base_counts[&f.file[..]],
+                head_counts.get(&f.file[..]).copied().unwrap_or(0),
+            );
+            out.push(removed);
         }
         for r in &remaining {
             *added.entry(r.text.clone()).or_default() += 1;
@@ -1045,6 +1063,7 @@ pub fn combine(files: Vec<Finding>, result: R<Parsed>, require_parse: bool) -> E
                 kind: "parse_engine_incomplete".into(),
                 path: "-".into(),
                 detail: w.clone(),
+                literal_update: None,
                 removed_function: None,
             });
             w.push_str("; failing closed because the parse engine is required");

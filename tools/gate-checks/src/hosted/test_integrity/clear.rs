@@ -1,6 +1,7 @@
 use super::engine::{Finding, RemovedFunction, TEST_PATH};
 use super::git::{self, Fail, R};
 use super::json::J;
+use super::literals::Production;
 use crate::ws::{dirname, join_rel};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -126,6 +127,7 @@ struct Evidence<'a> {
     base: Paths,
     base_text: HashMap<String, String>,
     working: Option<Paths>,
+    production: Option<Production>,
 }
 
 impl<'a> Evidence<'a> {
@@ -151,6 +153,7 @@ impl<'a> Evidence<'a> {
             base: paths(&["ls-tree", "--full-tree", "-rz", "--name-only", since])?,
             base_text: HashMap::new(),
             working: None,
+            production: None,
         })
     }
 
@@ -168,7 +171,42 @@ impl<'a> Evidence<'a> {
         self.status.get(path).map_or("", String::as_str)
     }
 
+    fn load_working(&mut self) -> R<()> {
+        if self.working.is_none() {
+            self.working = Some(paths(&[
+                "ls-files",
+                "--full-name",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "--",
+                ":/",
+            ])?);
+        }
+        Ok(())
+    }
+
     fn decide(&mut self, f: &Finding) -> R<Decision> {
+        if let Some(update) = &f.literal_update {
+            if update.head_asserts < update.base_asserts {
+                return Ok(Decision::Keep);
+            }
+            if self.production.is_none() {
+                self.load_working()?;
+                self.production = Some(Production::load(
+                    self.since,
+                    &self.root,
+                    self.working.iter().flatten(),
+                )?);
+            }
+            return Ok(
+                match self.production.as_ref().and_then(|p| p.reason(update)) {
+                    Some(reason) => Decision::Clear("expectation literal update", reason),
+                    None => Decision::Keep,
+                },
+            );
+        }
         let what = match f.kind.as_str() {
             "changed_golden_file" => return self.golden(&f.path),
             "deleted_test_file" => "deleted test file",
@@ -205,18 +243,7 @@ impl<'a> Evidence<'a> {
         let (dir, name) =
             golden_parts(path).ok_or_else(|| Fail::Failed("invalid golden path".into()))?;
         let literal = format!("\"{name}\"");
-        if self.working.is_none() {
-            self.working = Some(paths(&[
-                "ls-files",
-                "--full-name",
-                "-z",
-                "--cached",
-                "--others",
-                "--exclude-standard",
-                "--",
-                ":/",
-            ])?);
-        }
+        self.load_working()?;
         let mut readers = Vec::new();
         let mut comparators = Paths::new();
         let comparator =
