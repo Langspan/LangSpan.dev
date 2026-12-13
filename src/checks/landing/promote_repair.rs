@@ -1474,6 +1474,19 @@ mod tests {
     }
 
     #[test]
+    fn landing_attribution_records_a_sha256_commit() {
+        let state_dir =
+            std::env::temp_dir().join(format!("ls-promote-attr-sha256-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&state_dir);
+        let commit = "ab".repeat(32);
+        record_landed_commits(&state_dir, "ws", "sess-a", std::slice::from_ref(&commit));
+        let loaded: LandingAttribution = read_json(&dir(&state_dir).join(LANDINGS_FILE));
+        let _ = fs::remove_dir_all(&state_dir);
+        assert_eq!(loaded.entries.len(), 1, "a 64-hex SHA-256 commit was dropped");
+        assert_eq!(loaded.entries[0].commit_oid, commit);
+    }
+
+    #[test]
     fn repair_state_from_before_0_52_is_refused_in_one_line() {
         let state_dir =
             std::env::temp_dir().join(format!("ls-promote-earlier-{}", std::process::id()));
