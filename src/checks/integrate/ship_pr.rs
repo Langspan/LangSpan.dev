@@ -69,7 +69,9 @@ fn remote_host(url: &str) -> Option<String> {
         Some((_, rest)) => rest.split('/').next()?,
         None => url.split_once(':')?.0,
     };
-    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
     let host = host.split(':').next()?.to_ascii_lowercase();
     let valid = !host.is_empty()
         && host
@@ -295,8 +297,14 @@ mod tests {
             ("git@github.com:acme/shop.git", Some("github.com")),
             ("https://github.com/acme/shop.git", Some("github.com")),
             ("ssh://git@github.com/acme/shop.git", Some("github.com")),
-            ("https://token@GHE.Example.com/acme/shop", Some("ghe.example.com")),
-            ("ssh://git@ghe.example.com:2222/acme/shop", Some("ghe.example.com")),
+            (
+                "https://token@GHE.Example.com/acme/shop",
+                Some("ghe.example.com"),
+            ),
+            (
+                "ssh://git@ghe.example.com:2222/acme/shop",
+                Some("ghe.example.com"),
+            ),
             ("git@ghe.example.com:acme/shop.git", Some("ghe.example.com")),
             ("https:///acme/shop", None),
             ("/srv/git/shop.git", None),
