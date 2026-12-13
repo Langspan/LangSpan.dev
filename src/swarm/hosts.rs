@@ -56,6 +56,7 @@ type Preflight =
 
 pub(super) struct Host {
     pub(super) id: &'static str,
+    pub(super) records_as: &'static str,
     pub(super) binary: &'static str,
     pub(super) member_prefix: &'static str,
     pub(super) session_prefix: &'static str,
@@ -68,6 +69,7 @@ pub(super) struct Host {
 
 pub(super) const CLAUDE: Host = Host {
     id: CLAUDE_CODE_HOST,
+    records_as: CLAUDE_CODE_HOST,
     binary: "claude",
     member_prefix: "claude-",
     session_prefix: "claude-code.",
@@ -93,6 +95,7 @@ const HOSTS: &[Host] = &[
     CLAUDE,
     Host {
         id: CODEX_HOST,
+        records_as: CODEX_HOST,
         binary: "codex",
         member_prefix: "codex-",
         session_prefix: "codex.",
@@ -120,6 +123,7 @@ const HOSTS: &[Host] = &[
     },
     Host {
         id: langspan_core::ANTIGRAVITY_HOST,
+        records_as: langspan_core::ANTIGRAVITY_HOST,
         binary: "agy",
         member_prefix: "agy-",
         session_prefix: "antigravity.",
@@ -140,14 +144,83 @@ const HOSTS: &[Host] = &[
     },
 ];
 
+static GROK: Host = Host {
+    id: "grok",
+    records_as: CLAUDE_CODE_HOST,
+    binary: "grok",
+    member_prefix: "grok-",
+    session_prefix: "claude-code.",
+    verified_versions: &[],
+    joins: Joins::AtLaunch,
+    preflight: |binary, state, _, _, env, _| {
+        let program = tmux::resolve_program(binary, env.tmux.path.as_deref());
+        if program.is_some() {
+            grok_hooks(state, env.home.as_deref())?;
+        }
+        Ok(program)
+    },
+    argv: |program, _, _| vec![program.into()],
+    lead: Lead {
+        argv: &[],
+        notice: "LangSpan can't remove a Grok Build lead's edit and shell tools: no Grok setting that removes them is verified. LangSpan's hooks refuse the lead's edits and named shell writes of files the repository keeps, naming a worker to hand them to; other shell commands can still change files.",
+    },
+};
+
 pub(super) fn get(id: &str) -> Result<&'static Host, crate::Error> {
     HOSTS
         .iter()
-        .find(|host| host.id == id && langspan_core::SWARM_HOSTS.contains(&id))
+        .chain([&GROK])
+        .find(|host| host.id == id && langspan_core::SWARM_HOSTS.contains(&host.records_as))
         .ok_or_else(|| {
-            format!("{id} is not offered for swarms. Choose claude-code, codex or antigravity.")
-                .into()
+            format!(
+                "{id} is not offered for swarms. Choose claude-code, codex, antigravity or grok."
+            )
+            .into()
         })
+}
+
+pub(super) fn offered(path: Option<&std::ffi::OsStr>) -> Vec<&'static str> {
+    HOSTS
+        .iter()
+        .filter(|host| get(host.id).is_ok())
+        .chain((tmux::resolve_program(GROK.binary, path).is_some()).then_some(&GROK))
+        .map(|host| host.id)
+        .collect()
+}
+
+fn grok_hooks(state: &Path, home: Option<&Path>) -> Result<(), crate::Error> {
+    use crate::install::{self, Vendor, grok, user_install::detect};
+
+    let home = detect::UserHome::new(home.map(Path::to_owned))?;
+    let dir = grok::home(&home.home, home.env_path("GROK_HOME"));
+    let file = dir.as_deref().map(grok::hooks_path);
+    let settings = match &file {
+        Some(file) => install::read(file)?.unwrap_or_default(),
+        None => serde_json::Value::Null,
+    };
+    let joins = settings["hooks"]["SessionStart"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|group| group["hooks"].as_array())
+        .flatten()
+        .filter_map(grok::registration)
+        .any(|hook| {
+            install::same_directory(&hook.state_dir, state)
+                && hook
+                    .executable
+                    .metadata()
+                    .is_ok_and(|m| crate::fs::local::is_executable(&m))
+        });
+    if joins {
+        return Ok(());
+    }
+    let install = detect::install_command(Vendor::ClaudeCode, &home, state);
+    Err(match file {
+        Some(file) => format!("Grok Build's native LangSpan hooks in {} don't send this coordinator's session-start hook, so a Grok agent could not join a swarm. Run `{install}` first.", file.display()),
+        None => format!("Grok Build's home (~/.grok or GROK_HOME) is missing, so LangSpan has not installed its native Grok hooks. Start `grok` once, then run `{install}`."),
+    }
+    .into())
 }
 
 fn agy_hooks(

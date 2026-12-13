@@ -65,7 +65,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does |
 | --- | --- |
-| `langspan swarm start --lead HOST [--with HOST,...]` | Starts a lead and up to three other agents in tmux. Choose `claude-code` or `codex` independently for each pane. With `--json`, prints the pane details and leaves the swarm running. |
+| `langspan swarm start --lead HOST [--with HOST,...]` | Starts a lead and up to three other agents in tmux. Choose `claude-code`, `codex`, `antigravity` or `grok` independently for each pane. With `--json`, prints the pane details and leaves the swarm running. |
 | `langspan swarm attach [SWARM]` | Returns to the running swarm in this checkout. |
 | `langspan swarm end --session LEAD [--summary TEXT] --request-id ID` | Ends the run and keeps the panes open for review. |
 | `langspan swarm add --session SESSION --host claude-code --request-id ID` | Requests another Claude Code pane from the joined lead. The control pane must be open. |

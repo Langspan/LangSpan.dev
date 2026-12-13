@@ -38,6 +38,7 @@ pub(crate) fn display_name(host: &str) -> String {
         "cursor" => "Cursor".into(),
         "antigravity" => "Antigravity".into(),
         "gemini-cli" => "Gemini CLI".into(),
+        "grok" => "Grok Build".into(),
         other => other.into(),
     }
 }

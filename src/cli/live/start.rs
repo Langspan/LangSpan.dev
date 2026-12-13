@@ -1,7 +1,7 @@
 use super::{Destination, Live, Mode, Row, View, theme::focused};
 use crate::swarm::Choice;
 use crossterm::event::KeyCode;
-use langspan_core::{MAX_SWARM, SWARM_HOSTS};
+use langspan_core::MAX_SWARM;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -19,6 +19,7 @@ use std::{
 pub(super) const LABEL: &str = "Start a swarm";
 pub(super) const GROUP: usize = super::SECTIONS.len();
 pub(super) static ROW: LazyLock<Row> = LazyLock::new(|| Row::new("start".into(), LABEL.into()));
+static SWARM_HOSTS: LazyLock<Vec<&str>> = LazyLock::new(crate::swarm::start_hosts);
 
 pub(super) fn overview_selection(data: &Live) -> usize {
     usize::from(cfg!(unix) && (!data.attention.is_empty() || !data.blocked_writes.is_empty()))

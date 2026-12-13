@@ -236,6 +236,16 @@ pub(crate) fn lead_notice(_id: &str) -> Option<&'static str> {
 }
 
 #[cfg(unix)]
+pub(crate) fn start_hosts() -> Vec<&'static str> {
+    hosts::offered(std::env::var_os("PATH").as_deref())
+}
+
+#[cfg(not(unix))]
+pub(crate) fn start_hosts() -> Vec<&'static str> {
+    langspan_core::SWARM_HOSTS.to_vec()
+}
+
+#[cfg(unix)]
 pub use unix::*;
 
 #[cfg(unix)]
@@ -385,7 +395,7 @@ mod unix {
             .enumerate()
             .map(|(n, (host, bytes))| SwarmReservation {
                 name: format!("{}{}", host.member_prefix, n + 1),
-                host: host.id.to_owned(),
+                host: host.records_as.to_owned(),
                 session_id: format!("{}{}", host.session_prefix, session_uuid(bytes, 0x40)),
                 lead: n == 0,
             })
@@ -416,7 +426,7 @@ mod unix {
             request,
             &state_dir,
             (&exe, &programs, &root),
-            (&swarm_id, &roster),
+            (&swarm_id, &roster, &hosts),
             &mut opened,
             notices,
         );
@@ -439,7 +449,7 @@ mod unix {
         request: &StartRequest,
         state_dir: &Path,
         (exe, programs, root): (&Path, &std::collections::BTreeMap<&str, PathBuf>, &Path),
-        (swarm_id, roster): (&str, &[SwarmReservation]),
+        (swarm_id, roster, hosts): (&str, &[SwarmReservation], &[&hosts::Host]),
         opened: &mut Vec<String>,
         notices: Vec<String>,
     ) -> Result<Launched, crate::Error> {
@@ -490,16 +500,14 @@ mod unix {
         };
         let mut members = Vec::new();
         let mut last = control.pane_id.clone();
-        for member in roster {
-            let program = programs
-                .get(member.host.as_str())
-                .ok_or("Missing swarm executable.")?;
-            let pane = launcher.open(&last, program, member)?;
+        for (member, host) in roster.iter().zip(hosts) {
+            let program = programs.get(host.id).ok_or("Missing swarm executable.")?;
+            let pane = launcher.open(&last, host, program, member)?;
             opened.push(pane.pane_id.clone());
             last = pane.pane_id.clone();
             members.push(LaunchedMember {
                 name: member.name.clone(),
-                host: member.host.clone(),
+                host: host.id.to_owned(),
                 session_id: member.session_id.clone(),
                 lead: member.lead,
                 pane_id: pane.pane_id,
@@ -536,11 +544,11 @@ mod unix {
         fn open(
             &self,
             target: &str,
+            host: &hosts::Host,
             program: &Path,
             member: &SwarmReservation,
         ) -> Result<tmux::CreatedPane, crate::Error> {
-            let (uuid, pane) =
-                hosts::get(&member.host)?.pane(program, member, self.root, self.settings)?;
+            let (uuid, pane) = host.pane(program, member, self.root, self.settings)?;
             let held =
                 self.tmux
                     .hold_pane(target, self.swarm_id, self.state_dir, self.exe, uuid, pane)?;
@@ -786,7 +794,7 @@ mod unix {
                 let program = host
                     .program(state, &root, &swarm.workspace_id, env, &mut Vec::new())?
                     .ok_or("Claude Code is missing from PATH.")?;
-                launcher.open(&terminal.control_pane, &program, reservation)?;
+                launcher.open(&terminal.control_pane, host, &program, reservation)?;
                 Ok(())
             })();
             if let Err(error) = opened {
