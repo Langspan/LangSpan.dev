@@ -3,6 +3,7 @@
 //! core decides.
 
 use super::unix::now_ms;
+use crate::git::oid::Oid;
 use langspan_core::{Command, ErrorCode, KeyReport, ObservedFile, State, UnitKey};
 use std::{
     collections::BTreeSet,
@@ -193,7 +194,7 @@ fn same_repository(old: &Path, new: &Path, deadline: Instant) -> Result<(), (Err
     .ok()
     .and_then(|bytes| String::from_utf8(bytes).ok())
     .map(|text| text.trim().to_owned())
-    .filter(|oid| matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit()))
+    .filter(|oid| Oid::is_valid(oid))
     .ok_or_else(|| {
         refused(format!(
             "The old root {} has no commit to compare with NEW_ROOT; --switch needs one",

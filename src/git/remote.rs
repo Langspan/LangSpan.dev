@@ -11,6 +11,7 @@
 //! enabled it for the workspace. See ADR 0006.
 
 use crate::git;
+use crate::git::oid::Oid;
 use langspan_core::{Publication, RemoteLink};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -266,10 +267,8 @@ fn line(bytes: Vec<u8>) -> Result<Option<String>, String> {
 }
 
 fn object(text: Option<String>) -> Result<String, String> {
-    text.filter(|oid| {
-        matches!(oid.len(), 40 | 64) && oid.bytes().all(|byte| byte.is_ascii_hexdigit())
-    })
-    .ok_or_else(|| "Git did not return an object ID".into())
+    text.filter(|oid| Oid::is_valid(oid))
+        .ok_or_else(|| "Git did not return an object ID".into())
 }
 
 /// A stable random-looking identity for this state directory, created once.

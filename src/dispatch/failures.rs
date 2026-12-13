@@ -1,5 +1,6 @@
 use super::{DIR, Error, Issue, RECORDS_LIMIT, Started};
 use crate::fs::local;
+use crate::git::oid::Oid;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -35,11 +36,7 @@ pub(crate) struct Cause {
 
 impl Cause {
     fn validate(&self) -> Result<(), Error> {
-        let oid = |s: &str| {
-            matches!(s.len(), 40 | 64)
-                && s.bytes()
-                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-        };
+        let oid = |s: &str| Oid::is_valid(s) && !s.bytes().any(|b| b.is_ascii_uppercase());
         if !oid(&self.tree) || !oid(&self.definition) {
             return Err("Pass the full Git tree and check definition object IDs.".into());
         }

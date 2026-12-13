@@ -1,4 +1,5 @@
 use super::{Target, ask, checkout, command_id, promote::admission};
+use crate::git::oid::Oid;
 use crate::{Error, git};
 use langspan_core::{CheckResult, Command, Outcome};
 use serde::Deserialize;
@@ -99,9 +100,9 @@ impl Verifier {
             else {
                 continue;
             };
-            if [&proof.base, &proof.head].iter().any(|oid| {
-                !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|c| c.is_ascii_hexdigit())
-            }) || checkout::policy_tree(root, policy).ok().as_ref() != Some(&proof.policy)
+            if !Oid::is_valid(&proof.base)
+                || !Oid::is_valid(&proof.head)
+                || checkout::policy_tree(root, policy).ok().as_ref() != Some(&proof.policy)
             {
                 continue;
             }

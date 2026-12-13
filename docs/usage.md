@@ -1,15 +1,11 @@
 # Using LangSpan
 
-Build, connect native sessions, inspect coordination, and integrate through MCP.
-For the product overview and support summary, see [the README](../README.md).
-For a visual introduction, open the [interactive workflow](https://langspan.dev/#demo),
-[launch film](https://langspan.dev/#film) or [recorded dashboard evidence](https://langspan.dev/#evidence).
-Examples in these pages use the binary built from the LangSpan repository root.
-If you installed a release binary on your PATH, replace
-`./target/release/langspan` with `langspan`.
-
-Each topic has its own page under [usage/](usage/). The headings below link
-to those pages and keep the anchors this guide had as a single page.
+This page lists every usage guide and the error codes a refused request can
+return. Each topic has its own page under [usage/](usage/). The headings below
+link to those pages and keep the anchors this guide had as a single page.
+Examples run `langspan` from your `PATH`; to install it, see the
+[install guide](install.md). For where to start, see the
+[documentation index](README.md).
 The [feature map](feature-map.md) lists every feature by the name people and
 agents share, with where you meet it and a check that shows it working.
 
@@ -17,7 +13,7 @@ agents share, with where you meet it and a check that shows it working.
 
 ### [See a refusal without an agent](usage/set-up-in-one-command.md#see-a-refusal-without-an-agent)
 
-## [Install a release](usage/install-a-release.md)
+## [Install a release](install.md#use-the-install-script)
 
 ## [Build from source](usage/build-from-source.md)
 
@@ -42,6 +38,8 @@ agents share, with where you meet it and a check that shows it working.
 ### [The Hermes agent](usage/connect-a-native-agent.md#the-hermes-agent)
 
 ### [Removing an earlier Gemini CLI install](usage/connect-a-native-agent.md#removing-an-earlier-gemini-cli-install)
+
+LangSpan removed Gemini CLI support. This section removes what an earlier install wrote.
 
 ### [The LangSpan skill](usage/connect-a-native-agent.md#the-langspan-skill)
 

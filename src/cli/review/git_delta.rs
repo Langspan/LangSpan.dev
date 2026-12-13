@@ -5,6 +5,7 @@
 use super::store::ReviewHandoff;
 use crate::checks::integrate;
 use crate::git;
+use crate::git::oid::Oid;
 use crate::text::clean;
 use crate::text::redact::redact;
 use serde::Serialize;
@@ -237,10 +238,6 @@ pub(super) fn short_oid(oid: &str) -> &str {
     oid.get(..12).unwrap_or(oid)
 }
 
-fn is_oid(text: &str) -> bool {
-    matches!(text.len(), 40 | 64) && text.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
 fn git_line(root: &Path, args: &[&str], deadline: Instant) -> Result<Option<String>, crate::Error> {
     let (status, bytes) = git::run_with_env(root, args, &[], deadline, 64 * 1024)?;
     if !status.success() {
@@ -258,7 +255,7 @@ pub(super) fn resolve_commit(
     let rev = validate_rev(rev)?;
     let spec = format!("{rev}^{{commit}}");
     let Some(commit_oid) = git_line(root, &["rev-parse", "--verify", "--quiet", &spec], deadline)?
-        .filter(|value| is_oid(value))
+        .filter(|value| Oid::is_valid(value))
     else {
         return Ok(None);
     };
@@ -268,7 +265,7 @@ pub(super) fn resolve_commit(
         &["rev-parse", "--verify", "--quiet", &tree_spec],
         deadline,
     )?
-    .filter(|value| is_oid(value)) else {
+    .filter(|value| Oid::is_valid(value)) else {
         return Ok(None);
     };
     let subject = git_line(root, &["show", "-s", "--format=%s", &commit_oid], deadline)?
@@ -282,7 +279,7 @@ pub(super) fn resolve_commit(
 }
 
 fn tree_exists(root: &Path, tree_oid: &str, deadline: Instant) -> Result<bool, crate::Error> {
-    if !is_oid(tree_oid) {
+    if !Oid::is_valid(tree_oid) {
         return Ok(false);
     }
     Ok(git_line(root, &["cat-file", "-t", tree_oid], deadline)?.as_deref() == Some("tree"))

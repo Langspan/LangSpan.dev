@@ -1,5 +1,6 @@
 //! Bounded, read-only observations of physical Git workspaces.
 
+use crate::git::oid::Oid;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -624,7 +625,7 @@ fn optional_line(bytes: Vec<u8>) -> Result<Option<String>, String> {
 }
 
 fn validate_object(object: &str) -> Result<(), String> {
-    if !matches!(object.len(), 40 | 64) || !object.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !Oid::is_valid(object) {
         return Err("Git object identity is malformed; observation is incomplete".into());
     }
     Ok(())

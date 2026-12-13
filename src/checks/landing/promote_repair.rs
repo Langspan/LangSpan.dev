@@ -18,6 +18,7 @@ use super::{
     postsubmit::{Github, HostedProof},
     promoted, record_line, shown, snapshot_branch, verdict,
 };
+use crate::git::oid::Oid;
 use crate::{checks::integrate, fs::local, git};
 use langspan_core::{Command, LivenessStatus, MESSAGE_BYTES, Outcome, State};
 use serde::{Deserialize, Serialize};
@@ -470,7 +471,7 @@ pub(crate) fn record_landed_commits(
     let mut store: LandingAttribution = read_json(&directory.join(LANDINGS_FILE));
     let now = crate::shell::now_ms();
     for oid in commits {
-        if oid.len() != 40 || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if !Oid::is_valid(oid) {
             continue;
         }
         store.entries.retain(|entry| entry.commit_oid != *oid);
@@ -1039,7 +1040,7 @@ fn unpromoted_commits(
     String::from_utf8_lossy(&out)
         .lines()
         .map(str::trim)
-        .filter(|oid| oid.len() == 40 && oid.bytes().all(|b| b.is_ascii_hexdigit()))
+        .filter(|oid| Oid::is_valid(oid))
         .map(str::to_owned)
         .collect()
 }
@@ -1471,6 +1472,23 @@ mod tests {
         assert_eq!(loaded.entries[1].commit_oid, c2);
         assert_eq!(loaded.entries[1].session, "sess-b");
         let _ = fs::remove_dir_all(&state_dir);
+    }
+
+    #[test]
+    fn landing_attribution_records_a_sha256_commit() {
+        let state_dir =
+            std::env::temp_dir().join(format!("ls-promote-attr-sha256-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&state_dir);
+        let commit = "ab".repeat(32);
+        record_landed_commits(&state_dir, "ws", "sess-a", std::slice::from_ref(&commit));
+        let loaded: LandingAttribution = read_json(&dir(&state_dir).join(LANDINGS_FILE));
+        let _ = fs::remove_dir_all(&state_dir);
+        assert_eq!(
+            loaded.entries.len(),
+            1,
+            "a 64-hex SHA-256 commit was dropped"
+        );
+        assert_eq!(loaded.entries[0].commit_oid, commit);
     }
 
     #[test]
