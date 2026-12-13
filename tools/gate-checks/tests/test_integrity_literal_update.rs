@@ -269,3 +269,30 @@ fn an_extended_object_in_a_loosened_assertion_is_still_flagged() {
         report_removed(1)
     );
 }
+
+#[test]
+fn a_contains_literal_cut_down_to_a_word_production_also_adds_is_still_flagged() {
+    let test = NEW_TEST.replace(
+        "contains(\"1 conflict prevented\")",
+        "contains(\"conflict\")",
+    );
+    let mut head = head_with(&test);
+    head.insert(
+        "src/lib.rs".into(),
+        format!("{NEW_LIB}pub const KEY: &str = \"conflict\";\n"),
+    );
+    let data = run_diff(&base(), &head, true).data.expect("a report");
+    assert_eq!(kinds(&data, "findings"), removed(1));
+    assert_eq!(kinds(&data, "cleared"), removed(2));
+}
+
+#[test]
+fn an_exact_expectation_that_gets_shorter_is_cleared() {
+    let lib = "pub fn line(n: u32) -> String {\n    format!(\"◆ {n} on\")\n}\n";
+    let test = "#[test]\nfn line_counts() {\n    assert_eq!(app::line(0), \"◆ 0 on\");\n    assert_eq!(\n        app::line(3),\n        \"◆ 3 on\"\n    );\n    assert!(app::line(1).contains(\"1 on\"), \"{}\", app::line(1));\n}\n";
+    let mut head = head_with(test);
+    head.insert("src/lib.rs".into(), lib.into());
+    let data = run_diff(&base(), &head, true).data.expect("a report");
+    assert_eq!(kinds(&data, "findings"), removed(1));
+    assert_eq!(kinds(&data, "cleared"), removed(2));
+}
