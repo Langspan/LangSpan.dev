@@ -801,6 +801,7 @@ pub enum Command {
         from_ms: u64,
     },
     StateSummary {
+        #[serde(default)]
         root: Option<String>,
         from_ms: u64,
     },

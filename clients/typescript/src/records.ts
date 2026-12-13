@@ -339,3 +339,16 @@ export interface ListedExample {
   /** Another live session edited one of its files recently. */
   peer_editing?: boolean;
 }
+
+export interface StateSummary {
+  active: number;
+  waiting: number;
+  needs_human: number;
+  total: number;
+  settled: number;
+  snoozed: number;
+  collisions_avoided_today: number;
+  shipped_today: number;
+  broken_builds_today: number;
+  usage_pct?: number;
+}
