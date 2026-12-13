@@ -81,6 +81,7 @@ capability, in name order. The table below is generated: each row's fields are
 | `session_limits` | the `session_limited` event of a session that stopped on a usage or rate limit (issue #93) | none |
 | `session_resume` | the `session_resume` command and `session_resumed` event for a resumed host's new process (issue #1147); a client does not send it to a daemon without it, so a resume there records no liveness | none |
 | `standing_decisions` | the `decide` and `decisions` commands, their `decided` and `decisions` outcomes and the `decided` and `decision_forgotten` events: a recorded decision that a write should not reverse, kept until forgotten (issue #30) | none |
+| `state_summary` | the `state_summary` command and outcome, reporting current session buckets and counts since the requested wall time | none |
 | `subscriptions` | the `subscribe` request, its `subscribed`, `event` and `resync` frames, and a held connection on the socket or the opt-in loopback WebSocket ([ADR 0043](0043-coordination-protocol.md#transport), issues #628 and #653) | none |
 | `swarm_add` | the `swarm_add` command, the `unstarted` observation and the `swarm_member_requested` and `swarm_member_unstarted` events. Swarm rosters include the `requested` and `unstarted` states and their request times and failure reason. Dashboard views report `more_members` ([ADR 0063](0063-start-a-crew-from-langspan.md)) | none |
 | `swarm_end` | end a swarm for review, look it up by ID, and show ended runs and pending notice counts in the dashboard | none |

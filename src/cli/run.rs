@@ -59,6 +59,8 @@ mod option_matrix;
 mod option_table;
 #[path = "swarm.rs"]
 mod swarm;
+#[path = "run/watch.rs"]
+mod watch;
 
 fn setup_command(
     options: &mut std::collections::BTreeMap<String, String>,
@@ -208,6 +210,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
                 json,
             );
         }
+        ["watch"] => return watch::run(&state_dir, &mut options),
         ["statusline"] => return status_line(&state_dir, &mut options, json),
         ["count"] => return refusal_count(&state_dir, &mut options, json),
         ["git-trouble", workspace] if command.is_empty() => {

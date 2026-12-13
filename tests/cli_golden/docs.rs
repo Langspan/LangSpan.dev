@@ -1825,3 +1825,17 @@ fn docs_pipe_ends_the_command() {
         "expected the command before the pipe"
     );
 }
+
+#[test]
+fn headless_reference_documents_the_stream_and_its_bounded_form() {
+    let reference = include_str!("../../docs/reference/cli.md");
+    for term in [
+        "watch --ndjson",
+        "--max-lines",
+        "status --json",
+        "summary",
+        "--width",
+    ] {
+        assert!(reference.contains(term), "CLI reference lacks {term}");
+    }
+}

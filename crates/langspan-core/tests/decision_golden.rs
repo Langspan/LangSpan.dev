@@ -411,6 +411,7 @@ macro_rules! cases {
 }
 
 cases! {
+    "state-summary" => [StateSummary],
     "sessions" => [
         WorkspaceRegister, WorkspaceRegisterVerified, WorkspaceList, WorkspaceMove,
         WorkspaceMoveVerified, WorkspaceRemove, SessionRegister, ObserveSessionLiveness,

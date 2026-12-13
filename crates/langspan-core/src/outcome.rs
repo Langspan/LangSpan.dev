@@ -487,6 +487,9 @@ pub enum Outcome {
     History {
         history: History,
     },
+    StateSummary {
+        summary: crate::StateSummary,
+    },
     Today {
         today: Today,
     },

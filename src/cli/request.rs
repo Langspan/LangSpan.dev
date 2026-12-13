@@ -646,7 +646,12 @@ pub(crate) fn request(
         }
     }
     if json {
-        println!("{}", serde_json::to_string(&response)?);
+        let output = if words == ["status"] && matches!(request.command, Command::Status) {
+            langspan::person::watch::status_json(&state_dir, &response)?
+        } else {
+            serde_json::to_string(&response)?
+        };
+        println!("{output}");
     } else if let Outcome::Today { today } = &response.outcome {
         let month = count::today_line(
             &state_dir,

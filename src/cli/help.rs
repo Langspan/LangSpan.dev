@@ -609,8 +609,9 @@ Usage: langspan --help
                                  -->, or take out only that block; every other byte of
                                  FILE stays. A missing FILE is created only with
                                  --create. A hand-edited block stops it, with its lines
-  status                         Show workspaces, live or recent sessions, intents and
-                                 open admissions; closed ones are counted per session
+  status [--json]                Show workspaces, live or recent sessions, intents and
+                                 open admissions; closed ones are counted per session.
+                                 JSON includes the all-workspace state summary
   status --mine [--session ID] [--root DIR]
                                  This session's uncommitted changes in a shared
                                  checkout, file by file and hunk by hunk: each file
@@ -630,9 +631,12 @@ Usage: langspan --help
   websocket token|revoke NAME    A client token for the opt-in loopback WebSocket
                                  ("websocket" in config.json), printed once and kept
                                  only as a digest; revoke stops it at once
-  statusline [--root DIR] [--deadline-ms N]
-                                 One line for the person: current sessions of this
-                                 repository and refusals since local midnight, as
+  watch --ndjson [--root DIR] [--max-lines N]
+                                 Stream a snapshot followed by one line per event.
+                                 Stop after N lines when --max-lines is given
+  statusline [--root DIR] [--deadline-ms N] [--width N]
+                                 Working sessions, prompts needing you, prevented
+                                 conflicts and broken builds since midnight, as
                                  Claude Code's statusLine (directory from its input
                                  on stdin) or a shell prompt (--root). Never starts
                                  the coordinator; within 200 ms (100-5000) or it

@@ -184,7 +184,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     let fixture = Fixture::new();
     assert_eq!(
         fixture.line(),
-        "langspan · 0 sessions here · 0 refusals today"
+        "◆ langspan  0 working · all clear · checks ✓"
     );
     for session in [ALICE, BOB, CAROL, DAVE] {
         fixture.prompt(session);
@@ -195,7 +195,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     }));
     assert_eq!(
         fixture.line(),
-        "langspan · 3 sessions here · 0 refusals today"
+        "◆ langspan  3 working · all clear · checks ✓"
     );
 
     let (bob_event, bob) = fixture.edit(BOB);
@@ -221,7 +221,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     }
     assert_eq!(
         fixture.line(),
-        "langspan · 3 sessions here · 1 refusal today"
+        "◆ langspan  3 working · all clear · 1 conflict prevented · checks ✓"
     );
     assert_eq!(fixture.hook(&alice_event), "unknown");
     assert_eq!(fixture.refusals().len(), 1);
@@ -255,6 +255,8 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
         json!({
             "workspace_id": "work", "sessions_here": 3,
             "refusals_today": 1, "coordinator": "running",
+            "summary": {"active":3,"waiting":0,"needs_human":0,"total":3,"settled":1,"snoozed":0,
+            "collisions_avoided_today":1,"shipped_today":0,"broken_builds_today":0},
         })
     );
     assert!(!fixture.line().contains("a.txt"));
@@ -440,4 +442,260 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
     assert_eq!(home.read()["statusLine"], settings["statusLine"]);
     home.langspan(&["uninstall", "--apply"]);
     assert_eq!(home.read(), before);
+}
+
+#[test]
+fn headless_status_and_watch_share_the_snapshot_and_stream_persisted_events() {
+    use std::io::{BufRead, BufReader};
+    let fixture = Fixture::new();
+    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .arg("--state-dir")
+        .arg(fixture.state())
+        .args(["status", "--json"])
+        .output()
+        .unwrap();
+    let status: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(status["summary"]["total"], 0);
+    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    command
+        .arg("--state-dir")
+        .arg(fixture.state())
+        .args(["watch", "--ndjson", "--max-lines", "2"])
+        .stdout(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut command);
+    let mut lines = BufReader::new(child.child().stdout.take().unwrap()).lines();
+    let snapshot: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    assert_eq!(snapshot["type"], "snapshot");
+    assert_eq!(snapshot["summary"], status["summary"]);
+    fixture.prompt(ALICE);
+    let event: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    assert_eq!(event["type"], "event");
+    assert_eq!(
+        event["seq"].as_u64(),
+        snapshot["seq"].as_u64().map(|s| s + 1)
+    );
+    let response = client::call(
+        &fixture.state(),
+        &Request::new(
+            "read",
+            Command::Events {
+                after: snapshot["seq"].as_u64().unwrap(),
+                limit: 1,
+            },
+        ),
+    )
+    .unwrap();
+    let Outcome::Events { events } = response.outcome else {
+        panic!("no event page")
+    };
+    assert_eq!(
+        event["event_type"],
+        serde_json::to_value(&events[0].event).unwrap()["type"]
+    );
+    assert!(event["summary"]["total"].is_number());
+    assert!(child.child().wait().unwrap().success());
+}
+
+#[test]
+fn watch_reports_unavailability_and_requires_ndjson() {
+    let base = base("watch-down");
+    let ask = |args: &[&str]| {
+        Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .arg("--state-dir")
+            .arg(base.join("state"))
+            .arg("watch")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let down = ask(&["--ndjson"]);
+    assert_eq!(down.status.code(), Some(1));
+    assert_eq!(down.stdout, b"{\"type\":\"unavailable\"}\n");
+    let missing = ask(&[]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("--ndjson"));
+}
+
+#[test]
+fn summary_line_grammar_and_width_keep_human_attention_visible() {
+    use langspan::person::status_line::summary_text;
+    use langspan_core::StateSummary;
+    for (n, attention, conflicts, checks) in [
+        (0, "all clear", "", "checks ✓"),
+        (
+            1,
+            "1 needs you",
+            " · 1 conflict prevented",
+            "1 broken build",
+        ),
+        (
+            2,
+            "2 need you",
+            " · 2 conflicts prevented",
+            "2 broken builds",
+        ),
+    ] {
+        let s = StateSummary {
+            needs_human: n,
+            total: n,
+            collisions_avoided_today: n,
+            broken_builds_today: n,
+            ..Default::default()
+        };
+        let short = format!("◆ langspan  {n} working · {attention}");
+        let middle = format!("{short} · {checks}");
+        let full = format!("{short}{conflicts} · {checks}");
+        assert_eq!(summary_text(&s, None), full);
+        assert_eq!(summary_text(&s, Some(full.chars().count())), full);
+        assert_eq!(summary_text(&s, Some(middle.chars().count())), middle);
+        assert_eq!(summary_text(&s, Some(1)), short);
+    }
+}
+
+#[test]
+fn watch_resolves_relative_roots_from_the_calling_checkout() {
+    let fixture = Fixture::new();
+    fixture.prompt(ALICE);
+    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        .arg("--state-dir")
+        .arg(fixture.state())
+        .current_dir(fixture.work())
+        .args(["watch", "--ndjson", "--max-lines", "1", "--root", "."])
+        .output()
+        .unwrap();
+    let snapshot: Value = serde_json::from_str(&text(&output)).unwrap();
+    assert_eq!(snapshot["summary"]["active"], 1);
+}
+
+#[test]
+fn coordinator_refuses_unnegotiated_state_summaries_at_each_wire_version() {
+    let fixture = Fixture::new();
+    for version in 3..=10 {
+        let mut request = Request::new(
+            "read",
+            Command::StateSummary {
+                root: None,
+                from_ms: 0,
+            },
+        )
+        .with_version(version);
+        request.capabilities = None;
+        let response = client::call(&fixture.state(), &request).unwrap();
+        assert!(
+            matches!(response.outcome,Outcome::Error{ref code,..} if code=="invalid_request"),
+            "{response:?}"
+        );
+        assert_eq!(response.version, version);
+    }
+}
+
+#[test]
+fn status_line_falls_back_on_a_capability_refusal_and_preserves_legacy_counts() {
+    use std::io::{BufRead, BufReader};
+    let base = base("old-line");
+    let state = base.join("state");
+    support::private_dir(&state);
+    let path = state.join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let server = std::thread::spawn(move || {
+        for op in [
+            "state_summary",
+            "status_line",
+            "state_summary",
+            "status_line",
+        ] {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            BufReader::new(&socket).read_line(&mut input).unwrap();
+            let request: Value = serde_json::from_str(&input).unwrap();
+            assert_eq!(request["command"]["op"], op);
+            let outcome = if op == "state_summary" {
+                json!({"type":"error","code":"invalid_request","message":"unknown command"})
+            } else {
+                json!({"type":"status_line","line":{"workspace_id":"w","sessions_here":2,"refusals_today":1}})
+            };
+            let answer = json!({"version":10,"request_id":request["request_id"],"replayed":false,"generation":1,"lease_valid":null,"outcome":outcome,"capabilities":[]});
+            writeln!(socket, "{answer}").unwrap();
+        }
+    });
+    let args = ["--root", ".", "--deadline-ms", "2000"];
+    assert_eq!(
+        text(&status_line(&state, &args, None).0),
+        "langspan · 2 sessions here · 1 refusal today"
+    );
+    let args = [args.as_slice(), &["--json"]].concat();
+    let answer: Value = serde_json::from_str(&text(&status_line(&state, &args, None).0)).unwrap();
+    assert_eq!(
+        answer,
+        json!({"workspace_id":"w","sessions_here":2,"refusals_today":1,"coordinator":"running","summary":null})
+    );
+    server.join().unwrap();
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn statusline_honors_width_before_columns_and_ignores_color_settings() {
+    let fixture = Fixture::new();
+    let render = |width: Option<&str>, no_color: bool| {
+        let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        cmd.arg("--state-dir")
+            .arg(fixture.state())
+            .args(["statusline", "--root"])
+            .arg(fixture.work())
+            .env("COLUMNS", "1");
+        if let Some(width) = width {
+            cmd.args(["--width", width]);
+        }
+        if no_color {
+            cmd.env("NO_COLOR", "1");
+        } else {
+            cmd.env_remove("NO_COLOR");
+        }
+        text(&cmd.output().unwrap())
+    };
+    for no_color in [false, true] {
+        assert_eq!(render(None, no_color), "◆ langspan  0 working · all clear");
+        assert_eq!(
+            render(Some("200"), no_color),
+            "◆ langspan  0 working · all clear · checks ✓"
+        );
+    }
+}
+
+#[test]
+fn watch_exits_successfully_when_the_snapshot_reader_closes() {
+    use std::io::{BufRead, BufReader};
+    let fixture = Fixture::new();
+    let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    cmd.arg("--state-dir")
+        .arg(fixture.state())
+        .args(["watch", "--ndjson"])
+        .stdout(Stdio::piped());
+    let mut child = support::Owned::spawn(&mut cmd);
+    let mut reader = BufReader::new(child.child().stdout.take().unwrap());
+    let mut snapshot = String::new();
+    reader.read_line(&mut snapshot).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&snapshot).unwrap()["type"],
+        "snapshot"
+    );
+    drop(reader);
+    let started = Instant::now();
+    let status = support::wait_for(
+        "watch to exit after stdout closes",
+        Duration::from_secs(5),
+        || {
+            child
+                .child()
+                .try_wait()
+                .unwrap()
+                .ok_or_else(|| "still running".into())
+        },
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "watch still polling after stdout closed"
+    );
+    assert_eq!(status.code(), Some(0));
 }

@@ -105,6 +105,7 @@ import type {
   TodayCommand,
   GitTroubleCommand,
   CollisionResolveCommand,
+  StateSummaryCommand,
   CollisionsCommand,
   ReportCommand,
   CountCommand,
@@ -280,6 +281,7 @@ export const OPS = [
   "set_prompt_targets",
   "show_example",
   "show_message",
+  "state_summary",
   "status",
   "status_line",
   "status_records",
@@ -406,6 +408,7 @@ export type Command =
   | TodayCommand
   | GitTroubleCommand
   | CollisionResolveCommand
+  | StateSummaryCommand
   | CollisionsCommand
   | ReportCommand
   | CountCommand
