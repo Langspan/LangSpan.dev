@@ -1,10 +1,10 @@
 use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
-    PruneJob, Reader, Registration, ScanResult, StateAnchor, Store, Transfer, WATCH_EVERY,
-    auto_check_of, boundary_session, compact_daily, forward_report, forward_transfer, handle,
-    indexed_workspaces, interface_message, is_report, is_transfer, next_workspace, note_turned_on,
-    notify, observe_elsewhere, panic_for_test, retired, scan_due, scan_timing_of, stale_pass,
-    stale_report, touched_workspace, turning_on,
+    PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, Transfer,
+    WATCH_EVERY, auto_check_of, boundary_session, compact_daily, forward_report, forward_transfer,
+    handle, indexed_workspaces, interface_message, is_report, is_transfer, next_workspace,
+    note_turned_on, notify, observe_elsewhere, panic_for_test, retired, scan_due, scan_timing_of,
+    stale_pass, stale_report, touched_workspace, turning_on,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
 use crate::daemon::report_worker::ReportJob;
@@ -61,6 +61,9 @@ pub(super) enum Flow {
     },
 }
 
+const INITIAL_PRUNE_BACKOFF: Duration = Duration::from_millis(250);
+const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
+
 pub(super) struct Owner {
     parts: Parts,
     handoffs: notify::Handoffs,
@@ -82,6 +85,11 @@ pub(super) struct Owner {
     retired_workspaces: BTreeSet<String>,
     pending_forget: BTreeSet<String>,
     prune_pending: bool,
+    prune_in_flight: bool,
+    prune_retry_at: Option<Instant>,
+    prune_backoff: Duration,
+    prune_results_tx: mpsc::SyncSender<PruneResult>,
+    prune_results_rx: mpsc::Receiver<PruneResult>,
 }
 
 fn raise(notice_sender: &mpsc::SyncSender<notify::Notice>, notice: notify::Notice) {
@@ -103,6 +111,7 @@ impl Owner {
         let next_liveness = clock.instant();
         let next_compaction = clock.instant();
         let next_watch = clock.instant() + WATCH_EVERY;
+        let (prune_results_tx, prune_results_rx) = mpsc::sync_channel(4);
         let mut owner = Self {
             parts,
             handoffs,
@@ -124,6 +133,11 @@ impl Owner {
             retired_workspaces: BTreeSet::new(),
             pending_forget: BTreeSet::new(),
             prune_pending: false,
+            prune_in_flight: false,
+            prune_retry_at: None,
+            prune_backoff: INITIAL_PRUNE_BACKOFF,
+            prune_results_tx,
+            prune_results_rx,
         };
         for (id, workspace) in owner.parts.store.state().workspaces() {
             if retired(Path::new(&workspace.root)) {
@@ -133,6 +147,9 @@ impl Owner {
         if !owner.retired_workspaces.is_empty()
             && !indexed_workspaces(owner.parts.store.state()).is_empty()
         {
+            owner
+                .pending_forget
+                .extend(owner.retired_workspaces.iter().cloned());
             owner.prune_pending = true;
         }
         owner
@@ -148,6 +165,7 @@ impl Owner {
         if let Some(job) = job {
             self.serve(clock, job);
         }
+        self.take_prune_result(clock);
         let now = clock.now_ms();
         self.maintain(now);
         self.take_scan(now);
@@ -218,7 +236,7 @@ impl Owner {
             self.check_retired_workspaces();
         }
         self.start_scan(clock);
-        self.flush_prune();
+        self.flush_prune(clock);
         let parts = &mut self.parts;
         let counts = parts.store.state().writes();
         let mut published = parts.write_counts.lock().unwrap_or_else(|e| e.into_inner());
@@ -342,7 +360,8 @@ impl Owner {
         };
         self.scan_pending = false;
         let workspace_id = of.workspace_id.clone();
-        let recorded = if of.is_current(store.state()) {
+        let retired_scan = self.retired_workspaces.contains(&workspace_id) || retired(&of.root);
+        let recorded = if of.is_current(store.state()) && !retired_scan {
             snapshot
                 .and_then(|(snapshot, baseline)| {
                     store.record_verified_scan(&workspace_id, &snapshot, baseline, now)?;
@@ -357,6 +376,8 @@ impl Owner {
                     ))
                 })
                 .map_err(|e| e.to_string())
+        } else if of.is_current(store.state()) {
+            Err("workspace root was removed before the observation could be recorded".into())
         } else {
             Err("workspace changed before the observation could be recorded".into())
         };
@@ -433,7 +454,7 @@ impl Owner {
         let previous_workspace = &mut self.previous_workspace;
         let workspace =
             std::iter::from_fn(|| urgent.iter().position(due).and_then(|at| urgent.remove(at)))
-                .find_map(|id| Registration::of(store.state(), &id))
+                .find_map(|id| Registration::of(store.state(), &id).filter(|of| of.root.is_dir()))
                 .or_else(|| {
                     let next = next_workspace(store.state(), previous_workspace.as_deref())
                         .and_then(|(id, _)| Registration::of(store.state(), &id));
@@ -470,11 +491,17 @@ impl Owner {
         self.retired_workspaces.remove(workspace_id);
         self.pending_forget.insert(workspace_id.to_owned());
         self.prune_pending = true;
+        self.prune_retry_at = None;
     }
 
     fn note_workspace_active(&mut self, workspace_id: &str) {
         self.pending_forget.remove(workspace_id);
         self.retired_workspaces.remove(workspace_id);
+        if self.pending_forget.is_empty() {
+            self.prune_pending = false;
+            self.prune_retry_at = None;
+            self.prune_backoff = INITIAL_PRUNE_BACKOFF;
+        }
     }
 
     fn check_retired_workspaces(&mut self) {
@@ -496,27 +523,71 @@ impl Owner {
             self.drop_workspace_tracking(&id);
             self.pending_forget.insert(id);
             self.prune_pending = true;
+            self.prune_retry_at = None;
         }
     }
 
-    fn flush_prune(&mut self) {
-        if !self.prune_pending {
+    fn take_prune_result(&mut self, clock: &impl Clock) {
+        while let Ok(result) = self.prune_results_rx.try_recv() {
+            self.prune_in_flight = false;
+            if result.succeeded {
+                self.prune_backoff = INITIAL_PRUNE_BACKOFF;
+                if !self.prune_pending {
+                    self.prune_retry_at = None;
+                }
+                continue;
+            }
+            let live = indexed_workspaces(self.parts.store.state());
+            for id in result.forget {
+                if !live.iter().any(|kept| kept == &id) {
+                    self.pending_forget.insert(id);
+                }
+            }
+            if !self.pending_forget.is_empty() {
+                self.prune_pending = true;
+                self.prune_retry_at = Some(clock.instant() + self.prune_backoff);
+                self.prune_backoff = (self.prune_backoff * 2).min(MAX_PRUNE_BACKOFF);
+            } else {
+                self.prune_backoff = INITIAL_PRUNE_BACKOFF;
+                self.prune_retry_at = None;
+            }
+        }
+    }
+
+    fn flush_prune(&mut self, clock: &impl Clock) {
+        if !self.prune_pending || self.prune_in_flight {
+            return;
+        }
+        if let Some(retry_at) = self.prune_retry_at
+            && clock.instant() < retry_at
+        {
             return;
         }
         let live = indexed_workspaces(self.parts.store.state());
         self.pending_forget
             .retain(|id| !live.iter().any(|kept| kept == id));
-        if live.is_empty() && self.pending_forget.is_empty() {
+        if self.pending_forget.is_empty() {
             self.prune_pending = false;
+            self.prune_retry_at = None;
+            self.prune_backoff = INITIAL_PRUNE_BACKOFF;
             return;
         }
         let job = PruneJob {
             live,
             forget: self.pending_forget.iter().cloned().collect(),
+            reply: Some(self.prune_results_tx.clone()),
         };
         match self.parts.index_sender.try_send(IndexWork::Prune(job)) {
-            Ok(()) | Err(mpsc::TrySendError::Disconnected(_)) => {
+            Ok(()) => {
+                self.prune_in_flight = true;
                 self.prune_pending = false;
+                self.prune_retry_at = None;
+                self.pending_forget.clear();
+            }
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                self.prune_in_flight = false;
+                self.prune_pending = false;
+                self.prune_retry_at = None;
                 self.pending_forget.clear();
             }
             Err(mpsc::TrySendError::Full(_)) => {}
