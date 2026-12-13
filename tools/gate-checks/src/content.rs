@@ -639,3 +639,33 @@ pub fn main(argv: &[String]) -> i32 {
     );
     1
 }
+
+pub(crate) fn scan_public_text(
+    blocklist: Option<&Path>,
+    name: &str,
+    value: &str,
+) -> Result<Vec<String>, String> {
+    let (singles, phrases) = match blocklist {
+        Some(path) => {
+            let (singles, phrases) = load_blocklist(&path.to_string_lossy())?;
+            (singles.into_iter().collect(), phrases.into_iter().collect())
+        }
+        None => (Vec::new(), Vec::new()),
+    };
+    let mut checker = Checker {
+        singles,
+        phrases,
+        seen: HashMap::new(),
+        hits: Vec::new(),
+        phrase: Vec::new(),
+    };
+    checker.text(name, value);
+    Ok(checker
+        .hits
+        .iter()
+        .map(|(place, label)| {
+            let fix = fixes(label).map(|f| format!("; {f}")).unwrap_or_default();
+            format!("{place}: {label}{fix}")
+        })
+        .collect())
+}
