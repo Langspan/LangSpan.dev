@@ -14,6 +14,8 @@ use std::{
     time::Instant,
 };
 
+const EXTRACTOR: i64 = 1;
+
 /// Every per-workspace table except `roots`.
 pub(super) const WORKSPACE_TABLES: &[&str] = &[
     "files",
@@ -184,7 +186,8 @@ impl Index {
         connection.execute("DELETE FROM scan_summary", [])?;
         // Tables added without a schema bump; older index files gain them in place.
         connection.execute_batch(
-            "CREATE TABLE IF NOT EXISTS roots (
+            "CREATE TABLE IF NOT EXISTS extractor (revision INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS roots (
                 workspace_id TEXT NOT NULL PRIMARY KEY, root TEXT NOT NULL,
                 revision INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS inflight_files (
@@ -220,6 +223,36 @@ impl Index {
                     .execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind};"))?;
             }
         }
+        let tx = connection.transaction()?;
+        let revision: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(revision), 0) FROM extractor",
+            [],
+            |r| r.get(0),
+        )?;
+        if revision < EXTRACTOR {
+            let files = tx
+                .prepare("SELECT workspace_id, path FROM files")?
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<Result<Vec<_>, _>>()?;
+            let mut invalidate = tx.prepare(
+                "UPDATE files SET digest = NULL, baseline_digest = NULL
+                 WHERE workspace_id = ?1 AND path = ?2",
+            )?;
+            let mut clear_baseline =
+                tx.prepare("DELETE FROM baselines WHERE workspace_id = ?1 AND path = ?2")?;
+            for (workspace_id, path) in files {
+                if matches!(
+                    Language::for_path(&path),
+                    Some(Language::Rust | Language::Python | Language::TypeScript | Language::Tsx)
+                ) {
+                    invalidate.execute([&workspace_id, &path])?;
+                    clear_baseline.execute([&workspace_id, &path])?;
+                }
+            }
+            tx.execute("DELETE FROM extractor", [])?;
+            tx.execute("INSERT INTO extractor (revision) VALUES (?1)", [EXTRACTOR])?;
+        }
+        tx.commit()?;
         Ok(Self {
             connection,
             files_per_pass: FILES_PER_PASS,
@@ -275,6 +308,7 @@ impl Index {
                     end_line: r.get::<_, Option<u32>>(5)?.unwrap_or(0),
                     signature: r.get(2)?,
                     exported: true,
+                    public: true,
                     bytes: 0..0,
                     block: None,
                     block_digest: r.get(3)?,
