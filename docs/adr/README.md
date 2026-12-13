@@ -56,7 +56,7 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0026](0026-commit-guard-and-commit-mine.md): Commit guard and `commit --mine`
 - [ADR 0027](0027-turn-and-batch-events.md): The end of a reply, the end of a tool batch, and Codex's first edit
 - [ADR 0028](0028-line-ownership.md): Lines another session wrote, protected from an unread write
-- [ADR 0029](0029-break-alerts-at-write-time.md): Break alerts at write time, with argument counts
+- [ADR 0029](0029-break-alerts-at-write-time.md): Break alerts at write time, with argument counts (superseded in part by ADR 0067)
 - [ADR 0030](0030-automatic-checks-after-write-batches.md): Automatic checks after a session's writes
 - [ADR 0031](0031-releases.md): Releases: versions, archives and what proves where they came from
 - [ADR 0032](0032-cursor-adapter.md): Cursor hook adapter
@@ -90,3 +90,4 @@ delivery decision, and that the record linked isn't superseded for delivery.
 - [ADR 0064](0064-block-code-comments-in-favor-of-checks.md): Block code comments in favor of checks
 - [ADR 0065](0065-delivery-pipeline.md): Deliver each change through a bounded trunk gate and verified promotion
 - [ADR 0066](0066-grok-build-native-hooks.md): Grok Build's native hooks
+- [ADR 0067](0067-block-direct-dependents-of-a-held-exported-symbol.md): Block a write to a direct dependent of a held exported symbol
