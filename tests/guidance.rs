@@ -12,7 +12,7 @@ use std::{
 /// How long a test waits for a coordinator it started, at most: a guard
 /// against a hang, not a margin; on a busy machine a start can take far
 /// longer than any fixed margin, and no test here checks how long (#887).
-const START_HANG: std::time::Duration = std::time::Duration::from_secs(300);
+const START_HANG: std::time::Duration = std::time::Duration::from_secs(150);
 
 const BEGIN: &str = "<!-- langspan:begin -->";
 const END: &str = "<!-- langspan:end -->";

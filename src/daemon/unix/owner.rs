@@ -2,8 +2,9 @@ use super::{
     Activity, COMPACTION_EVERY, Execution, IndexJob, Job, LivenessWorker, MAX_HELD, Reader,
     Registration, ScanResult, StateAnchor, Store, Transfer, WATCH_EVERY, auto_check_of,
     boundary_session, compact_daily, forward_report, forward_transfer, handle, indexed_workspaces,
-    interface_message, is_report, is_transfer, next_workspace, notify, observe_elsewhere,
-    panic_for_test, scan_due, scan_timing_of, stale_report, touched_workspace,
+    interface_message, is_report, is_transfer, next_workspace, note_turned_on, notify,
+    observe_elsewhere, panic_for_test, scan_due, scan_timing_of, stale_pass, stale_report,
+    touched_workspace, turning_on,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
 use crate::daemon::report_worker::ReportJob;
@@ -46,6 +47,7 @@ pub(super) struct Parts {
     pub(super) write_counts: auto_check::WriteCounts,
     pub(super) retention_days: Option<u32>,
     pub(super) handoff_after: Duration,
+    pub(super) link_epochs: crate::daemon::remote_worker::LinkEpochs,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -209,7 +211,9 @@ impl Owner {
         if self.graph_reader.is_none() {
             self.graph_reader = crate::graph::Index::open_reader(&parts.graph_path).ok();
         }
-        if let Some(refused) = stale_report(parts.store.state(), &job) {
+        if let Some(refused) = stale_report(parts.store.state(), &job)
+            .or_else(|| stale_pass(parts.store.state(), &parts.link_epochs, &job))
+        {
             let _ = job.reply.send(refused);
         } else if is_transfer(&job.request.command) {
             forward_transfer(parts.store.state(), &parts.transfer_sender, job);
@@ -228,7 +232,9 @@ impl Owner {
             let check_before = auto_check_of(store.state(), &job.request.command);
             let boundary = boundary_session(&job.request.command);
             let registration = crate::daemon::refusals::registration(&job.request.command);
+            let turning_on = turning_on(store.state(), &job.request.command);
             let mut response = handle(store, graph_reader, &parts.directory, job.request, inputs);
+            note_turned_on(&parts.link_epochs, store.state(), turning_on);
             crate::daemon::refusals::note(
                 &mut self.refusals,
                 registration,

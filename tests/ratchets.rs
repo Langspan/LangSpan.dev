@@ -411,6 +411,7 @@ fn usage(binary: &Path) -> String {
 #[cfg(unix)]
 fn held_lock(builder: &Builder, marker: &str) -> std::path::PathBuf {
     builder.variant(marker);
+    // INVARIANT: never reached: the build runs a fake cargo that exits at once
     let dir = builder.built(600, true).parent().unwrap().to_path_buf();
     fs::remove_file(dir.join("gate-checks")).unwrap();
     let lock = dir.join("build.lock");
@@ -501,6 +502,7 @@ fn gate_checks_build_drops_ad_hoc_cargo_settings_and_runs_with_the_callers() {
         ("CPATH", "/a:/usr/local/include"),
         ("LIBRARY_PATH", "/b:/usr/local/lib"),
     ];
+    // INVARIANT: never reached: the build runs a fake cargo that exits at once
     let output = builder.command(600, true).envs(given).output().unwrap();
     assert!(output.status.success(), "{output:?}");
     let seen = fs::read_to_string(builder.dir.join("env")).unwrap();
@@ -579,6 +581,7 @@ fn gate_checks_killed_build_step_group_leaves_no_cargo() {
     let builder = Builder::new();
     builder.variant("killed");
     let mut step = builder
+        // INVARIANT: never reached: the test kills the hanging build's process group itself
         .command(600, true)
         .env("FAKE_CARGO_HANGS", "1")
         .spawn()
@@ -613,6 +616,7 @@ fn gate_checks_build_waits_for_its_key_lock_within_its_deadline() {
     let builder = Builder::new();
     let lock = held_lock(&builder, "shared");
     let mut waiting = builder
+        // INVARIANT: never reached: the build runs a fake cargo that exits at once
         .command(600, true)
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -634,12 +638,28 @@ fn gate_checks_build_waits_for_its_key_lock_within_its_deadline() {
 fn gate_checks_build_holds_only_its_own_key() {
     let builder = Builder::new();
     builder.variant("ready");
+    // INVARIANT: never reached: the build runs a fake cargo that exits at once
     let ready = builder.built(600, true);
     let _lock = held_lock(&builder, "building");
     killed_waiting_for_the_lock(&builder);
     builder.variant("ready");
+    // INVARIANT: never reached: the build runs a fake cargo that exits at once
     assert_eq!(builder.built(600, true), ready);
     assert!(ready.is_file());
+}
+
+#[test]
+fn every_test_time_limit_fits_the_kill_time_nextest_gives_it() {
+    let output = support::gate_checks_command("test-budgets")
+        .args(["tests", "tools/gate-checks/tests"])
+        .output()
+        .unwrap();
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.status.success(), "{report}");
 }
 
 #[test]

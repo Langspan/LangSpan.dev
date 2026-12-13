@@ -212,7 +212,10 @@ branch, run `langspan land COMMIT...` from the checkout, oldest first, without
 
 In this repository, Tier 1 checks content, generated docs, engineering
 knowledge, fixed sleeps, ratchets and the Rust functions named in model READMEs.
-It also checks that each rendered task skill fits in 4,096 bytes.
+It also checks that each rendered task skill fits in 4,096 bytes, and that no
+test's own time limit is longer than the time nextest lets that test run
+(`.config/nextest.toml`), or passes test-integrity a `--deadline` under 60 s.
+An `// INVARIANT:` note on a limit that is never meant to be reached allows it.
 Workflow changes also run actionlint.
 Rust changes run format and `cargo clippy --all-targets -- -D warnings` for
 the changed packages, so a test that no longer compiles, or code with a clippy

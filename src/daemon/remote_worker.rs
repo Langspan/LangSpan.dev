@@ -2,7 +2,7 @@
 //! the remote worker, which receives and publishes over the network with a
 //! backoff, both off the state owner's thread.
 
-use super::unix::{Job, ask, now_ms};
+use super::unix::{Job, ask, ask_in_pass, now_ms};
 use crate::text::log_line::log_json;
 use langspan_core::{Command, Outcome};
 use std::{
@@ -113,6 +113,7 @@ fn known_hosts(
 /// authentication, a deadline); it is `None` for one that the remote
 /// answered, which never delays the next pass.
 enum RemoteFailure {
+    Interrupted,
     Failed {
         class: Option<&'static str>,
         detail: String,
@@ -138,6 +139,7 @@ struct Linked {
     /// The failure last logged and the wait it caused.
     failure: Option<(String, Duration)>,
     backoff: crate::git::remote::Backoff,
+    epoch: u64,
     refused: Refused,
     retire_refused: Refused,
 }
@@ -185,6 +187,59 @@ impl From<String> for RemoteFailure {
     }
 }
 
+fn apply_received(
+    received: crate::git::remote::Received,
+    link: &langspan_core::RemoteLink,
+    seen: &mut std::collections::BTreeSet<String>,
+    generation: &str,
+    mut submit: impl FnMut(String, Command) -> Option<Outcome>,
+) -> Result<Vec<String>, RemoteFailure> {
+    let id = |kind, subject: &str| {
+        super::coordinator_wire_id(kind, &[&link.workspace_id, subject, generation])
+    };
+    let mut submit_in_pass = |request_id, command| match submit(request_id, command) {
+        Some(Outcome::Error { code, .. })
+            if code == langspan_core::ErrorCode::RemoteNotEnabled.as_str() =>
+        {
+            Err(RemoteFailure::Interrupted)
+        }
+        outcome => Ok(outcome),
+    };
+    let mut rejected = Vec::new();
+    for publication in received.publications {
+        let request_id = id("remote-observe", &publication.participant);
+        if let Some(Outcome::Error { code, message }) = submit_in_pass(
+            request_id,
+            Command::ObserveRemote {
+                workspace_id: link.workspace_id.clone(),
+                publication,
+            },
+        )? {
+            rejected.push(format!("{code}: {message}"));
+        }
+    }
+    if received.complete {
+        for participant in seen
+            .iter()
+            .filter(|participant| !received.present.contains(participant))
+        {
+            submit_in_pass(
+                id("remote-forget", participant),
+                Command::ForgetRemote {
+                    workspace_id: link.workspace_id.clone(),
+                    participant: participant.clone(),
+                },
+            )?;
+        }
+        *seen = received
+            .present
+            .into_iter()
+            .filter(|participant| participant != &link.participant)
+            .collect();
+    }
+    Ok(rejected)
+}
+
 /// One pass for one publishing workspace: receive, then publish if due.
 fn remote_pass(
     sender: &mpsc::SyncSender<Job>,
@@ -200,51 +255,19 @@ fn remote_pass(
         last_publish,
         refused,
         retire_refused,
+        epoch,
         ..
     } = linked;
+    let pass = (link.workspace_id.as_str(), *epoch);
     let generation = generation.to_string();
-    let id = |kind: &str, subject: &str| {
-        super::coordinator_wire_id(kind, &[&link.workspace_id, subject, &generation])
-    };
     let deadline = Instant::now() + REMOTE_DEADLINE;
     baselines
         .follow_remote_url(root, link, deadline)
         .map_err(network("fetch"))?;
     let received = crate::git::remote::fetch_for_pass(root, link, baselines, deadline)?;
-    let mut rejected = Vec::new();
-    for publication in received.publications {
-        let request_id = id("remote-observe", &publication.participant);
-        if let Some(Outcome::Error { code, message }) = ask(
-            sender,
-            request_id,
-            Command::ObserveRemote {
-                workspace_id: link.workspace_id.clone(),
-                publication,
-            },
-        ) {
-            rejected.push(format!("{code}: {message}"));
-        }
-    }
-    if received.complete {
-        for participant in seen
-            .iter()
-            .filter(|participant| !received.present.contains(participant))
-        {
-            ask(
-                sender,
-                id("remote-forget", participant),
-                Command::ForgetRemote {
-                    workspace_id: link.workspace_id.clone(),
-                    participant: participant.clone(),
-                },
-            );
-        }
-        *seen = received
-            .present
-            .into_iter()
-            .filter(|participant| participant != &link.participant)
-            .collect();
-    }
+    let rejected = apply_received(received, link, seen, &generation, |id, command| {
+        ask_in_pass(sender, pass, id, command)
+    })?;
     let retire = match retire_refused.held("retire") {
         Some(detail) => Some(detail),
         None => match crate::git::remote::retire_other(root, link, deadline) {
@@ -310,7 +333,14 @@ fn remote_pass(
     *last_publish = Some(Instant::now());
     match ask(
         sender,
-        id("remote-published", &publication.sequence.to_string()),
+        super::coordinator_wire_id(
+            "remote-published",
+            &[
+                &link.workspace_id,
+                &publication.sequence.to_string(),
+                &generation,
+            ],
+        ),
         Command::RemotePublished {
             workspace_id: link.workspace_id.clone(),
             sequence: publication.sequence,
@@ -422,6 +452,40 @@ fn remote_withdraw(
     Err(message.into())
 }
 
+#[derive(Clone, Default)]
+pub(super) struct LinkEpochs(
+    std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, u64>>>,
+);
+
+impl LinkEpochs {
+    fn all(&self) -> std::collections::BTreeMap<String, u64> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(super) fn of(&self, workspace_id: &str) -> u64 {
+        self.all().get(workspace_id).copied().unwrap_or(0)
+    }
+
+    pub(super) fn turned_on(&self, workspace_id: &str) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(workspace_id.to_owned())
+            .or_default() += 1;
+    }
+}
+
+fn follow_link(entry: &mut Linked, link: &langspan_core::RemoteLink, epoch: u64) {
+    if !link.enabled || entry.epoch != epoch {
+        entry.baselines = Default::default();
+        entry.epoch = epoch;
+    }
+}
+
 /// Network work never runs on the state owner's thread. A failure here
 /// leaves local coordination exactly as it was.
 pub(super) fn remote_worker(
@@ -429,11 +493,13 @@ pub(super) fn remote_worker(
     directory: PathBuf,
     generation: u64,
     pass: Duration,
+    epochs: LinkEpochs,
 ) {
     panic_in_thread_for_test();
     let mut linked = std::collections::BTreeMap::<String, Linked>::new();
     loop {
         crate::process::bounded::wait_for_deadline(Instant::now() + pass);
+        let turned_on = epochs.all();
         let Some(Outcome::Status { state, .. }) = ask(&sender, "read".into(), Command::Status)
         else {
             continue;
@@ -445,9 +511,11 @@ pub(super) fn remote_worker(
             };
             let root = Path::new(&workspace.root);
             let entry = linked.entry(workspace_id.clone()).or_default();
-            if !link.enabled {
-                entry.baselines = Default::default();
-            }
+            follow_link(
+                entry,
+                link,
+                turned_on.get(workspace_id).copied().unwrap_or(0),
+            );
             if !entry.backoff.due(Instant::now()) {
                 continue;
             }
@@ -467,50 +535,55 @@ pub(super) fn remote_worker(
                     &mut entry.refused,
                 )
             };
-            let failure = match result {
-                Ok(()) => {
-                    entry.backoff.succeeded();
-                    None
-                }
-                Err(RemoteFailure::Locked(lock)) => {
-                    entry.backoff.succeeded();
-                    let detail = lock.detail();
-                    let failure = Some((detail.clone(), Duration::ZERO));
-                    if entry.failure != failure {
-                        log_json(
-                            &serde_json::json!({"level":"warn","event":"remote_ref_locked","workspace_id":workspace_id,"detail":detail,"lock_path":lock.path,"age_seconds":lock.age.as_secs(),"retry_in_ms":0}),
-                        );
-                    }
-                    entry.failure = failure;
-                    continue;
-                }
-                Err(RemoteFailure::Failed { class, detail }) => {
-                    let wait = match class {
-                        Some(class) => entry.backoff.failed(class, Instant::now()),
-                        None => {
-                            entry.backoff.succeeded();
-                            Duration::ZERO
-                        }
-                    };
-                    Some((detail, wait))
-                }
-            };
-            match (&failure, &entry.failure) {
-                (None, Some(_)) => {
-                    log_json(
-                        &serde_json::json!({"level":"info","event":"remote_recovered","workspace_id":workspace_id}),
-                    );
-                }
-                (Some((detail, wait)), previous) if previous.as_ref() != failure.as_ref() => {
-                    log_json(
-                        &serde_json::json!({"level":"warn","event":"remote_unavailable","workspace_id":workspace_id,"detail":detail,"retry_in_ms":wait.as_millis() as u64}),
-                    );
-                }
-                _ => {}
-            }
-            entry.failure = failure;
+            record_result(entry, workspace_id, result);
         }
     }
+}
+
+fn record_result(entry: &mut Linked, workspace_id: &str, result: Result<(), RemoteFailure>) {
+    let failure = match result {
+        Err(RemoteFailure::Interrupted) => return,
+        Ok(()) => {
+            entry.backoff.succeeded();
+            None
+        }
+        Err(RemoteFailure::Locked(lock)) => {
+            entry.backoff.succeeded();
+            let detail = lock.detail();
+            let failure = Some((detail.clone(), Duration::ZERO));
+            if entry.failure != failure {
+                log_json(
+                    &serde_json::json!({"level":"warn","event":"remote_ref_locked","workspace_id":workspace_id,"detail":detail,"lock_path":lock.path,"age_seconds":lock.age.as_secs(),"retry_in_ms":0}),
+                );
+            }
+            entry.failure = failure;
+            return;
+        }
+        Err(RemoteFailure::Failed { class, detail }) => {
+            let wait = match class {
+                Some(class) => entry.backoff.failed(class, Instant::now()),
+                None => {
+                    entry.backoff.succeeded();
+                    Duration::ZERO
+                }
+            };
+            Some((detail, wait))
+        }
+    };
+    match (&failure, &entry.failure) {
+        (None, Some(_)) => {
+            log_json(
+                &serde_json::json!({"level":"info","event":"remote_recovered","workspace_id":workspace_id}),
+            );
+        }
+        (Some((detail, wait)), previous) if previous.as_ref() != failure.as_ref() => {
+            log_json(
+                &serde_json::json!({"level":"warn","event":"remote_unavailable","workspace_id":workspace_id,"detail":detail,"retry_in_ms":wait.as_millis() as u64}),
+            );
+        }
+        _ => {}
+    }
+    entry.failure = failure;
 }
 
 #[cfg(test)]
@@ -559,6 +632,93 @@ mod tests {
         })
         .unwrap();
         assert_eq!(roots, vec![std::path::PathBuf::from("/w/docs-freeze")]);
+    }
+
+    fn enabled_link() -> RemoteLink {
+        RemoteLink {
+            workspace_id: "app".into(),
+            remote: "origin".into(),
+            participant: "4cd15d75f6dde20779806d27d9775866".into(),
+            name: "Bob".into(),
+            share_task: false,
+            sequence: 3,
+            signature: "sig".into(),
+            enabled: true,
+            withdrawn: false,
+            publish_as_branch: false,
+            share_messages: false,
+        }
+    }
+
+    #[test]
+    fn a_refused_forget_stops_before_retirement_and_publication() {
+        let mut seen = std::collections::BTreeSet::from([String::from("alice")]);
+        let received = crate::git::remote::Received {
+            publications: Vec::new(),
+            present: Vec::new(),
+            complete: true,
+        };
+        let mut forgets = 0;
+        let result = super::apply_received(
+            received,
+            &enabled_link(),
+            &mut seen,
+            "1",
+            |_, command| {
+                assert!(
+                    matches!(command, langspan_core::Command::ForgetRemote { workspace_id, participant } if workspace_id == "app" && participant == "alice")
+                );
+                forgets += 1;
+                Some(langspan_core::Outcome::Error {
+                    code: "remote_not_enabled".into(),
+                    message: "link changed".into(),
+                })
+            },
+        );
+        assert_eq!(forgets, 1);
+        assert!(
+            matches!(result, Err(super::RemoteFailure::Interrupted)),
+            "continued past the receive step"
+        );
+        assert_eq!(
+            seen,
+            std::collections::BTreeSet::from([String::from("alice")])
+        );
+    }
+
+    #[test]
+    fn an_interrupted_pass_preserves_the_previous_failure_and_backoff_silently() {
+        let mut entry = super::Linked::default();
+        let now = super::Instant::now();
+        let wait = entry.backoff.failed("publish", now);
+        let previous = Some(("previous publish failed".into(), wait));
+        entry.failure = previous.clone();
+        super::record_result(&mut entry, "app", Err(super::RemoteFailure::Interrupted));
+        let logged = crate::text::log_line::logged();
+        assert!(logged.is_empty(), "{logged:?}");
+        assert_eq!(entry.failure, previous);
+        assert!(entry.backoff.failed("publish", now) > super::Duration::ZERO);
+    }
+
+    #[test]
+    fn a_disable_and_enable_between_two_passes_still_starts_a_fresh_baseline() {
+        let link = enabled_link();
+        let epochs = super::LinkEpochs::default();
+        epochs.turned_on("app");
+        let mut entry = super::Linked::default();
+        super::follow_link(&mut entry, &link, epochs.of("app"));
+        entry.baselines = crate::git::remote::Baselines::read_for_test("alice", 2);
+        super::follow_link(&mut entry, &link, epochs.of("app"));
+        assert!(
+            !entry.baselines.is_empty(),
+            "an unchanged link keeps what it read"
+        );
+        epochs.turned_on("app");
+        super::follow_link(&mut entry, &link, epochs.of("app"));
+        assert!(
+            entry.baselines.is_empty(),
+            "the link was turned off and on again between two passes, so Alice's old sequence must not count as a baseline"
+        );
     }
 
     #[test]

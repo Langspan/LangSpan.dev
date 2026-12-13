@@ -40,6 +40,7 @@ fn scratch(name: &str) -> PathBuf {
 enum Damage {
     Intact,
     Omit(&'static str),
+    Extra(&'static str),
     BinaryNotExecutable,
 }
 
@@ -62,6 +63,9 @@ fn release_dir(name: &str, damage: Damage) -> (PathBuf, PathBuf) {
             other => source().join(other),
         };
         std::fs::copy(from, folder.join(file)).unwrap();
+    }
+    if let Damage::Extra(file) = damage {
+        std::fs::write(folder.join(file), "{}\n").unwrap();
     }
     if let Damage::BinaryNotExecutable = damage {
         use std::os::unix::fs::PermissionsExt;
@@ -126,6 +130,26 @@ fn strip(tarball: &Path, file: &str) -> PathBuf {
     stripped
 }
 
+fn add(tarball: &Path, file: &str) -> PathBuf {
+    let dir = tarball.parent().unwrap().join("added");
+    std::fs::create_dir_all(&dir).unwrap();
+    let tar = find_tool("tar").unwrap();
+    ok(Command::new(&tar)
+        .arg("-xzf")
+        .arg(tarball)
+        .arg("-C")
+        .arg(&dir));
+    std::fs::write(dir.join(file), "{}\n").unwrap();
+    let added = tarball.with_file_name("added.tgz");
+    ok(Command::new(&tar)
+        .arg("-czf")
+        .arg(&added)
+        .arg("-C")
+        .arg(&dir)
+        .arg("package"));
+    added
+}
+
 fn smoke(candidate: Candidate) -> packaged::Outcome {
     packaged::run(&Options {
         candidate,
@@ -161,6 +185,7 @@ fn the_packed_candidate_installs_and_runs_end_to_end() {
             "init",
             "land",
             "replay",
+            "two-sessions",
             "daemon-stop",
             TOTAL
         ]
@@ -227,6 +252,36 @@ fn a_release_archive_whose_binary_is_not_executable_fails_before_install() {
         detail.contains("/langspan with mode -rw-r--r--"),
         "{detail}"
     );
+    let _ = std::fs::remove_dir_all(&outcome.base);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "builds and installs a package; run with LANGSPAN_SMOKE_BINARY set and --ignored"]
+fn an_npm_tarball_with_a_file_outside_its_allowlist_fails_before_install() {
+    let (dir, tarball) = release_dir("npm-extra", Damage::Intact);
+    let outcome = smoke(Candidate::Release {
+        dir: dir.clone(),
+        tarball: Some(add(&tarball, "package/install.js.map")),
+    });
+    let (step, detail) = failed_step(&outcome);
+    assert_eq!(step, "tarball-contents", "{:#?}", outcome.steps);
+    assert!(detail.contains("package/install.js.map"), "{detail}");
+    let _ = std::fs::remove_dir_all(&outcome.base);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "builds and installs a package; run with LANGSPAN_SMOKE_BINARY set and --ignored"]
+fn a_release_archive_with_a_file_outside_its_allowlist_fails_before_install() {
+    let (dir, _) = release_dir("archive-extra", Damage::Extra("langspan.d"));
+    let outcome = smoke(Candidate::Release {
+        dir: dir.clone(),
+        tarball: None,
+    });
+    let (step, detail) = failed_step(&outcome);
+    assert_eq!(step, "stage", "{:#?}", outcome.steps);
+    assert!(detail.contains("/langspan.d"), "{detail}");
     let _ = std::fs::remove_dir_all(&outcome.base);
     let _ = std::fs::remove_dir_all(&dir);
 }

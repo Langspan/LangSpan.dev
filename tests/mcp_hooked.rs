@@ -28,7 +28,7 @@ use tokio::time::{Instant, sleep, timeout};
 /// How long a test waits for a coordinator it started, at most: a guard
 /// against a hang, not a margin; on a busy machine a start can take far
 /// longer than any fixed margin, and no test here checks how long (#887).
-const START_HANG: Duration = Duration::from_secs(300);
+const START_HANG: Duration = Duration::from_secs(150);
 
 const DEADLINE: Duration = Duration::from_secs(30);
 const CLAUDE_SESSION: &str = "claude-code.00000000-0000-4000-8000-000000000001";

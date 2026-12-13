@@ -39,7 +39,7 @@ mod unix {
     };
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
-    use super::remote_worker::{host_worker, remote_worker};
+    use super::remote_worker::{LinkEpochs, host_worker, remote_worker};
     use super::report_worker::{forward_report, is_report, start_report_reader};
     use super::scan_worker::{self, ScanResult};
     use super::subscriptions::Hub;
@@ -208,6 +208,7 @@ mod unix {
         of: Option<Registration>,
         pub(super) completed: Option<Completed>,
         pub(super) probed: Option<Probed>,
+        pub(super) in_pass: Option<(String, u64)>,
     }
     impl Job {
         /// A client's request, answered on `reply`.
@@ -219,6 +220,7 @@ mod unix {
                 of,
                 completed: None,
                 probed: None,
+                in_pass: None,
             }
         }
     }
@@ -613,6 +615,7 @@ mod unix {
         let (owner_slots, owner_held) = (slots.clone(), held.clone());
         let (owner_activity, owner_hub) = (activity.clone(), hub.clone());
         let max_clients = config.max_clients;
+        let link_epochs = LinkEpochs::default();
         struct OwnerGuard {
             _lock: std::fs::File,
             _index_ready: super::index_worker::IndexSchemaReady,
@@ -648,6 +651,7 @@ mod unix {
             write_counts,
             retention_days,
             handoff_after,
+            link_epochs: link_epochs.clone(),
         };
         std::thread::Builder::new()
             .name("langspan-owner".into())
@@ -679,7 +683,13 @@ mod unix {
             std::thread::Builder::new()
                 .name("langspan-remote".into())
                 .spawn(move || {
-                    remote_worker(sender, directory, generation, Duration::from_millis(pass))
+                    remote_worker(
+                        sender,
+                        directory,
+                        generation,
+                        Duration::from_millis(pass),
+                        link_epochs,
+                    )
                 })?;
         }
         {
@@ -718,6 +728,26 @@ mod unix {
         request_id: String,
         command: Command,
     ) -> Option<Outcome> {
+        send(sender, of, None, request_id, command)
+    }
+
+    pub(super) fn ask_in_pass(
+        sender: &mpsc::SyncSender<Job>,
+        (workspace_id, epoch): (&str, u64),
+        request_id: String,
+        command: Command,
+    ) -> Option<Outcome> {
+        let in_pass = Some((workspace_id.to_owned(), epoch));
+        send(sender, None, in_pass, request_id, command)
+    }
+
+    fn send(
+        sender: &mpsc::SyncSender<Job>,
+        of: Option<Registration>,
+        in_pass: Option<(String, u64)>,
+        request_id: String,
+        command: Command,
+    ) -> Option<Outcome> {
         let (reply, receive) = oneshot::channel();
         sender
             .try_send(Job {
@@ -726,6 +756,7 @@ mod unix {
                 of,
                 completed: None,
                 probed: None,
+                in_pass,
             })
             .ok()?;
         receive
@@ -750,6 +781,42 @@ mod unix {
                 of.root.display()
             ),
         ))
+    }
+
+    pub(super) fn stale_pass(state: &State, epochs: &LinkEpochs, job: &Job) -> Option<Response> {
+        let (workspace_id, epoch) = job.in_pass.as_ref()?;
+        (epochs.of(workspace_id) != *epoch).then(|| {
+            error(
+                job.request.request_id.clone(),
+                state.generation(),
+                ErrorCode::RemoteNotEnabled,
+                format!(
+                    "publication for {workspace_id} was turned off and on again during this pass; nothing was recorded"
+                ),
+            )
+        })
+    }
+
+    pub(super) fn turning_on(state: &State, command: &Command) -> Option<String> {
+        let Command::RemoteEnable { workspace_id, .. } = command else {
+            return None;
+        };
+        let on = state
+            .remote_links()
+            .get(workspace_id)
+            .is_some_and(|link| link.enabled);
+        (!on).then(|| workspace_id.clone())
+    }
+
+    pub(super) fn note_turned_on(epochs: &LinkEpochs, state: &State, turning_on: Option<String>) {
+        if let Some(workspace_id) = turning_on
+            && state
+                .remote_links()
+                .get(&workspace_id)
+                .is_some_and(|link| link.enabled)
+        {
+            epochs.turned_on(&workspace_id);
+        }
     }
 
     /// Why a request of another protocol version is refused.

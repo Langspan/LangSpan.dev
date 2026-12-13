@@ -227,7 +227,7 @@ impl Store {
             anchor,
             earlier,
             retained_from_ms: retention::since_ms(&self.connection)?,
-            wall_now_ms: wall_now_ms(),
+            wall_now_ms: self.anchored_now_ms(),
         };
         Ok(langspan_core::since(&self.state, &query))
     }
