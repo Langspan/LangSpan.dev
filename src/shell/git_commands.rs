@@ -496,6 +496,7 @@ pub(super) struct Command {
     pub(super) words: Vec<Word>,
     pub(super) substituted: Vec<String>,
     pub(super) redirected_input: bool,
+    pub(super) heredoc_prefix: Option<String>,
 }
 
 pub(super) struct Lexer {
@@ -603,7 +604,11 @@ impl Lexer {
                     self.at += 1;
                     end_word(&mut segments, &mut word);
                     if c == '\n' {
+                        let first_heredoc = segments.len() == 1 && !self.pending.is_empty();
                         self.skip_heredoc_bodies()?;
+                        if first_heredoc && let Some(first) = segments.first_mut() {
+                            first.heredoc_prefix = Some(self.chars[..self.at].iter().collect());
+                        }
                         owners.resize(self.substituted.len(), segments.len().saturating_sub(1));
                     }
                     let pipe = c == '|' && self.peek(0) != Some('|');

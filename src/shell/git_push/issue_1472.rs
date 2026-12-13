@@ -24,3 +24,14 @@ fn push_in_command_position_reaches_routing() {
     }
     assert!(git_push("env A=b git push").is_err());
 }
+
+#[test]
+fn printed_text_passed_to_a_shell_still_reaches_routing() {
+    for command in [
+        "python3 -c 'print(\"git push\")' | sh",
+        "awk '{print $1}' git_push.rs | sh",
+        "python3 - <<'PY'\nprint('push')\nPY\ngit push",
+    ] {
+        assert!(git_push(command).is_err(), "{command}");
+    }
+}
