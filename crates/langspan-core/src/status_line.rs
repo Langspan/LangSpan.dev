@@ -152,7 +152,7 @@ pub(crate) fn remember(state: &mut State, workspace_id: &str, at_ms: u64, genera
 
 /// The registered workspace holding `root`: the one with the longest root
 /// that is `root` or one of its ancestors.
-fn workspace_at<'a>(state: &'a State, root: &str) -> Option<&'a str> {
+pub(crate) fn workspace_at<'a>(state: &'a State, root: &str) -> Option<&'a str> {
     state
         .workspaces
         .values()
@@ -169,7 +169,7 @@ fn workspace_at<'a>(state: &'a State, root: &str) -> Option<&'a str> {
 
 /// The workspaces of the same repository as `workspace_id` (its linked
 /// worktrees), or only itself when its repository is not known.
-fn repository_of<'a>(state: &'a State, workspace_id: &'a str) -> BTreeSet<&'a str> {
+pub(crate) fn repository_of<'a>(state: &'a State, workspace_id: &'a str) -> BTreeSet<&'a str> {
     match state.workspace_git.get(workspace_id) {
         Some(git) => state
             .workspace_git
