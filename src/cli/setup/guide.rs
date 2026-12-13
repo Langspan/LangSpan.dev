@@ -31,13 +31,7 @@ fn input(prompt: &str, limit: usize) -> Result<Option<String>, crate::Error> {
 }
 
 pub(super) fn display_name(host: Vendor) -> &'static str {
-    match host {
-        Vendor::ClaudeCode => "Claude Code",
-        Vendor::Codex => "Codex",
-        Vendor::Cursor => "Cursor",
-        Vendor::Antigravity => "Antigravity",
-        Vendor::Hermes => "Hermes",
-    }
+    host.display_name()
 }
 
 /// Whether LangSpan is set up for this agent on this computer: through the
