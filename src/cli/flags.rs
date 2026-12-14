@@ -372,15 +372,7 @@ const COMMANDS: &[Flags] = &[
     },
     Flags {
         form: |words, _| words == ["dashboard"],
-        switches: &["--open", "--allow-network", "--demo"],
-        values: &[
-            "--listen",
-            "--allow-host",
-            "--token-file",
-            "--root",
-            "--onto",
-            "--replay",
-        ],
+        switches: &["--open"],
         ..Flags::NONE
     },
     Flags {
@@ -711,16 +703,13 @@ pub(crate) fn parse_options(input: Vec<String>) -> Result<ParsedOptions, langspa
                     arg
                 };
                 let value = input.next().ok_or_else(|| format!("{arg} needs a value"))?;
-                if matches!(arg.as_str(), "--allow-host" | "--concern" | "--path")
-                    && value.contains('\n')
-                {
+                if matches!(arg.as_str(), "--concern" | "--path") && value.contains('\n') {
                     return Err(format!("{arg} must not contain a line break").into());
                 }
                 if let Some(earlier) = options.get_mut(&arg) {
                     let separator = match arg.as_str() {
                         "--message" => "\n\n",
-                        "--keep" | "--avoid" | "--allow-host" | "--concern" | "--path"
-                        | "--person" => "\n",
+                        "--keep" | "--avoid" | "--concern" | "--path" | "--person" => "\n",
                         _ => return Err(format!("duplicate option {arg}").into()),
                     };
                     earlier.push_str(separator);
