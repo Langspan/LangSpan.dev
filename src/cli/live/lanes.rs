@@ -13,7 +13,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-fn sweep(text: &str, now_ms: u64) -> Vec<Span<'static>> {
+pub(super) fn sweep(text: &str, now_ms: u64) -> Vec<Span<'static>> {
     let count = text.chars().count().max(1) as f64;
     let phase = (now_ms % 2000) as f64 / 2000.0;
     let centre = phase * (count + 12.0) - 6.0;

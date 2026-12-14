@@ -825,7 +825,14 @@ impl View {
                         Span::styled("✓ ", t.good),
                         Span::raw("Nothing needs you"),
                     ]),
-                    Line::styled("Waiting for agents to start work…", t.muted),
+                    {
+                        let waiting = "Waiting for agents to start work…";
+                        if self.animate && t.blend {
+                            Line::from(lanes::sweep(waiting, crate::store::wall_now_ms()))
+                        } else {
+                            Line::styled(waiting, t.muted)
+                        }
+                    },
                     Line::raw(""),
                     Line::from(vec![
                         Span::styled("langspan demo", Style::new().bold()),
