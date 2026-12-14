@@ -273,3 +273,71 @@ fn public_markdown_keeps_the_planning_form_and_unbuilt_integrations_out() {
         found.join("\n")
     );
 }
+
+const HEADLESS_SENTENCES: &[&str] = &[
+    "`langspan watch --ndjson` prints one JSON line per event.",
+    "`langspan status --json` adds `summary` counts.",
+    "`langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.",
+    "Claude Code installs its status line with `langspan install --hosts claude-code --statusline on`.",
+    "A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.",
+    "Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).",
+];
+
+#[test]
+fn readme_headless_sentences_have_claim_entries() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let claims: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("docs/claims.json")).unwrap())
+            .unwrap();
+    let entries = claims.as_array().unwrap();
+    assert!(
+        readme.contains("## Run it headless"),
+        "missing Run it headless"
+    );
+    assert!(
+        readme.contains("## A status bar in your harness"),
+        "missing status bar section"
+    );
+    assert!(
+        readme.contains("langspan watch --ndjson --max-lines 1"),
+        "missing watch example"
+    );
+    let bar = readme
+        .split_once("## A status bar in your harness")
+        .unwrap()
+        .1
+        .split_once("\n## ")
+        .unwrap()
+        .0;
+    for name in ["Codex", "Antigravity", "Cursor", "Grok", "Hermes"] {
+        assert!(!bar.contains(name), "status bar names {name}");
+    }
+    for sentence in HEADLESS_SENTENCES {
+        assert!(readme.contains(sentence), "README lacks {sentence}");
+        assert!(
+            refusals("README.md", sentence).is_empty(),
+            "public claims refuse {sentence}: {:?}",
+            refusals("README.md", sentence)
+        );
+        assert!(
+            entries.iter().any(|entry| {
+                entry.get("sentence").and_then(|value| value.as_str()) == Some(*sentence)
+                    && entry.get("id").and_then(|value| value.as_str()).is_some()
+                    && entry
+                        .get("evidence")
+                        .and_then(|value| value.as_str())
+                        .is_some()
+                    && entry
+                        .get("reproduce")
+                        .and_then(|value| value.as_str())
+                        .is_some()
+                    && entry
+                        .get("values")
+                        .and_then(|value| value.as_object())
+                        .is_some_and(|values| values.is_empty())
+            }),
+            "docs/claims.json lacks an entry for {sentence}"
+        );
+    }
+}
