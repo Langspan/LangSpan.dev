@@ -15,10 +15,13 @@ mod map;
 
 pub use model::{App, Bucket, Fixture, LAYOUTS, Proof, Relation, STAGES, State, Wait, Worker};
 pub use motion::{Motion, Palette};
+pub use new_swarm::NewSwarm;
+pub use onboarding::Onboarding;
 pub use view::render;
 
 pub(crate) mod launch;
 pub(crate) mod live;
-#[cfg(test)]
 mod new_swarm;
 mod onboarding;
+#[cfg(test)]
+mod wiring_tests;
