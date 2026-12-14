@@ -39,34 +39,32 @@ langspan setup --interactive
 
 In **Choose agents**, use Space to select your host and Enter to review its hooks and configuration. Apply the changes. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open LangSpan** when setup finishes.
 
-In a terminal, `langspan` opens the setup guide on a computer with no agent set up and the terminal interface once one is; without a terminal, it prints the command help. Release builds cover macOS on Apple silicon and Intel, and Linux on ARM64 and x86-64 with glibc 2.35 or later. Other ways to install, including Homebrew and npm, are in the [install guide](docs/install.md).
+In a terminal, `langspan` opens the setup guide on a computer with no agent set up and the terminal interface once one is; without a terminal, it prints the command help. Release targets, Homebrew, npm and other ways to install are in the [install guide](docs/install.md).
 
 ## Start a swarm
 
-A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work.
-Hooks refuse a lead's edits to files the repository keeps and name a worker to hand them to. A Claude Code lead also starts without built-in edit, write or subagent tools; the effect on MCP tools is unverified.
+A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work; hooks refuse [its edits](docs/usage/start-a-swarm.md#the-leads-tools) to files the repository keeps.
 
 1. In LangSpan, press `n` for **Start a swarm**. To return here later, run `langspan` in your checkout.
 2. Start with a lead and one member. Use up and down to select each role and Space to pick the host you configured. Press Enter to open their panes.
 3. Give the lead a task with a check you can review. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.” In the control pane, watch who claimed each task. Press `w` when an agent needs your input.
 4. To land the result, ask the lead to have each agent commit its own lines with `langspan commit --mine` and run `langspan land`. It pushes only if the check your landing policy names passes; `langspan setup repository` creates that policy.
 
-The launcher supports a lead and up to three other agents. While the control pane is open, the lead can ask for another Claude Code member with `langspan swarm add`. If setup needs attention, `langspan doctor` names the fix. See [starting a swarm](docs/usage/start-a-swarm.md) for layouts and recovery.
+A swarm holds a lead and up to three other agents. If setup needs attention, `langspan doctor` names the fix. [Starting a swarm](docs/usage/start-a-swarm.md) covers layouts, adding members and recovery.
 
 ## Follow the work in the terminal
 
-The terminal user interface (TUI) shows active agents, held edits, messages, checks, and delivery status. The **Swarm** view shows members and their tasks. **Lanes** shows each session's recent activity. **Value** shows recorded delivery figures.
+The terminal interface shows agents, held edits, messages, checks and delivery; **Swarm** shows members and their tasks.
 
 | Key | Action |
 | --- | --- |
-| `Tab` | Switch sections |
 | `Enter` | Inspect an item; in Swarm, focus the selected agent |
 | `w` | Focus the agent waiting for your input |
 | `M` in Swarm | Compose a message to swarm members |
 | `?` | Show keyboard help |
 | `X`, then `y`, in Swarm | Stop the swarm and its agent panes |
 
-Answer permission prompts in the agent's own pane. Closing the outer terminal detaches and leaves the swarm running. To return, run `langspan` and choose **Return to swarm**, or run `langspan swarm attach`.
+Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm).
 
 The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) covers the other views and controls. A [browser dashboard](docs/usage/the-live-dashboard.md) is also available with `langspan dashboard --open`.
 
@@ -134,15 +132,15 @@ Grok Build gets native hooks without the between-steps watcher.
 
 LangSpan runs locally and requires no LangSpan account. [Sharing through a Git remote](docs/usage/share-context-through-a-git-remote.md) is opt-in. Your coding agent's provider has its own data handling.
 
-Coordination covers edits that go through the hooks. A write outside them can bypass it. The November 2026 checkout comparisons used Claude Code on one Mac with at most ten agents. In one checkout, one agent's unfinished edit can break another's build. [Limits and what isn't verified](docs/concepts/limits.md) lists the rest.
+Coordination covers edits that go through the hooks. A write outside them can bypass it. In one checkout, one agent's unfinished edit can break another's build. [Limits and what isn't verified](docs/concepts/limits.md) lists the rest.
 
 One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default.md)). To give each agent its own worktree instead, see [when to use worktrees](docs/adr/0046-shared-checkout-by-default.md#when-to-use-worktrees-instead).
 
 ## Documentation
 
-- [Documentation index](docs/README.md): every page, by what you want to do
+- [Documentation index](docs/README.md): every page
 - [Quickstart](docs/quickstart.md): a first swarm, from install to a landed change; try the optional example with `langspan demo`
-- [Install and verify](docs/install.md): Homebrew, npm, the script, the Claude Code plugin, by hand, upgrades and removal
+- [Install and verify](docs/install.md): every install method, upgrades and removal
 - [Concepts](docs/concepts/how-langspan-works.md): the shared checkout, landing and message delivery
 - [Common tasks](docs/common-tasks.md) and [troubleshooting](docs/troubleshooting.md)
 - [Command reference](docs/reference/cli.md) and [MCP tools](docs/usage/mcp.md): every command and tool
