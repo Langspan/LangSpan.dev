@@ -9,11 +9,12 @@ use ratatui::{
 use super::{
     header,
     model::{App, LAYOUTS},
-    progress,
+    motion::Palette,
+    new_swarm, onboarding, progress,
 };
 
 const MIN_SIZE: (u16, u16) = (60, 16);
-const HINTS: &str = "↑↓ select  1 Progress  2 Map  q quit";
+const HINTS: &str = "↑↓ select  1 Progress  2 Map  n new swarm  q quit";
 
 pub(super) fn pluralize(count: u32, singular: &str, plural: &str) -> String {
     format!("{count} {}", if count == 1 { singular } else { plural })
@@ -84,6 +85,13 @@ pub(super) fn panel(frame: &mut Frame, area: Rect, title: &str, border: Style) -
 }
 
 pub fn render(frame: &mut Frame, app: &App) {
+    if let Some(setup) = &app.onboarding {
+        onboarding::render(frame, setup, app.palette);
+        if let Some(error) = &app.setup_error {
+            render_setup_error(frame, error, app.palette);
+        }
+        return;
+    }
     let screen = frame.area();
     if screen.width < MIN_SIZE.0 || screen.height < MIN_SIZE.1 {
         let note = format!(
@@ -117,7 +125,8 @@ pub fn render(frame: &mut Frame, app: &App) {
         );
         put(frame, area, area.height - 2, Line::from(note).dim());
     }
-    let mut body = rows(area, 3, area.height - 4 - u16::from(tucked));
+    let body_area = rows(area, 3, area.height - 4 - u16::from(tucked));
+    let mut body = body_area;
     if summary.needs_human > 0 {
         let height = progress::needs_you(frame, body, app, summary.needs_human);
         body = rows(body, height, body.height.saturating_sub(height));
@@ -132,6 +141,23 @@ pub fn render(frame: &mut Frame, app: &App) {
             Line::from("The Map tab is not ready yet").dim(),
         );
     }
+    if let Some(swarm) = &app.new_swarm {
+        new_swarm::render(frame, body_area, swarm, app.palette);
+    }
+}
+
+fn render_setup_error(frame: &mut Frame, error: &str, palette: Palette) {
+    let area = frame.area();
+    if area.width < 20 || area.height < 4 {
+        return;
+    }
+    let text = truncate_end(&format!(" ! {error}"), area.width.into());
+    put(
+        frame,
+        area,
+        area.height - 2,
+        Line::from(text).style(palette.ink(Some(Color::Red))),
+    );
 }
 
 fn tabs(frame: &mut Frame, area: Rect, app: &App) {

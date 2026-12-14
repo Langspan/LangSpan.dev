@@ -221,6 +221,6 @@ fn footer_offers_only_keys_this_screen_answers() {
     for name in ["steady-swarm", "bad-day", "empty"] {
         let rows = screen(&fixture(name), 120, 36);
         let footer = rows.last().expect("footer");
-        assert_eq!(footer, " ↑↓ select  1 Progress  2 Map  q quit");
+        assert_eq!(footer, " ↑↓ select  1 Progress  2 Map  n new swarm  q quit");
     }
 }

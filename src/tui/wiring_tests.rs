@@ -26,10 +26,7 @@ impl TempDir {
     fn new(label: &str) -> Self {
         static SEQ: AtomicUsize = AtomicUsize::new(0);
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
-            "langspan-tui-wiring-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let path = std::env::temp_dir().join(format!("ls-tui-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).expect("create temp dir");
         Self(path)
@@ -144,7 +141,7 @@ fn typing_q_and_nav_keys_in_new_swarm_goal_does_not_quit_or_switch() {
     assert!(!app.handle_key(KeyCode::Char('n')));
     assert!(app.new_swarm.is_some());
 
-    for ch in ['q', '1', '2', 's', 'f'] {
+    for ch in ['q', '1', '2', 's', 'f', 'b', '?', 'n'] {
         assert!(
             !app.handle_key(KeyCode::Char(ch)),
             "key {ch:?} unexpectedly quit while typing in goal"
@@ -153,8 +150,13 @@ fn typing_q_and_nav_keys_in_new_swarm_goal_does_not_quit_or_switch() {
 
     assert_eq!(app.layout, 0);
     assert!(!app.show_hidden);
+    assert!(!app.preview);
+    assert!(!app.help);
     assert_eq!(app.fixture, initial_fixture);
-    assert_eq!(app.new_swarm.as_ref().expect("dialog open").goal, "q12sf");
+    assert_eq!(
+        app.new_swarm.as_ref().expect("dialog open").goal,
+        "q12sfb?n"
+    );
 }
 
 #[test]
@@ -194,11 +196,10 @@ fn launch_closes_dialog_and_hands_goal_and_counts_to_swarm_launcher() {
 
 #[test]
 fn no_animation_env_still_finishes_real_onboarding_on_ticks_with_plain_copy() {
-    let dir = TempDir::new("no-anim");
-    let home_dir = dir.path().join("home");
-    let state_dir = dir.path().join("state");
+    let dir = TempDir::new("noa");
+    let home_dir = dir.path().join("h");
+    let state_dir = dir.path().join("s");
     fs::create_dir_all(home_dir.join(".codex")).expect("create codex dir");
-    fs::create_dir_all(&state_dir).expect("create state dir");
     let home = UserHome::new(Some(home_dir.clone())).expect("explicit home");
 
     let mut app = App::with_env(Some("1"), None)
@@ -230,7 +231,9 @@ fn no_animation_env_still_finishes_real_onboarding_on_ticks_with_plain_copy() {
 
     assert_eq!(
         app.onboarding.as_ref().expect("onboarding").phase,
-        Phase::Done
+        Phase::Done,
+        "setup_error={:?}",
+        app.setup_error
     );
     assert!(app.setup_error.is_none());
     assert!(app.connected[1]);
@@ -291,4 +294,41 @@ fn onboarding_plumbing_appears_only_on_connection_error() {
     assert!(!app.handle_key(KeyCode::Esc));
     assert!(app.onboarding.is_none());
     assert!(app.setup_error.is_none());
+}
+
+#[test]
+fn grok_build_detects_and_connects_through_native_hooks_path() {
+    let dir = TempDir::new("grok");
+    let home_dir = dir.path().join("h");
+    let state_dir = dir.path().join("s");
+    fs::create_dir_all(home_dir.join(".grok")).expect("create grok dir");
+    let home = UserHome::new(Some(home_dir.clone())).expect("explicit home");
+
+    let mut app = App::with_env(Some("1"), None)
+        .with_home(&home, &state_dir)
+        .without_coordinator();
+    assert!(app.onboarding.is_some());
+    assert!(screen(&app, 80, 24).contains("Connect Grok Build?"));
+
+    assert!(!app.handle_key(KeyCode::Enter));
+    for _ in 0..8 {
+        app.on_tick();
+        if app
+            .onboarding
+            .as_ref()
+            .is_some_and(|setup| setup.phase == Phase::Done)
+        {
+            break;
+        }
+    }
+
+    assert_eq!(
+        app.onboarding.as_ref().expect("onboarding").phase,
+        Phase::Done,
+        "setup_error={:?}",
+        app.setup_error
+    );
+    assert!(app.connected[2]);
+    assert!(home_dir.join(".grok/hooks/langspan.json").is_file());
+    assert_plain(&screen(&app, 80, 24));
 }

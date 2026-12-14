@@ -1,11 +1,14 @@
 use ratatui::{
     Frame,
     layout::Rect,
-    style::Stylize,
+    style::{Color, Stylize},
     text::{Line, Span},
 };
 
-use super::model::{App, LAYOUTS};
+use super::{
+    model::{App, LAYOUTS},
+    new_swarm, onboarding,
+};
 
 fn pluralize(count: u32, singular: &str, plural: &str) -> String {
     format!("{count} {}", if count == 1 { singular } else { plural })
@@ -27,6 +30,21 @@ fn put<'a>(frame: &mut Frame, area: Rect, y: u16, line: impl Into<Line<'a>>) {
 }
 
 pub fn render(frame: &mut Frame, app: &App) {
+    if let Some(setup) = &app.onboarding {
+        onboarding::render(frame, setup, app.palette);
+        if let Some(error) = &app.setup_error {
+            let area = frame.area();
+            if area.width >= 20 && area.height >= 4 {
+                put(
+                    frame,
+                    area,
+                    area.height - 2,
+                    Line::from(format!(" ! {error}")).style(app.palette.ink(Some(Color::Red))),
+                );
+            }
+        }
+        return;
+    }
     let area = frame.area();
     if area.width == 0 || area.height == 0 {
         return;
@@ -115,28 +133,39 @@ pub fn render(frame: &mut Frame, app: &App) {
     let visible = app.visible();
     if visible.is_empty() {
         put(frame, area, 4, Line::from(" No active work").dim());
-        return;
-    }
-    for (row, worker_id) in visible.into_iter().enumerate() {
-        let y = 4 + row as u16;
-        if y >= area.height {
-            break;
+    } else {
+        for (row, worker_id) in visible.into_iter().enumerate() {
+            let y = 4 + row as u16;
+            if y >= area.height {
+                break;
+            }
+            let Some(worker) = data.workers.get(worker_id) else {
+                continue;
+            };
+            let glyph = app
+                .palette
+                .state_glyph(&app.motion, worker_id, worker.state);
+            put(
+                frame,
+                area,
+                y,
+                Line::from(vec![
+                    Span::raw(" "),
+                    glyph,
+                    Span::raw(format!(" {}  {}", worker.name, worker.file)),
+                ]),
+            );
         }
-        let Some(worker) = data.workers.get(worker_id) else {
-            continue;
-        };
-        let glyph = app
-            .palette
-            .state_glyph(&app.motion, worker_id, worker.state);
-        put(
-            frame,
-            area,
-            y,
-            Line::from(vec![
-                Span::raw(" "),
-                glyph,
-                Span::raw(format!(" {}  {}", worker.name, worker.file)),
-            ]),
+    }
+    if let Some(swarm) = &app.new_swarm {
+        let body = Rect::new(
+            area.x,
+            area.y.saturating_add(3),
+            area.width,
+            area.height.saturating_sub(3),
         );
+        if body.width >= 20 && body.height >= 4 {
+            new_swarm::render(frame, body, swarm, app.palette);
+        }
     }
 }
