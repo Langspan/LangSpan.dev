@@ -23,7 +23,7 @@ fn roots(data: &Fixture, ids: &[usize]) -> usize {
     ids.iter().filter(|&&id| is_root(data, id)).count()
 }
 
-pub fn height(app: &App) -> u16 {
+pub(super) fn height(app: &App) -> u16 {
     let data = app.data();
     let ids = data.map_order();
     (ids.len() + roots(data, &ids).saturating_sub(1) + 4) as u16
@@ -51,7 +51,7 @@ fn node(app: &App, area: Rect, ids: &[usize], pos: usize) -> Option<Line<'static
     let name = host(worker, false);
     let glyph = app.palette.state_glyph(&app.motion, id, worker.state);
     let badge = width(&format!("[{} {name}] ", glyph.content));
-    let fixed = 6 + width(connector) + badge + width(tail) + width(worker.file).min(12);
+    let fixed = 6 + width(connector) + badge + width(tail) + width(worker.file).min(8);
     let prefix = worker.wait.map_or_else(String::new, |edge| {
         let sibling = ids.get(pos + 1).is_some_and(|&next| {
             data.workers
@@ -93,7 +93,7 @@ fn node(app: &App, area: Rect, ids: &[usize], pos: usize) -> Option<Line<'static
     })
 }
 
-pub fn render(frame: &mut Frame, area: Rect, app: &App) {
+pub(super) fn render(frame: &mut Frame, area: Rect, app: &App) {
     let data = app.data();
     let ids = data.map_order();
     let selected = ids.get(app.selection).copied();
