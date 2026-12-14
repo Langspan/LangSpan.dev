@@ -3,6 +3,7 @@
 mod brand;
 mod dashboard_offer;
 mod front;
+pub use front::open_live;
 mod grok_flag;
 pub mod guide;
 mod hermes_guide;

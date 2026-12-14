@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// The setup guide. With `front_door`, a large terminal opens the workspace
 /// (1 Progress and 2 Map), and first-run onboarding when no agent is set up.
-/// A small terminal still runs this guide. `langspan live` stays the old
-/// interface. `setup --interactive` still asks what to do next.
+/// A small terminal still runs this guide. `setup --interactive` asks what to do next.
 pub fn interactive(home_option: Option<&String>, front_door: bool) -> Result<u8, crate::Error> {
     if front_door {
         let home = UserHome::new(home_option.map(PathBuf::from))?;

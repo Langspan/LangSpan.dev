@@ -420,8 +420,8 @@
           "name": "Workspace",
           "status": "on trunk",
           "summary": "One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.",
-          "where": ["`langspan` with no command in a terminal", "onboarding when nothing is set up", "1 Progress and 2 Map"],
-          "commands": [],
+          "where": ["`langspan` or `langspan live` in a terminal", "onboarding when nothing is set up", "1 Progress and 2 Map"],
+          "commands": ["live"],
           "modules": ["src/tui.rs", "src/tui/launch.rs", "src/tui/onboarding.rs", "src/tui/shell.rs", "src/cli/setup/front.rs", "src/cli/run.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
           "tests": ["tests/live_terminal.rs"],
@@ -432,13 +432,13 @@
           "name": "Live terminal",
           "status": "released",
           "summary": "The terminal dashboard: what needs you first, then each agent, workspace and event, refreshed every two seconds.",
-          "where": ["`langspan live`", "Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`)", "`p` pauses, `/` filters, `?` shows every key"],
-          "commands": ["live"],
+          "where": ["`langspan swarm view`", "Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`)", "`p` pauses, `/` filters, `?` shows every key"],
+          "commands": ["swarm"],
           "live_sections": ["Overview", "Agents", "Workspaces", "Activity"],
           "modules": ["src/cli/live.rs", "src/cli/live/draw.rs", "src/cli/live/term.rs", "src/cli/live/theme.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
           "tests": ["src/cli/live/tests.rs", "tests/live_terminal.rs"],
-          "verify": "tmux new-session -d -s map -x 100 -y 30 'langspan live'; tmux capture-pane -p -t map shows the section tabs; tmux send-keys -t map q"
+          "verify": "tmux new-session -d -s map -x 100 -y 30 'langspan swarm view'; tmux capture-pane -p -t map shows the section tabs; tmux send-keys -t map q"
         },
         {
           "id": "lanes",
@@ -451,7 +451,7 @@
           "modules": ["src/cli/live/lanes.rs", "src/dashboard/dashboard-live-view.js"],
           "docs": ["docs/usage/the-live-dashboard.md#live"],
           "tests": ["src/cli/live/tests.rs", "tests/live-view-render.test.mjs"],
-          "verify": "in langspan live press 5; each session has one row"
+          "verify": "in langspan swarm view press 5; each session has one row"
         },
         {
           "id": "inspector",
@@ -463,7 +463,7 @@
           "modules": ["src/cli/live.rs", "src/cli/live/draw.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
           "tests": ["src/cli/live/tests.rs"],
-          "verify": "in langspan live select a row and press Enter; Esc closes the inspector"
+          "verify": "in langspan swarm view select a row and press Enter; Esc closes the inspector"
         },
         {
           "id": "command-palette",
@@ -475,7 +475,7 @@
           "modules": ["src/cli/live/palette.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
           "tests": ["src/cli/live/tests.rs"],
-          "verify": "in langspan live press : and type lanes; Enter opens the Lanes section"
+          "verify": "in langspan swarm view press : and type lanes; Enter opens the Lanes section"
         },
         {
           "id": "web-dashboard",

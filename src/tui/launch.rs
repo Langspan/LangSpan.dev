@@ -38,9 +38,13 @@ impl Session {
 
     pub(crate) fn render(&self, frame: &mut Frame) {
         let palette = self.app.palette;
+        let area = frame.area();
+        let (width, height) = super::shell::MIN_SIZE;
         match self.card.as_ref() {
-            Some(card) => super::onboarding::render(frame, card, palette),
-            None => super::shell::render(frame, &self.app),
+            Some(card) if area.width >= width && area.height >= height => {
+                super::onboarding::render(frame, card, palette)
+            }
+            _ => super::shell::render(frame, &self.app),
         }
     }
 

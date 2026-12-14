@@ -209,7 +209,7 @@ fn picker(run: &mut Run, marker: &Path) {
 }
 
 fn hangup(run: &mut Run, mode: &str) {
-    run.frame(b"Terminal");
+    run.frame(b"Resize");
     if mode == "partial-key" {
         run.send(&[0xC3]);
         let slave = run.slave.as_ref().unwrap();

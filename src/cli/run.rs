@@ -28,7 +28,7 @@ fn run_live(
     if json {
         return Err("Use langspan in a terminal or langspan status --json for a snapshot.".into());
     }
-    langspan::cli::live::run(state_dir)
+    langspan::cli::setup::open_live(state_dir)
 }
 
 fn run_doctor(
