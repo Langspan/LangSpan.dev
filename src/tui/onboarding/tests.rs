@@ -33,7 +33,10 @@ pub(crate) fn draw(width: u16, height: u16, paint: impl FnOnce(&mut Frame)) -> S
 pub(crate) fn assert_plain(text: &str) {
     let lower = text.to_lowercase();
     for word in PROTOCOL_WORDS {
-        assert!(!lower.contains(word), "protocol word {word:?} on screen:\n{text}");
+        assert!(
+            !lower.contains(word),
+            "protocol word {word:?} on screen:\n{text}"
+        );
     }
 }
 
@@ -78,8 +81,14 @@ fn one_screen_greets_and_asks_to_connect_every_detected_tool() {
 fn the_question_names_only_detected_and_ticked_tools() {
     let mut setup = Onboarding::new([true, false, true, false, false]);
     let text = screen(&setup, 80, 24);
-    assert!(text.contains("Connect Claude Code and Grok Build?"), "{text}");
-    assert!(!text.contains("Codex") && !text.contains("Cursor"), "{text}");
+    assert!(
+        text.contains("Connect Claude Code and Grok Build?"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Codex") && !text.contains("Cursor"),
+        "{text}"
+    );
     setup.key(KeyCode::Down);
     setup.key(KeyCode::Char(' '));
     let text = screen(&setup, 80, 24);
@@ -94,7 +103,10 @@ fn unticking_every_tool_keeps_the_screen_and_says_why() {
     assert_eq!(setup.key(KeyCode::Enter), Outcome::Stay);
     assert_eq!(setup.phase, Phase::Approve);
     let text = screen(&setup, 80, 24);
-    assert!(text.contains("Pick at least one tool to connect."), "{text}");
+    assert!(
+        text.contains("Pick at least one tool to connect."),
+        "{text}"
+    );
     assert!(!text.contains("⏎ Connect"), "{text}");
 }
 
@@ -105,7 +117,10 @@ fn one_tap_connects_each_tool_then_opens_the_workspace() {
     let text = screen(&setup, 80, 24);
     assert!(text.contains("╭ Setting up"), "{text}");
     assert!(text.contains("Connecting 2 tools"), "{text}");
-    assert!(text.contains("Codex          ○ Connected  ○ Ready"), "{text}");
+    assert!(
+        text.contains("Codex          ○ Connected  ○ Ready"),
+        "{text}"
+    );
     for _ in 0..4 {
         setup.on_tick();
     }
@@ -113,7 +128,10 @@ fn one_tap_connects_each_tool_then_opens_the_workspace() {
     let text = screen(&setup, 80, 24);
     assert!(text.contains("╭ Setup complete"), "{text}");
     assert!(text.contains("✓ 2 tools connected"), "{text}");
-    assert!(text.contains("Claude Code    ✓ Connected  ✓ Ready"), "{text}");
+    assert!(
+        text.contains("Claude Code    ✓ Connected  ✓ Ready"),
+        "{text}"
+    );
     assert!(text.contains("⏎ Open workspace"), "{text}");
     assert!(!text.contains("Esc skip setup"), "{text}");
     assert_eq!(setup.key(KeyCode::Enter), Outcome::Open);
