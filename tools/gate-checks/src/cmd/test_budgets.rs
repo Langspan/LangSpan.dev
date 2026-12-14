@@ -1,6 +1,7 @@
 use super::fixed_sleeps::{read_source, walk};
 use super::test_deadlines::{call_args, has_invariant};
 use crate::lex;
+use crate::nextest;
 use crate::paths::normpath;
 use crate::rules::comments::rust_comments;
 use crate::{py, re};
@@ -48,6 +49,8 @@ enum Term {
 }
 
 struct Override {
+    #[cfg(test)]
+    raw_filter: String,
     alternatives: Vec<Vec<Term>>,
     timeout: Timeout,
 }
@@ -194,7 +197,6 @@ fn quoted(value: &str) -> Option<&str> {
 }
 
 fn seconds(text: &str) -> Option<u64> {
-    let text = quoted(text)?;
     let digits = text.chars().take_while(char::is_ascii_digit).count();
     let value: u64 = text.get(..digits)?.parse().ok()?;
     match text.get(digits..)? {
@@ -205,124 +207,40 @@ fn seconds(text: &str) -> Option<u64> {
     }
 }
 
-fn parse_timeout(value: &str) -> Option<Timeout> {
-    if let Some(period_s) = seconds(value) {
-        return Some(Timeout {
-            period_s,
+fn parse_timeout(value: &nextest::Value) -> Option<Timeout> {
+    match value {
+        nextest::Value::Str(text) => Some(Timeout {
+            period_s: seconds(text)?,
             after: None,
-        });
-    }
-    let inner = value.trim().strip_prefix('{')?.strip_suffix('}')?;
-    let mut period_s = None;
-    let mut after = None;
-    for pair in inner.split(',') {
-        let (key, item) = pair.split_once('=')?;
-        match key.trim() {
-            "period" if period_s.is_none() => period_s = Some(seconds(item)?),
-            "terminate-after" if after.is_none() => after = Some(item.trim().parse().ok()?),
-            _ => return None,
-        }
-    }
-    let timeout = Timeout {
-        period_s: period_s?,
-        after,
-    };
-    if let Some(after) = after {
-        (u128::from(timeout.period_s) * u128::from(after)).checked_mul(NS_PER_S)?;
-    }
-    Some(timeout)
-}
-
-fn key_segment(input: &str) -> Option<(&str, &str)> {
-    let input = input.trim_start();
-    let token = re!(r#"^(?:"(?:\\.|[^"\\])*"|'[^']*'|[A-Za-z0-9_-]+)"#).find(input)?;
-    Some((token.as_str(), input[token.end()..].trim_start()))
-}
-
-fn key_name(token: &str) -> Option<&str> {
-    if token.starts_with(['"', '\'']) {
-        quoted(token)
-    } else {
-        Some(token)
-    }
-}
-
-fn assignment(line: &str) -> Option<(&str, bool, &str)> {
-    let (first, mut tail) = key_segment(line)?;
-    let dotted = tail.starts_with('.');
-    while let Some(rest) = tail.strip_prefix('.') {
-        (_, tail) = key_segment(rest)?;
-    }
-    Some((first, dotted, tail.strip_prefix('=')?))
-}
-
-fn string_end(input: &str) -> Option<usize> {
-    let quote = input.as_bytes()[0];
-    let bytes = input.as_bytes();
-    let multi = bytes.starts_with(&[quote; 3]);
-    let mut at = if multi { 3 } else { 1 };
-    while let Some(&ch) = bytes.get(at) {
-        if ch == quote {
-            if !multi {
-                return Some(at + 1);
-            }
-            let quotes = bytes[at..].iter().take_while(|&&b| b == quote).count();
-            at += quotes;
-            if quotes >= 3 {
-                return (quotes <= 5).then_some(at);
-            }
-        } else if ch == b'\\' && quote == b'"' {
-            at += 2;
-        } else if ch == b'\n' && !multi {
-            return None;
-        } else {
-            at += 1;
-        }
-    }
-    None
-}
-
-fn take_value(input: &str) -> Option<(&str, &str)> {
-    let bytes = input.as_bytes();
-    let mut depth = 0usize;
-    let mut at = 0;
-    while let Some(&ch) = bytes.get(at) {
-        match ch {
-            b'"' | b'\'' => at += string_end(&input[at..])?,
-            b'#' => {
-                let end = at + input[at..].find('\n').unwrap_or(bytes.len() - at);
-                if depth == 0 {
-                    return Some((input[..at].trim(), &input[end..]));
+        }),
+        nextest::Value::InlineTable(pairs) => {
+            let mut period_s = None;
+            let mut after = None;
+            for (key, item) in pairs {
+                if key.len() != 1 {
+                    return None;
                 }
-                at = end;
+                match (key[0].as_str(), item) {
+                    ("period", nextest::Value::Str(text)) if period_s.is_none() => {
+                        period_s = Some(seconds(text)?);
+                    }
+                    ("terminate-after", nextest::Value::Bare(raw)) if after.is_none() => {
+                        after = Some(raw.parse().ok()?);
+                    }
+                    _ => return None,
+                }
             }
-            b'\n' if depth == 0 => break,
-            b'[' | b'{' => {
-                depth += 1;
-                at += 1;
+            let timeout = Timeout {
+                period_s: period_s?,
+                after,
+            };
+            if let Some(after) = after {
+                (u128::from(timeout.period_s) * u128::from(after)).checked_mul(NS_PER_S)?;
             }
-            b']' | b'}' => {
-                depth = depth.checked_sub(1)?;
-                at += 1;
-            }
-            _ => at += 1,
+            Some(timeout)
         }
+        _ => None,
     }
-    (depth == 0).then(|| (input[..at].trim(), &input[at..]))
-}
-
-fn filter_string(value: &str) -> Option<String> {
-    for delimiter in ["\"\"\"", "'''"] {
-        if let Some(rest) = value.strip_prefix(delimiter) {
-            let inner = rest.strip_suffix(delimiter)?;
-            if string_end(value)? != value.len() || (delimiter == "\"\"\"" && inner.contains('\\'))
-            {
-                return None;
-            }
-            return Some(inner.lines().collect::<Vec<_>>().join(" "));
-        }
-    }
-    quoted(value).map(str::to_owned)
 }
 
 struct Table<'a> {
@@ -333,78 +251,45 @@ struct Table<'a> {
 }
 
 impl<'a> Table<'a> {
-    fn from_header(line: &'a str) -> Option<Option<Self>> {
-        let is_override = line.starts_with("[[");
-        let (open, close) = if is_override {
-            ("[[", "]]")
-        } else {
-            ("[", "]")
-        };
-        let (root, tail) = key_segment(line.strip_prefix(open)?)?;
-        if key_name(root)? != "profile" || !tail.starts_with('.') {
-            return Some(None);
-        }
-        let (profile, tail) = key_segment(&tail[1..])?;
-        let tail = if is_override {
-            let Some(path) = tail.strip_prefix('.') else {
-                return Some(None);
-            };
-            let (name, tail) = key_segment(path)?;
-            if key_name(name)? != "overrides" {
-                return Some(None);
+    fn from_section(section: &'a nextest::Section) -> Option<Self> {
+        let profile = match (section.is_array, section.header.as_slice()) {
+            (false, [root, profile]) if root == "profile" => profile.as_str(),
+            (true, [root, profile, kind]) if root == "profile" && kind == "overrides" => {
+                profile.as_str()
             }
-            tail
-        } else {
-            tail
+            _ => return None,
         };
-        if tail != close {
-            return Some(None);
-        }
-        Some(Some(Self {
-            profile: key_name(profile)?,
-            is_override,
+        Some(Self {
+            profile,
+            is_override: section.is_array,
             filter: None,
             timeout: None,
-        }))
+        })
     }
 }
 
 fn parse_nextest(text: &str) -> Result<Budgets, String> {
+    let doc = nextest::parse(text).map_err(|e| {
+        format!(
+            "test-budgets: can't read line {}: {}",
+            e.line, e.source_line
+        )
+    })?;
     let mut tables = Vec::new();
-    let mut current = None;
-    let mut rest = text;
-    let mut number = 0;
-    while !rest.is_empty() {
-        let (original, next) = rest.split_once('\n').unwrap_or((rest, ""));
-        number += 1;
-        let line = without_comment(original);
-        let invalid = || format!("test-budgets: can't read line {number}: {original}");
-        if line.is_empty() {
-            rest = next;
-            continue;
-        }
-        if line.starts_with('[') {
-            current = if let Some(table) = Table::from_header(line).ok_or_else(invalid)? {
-                tables.push(table);
-                tables.last_mut()
-            } else {
-                None
-            };
-            rest = next;
-            continue;
-        }
-        let Some((first, dotted, tail)) = assignment(original) else {
-            if current.is_some() {
-                return Err(invalid());
-            }
-            rest = next;
+    for section in &doc.sections {
+        let Some(mut table) = Table::from_section(section) else {
             continue;
         };
-        let input = &rest[original.len() - tail.len()..];
-        let (value, remaining) = take_value(input).ok_or_else(invalid)?;
-        if let Some(table) = current.as_deref_mut() {
-            let key = key_name(first).ok_or_else(invalid)?;
-            match key {
+        for entry in &section.entries {
+            let invalid = || {
+                format!(
+                    "test-budgets: can't read line {}: {}",
+                    entry.line, entry.source_line
+                )
+            };
+            let first = entry.key.first().map_or("", String::as_str);
+            let dotted = entry.key.len() > 1;
+            match first {
                 "filter" | "default-filter" | "slow-timeout" | "platform" if dotted => {
                     return Err(invalid());
                 }
@@ -412,23 +297,23 @@ fn parse_nextest(text: &str) -> Result<Budgets, String> {
                     return Err(format!("{} (can't evaluate platform condition)", invalid()));
                 }
                 "slow-timeout" => {
-                    let timeout = parse_timeout(value).ok_or_else(invalid)?;
-                    if table.timeout.replace((timeout, number)).is_some() {
+                    let timeout = parse_timeout(&entry.value).ok_or_else(invalid)?;
+                    if table.timeout.replace((timeout, entry.line)).is_some() {
                         return Err(invalid());
                     }
                 }
                 "filter" | "default-filter" => {
-                    let filter = filter_string(value).ok_or_else(invalid)?;
-                    if key == "filter" {
-                        table.filter = Some((filter, number));
+                    let nextest::Value::Str(filter) = &entry.value else {
+                        return Err(invalid());
+                    };
+                    if first == "filter" {
+                        table.filter = Some((filter.clone(), entry.line));
                     }
                 }
                 _ => {}
             }
         }
-        let consumed = &input[..input.len() - remaining.len()];
-        number += consumed.bytes().filter(|&b| b == b'\n').count();
-        rest = remaining.strip_prefix('\n').unwrap_or(remaining);
+        tables.push(table);
     }
     let default = tables
         .iter()
@@ -459,14 +344,29 @@ fn parse_nextest(text: &str) -> Result<Budgets, String> {
             let (filter, line) = table.filter.ok_or_else(|| {
                 format!("test-budgets: missing override filter for slow-timeout on line {line}")
             })?;
-            let alternatives = parse_filter(&filter).ok_or_else(|| format!("test-budgets: can't tell which tests the override filter {filter:?} covers on line {line}"))?;
+            let alternatives = parse_filter(&filter).ok_or_else(|| {
+                format!(
+                    "test-budgets: can't tell which tests the override filter {filter:?} covers on line {line}"
+                )
+            })?;
             overrides.push(Override {
+                #[cfg(test)]
+                raw_filter: filter,
                 alternatives,
                 timeout,
             });
         }
     }
     Ok(Budgets { default, overrides })
+}
+
+#[cfg(test)]
+pub(crate) fn override_filter_strings(text: &str) -> Result<Vec<String>, String> {
+    Ok(parse_nextest(text)?
+        .overrides
+        .into_iter()
+        .map(|o| o.raw_filter)
+        .collect())
 }
 
 struct Function {

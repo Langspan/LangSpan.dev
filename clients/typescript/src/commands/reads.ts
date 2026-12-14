@@ -132,3 +132,9 @@ export interface CompactCommand {
   keep_days: number;
   apply?: boolean;
 }
+
+export interface StateSummaryCommand {
+  op: "state_summary";
+  root?: string | null;
+  from_ms: number;
+}

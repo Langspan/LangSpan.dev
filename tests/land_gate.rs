@@ -260,6 +260,143 @@ fn with_no_commits_named_land_takes_the_sessions_own_unlanded_commit_mine_commit
 /// fails for issue 99.
 const CLOSE: &str = "#!/bin/sh\necho \"$*\" >> \"$CLOSED\"\n[ \"$2\" != 99 ]\n";
 
+fn land_with_issue_ci(green: bool) {
+    let w = World::new();
+    let work = w.work();
+    let config = serde_json::json!({
+        "version": 1, "onto": "main", "gate": ["sh", "gate.sh"],
+        "close_issue": ["sh", "close.sh", "issue", "{issue}", "{commit}"],
+        "issue_ci": ["sh", "ci.sh", "{commit}"]
+    });
+    fs::write(work.join(".langspan/land.json"), config.to_string()).unwrap();
+    fs::write(work.join("close.sh"), CLOSE).unwrap();
+    fs::write(
+        work.join("ci.sh"),
+        "echo \"$1\" > \"$CHECKED\"\nread -r result < \"$CI_RESULT\"\n[ \"$result\" = green ]\n",
+    )
+    .unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "configure main"]);
+    git(&work, &["push", "-q", "origin", "HEAD:main"]);
+    w.commit("Alice", "mine.txt", "mine\n");
+    git(
+        &work,
+        &[
+            "commit",
+            "--amend",
+            "-qm",
+            "feat: one\n\nRefs #8\nCloses-after-green: #7",
+        ],
+    );
+    let checked = w.base.join("checked");
+    let result = w.base.join("ci-result");
+    let closed = w.base.join("closed");
+    assert!(
+        Process::new("mkfifo")
+            .arg(&result)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let child = Owned::spawn(&mut w.command(
+        &["land", "HEAD", "--session", "s1"],
+        &[
+            ("CHECKED", &checked),
+            ("CI_RESULT", &result),
+            ("CLOSED", &closed),
+        ],
+    ));
+    support::wait_until(
+        "the landed commit's main CI check",
+        Duration::from_secs(10),
+        || fs::read_to_string(&checked).is_ok_and(|s| !s.trim().is_empty()),
+    );
+    let tip = git(&w.hub(), &["rev-parse", "main"]);
+    assert_eq!(fs::read_to_string(checked).unwrap(), tip);
+    assert!(!closed.exists());
+    fs::write(result, if green { "green\n" } else { "red\n" }).unwrap();
+    let out = child.wait_with_output();
+    assert!(out.status.success(), "{}", text(&out));
+    if green {
+        assert_eq!(
+            fs::read_to_string(closed).unwrap(),
+            format!("issue 7 {tip}")
+        );
+    } else {
+        assert!(!closed.exists());
+        assert!(text(&out).contains("Not closed: #7."), "{}", text(&out));
+    }
+}
+
+#[test]
+fn deferred_issue_waits_for_green_main_ci() {
+    land_with_issue_ci(true);
+}
+
+#[test]
+fn deferred_issue_stays_open_after_red_main_ci() {
+    land_with_issue_ci(false);
+}
+
+#[test]
+fn repository_issue_ci_uses_the_policy_base_and_exact_main_sha() {
+    let w = World::new();
+    let work = w.work();
+    fs::create_dir(work.join("scripts")).unwrap();
+    fs::copy(".langspan/issue-ci.sh", work.join(".langspan/issue-ci.sh")).unwrap();
+    fs::write(
+        work.join("scripts/green-sha.sh"),
+        "test \"$1\" = \"$EXPECTED_SHA\" && echo true",
+    )
+    .unwrap();
+    git(&work, &["add", "."]);
+    git(&work, &["commit", "-qm", "trusted proof"]);
+    let base = git(&work, &["rev-parse", "HEAD"]);
+    let sha = w.commit("Dev", "scripts/green-sha.sh", "exit 1\n");
+    let policy: serde_json::Value =
+        serde_json::from_str(include_str!("../.langspan/land.json")).unwrap();
+    let argv: Vec<_> = policy["issue_ci"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|word| {
+            word.as_str()
+                .unwrap()
+                .replace("{base}", base.trim())
+                .replace("{commit}", &sha)
+                .replace("{repo}", "example/repo")
+        })
+        .collect();
+    let gh = w.base.join("gh");
+    support::write_executable(
+        &gh,
+        r#"#!/bin/sh
+test "$1 $2 $3 $4 $5" = "run list --repo example/repo --workflow" || exit 1
+test "$7 $8 $9" = "--branch main --event" || exit 1
+test "${10} ${11} ${12}" = "push --commit $EXPECTED_SHA" || exit 1
+case "$6" in
+  check.yml) echo success ;;
+  windows.yml) echo "$WINDOWS" ;;
+  *) exit 1 ;;
+esac
+"#,
+    );
+    let mut dirs = vec![w.base.clone()];
+    dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let path = std::env::join_paths(dirs).unwrap();
+    for (windows, expected) in [("failure", false), ("success", true)] {
+        let out = Process::new(&argv[0])
+            .args(&argv[1..])
+            .current_dir(&work)
+            .env("PATH", &path)
+            .env("EXPECTED_SHA", &sha)
+            .env("WINDOWS", windows)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.success(), expected, "{}", text(&out));
+    }
+}
+
 #[test]
 fn a_landing_runs_close_issue_for_each_issue_its_commits_fix() {
     let w = World::new();

@@ -95,7 +95,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan hook HOST` | The hook a host runs for each event. Not for people to run. | [How LangSpan works](../concepts/how-langspan-works.md) |
 | `langspan guidance` | Prints LangSpan's block for `AGENTS.md` or a Cursor rule. `langspan guidance install` writes it into a file and `langspan guidance remove` takes it out. | [A LangSpan block in AGENTS.md](../usage/connect-a-native-agent.md#a-langspan-block-in-the-repositorys-agentsmd) |
 | `langspan git-hook install` | Installs a Git `pre-commit` hook that holds, once, a commit made in a terminal or editor that takes a live session's lines. `langspan git-hook run` is what the hook calls. | [Hold a commit made outside an agent shell](../usage/commits-in-a-shared-checkout.md#hold-a-commit-made-outside-an-agent-shell) |
-| `langspan statusline` | One line for Claude Code's status line: sessions here and refusals today. | [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code) |
+| `langspan statusline` | Working sessions, requests for input, prevented conflicts and failed checks in this repository. Set the character budget with `--width N`. | [A status line in Claude Code](../usage/connect-a-native-agent.md#a-status-line-in-claude-code) |
 | `langspan notify on` | Turns desktop notices on or off, or shows their state. | [Desktop notices](../usage/desktop-notices.md) |
 | `langspan daemon` | Runs the coordinator in the foreground. | [Start the coordinator](../usage/start-the-coordinator.md) |
 | `langspan mcp` | Serves MCP over stdin and stdout. | [MCP tools](../usage/mcp.md) |
@@ -105,7 +105,8 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan status` | Workspaces, sessions, intents and open holds. `--mine` lists this session's uncommitted lines; `--all` reads every record. | [Commits in a shared checkout](../usage/commits-in-a-shared-checkout.md) |
+| `langspan watch --ndjson` | Emit a snapshot and one line per new persisted event. Scope the summary with `--root DIR`. Stop after `--max-lines N` lines. | [Follow state changes](../usage/the-day-so-far.md#follow-state-changes) |
+| `langspan status` | Workspaces, sessions, intents and open holds. `langspan status --json` includes a top-level `summary` across all workspaces. `--mine` lists this session's uncommitted lines; `--all` reads every record. | [Commits in a shared checkout](../usage/commits-in-a-shared-checkout.md) |
 | `langspan workspace add ID ROOT` | Registers a workspace. A session's first hook does this for you. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan workspace list` | Every workspace, its root, sessions, notes and messages. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
 | `langspan workspace move ID NEW_ROOT` | Rebinds a workspace to a checkout you moved, keeping its history. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
@@ -113,6 +114,22 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan session start ID WORKSPACE` | Registers or reattaches a session. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan session attach-pid SESSION PID` | Observes a session's process (Linux, macOS). | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan adopt SESSION` | Takes over an ended session's uncommitted lines as this session's. | [Take over an ended session's work](../usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work) |
+
+## WCP commands
+
+Each command accepts `--json`.
+
+| Command | What it does |
+| --- | --- |
+| `langspan session list` | Lists session IDs, workspaces, harnesses, generations and live lease counts. |
+| `langspan session show ID` | Adds the intent summary and each live lease's ID, paths and expiry. |
+| `langspan claim PATH... --session ID --request-id KEY [--ttl-ms N]` | Alias for `admit`, with the same 5000 ms default. A conflict or a request for `--shared` exits 2. |
+| `langspan release PATH... --session ID` | Completes each live lease held by that session that covers a named path. Reports any additional paths released. |
+| `langspan handoff SESSION TEXT [PATH...] --request-id KEY` | Leaves a handoff for the next other session. |
+| `langspan gate status [OID] [--root DIR]` | Reads recorded checks for the commit's tree. The revision defaults to HEAD and the directory defaults to the current directory. |
+
+The gate verdict is `fail` if any receipt failed, `pass` if at least one passed and none failed, and `none` otherwise.
+Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run` are planned.
 
 ## Coordinate edits
 

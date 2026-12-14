@@ -31,13 +31,7 @@ fn input(prompt: &str, limit: usize) -> Result<Option<String>, crate::Error> {
 }
 
 pub(super) fn display_name(host: Vendor) -> &'static str {
-    match host {
-        Vendor::ClaudeCode => "Claude Code",
-        Vendor::Codex => "Codex",
-        Vendor::Cursor => "Cursor",
-        Vendor::Antigravity => "Antigravity",
-        Vendor::Hermes => "Hermes",
-    }
+    host.display_name()
 }
 
 /// Whether LangSpan is set up for this agent on this computer: through the
@@ -197,7 +191,7 @@ pub fn run(home_option: Option<&String>) -> Result<u8, crate::Error> {
     let reports = Vendor::ALL.map(|host| (host, detect::inspect(host, &home, &state)));
     let claude = ClaudeSetup::inspect(&home);
     let claude_plugin = claude.as_ref().is_ok_and(|settings| settings.plugin);
-    brand::intro(true)?;
+    brand::heading("LangSpan setup");
     println!("Connected agents can see who is working on the same files.");
     swarm_requirement(&state);
     let mut verified = 0;

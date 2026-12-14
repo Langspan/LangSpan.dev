@@ -7,6 +7,18 @@
       "summary": "Install LangSpan, connect your agents' harnesses and confirm that coordination works.",
       "features": [
         {
+          "id": "wcp-cli",
+          "name": "WCP sessions, leases and gate receipts",
+          "status": "on trunk",
+          "summary": "Inspect sessions, claim and release paths, and read the checks recorded for a commit tree.",
+          "where": ["`langspan session list` and `langspan session show`", "`langspan claim` and `langspan release`", "`langspan gate status`"],
+          "commands": ["claim", "release", "gate"],
+          "modules": ["src/cli/wcp.rs", "src/cli/request.rs"],
+          "docs": ["docs/reference/cli.md#wcp-commands"],
+          "tests": ["tests/cli_transcript/wcp_verbs.rs"],
+          "verify": "cargo nextest run --test cli_transcript -E 'test(wcp_verbs::)'"
+        },
+        {
           "id": "install-a-release",
           "name": "Install a release",
           "status": "released",
@@ -55,10 +67,34 @@
           "verify": "langspan guidance prints the block between its langspan:begin and langspan:end markers"
         },
         {
+          "id": "state-summary",
+          "name": "State summary",
+          "status": "released",
+          "summary": "Current session buckets across workspaces and recorded checks, collisions and landings since local midnight.",
+          "where": ["`langspan status --json`"],
+          "commands": ["status"],
+          "modules": ["crates/langspan-core/src/summary.rs", "src/store/reads.rs"],
+          "docs": ["docs/usage/the-day-so-far.md#follow-state-changes"],
+          "tests": ["crates/langspan-core/tests/state_summary.rs", "tests/status_line.rs"],
+          "verify": "cargo nextest run -p langspan-core --test state_summary -E 'test(summary_partitions_local_dashboard_sessions)'"
+        },
+        {
+          "id": "watch-ndjson",
+          "name": "Watch persisted events",
+          "status": "released",
+          "summary": "Stream a snapshot and subsequent event sequence numbers with a state summary for each page.",
+          "where": ["`langspan watch --ndjson`"],
+          "commands": ["watch"],
+          "modules": ["src/person/watch.rs"],
+          "docs": ["docs/usage/the-day-so-far.md#follow-state-changes"],
+          "tests": ["tests/status_line.rs"],
+          "verify": "cargo nextest run --test status_line -E 'test(headless_status_and_watch_share_the_snapshot_and_stream_persisted_events)'"
+        },
+        {
           "id": "status-line",
           "name": "Status line",
           "status": "released",
-          "summary": "One line in Claude Code's status line or your shell prompt: sessions in this repository and refusals today.",
+          "summary": "One line in Claude Code's status line or your shell prompt: working sessions, human waits, prevented conflicts and failed checks.",
           "where": ["`langspan statusline`", "Claude Code's status line after `install --statusline on`"],
           "commands": ["statusline"],
           "modules": ["src/person/status_line.rs", "crates/langspan-core/src/status_line.rs"],
@@ -427,7 +463,7 @@
           "modules": ["src/cli/live/palette.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
           "tests": ["src/cli/live/tests.rs"],
-          "verify": "in langspan live press : and type val; Enter opens the Value section"
+          "verify": "in langspan live press : and type lanes; Enter opens the Lanes section"
         },
         {
           "id": "web-dashboard",
@@ -465,19 +501,6 @@
           "docs": ["docs/usage/the-day-so-far.md"],
           "tests": ["tests/today.rs"],
           "verify": "langspan today"
-        },
-        {
-          "id": "ember",
-          "name": "Ember",
-          "status": "on trunk",
-          "issue": 1150,
-          "summary": "The mascot on the home screen and in the run view, whose pose carries the run's state; `LANGSPAN_NO_ANIMATION` keeps it still.",
-          "where": ["the home screen of bare `langspan`", "the swarm's run view"],
-          "commands": [],
-          "modules": ["src/cli/ember.rs"],
-          "docs": ["docs/usage/start-a-swarm.md"],
-          "tests": ["src/cli/ember.rs"],
-          "verify": "LANGSPAN_NO_ANIMATION=1 langspan in tmux; capture-pane shows Ember still"
         }
       ]
     },
@@ -593,13 +616,12 @@
           "name": "Value view",
           "status": "released",
           "summary": "What each release delivered, DORA's four keys, the work mix, the backlog, what LangSpan did between agents and the landing queue.",
-          "where": ["dashboard: Value view", "Live terminal: Value (`8`)", "`GET /api/value`"],
+          "where": ["dashboard: Value view", "`GET /api/value`"],
           "commands": [],
-          "live_sections": ["Value"],
           "dashboard_views": ["Value"],
-          "modules": ["src/person/value/mod.rs", "src/person/value", "src/dashboard/dashboard-value.js", "src/dashboard/dashboard-value-view.js", "src/cli/live/value.rs", "src/cli/live/value_detail.rs"],
+          "modules": ["src/person/value/mod.rs", "src/person/value", "src/dashboard/dashboard-value.js", "src/dashboard/dashboard-value-view.js"],
           "docs": ["docs/concepts/value-view.md", "docs/usage/the-live-dashboard.md#value", "docs/usage/value-first-delivery.md"],
-          "tests": ["tests/dashboard_value.rs", "tests/value-view.test.mjs", "src/cli/live/tests.rs"],
+          "tests": ["tests/dashboard_value.rs", "tests/value-view.test.mjs"],
           "verify": "curl -H \"X-LangSpan-Token: TOKEN\" http://127.0.0.1:7311/api/value returns version 1 figures"
         },
         {
