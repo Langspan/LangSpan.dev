@@ -1,0 +1,36 @@
+ ◆ LangSpan  langspan-dev  /  bad-day                                                              1 Progress  2 Map ·4
+ ! 3 need you · 5 working · 4 waiting    34.4k tok/min  91% usage  ━━━━━━━━━┄  ▂▃▃▃▃▃▄▄▄▅▄▅▅▅▆▆▆▆▆▇▇▇▇█
+ Today: 5 shipped · 4 conflicts prevented · 1 broken build
+ ╭ Needs you ─────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ ! Cursor       Needs your OK · Sensitive change (changes how builds ship)                                          │
+ │ ■ Claude Code  Stuck 18m · still using tokens                                                                      │
+ │ ✗ Grok Build   Checks failed · Saved model changed when reopened                                                   │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ╭ Active dependencies ───────────────────────────────────────────────╮╭ core/clock.rs ───────────────────────────────╮
+ │ [● Claude Code] core/clock.rs · editing                            ││ Claude Code is editing core/clock.rs. Codex  │
+ │   ├─ same file ──✗ [◐ Grok Build] core/clock.rs (paused · waiting) ││ and Grok Build wait until it finishes.       │
+ │   └─ uses UnixMs ──✗ [◐ Codex] cli/status.rs (paused · waiting)    ││ Safety check · Low risk (auto-ships when     │
+ │                                                                    ││ checks pass)                                 │
+ │ [! Cursor] queue/train.rs · needs your OK                          ││ ──────────────────────────────────────────── │
+ │   └─ same file ──✗ [◐ Codex] queue/train.rs (paused · waiting)     ││ session         ● Claude Code · ash          │
+ │                                                                    ││ waiting         ◐ Codex and Grok Build       │
+ │ [● Cursor] windows/path.rs · editing                               ││ lease           core/clock.rs                │
+ │   └─ uses Path ──✗ [◐ Antigravity] win…y.rs · Switching task owner ││ handoff         none                         │
+ │                                                                    ││ door            TWO-WAY · local crate · 1    │
+ │ Independent (no overlap)                                           ││ file                                         │
+ │ [■ Claude Code] ci/checks.rs · stuck                               ││ receipt         oid 830a203                  │
+ │ [● Codex] graph/index.rs · editing                                 ││ symbol          UnixMs                       │
+ │ [✗ Grok Build] models/read.rs · checks failed                      ││ check           ✓ cargo fmt --check          │
+ │ [● Antigravity] models/write.rs · editing                          ││ check           ✓ cargo test --lib           │
+ │ [● Claude Code] graph/edges.rs · editing                           ││ pull request    #1505                        │
+ │                                                                    ││ branch          fix/1511-text-file-busy      │
+ │                                                                    ││ worktree                                     │
+ │                                                                    ││ /private/var/tmp/lsd/ash-1505                │
+ │                                                                    ││ file            core/clock.rs                │
+ │                                                                    ││                                              │
+ │                                                                    ││                                              │
+ │                                                                    ││                                              │
+ │                                                                    ││                                              │
+ │                                                                    ││                                              │
+ ╰────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
+ ↑↓ select  PgUp/PgDn scroll  Esc close  ? keys  q quit

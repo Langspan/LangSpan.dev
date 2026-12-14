@@ -218,9 +218,29 @@ fn history_key_shows_which_way_it_is_toggled() {
 
 #[test]
 fn footer_offers_only_keys_this_screen_answers() {
-    for name in ["steady-swarm", "bad-day", "empty"] {
-        let rows = screen(&fixture(name), 120, 36);
+    let mut app = fixture("empty");
+    let rows = screen(&app, 120, 36);
+    let footer = rows.last().expect("footer");
+    assert_eq!(footer, " ↑↓ select  1 Progress  2 Map  n new swarm  q quit");
+    app.handle_key(crossterm::event::KeyCode::Enter);
+    let opened = screen(&app, 120, 36);
+    let after = opened.last().expect("footer");
+    assert_eq!(after, " ↑↓ select  1 Progress  2 Map  n new swarm  q quit");
+}
+
+#[test]
+fn selectable_rows_offer_details_then_drawer_keys() {
+    for name in ["steady-swarm", "bad-day"] {
+        let mut app = fixture(name);
+        let rows = screen(&app, 120, 36);
         let footer = rows.last().expect("footer");
-        assert_eq!(footer, " ↑↓ select  1 Progress  2 Map  n new swarm  q quit");
+        assert_eq!(
+            footer,
+            " ↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  q quit"
+        );
+        app.handle_key(crossterm::event::KeyCode::Enter);
+        let opened = screen(&app, 120, 36);
+        let after = opened.last().expect("footer");
+        assert_eq!(after, " ↑↓ select  PgUp/PgDn scroll  Esc close  q quit");
     }
 }
