@@ -119,7 +119,9 @@ fn scene(beat: usize) -> App {
 }
 
 pub(super) fn snapshot(terminal: &mut Terminal<TestBackend>, app: &App) -> io::Result<String> {
-    terminal.draw(|frame| render(frame, app))?;
+    terminal
+        .draw(|frame| render(frame, app))
+        .map_err(io::Error::other)?;
     let buf = terminal.backend().buffer();
     let mut text = String::new();
     for y in 0..buf.area.height {
@@ -140,7 +142,7 @@ pub(super) fn dump(dir: &Path) -> io::Result<()> {
     for (beat, (name, millis, caption)) in STORY.iter().enumerate() {
         let app = scene(beat);
         for (w, h) in [(80, 24), (120, 36)] {
-            let mut terminal = Terminal::new(TestBackend::new(w, h))?;
+            let mut terminal = Terminal::new(TestBackend::new(w, h)).map_err(io::Error::other)?;
             let screen = snapshot(&mut terminal, &app)?;
             let mut lines: Vec<_> = screen.lines().collect();
             if let Some(last) = lines.last_mut() {
