@@ -128,7 +128,12 @@ pub(crate) fn render(frame: &mut Frame, area: Rect, swarm: &NewSwarm, palette: P
         Line::default(),
         Line::from("Agents").dim(),
     ];
-    for (row, (tool, count)) in swarm.agents.iter().enumerate() {
+    let shown = usize::from(area.height.saturating_sub(7)).clamp(1, swarm.agents.len().max(1));
+    let first = swarm
+        .selected
+        .saturating_sub(shown - 1)
+        .min(swarm.agents.len().saturating_sub(shown));
+    for (row, (tool, count)) in swarm.agents.iter().enumerate().skip(first).take(shown) {
         let name = TOOLS.get(*tool).map_or("", |t| t.0);
         let line = Line::from(format!("{name:<14}{count:>2}"));
         lines.push(match row == swarm.selected {

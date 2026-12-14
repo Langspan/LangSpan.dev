@@ -164,14 +164,16 @@ pub(super) fn card(
     title: &str,
     mut lines: Vec<Line>,
 ) {
-    let rows = usize::from(body.height).saturating_sub(4);
-    if lines.len() > rows {
+    let fits = |n: usize| n + 4 <= usize::from(body.height);
+    if !fits(lines.len()) {
         lines.retain(|line| line.width() > 0);
-        lines.drain(..lines.len().saturating_sub(rows));
     }
+    let pad = usize::from(fits(lines.len()));
+    let rows = usize::from(body.height).saturating_sub(2 + 2 * pad);
+    lines.drain(..lines.len().saturating_sub(rows));
     let widest = lines.iter().map(Line::width).max().unwrap_or(0);
     let w = (widest.max(title.chars().count() + 2) + 6).min(body.width.into()) as u16;
-    let h = (lines.len() + 4).min(body.height.into()) as u16;
+    let h = (lines.len() + 2 + 2 * pad).min(body.height.into()) as u16;
     let outer = Rect::new(
         body.x + (body.width - w) / 2,
         body.y + (body.height - h) / 2,
@@ -187,7 +189,7 @@ pub(super) fn card(
     let inner = block.inner(outer);
     frame.render_widget(block, outer);
     for (i, line) in lines.into_iter().enumerate() {
-        put(frame, inner, 1 + i as u16, line);
+        put(frame, inner, (pad + i) as u16, line);
     }
 }
 
