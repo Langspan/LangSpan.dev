@@ -5,6 +5,9 @@
 //! never forced, never to the default branch. The owner's working tree,
 //! index, HEAD and branches are not read into or changed.
 
+#[path = "ship_pr.rs"]
+mod pr;
+
 use super::{Merge, merge_tree, oid, pick::Picked, remote_tip, revision};
 use crate::git;
 use std::{
@@ -26,9 +29,22 @@ pub enum Shipped {
         onto: String,
         new_branch: bool,
         commits: usize,
+        #[serde(
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "pr::serialize"
+        )]
+        pr: Option<(u64, String, &'static str)>,
     },
     /// The branch already has every change; nothing was pushed.
-    NothingToShip { branch: String, onto: String },
+    NothingToShip {
+        branch: String,
+        onto: String,
+        #[serde(
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "pr::serialize"
+        )]
+        pr: Option<(u64, String, &'static str)>,
+    },
     /// `commit` (the default branch, for a sync) conflicts in `paths`;
     /// nothing was pushed.
     Conflict {
@@ -118,6 +134,7 @@ fn push(
             onto,
             new_branch,
             commits,
+            pr: None,
         }
     } else {
         Shipped::Refused {
@@ -136,6 +153,7 @@ pub fn ship(
     remote: &str,
     branch: &str,
     commits: &[String],
+    pr_request: Option<(&str, &str, Option<&str>)>,
 ) -> Result<Shipped, crate::Error> {
     let deadline = Instant::now() + BUDGET;
     if commits.is_empty() {
@@ -145,6 +163,14 @@ pub fn ship(
         );
     }
     let main = target(root, remote, branch, deadline)?;
+    let pr_plan = match pr_request {
+        Some((title, body, base)) => Some((
+            pr::prepare(root, remote, branch, &main, base, deadline)?,
+            title,
+            body,
+        )),
+        None => None,
+    };
     let picks = super::pick::picks(root, commits, deadline)?;
     let exists = super::remote_branch_tip(root, remote, branch, deadline)?.is_some();
     let base_branch = if exists { branch } else { &main };
@@ -162,12 +188,50 @@ pub fn ship(
         }
     };
     if tip == base {
+        let pr = match (&pr_plan, exists) {
+            (Some((target, title, body)), true) => {
+                Some(pr::open_or_update(target, branch, title, body, deadline)?)
+            }
+            _ => None,
+        };
         return Ok(Shipped::NothingToShip {
             branch: branch.into(),
             onto,
+            pr,
         });
     }
-    push(root, remote, branch, tip, onto, (!exists, count), deadline)
+    match (
+        push(root, remote, branch, tip, onto, (!exists, count), deadline)?,
+        pr_plan,
+    ) {
+        (
+            Shipped::Pushed {
+                branch,
+                commit,
+                onto,
+                new_branch,
+                commits,
+                ..
+            },
+            Some((target, title, body)),
+        ) => {
+            let opened =
+                pr::open_or_update(&target, &branch, title, body, deadline).map_err(|e| {
+                    format!(
+                        "pushed {commit} to {remote}/{branch}, but opening or updating its pull request failed: {e}; rerun the same `langspan ship` command after fixing gh to open or update the pull request without pushing again"
+                    )
+                })?;
+            Ok(Shipped::Pushed {
+                branch,
+                commit,
+                onto,
+                new_branch,
+                commits,
+                pr: Some(opened),
+            })
+        }
+        (shipped, _) => Ok(shipped),
+    }
 }
 
 /// Merge the remote's default branch into `branch`, from `base` if given; push.
@@ -192,6 +256,7 @@ pub fn sync(
         return Ok(Shipped::NothingToShip {
             branch: branch.into(),
             onto,
+            pr: None,
         });
     }
     let tree = match merge_tree(root, &head, &theirs, base, deadline)? {

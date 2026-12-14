@@ -310,6 +310,10 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--disposition", Some("addressed")),
     ("--evidence", Some("text")),
     ("--note", Some("text")),
+    ("--pr", None),
+    ("--title", Some("text")),
+    ("--body-file", Some("ROOT/body.md")),
+    ("--base", Some("main")),
 ];
 
 /// The command line for `form` with `option` added before any `--`, its
