@@ -171,6 +171,50 @@ fn restored_public_claim_and_signature_change_refuse_until_release_or_handoff() 
 }
 
 #[test]
+fn semantic_refusal_names_the_holder_and_reserves_no_requested_paths() {
+    let f = indexed_fixture(OPTIONS);
+    assert!(matches!(
+        f.call("lease-a", holder("Clock", ChangeKind::SignatureChange))
+            .outcome,
+        Outcome::Admitted { .. }
+    ));
+    let request = Command::Admit {
+        session_id: "bob".into(),
+        paths: vec!["free.rs".into(), "caller.rs".into()],
+        ttl_ms: 60_000,
+    };
+    let outcome = f.call("mixed", request).outcome;
+    assert!(matches!(
+        outcome,
+        Outcome::SemanticConflict {
+            holder_session_id, holder_scope, requested_scope, symbol,
+            semantic_status: Some(SemanticStatus::Warm), ..
+        } if holder_session_id == "alice" && holder_scope == "api.rs"
+            && requested_scope == "caller.rs" && symbol == "Clock"
+    ));
+    let Outcome::Status { state, .. } = f.call("after-refusal", Command::Status).outcome else {
+        panic!("expected daemon status");
+    };
+    assert_eq!(state.leases().len(), 1);
+    let lease = &state.leases()["lease-a"];
+    assert_eq!(lease.session_id, "alice");
+    assert_eq!(lease.paths, ["api.rs"]);
+    assert!(lease.regions.is_empty());
+    assert!(matches!(
+        f.call(
+            "free",
+            Command::Admit {
+                session_id: "alice".into(),
+                paths: vec!["free.rs".into()],
+                ttl_ms: 60_000,
+            }
+        )
+        .outcome,
+        Outcome::Admitted { .. }
+    ));
+}
+
+#[test]
 fn held_public_claim_stops_refusing_after_private_reparse() {
     let f = indexed_fixture(OPTIONS);
     assert!(matches!(
