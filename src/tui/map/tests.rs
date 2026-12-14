@@ -74,6 +74,35 @@ fn map_matches_the_locked_frames() {
     assert_eq!(draw(&steady, 120, 9).0, STEADY_120);
 }
 
+const BAD_70: [&str; 16] = [
+    " │ [● Claude Code] core/clock.rs · editing                            │",
+    " │   ├─ same file ──✗ [◐ Grok Build] core/clock.rs (paused · waiting) │",
+    " │   └─ uses UnixMs ──✗ [◐ Codex] cli/status.rs (paused · waiting)    │",
+    " │                                                                    │",
+    " │ [! Cursor] queue/train.rs · needs your OK                          │",
+    " │   └─ same file ──✗ [◐ Codex] queue/train.rs (paused · waiting)     │",
+    " │                                                                    │",
+    " │ [● Cursor] windows/path.rs · editing                               │",
+    " │   └─ uses Path ──✗ [◐ Antigravity] win…y.rs · Switching task owner │",
+    " │                                                                    │",
+    " │ Independent (no overlap)                                           │",
+    " │ [■ Claude Code] ci/checks.rs · stuck                               │",
+    " │ [● Codex] graph/index.rs · editing                                 │",
+    " │ [✗ Grok Build] models/read.rs · checks failed                      │",
+    " │ [● Antigravity] models/write.rs · editing                          │",
+    " │ [● Claude Code] graph/edges.rs · editing                           │",
+];
+
+#[test]
+fn side_by_side_map_matches_the_locked_drawer_frame() {
+    let rows = draw(&app("bad-day"), 72, 18).0;
+    let top = format!(" ╭ Active dependencies {}╮", "─".repeat(47));
+    let bottom = format!(" ╰{}╯", "─".repeat(68));
+    assert_eq!(rows[0], top);
+    assert_eq!(rows[1..17], BAD_70);
+    assert_eq!(rows[17], bottom);
+}
+
 #[test]
 fn contested_clusters_sit_above_independent_islands() {
     let rows = draw(&app("bad-day"), 160, 18).0;
