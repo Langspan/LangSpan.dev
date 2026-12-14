@@ -198,7 +198,7 @@ impl Session<'_> {
                 }),
                 Outcome::UnreadLines { lines } => deny_unread(&lines),
                 Outcome::InterfaceHeld { changes } => deny_interface(&changes),
-                Outcome::SemanticConflict { summary, .. } => deny_semantic(&summary),
+                Outcome::SemanticConflict { summary, .. } => deny_sem(response.replayed, &summary),
                 Outcome::LeadWrite {
                     swarm_id,
                     paths,
@@ -252,7 +252,9 @@ impl Session<'_> {
             && reply.lease_valid != Some(true)
             && matches!(
                 reply.outcome,
-                Outcome::Admitted { .. } | Outcome::Conflict { .. }
+                Outcome::Admitted { .. }
+                    | Outcome::Conflict { .. }
+                    | Outcome::SemanticConflict { .. }
             )
         {
             self.call(
@@ -702,6 +704,17 @@ fn changed_while_waiting(
         }
     }
     (changed, unreadable)
+}
+
+fn deny_sem(replayed: bool, summary: &str) -> Reply {
+    if replayed {
+        Reply::none(
+            "unknown",
+            "historical semantic conflict; retry as a new tool attempt",
+        )
+    } else {
+        deny_semantic(summary)
+    }
 }
 
 fn unrecorded(out: &mut impl std::io::Write, coverage: &str, detail: &str) {

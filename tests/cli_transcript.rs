@@ -1342,5 +1342,135 @@ fn named_stop_reports_the_unknown_run_in_the_current_workspace() {
 }
 
 #[cfg(unix)]
+struct FixtureTranscript {
+    base: PathBuf,
+    server: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(unix)]
+impl FixtureTranscript {
+    fn new(fixture: &'static str, replies: usize) -> Self {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::net::UnixListener;
+
+        let base = support::scratch_dir("lst-fix");
+        std::fs::create_dir_all(base.join("home")).unwrap();
+        let state = base.join("state");
+        support::private_dir(&state);
+        let sock = support::socket_fits(state).join("daemon.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+        std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let server = std::thread::spawn(move || {
+            let template: Value = serde_json::from_str(fixture).unwrap();
+            for index in 0..replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                reader.read_line(&mut line).unwrap();
+                let request: Value = serde_json::from_str(&line).unwrap();
+                let mut response = template.clone();
+                response["version"] = request["version"].clone();
+                response["request_id"] = request["request_id"].clone();
+                response["replayed"] = json!(index > 0);
+                let mut bytes = serde_json::to_vec(&response).unwrap();
+                bytes.push(b'\n');
+                stream.write_all(&bytes).unwrap();
+            }
+        });
+        Self {
+            base,
+            server: Some(server),
+        }
+    }
+
+    fn run(&self, args: &[&str]) -> (Option<i32>, String, String) {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        let output = support::in_home(&mut command, &self.base.join("home"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .env("TZ", "UTC")
+            .env("LANGSPAN_STATE_DIR", self.base.join("state"))
+            .current_dir(&self.base)
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).unwrap(),
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    }
+
+    fn case(&mut self, title: &str, args: &[&str]) -> (String, Value) {
+        let (code, stdout, stderr) = self.run(args);
+        let json_args: Vec<&str> = args.iter().copied().chain(["--json"]).collect();
+        let (json_code, json_stdout, json_stderr) = self.run(&json_args);
+        let response: Value = serde_json::from_str(&json_stdout).unwrap_or_else(|error| {
+            panic!(
+                "`langspan {args:?} --json` printed no JSON ({error}): {json_stdout}{json_stderr}"
+            )
+        });
+        let outcome: Outcome = serde_json::from_value(response["outcome"].clone())
+            .unwrap_or_else(|error| panic!("{title}: not an outcome ({error}): {response}"));
+        assert_eq!(case_of(&outcome), title);
+        assert_eq!(
+            json_code,
+            Some(exit_code_of(&response)),
+            "{title}: {response}"
+        );
+        assert_eq!(code, json_code, "{title}: exit with and without --json");
+        assert!(!stdout.trim().is_empty(), "{title}: no human output");
+        assert!(
+            stderr.is_empty() && json_stderr.is_empty(),
+            "{title} logged: {stderr}{json_stderr}"
+        );
+        (stdout, response["outcome"].clone())
+    }
+}
+
+#[cfg(unix)]
+impl Drop for FixtureTranscript {
+    fn drop(&mut self) {
+        if let Some(server) = self.server.take() {
+            let _ = server.join();
+        }
+        let _ = std::fs::remove_dir_all(&self.base);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn semantic_conflict_transcript_verifies_summary_json_and_exit_code() {
+    let mut t = FixtureTranscript::new(
+        include_str!("../fixtures/semantic-conflict-outcome-v10.json"),
+        2,
+    );
+    let (human, outcome) = t.case(
+        "admit, semantic conflict",
+        &[
+            "admit",
+            "codex.bob",
+            "src/status.rs",
+            "--request-id",
+            "r-sem",
+        ],
+    );
+    let summary = "claude-code.alice holds exported symbol Clock in src/core.rs, which src/status.rs uses; retry after 80 ms or wait for release.";
+    assert!(human.contains(summary), "{human}");
+    assert_eq!(outcome["type"], "semantic_conflict");
+    assert_eq!(outcome["holder_session_id"], "claude-code.alice");
+    assert_eq!(outcome["symbol"], "Clock");
+    assert_eq!(
+        outcome["edge"],
+        json!({"relation": "uses", "symbol": "Clock", "hops": 1})
+    );
+    assert_eq!(outcome["requestedScope"], "src/status.rs");
+    assert_eq!(outcome["holderScope"], "src/core.rs");
+    assert_eq!(outcome["retry_after_ms"], 80);
+    assert_eq!(outcome["summary"], summary);
+}
+
+#[cfg(unix)]
 #[path = "cli_transcript/wcp_verbs.rs"]
 mod wcp_verbs;

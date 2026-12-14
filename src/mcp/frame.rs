@@ -53,6 +53,8 @@ pub(super) fn tool_result(response: Response) -> Result<CallToolResult, ErrorDat
             rmcp::model::ErrorCode(SEMANTIC_CONFLICT_CODE),
             SEMANTIC_CONFLICT_MESSAGE,
             Some(json!({
+                "request_id": response.request_id,
+                "replayed": response.replayed,
                 "structured": {
                     "holder_session_id": holder_session_id,
                     "symbol": symbol,
