@@ -226,6 +226,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
                 );
             }
         }
+        Outcome::SemanticConflict { summary, .. } => println!("{summary}"),
         Outcome::Completed { lease_id } => println!("Admission {lease_id} completed."),
         Outcome::Observed { observation } => println!(
             "Observation {}: {} {:?} reported {:?} for {:?}; admission relation {:?}.",

@@ -198,6 +198,7 @@ impl Session<'_> {
                 }),
                 Outcome::UnreadLines { lines } => deny_unread(&lines),
                 Outcome::InterfaceHeld { changes } => deny_interface(&changes),
+                Outcome::SemanticConflict { summary, .. } => deny_semantic(&summary),
                 Outcome::LeadWrite {
                     swarm_id,
                     paths,

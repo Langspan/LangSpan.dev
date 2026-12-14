@@ -205,6 +205,7 @@ macro_rules! cases {
         fn case_of(outcome: &Outcome) -> &'static str {
             match outcome {
                 $(Outcome::$variant { .. } => $title,)*
+                Outcome::SemanticConflict { .. } => "admit, semantic conflict",
             }
         }
         const CASES: &[&str] = &[$($title,)*];
@@ -358,7 +359,7 @@ fn every_outcome_has_a_transcript_case() {
 fn exit_code_of(response: &Value) -> i32 {
     match response["outcome"]["type"].as_str() {
         Some("error") => 1,
-        Some("conflict") => 2,
+        Some("conflict" | "semantic_conflict") => 2,
         Some("stale_base" | "unread_lines" | "interface_held" | "lead_write") => 4,
         Some("admitted") if response["lease_valid"] != Value::Bool(true) => 3,
         _ => 0,

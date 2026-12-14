@@ -88,8 +88,30 @@ impl Run {
             },
         );
         match decision.outcome {
-            Outcome::Conflict { holders } => {
-                assert_eq!(holders[0].session_id, "holder");
+            Outcome::SemanticConflict {
+                holder_session_id,
+                symbol,
+                edge,
+                requested_scope,
+                holder_scope,
+                retry_after_ms,
+                summary,
+            } => {
+                assert_eq!(holder_session_id, "holder");
+                assert_eq!(symbol, reference);
+                assert_eq!(
+                    edge,
+                    SemanticEdge {
+                        relation: "uses".into(),
+                        symbol: reference.into(),
+                        hops: 1,
+                    }
+                );
+                assert_eq!(requested_scope, CALLER);
+                assert_eq!(holder_scope, MODULE);
+                assert_eq!(retry_after_ms, refusal_retry_after_ms(101, now));
+                assert!(summary.contains("holder"));
+                assert!(summary.contains(reference));
                 assert!(decision.events.is_empty());
                 true
             }
@@ -309,4 +331,14 @@ fn semantic_conflict_decision_vector_matches_core() {
         assert!(!got.to_string().contains("-32005"));
         replay_events(&mut state, &decision.events, Some((&mut claims, &edits))).unwrap();
     }
+}
+
+#[test]
+fn retry_after_ms_clamps_remaining_lease_time_to_wait_bound() {
+    assert_eq!(refusal_retry_after_ms(1_000, 1_000), 1);
+    assert_eq!(refusal_retry_after_ms(1_050, 1_000), 50);
+    assert_eq!(
+        refusal_retry_after_ms(61_000, 1_000),
+        u64::from(MAX_WAIT_MS)
+    );
 }

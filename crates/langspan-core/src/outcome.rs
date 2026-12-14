@@ -13,8 +13,8 @@ use crate::{
     Message, MessageStatus, NameContext, NameRef, Note, Observation, OutlineEntry, PeerCallers,
     PlanEdge, PlanLive, PolicyRow, PresenceSetting, Publication, QueuedLanding, Recall, Recap,
     RecordedEvent, RefusalCount, RemoteLink, Rename, Report, Reservation, ScanFailure, ScanSummary,
-    SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey, State,
-    StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn,
+    SemanticEdge, SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey,
+    State, StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn,
     Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
     WrittenLines, is_false, is_zero,
 };
@@ -108,6 +108,17 @@ pub enum Outcome {
     },
     Conflict {
         holders: Vec<Conflict>,
+    },
+    SemanticConflict {
+        holder_session_id: String,
+        symbol: String,
+        edge: SemanticEdge,
+        #[serde(rename = "requestedScope")]
+        requested_scope: String,
+        #[serde(rename = "holderScope")]
+        holder_scope: String,
+        retry_after_ms: u64,
+        summary: String,
     },
     Completed {
         lease_id: String,

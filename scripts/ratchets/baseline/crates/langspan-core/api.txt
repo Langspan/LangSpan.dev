@@ -457,6 +457,7 @@ ScanCoverage
 ScanFailure
 ScanRow
 ScanSummary
+SemanticEdge
 SentPublication
 SentRecord
 Session

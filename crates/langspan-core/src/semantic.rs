@@ -2,7 +2,21 @@
 mod tests;
 
 use crate::*;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SemanticEdge {
+    pub relation: String,
+    pub symbol: String,
+    pub hops: u8,
+}
+
+pub(crate) fn refusal_retry_after_ms(expires_at_ms: u64, now_ms: u64) -> u64 {
+    expires_at_ms
+        .saturating_sub(now_ms)
+        .clamp(1, u64::from(MAX_WAIT_MS))
+}
 
 pub(super) struct SymbolEdit<'a> {
     lease_id: &'a str,
@@ -162,15 +176,25 @@ impl SemanticAdmission<'_> {
                         .is_some_and(|names| names.contains(usage.reference))
                     && paths.iter().any(|p| p == usage.path)
                 {
+                    let retry_after_ms = refusal_retry_after_ms(lease.expires_at_ms, now_ms);
+                    let summary = format!(
+                        "{} holds exported symbol {} in {}, which {} uses; retry after {} ms or wait for release.",
+                        lease.session_id, usage.reference, module, usage.path, retry_after_ms
+                    );
                     return Some(Decision {
                         events: Vec::new(),
-                        outcome: Outcome::Conflict {
-                            holders: vec![Conflict {
-                                lease_id: id.clone(),
-                                session_id: lease.session_id.clone(),
-                                paths: vec![module.into()],
-                                regions: Vec::new(),
-                            }],
+                        outcome: Outcome::SemanticConflict {
+                            holder_session_id: lease.session_id.clone(),
+                            symbol: usage.reference.into(),
+                            edge: SemanticEdge {
+                                relation: "uses".into(),
+                                symbol: usage.reference.into(),
+                                hops: 1,
+                            },
+                            requested_scope: usage.path.into(),
+                            holder_scope: module.into(),
+                            retry_after_ms,
+                            summary,
                         },
                     });
                 }
