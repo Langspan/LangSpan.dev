@@ -96,18 +96,27 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 - **Recovery after a host exits.** When a witnessed host process exits, LangSpan ends the session and releases its leases for `langspan adopt`. [Retries and recovery](docs/usage/retries-and-recovery.md)
 - **Notices about dependent code.** A local source index alerts related sessions when function signatures, names or references change. It matches names, not resolved types.
 - **Session-owned commits and pull requests.** `langspan commit --mine` commits only the lines attributable to that session, and `check --mine -- COMMAND...` checks them, and `langspan ship BRANCH COMMIT... --pr` pushes those commits to a pull-request branch and opens or updates its GitHub pull request without touching the shared checkout.
-- **Promotion toward release.** `langspan promote` can prepare a tested snapshot for the default branch, subject to your GitHub checks and review rules. LangSpan can trace changes to tagged releases; your deployment system handles production.
+- **Promotion toward release.** `langspan promote` prepares a tested snapshot for the default branch. Your deployment system handles production.
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
-- **Reusable tools and task skills.** An agent can look up a checked example of a similar task to see which files changed and which helpers it used. Claude Code also gets task skills for landing, recovering after a restart, and committing its own lines without you relaying the steps. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
+- **Reusable tools and task skills.** Look up a checked example of a similar task. Claude Code gets skills for landing, recovery and its own commits. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
 
 The terminal interface, hooks, CLI, and MCP tools use the same local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
 
-## Headless commands
+## Run it headless
 
-- `langspan statusline` shows a one-line summary for a shell prompt.
-- `langspan status --json` adds `summary` counts.
-- `langspan watch --ndjson` streams them. [Headless output](docs/usage/the-day-so-far.md#follow-state-changes)
-- `langspan session list|show`, `claim`, `release`, `handoff` and `gate status` script sessions, leases and check receipts.
+`langspan watch --ndjson` prints one JSON line per event.
+
+```shell
+langspan watch --ndjson --max-lines 1 --root /path/to/checkout
+```
+
+`langspan status --json` adds `summary` counts. `langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts. [Headless output](docs/usage/the-day-so-far.md#follow-state-changes)
+
+## A status bar in your harness
+
+Claude Code installs its status line with `langspan install --hosts claude-code --statusline on`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.
+
+Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).
 
 ## Hosts
 
@@ -123,7 +132,7 @@ You can coordinate sessions you open yourself with any host in this table. The s
 | [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Not offered |
 | [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Not offered |
 
-A Codex member needs a sandbox that lets it reach LangSpan's socket; the picker warns when Codex's sandbox may block it. [Starting a swarm](docs/usage/start-a-swarm.md) covers each host's lead and member limits.
+A Codex sandbox must reach LangSpan's socket; the picker warns when it cannot. [Starting a swarm](docs/usage/start-a-swarm.md) covers each host's lead and member limits.
 
 Grok Build gets native hooks without the between-steps watcher.
 

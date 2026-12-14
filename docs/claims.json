@@ -39,5 +39,53 @@
       "shared_passed": {"passed": "shared", "n": [10]},
       "shared_tokens": {"ratio": "langspan_shared", "over": "shared", "column": "Tokens per accepted task", "n": [10]}
     }
+  },
+  {
+    "id": "readme-watch-ndjson",
+    "sentence": "`langspan watch --ndjson` prints one JSON line per event.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md",
+    "values": {},
+    "note": "Command description checked on this build. Empty values add no figure. The evidence path is the record the claims checker already reads; the 29 November study did not measure this sentence."
+  },
+  {
+    "id": "readme-status-summary",
+    "sentence": "`langspan status --json` adds `summary` counts.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md",
+    "values": {},
+    "note": "Command description checked on this build. Empty values add no figure. The evidence path is the record the claims checker already reads; the 29 November study did not measure this sentence."
+  },
+  {
+    "id": "readme-session-verbs",
+    "sentence": "`langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md",
+    "values": {},
+    "note": "Command description checked on this build. Empty values add no figure. The evidence path is the record the claims checker already reads; the 29 November study did not measure this sentence."
+  },
+  {
+    "id": "readme-claude-code-statusline",
+    "sentence": "Claude Code installs its status line with `langspan install --hosts claude-code --statusline on`.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md",
+    "values": {},
+    "note": "Command description checked on this build. Empty values add no figure. The evidence path is the record the claims checker already reads; the 29 November study did not measure this sentence."
+  },
+  {
+    "id": "readme-shell-statusline",
+    "sentence": "A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md",
+    "values": {},
+    "note": "Command description checked on this build. Empty values add no figure. The evidence path is the record the claims checker already reads; the 29 November study did not measure this sentence."
+  },
+  {
+    "id": "readme-powered-by-wcp",
+    "sentence": "Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "python3 benchmarks/coordination/matrix.py report OUT/pd-n2 OUT/pd-n5 --output results.md",
+    "values": {},
+    "note": "Command description checked on this build. Empty values add no figure. The evidence path is the record the claims checker already reads; the 29 November study did not measure this sentence."
   }
 ]
