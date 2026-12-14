@@ -221,6 +221,20 @@ fn footer_offers_only_keys_this_screen_answers() {
     for name in ["steady-swarm", "bad-day", "empty"] {
         let rows = screen(&fixture(name), 120, 36);
         let footer = rows.last().expect("footer");
-        assert_eq!(footer, " ↑↓ select  1 Progress  2 Map  q quit");
+        assert!(
+            footer.contains("1 Progress  2 Map")
+                && footer.contains("q quit")
+                && !footer.contains("Esc close")
+                && footer.contains("⏎ details") == (name != "empty"),
+            "{name} {footer}"
+        );
+        let mut open = fixture(name);
+        open.handle_key(crossterm::event::KeyCode::Enter);
+        if name != "empty" {
+            assert_eq!(
+                screen(&open, 120, 36).last().expect("footer"),
+                " ↑↓ select  PgUp/PgDn scroll  Esc close  q quit"
+            );
+        }
     }
 }
