@@ -391,6 +391,57 @@ fn bare_langspan_reopens_a_grok_only_home_without_onboarding() {
 }
 
 #[test]
+fn bare_langspan_grok_only_marks_connected_only_after_its_hooks_are_written() {
+    let base = support::scratch_dir("ls-grok-card");
+    let home = base.join("home");
+    std::fs::create_dir_all(home.join(".grok")).unwrap();
+    std::fs::write(home.join(".grok/hooks"), b"not-a-directory").unwrap();
+    let mut blocked = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut blocked, &home)
+        .current_dir(&base)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    let blocked_screen = scripted_size(
+        &blocked,
+        24,
+        80,
+        &[("Found your AI tools", "\r"), ("Found your AI tools", "q")],
+    );
+    assert!(!blocked_screen.contains("✓ Connected"), "{blocked_screen}");
+    assert!(!home.join(".grok/hooks/langspan.json").is_file());
+
+    std::fs::remove_file(home.join(".grok/hooks")).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .current_dir(&base)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    let shown = scripted_size(
+        &command,
+        24,
+        80,
+        &[("Found your AI tools", "\r"), ("Open workspace", "q")],
+    );
+    let hooks = std::fs::read_to_string(home.join(".grok/hooks/langspan.json")).unwrap_or_default();
+    assert!(
+        hooks.contains("langspan-managed:grok:v1"),
+        "grok hooks were not written\n{shown}"
+    );
+    assert!(shown.contains("✓ Connected"), "{shown}");
+    assert!(shown.contains("○ Ready"), "{shown}");
+    assert!(!shown.contains("✓ Ready"), "{shown}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn bare_langspan_shows_occupied_workspace_and_contested_root_on_map_at_80x24() {
     let base = support::socket_fits(support::scratch_dir("ls-bare-occupied"));
     let home = base.join("home");
