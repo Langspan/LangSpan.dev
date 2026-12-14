@@ -10,8 +10,10 @@ pub mod shell;
 mod tests;
 pub mod view;
 
-pub mod drawer;
-pub mod map;
+#[cfg(test)]
+mod drawer;
+#[cfg(test)]
+mod map;
 
 pub use model::{App, Bucket, Fixture, LAYOUTS, Proof, Relation, STAGES, State, Wait, Worker};
 pub use motion::{Motion, Palette};

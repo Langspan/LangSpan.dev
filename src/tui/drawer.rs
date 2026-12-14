@@ -26,14 +26,14 @@ fn selected(app: &App) -> Option<usize> {
         .filter(|_| app.expanded)
 }
 
-pub fn content(body: Rect, app: &App, wide: bool) -> Rect {
+pub(super) fn content(body: Rect, app: &App, wide: bool) -> Rect {
     match selected(app) {
         Some(_) if wide => column(body, 0, split(body, app)),
         _ => body,
     }
 }
 
-pub fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
+pub(super) fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
     let Some(id) = selected(app) else {
         return;
     };
@@ -104,7 +104,11 @@ fn explain(app: &App, worker: &Worker, waiting: &[&str], room: usize) -> String 
         State::Stalled => format!(
             "{name} has been stuck for {}{}.",
             pluralize(worker.minutes_in_stage as u32, "minute", "minutes"),
-            [" and is still using tokens", ""][usize::from(worker.tokens_per_min == 0)]
+            if worker.tokens_per_min > 0 {
+                " and is still using tokens"
+            } else {
+                ""
+            }
         ),
         State::Failed => format!(
             "Checks failed for {name}. {}.",
@@ -153,7 +157,11 @@ fn details(app: &App, id: usize, worker: &Worker, room: usize) -> Vec<Line<'stat
         false => truncate_middle(worker.file, room.saturating_sub(16)),
     };
     field("lease", lease);
-    let handoff = ["none", "pending"][usize::from(worker.switching_owner)];
+    let handoff = if worker.switching_owner {
+        "pending"
+    } else {
+        "none"
+    };
     field("handoff", handoff.into());
     field(
         "door",
