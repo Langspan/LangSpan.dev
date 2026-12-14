@@ -1,0 +1,557 @@
+use super::owner::{Flow, Owner, Parts};
+use super::*;
+use crate::git::observer::{FileKind, FileVersion, Snapshot};
+use crate::process::ProcessTable;
+use crate::store::VerifiedBaseline;
+use crate::time::clock::Clock;
+use langspan_core::{LivenessStatus, ProcessIdentity};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
+    time::{Duration, Instant},
+};
+use tokio::sync::{Semaphore, oneshot};
+
+struct ManualClock {
+    base: Instant,
+    ms: AtomicU64,
+}
+
+impl ManualClock {
+    fn new() -> Self {
+        Self {
+            base: Instant::now(),
+            ms: AtomicU64::new(0),
+        }
+    }
+
+    fn advance(&self, ms: u64) {
+        self.ms.fetch_add(ms, Ordering::SeqCst);
+    }
+}
+
+impl Clock for ManualClock {
+    fn instant(&self) -> Instant {
+        self.base + Duration::from_millis(self.ms.load(Ordering::SeqCst))
+    }
+
+    fn now_ms(&self) -> u64 {
+        1_000_000 + self.ms.load(Ordering::SeqCst)
+    }
+}
+
+struct AliveTable;
+
+impl ProcessTable for AliveTable {
+    fn probe_all(&self, processes: &[ProcessIdentity]) -> Vec<LivenessStatus> {
+        vec![LivenessStatus::Alive; processes.len()]
+    }
+}
+
+struct Harness {
+    root: PathBuf,
+    graph_path: PathBuf,
+    clock: ManualClock,
+    owner: Option<Owner>,
+    owner_rx: mpsc::Receiver<Job>,
+    _scan_jobs: mpsc::Receiver<scan_worker::ScanJob>,
+    scan_results: mpsc::SyncSender<ScanResult>,
+    transfer_sender: mpsc::SyncSender<Transfer>,
+    _promotion: tokio::sync::watch::Receiver<()>,
+    _reports: mpsc::Receiver<crate::daemon::report_worker::ReportJob>,
+    _checks: mpsc::Receiver<auto_check::Message>,
+    _notices: mpsc::Receiver<notify::Notice>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Harness {
+    fn new(tag: &str, workspaces: &[(&str, &str)]) -> (Self, BTreeMap<String, PathBuf>) {
+        let root = std::env::temp_dir().join(format!("ls-p-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let directory = local::prepare_directory(&root).unwrap();
+        let anchor_path = directory.join("anchor");
+        local::private_directory(&anchor_path).unwrap();
+        let mut store = Store::open(&directory.join("state.sqlite3")).unwrap();
+        let mut dirs = BTreeMap::new();
+        for (index, (id, body)) in workspaces.iter().enumerate() {
+            let ws_dir = directory.join(id);
+            fs::create_dir_all(ws_dir.join("src")).unwrap();
+            fs::write(ws_dir.join("src/lib.rs"), body).unwrap();
+            let register = Command::WorkspaceRegister {
+                workspace_id: (*id).into(),
+                root: ws_dir.display().to_string(),
+            };
+            let exec = store
+                .execute(&format!("ws-{index}"), &register, &register, 1)
+                .unwrap();
+            assert!(!matches!(exec.outcome, Outcome::Error { .. }), "{id}");
+            dirs.insert((*id).to_owned(), ws_dir);
+        }
+        store.tap(notify::relevant);
+        let generation = store.state().generation();
+        let graph_path = directory.join("graph.sqlite3");
+        let (index, _ready) = open_index(&graph_path);
+        let (owner_tx, owner_rx) = mpsc::sync_channel::<Job>(64);
+        let (scan_sender, scan_jobs) = mpsc::sync_channel(1);
+        let (scan_results, scan_results_rx) = mpsc::sync_channel(1);
+        let (promotion_tick, promotion) = tokio::sync::watch::channel(());
+        let (transfer_sender, transfer_rx) = mpsc::sync_channel(1);
+        let (report_sender, reports) = mpsc::sync_channel(1);
+        let (check_sender, checks) = mpsc::sync_channel(256);
+        let (index_sender, index_rx) = mpsc::sync_channel(1);
+        let (notice_sender, notices) = mpsc::sync_channel(notify::QUEUE);
+        let worker_tx = owner_tx.clone();
+        let worker = std::thread::spawn(move || {
+            index_worker(index_rx, transfer_rx, worker_tx, index, generation);
+        });
+        let clock = ManualClock::new();
+        let check_runs = auto_check::Runs::default();
+        let max_clients = 8;
+        let parts = Parts {
+            hub: Hub::start(&directory, &store).unwrap(),
+            liveness_worker: LivenessWorker::start(owner_tx.clone(), Arc::new(AliveTable)).unwrap(),
+            workspace_reader: Reader::start(directory.clone(), owner_tx.clone()).unwrap(),
+            wakes: crate::daemon::wake_worker::start(
+                owner_tx,
+                directory.clone(),
+                check_runs.clone(),
+            )
+            .unwrap(),
+            store,
+            graph_path: graph_path.clone(),
+            directory,
+            transfer_sender: transfer_sender.clone(),
+            report_sender,
+            check_sender,
+            scan_sender,
+            scan_results: scan_results_rx,
+            index_sender,
+            promotion_tick,
+            notice_sender,
+            asked_to_stop: AskedToStop::default(),
+            anchor: StateAnchor::of(&anchor_path).unwrap(),
+            idle_limit: None,
+            slots: Arc::new(Semaphore::new(max_clients)),
+            held: Arc::new(Semaphore::new(MAX_HELD)),
+            max_clients,
+            activity: Activity::new(),
+            check_runs,
+            write_counts: auto_check::WriteCounts::default(),
+            retention_days: None,
+            handoff_after: Duration::from_secs(60),
+            link_epochs: Default::default(),
+        };
+        let owner = Owner::start(parts, &clock);
+        (
+            Self {
+                root,
+                graph_path,
+                clock,
+                owner: Some(owner),
+                owner_rx,
+                _scan_jobs: scan_jobs,
+                scan_results,
+                transfer_sender,
+                _promotion: promotion,
+                _reports: reports,
+                _checks: checks,
+                _notices: notices,
+                worker: Some(worker),
+            },
+            dirs,
+        )
+    }
+
+    fn step(&mut self, job: Option<Job>) {
+        let owner = self.owner.as_mut().unwrap();
+        assert_eq!(owner.step(&self.clock, job), Flow::Continue);
+    }
+
+    fn request(&mut self, id: &str, command: Command) -> Outcome {
+        let (reply, mut answer) = oneshot::channel();
+        let job = Job::new(Request::new(id, command), reply);
+        self.step(Some(job));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            match answer.try_recv() {
+                Ok(response) => return response.outcome,
+                Err(oneshot::error::TryRecvError::Empty) => {
+                    if let Ok(job) = self.owner_rx.recv_timeout(Duration::from_millis(50)) {
+                        self.step(Some(job));
+                    }
+                }
+                Err(error) => panic!("request {id} dropped: {error}"),
+            }
+        }
+        panic!("timed out waiting for request {id}");
+    }
+
+    fn deliver_scan(&mut self, of: Registration, snapshot: Snapshot) {
+        let baseline = VerifiedBaseline::check(&of.root, None, &snapshot).unwrap();
+        self.scan_results
+            .send(ScanResult {
+                of,
+                snapshot: Ok((snapshot, baseline)),
+            })
+            .unwrap();
+        self.step(None);
+    }
+
+    fn wait_indexed(&mut self, workspace_id: &str) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            match self.owner_rx.recv_timeout(Duration::from_millis(50)) {
+                Ok(job) => {
+                    let is_anchor = matches!(
+                        &job.request.command,
+                        Command::ObserveNoteAnchors { workspace_id: id } if id == workspace_id
+                    );
+                    self.step(Some(job));
+                    if is_anchor {
+                        return;
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        panic!("timed out waiting for {workspace_id} to be indexed");
+    }
+
+    fn has_cached_scan(&self, of: &Registration) -> bool {
+        let missing = self.root.join("no-such-import.idx");
+        let (reply, answer) = oneshot::channel();
+        let mut state = State::default();
+        let register = Command::WorkspaceRegister {
+            workspace_id: of.workspace_id.clone(),
+            root: of.root.display().to_string(),
+        };
+        let decision = langspan_core::decide(&state, &register, "reg", 1);
+        for event in &decision.events {
+            langspan_core::apply(&mut state, event).unwrap();
+        }
+        for step in 0..of.revision {
+            let remove = Command::WorkspaceRemove {
+                workspace_id: of.workspace_id.clone(),
+                apply: true,
+            };
+            let step_ms = u64::from(step);
+            let d = langspan_core::decide(&state, &remove, &format!("rm-{step}"), 2 + step_ms * 2);
+            for event in &d.events {
+                langspan_core::apply(&mut state, event).unwrap();
+            }
+            let d =
+                langspan_core::decide(&state, &register, &format!("rg-{step}"), 3 + step_ms * 2);
+            for event in &d.events {
+                langspan_core::apply(&mut state, event).unwrap();
+            }
+        }
+        let job = Job::new(
+            Request::new(
+                "probe-scan",
+                Command::GraphImport {
+                    workspace_id: of.workspace_id.clone(),
+                    path: missing.display().to_string(),
+                    apply: false,
+                },
+            ),
+            reply,
+        );
+        forward_transfer(&state, &self.transfer_sender, job);
+        let response = answer.blocking_recv().unwrap();
+        match response.outcome {
+            Outcome::Error { message, .. } => !message.contains("has no complete scan yet"),
+            other => panic!("unexpected probe outcome: {other:?}"),
+        }
+    }
+}
+
+impl Drop for Harness {
+    fn drop(&mut self) {
+        self.owner.take();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn snapshot_of(dir: &Path, body: &str) -> Snapshot {
+    let digest = crate::ids::sha256::hex(&crate::ids::sha256::digest(body.as_bytes()));
+    let mut files = BTreeMap::new();
+    files.insert(
+        "src/lib.rs".into(),
+        FileVersion {
+            digest: Some(digest),
+            kind: FileKind::Regular,
+            dirty: false,
+            conflicted: false,
+        },
+    );
+    Snapshot {
+        root: dir.display().to_string(),
+        files,
+        ..Snapshot::default()
+    }
+}
+
+fn graph_row_count(graph_path: &Path, workspace_id: &str) -> i64 {
+    let conn = rusqlite::Connection::open_with_flags(
+        graph_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let mut total = 0i64;
+    for table in [
+        "roots",
+        "files",
+        "unread",
+        "scan_summary",
+        "symbols",
+        "refs",
+        "imports",
+        "baselines",
+        "calls",
+        "inflight_files",
+        "inflight",
+        "retries",
+        "passes",
+    ] {
+        let count: i64 = conn
+            .query_row(
+                &format!("SELECT COUNT(*) FROM {table} WHERE workspace_id = ?1"),
+                [workspace_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        total += count;
+    }
+    total
+}
+
+fn wait_until(label: &str, timeout: Duration, mut check: impl FnMut() -> bool) {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if check() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    assert!(check(), "timed out waiting for {label}");
+}
+
+#[test]
+fn obsolete_scan_for_retired_worktree_does_not_repopulate_stores_after_prune() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let keep_body = "pub fn keep_fn() -> u32 { 1 }\n";
+    let gone_body = "pub fn gone_fn() -> u32 { 2 }\n";
+    let (mut h, dirs) = Harness::new("s", &[("keep", keep_body), ("ephemeral", gone_body)]);
+    let keep_reg = Registration {
+        workspace_id: "keep".into(),
+        root: dirs["keep"].clone(),
+        revision: 0,
+    };
+    let gone_reg = Registration {
+        workspace_id: "ephemeral".into(),
+        root: dirs["ephemeral"].clone(),
+        revision: 0,
+    };
+    let keep_snap = snapshot_of(&dirs["keep"], keep_body);
+    let gone_snap = snapshot_of(&dirs["ephemeral"], gone_body);
+
+    h.deliver_scan(keep_reg.clone(), keep_snap.clone());
+    h.wait_indexed("keep");
+    h.deliver_scan(gone_reg.clone(), gone_snap.clone());
+    h.wait_indexed("ephemeral");
+    assert!(graph_row_count(&h.graph_path, "ephemeral") > 0);
+    assert!(h.has_cached_scan(&gone_reg));
+
+    fs::remove_dir_all(&dirs["ephemeral"]).unwrap();
+    h.clock.advance(WATCH_EVERY.as_millis() as u64 + 10);
+    h.step(None);
+    wait_until("ephemeral pruned", Duration::from_secs(3), || {
+        graph_row_count(&h.graph_path, "ephemeral") == 0 && !h.has_cached_scan(&gone_reg)
+    });
+
+    h.deliver_scan(gone_reg.clone(), gone_snap);
+    h.deliver_scan(keep_reg.clone(), keep_snap);
+    h.wait_indexed("keep");
+
+    assert_eq!(
+        graph_row_count(&h.graph_path, "ephemeral"),
+        0,
+        "obsolete scan repopulated graph.sqlite3 for retired worktree"
+    );
+    assert!(
+        !h.has_cached_scan(&gone_reg),
+        "obsolete scan repopulated in-memory scans for retired worktree"
+    );
+    assert!(graph_row_count(&h.graph_path, "keep") > 0);
+    assert!(h.has_cached_scan(&keep_reg));
+}
+
+#[test]
+fn failed_final_prune_retries_after_sqlite_writer_lock_releases() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let only_body = "pub fn only_fn() -> u32 { 1 }\n";
+    let (mut h, dirs) = Harness::new("r", &[("only", only_body)]);
+    let only_reg = Registration {
+        workspace_id: "only".into(),
+        root: dirs["only"].clone(),
+        revision: 0,
+    };
+    let only_snap = snapshot_of(&dirs["only"], only_body);
+    h.deliver_scan(only_reg.clone(), only_snap);
+    h.wait_indexed("only");
+    assert!(graph_row_count(&h.graph_path, "only") > 0);
+    assert!(h.has_cached_scan(&only_reg));
+
+    let lock = rusqlite::Connection::open(&h.graph_path).unwrap();
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    let outcome = h.request(
+        "rm-only",
+        Command::WorkspaceRemove {
+            workspace_id: "only".into(),
+            apply: true,
+        },
+    );
+    assert!(
+        matches!(outcome, Outcome::WorkspaceRemoval { applied: true, .. }),
+        "{outcome:?}"
+    );
+    wait_until("failed prune to run", Duration::from_secs(3), || {
+        !h.has_cached_scan(&only_reg)
+    });
+    assert!(
+        graph_row_count(&h.graph_path, "only") > 0,
+        "writer lock should have blocked the first deletion"
+    );
+
+    h.step(None);
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop(lock);
+
+    h.clock.advance(10);
+    h.step(None);
+    assert!(
+        graph_row_count(&h.graph_path, "only") > 0,
+        "retry should respect backoff before firing"
+    );
+
+    h.clock.advance(1_000);
+    h.step(None);
+    wait_until(
+        "retried final deletion to clear graph.sqlite3",
+        Duration::from_secs(2),
+        || graph_row_count(&h.graph_path, "only") == 0,
+    );
+    assert!(!h.has_cached_scan(&only_reg));
+}
+
+#[test]
+fn failed_prune_retry_revalidates_reregistered_workspace() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _entered = runtime.enter();
+    let keep_body = "pub fn revived_fn() -> u32 { 1 }\n";
+    let gone_body = "pub fn dropped_fn() -> u32 { 2 }\n";
+    let (mut h, dirs) = Harness::new("v", &[("revived", keep_body), ("dropped", gone_body)]);
+    let revived_v0 = Registration {
+        workspace_id: "revived".into(),
+        root: dirs["revived"].clone(),
+        revision: 0,
+    };
+    let dropped_v0 = Registration {
+        workspace_id: "dropped".into(),
+        root: dirs["dropped"].clone(),
+        revision: 0,
+    };
+    let revived_snap = snapshot_of(&dirs["revived"], keep_body);
+    let dropped_snap = snapshot_of(&dirs["dropped"], gone_body);
+    h.deliver_scan(revived_v0.clone(), revived_snap.clone());
+    h.wait_indexed("revived");
+    h.deliver_scan(dropped_v0.clone(), dropped_snap);
+    h.wait_indexed("dropped");
+
+    let lock = rusqlite::Connection::open(&h.graph_path).unwrap();
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    let rm1 = h.request(
+        "rm-1",
+        Command::WorkspaceRemove {
+            workspace_id: "revived".into(),
+            apply: true,
+        },
+    );
+    assert!(
+        matches!(rm1, Outcome::WorkspaceRemoval { applied: true, .. }),
+        "{rm1:?}"
+    );
+    wait_until("first failed prune to run", Duration::from_secs(3), || {
+        !h.has_cached_scan(&revived_v0)
+    });
+    h.step(None);
+    let rm2 = h.request(
+        "rm-2",
+        Command::WorkspaceRemove {
+            workspace_id: "dropped".into(),
+            apply: true,
+        },
+    );
+    assert!(
+        matches!(rm2, Outcome::WorkspaceRemoval { applied: true, .. }),
+        "{rm2:?}"
+    );
+    wait_until("final failed prune to run", Duration::from_secs(3), || {
+        !h.has_cached_scan(&dropped_v0)
+    });
+    assert!(graph_row_count(&h.graph_path, "revived") > 0);
+    assert!(graph_row_count(&h.graph_path, "dropped") > 0);
+
+    let reg_outcome = h.request(
+        "rereg-revived",
+        Command::WorkspaceRegister {
+            workspace_id: "revived".into(),
+            root: dirs["revived"].display().to_string(),
+        },
+    );
+    assert!(
+        matches!(reg_outcome, Outcome::Workspace { .. }),
+        "{reg_outcome:?}"
+    );
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop(lock);
+
+    let revived_v1 = Registration {
+        workspace_id: "revived".into(),
+        root: dirs["revived"].clone(),
+        revision: 1,
+    };
+    h.deliver_scan(revived_v1.clone(), revived_snap);
+    h.wait_indexed("revived");
+
+    h.clock.advance(1_000);
+    h.step(None);
+    wait_until(
+        "retried prune to drop only the still-removed workspace",
+        Duration::from_secs(2),
+        || graph_row_count(&h.graph_path, "dropped") == 0,
+    );
+    assert!(graph_row_count(&h.graph_path, "revived") > 0);
+    assert!(h.has_cached_scan(&revived_v1));
+    assert!(!h.has_cached_scan(&dropped_v0));
+}

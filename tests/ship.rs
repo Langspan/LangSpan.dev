@@ -296,3 +296,896 @@ fn sync_with_a_conflict_pushes_nothing_and_names_the_paths() {
     assert_eq!(code, 1);
     assert!(err.contains("origin has no branch missing"), "{err}");
 }
+
+const GITHUB_URL: &str = "git@github.com:acme/shop.git";
+const GITHUB_HTTPS_URL: &str = "https://github.com/acme/shop.git";
+
+const GH_STUB: &str = r#"#!/bin/sh
+state=$(dirname "$0")/../gh-state
+mkdir -p "$state/calls"
+n=$(ls "$state/calls" | wc -l | tr -d ' ')
+printf '%s\0' "$@" > "$state/calls/$n"
+printf '%s\n%s\n%s\n' "$GH_PROMPT_DISABLED" "$GH_NO_UPDATE_NOTIFIER" "$NO_COLOR" > "$state/env"
+if [ -f "$state/fail_cmd" ] && [ "$1 $2" = "$(cat "$state/fail_cmd")" ]; then
+  exit 1
+fi
+case "$1 $2" in
+  "api repos/"*)
+    method=""
+    head=""
+    base=""
+    limit=""
+    state_filter=""
+    shift 2
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -X|--method) method="$2"; shift 2 ;;
+        -f|--raw-field)
+          case "$2" in
+            head=*) head="${2#head=}" ;;
+            base=*) base="${2#base=}" ;;
+            per_page=*) limit="${2#per_page=}" ;;
+            state=*) state_filter="${2#state=}" ;;
+          esac
+          shift 2 ;;
+        *) shift ;;
+      esac
+    done
+    if [ "$method" != "GET" ] || [ "$state_filter" != "open" ]; then
+      exit 1
+    fi
+    if [ ! -f "$state/open.jsonl" ]; then
+      echo "[]"
+      exit 0
+    fi
+    out="["
+    sep=""
+    count=0
+    while IFS='|' read -r num url_repo h_owner h_name h_ref b_ref cross; do
+      [ -z "$num" ] && continue
+      if [ -n "$head" ]; then
+        case "$head" in
+          *:*)
+            want_owner="${head%%:*}"
+            want_ref="${head#*:}"
+            if [ "$h_owner" != "$want_owner" ] || [ "$h_ref" != "$want_ref" ]; then
+              continue
+            fi ;;
+          *)
+            if [ "$h_ref" != "$head" ]; then
+              continue
+            fi ;;
+        esac
+      fi
+      if [ -n "$base" ] && [ "$b_ref" != "$base" ]; then
+        continue
+      fi
+      if [ -n "$limit" ] && [ "$count" -ge "$limit" ]; then
+        break
+      fi
+      row="{\"number\":${num},\"html_url\":\"https://github.com/${url_repo}/pull/${num}\",\"head\":{\"ref\":\"${h_ref}\",\"repo\":{\"full_name\":\"${h_owner}/${h_name}\"}},\"base\":{\"ref\":\"${b_ref}\"}}"
+      out="${out}${sep}${row}"
+      sep=","
+      count=$((count + 1))
+    done < "$state/open.jsonl"
+    printf '%s]\n' "$out" ;;
+  "pr create")
+    echo "https://github.com/acme/shop/pull/42" ;;
+  "pr edit")
+    exit 0 ;;
+esac
+"#;
+
+fn pr_row(
+    number: u64,
+    url_repo: &str,
+    head_owner: &str,
+    head_name: &str,
+    head: &str,
+    base: &str,
+    cross: bool,
+) -> String {
+    format!("{number}|{url_repo}|{head_owner}|{head_name}|{head}|{base}|{cross}")
+}
+
+impl World {
+    fn with_github_remote(&self) {
+        let hub = self.hub();
+        let fork = self.base.join("fork.git");
+        let work = self.work();
+        let bin = self.base.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(self.base.join("gh-state")).unwrap();
+        let fake_ssh = bin.join("fake-ssh");
+        let ssh_script = format!(
+            "#!/bin/sh\nfor arg in \"$@\"; do cmd=\"$arg\"; done\ncase \"$cmd\" in\n  *\"acme/shop.git\"*) repo='{}' ;;\n  *\"fork/shop.git\"*) repo='{}' ;;\n  *) echo \"unexpected remote: $cmd\" >&2; exit 1 ;;\nesac\ncase \"$cmd\" in\n  git-upload-pack*) exec git upload-pack \"$repo\" ;;\n  git-receive-pack*) exec git receive-pack \"$repo\" ;;\n  *) echo \"unexpected ssh command: $cmd\" >&2; exit 1 ;;\nesac\n",
+            hub.display(),
+            fork.display()
+        );
+        support::write_executable(&fake_ssh, &ssh_script);
+        git_out(&work, &["remote", "set-url", "origin", GITHUB_URL]);
+        git_out(
+            &work,
+            &["config", "core.sshCommand", fake_ssh.to_str().unwrap()],
+        );
+        git_out(&work, &["config", "http.proxy", "http://127.0.0.1:1"]);
+        support::write_executable(bin.join("gh"), GH_STUB);
+    }
+
+    fn set_open_prs(&self, rows: &[String]) {
+        let mut body = rows.join("\n");
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        fs::write(self.base.join("gh-state/open.jsonl"), body).unwrap();
+    }
+
+    fn fail_gh_command(&self, subcommand: &str) {
+        fs::write(self.base.join("gh-state/fail_cmd"), subcommand).unwrap();
+    }
+
+    fn clear_fail_gh(&self) {
+        let _ = fs::remove_file(self.base.join("gh-state/fail_cmd"));
+    }
+
+    fn gh_calls(&self) -> Vec<Vec<String>> {
+        let dir = self.base.join("gh-state/calls");
+        let mut calls = Vec::new();
+        for n in 0.. {
+            let Ok(text) = fs::read_to_string(dir.join(n.to_string())) else {
+                break;
+            };
+            calls.push(text.split_terminator('\0').map(str::to_owned).collect());
+        }
+        let _ = fs::remove_dir_all(&dir);
+        calls
+    }
+
+    fn ship_with_path(&self, args: &[&str], path: &str) -> (i32, String, String) {
+        let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .arg("ship")
+            .args(args)
+            .current_dir(self.work())
+            .env("PATH", path)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .output()
+            .unwrap();
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    }
+
+    fn ship_with_stub_gh(&self, args: &[&str]) -> (i32, String, String) {
+        let path = format!(
+            "{}:{}",
+            self.base.join("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        self.ship_with_path(args, &path)
+    }
+}
+
+fn flag_value<'a>(call: &'a [String], flag: &str) -> &'a str {
+    let at = call.iter().position(|word| word == flag).unwrap();
+    &call[at + 1]
+}
+
+#[test]
+fn ship_pr_opens_a_pull_request_and_never_merges() {
+    let world = World::new();
+    world.with_github_remote();
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    let body_text = "Summary of change\n\nRefs #12\n";
+    fs::write(&body_path, body_text).unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: add a",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Shipped 1 commit(s) to origin/feat"), "{out}");
+    assert!(
+        out.contains("Opened pull request #42: https://github.com/acme/shop/pull/42"),
+        "{out}"
+    );
+    assert!(!out.contains("gh pr create"), "{out}");
+
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
+    assert_eq!(flag_value(&calls[0], "-X"), "GET");
+    assert!(
+        calls[0].contains(&"state=open".to_owned()),
+        "{:?}",
+        calls[0]
+    );
+    assert!(
+        calls[0].contains(&"head=acme:feat".to_owned()),
+        "{:?}",
+        calls[0]
+    );
+    assert!(calls[0].contains(&"base=main".to_owned()), "{:?}", calls[0]);
+    assert_eq!(&calls[1][..2], ["pr", "create"]);
+    assert_eq!(flag_value(&calls[1], "-R"), "github.com/acme/shop");
+    assert_eq!(flag_value(&calls[1], "--head"), "feat");
+    assert_eq!(flag_value(&calls[1], "--base"), "main");
+    assert_eq!(flag_value(&calls[1], "--title"), "feat: add a");
+    assert_eq!(flag_value(&calls[1], "--body"), body_text);
+    assert!(
+        calls
+            .iter()
+            .all(|c| c.get(1).map(String::as_str) != Some("merge"))
+    );
+    assert_eq!(
+        fs::read_to_string(world.base.join("gh-state/env")).unwrap(),
+        "1\n1\n1\n"
+    );
+
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat-base",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: custom base",
+        "--body-file",
+        body_arg,
+        "--base",
+        "release",
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["result"], "pushed", "{out}");
+    assert_eq!(answer["pr"]["number"], 42, "{out}");
+    assert_eq!(
+        answer["pr"]["url"], "https://github.com/acme/shop/pull/42",
+        "{out}"
+    );
+    assert_eq!(answer["pr"]["action"], "created", "{out}");
+    let calls = world.gh_calls();
+    assert!(
+        calls[0].contains(&"head=acme:feat-base".to_owned()),
+        "{:?}",
+        calls[0]
+    );
+    assert!(
+        calls[0].contains(&"base=release".to_owned()),
+        "{:?}",
+        calls[0]
+    );
+    assert_eq!(flag_value(&calls[1], "--base"), "release");
+    assert!(
+        calls
+            .iter()
+            .all(|c| c.get(1).map(String::as_str) != Some("merge"))
+    );
+}
+
+#[test]
+fn ship_pr_updates_an_existing_open_pull_request_and_never_merges() {
+    let world = World::new();
+    world.with_github_remote();
+    world.set_open_prs(&[pr_row(
+        19,
+        "acme/shop",
+        "acme",
+        "shop",
+        "feat",
+        "main",
+        false,
+    )]);
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Updated body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: updated",
+        "--body-file",
+        body_arg,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["result"], "pushed", "{out}");
+    assert_eq!(answer["pr"]["number"], 19, "{out}");
+    assert_eq!(
+        answer["pr"]["url"], "https://github.com/acme/shop/pull/19",
+        "{out}"
+    );
+    assert_eq!(answer["pr"]["action"], "updated", "{out}");
+
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
+    assert!(
+        calls[0].contains(&"head=acme:feat".to_owned()),
+        "{:?}",
+        calls[0]
+    );
+    assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
+    assert_eq!(flag_value(&calls[1], "-R"), "github.com/acme/shop");
+    assert_eq!(flag_value(&calls[1], "--title"), "feat: updated");
+    assert_eq!(flag_value(&calls[1], "--body"), "Updated body\n");
+    assert!(
+        calls
+            .iter()
+            .all(|c| c.get(1).map(String::as_str) != Some("merge"))
+    );
+
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: updated again",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Nothing to ship"), "{out}");
+    assert!(
+        out.contains("Updated pull request #19: https://github.com/acme/shop/pull/19"),
+        "{out}"
+    );
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
+}
+
+#[test]
+fn ship_pr_reports_gh_missing_auth_failure_and_flag_errors() {
+    let world = World::new();
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    let (code, _, err) = world.ship(&["feat", &mine, "--pr"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("--title"), "{err}");
+
+    let (code, _, err) = world.ship(&["feat", &mine, "--pr", "--title", "t"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("--body-file"), "{err}");
+
+    let (code, _, err) = world.ship(&["feat", &mine, "--title", "t"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("--pr"), "{err}");
+
+    let (code, _, err) = world.ship(&[
+        "feat",
+        "--sync",
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("--sync"), "{err}");
+
+    let (code, _, err) = world.ship(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("is not a github.com remote"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+
+    world.with_github_remote();
+    let no_gh = world.base.join("no-gh");
+    fs::create_dir_all(&no_gh).unwrap();
+    let git_bin = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|d| d.join("git"))
+        .find(|p| p.is_file())
+        .unwrap();
+    std::os::unix::fs::symlink(&git_bin, no_gh.join("git")).unwrap();
+    let (code, _, err) = world.ship_with_path(
+        &[
+            "feat",
+            &mine,
+            "--pr",
+            "--title",
+            "t",
+            "--body-file",
+            body_arg,
+        ],
+        no_gh.to_str().unwrap(),
+    );
+    assert_eq!(code, 1);
+    assert!(err.contains("gh auth login"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+
+    world.fail_gh_command("api repos/acme/shop/pulls");
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    let pushed_tip = git_out(&world.hub(), &["rev-parse", "feat"]);
+    assert!(err.contains("origin/feat"), "{err}");
+    assert!(err.contains(&pushed_tip), "{err}");
+    assert!(
+        err.contains("gh api repos/acme/shop/pulls failed (exit 1)"),
+        "{err}"
+    );
+    assert!(err.contains("gh auth status"), "{err}");
+
+    world.clear_fail_gh();
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Nothing to ship"), "{out}");
+    assert!(
+        out.contains("Opened pull request #42: https://github.com/acme/shop/pull/42"),
+        "{out}"
+    );
+    assert_eq!(git_out(&world.hub(), &["rev-parse", "feat"]), pushed_tip);
+
+    world.fail_gh_command("pr create");
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("gh pr create failed (exit 1)"), "{err}");
+    assert!(err.contains("gh auth status"), "{err}");
+
+    let create_branch = "feat-create-fail";
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        create_branch,
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    let create_tip = git_out(&world.hub(), &["rev-parse", create_branch]);
+    assert!(err.contains("origin/feat-create-fail"), "{err}");
+    assert!(err.contains(&create_tip), "{err}");
+    assert!(err.contains("gh pr create failed (exit 1)"), "{err}");
+    assert!(err.contains("gh auth status"), "{err}");
+
+    world.clear_fail_gh();
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        create_branch,
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Nothing to ship"), "{out}");
+    assert!(
+        out.contains("Opened pull request #42: https://github.com/acme/shop/pull/42"),
+        "{out}"
+    );
+    assert_eq!(
+        git_out(&world.hub(), &["rev-parse", create_branch]),
+        create_tip
+    );
+
+    world.set_open_prs(&[pr_row(
+        19,
+        "acme/shop",
+        "acme",
+        "shop",
+        "feat",
+        "main",
+        false,
+    )]);
+    world.fail_gh_command("pr edit");
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("gh pr edit failed (exit 1)"), "{err}");
+    assert!(err.contains("gh auth status"), "{err}");
+    world.clear_fail_gh();
+}
+
+#[test]
+fn ship_pr_ignores_fork_pull_requests_with_same_branch_name() {
+    let world = World::new();
+    world.with_github_remote();
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    world.set_open_prs(&[pr_row(
+        77,
+        "acme/shop",
+        "other",
+        "shop",
+        "feat",
+        "main",
+        true,
+    )]);
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: same-repo",
+        "--body-file",
+        body_arg,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["result"], "pushed", "{out}");
+    assert_eq!(answer["pr"]["number"], 42, "{out}");
+    assert_eq!(answer["pr"]["action"], "created", "{out}");
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
+    assert!(
+        calls[0].contains(&"head=acme:feat".to_owned()),
+        "{:?}",
+        calls[0]
+    );
+    assert!(calls[0].contains(&"base=main".to_owned()), "{:?}", calls[0]);
+    assert_eq!(&calls[1][..2], ["pr", "create"]);
+
+    world.set_open_prs(&[
+        pr_row(77, "acme/shop", "other", "shop", "feat", "main", true),
+        pr_row(19, "acme/shop", "acme", "shop", "feat", "main", false),
+    ]);
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: update same-repo",
+        "--body-file",
+        body_arg,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["result"], "nothing_to_ship", "{out}");
+    assert_eq!(answer["pr"]["number"], 19, "{out}");
+    assert_eq!(
+        answer["pr"]["url"], "https://github.com/acme/shop/pull/19",
+        "{out}"
+    );
+    assert_eq!(answer["pr"]["action"], "updated", "{out}");
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
+    assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
+}
+
+#[test]
+fn ship_pr_finds_same_repo_pull_request_past_hundred_fork_prs() {
+    let world = World::new();
+    world.with_github_remote();
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    let mut rows: Vec<String> = (1..=100)
+        .map(|i| {
+            pr_row(
+                1000 + i,
+                "acme/shop",
+                &format!("fork-{i}"),
+                "shop",
+                "feat",
+                "main",
+                true,
+            )
+        })
+        .collect();
+    rows.push(pr_row(
+        19,
+        "acme/shop",
+        "acme",
+        "shop",
+        "feat",
+        "main",
+        false,
+    ));
+    world.set_open_prs(&rows);
+
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "feat: past 100 forks",
+        "--body-file",
+        body_arg,
+        "--json",
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    let answer: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(answer["result"], "pushed", "{out}");
+    assert_eq!(answer["pr"]["number"], 19, "{out}");
+    assert_eq!(
+        answer["pr"]["url"], "https://github.com/acme/shop/pull/19",
+        "{out}"
+    );
+    assert_eq!(answer["pr"]["action"], "updated", "{out}");
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
+    assert!(
+        calls[0].contains(&"head=acme:feat".to_owned()),
+        "{:?}",
+        calls[0]
+    );
+    assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
+    assert!(
+        calls
+            .iter()
+            .all(|c| c.get(1).map(String::as_str) != Some("merge"))
+    );
+}
+
+#[test]
+fn ship_pr_rejects_split_fetch_and_push_remotes_before_pushing() {
+    let world = World::new();
+    world.with_github_remote();
+    let work = world.work();
+    let fork_hub = world.base.join("fork.git");
+    git_out(
+        &world.base,
+        &[
+            "init",
+            "--quiet",
+            "--bare",
+            "--initial-branch=main",
+            fork_hub.to_str().unwrap(),
+        ],
+    );
+    let fork_url = "git@github.com:fork/shop.git";
+    git_out(&work, &["remote", "set-url", "--push", "origin", fork_url]);
+
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("acme/shop"), "{err}");
+    assert!(err.contains("fork/shop"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+    assert!(world.gh_calls().is_empty());
+
+    let add_push = ["remote", "set-url", "--add", "--push", "origin", GITHUB_URL];
+    git_out(&work, &add_push);
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("multiple"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+    assert!(world.gh_calls().is_empty());
+
+    let push_instead_of = "url.git@github.com:fork/.pushInsteadOf";
+    git_out(&work, &["config", "--unset-all", "remote.origin.pushurl"]);
+    git_out(&work, &["config", push_instead_of, "git@github.com:acme/"]);
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("acme/shop"), "{err}");
+    assert!(err.contains("fork/shop"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+    assert!(world.gh_calls().is_empty());
+    git_out(&work, &["config", "--unset-all", push_instead_of]);
+
+    let https_to_ssh_fork = "url.git@github.com:fork/.insteadOf";
+    git_out(
+        &work,
+        &["remote", "set-url", "--push", "origin", GITHUB_HTTPS_URL],
+    );
+    git_out(
+        &work,
+        &["config", https_to_ssh_fork, "https://github.com/acme/"],
+    );
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("acme/shop"), "{err}");
+    assert!(err.contains("fork/shop"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+    assert!(world.gh_calls().is_empty());
+    git_out(&work, &["config", "--unset-all", https_to_ssh_fork]);
+
+    let https_to_https_fork = "url.https://github.com/fork/.insteadOf";
+    git_out(
+        &work,
+        &["config", https_to_https_fork, "https://github.com/acme/"],
+    );
+    let (code, _, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 1);
+    assert!(err.contains("acme/shop"), "{err}");
+    assert!(err.contains("fork/shop"), "{err}");
+    assert!(git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+    assert!(world.gh_calls().is_empty());
+    git_out(&work, &["config", "--unset-all", https_to_https_fork]);
+
+    let https_to_ssh_same = "url.git@github.com:.insteadOf";
+    git_out(&work, &["config", https_to_ssh_same, "https://github.com/"]);
+    let (code, out, err) = world.ship_with_stub_gh(&[
+        "feat",
+        &mine,
+        "--pr",
+        "--title",
+        "t",
+        "--body-file",
+        body_arg,
+    ]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(
+        out.contains("Opened pull request #42: https://github.com/acme/shop/pull/42"),
+        "{out}"
+    );
+    assert!(!git_out(&world.hub(), &["branch", "--list", "feat"]).is_empty());
+    assert!(git_out(&fork_hub, &["branch", "--list", "feat"]).is_empty());
+}
+
+fn effective_host(call: &[String], ambient: &str) -> String {
+    if let Some(at) = call.iter().position(|word| word == "--hostname") {
+        return call[at + 1].clone();
+    }
+    if let Some(at) = call.iter().position(|word| word == "-R") {
+        let repo = &call[at + 1];
+        if repo.matches('/').count() == 2 {
+            return repo.split('/').next().unwrap().to_owned();
+        }
+    }
+    ambient.to_owned()
+}
+
+#[test]
+fn ship_pr_pins_the_remote_host_over_an_ambient_enterprise_gh_host() {
+    let world = World::new();
+    world.with_github_remote();
+    let mine = world.commit("a.txt", "mine\n", "me");
+    let body_path = world.base.join("body.md");
+    fs::write(&body_path, "Body\n").unwrap();
+    let body_arg = body_path.to_str().unwrap();
+    let ambient = "ghe.example.com";
+    let path = format!(
+        "{}:{}",
+        world.base.join("bin").display(),
+        std::env::var("PATH").unwrap()
+    );
+    let run = |branch: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .args(["ship", branch, &mine, "--pr", "--title", "t"])
+            .args(["--body-file", body_arg])
+            .current_dir(world.work())
+            .env("PATH", &path)
+            .env("GH_HOST", ambient)
+            .env("LANGSPAN_AUTOSTART", "off")
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&output.stdout).into_owned();
+        let err = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(0), "{out}{err}");
+        out
+    };
+
+    let out = run("feat");
+    assert!(out.contains("Opened pull request #42"), "{out}");
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[0][..2], ["api", "repos/acme/shop/pulls"]);
+    assert_eq!(&calls[1][..2], ["pr", "create"]);
+    for call in &calls {
+        assert_eq!(effective_host(call, ambient), "github.com", "{call:?}");
+    }
+    assert_eq!(flag_value(&calls[1], "-R"), "github.com/acme/shop");
+
+    world.set_open_prs(&[pr_row(
+        19,
+        "acme/shop",
+        "acme",
+        "shop",
+        "feat-two",
+        "main",
+        false,
+    )]);
+    let out = run("feat-two");
+    assert!(out.contains("Updated pull request #19"), "{out}");
+    let calls = world.gh_calls();
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_eq!(&calls[1][..3], ["pr", "edit", "19"]);
+    for call in &calls {
+        assert_eq!(effective_host(call, ambient), "github.com", "{call:?}");
+    }
+    assert_eq!(flag_value(&calls[1], "-R"), "github.com/acme/shop");
+}

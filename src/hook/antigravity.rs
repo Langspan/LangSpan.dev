@@ -603,6 +603,7 @@ mod tests {
                 usage: false,
                 vendor: crate::install::Vendor::Antigravity,
                 user_level: false,
+                native_grok: false,
             }
         }
 

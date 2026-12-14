@@ -1,5 +1,66 @@
 # Changelog
 
+## [0.61.0](https://github.com/Langspan/LangSpan.dev/compare/v0.60.0...v0.61.0) (2026-12-14)
+
+
+### Features
+
+* alias claim to exclusive admission ([9518e90](https://github.com/Langspan/LangSpan.dev/commit/9518e90719ca0337f73eb7e9d15eb5fbab07d6cf))
+* canonical state summary, watch --ndjson, and the plain-English status line ([a9028af](https://github.com/Langspan/LangSpan.dev/commit/a9028afdeba73cbf49be0931393e5ff49fe0dcf2))
+* **cli:** WCP verbs session, claim, release, gate status ([059da4f](https://github.com/Langspan/LangSpan.dev/commit/059da4f7efce8d7cece4d0ac1f3e7008f546b2b3))
+* derive the state summary from local sessions and placed events ([59b5df4](https://github.com/Langspan/LangSpan.dev/commit/59b5df4b6e180fb294588e7c26affe6d229cd91a))
+* describe the JSON summary in command help ([94b9449](https://github.com/Langspan/LangSpan.dev/commit/94b94498580ed9d3328220e01fc6561260d1dca7))
+* document headless status and the state event stream ([5fad62e](https://github.com/Langspan/LangSpan.dev/commit/5fad62eadf72c3d7776f0ff5c2b9d670f294e645))
+* exit watch when its output pipe closes between events ([56cd45a](https://github.com/Langspan/LangSpan.dev/commit/56cd45aaa41dbf51f3abe526d85914fa970d236b))
+* **gate-checks:** a literal update may shorten an expectation only as an exact assert_eq argument ([e903c9d](https://github.com/Langspan/LangSpan.dev/commit/e903c9d78418cbe04c70bd3351b15bdb5c5c9a76))
+* **gate-checks:** clear expectation literal updates that track rewritten production strings ([067b60d](https://github.com/Langspan/LangSpan.dev/commit/067b60deb47ce828172d1f3a0e8ec8a674f8b3fe))
+* **gate-checks:** clear golden updates and tests deleted with their code in test-integrity diff ([418ec73](https://github.com/Langspan/LangSpan.dev/commit/418ec73a632e8a7d29f25d0c7075f6e1492b563c))
+* **gate-checks:** deterministic test-integrity fast path for golden updates and tests deleted with their code ([2425150](https://github.com/Langspan/LangSpan.dev/commit/24251507f07450283d31555f6db87ccdbe73372b))
+* **gate-checks:** deterministic test-integrity rule for expectation literal updates ([7d9c509](https://github.com/Langspan/LangSpan.dev/commit/7d9c509a2524732898ebe54517f243e877f36ccf))
+* **gate-checks:** partial fragments drop only punctuation; clear expected objects extended with production keys ([f5c0bdd](https://github.com/Langspan/LangSpan.dev/commit/f5c0bdd8ae5a0346fad797bcb82355d182f596e5))
+* **install:** native Grok hooks, a stall-proof watcher guard and a compat-import warning ([#1374](https://github.com/Langspan/LangSpan.dev/issues/1374)) ([38226fc](https://github.com/Langspan/LangSpan.dev/commit/38226fc30f3f90d4dc44712b967158eac9ff55e4))
+* keep headless output independent of status line rendering ([da66899](https://github.com/Langspan/LangSpan.dev/commit/da668992d244aed49939ee75c2c9387a8f05ac8d))
+* **land:** close issues after the landed commit passes main CI ([e30c1ba](https://github.com/Langspan/LangSpan.dev/commit/e30c1ba85b1fc503907bb5f5ec0aece6ec621d4b))
+* match state summary types to the negotiated Rust frames ([a7d5291](https://github.com/Langspan/LangSpan.dev/commit/a7d52911eb339bdf76208ab7e711491959b9c409))
+* negotiate the summary command vector and verify timely watch exit ([373e14c](https://github.com/Langspan/LangSpan.dev/commit/373e14cf62bb8710e1a8c9184d0b9c68e19cea44))
+* publish state summary in capability fixtures and the core API list ([2bd7a07](https://github.com/Langspan/LangSpan.dev/commit/2bd7a073d53d071bf1c2b78261b694d4c53f16bf))
+* read recorded gate receipts for a commit tree ([147e1ae](https://github.com/Langspan/LangSpan.dev/commit/147e1aebb9c4717ffa40e7c079ac4bf8ba0047c5))
+* record the public core and CLI interfaces for state summaries ([18daa67](https://github.com/Langspan/LangSpan.dev/commit/18daa676b67171f055e37241650ff08d70652b23))
+* release live leases by covered path ([479e8e8](https://github.com/Langspan/LangSpan.dev/commit/479e8e8ffe1055f6280323bc3c448fe654665b67))
+* resolve gate workspace from the requested directory ([17486b0](https://github.com/Langspan/LangSpan.dev/commit/17486b062977732449239e9034ee1b0f94d66aea))
+* resolve watch roots at the caller and flush through the CLI writer ([57267b6](https://github.com/Langspan/LangSpan.dev/commit/57267b6f0b6ff6fdbd165b61536aa3ffd4a347ed))
+* serve state summaries through a named protocol capability ([094dcb0](https://github.com/Langspan/LangSpan.dev/commit/094dcb05b135214693a87e67eaaa56a54bbc976a))
+* show sessions and their live leases ([ab33a4c](https://github.com/Langspan/LangSpan.dev/commit/ab33a4c9e87250a0d4df717fa4e0394135652438))
+* show working sessions and human waits within the status line deadline ([b5b876f](https://github.com/Langspan/LangSpan.dev/commit/b5b876f2d791a4435fc1cf32c2000ea28246280c))
+* stream persisted events and expose headless state summaries ([1ba43b9](https://github.com/Langspan/LangSpan.dev/commit/1ba43b9190fa9a081f7aedddb624efdd11db6085))
+
+
+### Bug fixes
+
+* **doctor:** detect stale and missing Codex hook trust ([d2f6772](https://github.com/Langspan/LangSpan.dev/commit/d2f6772286bc086fdd887bd8f33cdb70b741db25))
+* **doctor:** detect stale and missing Codex hook trust ([206954b](https://github.com/Langspan/LangSpan.dev/commit/206954ba1d35b5b2dbdfaa8b90fe9730926908df))
+* **doctor:** identify the checkout for Codex hook review ([8b17fc1](https://github.com/Langspan/LangSpan.dev/commit/8b17fc188730fe96314cb764f8afb4fbe1bafe3a))
+* **gate-checks:** tool_count_in_docs reads the old UI only if present, and src/tui ([6d0eff7](https://github.com/Langspan/LangSpan.dev/commit/6d0eff7d9ddd48d9901c2969999047f6040c2992))
+* **gate-checks:** tool_count_in_docs reads whichever terminal UI exists ([a72f9ce](https://github.com/Langspan/LangSpan.dev/commit/a72f9cee960d9656e902cc3d141447a4797f1532))
+* **gates:** actionable comment/TSV diagnostics and shared nextest reader ([ff10de7](https://github.com/Langspan/LangSpan.dev/commit/ff10de74920589cdce702f6860a7665de2f5d051))
+* **gates:** cover standalone tool workspaces in Tier 1 ([0bd8869](https://github.com/Langspan/LangSpan.dev/commit/0bd88691b7762437586b5be86cf6191fb3a7578e))
+* **gates:** cover standalone tool workspaces in Tier 1 ([290b12e](https://github.com/Langspan/LangSpan.dev/commit/290b12e59272af88abb8ba22469b61707edad4bb))
+* **gates:** finish remaining diagnostics and nextest reader hunks ([505dcb0](https://github.com/Langspan/LangSpan.dev/commit/505dcb0bb922c05fbbd79e06d1f934288a338f5a))
+* **gates:** handle CRLF nextest comments, shallow checkout fetch, explicit base, and TSV row boundaries ([86fd805](https://github.com/Langspan/LangSpan.dev/commit/86fd80557cd81e402ca0326e7f2518b5b540efa8))
+* **graph:** add a Rust public flag for bare pub; nested/private TS and Python definitions are not exported ([513796d](https://github.com/Langspan/LangSpan.dev/commit/513796dbe3b5f114df14a315a4287b7ea58bc36c))
+* **graph:** keep Rust exported as any visibility; add a public flag for bare pub ([ef69c13](https://github.com/Langspan/LangSpan.dev/commit/ef69c130a874aafb0aff4c40f47f8006661689fd))
+* **graph:** only bare pub is exported in Rust; nested and private TS/Python definitions are not ([c99ce1e](https://github.com/Langspan/LangSpan.dev/commit/c99ce1eb139a196bd2114548549d968aa97ca447))
+* **hosts:** give each vendor its own host row without panics ([c58dc13](https://github.com/Langspan/LangSpan.dev/commit/c58dc13b79759d35496b00aaa91f3c22a91f9ed5))
+* **hosts:** the dashboard's host names come from the host table ([c3660f1](https://github.com/Langspan/LangSpan.dev/commit/c3660f1e326445cd568284d40af1b57ee4997cf8))
+* **land:** resolve the issue repository in the landing gate ([9ffb249](https://github.com/Langspan/LangSpan.dev/commit/9ffb249fbe89ab885f3505150fea31700241de31))
+* **live:** retain the home tagline and its narrow-screen coverage ([403d1bf](https://github.com/Langspan/LangSpan.dev/commit/403d1bfe76faa99d0e54ce39a47de59be8d480c6))
+* **live:** shimmer the waiting line so animation still emits colour ([13a20cd](https://github.com/Langspan/LangSpan.dev/commit/13a20cd2915166ef688da19e793cb0e9a6787d92))
+* **live:** shimmer the waiting line so animation still emits colour ([6de1c18](https://github.com/Langspan/LangSpan.dev/commit/6de1c185fec79394dd487e3f52d70c8439e1b862)), Refs [#1555](https://github.com/Langspan/LangSpan.dev/issues/1555), Refs [#1556](https://github.com/Langspan/LangSpan.dev/issues/1556)
+* meet the README budget and clear the Clippy warning ([9d9f26b](https://github.com/Langspan/LangSpan.dev/commit/9d9f26b56a75dc4e6590cea71cb39730aa6853e2))
+* **shell:** collect the heredoc prefix without indexed slicing ([4ab3c4a](https://github.com/Langspan/LangSpan.dev/commit/4ab3c4a4d3a9e8b5fde76024b2cbc07b8634a2a3)), Refs [#1472](https://github.com/Langspan/LangSpan.dev/issues/1472)
+* **shell:** distinguish printed push mentions from executable commands ([60c30d0](https://github.com/Langspan/LangSpan.dev/commit/60c30d00ff60ee89700bb7ab2ff7780a6156c3ca)), Refs [#1472](https://github.com/Langspan/LangSpan.dev/issues/1472)
+* **shell:** distinguish push mentions from executable commands ([4d1c91c](https://github.com/Langspan/LangSpan.dev/commit/4d1c91c01c5547c1c798e9c613999c7154bc98c1))
+
 ## [0.60.0](https://github.com/Langspan/LangSpan.dev/compare/v0.59.2...v0.60.0) (2026-12-13)
 
 

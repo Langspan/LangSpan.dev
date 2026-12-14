@@ -36,17 +36,17 @@ pub(crate) fn supports_event(event: &str) -> bool {
 }
 
 pub(crate) fn managed(hook: &Value) -> bool {
-    hook.get("command")
-        .and_then(Value::as_str)
-        .and_then(|command| command.strip_suffix(SUFFIX))
-        .is_some_and(|body| {
-            super::is_user_managed_for(
-                CLAUDE,
-                &json!({
-                    "type": hook.get("type"), "command": CLAUDE.mark(body, true)
-                }),
-            )
-        })
+    registration(hook).is_some()
+}
+
+pub(crate) fn registration(hook: &Value) -> Option<UserRegistration> {
+    let body = hook.get("command")?.as_str()?.strip_suffix(SUFFIX)?;
+    super::parse_user_hook(
+        CLAUDE,
+        &json!({
+            "type": hook.get("type"), "command": CLAUDE.mark(body, true)
+        }),
+    )
 }
 
 pub(crate) fn plan(

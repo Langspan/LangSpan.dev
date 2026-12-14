@@ -33,7 +33,7 @@ Usage: langspan --help
                                  as langspan with no command once an agent is set up
   swarm start --lead HOST [--with HOST,...]
                                  Start up to four agents in tmux panes in this
-                                 workspace. Choose claude-code, codex or antigravity per pane.
+                                 workspace. Choose claude-code, codex, antigravity or grok per pane.
                                  Give the task to the lead in its pane. With
                                  --json, print the pane details and stay in the shell
   swarm end --session LEAD [--summary TEXT] --request-id ID
@@ -226,14 +226,18 @@ Usage: langspan --help
                                  --submit hands reviewed commit IDs to a supervised
                                  landing and prints its durable receipt path.
                                  No landing without the coordinator (ADR 0054)
-  ship BRANCH COMMIT... [--remote NAME] [--root DIR]
+  ship BRANCH COMMIT... [--pr --title TEXT --body-file FILE [--base BRANCH]]
+       [--remote NAME] [--root DIR]
                                  Put your own commits (oldest first) on your pull-
                                  request BRANCH without touching your checkout:
                                  cherry-picked in memory onto the remote's BRANCH, or
                                  its default branch when BRANCH is new, and pushed as
                                  a fast-forward. Never forced, never to the default
                                  branch. On a conflict nothing is pushed and the paths
-                                 are named (exit 1)
+                                 are named (exit 1). With --pr, opens the pull request
+                                 for BRANCH on GitHub through gh (or updates title and
+                                 body of the open one), prints its number and URL, and
+                                 never merges; --base defaults to the default branch
   ship BRANCH --sync [--remote NAME] [--root DIR]
                                  Merge the remote's default branch into its BRANCH in
                                  memory and push the merge, as for ship
