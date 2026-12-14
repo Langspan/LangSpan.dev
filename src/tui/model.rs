@@ -220,6 +220,7 @@ pub struct App {
     pub motion: Motion,
     pub palette: Palette,
     pub summary: Option<StateSummary>,
+    pub unavailable: bool,
 }
 
 impl Default for App {
@@ -237,6 +238,7 @@ impl Default for App {
             motion: Motion::frozen(),
             palette: Palette::color(),
             summary: None,
+            unavailable: false,
         }
     }
 }
@@ -258,7 +260,21 @@ impl App {
 
     pub fn with_summary(mut self, summary: StateSummary) -> Self {
         self.summary = Some(summary);
+        self.unavailable = false;
         self
+    }
+
+    pub(crate) fn workspace(summary: Option<StateSummary>) -> Self {
+        let mut app = Self::from_env();
+        app.fixtures = vec![fixtures::fixture("workspace", 0, 0, 0, Vec::new())];
+        app.fixture = 0;
+        app.set_live(summary);
+        app
+    }
+
+    pub(crate) fn set_live(&mut self, summary: Option<StateSummary>) {
+        self.unavailable = summary.is_none();
+        self.summary = summary;
     }
 
     pub fn data(&self) -> &Fixture {
@@ -323,7 +339,10 @@ impl App {
             self.detail_scroll = 0;
             self.expanded = false;
             self.motion.recent_change = None;
-            self.summary = None;
+            if self.fixtures.len() > 1 {
+                self.summary = None;
+                self.unavailable = false;
+            }
             return false;
         }
         if self.expanded {

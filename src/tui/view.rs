@@ -72,6 +72,15 @@ pub fn render(frame: &mut Frame, app: &App) {
             Span::styled(tab_map, map_style),
         ]),
     );
+    if app.unavailable {
+        put(
+            frame,
+            area,
+            1,
+            Line::from(" Workspace state is unavailable").style(app.palette.attention()),
+        );
+        return;
+    }
 
     let (lead_text, lead_style) = if summary.needs_human == 0 {
         ("✓ All clear".to_string(), app.palette.ok())

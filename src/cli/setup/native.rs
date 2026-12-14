@@ -42,7 +42,7 @@ pub fn interactive(home_option: Option<&String>, front_door: bool) -> Result<u8,
             }
         }
         if inline::supported() {
-            return crate::tui::open(&home, &state);
+            return crate::cli::setup::front::open(&home, &state);
         }
     }
     run(home_option, front_door).map_err(|error| brand::literal(error).into())

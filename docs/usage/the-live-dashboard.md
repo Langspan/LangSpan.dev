@@ -10,12 +10,14 @@ browser check.
 
 ## Watch from a terminal
 
-Run `langspan` in a terminal to watch the local coordinator: what needs
-you, each agent's work as it happens and the landing queue.
-It reads the coordinator directly and needs no browser. Use
-`langspan status --json` for scripts. On a computer with no agent set up yet,
-`langspan` runs the [setup guide](set-up-in-one-command.md#use-the-keyboard-driven-guide)
-first. `langspan live` opens the terminal dashboard directly, set up or not.
+Run `langspan` with no command to open this checkout. The header says what
+needs you, or that the workspace state is unavailable. `1` is Progress and
+`2` is Map. When no coding tool is set up, the same screen asks which tools
+to connect, then opens the workspace. It reads the coordinator directly and
+needs no browser. Use `langspan status --json` for scripts.
+
+`langspan live` opens the earlier terminal dashboard, set up or not. The
+sections and keys below belong to that dashboard. `2` there is Queue, not Map.
 
 | Section | Key | What it shows |
 | --- | --- | --- |

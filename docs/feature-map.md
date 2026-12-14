@@ -400,7 +400,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 - **Status:** on trunk
 - **Where you meet it:** `langspan` with no command in a terminal, onboarding when nothing is set up, 1 Progress and 2 Map
-- **Code:** `src/tui.rs`, `src/tui/launch.rs`, `src/tui/onboarding.rs`, `src/tui/shell.rs`, `src/cli/run.rs`
+- **Code:** `src/tui.rs`, `src/tui/launch.rs`, `src/tui/onboarding.rs`, `src/tui/shell.rs`, `src/cli/setup/front.rs`, `src/cli/run.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
 - **Tests:** `tests/live_terminal.rs`
 - **Verify:** cargo nextest run -p langspan --test live_terminal -E 'test(bare_langspan_opens_onboarding)'

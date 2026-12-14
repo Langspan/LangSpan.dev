@@ -31,7 +31,7 @@ pub(super) fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
     if data.workers.is_empty() {
         let s = app.summary();
         let nobody = [s.active, s.waiting, s.needs_human, s.total] == [0; 4];
-        empty(frame, body, nobody);
+        empty(frame, body, app, nobody);
         return;
     }
     let ids = app.visible();
@@ -116,8 +116,10 @@ pub(super) fn needs_you(frame: &mut Frame, body: Rect, app: &App, needs: u32) ->
     height
 }
 
-fn empty(frame: &mut Frame, body: Rect, nobody: bool) {
-    let text = if nobody {
+fn empty(frame: &mut Frame, body: Rect, app: &App, nobody: bool) {
+    let text = if app.unavailable {
+        "Workspace state is unavailable"
+    } else if nobody {
         "No agents are working here yet"
     } else {
         "Agent details are not available yet"

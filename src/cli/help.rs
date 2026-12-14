@@ -29,8 +29,9 @@ Usage: langspan --help
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
   setup --interactive              Open the keyboard-driven setup guide
-  live                             Watch agent activity in this terminal; the same
-                                 as langspan with no command once an agent is set up
+  live                             Watch agent activity in the earlier terminal
+                                 dashboard. langspan with no command opens Progress
+                                 and Map
   swarm start --lead HOST [--with HOST,...]
                                  Start up to four agents in tmux panes in this
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
@@ -729,13 +730,17 @@ Usage: langspan --help
                                  project rule .cursor/rules/langspan.mdc or
                                  .agents/rules/langspan.md, which hooks remove removes
   install [--home DIR] [--hosts claude-code,codex,cursor,antigravity]
+          [--grok yes|no]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
           [--outline-reads on] [--usage on] [--skill] [--statusline on|off]
           [--mcp-tools all|hooked] [--accept-push on] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`
                                  as the MCP server `langspan`. Hosts default to agents
-                                 detected for this coordinator. Dry run unless --apply.
+                                 detected for this coordinator. --grok yes writes Grok
+                                 Build hooks on its own; no never writes them. Without
+                                 --grok, installing Claude Code still writes them when
+                                 a Grok home exists. Dry run unless --apply.
                                  --home DIR ignores PATH, HOME, CLAUDE_CONFIG_DIR,
                                  CODEX_HOME, LANGSPAN_STATE_DIR and
                                  XDG_STATE_HOME. --skill (off by default) also writes

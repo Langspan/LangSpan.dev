@@ -422,7 +422,7 @@
           "summary": "One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.",
           "where": ["`langspan` with no command in a terminal", "onboarding when nothing is set up", "1 Progress and 2 Map"],
           "commands": [],
-          "modules": ["src/tui.rs", "src/tui/launch.rs", "src/tui/onboarding.rs", "src/tui/shell.rs", "src/cli/run.rs"],
+          "modules": ["src/tui.rs", "src/tui/launch.rs", "src/tui/onboarding.rs", "src/tui/shell.rs", "src/cli/setup/front.rs", "src/cli/run.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
           "tests": ["tests/live_terminal.rs"],
           "verify": "cargo nextest run -p langspan --test live_terminal -E 'test(bare_langspan_opens_onboarding)'"

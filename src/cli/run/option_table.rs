@@ -242,6 +242,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--adopt", Some("s2")),
     ("--home", Some("HOME2")),
     ("--hosts", Some("claude-code")),
+    ("--grok", Some("yes")),
     ("--listen", Some("127.0.0.1:0")),
     ("--allow-host", Some("mac.tailnet.invalid")),
     ("--token-file", Some("ROOT/dashboard.token")),
