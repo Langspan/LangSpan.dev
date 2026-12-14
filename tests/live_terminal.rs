@@ -654,8 +654,8 @@ fn bare_langspan_threshold_renders_workspace_at_58x14_and_59x15_and_falls_back_b
         .env("TERM", "xterm-256color")
         .arg("--home")
         .arg(&home);
-    let shown = scripted_size(&small, 14, 57, &[("Choose agents", "q\n")]);
-    assert!(shown.contains("Choose agents"), "{shown}");
-    assert!(!shown.contains("Terminal too small"), "{shown}");
+    let shown = scripted_size(&small, 14, 57, &[("Terminal too small", "q")]);
+    assert!(shown.contains("Terminal too small"), "{shown}");
+    assert!(!shown.contains("Choose agents"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }

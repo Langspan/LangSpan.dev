@@ -28,7 +28,7 @@ Usage: langspan --help
                                  each still answers when called. --accept-push on lets
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
-  setup --interactive              Open the keyboard-driven setup guide
+  setup --interactive              Print how to open onboarding in the TUI
   live                             Watch agent activity in the earlier terminal
                                  dashboard. langspan with no command opens Progress
                                  and Map

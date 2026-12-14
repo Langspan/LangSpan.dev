@@ -69,7 +69,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 `setup`: Go from nothing to coordinated sessions: one plan of the hosts, files and login service, asked once and applied, then `doctor`.
 
 - **Status:** released
-- **Where you meet it:** `langspan setup`, `langspan setup --interactive` (the keyboard-driven setup guide), `langspan setup repository`, `S` in the Live terminal's key help
+- **Where you meet it:** `langspan setup`, `langspan setup --interactive` (prints how to open TUI onboarding), `langspan setup repository`, `S` in the Live terminal's key help
 - **Code:** `src/cli/setup.rs`, `src/cli/setup`, `src/install.rs`
 - **Docs:** [docs/usage/set-up-in-one-command.md](usage/set-up-in-one-command.md)
 - **Tests:** `tests/setup.rs`, `tests/setup/guide.rs`

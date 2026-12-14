@@ -35,7 +35,7 @@
           "name": "Setup",
           "status": "released",
           "summary": "Go from nothing to coordinated sessions: one plan of the hosts, files and login service, asked once and applied, then `doctor`.",
-          "where": ["`langspan setup`", "`langspan setup --interactive` (the keyboard-driven setup guide)", "`langspan setup repository`", "`S` in the Live terminal's key help"],
+          "where": ["`langspan setup`", "`langspan setup --interactive` (prints how to open TUI onboarding)", "`langspan setup repository`", "`S` in the Live terminal's key help"],
           "commands": ["setup"],
           "modules": ["src/cli/setup.rs", "src/cli/setup", "src/install.rs"],
           "docs": ["docs/usage/set-up-in-one-command.md"],

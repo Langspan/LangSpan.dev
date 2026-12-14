@@ -19,7 +19,6 @@ use crate::tui::Worker;
 use crate::tui::launch::{Effect, Session};
 use crate::tui::live::{Freshness, snapshot};
 
-use super::guide::{claude_plugin, connected};
 use super::{Mode, user_install};
 
 const STALE_AFTER: Duration = Duration::from_secs(2);
@@ -190,6 +189,23 @@ fn read_workspace(
         }
         _ => None,
     }
+}
+
+fn claude_plugin(home: &UserHome) -> bool {
+    crate::install::read(&home.files(Vendor::ClaudeCode).hooks)
+        .ok()
+        .flatten()
+        .and_then(|settings| {
+            settings
+                .pointer("/enabledPlugins/langspan@langspan")
+                .and_then(serde_json::Value::as_bool)
+        })
+        == Some(true)
+}
+
+fn connected(host: Vendor, report: &detect::HostReport, claude_plugin: bool) -> bool {
+    host == Vendor::ClaudeCode && claude_plugin
+        || report.user_install == detect::UserInstall::Current
 }
 
 fn agents_ready(home: &UserHome, state: &Path) -> bool {

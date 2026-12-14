@@ -1,13 +1,13 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
 mod brand;
-mod dashboard_offer;
 mod front;
 mod grok_flag;
-pub mod guide;
-mod hermes_guide;
+mod native;
+mod repository;
+pub use native::open_workspace;
+pub use repository::setup_repository;
 mod inline;
-use dashboard_offer::{offer_dashboard, offer_live};
 mod plan;
 
 use super::doctor::doctor;
@@ -422,8 +422,6 @@ pub enum Mode {
     Apply,
     /// Apply, and leave how to work to setup's last lines.
     ApplyInSetup,
-    GuidePreview,
-    GuideApply,
 }
 
 /// Selects detected hosts for this coordinator. A named host remains an
@@ -648,10 +646,6 @@ pub fn user_install(
             Vendor::ClaudeCode => match hooks::parse_json(&files.mcp, original.as_deref())? {
                 // Claude Code creates this file itself and keeps its account
                 // and project state in it; LangSpan never creates it.
-                None if install && mode == Mode::GuidePreview => {
-                    println!("  Claude Code MCP needs its initial settings.");
-                    println!("  Start Claude Code once, then rerun setup.");
-                }
                 None if install => notes.push(format!(
                     "{} does not exist yet, so the MCP server was not registered. Start Claude Code once, then run this again.",
                     files.mcp.display()
@@ -777,12 +771,7 @@ pub fn user_install(
     let mut task_skills = Vec::new();
     for &vendor in &vendors {
         if !crate::cli::skill::USER_HOSTS.contains(&vendor) {
-            if with_skill && mode == Mode::GuidePreview {
-                println!("  Add the Cursor project skill per checkout with:");
-                println!(
-                    "    langspan hooks install cursor --workspace ID --root DIR --skill --apply"
-                );
-            } else if with_skill {
+            if with_skill {
                 notes.push("Cursor reads the LangSpan skill as a project rule: run `langspan hooks install cursor --workspace ID --root DIR --skill --apply` in each project.".into());
             }
             continue;
@@ -797,7 +786,7 @@ pub fn user_install(
             task_skills.extend(crate::cli::task_skills::plan_all(dir, install)?);
         }
     }
-    let output = plan::FileOutput { mode, home: &home };
+    let output = plan::FileOutput { mode };
     let mut changed = output.host_files(&plans, install)?;
     changed += output.skills(&skills, install)?;
     changed += output.task_skills(&task_skills, install)?;
@@ -814,11 +803,9 @@ pub fn user_install(
         println!("Dry run; nothing was written. Run the same command with --apply to write it.");
     }
     notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
-    if !mode.guided() {
-        notes
-            .iter()
-            .for_each(|note| println!("{}", brand::literal(note)));
-    }
+    notes
+        .iter()
+        .for_each(|note| println!("{}", brand::literal(note)));
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
         show_grok_import(&home);
     }
@@ -1010,28 +997,6 @@ fn plan_service(
 /// coordinator's login service and the state directory; one question; then
 /// the install, the service, a running coordinator and `doctor`.
 pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, crate::Error> {
-    setup_plan(options, json, None).map(|_| 0)
-}
-
-#[derive(Clone, Copy)]
-enum Guide {
-    Plain,
-    Inline,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PlanResult {
-    Applied,
-    Back,
-    Cancelled,
-}
-
-fn setup_plan(
-    options: &mut BTreeMap<String, String>,
-    json: bool,
-    guide: Option<Guide>,
-) -> Result<PlanResult, crate::Error> {
-    let guided = guide.is_some();
     use std::io::IsTerminal;
     if json {
         return Err(
@@ -1062,29 +1027,14 @@ fn setup_plan(
     }
     crate::ipc::autostart::check_state_dir(&state_dir)?;
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
-    let mode = if guided {
-        brand::heading("Review changes");
-        if options
-            .get("--statusline")
-            .is_some_and(|choice| choice == "on")
-        {
-            println!("Enable the LangSpan status line in Claude Code.");
-        }
-        Mode::GuidePreview
-    } else {
-        println!("LangSpan setup for {}", home.home.display());
-        println!("State directory: {}", state_dir.display());
-        println!("Hook and MCP files:");
-        if verbose { Mode::Plan } else { Mode::Brief }
-    };
+    println!("LangSpan setup for {}", home.home.display());
+    println!("State directory: {}", state_dir.display());
+    println!("Hook and MCP files:");
+    let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();
     let files = user_install(true, &mut plan_options, mode)?;
     let service = plan_service(&home, &executable, &state_dir)?;
-    if guided {
-        plan::guided_service(&service, &home, &state_dir, files);
-    } else {
-        plan::show_service(&service, verbose);
-    }
+    plan::show_service(&service, verbose);
     let service_changes = matches!(service, ServicePlan::Install { .. });
     let running = crate::ipc::client::accepts(
         &state_dir,
@@ -1092,13 +1042,11 @@ fn setup_plan(
     );
     if files == 0 && !service_changes && running {
         show_grok_import(&home);
-        if !guided {
-            println!("Already set up; nothing to change.");
-            next_steps();
-        }
-        return Ok(PlanResult::Applied);
+        println!("Already set up; nothing to change.");
+        next_steps();
+        return Ok(0);
     }
-    if !guided && !verbose {
+    if !verbose {
         println!("Run `langspan setup --verbose` to see each file's full text first.");
     }
     if !yes {
@@ -1107,27 +1055,16 @@ fn setup_plan(
                 "Not run from a terminal and no --yes, so nothing was changed. Run `langspan setup --yes` to apply this plan."
             );
             show_grok_import(&home);
-            return Ok(PlanResult::Cancelled);
+            return Ok(0);
         }
-        let approved = approve_setup(options, guide)?;
-        if approved != PlanResult::Applied {
+        if !confirmed()? {
             println!("Nothing was changed.");
-            if approved == PlanResult::Cancelled {
-                show_grok_import(&home);
-            }
-            return Ok(approved);
+            show_grok_import(&home);
+            return Ok(0);
         }
     }
     if files > 0 {
-        let mode = if guided {
-            Mode::GuideApply
-        } else {
-            Mode::ApplyInSetup
-        };
-        user_install(true, options, mode)?;
-    }
-    if guided {
-        println!("Checking the coordinator...");
+        user_install(true, options, Mode::ApplyInSetup)?;
     }
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
     match service {
@@ -1143,7 +1080,7 @@ fn setup_plan(
                 existing.as_deref(),
                 &text,
                 &state_dir,
-                guided,
+                false,
             )?;
         }
         ServicePlan::Unchanged(_) => {}
@@ -1155,63 +1092,26 @@ fn setup_plan(
                 false,
                 std::time::Instant::now() + std::time::Duration::from_secs(5),
             );
-            plan::show_start(outcome, &state_dir, guided);
+            plan::show_start(outcome, &state_dir);
         }
     }
-    if guided {
-        show_grok_import(&home);
-    } else {
-        println!("langspan doctor:");
-        doctor(&state_dir, None, &home, false)?;
-        next_steps();
-    }
-    Ok(PlanResult::Applied)
+    println!("langspan doctor:");
+    doctor(&state_dir, None, &home, false)?;
+    next_steps();
+    Ok(0)
 }
 
-fn approve_setup(
-    options: &BTreeMap<String, String>,
-    guide: Option<Guide>,
-) -> Result<PlanResult, crate::Error> {
-    if matches!(guide, Some(Guide::Inline)) {
-        return inline::approve(options);
-    }
-    let prompt = if guide.is_some() {
-        "Apply these changes? [Y/n] (f lists files)"
-    } else {
-        "Set this up? [Y/n]"
-    };
-    if confirmed(prompt, guide.map(|_| options))? {
-        Ok(PlanResult::Applied)
-    } else {
-        Ok(PlanResult::Cancelled)
-    }
-}
-
-fn confirmed(
-    prompt: &str,
-    options: Option<&BTreeMap<String, String>>,
-) -> Result<bool, crate::Error> {
+fn confirmed() -> Result<bool, crate::Error> {
     use std::io::{BufRead, Read, Write};
-    loop {
-        std::io::stderr().write_all(format!("{prompt} ").as_bytes())?;
-        std::io::stderr().flush()?;
-        let mut answer = String::new();
-        std::io::stdin().lock().take(256).read_line(&mut answer)?;
-        if !answer.ends_with('\n') {
-            return Ok(false);
-        }
-        match answer.trim().to_ascii_lowercase().as_str() {
-            "f" if let Some(options) = options => {
-                user_install(true, &mut options.clone(), Mode::Brief)?;
-            }
-            "" | "y" | "yes" => return Ok(true),
-            "n" | "no" | "q" => return Ok(false),
-            _ if options.is_some() => crate::text::log_line::log_text(
-                "Enter y to apply, n to cancel, or f to list files.",
-            ),
-            _ => return Ok(false),
-        }
-    }
+    std::io::stderr().write_all(b"Set this up? [Y/n] ")?;
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().lock().take(256).read_line(&mut answer)?;
+    Ok(answer.ends_with('\n')
+        && matches!(
+            answer.trim().to_ascii_lowercase().as_str(),
+            "" | "y" | "yes"
+        ))
 }
 
 /// Setup's last two lines: how to work, then the next step.
