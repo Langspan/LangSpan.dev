@@ -90,6 +90,8 @@ impl Run {
 }
 
 fn still(run: &mut Run) {
+    run.frame(b"Overview");
+    run.send(b"0");
     run.frame(b"up to date");
     let settle = Instant::now() + Duration::from_millis(500);
     while Instant::now() < settle && terminal::readable(run.master(), Duration::from_millis(50)) {
@@ -142,6 +144,8 @@ fn still(run: &mut Run) {
 }
 
 fn animated(run: &mut Run) {
+    run.frame(b"Overview");
+    run.send(b"0");
     run.frame(b"up to date");
     run.frame(b"\x1b[38;2;");
     run.send(b"?");
@@ -205,7 +209,7 @@ fn picker(run: &mut Run, marker: &Path) {
 }
 
 fn hangup(run: &mut Run, mode: &str) {
-    run.frame(b"Resize");
+    run.frame(b"Terminal");
     if mode == "partial-key" {
         run.send(&[0xC3]);
         let slave = run.slave.as_ref().unwrap();
@@ -216,7 +220,7 @@ fn hangup(run: &mut Run, mode: &str) {
         );
         terminal::resize(slave, 30, 100);
         kill_process(Pid::from_child(&run.child), Signal::WINCH).unwrap();
-        run.frame(b"Lanes");
+        run.frame(b"Progress");
         run.send(&[0xA9]);
     }
     assert!(run.running(), "Live exited before the terminal closed");
