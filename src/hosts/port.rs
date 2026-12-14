@@ -35,9 +35,10 @@ pub struct Config {
     pub usage: bool,
     /// The host whose hook this is.
     pub vendor: Vendor,
-    /// Installed once per user rather than per project: `workspace_id` and
-    /// `root` are unset and come from each event's working directory.
+    /// Installed once per user: `workspace_id` and `root` come from each event's cwd.
     pub user_level: bool,
+    /// Grok runs this natively (`--caller grok`) and skips project Claude hooks.
+    pub native_grok: bool,
 }
 
 impl Config {
@@ -69,6 +70,7 @@ impl Config {
             usage: false,
             vendor,
             user_level: false,
+            native_grok: false,
         }
     }
 }

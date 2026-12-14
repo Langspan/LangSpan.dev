@@ -98,7 +98,7 @@ pub(super) fn menu(
             origin = frame.area().y;
             let color = brand::colors();
             let accent = if color {
-                Style::new().fg(Color::Rgb(216, 120, 89))
+                Style::new().fg(Color::Cyan)
             } else {
                 Style::new()
             };

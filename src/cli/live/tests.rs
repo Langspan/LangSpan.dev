@@ -34,6 +34,23 @@ fn inspected(view: &View) -> String {
     }
 }
 
+#[test]
+fn home_at_40_columns_wraps_the_tagline_without_truncating_words() {
+    let mut view = View::default();
+    view.update(Err(
+        "coordination unavailable: No such file or directory".into()
+    ));
+    let home = screen(&mut view, 40, 30);
+    assert!(
+        home.contains("agents"),
+        "tagline clipped at 40 cols:\n{home}"
+    );
+    assert!(
+        home.contains("directory"),
+        "error line clipped at 40 cols:\n{home}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn start_picker_offers_codex_and_agy_for_member_and_lead() {
@@ -108,7 +125,7 @@ fn the_start_key_keeps_the_install_command_on_screen_when_tmux_is_missing() {
         },
         ..View::default()
     };
-    view.switch(VALUE);
+    view.switch(LANES);
     press(&mut view, KeyCode::Char('n'));
     assert!(screen(&mut view, 80, 24).contains("brew install tmux"));
     assert!(!press(&mut view, KeyCode::Enter));
@@ -219,53 +236,6 @@ fn small_layout_and_grapheme_wrapping_keep_details_accessible() {
             .collect::<Vec<_>>(),
         ["held by", "claude-code", "b0b00000"]
     );
-}
-
-#[test]
-fn value_section_draws_the_figures_scrolls_and_asks_again_on_r() {
-    let mut view = View::default();
-    view.update(Ok(snapshot(&[])));
-    press(&mut view, KeyCode::Char('8'));
-    assert_eq!(SECTIONS[view.section], "Value");
-    assert!(screen(&mut view, 80, 24).contains("Reading releases"));
-    view.value = Some(value::tests::answer());
-    let narrow = screen(&mut view, 80, 24);
-    for text in [
-        "Value delivery",
-        "Value delivered",
-        "v0.41.0",
-        "Overview  Refusals",
-        "read again",
-    ] {
-        assert!(narrow.contains(text), "missing {text:?}");
-    }
-    let wide = screen(&mut view, 120, 200);
-    for text in [
-        "Outcomes",
-        "Delivery performance",
-        "Work mix",
-        "Coordination",
-    ] {
-        assert!(wide.contains(text), "missing {text:?}");
-    }
-    press(&mut view, KeyCode::Down);
-    screen(&mut view, 80, 24);
-    assert_eq!(view.scroll, 1);
-    view.value_asked = Some(Instant::now());
-    press(&mut view, KeyCode::Char('r'));
-    assert!(view.value_asked.is_none());
-    assert!(!view.value_open);
-    press(&mut view, KeyCode::Char('t'));
-    assert!(view.value_open);
-    assert!(screen(&mut view, 100, 24).contains("hide tables"));
-    view.value_marks = vec![0, 9, 30];
-    view.scroll = 2;
-    press(&mut view, KeyCode::Char(']'));
-    assert_eq!(view.scroll, 9);
-    press(&mut view, KeyCode::Char('['));
-    assert_eq!(view.scroll, 0);
-    press(&mut view, KeyCode::Char('1'));
-    assert_eq!((view.section, view.scroll), (1, 0));
 }
 
 #[test]
@@ -458,7 +428,7 @@ fn lanes_show_each_sessions_steps_and_zoom() {
 }
 
 #[test]
-fn a_quiet_overview_is_a_home_screen_with_the_lockup_and_first_steps() {
+fn a_quiet_overview_shows_first_steps_without_the_mascot() {
     let mut view = View::default();
     let mut data = snapshot(&[]);
     data.activity
@@ -466,7 +436,8 @@ fn a_quiet_overview_is_a_home_screen_with_the_lockup_and_first_steps() {
     view.update(Ok(data.clone()));
     assert!(view.rows().is_empty());
     let home = screen(&mut view, 120, 34);
-    for part in ["LangSpan", "Nothing needs you", "langspan demo", "▄"] {
+    assert!(!home.contains("▄█████▄▄█████"));
+    for part in ["LangSpan", "Nothing needs you", "langspan demo"] {
         assert!(home.contains(part), "missing {part:?}");
     }
     assert!(!home.contains("Booted"));
@@ -495,228 +466,6 @@ fn true_colour_draws_the_rail_and_inspector_as_surfaces_and_marks_the_focused_pa
     assert_eq!(corners, 1);
     let plain = screen(&mut View::default(), 140, 30);
     assert!(plain.contains("╭"));
-}
-
-mod ember_poses {
-    use super::*;
-    use crate::cli::ember::{self, Ink, Light, Mood, Pose};
-
-    fn tips(pose: Pose) -> usize {
-        let cells = ember::cells(pose, true);
-        let count = |ink: &Option<Ink>| usize::from(*ink == Some(Ink::Tip));
-        cells
-            .iter()
-            .flatten()
-            .map(|(_, fg, bg)| count(fg) + count(bg))
-            .sum()
-    }
-
-    #[test]
-    fn each_state_has_its_light_its_word_and_its_pose() {
-        let expected = [
-            (Mood::Resting, Light::Dim, "Resting"),
-            (Mood::Forming, Light::Amber, "Swarm forming"),
-            (Mood::Working, Light::Teal, "Working"),
-            (Mood::Shipped, Light::Teal, "Shipped"),
-            (Mood::Waiting, Light::Amber, "Waiting on you"),
-        ];
-        for (mood, light, word) in expected {
-            assert_eq!((mood.light(), mood.word()), (light, word), "{mood:?}");
-        }
-        let still = |mood| ember::pose(mood, 0, false);
-        assert!(tips(still(Mood::Waiting)) > tips(still(Mood::Resting)));
-        for mood in [Mood::Resting, Mood::Forming, Mood::Working, Mood::Shipped] {
-            assert_eq!(tips(still(mood)), tips(still(Mood::Resting)), "{mood:?}");
-        }
-        let open = still(Mood::Working);
-        let shut = ember::cells(
-            Pose {
-                blink: true,
-                ..open
-            },
-            true,
-        );
-        let changed: Vec<(usize, usize)> = ember::cells(open, true)
-            .iter()
-            .zip(&shut)
-            .enumerate()
-            .flat_map(|(y, (a, b))| {
-                (0..a.len())
-                    .filter(move |x| a[*x] != b[*x])
-                    .map(move |x| (x, y))
-            })
-            .collect();
-        assert!(!changed.is_empty());
-        assert!(changed.iter().all(|(x, _)| *x == 13), "{changed:?}");
-        let hop = Pose {
-            hop: true,
-            ..still(Mood::Shipped)
-        };
-        let bottom = |pose| {
-            ember::cells(pose, true)[5]
-                .iter()
-                .filter(|c| c.0 != ' ')
-                .count()
-        };
-        assert!(bottom(still(Mood::Shipped)) > 0);
-        assert_eq!(bottom(hop), 0);
-    }
-
-    #[test]
-    fn motion_is_a_blink_and_a_hop_and_still_without_animation() {
-        let times = (0..30_000).step_by(10);
-        for mood in Mood::ALL {
-            for at in times.clone() {
-                let pose = ember::pose(mood, at, false);
-                assert!(!pose.blink && !pose.hop, "{mood:?} at {at} ms moved");
-            }
-        }
-        let moved =
-            |mood, f: fn(Pose) -> bool| times.clone().any(|at| f(ember::pose(mood, at, true)));
-        assert!(moved(Mood::Resting, |p| p.blink));
-        assert!(moved(Mood::Working, |p| p.blink));
-        assert!(moved(Mood::Shipped, |p| p.hop));
-        assert!(ember::pose(Mood::Shipped, 0, true).hop);
-        assert!(!ember::pose(Mood::Shipped, 2_000, true).hop);
-        for mood in [Mood::Resting, Mood::Forming, Mood::Working] {
-            assert!(!moved(mood, |p| p.hop), "{mood:?} hopped");
-        }
-        assert!(!moved(Mood::Waiting, |p| p.blink || p.hop));
-        let mut view = View::new(theme::Tones::new(theme::Depth::True, false), false);
-        view.update(Ok(snapshot(&[])));
-        let first = screen(&mut view, 100, 30);
-        assert!(first.contains("Resting"), "{first}");
-        for _ in 0..40 {
-            assert_eq!(screen(&mut view, 100, 30), first);
-        }
-    }
-
-    #[test]
-    fn a_monochrome_terminal_shows_ember_as_text_and_the_state_in_words() {
-        let plain = theme::Tones::default();
-        for mood in Mood::ALL {
-            let pose = ember::pose(mood, 0, false);
-            assert!(
-                ember::cells(pose, false)
-                    .iter()
-                    .flatten()
-                    .all(|(_, fg, bg)| bg.is_none() && fg.is_none_or(|ink| ink == Ink::Text))
-            );
-            for width in [100, 40, 20] {
-                let lines = logo::lockup(&plain, width, pose, vec![]);
-                let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
-                assert!(text.contains(mood.word()), "{mood:?} at {width}: {text}");
-                let mut styles = lines.iter().flat_map(|l| &l.spans).map(|s| s.style);
-                assert!(styles.all(|s| s.fg.is_none() && s.bg.is_none()));
-            }
-        }
-        let home = screen(&mut View::default(), 40, 30);
-        assert!(home.contains("Resting") && home.contains("▄"), "{home}");
-    }
-
-    #[test]
-    fn embers_red_is_its_own_and_its_lights_follow_the_terminal() {
-        let distance = |a: [u8; 3], b: [u8; 3]| {
-            a.iter()
-                .zip(b)
-                .map(|(x, y)| (i32::from(*x) - i32::from(y)).pow(2))
-                .sum::<i32>()
-        };
-        for other in [[216, 120, 89], [217, 119, 87], [184, 84, 52]] {
-            assert!(distance(ember::BODY_RGB, other) > 80 * 80, "{other:?}");
-        }
-        let [r, g, b] = ember::BODY_RGB;
-        assert!(r > 2 * g && r > 2 * b && r < 200, "deep red");
-        let deep = theme::Tones::new(theme::Depth::True, false);
-        let lines = logo::lines(&deep, ember::pose(Mood::Working, 0, false));
-        let colours: Vec<_> = lines
-            .iter()
-            .flat_map(|l| &l.spans)
-            .flat_map(|s| [s.style.fg, s.style.bg])
-            .collect();
-        assert!(colours.contains(&Some(ratatui::style::Color::Rgb(r, g, b))));
-        let [tr, tg, tb] = ember::light_rgb(Light::Teal, false);
-        assert!(colours.contains(&Some(ratatui::style::Color::Rgb(tr, tg, tb))));
-    }
-
-    #[test]
-    fn lockup_keeps_word_and_below_styles_in_colour() {
-        let deep = theme::Tones::new(theme::Depth::True, false);
-        for mood in Mood::ALL {
-            let pose = ember::pose(mood, 0, false);
-            let want = logo::light(&deep, mood.light());
-            for width in [100, 40, 20] {
-                let below = vec![ratatui::text::Line::styled("✗ unreachable", deep.bad)];
-                let lines = logo::lockup(&deep, width, pose, below);
-                let word_span = lines
-                    .iter()
-                    .flat_map(|l| &l.spans)
-                    .find(|s| s.content.as_ref() == mood.word())
-                    .unwrap_or_else(|| panic!("missing word for {mood:?} at {width}"));
-                assert_eq!(
-                    word_span.style.fg, want.fg,
-                    "state word lost its colour for {mood:?} at {width}"
-                );
-                let bad_span = lines
-                    .iter()
-                    .flat_map(|l| &l.spans)
-                    .find(|s| s.content.as_ref().contains("unreachable"))
-                    .unwrap_or_else(|| panic!("missing below line at {width}"));
-                assert_eq!(
-                    bad_span.style.fg, deep.bad.fg,
-                    "below line lost its style at {width}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn home_at_40_columns_wraps_the_tagline_without_truncating_words() {
-        let mut view = View::default();
-        view.update(Err(
-            "coordination unavailable: No such file or directory".into()
-        ));
-        let home = screen(&mut view, 40, 30);
-        assert!(home.contains("▄█████▄▄█████"), "{home}");
-        assert!(home.contains("Resting"), "{home}");
-        assert!(
-            home.contains("agents"),
-            "tagline clipped at 40 cols:\n{home}"
-        );
-        assert!(
-            home.contains("directory"),
-            "error line clipped at 40 cols:\n{home}"
-        );
-    }
-
-    #[test]
-    fn ember_stays_out_of_the_lanes() {
-        let mut view = View::default();
-        let mut data = snapshot(&[("one", "a.rs · held by codex b")]);
-        data.agents
-            .push(Row::new("a".into(), "claude-code a · active".into()));
-        view.update(Ok(data));
-        for section in [0, LANES] {
-            view.switch(section);
-            for width in [140, 100, 40] {
-                let busy = screen(&mut view, width, 30);
-                assert!(
-                    !busy.contains("Resting") && !busy.contains("▄█████▄▄█████"),
-                    "section {section} at {width}:\n{busy}"
-                );
-            }
-        }
-        let mut empty = View::default();
-        empty.update(Ok(snapshot(&[])));
-        empty.switch(LANES);
-        for width in [140, 100, 40] {
-            let shown = screen(&mut empty, width, 30);
-            assert!(
-                !shown.contains("Resting") && !shown.contains("▄█████▄▄█████"),
-                "empty lanes at {width}:\n{shown}"
-            );
-        }
-    }
 }
 
 /// The Swarm section as a control pane (ADR 0063 item 10), from swarms the
@@ -962,25 +711,6 @@ mod control_pane {
         assert!(matches!(view.mode, Mode::Browse));
         press(&mut view, KeyCode::Esc);
         assert!(view.notices.is_empty());
-    }
-
-    #[test]
-    fn without_animation_every_frame_is_still_and_waiting_stops_ember() {
-        let mut core = Core::swarm(2, 2);
-        let mut view = control(core.live(5));
-        view.animate = false;
-        let first = screen(&mut view, 120, 16);
-        assert!(first.contains("Working"), "{first}");
-        for _ in 0..3 {
-            std::thread::sleep(Duration::from_millis(60));
-            assert_eq!(screen(&mut view, 120, 16), first);
-        }
-        core.wait(2, "question", 6);
-        view.update(Ok(core.live(7)));
-        view.animate = true;
-        let waiting = screen(&mut view, 120, 16);
-        assert!(waiting.contains("Waiting on you"), "{waiting}");
-        assert_eq!(screen(&mut view, 120, 16), waiting);
     }
 
     #[test]
