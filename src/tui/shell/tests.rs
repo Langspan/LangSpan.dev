@@ -235,8 +235,7 @@ fn footer_offers_only_keys_this_screen_answers() {
             assert_eq!(after, closed, "{name} {after}");
         } else {
             assert_eq!(
-                after,
-                " ↑↓ select  PgUp/PgDn scroll  Esc close  q quit",
+                after, " ↑↓ select  PgUp/PgDn scroll  Esc close  q quit",
                 "{name} {after}"
             );
         }
