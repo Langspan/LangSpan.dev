@@ -29,9 +29,8 @@ Usage: langspan --help
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
   setup --interactive              Open the keyboard-driven setup guide
-  live                             Watch agent activity in the earlier terminal
-                                 dashboard. langspan with no command opens Progress
-                                 and Map
+  live                           Open Progress and Map, as with langspan with no command.
+                                 Use swarm view for the swarm control pane.
   swarm start --lead HOST [--with HOST,...]
                                  Start up to four agents in tmux panes in this
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
