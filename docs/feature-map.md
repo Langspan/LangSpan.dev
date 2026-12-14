@@ -33,7 +33,7 @@ A status says how far a feature has gone:
 | [Getting started](#getting-started) | 11 | 10 | 1 | 0 |
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 7 | 2 | 2 | 3 |
-| [Live workspace](#live-workspace) | 8 | 7 | 1 | 0 |
+| [Live workspace](#live-workspace) | 7 | 7 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 8 | 8 | 0 | 0 |
 | [Product value](#product-value) | 10 | 8 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
