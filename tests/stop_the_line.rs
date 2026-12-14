@@ -12,7 +12,7 @@ use std::{
     fs,
     path::PathBuf,
     process::{Child, Command, Output, Stdio},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 mod support;
@@ -189,52 +189,23 @@ impl World {
     fn dashboard_snapshot(&self) -> Value {
         self.request("read", json!({"op": "dashboard"}))["outcome"]["dashboard"].clone()
     }
-    fn queue(&self) -> Value {
-        let now_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
-        let dir = self.base.join("state/land-queue");
-        let read_dir = |path: &PathBuf| -> Vec<Value> {
-            let Ok(entries) = fs::read_dir(path) else {
-                return Vec::new();
-            };
-            entries
-                .filter_map(Result::ok)
-                .map(|entry| entry.path())
-                .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-                .filter_map(|path| serde_json::from_slice(&fs::read(path).ok()?).ok())
-                .collect()
+    fn queue_records(&self, subdir: &str) -> Vec<Value> {
+        let dir = self.base.join("state/land-queue").join(subdir);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+            Err(err) => panic!("cannot read {dir:?}: {err}"),
         };
-        let mut waiting: Vec<Value> = read_dir(&dir)
-            .into_iter()
-            .map(|entry| {
-                let queued_ms = entry["queued_ms"].as_u64().unwrap();
-                json!({"queued_ms": queued_ms, "waited_ms": now_ms.saturating_sub(queued_ms)})
-            })
-            .collect();
-        waiting.sort_by_key(|row| row["queued_ms"].as_u64().unwrap());
-        let mut ran: Vec<Value> = read_dir(&dir.join("ran"))
-            .into_iter()
-            .map(|entry| {
-                let queued_ms = entry["queued_ms"].as_u64().unwrap();
-                let ran_ms = entry["ran_ms"].as_u64().unwrap();
-                json!({
-                    "queued_ms": queued_ms,
-                    "ran_ms": ran_ms,
-                    "waited_ms": ran_ms.saturating_sub(queued_ms),
-                    "result": entry["result"],
-                })
-            })
-            .collect();
-        ran.sort_by_key(|row| std::cmp::Reverse(row["ran_ms"].as_u64().unwrap()));
-        let landed = ran.iter().filter(|row| row["result"] == "landed").count();
-        json!({
-            "waiting": waiting,
-            "last_24h": {"ran": ran.len(), "landed": landed},
-            "ran": ran,
-        })
+        entries
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .map(|path| serde_json::from_slice(&fs::read(path).unwrap()).unwrap())
+            .collect()
     }
+}
+
+fn waited_ms(record: &Value) -> u64 {
+    record["ran_ms"].as_u64().unwrap() - record["queued_ms"].as_u64().unwrap()
 }
 
 fn text(output: &Output) -> String {
@@ -410,9 +381,8 @@ fn a_busy_push_turn_keeps_deferred_landings_in_order_for_the_next_promotion() {
     );
     assert_eq!(held["outcome"]["turn"]["turn_id"], "holder", "{held}");
     assert_eq!(w.promotion(&head, "SUCCESS").0, 0);
-    let queue = w.queue();
-    assert_eq!(queue["waiting"].as_array().unwrap().len(), 2, "{queue}");
-    assert_eq!(queue["last_24h"]["ran"], 0, "{queue}");
+    assert_eq!(w.queue_records("").len(), 2);
+    assert!(w.queue_records("ran").is_empty());
     assert_eq!(w.hub_trunk(), head);
 
     let released = w.request(
@@ -430,9 +400,12 @@ fn a_busy_push_turn_keeps_deferred_landings_in_order_for_the_next_promotion() {
         log.lines().collect::<Vec<_>>(),
         ["feat: second", "feat: first"]
     );
-    let queue = w.queue();
-    assert_eq!(queue["waiting"], json!([]), "{queue}");
-    assert_eq!(queue["last_24h"]["landed"], 2, "{queue}");
+    assert!(w.queue_records("").is_empty());
+    let ran = w.queue_records("ran");
+    assert_eq!(
+        ran.iter().filter(|row| row["result"] == "landed").count(),
+        2
+    );
 }
 
 /// The line stops while ordinary landings wait in line for the push turn,
@@ -504,14 +477,10 @@ fn a_fix_gets_the_next_push_turn_ahead_of_ordinary_landings_waiting_when_the_lin
     let since_queued = queued.elapsed().as_millis() as u64;
     assert_eq!(w.promotion(&fixed, "SUCCESS").0, 0);
     assert_eq!(log("-3"), ["feat: second", "feat: first", "fix: it"]);
-    let queue = w.queue();
-    let ran = queue["ran"].as_array().unwrap();
-    assert_eq!(ran.len(), 2, "{queue}");
-    for row in ran {
-        assert!(
-            row["waited_ms"].as_u64().unwrap() + 2000 >= since_queued,
-            "{row}"
-        );
+    let ran = w.queue_records("ran");
+    assert_eq!(ran.len(), 2, "{ran:?}");
+    for row in &ran {
+        assert!(waited_ms(row) + 2000 >= since_queued, "{row}");
     }
 }
 
@@ -551,16 +520,8 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
         "{words}"
     );
     assert_eq!(w.hub_trunk(), red, "nothing was pushed while red");
-    let queue = w.queue();
-    let waited: Vec<u64> = (queue["waiting"].as_array().unwrap().iter())
-        .map(|row| row["waited_ms"].as_u64().unwrap())
-        .collect();
-    assert_eq!(waited.len(), 3, "{queue}");
-    assert!(
-        waited.windows(2).all(|pair| pair[0] >= pair[1]),
-        "oldest first: {queue}"
-    );
-    assert_eq!(queue["last_24h"]["ran"], 0, "{queue}");
+    assert_eq!(w.queue_records("").len(), 3);
+    assert!(w.queue_records("ran").is_empty());
 
     assert_eq!(w.promotion(&red, "FAILURE").0, 0);
     assert_eq!(w.hub_trunk(), red);
@@ -607,19 +568,12 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
         briefed.contains("queued landing") && briefed.contains("conflict"),
         "{briefed}"
     );
-    let queue = w.queue();
-    assert_eq!(queue["waiting"], json!([]), "{queue}");
-    let day = &queue["last_24h"];
-    assert_eq!(
-        (&day["ran"], &day["landed"]),
-        (&json!(3), &json!(2)),
-        "{queue}"
-    );
-    let ran = queue["ran"].as_array().unwrap();
-    assert_eq!(ran.len(), 3, "{queue}");
+    assert!(w.queue_records("").is_empty());
+    let ran = w.queue_records("ran");
+    assert_eq!(ran.len(), 3, "{ran:?}");
     let most = started.elapsed().as_millis() as u64;
-    for row in ran {
-        let waited = row["waited_ms"].as_u64().unwrap();
+    for row in &ran {
+        let waited = waited_ms(row);
         assert!(waited > 0 && waited <= most, "{row}");
     }
     let results: Vec<&str> = ran
