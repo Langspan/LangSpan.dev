@@ -857,7 +857,11 @@ fn a_sessions_tool_call_is_never_denied_by_its_own_earlier_tool_call() {
         matches!(tool(&mut state, "alice", "a2"), Outcome::Admitted { .. }),
         "the same session's next tool call is admitted"
     );
-    let Outcome::Conflict { holders, .. } = tool(&mut state, "bob", "b1") else {
+    let Outcome::Conflict {
+        holders,
+        semantic_status: None,
+    } = tool(&mut state, "bob", "b1")
+    else {
         panic!("another session is still held back");
     };
     assert_eq!(holders.len(), 2, "both of alice's admissions are reported");

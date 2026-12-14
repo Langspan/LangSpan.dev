@@ -364,7 +364,7 @@ fn a_rename_is_held_against_its_source_and_its_destination() {
         ),
     );
     assert!(
-        matches!(&destination, Outcome::Conflict { holders, .. } if holders[0].session_id == "alice"),
+        matches!(&destination, Outcome::Conflict { holders, semantic_status: None } if holders[0].session_id == "alice"),
         "{destination:?}"
     );
     let source = run(

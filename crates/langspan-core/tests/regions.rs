@@ -124,7 +124,10 @@ fn admitted(outcome: &Outcome) -> &Lease {
 
 fn holders(outcome: &Outcome) -> &[langspan_core::Conflict] {
     match outcome {
-        Outcome::Conflict { holders, .. } => holders,
+        Outcome::Conflict {
+            holders,
+            semantic_status: None,
+        } => holders,
         other => panic!("expected a conflict, got {other:?}"),
     }
 }

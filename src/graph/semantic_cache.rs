@@ -6,6 +6,12 @@ use std::{
     sync::{Arc, Mutex, mpsc},
 };
 
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 const CACHE_BUDGET: usize = 128 * 1024 * 1024;
 const ROOT_BUDGET: usize = 16 * 1024 * 1024;
 
@@ -20,13 +26,13 @@ pub(crate) struct SemanticCache(Arc<Mutex<HashMap<String, Entry>>>);
 
 impl SemanticCache {
     pub(crate) fn snapshot(&self, of: &Registration) -> Option<Arc<SemanticIndex>> {
-        let entries = self.0.lock().unwrap();
+        let entries = lock(&self.0);
         let entry = entries.get(&of.workspace_id)?;
         (entry.of == *of).then(|| entry.facts.clone()).flatten()
     }
 
     pub(crate) fn forget(&self, id: &str) {
-        let retired = self.0.lock().unwrap().remove(id);
+        let retired = lock(&self.0).remove(id);
         drop(retired);
     }
 }
@@ -49,11 +55,11 @@ impl SemanticRefresh {
                 let mut reader = None;
                 while receiver.recv().is_ok() {
                     loop {
-                        let Some(of) = jobs.lock().unwrap().pop_front() else {
+                        let Some(of) = lock(&jobs).pop_front() else {
                             break;
                         };
                         let (epoch, previous, budget) = {
-                            let entries = published.0.lock().unwrap();
+                            let entries = lock(&published.0);
                             let Some(entry) =
                                 entries.get(&of.workspace_id).filter(|entry| entry.of == of)
                             else {
@@ -79,7 +85,7 @@ impl SemanticRefresh {
                         if db.refresh_budgeted(&of, &mut slot, budget).is_err() {
                             reader = None;
                         }
-                        let mut entries = published.0.lock().unwrap();
+                        let mut entries = lock(&published.0);
                         if let Some(entry) = entries.get_mut(&of.workspace_id)
                             && Arc::ptr_eq(&entry.epoch, &epoch)
                         {
@@ -99,7 +105,7 @@ impl SemanticRefresh {
 
     pub(crate) fn refresh(&self, of: &Registration) {
         {
-            let mut entries = self.cache.0.lock().unwrap();
+            let mut entries = lock(&self.cache.0);
             if entries
                 .get(&of.workspace_id)
                 .is_none_or(|entry| entry.of != *of)
@@ -116,7 +122,7 @@ impl SemanticRefresh {
                 drop(old);
             }
         }
-        let mut pending = self.pending.lock().unwrap();
+        let mut pending = lock(&self.pending);
         if let Some(job) = pending
             .iter_mut()
             .find(|job| job.workspace_id == of.workspace_id)
@@ -141,11 +147,8 @@ impl SemanticRefresh {
                 live.contains(id)
             }
         };
-        self.pending
-            .lock()
-            .unwrap()
-            .retain(|of| keep(&of.workspace_id));
-        let mut entries = self.cache.0.lock().unwrap();
+        lock(&self.pending).retain(|of| keep(&of.workspace_id));
+        let mut entries = lock(&self.cache.0);
         let retired = entries.extract_if(|id, _| !keep(id)).collect::<Vec<_>>();
         drop(entries);
         drop(retired);

@@ -32,10 +32,8 @@ impl Store {
         let snapshot = workspace.and_then(|ws| self.semantic_snapshot(ws));
         let lookup = |module: &str, name: &str, path: &str, base: Option<&str>| {
             snapshot.as_ref().is_some_and(|index| {
-                base.map_or_else(
-                    || index.known_public(module, name),
-                    |digest| index.public_symbol(module, name, digest),
-                ) && index.direct_use(module, name, path)
+                base.is_none_or(|digest| index.public_symbol(module, name, digest))
+                    && index.direct_use(module, name, path)
             })
         };
         let semantic = SemanticAdmission {

@@ -35,7 +35,7 @@ impl SemanticIndex {
         });
         public + uses
     }
-    pub(crate) fn known_public(&self, path: &str, name: &str) -> bool {
+    fn known_public(&self, path: &str, name: &str) -> bool {
         self.public
             .get(path)
             .is_some_and(|names| names.contains(name))
@@ -43,10 +43,7 @@ impl SemanticIndex {
 
     pub(crate) fn public_symbol(&self, path: &str, name: &str, digest: &str) -> bool {
         self.versions.get(path).and_then(Option::as_deref) == Some(digest)
-            && self
-                .public
-                .get(path)
-                .is_some_and(|names| names.contains(name))
+            && self.known_public(path, name)
     }
 
     pub(crate) fn direct_use(&self, module: &str, symbol: &str, requester: &str) -> bool {
