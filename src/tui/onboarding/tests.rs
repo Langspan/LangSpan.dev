@@ -164,18 +164,27 @@ fn ticks_alone_never_report_a_tool_as_connected() {
     assert_eq!(setup.phase, Phase::Connecting);
     let text = screen(&setup, 80, 24);
     assert!(text.contains("Connecting 1 tool"), "{text}");
-    assert!(text.contains("Codex          ○ Connected  ○ Ready"), "{text}");
+    assert!(
+        text.contains("Codex          ○ Connected  ○ Ready"),
+        "{text}"
+    );
     assert!(!text.contains('✓'), "{text}");
     setup.confirm(0);
     setup.confirm(1);
     let text = screen(&setup, 80, 24);
-    assert!(text.contains("Codex          ✓ Connected  ○ Ready"), "{text}");
+    assert!(
+        text.contains("Codex          ✓ Connected  ○ Ready"),
+        "{text}"
+    );
     assert_eq!(setup.phase, Phase::Connecting);
     setup.confirm(1);
     assert_eq!(setup.phase, Phase::Done);
     let text = screen(&setup, 80, 24);
     assert!(text.contains("✓ 1 tool connected"), "{text}");
-    assert!(text.contains("Codex          ✓ Connected  ✓ Ready"), "{text}");
+    assert!(
+        text.contains("Codex          ✓ Connected  ✓ Ready"),
+        "{text}"
+    );
 }
 
 #[test]
