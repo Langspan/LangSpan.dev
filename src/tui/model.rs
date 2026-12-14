@@ -835,26 +835,10 @@ impl LaunchRunner {
 }
 
 fn run_real_launch(launch: &SwarmLaunch, target: &SetupTarget) -> Result<(), crate::Error> {
-    let cwd = match &target.launch_cwd {
-        Some(path) => path.canonicalize()?,
-        None => std::env::current_dir()?.canonicalize()?,
+    let config = match &target.launch_cwd {
+        Some(cwd) => crate::hook_workspace::resolve_swarm_workspace_at(&target.state_dir, cwd)?,
+        None => crate::hook_workspace::resolve_swarm_workspace(&target.state_dir)?,
     };
-    let cwd_text = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let config = crate::hook_workspace::resolve_workspace(
-        &crate::hosts::port::Config {
-            user_level: true,
-            ..crate::hosts::port::Config::new(
-                target.state_dir.clone(),
-                "",
-                PathBuf::new(),
-                crate::install::Vendor::ClaudeCode,
-            )
-        },
-        Some(cwd_text),
-        deadline,
-    )
-    .map_err(|reply| crate::Error::from(reply.detail))?;
     if let Some(start) = &target.launch_start {
         return start(
             launch,
