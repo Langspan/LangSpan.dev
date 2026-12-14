@@ -183,7 +183,10 @@ fn drawer_keeps_the_whole_long_symbol() {
         relation: Relation::Uses(symbol),
     });
     let text = side(&long);
-    assert!(text.contains(&format!("symbol          {symbol}")), "{text}");
+    assert!(
+        text.contains(&format!("symbol          {symbol}")),
+        "{text}"
+    );
 }
 
 #[test]
