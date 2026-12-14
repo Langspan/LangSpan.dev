@@ -331,6 +331,8 @@ impl Index {
 
 #[cfg(test)]
 mod review_regressions {
+    mod semantic;
+
     use super::*;
     use super::{head::*, query::*, write::*};
     use langspan_core::{GraphCoverage, SymbolRef};
