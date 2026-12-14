@@ -1,8 +1,9 @@
 mod clear;
 mod engine;
-mod filters;
+pub(crate) mod filters;
 mod git;
 mod json;
+mod literals;
 mod model;
 mod reviewers;
 
@@ -33,6 +34,9 @@ const USAGE: &str = "Check that a green test result is real.
       A modified golden is cleared when its crate has an unchanged reader
       and all its readers and golden comparators are unchanged. Deleted tests
       and their assertions can be cleared when all their subjects were deleted.
+      An assertion whose string literals alone changed under the same guards is
+      cleared when the old text is absent from production, added production strings
+      account for the new text, and the file kept its assertion count or gained assertions.
       The optional JSON key `cleared` lists each cleared item and its reason.
 
       Rust is read by the parse engine (tree-sitter, linked in), named on the

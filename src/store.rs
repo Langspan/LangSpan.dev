@@ -756,6 +756,13 @@ impl Store {
         request_id: &str,
         now_ms: u64,
     ) -> StoreResult<Outcome> {
+        if let Command::StateSummary { root, from_ms } = prepared {
+            return self.daily(None, *from_ms, self.anchored_now_ms(), now_ms, |query| {
+                Outcome::StateSummary {
+                    summary: langspan_core::state_summary(&self.state, root.as_deref(), query),
+                }
+            });
+        }
         Ok(match command {
             Command::StatusRecords { after, page_bytes } => {
                 self.status_page(after.as_deref(), *page_bytes, |record| {
