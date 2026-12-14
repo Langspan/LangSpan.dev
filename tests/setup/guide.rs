@@ -270,6 +270,45 @@ fn drive_inline(
 }
 
 #[test]
+fn more_actions_leaves_the_browser_closed() {
+    let home = support::scratch_dir("ls-menu");
+    fs::create_dir(home.join(".claude")).unwrap();
+    fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let receipt = home.join("opened");
+    support::write_executable(&home.join(opener), "#!/bin/sh\n: > \"$HOME/opened\"\n");
+    let mut command = inline_terminal(&home, &home, env!("CARGO_BIN_EXE_langspan"), "xterm");
+    command
+        .env("PATH", &home)
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["setup", "--interactive", "--home"])
+        .arg(&home);
+    let shown = drive_inline(
+        command,
+        32,
+        &[
+            ("review", " \r"),
+            ("Open LangSpan", "j\r"),
+            ("policy", "q"),
+        ],
+        0,
+    );
+    assert!(!receipt.exists());
+    fs::remove_dir_all(home).unwrap();
+    assert!(!shown.to_lowercase().contains("browser"), "{shown}");
+    assert!(!shown.contains("dashboard_ready"), "{shown}");
+}
+
+#[test]
 fn color_setup_shows_the_heading_and_quits_without_writing() {
     let base = Base::new();
     let before = base.snapshot();
