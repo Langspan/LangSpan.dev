@@ -93,7 +93,7 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 
 - **Checks on the combined code.** Choose the command that must pass for your repository. Landing requires a passing check for the exact tree the agents' commits produce together. A change to that tree needs fresh evidence. [Checks and landing](docs/usage/checks-and-landing.md)
 - **Protection against conflicting edits.** Supported hooks hold a stale or overlapping write and tell the agent what to reread.
-- **Recovery after a host exits.** When LangSpan sees a session's host process alive and later detects its exit, it ends the session and releases its leases. A peer in the same checkout can run `langspan adopt SESSION` to take over its uncommitted lines, including after a headless run.
+- **Recovery after a host exits.** When a witnessed host process exits, LangSpan ends the session and releases its leases for `langspan adopt`. [Retries and recovery](docs/usage/retries-and-recovery.md)
 - **Notices about dependent code.** A local source index alerts related sessions when function signatures, names or references change. It matches names, not resolved types.
 - **Session-owned commits.** `langspan commit --mine` commits only the lines attributable to that session.
 - **Promotion toward release.** `langspan promote` can prepare a tested snapshot for the default branch, subject to your GitHub checks and review rules. LangSpan can trace changes to tagged releases; your deployment system handles production.

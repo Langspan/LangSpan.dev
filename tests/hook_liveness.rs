@@ -66,10 +66,11 @@ impl Fixture {
                 .spawn()
                 .unwrap(),
         );
-        support::wait_for("daemon readiness", START_HANG, || {
-            client::call(&self.state_dir(), &request("ready", Command::Status))
-                .map_err(|error| error.to_string())
-        });
+        let deadline = Instant::now() + START_HANG;
+        while client::call(&self.state_dir(), &request("ready", Command::Status)).is_err() {
+            assert!(Instant::now() < deadline, "daemon did not become ready");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
     fn call(&self, id: &str, command: Command) -> Response {
         client::call(&self.state_dir(), &request(id, command)).unwrap()
@@ -220,7 +221,8 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
     let leases_before = f.status().0.leases().clone();
     host.kill().unwrap();
     host.wait().unwrap();
-    let state = support::wait_for("host exit", Duration::from_secs(20), || {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
         let (state, _) = f.status();
         let status = state.session_liveness()[&alice].status;
         (status == LivenessStatus::Exited)
