@@ -1,4 +1,5 @@
 use crossterm::event::KeyCode;
+use ratatui::layout::Rect;
 
 use super::{Choice, NewSwarm, render};
 use crate::tui::{
@@ -118,6 +119,29 @@ fn a_long_goal_keeps_its_end_and_the_cursor_in_view() {
         assert!(row.contains("…") && row.contains("END▏"), "{text}");
         assert!(text.contains('╭') && text.contains('╰'), "{text}");
         assert_plain(&text);
+    }
+}
+
+#[test]
+fn a_compact_overlay_keeps_the_goal_the_selected_tool_and_the_actions() {
+    let mut swarm = NewSwarm::new([true; 5]);
+    typed(&mut swarm, "Speed up build checks");
+    for _ in 0..4 {
+        swarm.key(KeyCode::Down);
+    }
+    for body in [11, 12] {
+        let text = draw(60, 16, |f| {
+            render(f, Rect::new(0, 3, 60, body), &swarm, Palette::no_color());
+        });
+        for want in [
+            "Goal",
+            "Speed up build checks▏",
+            "Cursor",
+            "⏎ Launch 5 agents across 5 tools",
+            "Esc cancel",
+        ] {
+            assert!(text.contains(want), "{want} missing at body {body}\n{text}");
+        }
     }
 }
 
