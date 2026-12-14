@@ -246,6 +246,16 @@ pub(crate) fn start_hosts() -> Vec<&'static str> {
 }
 
 #[cfg(unix)]
+pub(crate) fn supports_host(id: &str) -> bool {
+    hosts::get(id).is_ok()
+}
+
+#[cfg(not(unix))]
+pub(crate) fn supports_host(id: &str) -> bool {
+    langspan_core::SWARM_HOSTS.contains(&id) || id == "grok"
+}
+
+#[cfg(unix)]
 pub use unix::*;
 
 #[cfg(unix)]
