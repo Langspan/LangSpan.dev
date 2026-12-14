@@ -74,8 +74,8 @@ mod semantic;
 mod write;
 
 pub use head::InflightRow;
-pub use semantic::SemanticIndex;
 pub use query::{LAST_CHECK_RECORDS, MAP_ROWS, NAMES_PER_LEVEL, last_checks};
+pub use semantic::SemanticIndex;
 pub use write::{MAX_UNREAD, ScanBlind, ScanView, indexable};
 
 impl Index {
