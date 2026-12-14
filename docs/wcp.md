@@ -1,4 +1,4 @@
-# Workspace Coordination Protocol (WCP) — v0.1 Draft
+# Workspace coordination protocol (WCP) — v0.1 draft
 
 > **MCP connects agents to tools. WCP connects agents to each other inside a shared workspace.**
 
@@ -10,7 +10,7 @@ Developers routinely run multiple coding harnesses (Claude Code, Codex, Grok Bui
 
 **Reference implementation:** [LangSpan](https://github.com/Langspan/LangSpan.dev)
 
-## 2. Design Goals & Non-Goals
+## 2. Design goals & non-goals
 
 - **Local-first & zero lock-in:** Runs locally over CLI/JSON, native harness hooks, local IPC, or MCP. Developers keep their existing harnesses and subscriptions.
 - **Deterministic over prose:** Collisions, build budgets, and ship boundaries are enforced by leases and verifiable receipts, not polite instructions in a system prompt.
@@ -18,7 +18,7 @@ Developers routinely run multiple coding harnesses (Claude Code, Codex, Grok Bui
 - **Non-goals:** WCP is *not* an LLM API wrapper, a chat UI, a model-to-tool transport (use MCP), or a prompt/playbook framework.
 - **Cross-host coordination:** Coordination across hosts is out of scope for v0.1. PID liveness is single-host.
 
-## 3. Core Primitives
+## 3. Core primitives
 
 The following fields define the WCP contract. Section 6 lists LangSpan support.
 
@@ -53,7 +53,7 @@ The coordinator decides expiry using its own monotonic clock, never the agent's 
 
 LangSpan accepts a TTL of 1 to 60,000 ms. Its daemon counts monotonic time since boot, including sleep. It compares readings only on the same machine. A coordinator restart invalidates active leases from the previous generation. See the [daemon clock](../src/time/clock.rs) and [coordinator boot logic](../crates/langspan-core/src/lib.rs).
 
-## 4. Protocol Invariants (MUST Hold)
+## 4. Protocol invariants (MUST hold)
 
 1. **Mutual Exclusion:** At most one active session holds an `exclusive` lease on any overlapping scope at any instant, and no `shared` lease overlaps it.
 2. **Crash Liveness:** Every lease expires automatically on TTL expiry or holder PID exit; crashed agents cannot wedge a workspace or build budget. Expiry is measured on the coordinator's monotonic clock.
@@ -64,7 +64,7 @@ LangSpan accepts a TTL of 1 to 60,000 ms. Its daemon counts monotonic time since
 
 For invariant 3, LangSpan returns `Outcome::Conflict` with a `holders` list. Each entry names the holder's `session_id`, `lease_id`, conflicting `paths` and holder's `regions`. The default policy is `refuse`. The `wait` policy waits at most 2,000 ms and shortens the wait to fit the remaining hook budget. The hook returns its decision within its budget, which is at most 4 seconds. The `retry_after_ms` hint is Planned. See the [conflict outcome](../crates/langspan-core/src/outcome.rs) and [coordination policies](adr/0036-coordination-policies.md).
 
-## 5. Wire Bindings & Adoption
+## 5. Wire bindings & adoption
 
 A harness becomes WCP-compliant through any of three thin bindings—no core model changes required:
 
@@ -72,7 +72,7 @@ A harness becomes WCP-compliant through any of three thin bindings—no core mod
 - **CLI / JSON:** Direct subcommands (`session`, `claim`, `release`, `handoff`, `gate`, `status --json`, `watch --ndjson`) for scripts and autonomous loops. In LangSpan today, `handoff` and `status --json` exist and the other verbs are Planned (see [Conformance](#conformance)).
 - **MCP Bridge:** Optional MCP server exposing the same WCP primitives to harnesses that prefer tool calls over shell hooks.
 
-## 6. Conformance & Evolution
+## 6. Conformance & evolution
 
 WCP follows semantic versioning (`wcp/0.1`). Implementations MUST validate the protocol version on read and reject unsupported breaking versions. LangSpan's [coordination wire protocol](protocol/README.md) uses numeric versions. The `wcp/0.1` wire identifier is Planned.
 
