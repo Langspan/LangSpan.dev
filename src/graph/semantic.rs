@@ -1,9 +1,8 @@
 use super::{Failure, Index};
 use crate::ids::registration::Registration;
-use rusqlite::params;
 use std::collections::{HashMap, HashSet};
 
-pub struct SemanticIndex {
+pub(super) struct SemanticIndex {
     of: Registration,
     versions: HashMap<String, Option<String>>,
     importers: HashMap<String, HashSet<String>>,
@@ -11,14 +10,14 @@ pub struct SemanticIndex {
 }
 
 #[derive(Default)]
-struct FileUses {
-    targets: Vec<String>,
-    modules: HashSet<String>,
-    names: HashSet<String>,
+pub(super) struct FileUses {
+    pub(super) targets: Vec<String>,
+    pub(super) modules: HashSet<String>,
+    pub(super) names: HashSet<String>,
 }
 
 impl SemanticIndex {
-    pub fn direct_use(&self, module: &str, symbol: &str, requester: &str) -> bool {
+    pub(super) fn direct_use(&self, module: &str, symbol: &str, requester: &str) -> bool {
         self.versions.get(module).is_some_and(Option::is_some)
             && self
                 .importers
@@ -65,13 +64,16 @@ impl SemanticIndex {
 }
 
 impl Index {
-    pub fn semantic_index(&mut self, of: &Registration) -> Result<Option<SemanticIndex>, Failure> {
+    pub(super) fn semantic_index(
+        &mut self,
+        of: &Registration,
+    ) -> Result<Option<SemanticIndex>, Failure> {
         let mut facts = None;
         self.refresh_semantic_index(of, &mut facts)?;
         Ok(facts)
     }
 
-    pub fn refresh_semantic_index(
+    pub(super) fn refresh_semantic_index(
         &mut self,
         of: &Registration,
         slot: &mut Option<SemanticIndex>,
@@ -82,24 +84,10 @@ impl Index {
         if !self.indexed_as(ws, &of.root, of.revision)? {
             return Ok(());
         }
-        let built: bool = self.query_one(
-            "SELECT EXISTS (SELECT 1 FROM files WHERE workspace_id = ?1 AND digest IS NOT NULL)
-             OR (NOT EXISTS (SELECT 1 FROM files WHERE workspace_id = ?1)
-                 AND EXISTS (SELECT 1 FROM passes WHERE workspace_id = ?1))",
-            [ws],
-            |row| row.get(0),
-        )?;
-        if !built {
+        if !self.semantic_built(ws)? {
             return Ok(());
         }
-        let versions: HashMap<String, Option<String>> = self.query_all(
-            "SELECT path, CASE WHEN digest = scan_digest AND partial = 0
-             AND NOT EXISTS (SELECT 1 FROM unread u WHERE u.workspace_id = f.workspace_id
-                             AND u.path = f.path) THEN digest END
-             FROM files f WHERE workspace_id = ?1",
-            [ws],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+        let versions = self.semantic_versions(ws)?;
         let mut facts = previous
             .filter(|index| &index.of == of)
             .unwrap_or_else(|| SemanticIndex {
@@ -148,31 +136,5 @@ impl Index {
         }
         *slot = Some(facts);
         Ok(())
-    }
-
-    fn file_uses(&self, ws: &str, path: &str) -> Result<Option<FileUses>, Failure> {
-        let targets: Vec<String> = self.query_all(
-            "SELECT DISTINCT target FROM imports WHERE workspace_id = ?1 AND path = ?2",
-            params![ws, path],
-            |row| row.get(0),
-        )?;
-        if targets.is_empty() {
-            return Ok(None);
-        }
-        let names = self.query_all(
-            "SELECT callee FROM calls WHERE workspace_id = ?1 AND path = ?2
-             UNION SELECT r.name FROM refs r WHERE r.workspace_id = ?1 AND r.path = ?2
-             AND EXISTS (SELECT 1 FROM symbols s WHERE s.workspace_id = ?1 AND s.path = ?2
-                 AND r.line BETWEEN s.line AND s.end_line AND NOT EXISTS (
-                     SELECT 1 FROM imports i WHERE i.workspace_id = ?1 AND i.path = ?2
-                     AND i.line BETWEEN s.line AND r.line))",
-            params![ws, path],
-            |r| r.get(0),
-        )?;
-        Ok(Some(FileUses {
-            targets,
-            names,
-            modules: HashSet::new(),
-        }))
     }
 }
