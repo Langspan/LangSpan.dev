@@ -341,3 +341,19 @@ fn readme_headless_sentences_have_claim_entries() {
         );
     }
 }
+
+#[test]
+fn readme_wcp_link_names_the_protocol() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let protocol = std::fs::read_to_string(root.join("docs/wcp.md")).unwrap();
+    assert!(
+        protocol.contains("# Workspace coordination protocol (WCP)"),
+        "docs/wcp.md does not name the protocol"
+    );
+    assert!(
+        protocol.contains("**WCP (Workspace Coordination Protocol)**"),
+        "docs/wcp.md does not define WCP"
+    );
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    assert!(readme.contains("Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md)."));
+}
