@@ -106,7 +106,11 @@ pub fn render(frame: &mut Frame, app: &App) {
     let summary = app.summary();
     let tucked = app.layout == 0 && summary.settled + summary.snoozed > 0;
     if tucked {
-        let (done, later) = if app.show_hidden { ("✓ ", "◷ ") } else { ("", "") };
+        let (done, later) = if app.show_hidden {
+            ("✓ ", "◷ ")
+        } else {
+            ("", "")
+        };
         let note = format!(
             "s  {done}{} settled · {later}{} snoozed",
             summary.settled, summary.snoozed
