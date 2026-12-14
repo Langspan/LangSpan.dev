@@ -179,6 +179,12 @@ pub fn resolve_direct_import(
     mut exists: impl FnMut(&str) -> bool,
 ) -> Option<String> {
     if Language::for_path(importer) == Some(Language::Rust) {
+        if target
+            .split_once('{')
+            .is_some_and(|(_, group)| group.contains("::"))
+        {
+            return None;
+        }
         return rust(importer, target, &mut exists, true);
     }
     resolve_import(importer, target, exists)
@@ -251,5 +257,5 @@ fn rust(
                 .into_iter()
                 .find(|candidate| exists(candidate))
         })
-        .or_else(|| crate_root.filter(|_| min_segments == 0))
+        .or_else(|| crate_root.filter(|_| !direct || target.trim() == "crate::*"))
 }
