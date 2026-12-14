@@ -37,9 +37,12 @@ pub(crate) enum Outcome {
 pub(crate) struct Onboarding {
     pub(crate) tools: Vec<(usize, bool)>,
     pub(crate) selected: usize,
-    pub(crate) progress: usize,
+    pub(crate) reached: [u8; 5],
+    pub(crate) frame: usize,
     pub(crate) phase: Phase,
 }
+
+const SPIN: [char; 4] = ['◐', '◓', '◑', '◒'];
 
 impl Onboarding {
     pub(crate) fn new(detected: [bool; 5]) -> Self {
@@ -49,16 +52,24 @@ impl Onboarding {
                 .map(|i| (i, true))
                 .collect(),
             selected: 0,
-            progress: 0,
+            reached: [0; 5],
+            frame: 0,
             phase: Phase::Approve,
         }
     }
 
-    fn chosen(&self) -> Vec<&'static str> {
+    fn chosen_ids(&self) -> Vec<usize> {
         self.tools
             .iter()
             .filter(|(_, on)| *on)
-            .filter_map(|(i, _)| TOOLS.get(*i).map(|t| t.0))
+            .map(|(i, _)| *i)
+            .collect()
+    }
+
+    fn chosen(&self) -> Vec<&'static str> {
+        self.chosen_ids()
+            .into_iter()
+            .filter_map(|i| TOOLS.get(i).map(|t| t.0))
             .collect()
     }
 
@@ -87,16 +98,24 @@ impl Onboarding {
         Outcome::Stay
     }
 
-    pub(crate) fn confirm(&mut self, _tool: usize) {}
+    pub(crate) fn confirm(&mut self, tool: usize) {
+        let chosen = self.chosen_ids();
+        if self.phase != Phase::Connecting || !chosen.contains(&tool) {
+            return;
+        }
+        if let Some(step) = self.reached.get_mut(tool) {
+            *step = (*step + 1).min(2);
+        }
+        if chosen
+            .iter()
+            .all(|i| self.reached.get(*i).is_some_and(|s| *s == 2))
+        {
+            self.phase = Phase::Done;
+        }
+    }
 
     pub(crate) fn on_tick(&mut self) {
-        let steps = self.chosen().len() * 2;
-        if self.phase == Phase::Connecting {
-            self.progress = (self.progress + 1).min(steps);
-            if self.progress == steps {
-                self.phase = Phase::Done;
-            }
-        }
+        self.frame = self.frame.wrapping_add(1);
     }
 }
 
@@ -138,7 +157,18 @@ fn put<'a>(frame: &mut Frame, area: Rect, y: u16, line: impl Into<Line<'a>>) {
     }
 }
 
-pub(super) fn card(frame: &mut Frame, body: Rect, palette: Palette, title: &str, lines: Vec<Line>) {
+pub(super) fn card(
+    frame: &mut Frame,
+    body: Rect,
+    palette: Palette,
+    title: &str,
+    mut lines: Vec<Line>,
+) {
+    let rows = usize::from(body.height).saturating_sub(4);
+    if lines.len() > rows {
+        lines.retain(|line| line.width() > 0);
+        lines.drain(..lines.len().saturating_sub(rows));
+    }
     let widest = lines.iter().map(Line::width).max().unwrap_or(0);
     let w = (widest.max(title.chars().count() + 2) + 6).min(body.width.into()) as u16;
     let h = (lines.len() + 4).min(body.height.into()) as u16;
@@ -224,10 +254,11 @@ fn connecting(setup: &Onboarding, palette: Palette) -> Vec<Line<'static>> {
         _ => Line::from(format!("Connecting {tools}")).bold(),
     }];
     lines.push(Line::default());
-    for (row, name) in chosen.into_iter().enumerate() {
+    for (tool, name) in setup.chosen_ids().into_iter().zip(chosen) {
         let mut line = Line::from(format!("{name:<15}"));
+        let reached = setup.reached.get(tool).copied().unwrap_or(0);
         for (i, label) in ["Connected", "Ready"].into_iter().enumerate() {
-            let done = row * 2 + i < setup.progress;
+            let done = usize::from(reached) > i;
             let mark = if done { "✓" } else { "○" };
             line.push_span(Span::raw(["", "  "][i]));
             line.push_span(Span::styled(
@@ -241,7 +272,11 @@ fn connecting(setup: &Onboarding, palette: Palette) -> Vec<Line<'static>> {
     lines.push(Line::default());
     lines.push(match setup.phase {
         Phase::Done => action(palette, "Open workspace", ""),
-        _ => Line::from("Starting background sync…").dim(),
+        _ => Line::from(format!(
+            "{} Starting background sync",
+            SPIN.get(setup.frame % SPIN.len()).unwrap_or(&' ')
+        ))
+        .dim(),
     });
     lines
 }
