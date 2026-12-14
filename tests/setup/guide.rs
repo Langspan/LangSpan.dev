@@ -284,7 +284,7 @@ fn more_actions_leaves_the_browser_closed() {
         "xdg-open"
     };
     let receipt = home.join("opened");
-    support::write_executable(&home.join(opener), "#!/bin/sh\n: > \"$HOME/opened\"\n");
+    support::write_executable(home.join(opener), "#!/bin/sh\n: > \"$HOME/opened\"\n");
     let mut command = inline_terminal(&home, &home, env!("CARGO_BIN_EXE_langspan"), "xterm");
     command
         .env("PATH", &home)
