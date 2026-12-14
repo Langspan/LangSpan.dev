@@ -2,7 +2,9 @@
 //! current section, the footer of keys, and what opens over them.
 
 use super::theme::{Tones, focused, overlay, sheet};
-use super::{Hit, LANES, Mode, SECTIONS, SWARM, TABS, Tone, View, group, lanes, section_key};
+use super::{
+    Hit, LANES, Mode, SECTIONS, SWARM, TABS, Tone, View, group, lanes, palette, section_key,
+};
 use crate::dashboard::terminal::ago;
 use crossterm::event::KeyCode;
 use ratatui::{
@@ -65,6 +67,7 @@ const HELP: [(&str, &[(&str, &str)]); 4] = [
             #[cfg(unix)]
             ("n", "Start a swarm"),
             ("↑ ↓  j k", "Select a row; PgUp, PgDn, g and G jump"),
+            (":  Ctrl-P", "Find any section, row, lane or action by name"),
             (
                 "Mouse",
                 "Click a section or row, click again to inspect, wheel to scroll",
@@ -234,6 +237,7 @@ impl View {
             }
             Mode::Help => self.draw_help(frame, body, &t),
             Mode::Start(choice, selected) => self.draw_start(frame, body, choice, *selected),
+            Mode::Palette(..) => self.draw_palette(frame, area, &t),
             _ => {}
         }
         self.draw_notices(frame, body, &t);
@@ -256,6 +260,12 @@ impl View {
                 ("esc", "back".into(), KeyCode::Esc),
                 ("↑↓", "scroll".into(), KeyCode::Null),
                 ("y", "copy".into(), KeyCode::Char('y')),
+            ],
+            Mode::Palette(..) => vec![
+                ("type", "to find".into(), KeyCode::Null),
+                ("↑↓", "choose".into(), KeyCode::Null),
+                ("enter", "go".into(), KeyCode::Null),
+                ("esc", "close".into(), KeyCode::Null),
             ],
             Mode::Filter => vec![
                 ("type", "to filter".into(), KeyCode::Null),
@@ -289,6 +299,7 @@ impl View {
             ],
         };
         if matches!(self.mode, Mode::Browse) {
+            hints.push((":", "find".into(), KeyCode::Char(':')));
             let pause = if self.paused { "resume" } else { "pause" };
             hints.push(("p", pause.into(), KeyCode::Char('p')));
             hints.push(("?", "keys".into(), KeyCode::Char('?')));
@@ -672,6 +683,75 @@ impl View {
         let max = lines.len().saturating_sub(usize::from(inside.height));
         self.scroll = self.scroll.min(u16::try_from(max).unwrap_or(u16::MAX));
         frame.render_widget(Paragraph::new(lines).scroll((self.scroll, 0)), inside);
+    }
+
+    fn draw_palette(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
+        let Mode::Palette(query, pick) = &self.mode else {
+            return;
+        };
+        let (query, pick) = (query.clone(), *pick);
+        let entries = self.entries();
+        let found = palette::find(&entries, &query);
+        let pick = pick.min(found.len().saturating_sub(1));
+        if let Mode::Palette(_, chosen) = &mut self.mode {
+            *chosen = pick;
+        }
+        let height = area.height.saturating_sub(4).min(18);
+        let box_ = centred(
+            Rect::new(
+                area.x,
+                area.y + 1,
+                area.width,
+                area.height.saturating_sub(2),
+            ),
+            76,
+            height,
+        );
+        let box_ = Rect::new(box_.x, area.y + 2, box_.width, box_.height);
+        let block = overlay(" Find ", t);
+        let inside = block.inner(box_);
+        frame.render_widget(Clear, box_);
+        frame.render_widget(block, box_);
+        let mut lines = vec![
+            Line::from(vec![
+                Span::styled("› ", t.accent),
+                Span::raw(query.clone()),
+                Span::styled("▏", t.accent),
+            ]),
+            Line::styled("─".repeat(usize::from(inside.width)), t.muted),
+        ];
+        let room = usize::from(inside.height).saturating_sub(2);
+        let start = pick.saturating_sub(room.saturating_sub(1));
+        for (i, (entry, hits)) in found.iter().enumerate().skip(start).take(room) {
+            let selected = i == pick;
+            let base = if selected { t.selected() } else { Style::new() };
+            let hint_width = entry.hint.chars().count() + 1;
+            let room = usize::from(inside.width).saturating_sub(hint_width + 2);
+            let mut spans = vec![Span::styled(if selected { "› " } else { "  " }, t.accent)];
+            let mut used = 0;
+            for (n, c) in entry.label.chars().enumerate() {
+                if used + 1 >= room {
+                    spans.push(Span::styled("…", t.muted));
+                    used += 1;
+                    break;
+                }
+                let style = if hits.contains(&n) {
+                    base.patch(t.accent).add_modifier(Modifier::BOLD)
+                } else {
+                    base
+                };
+                spans.push(Span::styled(c.to_string(), style));
+                used += 1;
+            }
+            let gap = usize::from(inside.width).saturating_sub(used + 2 + hint_width);
+            spans.push(Span::raw(" ".repeat(gap)));
+            spans.push(Span::styled(format!(" {}", entry.hint), t.muted));
+            lines.push(Line::from(spans));
+        }
+        if found.is_empty() {
+            lines.push(Line::styled("  Nothing matches", t.muted));
+        }
+        frame.render_widget(Paragraph::new(lines), inside);
     }
 
     /// Notices in the bottom right of the body, newest at the bottom, where

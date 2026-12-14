@@ -692,7 +692,10 @@ fn compact_setup_names_the_next_step_on_one_line() {
         .lines()
         .find(|line| line.contains("LangSpan"))
         .unwrap();
-    assert!(header.contains("Connect agents to this checkout."), "{header}");
+    assert!(
+        header.contains("Connect agents to this checkout."),
+        "{header}"
+    );
     assert!(header.chars().count() <= 58, "{header}");
 }
 

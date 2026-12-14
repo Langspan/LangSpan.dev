@@ -11,8 +11,8 @@ and the retirement of the browser HTTP dashboard.
 ## Watch from a terminal
 
 Run `langspan` in a terminal to watch the local coordinator: what needs
-you, each agent's work as it happens, the landing queue and the delivery
-figures. It reads the coordinator directly and needs no browser. Use
+you, each agent's work as it happens and the landing queue.
+It reads the coordinator directly and needs no browser. Use
 `langspan status --json` for scripts. On a computer with no agent set up yet,
 `langspan` runs the [setup guide](set-up-in-one-command.md#use-the-keyboard-driven-guide)
 first. `langspan live` opens the terminal dashboard directly, set up or not.
@@ -55,6 +55,7 @@ instead of the screen.
 | `↑` `↓` or `j` `k`, `PgUp` `PgDn`, `g` `G` | Select a row or lane. |
 | `Enter` | Inspect it: when it happened, and what the coordinator knows about its file (holds, the agents who touched it, interface notices, refused edits, and messages and notes about it). Wide screens show the inspector beside the list. |
 | `y`, `Y` | Copy the selection's path, session or fix command, or everything the inspector shows, to the clipboard through the terminal (OSC 52; tmux needs `set-clipboard on`). |
+| `:` or `Ctrl-P` | Find any section, row, lane or action by typing a few of its letters. |
 | `/` | Filter the list as you type; `Esc` clears it. |
 | `p` or `Space` | Pause updates to read; again to catch up. The header counts the updates waiting. |
 | `?` | Show every key. `S` then opens setup and `W` the web dashboard. |
@@ -77,11 +78,10 @@ focus the agent waiting for you.
 
 Where the terminal shows 256 or more colors, the section list, the Now
 line, the inspector and anything opened over the screen are filled
-surfaces instead of boxes; the pane the keys move in has a warmer border;
+surfaces instead of boxes; the active pane has a highlighted border;
 the selected row has a quiet background; and a lane with a step in the
 last 15 seconds has a soft sweep across its name. Colors follow what the terminal says it can show: `NO_COLOR` or
-`TERM=dumb` turns them off, `COLORTERM=truecolor` draws the brand colors,
-and 16-color terminals keep their own theme's colors. Every color comes
+`TERM=dumb` turns them off. Accents use the terminal's own colors. Every color comes
 with a mark or a word, so nothing depends on color alone. Set
 `LANGSPAN_NO_ANIMATION` to stop changed rows flashing.
 

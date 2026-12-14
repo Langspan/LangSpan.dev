@@ -18,30 +18,6 @@ pub(super) fn unicode() -> bool {
         })
 }
 
-/// The coral foreground escape sequence, at the colour depth the terminal
-/// says it has.
-fn coral() -> &'static str {
-    match depth() {
-        Depth::True => "\x1b[38;2;216;120;89m",
-        Depth::Indexed => "\x1b[38;5;173m",
-        Depth::Sixteen => "\x1b[33m",
-    }
-}
-
-enum Depth {
-    True,
-    Indexed,
-    Sixteen,
-}
-
-fn depth() -> Depth {
-    match env::var("COLORTERM").as_deref() {
-        Ok("truecolor" | "24bit") => Depth::True,
-        _ if env::var("TERM").is_ok_and(|term| term.contains("256color")) => Depth::Indexed,
-        _ => Depth::Sixteen,
-    }
-}
-
 /// A glyph and its ASCII stand-in, chosen once by locale. The word next to a
 /// glyph always carries the meaning; the glyph only helps the eye.
 pub(super) fn glyph(unicode_form: &'static str, ascii_form: &'static str) -> &'static str {
@@ -82,11 +58,7 @@ pub(super) fn room_for_mark() -> bool {
 }
 
 pub(super) fn primary(label: &str) -> String {
-    if colors() {
-        format!("{}{label}\x1b[0m", coral())
-    } else {
-        label.to_owned()
-    }
+    painted(label, "36")
 }
 
 pub(super) fn status(label: &str) -> String {

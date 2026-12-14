@@ -90,7 +90,7 @@ fn start_picker_offers_codex_and_agy_for_member_and_lead() {
 
 #[cfg(unix)]
 #[test]
-fn start_a_swarm_from_home_or_the_keyboard_and_cancel_before_launch() {
+fn start_a_swarm_from_home_or_palette_and_cancel_before_launch() {
     let mut view = View::default();
     view.update(Ok(Live::default()));
     assert!(screen(&mut view, 80, 24).contains("Start a swarm"));
@@ -104,7 +104,11 @@ fn start_a_swarm_from_home_or_the_keyboard_and_cancel_before_launch() {
     assert!(!press(&mut view, KeyCode::Esc));
     assert!(view.destination.is_none());
     press(&mut view, KeyCode::Char('4'));
-    press(&mut view, KeyCode::Char('n'));
+    press(&mut view, KeyCode::Char(':'));
+    for c in "start a swarm".chars() {
+        press(&mut view, KeyCode::Char(c));
+    }
+    press(&mut view, KeyCode::Enter);
     assert!(screen(&mut view, 80, 24).contains("How far: until checks pass"));
     assert!(press(&mut view, KeyCode::Enter));
     assert!(view.destination.is_some());
@@ -309,6 +313,41 @@ fn y_copies_the_fix_and_the_inspector_shows_what_the_coordinator_knows() {
     press(&mut view, KeyCode::Esc);
     press(&mut view, KeyCode::Char('m'));
     assert_eq!(view.effects.last(), Some(&Effect::Mouse(true)));
+}
+
+#[test]
+fn the_palette_finds_sections_rows_and_actions() {
+    let mut view = View::default();
+    let mut data = snapshot(&[("h", "src/queue.rs · held by codex b")]);
+    data.lanes.push(Lane {
+        session: "codex.b".into(),
+        name: "fix/queue".into(),
+        agent: "Codex".into(),
+        cards: vec![],
+    });
+    view.update(Ok(data));
+    press(&mut view, KeyCode::Char(':'));
+    for c in "lanes".chars() {
+        press(&mut view, KeyCode::Char(c));
+    }
+    assert!(screen(&mut view, 100, 30).contains("Go to Lanes"));
+    press(&mut view, KeyCode::Enter);
+    assert_eq!(view.section, LANES);
+    view.key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL));
+    for c in "queue.rs".chars() {
+        press(&mut view, KeyCode::Char(c));
+    }
+    press(&mut view, KeyCode::Enter);
+    assert_eq!((view.section, view.selection), (3, 0));
+    press(&mut view, KeyCode::Char(':'));
+    for c in "pause".chars() {
+        press(&mut view, KeyCode::Char(c));
+    }
+    press(&mut view, KeyCode::Enter);
+    assert!(view.paused);
+    press(&mut view, KeyCode::Char(':'));
+    press(&mut view, KeyCode::Esc);
+    assert!(matches!(view.mode, Mode::Browse));
 }
 
 #[test]

@@ -13,7 +13,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-fn sweep(text: &str, from: [u8; 3], to: [u8; 3], now_ms: u64) -> Vec<Span<'static>> {
+fn sweep(text: &str, now_ms: u64) -> Vec<Span<'static>> {
     let count = text.chars().count().max(1) as f64;
     let phase = (now_ms % 2000) as f64 / 2000.0;
     let centre = phase * (count + 12.0) - 6.0;
@@ -22,13 +22,8 @@ fn sweep(text: &str, from: [u8; 3], to: [u8; 3], now_ms: u64) -> Vec<Span<'stati
         .map(|(i, c)| {
             let distance = (i as f64 - centre).abs();
             let glow = (1.0 - distance / 6.0).clamp(0.0, 1.0);
-            let mix =
-                |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * glow).round() as u8;
-            let colour = Color::Rgb(
-                mix(from[0], to[0]),
-                mix(from[1], to[1]),
-                mix(from[2], to[2]),
-            );
+            let shade = (130.0 + 90.0 * glow).round() as u8;
+            let colour = Color::Rgb(shade, shade, shade);
             Span::styled(c.to_string(), Style::new().fg(colour))
         })
         .collect()
@@ -265,12 +260,7 @@ pub(super) fn draw(
             .last()
             .is_some_and(|c| now_ms.saturating_sub(c.last_ms) <= WORKING_MS);
         if working && !current && t.blend {
-            spans.extend(sweep(
-                &label,
-                [232, 230, 224],
-                [216, 120, 89],
-                crate::store::wall_now_ms(),
-            ));
+            spans.extend(sweep(&label, crate::store::wall_now_ms()));
         } else {
             spans.push(Span::styled(label, style));
         }
