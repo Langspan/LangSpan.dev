@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::{Arc, LazyLock},
     time::{Duration, Instant},
 };
 
@@ -267,13 +267,42 @@ pub struct HostStatus {
     pub connected: [bool; 5],
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) type CoordinatorProbe =
+    Arc<dyn Fn(&Path) -> crate::ipc::autostart::Outcome + Send + Sync>;
+pub(crate) type VerifyHook = Arc<dyn Fn(usize) + Send + Sync>;
+pub(crate) type SwarmLaunchFn = Arc<dyn Fn(&SwarmLaunch) -> Result<(), String> + Send + Sync>;
+
+#[derive(Clone)]
 pub struct SetupTarget {
     pub home: PathBuf,
     pub state_dir: PathBuf,
     pub explicit_home: bool,
     pub start_coordinator: bool,
+    pub(crate) coordinator_probe: Option<CoordinatorProbe>,
+    pub(crate) verify_hook: Option<VerifyHook>,
 }
+
+impl std::fmt::Debug for SetupTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SetupTarget")
+            .field("home", &self.home)
+            .field("state_dir", &self.state_dir)
+            .field("explicit_home", &self.explicit_home)
+            .field("start_coordinator", &self.start_coordinator)
+            .finish()
+    }
+}
+
+impl PartialEq for SetupTarget {
+    fn eq(&self, other: &Self) -> bool {
+        self.home == other.home
+            && self.state_dir == other.state_dir
+            && self.explicit_home == other.explicit_home
+            && self.start_coordinator == other.start_coordinator
+    }
+}
+
+impl Eq for SetupTarget {}
 
 impl SetupTarget {
     pub fn for_home(home: &UserHome, state_dir: &Path) -> Self {
@@ -282,6 +311,8 @@ impl SetupTarget {
             state_dir: state_dir.to_path_buf(),
             explicit_home: home.explicit(),
             start_coordinator: true,
+            coordinator_probe: None,
+            verify_hook: None,
         }
     }
 
@@ -356,6 +387,14 @@ impl SwarmLaunch {
         })?;
         let _ = crate::swarm::save_choice(state_dir, &choice);
         Ok(launched)
+    }
+
+    pub(crate) fn goal_message_request(
+        &self,
+        _workspace_id: &str,
+        _swarm_id: &str,
+    ) -> Option<crate::protocol::Request> {
+        None
     }
 }
 
@@ -450,20 +489,28 @@ fn verify_tool(tool: usize, target: &SetupTarget) -> Result<(), crate::Error> {
     }
     crate::ipc::autostart::check_state_dir(&state_dir)?;
     crate::ipc::autostart::prepare_state_dir(&state_dir)?;
+    if let Some(hook) = &target.verify_hook {
+        hook(tool);
+    }
     if target.start_coordinator {
         let probe = Instant::now() + Duration::from_millis(200);
         if !crate::ipc::client::accepts(&state_dir, probe) {
-            let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
-            let service =
-                !target.explicit_home && crate::install::service::installed_for(&home, &state_dir);
-            let deadline = Instant::now() + Duration::from_secs(5);
-            match crate::ipc::autostart::ensure(
-                &state_dir,
-                &executable,
-                target.explicit_home.then_some(home.home.as_path()),
-                service,
-                deadline,
-            ) {
+            let outcome = if let Some(custom) = &target.coordinator_probe {
+                custom(&state_dir)
+            } else {
+                let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
+                let service = !target.explicit_home
+                    && crate::install::service::installed_for(&home, &state_dir);
+                let deadline = Instant::now() + Duration::from_secs(5);
+                crate::ipc::autostart::ensure(
+                    &state_dir,
+                    &executable,
+                    target.explicit_home.then_some(home.home.as_path()),
+                    service,
+                    deadline,
+                )
+            };
+            match outcome {
                 crate::ipc::autostart::Outcome::Running
                 | crate::ipc::autostart::Outcome::Started { ready: true, .. }
                 | crate::ipc::autostart::Outcome::Skipped(_) => {}
@@ -532,8 +579,16 @@ impl App {
     pub fn from_env() -> Self {
         let no_animation = std::env::var("LANGSPAN_NO_ANIMATION").ok();
         let no_color = std::env::var("NO_COLOR").ok();
-        let app = Self::with_env(no_animation.as_deref(), no_color.as_deref());
-        match UserHome::new(None) {
+        Self::from_env_with(no_animation.as_deref(), no_color.as_deref(), UserHome::new(None))
+    }
+
+    pub(crate) fn from_env_with(
+        no_animation: Option<&str>,
+        no_color: Option<&str>,
+        home: Result<UserHome, crate::Error>,
+    ) -> Self {
+        let app = Self::with_env(no_animation, no_color);
+        match home {
             Ok(home) => {
                 let state_dir = home.state_dir(None);
                 app.with_home(&home, &state_dir)
@@ -578,6 +633,31 @@ impl App {
             target.start_coordinator = false;
         }
         self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_coordinator_probe(mut self, probe: CoordinatorProbe) -> Self {
+        if let Some(target) = self.setup_target.as_mut() {
+            target.coordinator_probe = Some(probe);
+        }
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_verify_hook(mut self, hook: VerifyHook) -> Self {
+        if let Some(target) = self.setup_target.as_mut() {
+            target.verify_hook = Some(hook);
+        }
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_launcher(self, _launcher: SwarmLaunchFn) -> Self {
+        self
+    }
+
+    pub(crate) fn launch_error(&self) -> Option<&str> {
+        None
     }
 
     pub fn take_launch(&mut self) -> Option<SwarmLaunch> {

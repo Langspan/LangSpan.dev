@@ -332,3 +332,376 @@ fn grok_build_detects_and_connects_through_native_hooks_path() {
     assert!(home_dir.join(".grok/hooks/langspan.json").is_file());
     assert_plain(&screen(&app, 80, 24));
 }
+
+fn public_screen(app: &App, width: u16, height: u16) -> String {
+    draw(width, height, |frame| super::render(frame, app))
+}
+
+#[test]
+fn enter_in_new_swarm_delivers_goal_and_counts_to_launcher_exactly_once() {
+    use std::sync::{Arc, Mutex};
+
+    let launched: Arc<Mutex<Vec<SwarmLaunch>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&launched);
+    let mut app = App::default()
+        .with_hosts(HostStatus {
+            detected: [true, true, false, false, false],
+            connected: [true, true, false, false, false],
+        })
+        .with_launcher(Arc::new(move |req| {
+            sink.lock().expect("lock").push(req.clone());
+            Ok(())
+        }));
+
+    assert!(!app.handle_key(KeyCode::Char('n')));
+    for ch in "Ship faster checks".chars() {
+        assert!(!app.handle_key(KeyCode::Char(ch)));
+    }
+    assert!(!app.handle_key(KeyCode::Down));
+    assert!(!app.handle_key(KeyCode::Right));
+    assert!(!app.handle_key(KeyCode::Enter));
+
+    assert!(app.new_swarm.is_none());
+    let recorded = launched.lock().expect("lock").clone();
+    assert_eq!(
+        recorded,
+        vec![SwarmLaunch {
+            goal: "Ship faster checks".into(),
+            agents: vec![(0, 1), (1, 2)],
+        }]
+    );
+
+    app.on_tick();
+    app.on_tick();
+    assert_eq!(launched.lock().expect("lock").len(), 1);
+
+    let req = recorded[0]
+        .goal_message_request("ws-1", "s1234")
+        .expect("goal message request");
+    let mut state = langspan_core::State::default();
+    let reg = langspan_core::Command::WorkspaceRegister {
+        workspace_id: "ws-1".into(),
+        root: "/repo".into(),
+    };
+    let decision = langspan_core::decide(&state, &reg, "r-ws", 100);
+    for event in &decision.events {
+        langspan_core::apply(&mut state, event).expect("apply register");
+    }
+    let decision = langspan_core::decide(&state, &req.command, &req.request_id, 200);
+    assert!(
+        !matches!(decision.outcome, langspan_core::Outcome::Error { .. }),
+        "{:?}",
+        decision.outcome
+    );
+    for event in &decision.events {
+        langspan_core::apply(&mut state, event).expect("apply goal");
+    }
+    let messages = state.messages().get("ws-1").expect("workspace messages");
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].text, "Ship faster checks");
+    assert_eq!(messages[0].from, None);
+}
+
+#[test]
+fn new_swarm_validates_launch_capability_and_max_four_agents_without_losing_goal() {
+    use std::sync::{Arc, Mutex};
+
+    let launched: Arc<Mutex<Vec<SwarmLaunch>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&launched);
+    let mut with_cursor = App::default()
+        .with_hosts(HostStatus {
+            detected: [true, false, false, false, true],
+            connected: [true, false, false, false, true],
+        })
+        .with_launcher(Arc::clone(&sink).into_launcher());
+    assert!(!with_cursor.handle_key(KeyCode::Char('n')));
+    assert_eq!(
+        with_cursor.new_swarm.as_ref().expect("dialog").agents,
+        vec![(0, 1)],
+        "Cursor must not be given a default count of 1"
+    );
+
+    let mut direct_cursor = App::default().with_launcher(Arc::clone(&sink).into_launcher());
+    direct_cursor.new_swarm = Some(super::new_swarm::NewSwarm::new([
+        false, false, false, false, true,
+    ]));
+    for ch in "Keep this goal".chars() {
+        assert!(!direct_cursor.handle_key(KeyCode::Char(ch)));
+    }
+    assert!(!direct_cursor.handle_key(KeyCode::Enter));
+    let dialog = direct_cursor
+        .new_swarm
+        .as_ref()
+        .expect("dialog stays open for unsupported host");
+    assert_eq!(dialog.goal, "Keep this goal");
+    assert!(direct_cursor.launch_error().is_some());
+    assert!(launched.lock().expect("lock").is_empty());
+    assert_plain(&screen(&direct_cursor, 80, 24));
+
+    let mut over_limit = App::default()
+        .with_hosts(HostStatus {
+            detected: [true, true, false, false, false],
+            connected: [true, true, false, false, false],
+        })
+        .with_launcher(sink.into_launcher());
+    assert!(!over_limit.handle_key(KeyCode::Char('n')));
+    for ch in "Fix flaky tests".chars() {
+        assert!(!over_limit.handle_key(KeyCode::Char(ch)));
+    }
+    assert!(!over_limit.handle_key(KeyCode::Right));
+    assert!(!over_limit.handle_key(KeyCode::Right));
+    assert!(!over_limit.handle_key(KeyCode::Down));
+    assert!(!over_limit.handle_key(KeyCode::Right));
+    assert!(!over_limit.handle_key(KeyCode::Enter));
+
+    let dialog = over_limit
+        .new_swarm
+        .as_ref()
+        .expect("dialog stays open when total exceeds 4");
+    assert_eq!(dialog.goal, "Fix flaky tests");
+    assert!(over_limit.launch_error().is_some());
+    assert!(launched.lock().expect("lock").is_empty());
+    let err_screen = screen(&over_limit, 80, 24);
+    assert!(err_screen.contains('4'), "{err_screen}");
+    assert_plain(&err_screen);
+
+    assert!(!over_limit.handle_key(KeyCode::Left));
+    assert!(!over_limit.handle_key(KeyCode::Enter));
+    assert!(over_limit.new_swarm.is_none());
+    assert!(over_limit.launch_error().is_none());
+    assert_eq!(
+        *launched.lock().expect("lock"),
+        vec![SwarmLaunch {
+            goal: "Fix flaky tests".into(),
+            agents: vec![(0, 3), (1, 1)],
+        }]
+    );
+}
+
+trait IntoLauncher {
+    fn into_launcher(self) -> super::model::SwarmLaunchFn;
+}
+
+impl IntoLauncher for std::sync::Arc<std::sync::Mutex<Vec<SwarmLaunch>>> {
+    fn into_launcher(self) -> super::model::SwarmLaunchFn {
+        std::sync::Arc::new(move |req| {
+            self.lock().expect("lock").push(req.clone());
+            Ok(())
+        })
+    }
+}
+
+#[test]
+fn skipped_coordinator_autostart_does_not_confirm_ready_and_shows_reason() {
+    use std::sync::Arc;
+
+    let dir = TempDir::new("skip-coord");
+    let home_dir = dir.path().join("h");
+    let state_dir = dir.path().join("s");
+    fs::create_dir_all(home_dir.join(".codex")).expect("create codex dir");
+    let home = UserHome::new(Some(home_dir)).expect("explicit home");
+
+    let mut app = App::with_env(Some("1"), None)
+        .with_home(&home, &state_dir)
+        .with_coordinator_probe(Arc::new(|_| {
+            crate::ipc::autostart::Outcome::Skipped("disabled")
+        }));
+
+    assert!(!app.handle_key(KeyCode::Enter));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        app.on_tick();
+        if app.setup_error.is_some()
+            || app
+                .onboarding
+                .as_ref()
+                .is_some_and(|setup| setup.phase == Phase::Done)
+        {
+            break;
+        }
+        std::thread::yield_now();
+    }
+
+    assert_eq!(
+        app.onboarding.as_ref().expect("onboarding stays open").phase,
+        Phase::Connecting
+    );
+    assert!(!app.connected[1]);
+    let error = app.setup_error.as_deref().expect("skipped reason recorded");
+    assert!(
+        error.contains("disabled") || error.contains("LANGSPAN_AUTOSTART"),
+        "expected unavailable reason, got: {error}"
+    );
+    let shown = screen(&app, 80, 24);
+    assert!(
+        shown.contains("Codex          ✓ Connected  ○ Ready"),
+        "{shown}"
+    );
+    assert!(!shown.contains("✓ Ready"), "{shown}");
+}
+
+#[test]
+fn onboarding_verification_runs_off_input_loop_and_esc_cancels_immediately() {
+    use std::{
+        sync::{Arc, mpsc},
+        time::{Duration, Instant},
+    };
+
+    let dir = TempDir::new("nonblock");
+    let home_dir = dir.path().join("h");
+    let state_dir = dir.path().join("s");
+    fs::create_dir_all(home_dir.join(".codex")).expect("create codex dir");
+    let home = UserHome::new(Some(home_dir)).expect("explicit home");
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = std::sync::Mutex::new(release_rx);
+    let mut app = App::with_env(Some("1"), None)
+        .with_home(&home, &state_dir)
+        .without_coordinator()
+        .with_verify_hook(Arc::new(move |_| {
+            let _ = entered_tx.send(());
+            let _ = release_rx
+                .lock()
+                .expect("lock")
+                .recv_timeout(Duration::from_millis(350));
+        }));
+
+    assert!(!app.handle_key(KeyCode::Enter));
+
+    let tick_start = Instant::now();
+    app.on_tick();
+    let first_tick = tick_start.elapsed();
+    let _ = entered_rx.recv_timeout(Duration::from_millis(500));
+
+    let second_start = Instant::now();
+    app.on_tick();
+    let second_tick = second_start.elapsed();
+    assert!(
+        first_tick < Duration::from_millis(150) && second_tick < Duration::from_millis(150),
+        "on_tick blocked on verification: first={first_tick:?} second={second_tick:?}"
+    );
+
+    let esc_start = Instant::now();
+    assert!(!app.handle_key(KeyCode::Esc));
+    assert!(esc_start.elapsed() < Duration::from_millis(150));
+    assert!(app.onboarding.is_none());
+    assert_eq!(app.layout, 0);
+
+    let _ = release_tx.send(());
+}
+
+#[test]
+fn no_animation_keeps_onboarding_spinner_still_while_setup_completes() {
+    use std::{
+        sync::{Arc, mpsc},
+        time::{Duration, Instant},
+    };
+
+    let dir = TempDir::new("still-spin");
+    let home_dir = dir.path().join("h");
+    let state_dir = dir.path().join("s");
+    fs::create_dir_all(home_dir.join(".codex")).expect("create codex dir");
+    let home = UserHome::new(Some(home_dir)).expect("explicit home");
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = std::sync::Mutex::new(release_rx);
+    let mut app = App::with_env(Some("1"), None)
+        .with_home(&home, &state_dir)
+        .without_coordinator()
+        .with_verify_hook(Arc::new(move |_| {
+            let _ = entered_tx.send(());
+            let _ = release_rx
+                .lock()
+                .expect("lock")
+                .recv_timeout(Duration::from_secs(5));
+        }));
+
+    assert!(!app.handle_key(KeyCode::Enter));
+    let _ = entered_rx.recv_timeout(Duration::from_millis(500));
+    let before = screen(&app, 80, 24);
+    let frame_before = app.onboarding.as_ref().expect("onboarding").frame;
+
+    for _ in 0..4 {
+        app.on_tick();
+        assert_eq!(
+            app.onboarding.as_ref().expect("onboarding").frame,
+            frame_before,
+            "spinner frame must stay still when LANGSPAN_NO_ANIMATION=1"
+        );
+        assert_eq!(
+            screen(&app, 80, 24),
+            before,
+            "spinner glyph must stay still when LANGSPAN_NO_ANIMATION=1"
+        );
+    }
+
+    let _ = release_tx.send(());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        app.on_tick();
+        if app
+            .onboarding
+            .as_ref()
+            .is_some_and(|setup| setup.phase == Phase::Done)
+        {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        app.onboarding.as_ref().expect("onboarding").phase,
+        Phase::Done
+    );
+    assert!(app.connected[1]);
+}
+
+#[test]
+fn public_tui_render_shows_new_swarm_footer_on_progress_and_map() {
+    let mut app = App::default();
+    for (tab_key, expected_layout) in [(KeyCode::Char('1'), 0), (KeyCode::Char('2'), 1)] {
+        assert!(!app.handle_key(tab_key));
+        assert_eq!(app.layout, expected_layout);
+        for (width, height) in [(80, 24), (120, 36)] {
+            let text = public_screen(&app, width, height);
+            assert!(
+                text.contains("n new swarm"),
+                "public tui::render missing footer hint on layout {expected_layout} at {width}x{height}:\n{text}"
+            );
+            assert_plain(&text);
+        }
+    }
+}
+
+#[test]
+fn home_resolution_failure_surfaces_error_and_keeps_tools_unavailable() {
+    let mut app = App::from_env_with(
+        Some("1"),
+        None,
+        Err("choose --home; HOME is not set".into()),
+    );
+    assert_eq!(app.connected, [false; 5]);
+    assert!(app.onboarding.is_some());
+    let error = app
+        .setup_error
+        .as_deref()
+        .expect("home detection error surfaced");
+    assert!(error.contains("HOME is not set"), "{error}");
+
+    for rendered in [screen(&app, 80, 24), public_screen(&app, 80, 24)] {
+        assert!(rendered.contains("No AI coding tools found."), "{rendered}");
+        assert!(rendered.contains("HOME is not set"), "{rendered}");
+    }
+
+    assert!(!app.handle_key(KeyCode::Esc));
+    assert!(!app.handle_key(KeyCode::Char('n')));
+    assert!(
+        app.new_swarm
+            .as_ref()
+            .expect("dialog open")
+            .agents
+            .is_empty(),
+        "unverified tools must stay unavailable"
+    );
+}
