@@ -859,6 +859,38 @@ Landed 050db4eafc9a245942489bb61324569bd2eb6db4 on origin/trunk, on check lsh1-c
 LANDED 050db4eafc9a245942489bb61324569bd2eb6db4 on origin/trunk: 1 commit(s), the gate passed on exactly its tree.
 ```
 
+## Ship commits and open a pull request
+
+When the repository merges through pull requests instead of pushing directly to
+an integration branch, ship your `commit --mine` commits to a pull-request
+branch without touching the shared checkout and open or update its pull request
+in one command:
+
+```sh
+langspan ship BRANCH COMMIT... --pr --title TEXT --body-file FILE [--base BRANCH] [--remote NAME] [--root DIR] [--json]
+```
+
+After cherry-picking `COMMIT...` onto `REMOTE/BRANCH` (or the default branch
+when `BRANCH` is new) and pushing a fast-forward, `--pr` looks up an open
+same-repository pull request for `BRANCH` targeting `--base` (default: the
+remote's default branch) on GitHub through `gh`, ignoring fork pull requests
+with the same branch name. If one is open, it updates its title and body with
+`gh pr edit`; otherwise it opens one with `gh pr create`. It prints the pull
+request number and URL and never merges. Every `gh` call names the host from
+`REMOTE`'s URL (`gh api --hostname HOST`, `-R HOST/OWNER/REPO`), so an ambient
+`GH_HOST` for another GitHub installation cannot redirect the lookup or edit.
+
+With `--json`, the result includes a `pr` object with `number`, `url`, and
+`action` (`created` or `updated`). Before pushing, `ship --pr` checks that
+`REMOTE`'s fetch and effective push URLs target the same GitHub repository and
+refuses split fetch/push remotes or multiple push URLs. On a non-GitHub remote,
+when `gh` is missing from `PATH`, or when `gh` exits non-zero, `ship --pr` exits
+1 with the same diagnostic messages as `promote`; if `gh` fails after the push
+succeeded, the error names the pushed branch and commit so rerunning the same
+command opens or updates the pull request without pushing again. See
+[Ship your commits to a pull-request branch](commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch)
+for push, conflict and `--sync` details.
+
 ## Promote the integration branch with one pull request
 
 ```sh

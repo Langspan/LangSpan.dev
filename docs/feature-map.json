@@ -258,7 +258,7 @@
           "name": "Teammates on other machines",
           "status": "released",
           "summary": "Publish this workspace's work summary to teammates through the Git remote and receive theirs, without pushing source.",
-          "where": ["`langspan remote enable|disable|outbox|sent WORKSPACE`", "teammates in briefings and on the dashboard"],
+          "where": ["`langspan remote enable|disable|outbox|sent WORKSPACE`", "teammates in briefings"],
           "commands": ["remote"],
           "modules": ["src/git/remote.rs", "crates/langspan-core/src/remote.rs"],
           "docs": ["docs/usage/share-context-through-a-git-remote.md"],
@@ -463,7 +463,7 @@
           "modules": ["src/cli/live/palette.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
           "tests": ["src/cli/live/tests.rs"],
-          "verify": "in langspan live press : and type val; Enter opens the Value section"
+          "verify": "in langspan live press : and type lanes; Enter opens the Lanes section"
         },
         {
           "id": "web-dashboard",
@@ -500,19 +500,6 @@
           "docs": ["docs/usage/the-day-so-far.md"],
           "tests": ["tests/today.rs"],
           "verify": "langspan today"
-        },
-        {
-          "id": "ember",
-          "name": "Ember",
-          "status": "on trunk",
-          "issue": 1150,
-          "summary": "The mascot on the home screen and in the run view, whose pose carries the run's state; `LANGSPAN_NO_ANIMATION` keeps it still.",
-          "where": ["the home screen of bare `langspan`", "the swarm's run view"],
-          "commands": [],
-          "modules": ["src/cli/ember.rs"],
-          "docs": ["docs/usage/start-a-swarm.md"],
-          "tests": ["src/cli/ember.rs"],
-          "verify": "LANGSPAN_NO_ANIMATION=1 langspan in tmux; capture-pane shows Ember still"
         }
       ]
     },
@@ -585,11 +572,11 @@
           "id": "ship-and-catch-up",
           "name": "Ship and catch up",
           "status": "released",
-          "summary": "Put your own commits on a pull-request branch without touching your checkout, and bring your checkout up to date file by file.",
-          "where": ["`langspan ship BRANCH COMMIT...`", "`langspan ship BRANCH --sync`", "`langspan catch-up`"],
+          "summary": "Put your own commits on a pull-request branch without touching your checkout, optionally open or update its pull request through gh, and bring your checkout up to date file by file.",
+          "where": ["`langspan ship BRANCH COMMIT...`", "`langspan ship BRANCH COMMIT... --pr --title TEXT --body-file FILE`", "`langspan ship BRANCH --sync`", "`langspan catch-up`"],
           "commands": ["ship", "catch-up"],
-          "modules": ["src/checks/integrate/ship.rs", "src/checks/integrate/catch_up.rs"],
-          "docs": ["docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch", "docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch"],
+          "modules": ["src/checks/integrate/ship.rs", "src/checks/integrate/ship_pr.rs", "src/checks/integrate/catch_up.rs"],
+          "docs": ["docs/usage/commits-in-a-shared-checkout.md#ship-your-commits-to-a-pull-request-branch", "docs/usage/checks-and-landing.md#ship-commits-and-open-a-pull-request", "docs/usage/commits-in-a-shared-checkout.md#keep-the-checkout-current-with-the-integration-branch"],
           "tests": ["tests/ship.rs", "tests/catch_up.rs"],
           "verify": "langspan catch-up reports each file taken or merged, or the conflict, and exits 1 on a conflict"
         },
@@ -623,19 +610,6 @@
       "name": "Product value",
       "summary": "Measure throughput, rework and cost, and keep the delivery evidence.",
       "features": [
-        {
-          "id": "value-view",
-          "name": "Value view",
-          "status": "released",
-          "summary": "What each release delivered, DORA's four keys, the work mix, the backlog, what LangSpan did between agents and the landing queue.",
-          "where": ["Live terminal: Value (`8`)"],
-          "commands": [],
-          "live_sections": ["Value"],
-          "modules": ["src/person/value/mod.rs", "src/person/value", "src/cli/live/value.rs", "src/cli/live/value_detail.rs"],
-          "docs": ["docs/concepts/value-view.md", "docs/usage/the-live-dashboard.md#value", "docs/usage/value-first-delivery.md"],
-          "tests": ["src/cli/live/tests.rs"],
-          "verify": "in langspan live press 8 to open the Value section"
-        },
         {
           "id": "coordination-report",
           "name": "Coordination report",

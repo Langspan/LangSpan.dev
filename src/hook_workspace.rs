@@ -121,7 +121,7 @@ fn resolve_user_event(
     deadline: HookDeadline,
     event: Option<&str>,
 ) -> Result<Config, Reply> {
-    let root = user_event_root(config.vendor, cwd, deadline.by, event)?;
+    let root = user_event_root(config.vendor, cwd, deadline.by, event, !config.native_grok)?;
     let mut resolved = config.clone();
     resolved.workspace_id =
         adopted_workspace_id(config, &root, deadline).unwrap_or_else(|| user_workspace_id(&root));
@@ -134,7 +134,7 @@ pub(crate) fn user_hook_root(
     cwd: Option<&str>,
     deadline: Instant,
 ) -> Result<PathBuf, Reply> {
-    user_event_root(vendor, cwd, deadline, None)
+    user_event_root(vendor, cwd, deadline, None, true)
 }
 
 fn user_event_root(
@@ -142,6 +142,7 @@ fn user_event_root(
     cwd: Option<&str>,
     deadline: Instant,
     event: Option<&str>,
+    defer: bool,
 ) -> Result<PathBuf, Reply> {
     let cwd = cwd
         .filter(|cwd| !cwd.is_empty())
@@ -161,7 +162,7 @@ fn user_event_root(
             )));
         }
     };
-    if let Some(file) = project_install(vendor, &cwd, &git, event)? {
+    if defer && let Some(file) = project_install(vendor, &cwd, &git, event)? {
         return Err(Reply::none(
             "deferred_to_project",
             format!(

@@ -8,6 +8,8 @@
 
 #[path = "support/golden.rs"]
 mod golden;
+#[path = "swarm_hook/grok_native.rs"]
+mod grok_native;
 #[path = "swarm_hook/lead_edit.rs"]
 mod lead_edit;
 mod support;

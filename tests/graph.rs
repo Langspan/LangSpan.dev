@@ -6467,3 +6467,161 @@ fn a_bad_plan_is_refused_with_what_to_fix() {
     let reply: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(reply["outcome"]["code"], "invalid_request", "{text}");
 }
+
+fn graph_row_count(state_dir: &Path, workspace_id: &str) -> i64 {
+    let conn = rusqlite::Connection::open_with_flags(
+        state_dir.join("graph.sqlite3"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    let mut total = 0i64;
+    for table in [
+        "roots",
+        "files",
+        "unread",
+        "scan_summary",
+        "symbols",
+        "refs",
+        "imports",
+        "baselines",
+        "calls",
+        "inflight_files",
+        "inflight",
+        "retries",
+        "passes",
+    ] {
+        let count: i64 = conn
+            .query_row(
+                &format!("SELECT COUNT(*) FROM {table} WHERE workspace_id = ?1"),
+                [workspace_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        total += count;
+    }
+    total
+}
+
+fn add_indexed_worktree(w: &World, workspace_id: &str, branch: &str, dir_name: &str) -> PathBuf {
+    let wt = w.base.join(dir_name);
+    git(
+        &w.work(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            branch,
+            wt.to_str().unwrap(),
+        ],
+    );
+    let (code, text) = w.cli(&[
+        "workspace",
+        "add",
+        workspace_id,
+        wt.to_str().unwrap(),
+        "--request-id",
+        &format!("ws-{workspace_id}"),
+    ]);
+    assert_eq!(code, 0, "{text}");
+    support::wait_for("the worktree workspace to be indexed", WAIT, || {
+        let (code, text) = w.cli(&["graph", "symbol", workspace_id, "upload", "--json"]);
+        if code != 0 {
+            return Err(text);
+        }
+        let outcome = serde_json::from_str::<Value>(&text).unwrap()["outcome"].clone();
+        if outcome["coverage"]["current_files"] == 3 {
+            Ok(())
+        } else {
+            Err(outcome.to_string())
+        }
+    });
+    wt
+}
+
+#[test]
+fn removing_a_workspace_prunes_its_graph_rows_while_keeping_other_workspaces() {
+    let w = World::new();
+    w.wait_for("app indexed", "symbol", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let _wt = add_indexed_worktree(&w, "ephemeral", "ephemeral", "wt-unregister");
+    let state = w.base.join("state");
+    assert!(graph_row_count(&state, "app") > 0);
+    assert!(graph_row_count(&state, "ephemeral") > 0);
+
+    let (code, text) = w.cli(&[
+        "workspace",
+        "remove",
+        "ephemeral",
+        "--apply",
+        "--request-id",
+        "rm-ephemeral",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    support::wait_for(
+        "unregistered workspace rows to be pruned",
+        Duration::from_secs(10),
+        || {
+            let rows = graph_row_count(&state, "ephemeral");
+            if rows == 0 {
+                Ok(())
+            } else {
+                Err(format!("ephemeral still has {rows} rows in graph.sqlite3"))
+            }
+        },
+    );
+    assert!(graph_row_count(&state, "app") > 0);
+
+    let (code, text) = w.cli(&[
+        "workspace",
+        "remove",
+        "app",
+        "--apply",
+        "--request-id",
+        "rm-app",
+    ]);
+    assert_eq!(code, 0, "{text}");
+    support::wait_for(
+        "last unregistered workspace rows to be pruned",
+        Duration::from_secs(10),
+        || {
+            let rows = graph_row_count(&state, "app");
+            if rows == 0 {
+                Ok(())
+            } else {
+                Err(format!("app still has {rows} rows in graph.sqlite3"))
+            }
+        },
+    );
+}
+
+#[test]
+fn removing_a_worktree_directory_prunes_its_graph_rows() {
+    let w = World::new();
+    w.wait_for("app indexed", "symbol", "upload", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let wt = add_indexed_worktree(&w, "ephemeral", "ephemeral-wt", "wt-removed");
+    let state = w.base.join("state");
+    assert!(graph_row_count(&state, "app") > 0);
+    assert!(graph_row_count(&state, "ephemeral") > 0);
+
+    git(
+        &w.work(),
+        &["worktree", "remove", "--force", wt.to_str().unwrap()],
+    );
+    support::wait_for(
+        "removed worktree rows to be pruned",
+        Duration::from_secs(10),
+        || {
+            let rows = graph_row_count(&state, "ephemeral");
+            if rows == 0 {
+                Ok(())
+            } else {
+                Err(format!("ephemeral still has {rows} rows in graph.sqlite3"))
+            }
+        },
+    );
+    assert!(graph_row_count(&state, "app") > 0);
+}

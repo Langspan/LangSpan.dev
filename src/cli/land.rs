@@ -814,6 +814,60 @@ fn print_promotion(promotion: &langspan::checks::landing::promote::Promotion) {
     }
 }
 
+fn read_ship_pr(
+    sync: bool,
+    options: &mut BTreeMap<String, String>,
+) -> Result<Option<(String, String, Option<String>)>, langspan::Error> {
+    use std::io::Read;
+    const MAX_BODY_BYTES: u64 = 1 << 20;
+    let open_pr = options.remove("--pr").is_some();
+    let title = options.remove("--title");
+    let body_file = options.remove("--body-file");
+    let base = options.remove("--base");
+    let has_pr_option = open_pr || title.is_some() || body_file.is_some() || base.is_some();
+    if sync && has_pr_option {
+        return Err(
+            "ship --sync does not open or update a pull request; omit --pr, --title, --body-file and --base"
+                .into(),
+        );
+    }
+    if !open_pr {
+        if has_pr_option {
+            return Err("--title, --body-file and --base require --pr".into());
+        }
+        return Ok(None);
+    }
+    let title = title.ok_or("ship --pr requires --title TEXT")?;
+    if title.trim().is_empty() {
+        return Err("--title must not be empty".into());
+    }
+    if title.contains(['\n', '\r']) {
+        return Err("--title must not contain a line break".into());
+    }
+    let body_path = body_file.ok_or("ship --pr requires --body-file FILE")?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(&body_path)
+        .and_then(|file| file.take(MAX_BODY_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("cannot read --body-file {body_path}: {e}"))?;
+    if bytes.len() as u64 > MAX_BODY_BYTES {
+        return Err(format!("--body-file {body_path} is over 1 MiB").into());
+    }
+    let body = String::from_utf8(bytes)
+        .map_err(|_| format!("--body-file {body_path} must be UTF-8 text"))?;
+    Ok(Some((title, body, base)))
+}
+
+fn print_ship_pr(pr: &Option<(u64, String, &'static str)>) {
+    if let Some((number, url, action)) = pr {
+        let verb = if *action == "created" {
+            "Opened"
+        } else {
+            "Updated"
+        };
+        println!("{verb} pull request #{number}: {url}");
+    }
+}
+
 /// `ship BRANCH COMMIT...` and `ship BRANCH --sync`: the operations in
 /// `langspan::checks::integrate::ship`, with their results printed for a person.
 pub(crate) fn ship(
@@ -835,6 +889,7 @@ pub(crate) fn ship(
         None => std::env::current_dir()?,
     };
     let sync = options.remove("--sync").is_some();
+    let pr_request = read_ship_pr(sync, options)?;
     no_unused_options(options)?;
     let mut base = None;
     let report = if sync {
@@ -849,7 +904,10 @@ pub(crate) fn ship(
         ship::sync(&root, &remote, branch, base.as_deref())?
     } else {
         let commits: Vec<String> = commits.iter().map(|commit| (*commit).to_owned()).collect();
-        ship::ship(&root, &remote, branch, &commits)?
+        let pr_ref = pr_request
+            .as_ref()
+            .map(|(title, body, base)| (title.as_str(), body.as_str(), base.as_deref()));
+        ship::ship(&root, &remote, branch, &commits, pr_ref)?
     };
     if json {
         println!("{}", serde_json::to_string(&report)?);
@@ -869,21 +927,34 @@ pub(crate) fn ship(
             onto,
             new_branch,
             commits,
+            pr,
             ..
-        } => println!(
-            "Shipped {commits} commit(s) to {remote}/{branch} at {commit} ({}). Your checkout was not changed. Open its pull request once with: gh pr create --head {branch}",
-            if *new_branch {
+        } => {
+            let kind = if *new_branch {
                 format!("a new branch from {onto}")
             } else {
                 "a fast-forward".into()
+            };
+            if pr.is_some() {
+                println!(
+                    "Shipped {commits} commit(s) to {remote}/{branch} at {commit} ({kind}). Your checkout was not changed."
+                );
+                print_ship_pr(pr);
+            } else {
+                println!(
+                    "Shipped {commits} commit(s) to {remote}/{branch} at {commit} ({kind}). Your checkout was not changed. Open its pull request once with: gh pr create --head {branch}"
+                );
             }
-        ),
+        }
         Shipped::NothingToShip { onto, .. } if sync => {
             println!("Nothing to merge: {remote}/{branch} already contains {onto}.")
         }
-        Shipped::NothingToShip { onto, .. } => println!(
-            "Nothing to ship: {onto} already has the changes of these commits. Nothing was pushed."
-        ),
+        Shipped::NothingToShip { onto, pr, .. } => {
+            println!(
+                "Nothing to ship: {onto} already has the changes of these commits. Nothing was pushed."
+            );
+            print_ship_pr(pr);
+        }
         Shipped::Conflict {
             onto,
             commit,

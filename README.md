@@ -54,7 +54,7 @@ A swarm holds a lead and up to three other agents. If setup needs attention, `la
 
 ## Follow the work in the terminal
 
-The terminal interface shows agents, held edits, messages, checks and delivery; **Swarm** shows members and their tasks.
+The terminal shows agents, held edits, messages and checks. **Swarm** (`9`) shows members and their tasks.
 
 | Key | Action |
 | --- | --- |
@@ -94,25 +94,34 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 - **Checks on the combined code.** Choose the command that must pass for your repository. Landing requires a passing check for the exact tree the agents' commits produce together. A change to that tree needs fresh evidence. [Checks and landing](docs/usage/checks-and-landing.md)
 - **Protection against conflicting edits.** Supported hooks hold a stale or overlapping write and tell the agent what to reread.
 - **Notices about dependent code.** A local source index alerts related sessions when function signatures, names or references change. It matches names, not resolved types.
-- **Session-owned commits.** `langspan commit --mine` commits only the lines attributable to that session.
-- **Promotion toward release.** `langspan promote` can prepare a tested snapshot for the default branch, subject to your GitHub checks and review rules. LangSpan can trace changes to tagged releases; your deployment system handles production.
+- **Session-owned commits and pull requests.** `langspan commit --mine` commits only the lines attributable to that session, and `langspan ship BRANCH COMMIT... --pr` pushes those commits to a pull-request branch and opens or updates its GitHub pull request without touching the shared checkout.
+- **Promotion toward release.** `langspan promote` prepares a tested snapshot for the default branch. Your deployment system handles production.
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
-- **Reusable tools and task skills.** An agent can look up a checked example of a similar task to see which files changed and which helpers it used. Claude Code also gets task skills for landing, recovering after a restart, and committing its own lines without you relaying the steps. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
+- **Reusable tools and task skills.** Look up a checked example of a similar task. Claude Code gets skills for landing, recovery and its own commits. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
 
 The terminal interface, hooks, CLI, and MCP tools use the same local coordinator. [How LangSpan works](docs/concepts/how-langspan-works.md) follows one edit through it.
 
-## Headless commands
+## Run it headless
 
-- `langspan statusline` shows a one-line summary for a shell prompt.
-- `langspan status --json` adds `summary` counts.
-- `langspan watch --ndjson` streams them. [Headless output](docs/usage/the-day-so-far.md#follow-state-changes)
-- `langspan session list|show`, `claim`, `release`, `handoff` and `gate status` script sessions, leases and check receipts.
+`langspan watch --ndjson` prints one JSON line per event.
+
+```shell
+langspan watch --ndjson --max-lines 1 --root /path/to/checkout
+```
+
+`langspan status --json` adds `summary` counts. `langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts. [Headless output](docs/usage/the-day-so-far.md#follow-state-changes)
+
+## A status bar in your harness
+
+Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.
+
+Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).
 
 ## Hosts
 
 <a id="supported-agents"></a>
 
-You can coordinate sessions you open yourself with any host in this table. The swarm picker starts Claude Code, Codex and Antigravity, and warns when the host's version has no recorded evidence.
+You can coordinate sessions you open yourself with any host in this table. The swarm picker also offers Grok Build when `grok` is on `PATH`. It warns about host versions without recorded evidence.
 
 | Host | Coordination | Swarm picker |
 | --- | --- | --- |
@@ -122,7 +131,7 @@ You can coordinate sessions you open yourself with any host in this table. The s
 | [Cursor](docs/hosts/cursor.md) | CLI hooks verified on cursor-agent 2026.12.01-2cce722. The editor still needs verification. | Not offered |
 | [Hermes](docs/hosts/hermes.md) | Opt-in adapter checked on v0.23.5. The session-directory lookup has fixture coverage only. | Not offered |
 
-A Codex member needs a sandbox that lets it reach LangSpan's socket; the picker warns when Codex's sandbox may block it. [Starting a swarm](docs/usage/start-a-swarm.md) covers each host's lead and member limits.
+A Codex sandbox must reach LangSpan's socket; the picker warns when it cannot. [Starting a swarm](docs/usage/start-a-swarm.md) covers each host's lead and member limits.
 
 Grok Build gets native hooks without the between-steps watcher.
 
@@ -144,6 +153,7 @@ One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default
 - [Concepts](docs/concepts/how-langspan-works.md): the shared checkout, landing and message delivery
 - [Common tasks](docs/common-tasks.md) and [troubleshooting](docs/troubleshooting.md)
 - [Command reference](docs/reference/cli.md) and [MCP tools](docs/usage/mcp.md): every command and tool
+- [Workspace Coordination Protocol](docs/wcp.md): MCP connects agents to tools. WCP connects agents to each other inside a shared workspace.
 - [What leaves your machine](docs/reference/what-leaves-your-machine.md), the [security model](docs/security/threat-model.md) and the [coordination benchmark](benchmarks/coordination/README.md)
 
 ## Contributing

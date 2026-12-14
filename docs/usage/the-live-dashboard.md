@@ -11,8 +11,8 @@ and the retirement of the browser HTTP dashboard.
 ## Watch from a terminal
 
 Run `langspan` in a terminal to watch the local coordinator: what needs
-you, each agent's work as it happens, the landing queue and the delivery
-figures. It reads the coordinator directly and needs no browser. Use
+you, each agent's work as it happens and the landing queue.
+It reads the coordinator directly and needs no browser. Use
 `langspan status --json` for scripts. On a computer with no agent set up yet,
 `langspan` runs the [setup guide](set-up-in-one-command.md#use-the-keyboard-driven-guide)
 first. `langspan live` opens the terminal dashboard directly, set up or not.
@@ -27,7 +27,7 @@ first. `langspan live` opens the terminal dashboard directly, set up or not.
 | Lanes | `5` | Each session's recent work on one row of time, as the web [Live view](#live) draws it (below). |
 | Workspaces | `6` | Each checkout and its branch. |
 | Activity | `7` | The newest 120 events in words, newest first, with their age. |
-| Value | `8` | The dashboard's [Value view](#value) for the repository you started it in (below). |
+| Swarm | `9` | Members, tasks and the agent waiting for input. |
 
 **Not coordinated** opens the Overview while there is a problem, with a `⚠`
 in the header: an agent host on this machine without LangSpan hooks, with
@@ -46,20 +46,12 @@ words, newest first: "Write held", "Read again", "Saved after re-reading".
 The view shows the last 30 seconds, or 1, 2, 5, 15 or 60 minutes, the
 shortest that holds the work, until `+` or `-` chooses.
 
-**Value** has the same sections, charts and tables as the web view. It shows
-what each release delivered and the work waiting for one, DORA's four keys
-with a chart of each day against its target, the work mix against its
-target, the backlog, what LangSpan did between agents and the landing queue.
-Each chart says its least-squares trend in words. Tables, the charts by
-four-hour window and how each figure is measured stay folded until you press
-`t`; `[` and `]` move between sections. The figures are read when you open
-the section, again every minute while it is open, and when you press `r`.
 While the terminal dashboard runs, its log lines go to `live.log` in the state directory
 instead of the screen.
 
 | Key | Does |
 | --- | --- |
-| `Tab`, `←` `→`, `0`–`8` | Change section. |
+| `Tab`, `←` `→`, `0`–`7`, `9` | Change section. |
 | `↑` `↓` or `j` `k`, `PgUp` `PgDn`, `g` `G` | Select a row or lane. |
 | `Enter` | Inspect it: when it happened, and what the coordinator knows about its file (holds, the agents who touched it, interface notices, refused edits, and messages and notes about it). Wide screens show the inspector beside the list. |
 | `y`, `Y` | Copy the selection's path, session or fix command, or everything the inspector shows, to the clipboard through the terminal (OSC 52; tmux needs `set-clipboard on`). |
@@ -81,24 +73,15 @@ notices. The window title counts the problems, the writes held in the last
 behind others. When the coordinator stops answering, the header says since
 when and the lists dim until it answers again.
 
-Before the coordinator first answers, and while the Overview has nothing
-to show (no agents and nothing needing you), it opens on a home screen:
-Ember, a deep-red pixel ant with dim antenna tips, and the word **Resting**.
-At 40 columns the word sits below Ember. In the swarm control pane, Ember
-appears beside the lanes when space permits. The antenna tips turn amber for
-**Swarm forming** and teal for **Working**. When a task moves to done, Ember
-hops and briefly shows **Shipped** in teal. **Waiting on you** shows amber
-tips and a raised sign. Ember stays still until the wait ends. Press `w` to
-reach the waiting member. With `NO_COLOR=1` or `LANGSPAN_NO_ANIMATION=1`,
-Ember stays still and the word identifies the state.
+On a quiet Overview, press Enter to start a swarm. In Swarm, press `w` to
+focus the agent waiting for you.
 
 Where the terminal shows 256 or more colors, the section list, the Now
 line, the inspector and anything opened over the screen are filled
-surfaces instead of boxes; the pane the keys move in has a warmer border;
+surfaces instead of boxes; the active pane has a highlighted border;
 the selected row has a quiet background; and a lane with a step in the
 last 15 seconds has a soft sweep across its name. Colors follow what the terminal says it can show: `NO_COLOR` or
-`TERM=dumb` turns them off, `COLORTERM=truecolor` draws the brand colors,
-and 16-color terminals keep their own theme's colors. Every color comes
+`TERM=dumb` turns them off. Accents use the terminal's own colors. Every color comes
 with a mark or a word, so nothing depends on color alone. Set
 `LANGSPAN_NO_ANIMATION` to stop changed rows flashing.
 
