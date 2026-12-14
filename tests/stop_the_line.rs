@@ -563,6 +563,11 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
         (2, 1, 3),
         "{recipients:?}"
     );
+    assert_eq!(
+        recipients,
+        ["s2", "s1", "s1"].map(|session| json!({"kind": "session", "session_id": session})),
+        "oldest first: c two, c one, d"
+    );
     let briefed = text(&w.run(&["brief", "s2", "--request-id", "told-s2"]));
     assert!(
         briefed.contains("queued landing") && briefed.contains("conflict"),
