@@ -1547,6 +1547,47 @@ fn next_waits_for_every_platform_a_clear_main_and_a_first_review() {
 }
 
 #[test]
+fn the_content_check_holds_each_pull_request_to_one_conventional_squash_commit() {
+    let text = workflow("content.yml");
+    let step = steps(&job(&text, "content"))
+        .into_iter()
+        .find(|step| {
+            step.contains("- name: Check the pull request title is a Conventional Commit\n")
+        })
+        .expect("Content checks the pull request title");
+    for line in [
+        "if: github.event_name == 'pull_request' || github.event_name == 'merge_group'\n",
+        "PR_TITLE: ${{ github.event.pull_request.title }}\n",
+        "BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}\n",
+        "HEAD_SHA: ${{ github.event.merge_group.head_sha }}\n",
+        "bash scripts/gate-checks.sh pr-title --queue --base \"$BASE_SHA\" --head \"$HEAD_SHA\"\n",
+        "bash scripts/gate-checks.sh pr-title --title-env PR_TITLE --base \"$BASE_SHA\"\n",
+    ] {
+        assert!(step.contains(line), "the title step lacks {line}:\n{step}");
+    }
+    let run = step.split("run: |").nth(1).unwrap();
+    assert!(
+        !run.contains("${{"),
+        "the title reaches the shell only through the environment: {run}"
+    );
+    let on = text.split("\non:\n").nth(1).unwrap();
+    assert!(
+        on.contains("types: [opened, edited, reopened, synchronize]"),
+        "a retitled pull request must re-run Content"
+    );
+    let config = read("release-please-config.json");
+    let types = read("tools/gate-checks/src/cmd/pr_title.rs");
+    for section in ["\"feat\"", "\"fix\"", "\"perf\"", "\"revert\"", "\"build\""] {
+        let kind = section.trim_matches('"');
+        assert!(
+            config.contains(&format!("\"type\": {section}")),
+            "{section}"
+        );
+        assert!(types.contains(kind), "pr-title does not accept {kind}");
+    }
+}
+
+#[test]
 fn required_check_workflows_run_on_merge_queue_commits() {
     for name in ["check.yml", "content.yml", "test-integrity.yml"] {
         let text = workflow(name);
