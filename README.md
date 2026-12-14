@@ -114,7 +114,7 @@ langspan watch --ndjson --max-lines 1 --root /path/to/checkout
 
 ## A status bar in your harness
 
-Claude Code installs its status line with `langspan install --hosts claude-code --statusline on`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.
+Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`. A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.
 
 Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).
 
