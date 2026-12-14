@@ -24,7 +24,7 @@ first. `langspan live` opens the terminal dashboard directly, set up or not.
 | Queue | `2` | Landings waiting for their turn on the integration branch, and how long. |
 | Active holds | `3` | Files held for an edit not saved yet, by whom and for how long more. |
 | Agents | `4` | Each session: its host, state, branch and task line. |
-| Lanes | `5` | Each session's recent work on one row of time, as the web [Live view](#live) draws it (below). |
+| Lanes | `5` | Each session's recent work on one row of time, with a mark for each step. |
 | Workspaces | `6` | Each checkout and its branch. |
 | Activity | `7` | The newest 120 events in words, newest first, with their age. |
 | Swarm | `9` | Members, tasks and the agent waiting for input. |
@@ -106,28 +106,14 @@ browser Live canvas.
 
 ### Value
 
-The HTTP `/api/value` endpoint and browser Value view are retired. Delivery and
-coordination metrics are computed from the coordinator's event log, Git history
-and transcripts (see [the Value view concept](../concepts/value-view.md)).
+The Value report and its GitHub data collection have been retired.
+[Archived figures](../concepts/value-view.md) describe the former report.
 
 ### Replay
 
 The browser `/api/replay` view is retired. Raw benchmark records remain under
 the benchmark output directory, and `langspan replay --at` reconstructs
 coordinator state from the CLI.
-
-### GitHub data
-
-GitHub data is off by default, and nothing is sent over the network while it is
-off. To turn it on for a repository, run:
-
-```sh
-git config langspan.dashboardGithub true
-```
-
-`git config --unset langspan.dashboardGithub` turns it off again. When on,
-LangSpan runs the GitHub CLI, `gh`, from `PATH` with read-only
-`gh api --method GET` calls and keeps your `gh` sign-in untouched.
 
 ## Check that it worked
 

@@ -10,12 +10,9 @@
 //! session landing the same commits twice queues them once.
 //!
 //! A landing that ran leaves a small record in `land-queue/ran/`: when it
-//! was queued and ran, how many commits, and how it ended. The Value view
-//! reads it and the waiting files to show the queue and how long each
-//! landing waited. The newest `KEPT_RAN` records are kept.
+//! was queued and ran, how many commits, and how it ended.
 
 use super::{Landed, gate};
-use crate::person::value::{Queue, RanLanding};
 use langspan_core::{Command, Outcome};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -49,21 +46,12 @@ fn directory(state_dir: &Path) -> PathBuf {
     state_dir.join(DIRECTORY)
 }
 
-/// The queue now, read from the state directory. A missing directory is an
-/// empty queue; a file that can't be read is left out.
-pub(crate) fn queued(state_dir: &Path) -> Queue {
-    let waiting = waiting(state_dir);
-    let ran = json_files(&directory(state_dir).join(RAN))
-        .into_iter()
-        .filter_map(|path| read_small(&path))
-        .collect();
-    Queue {
-        directory: directory(state_dir),
-        waiting: (waiting.into_iter())
-            .map(|(_, entry)| (entry.commits.len(), entry.queued_ms))
-            .collect(),
-        ran,
-    }
+#[derive(Serialize, Deserialize)]
+struct RanLanding {
+    commits: usize,
+    queued_ms: u64,
+    ran_ms: u64,
+    result: String,
 }
 
 /// Up to `MAX_WAITING` `.json` files in `directory`.
@@ -344,9 +332,6 @@ pub(super) fn drain(state_dir: &Path, root: &Path) -> usize {
 mod tests {
     use super::*;
 
-    /// A drain keeps the newest `KEPT_RAN` ran records, and the Value view
-    /// reads them back with the waiting landings. Real files, because the
-    /// state directory is what the two share.
     #[test]
     fn the_newest_ran_records_are_kept_and_read_back() {
         let state = std::env::temp_dir().join(format!("ls-land-queue-{}", std::process::id()));
@@ -366,14 +351,15 @@ mod tests {
             crate::fs::local::replace_private(&ran, &format!("{i}.json"), &bytes).unwrap();
         }
         prune_ran(&state);
-        let queue = queued(&state);
-        assert_eq!(
-            queue.waiting,
-            [(2, queue.waiting.first().unwrap().1)],
-            "queued once"
-        );
-        assert_eq!(queue.ran.len(), KEPT_RAN);
-        assert_eq!(queue.ran.iter().map(|r| r.ran_ms).min(), Some(3));
+        let entries = waiting(&state);
+        assert_eq!(entries.len(), 1, "queued once");
+        assert_eq!(entries[0].1.commits, ["a", "b"]);
+        let records: Vec<RanLanding> = json_files(&ran)
+            .iter()
+            .map(|path| read_small(path).unwrap())
+            .collect();
+        assert_eq!(records.len(), KEPT_RAN);
+        assert_eq!(records.iter().map(|r| r.ran_ms).min(), Some(3));
         let _ = fs::remove_dir_all(&state);
     }
 }

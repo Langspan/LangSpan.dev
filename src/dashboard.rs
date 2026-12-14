@@ -1,4 +1,4 @@
-use crate::{ipc::client, person::value, protocol::Request};
+use crate::{ipc::client, protocol::Request};
 
 pub(crate) mod steps;
 pub(crate) mod terminal;
@@ -26,35 +26,6 @@ fn unexpected_outcome(expected: &str) -> String {
     format!(
         "the coordinator answered with something other than {expected}; restart the daemon after upgrading LangSpan"
     )
-}
-
-const LOG_DEADLINE: Duration = Duration::from_secs(10);
-
-pub(crate) fn value_answer(
-    state_dir: &Path,
-    sources: &value::Sources,
-    log: &mut value::Log,
-) -> serde_json::Value {
-    let now_ms = crate::store::wall_now_ms();
-    let queue = crate::checks::landing::queued_landings(state_dir);
-    let read = value::read(sources, now_ms, queue);
-    let deadline = Instant::now() + LOG_DEADLINE;
-    let folded = loop {
-        let cmd = Command::Events {
-            after: log.next,
-            limit: 1000,
-        };
-        match ask_coordinator(state_dir, cmd) {
-            Ok(Outcome::Events { events }) if events.is_empty() => break Ok(true),
-            Ok(Outcome::Events { events }) => events.iter().for_each(|event| log.add(event)),
-            Ok(_) => break Err(unexpected_outcome("events")),
-            Err(error) => break Err(error.to_string()),
-        }
-        if Instant::now() >= deadline {
-            break Ok(false);
-        }
-    };
-    value::answer(folded.map(|complete| (log, complete)), &read, now_ms)
 }
 
 fn read_snapshot(state_dir: &Path) -> Result<langspan_core::Dashboard, crate::Error> {
