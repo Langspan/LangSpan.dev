@@ -20,7 +20,7 @@ mod rust_scope;
 mod sites;
 mod swift;
 pub use calls::{Arity, Call, MAX_CALLS, arity, calls};
-pub use resolve::resolve_import;
+pub use resolve::{resolve_direct_import, resolve_import};
 pub use sites::{List, MAX_SITES, NameSites, Role, Site, name_sites};
 
 /// Larger inputs are refused rather than partly parsed.
