@@ -22,7 +22,7 @@ pub(crate) enum Choice {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct NewSwarm {
+pub struct NewSwarm {
     pub(crate) goal: String,
     pub(crate) agents: Vec<(usize, u8)>,
     pub(crate) selected: usize,
