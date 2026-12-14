@@ -295,11 +295,7 @@ fn more_actions_leaves_the_browser_closed() {
     let shown = drive_inline(
         command,
         32,
-        &[
-            ("review", " \r"),
-            ("Open LangSpan", "j\r"),
-            ("policy", "q"),
-        ],
+        &[("review", " \r"), ("Open LangSpan", "j\r"), ("policy", "q")],
         0,
     );
     assert!(!receipt.exists());
