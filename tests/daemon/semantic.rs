@@ -171,6 +171,33 @@ fn restored_public_claim_and_signature_change_refuse_until_release_or_handoff() 
 }
 
 #[test]
+fn held_public_claim_stops_refusing_after_private_reparse() {
+    let f = indexed_fixture(OPTIONS);
+    assert!(matches!(
+        f.call("claim", holder("Clock", ChangeKind::Replace))
+            .outcome,
+        Outcome::Admitted { .. }
+    ));
+    assert!(matches!(
+        f.call("public", requester()).outcome,
+        Outcome::SemanticConflict { .. }
+    ));
+    fs::write(f.root.join("workspace/api.rs"), "struct Clock;\n").unwrap();
+    let mut attempt = 0;
+    support::wait_until(
+        "caller admitted after private reparse",
+        Duration::from_secs(20),
+        || {
+            attempt += 1;
+            matches!(
+                f.call(&format!("private-{attempt}"), requester()).outcome,
+                Outcome::Admitted { .. }
+            )
+        },
+    );
+}
+
+#[test]
 fn semantic_same_path_new_registration_has_no_old_public_evidence() {
     let f = indexed_fixture(OPTIONS);
     let root = f.root.join("workspace");
