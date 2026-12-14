@@ -30,12 +30,11 @@ role	a::x	module
 allow	a	b
 only	b	a
 
-blob 5 raw 261
+blob 5 raw 222
 # Catch-all registry ceilings.
 src/mcp.rs	mcp_tool_names	2
 src/swarm/hosts.rs	host_literals	2
 src/install.rs	vendor_match_arms	3
-scripts/ratchets.py	check_rule_calls	2
 scripts/ratchets/namespaces.tsv	role_and_allow_rows	2
 tests/support/mod.rs	non_blank_lines	3
 
@@ -106,9 +105,8 @@ def check(root):
 blob 18 raw 39
 scripts/ratchets.py	check_rule_calls	2
 
-blob 19 raw 193
-FAILED: scripts/ratchets.py: 3 rule calls inside `check()`, ceiling 2; put the new item in its own file/module instead of growing this catch-all registry
-ratchets: 1 failed, 0 can be tightened
+blob 19 raw 262
+ratchets: scripts/ratchets/registries.tsv:1: expected `PATH\tMETRIC\tN`, tab-separated (use tabs, not spaces) with metric in (mcp_tool_names, host_literals, vendor_match_arms, role_and_allow_rows, non_blank_lines); got 'scripts/ratchets.py\tcheck_rule_calls\t2'
 
 blob 20 raw 35
 src/swarm/hosts.rs	host_literals	2
@@ -126,20 +124,20 @@ mod tests {
 blob 22 raw 26
 src/mcp.rs	mcp_tool_names
 
-blob 23 raw 243
-ratchets: scripts/ratchets/registries.tsv:1: expected `PATH\tMETRIC\tN`, tab-separated with metric in (mcp_tool_names, host_literals, vendor_match_arms, check_rule_calls, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs\tmcp_tool_names'
+blob 23 raw 248
+ratchets: scripts/ratchets/registries.tsv:1: expected `PATH\tMETRIC\tN`, tab-separated (use tabs, not spaces) with metric in (mcp_tool_names, host_literals, vendor_match_arms, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs\tmcp_tool_names'
 
 blob 24 raw 30
 src/mcp.rs	mcp_tool_names	two
 
-blob 25 raw 248
-ratchets: scripts/ratchets/registries.tsv:1: expected `PATH\tMETRIC\tN`, tab-separated with metric in (mcp_tool_names, host_literals, vendor_match_arms, check_rule_calls, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs\tmcp_tool_names\ttwo'
+blob 25 raw 253
+ratchets: scripts/ratchets/registries.tsv:1: expected `PATH\tMETRIC\tN`, tab-separated (use tabs, not spaces) with metric in (mcp_tool_names, host_literals, vendor_match_arms, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs\tmcp_tool_names\ttwo'
 
 blob 26 raw 28
 src/mcp.rs	unknown_metric	2
 
-blob 27 raw 246
-ratchets: scripts/ratchets/registries.tsv:1: expected `PATH\tMETRIC\tN`, tab-separated with metric in (mcp_tool_names, host_literals, vendor_match_arms, check_rule_calls, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs\tunknown_metric\t2'
+blob 27 raw 251
+ratchets: scripts/ratchets/registries.tsv:1: expected `PATH\tMETRIC\tN`, tab-separated (use tabs, not spaces) with metric in (mcp_tool_names, host_literals, vendor_match_arms, role_and_allow_rows, non_blank_lines); got 'src/mcp.rs\tunknown_metric\t2'
 
 blob 28 raw 56
 src/mcp.rs	mcp_tool_names	2
@@ -407,9 +405,9 @@ file - 18 scripts/ratchets/registries.tsv
 file - 7 src/lib.rs
 arg 11
 arg 12
-code 1
-stdout 19
-stderr 2
+code 2
+stdout 2
+stderr 19
 end
 case ratchets tree
 dir crates
@@ -649,9 +647,9 @@ file - 18 scripts/ratchets/registries.tsv
 file - 7 src/lib.rs
 arg 11
 arg 12
-code 1
-stdout 19
-stderr 2
+code 2
+stdout 2
+stderr 19
 end
 case ratchets tree
 dir crates

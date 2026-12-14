@@ -33,7 +33,7 @@ A status says how far a feature has gone:
 | [Getting started](#getting-started) | 11 | 10 | 1 | 0 |
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 7 | 2 | 2 | 3 |
-| [Live workspace](#live-workspace) | 8 | 7 | 1 | 0 |
+| [Live workspace](#live-workspace) | 7 | 7 | 0 | 0 |
 | [Verified delivery](#verified-delivery) | 8 | 8 | 0 | 0 |
 | [Product value](#product-value) | 10 | 8 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
@@ -436,7 +436,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 - **Code:** `src/cli/live/palette.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
 - **Tests:** `src/cli/live/tests.rs`
-- **Verify:** in langspan live press : and type val; Enter opens the Value section
+- **Verify:** in langspan live press : and type lanes; Enter opens the Lanes section
 
 ### Web dashboard
 
@@ -470,17 +470,6 @@ See what every agent is doing now, what needs you, and inspect any of it.
 - **Docs:** [docs/usage/the-day-so-far.md](usage/the-day-so-far.md)
 - **Tests:** `tests/today.rs`
 - **Verify:** langspan today
-
-### Ember
-
-`ember`: The mascot on the home screen and in the run view, whose pose carries the run's state; `LANGSPAN_NO_ANIMATION` keeps it still.
-
-- **Status:** on trunk ([#1150](https://github.com/Langspan/LangSpan.dev/issues/1150))
-- **Where you meet it:** the home screen of bare `langspan`, the swarm's run view
-- **Code:** `src/cli/ember.rs`
-- **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md)
-- **Tests:** `src/cli/ember.rs`
-- **Verify:** LANGSPAN_NO_ANIMATION=1 langspan in tmux; capture-pane shows Ember still
 
 ## Verified delivery
 
@@ -583,10 +572,10 @@ Measure throughput, rework and cost, and keep the delivery evidence.
 `value-view`: What each release delivered, DORA's four keys, the work mix, the backlog, what LangSpan did between agents and the landing queue.
 
 - **Status:** released
-- **Where you meet it:** dashboard: Value view, Live terminal: Value (`8`), `GET /api/value`
-- **Code:** `src/person/value/mod.rs`, `src/person/value`, `src/dashboard/dashboard-value.js`, `src/dashboard/dashboard-value-view.js`, `src/cli/live/value.rs`, `src/cli/live/value_detail.rs`
+- **Where you meet it:** dashboard: Value view, `GET /api/value`
+- **Code:** `src/person/value/mod.rs`, `src/person/value`, `src/dashboard/dashboard-value.js`, `src/dashboard/dashboard-value-view.js`
 - **Docs:** [docs/concepts/value-view.md](concepts/value-view.md), [docs/usage/the-live-dashboard.md#value](usage/the-live-dashboard.md#value), [docs/usage/value-first-delivery.md](usage/value-first-delivery.md)
-- **Tests:** `tests/dashboard_value.rs`, `tests/value-view.test.mjs`, `src/cli/live/tests.rs`
+- **Tests:** `tests/dashboard_value.rs`, `tests/value-view.test.mjs`
 - **Verify:** curl -H "X-LangSpan-Token: TOKEN" http://127.0.0.1:7311/api/value returns version 1 figures
 
 ### Moments and scoreboard

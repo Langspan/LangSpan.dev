@@ -161,7 +161,10 @@ pub fn load_crate_rows(root: &str, name: &str) -> Result<BTreeMap<String, i64>, 
         if py::strip(line).is_empty() || line.starts_with('#') {
             continue;
         }
-        if row.len() != 2 || !is_digits(row[1]) {
+        if row.len() != 2
+            || !is_digits(row[1])
+            || crate::rules::common::has_embedded_line_break(line)
+        {
             return Err(format!(
                 "{name}:{}: expected `CRATE N`, tab-separated; got {}",
                 number + 1,
