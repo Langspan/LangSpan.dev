@@ -77,14 +77,14 @@ fn drawer_open(app: &App) -> bool {
     app.expanded && app.visible().get(app.selection).is_some()
 }
 
-fn hints(app: &App) -> String {
+fn hints(app: &App) -> &'static str {
     if drawer_open(app) {
-        return "↑↓ select  PgUp/PgDn scroll  Esc close  q quit".into();
+        "↑↓ select  PgUp/PgDn scroll  Esc close  q quit"
+    } else if app.visible().get(app.selection).is_some() {
+        "↑↓ select  ⏎ details  1 Progress  2 Map  q quit"
+    } else {
+        HINTS
     }
-    if app.visible().get(app.selection).is_none() {
-        return HINTS.into();
-    }
-    HINTS.replacen("↑↓ select", "↑↓ select  ⏎ details", 1)
 }
 
 pub(super) fn panel(frame: &mut Frame, area: Rect, title: &str, border: Style) -> Rect {
@@ -116,7 +116,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         frame,
         area,
         area.height - 1,
-        Line::from(truncate_end(HINTS, area.width.into())).dim(),
+        Line::from(truncate_end(hints(app), area.width.into())).dim(),
     );
     let summary = app.summary();
     let tucked = app.layout == 0 && !drawer_open(app) && summary.settled + summary.snoozed > 0;
@@ -141,18 +141,6 @@ pub fn render(frame: &mut Frame, app: &App) {
     let content = drawer::content(body, app, wide);
     if app.layout == 0 {
         progress::render(frame, content, app, screen.width > 80);
-        drawer::render(frame, body, app, wide);
-        put(
-            frame,
-            area,
-            area.height - 1,
-            Line::from(format!(
-                "{:<width$}",
-                truncate_end(&hints(app), area.width.into()),
-                width = usize::from(area.width)
-            ))
-            .dim(),
-        );
     } else {
         let fit = map::height(app).min(content.height);
         let map_area = if drawer_open(app) {
@@ -161,19 +149,8 @@ pub fn render(frame: &mut Frame, app: &App) {
             rows(content, 0, fit)
         };
         map::render(frame, map_area, app);
-        drawer::render(frame, body, app, wide);
-        put(
-            frame,
-            area,
-            area.height - 1,
-            Line::from(format!(
-                "{:<width$}",
-                truncate_end(&hints(app), area.width.into()),
-                width = usize::from(area.width)
-            ))
-            .dim(),
-        );
     }
+    drawer::render(frame, body, app, wide);
 }
 
 fn tabs(frame: &mut Frame, area: Rect, app: &App) {
