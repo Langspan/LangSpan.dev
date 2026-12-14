@@ -1,6 +1,18 @@
 use super::*;
 
 #[test]
+fn semantic_root_item_and_top_level_type_reference_survive_restart() {
+    let (dir, mut db) = setup("semantic-root-type");
+    let root = ("src/lib.rs", "pub struct Clock;");
+    let consumer = ("src/use.rs", "use crate::Clock;\nconst _: Option<Clock> = None;");
+    pass(&dir, &mut db, &[root, consumer]);
+    drop(db);
+    let mut db = Index::open_reader(&dir.0.join("graph.sqlite3")).unwrap();
+    let facts = db.semantic_index(&of(&dir.0)).unwrap().unwrap();
+    assert!(facts.direct_use(root.0, "Clock", consumer.0));
+}
+
+#[test]
 fn hydrated_semantic_uses_require_the_module_and_symbol_in_this_registration() {
     let (dir, mut writer) = setup("semantic-uses");
     let of = of(&dir.0);

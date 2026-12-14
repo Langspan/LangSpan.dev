@@ -103,6 +103,23 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn semantic_cold_literal_refusal() {
+    let mut f = Fixture::new();
+    f.start_with(&[("LANGSPAN_TEST_INDEX_FILES_PER_PASS", "0")]);
+    std::fs::write(f.root.join("workspace/api.rs"), "pub struct Clock;").unwrap();
+    f.setup();
+    let admit = |id: &str| Command::Admit {
+        session_id: id.into(),
+        paths: vec!["api.rs".into()],
+        ttl_ms: 60_000,
+    };
+    assert_eq!(f.call("first", admit("alice")).lease_valid, Some(true));
+    let conflict = f.call("second", admit("bob"));
+    assert!(matches!(conflict.outcome, Outcome::Conflict { .. }));
+    assert_eq!(serde_json::to_value(conflict.outcome).unwrap()["semantic_status"], "cold");
+}
+
+#[test]
 fn daemon_coordinates_two_sessions_and_recovers_original_grants() {
     let mut f = Fixture::new();
     f.start();
