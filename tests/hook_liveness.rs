@@ -224,16 +224,17 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let (state, _) = f.status();
-        let status = state.session_liveness()[&alice].status;
-        (status == LivenessStatus::Exited)
-            .then_some(state)
-            .ok_or_else(|| format!("{status:?}"))
-    });
-    assert_eq!(
-        *state.leases(),
-        leases_before,
-        "Alice held no lease to release"
-    );
+        if state.session_liveness()[&alice].status == LivenessStatus::Exited {
+            assert_eq!(
+                *state.leases(),
+                leases_before,
+                "liveness changes no admission"
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "the exit was not observed");
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let briefing = f.bobs_briefing();
     assert!(!lists(&briefing, &alice), "{briefing:?}");
     f.read(ALICE, "after-exit");
@@ -456,10 +457,10 @@ fn a_headless_session_ends_with_its_host(
     });
     let ended = |event: &Event| matches!(event, Event::SessionEnded { session_id } if *session_id == session);
     assert_eq!(f.recorded(ended), 1, "{name}: the session was not ended");
-    let leases = f.status().0.leases().clone();
-    let active = langspan_core::LeaseStatus::Active;
-    assert!(
-        leases.get("held").is_none_or(|l| l.status != active),
+    let leases = client::full_state(&f.state_dir()).unwrap().leases().clone();
+    assert_eq!(
+        leases.get("held").map(|lease| &lease.status),
+        Some(&langspan_core::LeaseStatus::Completed),
         "{leases:?}"
     );
     let late = admit("bob-late", &bob);
