@@ -1,10 +1,10 @@
 use super::{
-    Activity, COMPACTION_EVERY, Execution, IndexJob, Job, LivenessWorker, MAX_HELD, Reader,
-    Registration, ScanResult, StateAnchor, Store, Transfer, WATCH_EVERY, auto_check_of,
-    boundary_session, compact_daily, forward_report, forward_transfer, handle, indexed_workspaces,
-    interface_message, is_report, is_transfer, next_workspace, note_turned_on, notify,
-    observe_elsewhere, panic_for_test, scan_due, scan_timing_of, stale_pass, stale_report,
-    touched_workspace, turning_on,
+    Activity, COMPACTION_EVERY, Execution, IndexJob, IndexWork, Job, LivenessWorker, MAX_HELD,
+    PruneJob, PruneResult, Reader, Registration, ScanResult, StateAnchor, Store, Transfer,
+    WATCH_EVERY, auto_check_of, boundary_session, compact_daily, forward_report, forward_transfer,
+    handle, indexed_workspaces, interface_message, is_report, is_transfer, next_workspace,
+    note_turned_on, notify, observe_elsewhere, panic_for_test, retired, scan_due, scan_timing_of,
+    stale_pass, stale_report, touched_workspace, turning_on,
 };
 use super::{AskedToStop, Inputs, auto_check, auto_check_message};
 use crate::daemon::report_worker::ReportJob;
@@ -13,8 +13,8 @@ use crate::daemon::wake_worker::Wakes;
 use crate::time::clock::Clock;
 use langspan_core::{Command, Outcome};
 use std::{
-    collections::{BTreeMap, HashMap, VecDeque},
-    path::PathBuf,
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    path::{Path, PathBuf},
     sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
@@ -32,7 +32,7 @@ pub(super) struct Parts {
     pub(super) hub: Hub,
     pub(super) scan_sender: mpsc::SyncSender<crate::daemon::scan_worker::ScanJob>,
     pub(super) scan_results: mpsc::Receiver<ScanResult>,
-    pub(super) index_sender: mpsc::SyncSender<IndexJob>,
+    pub(super) index_sender: mpsc::SyncSender<IndexWork>,
     pub(super) promotion_tick: tokio::sync::watch::Sender<()>,
     pub(super) wakes: Wakes,
     pub(super) notice_sender: mpsc::SyncSender<notify::Notice>,
@@ -61,6 +61,9 @@ pub(super) enum Flow {
     },
 }
 
+const INITIAL_PRUNE_BACKOFF: Duration = Duration::from_millis(250);
+const MAX_PRUNE_BACKOFF: Duration = Duration::from_secs(30);
+
 pub(super) struct Owner {
     parts: Parts,
     handoffs: notify::Handoffs,
@@ -79,6 +82,14 @@ pub(super) struct Owner {
     next_compaction: Instant,
     next_watch: Instant,
     refusals: langspan_core::Refusals,
+    retired_workspaces: BTreeSet<String>,
+    pending_forget: BTreeSet<String>,
+    prune_pending: bool,
+    prune_in_flight: bool,
+    prune_retry_at: Option<Instant>,
+    prune_backoff: Duration,
+    prune_results_tx: mpsc::SyncSender<PruneResult>,
+    prune_results_rx: mpsc::Receiver<PruneResult>,
 }
 
 fn raise(notice_sender: &mpsc::SyncSender<notify::Notice>, notice: notify::Notice) {
@@ -100,7 +111,8 @@ impl Owner {
         let next_liveness = clock.instant();
         let next_compaction = clock.instant();
         let next_watch = clock.instant() + WATCH_EVERY;
-        Self {
+        let (prune_results_tx, prune_results_rx) = mpsc::sync_channel(4);
+        let mut owner = Self {
             parts,
             handoffs,
             scan_pending: false,
@@ -118,7 +130,29 @@ impl Owner {
             next_compaction,
             next_watch,
             refusals: langspan_core::Refusals::default(),
+            retired_workspaces: BTreeSet::new(),
+            pending_forget: BTreeSet::new(),
+            prune_pending: false,
+            prune_in_flight: false,
+            prune_retry_at: None,
+            prune_backoff: INITIAL_PRUNE_BACKOFF,
+            prune_results_tx,
+            prune_results_rx,
+        };
+        for (id, workspace) in owner.parts.store.state().workspaces() {
+            if retired(Path::new(&workspace.root)) {
+                owner.retired_workspaces.insert(id.as_str().to_owned());
+            }
         }
+        if !owner.retired_workspaces.is_empty()
+            && !indexed_workspaces(owner.parts.store.state()).is_empty()
+        {
+            owner
+                .pending_forget
+                .extend(owner.retired_workspaces.iter().cloned());
+            owner.prune_pending = true;
+        }
+        owner
     }
 
     pub(super) fn wait(&self) -> Duration {
@@ -131,6 +165,7 @@ impl Owner {
         if let Some(job) = job {
             self.serve(clock, job);
         }
+        self.take_prune_result(clock);
         let now = clock.now_ms();
         self.maintain(now);
         self.take_scan(now);
@@ -166,8 +201,10 @@ impl Owner {
                 code: 0,
             };
         }
+        let mut watch_ticked = false;
         if clock.instant() >= self.next_watch {
             self.next_watch = clock.instant() + WATCH_EVERY;
+            watch_ticked = true;
             if let Some((reason, detail)) = parts.anchor.lost() {
                 return Flow::Stop {
                     level: "warn",
@@ -195,7 +232,11 @@ impl Owner {
         for notice in notify::notices_for(parts.store.state(), &tapped) {
             raise(&parts.notice_sender, notice);
         }
+        if watch_ticked {
+            self.check_retired_workspaces();
+        }
         self.start_scan(clock);
+        self.flush_prune(clock);
         let parts = &mut self.parts;
         let counts = parts.store.state().writes();
         let mut published = parts.write_counts.lock().unwrap_or_else(|e| e.into_inner());
@@ -234,6 +275,25 @@ impl Owner {
             let registration = crate::daemon::refusals::registration(&job.request.command);
             let turning_on = turning_on(store.state(), &job.request.command);
             let mut response = handle(store, graph_reader, &parts.directory, job.request, inputs);
+            let removed = (!response.replayed)
+                .then(|| match &response.outcome {
+                    Outcome::WorkspaceRemoval {
+                        workspace_id,
+                        applied: true,
+                        ..
+                    } => Some(workspace_id.clone()),
+                    _ => None,
+                })
+                .flatten();
+            let activated = (!response.replayed)
+                .then(|| match &response.outcome {
+                    Outcome::Workspace { workspace }
+                    | Outcome::WorkspaceMoved { workspace, .. } => {
+                        Some(workspace.workspace_id.clone())
+                    }
+                    _ => None,
+                })
+                .flatten();
             note_turned_on(&parts.link_epochs, store.state(), turning_on);
             crate::daemon::refusals::note(
                 &mut self.refusals,
@@ -266,6 +326,12 @@ impl Owner {
                 self.urgent.push_back(id);
             }
             parts.hub.1.answer(store.state(), response, job.reply);
+            if let Some(id) = removed {
+                self.note_removed(&id);
+            }
+            if let Some(id) = activated {
+                self.note_workspace_active(&id);
+            }
         }
     }
 
@@ -294,21 +360,24 @@ impl Owner {
         };
         self.scan_pending = false;
         let workspace_id = of.workspace_id.clone();
-        let recorded = if of.is_current(store.state()) {
+        let retired_scan = self.retired_workspaces.contains(&workspace_id) || retired(&of.root);
+        let recorded = if of.is_current(store.state()) && !retired_scan {
             snapshot
                 .and_then(|(snapshot, baseline)| {
                     store.record_verified_scan(&workspace_id, &snapshot, baseline, now)?;
-                    let _ = parts.index_sender.try_send(IndexJob {
+                    let _ = parts.index_sender.try_send(IndexWork::Update(IndexJob {
                         of,
                         scan: crate::graph::ScanView::of(&snapshot),
                         live: indexed_workspaces(store.state()),
-                    });
+                    }));
                     Ok(crate::store::bound_scan_coverage(
                         &workspace_id,
                         snapshot.coverage,
                     ))
                 })
                 .map_err(|e| e.to_string())
+        } else if of.is_current(store.state()) {
+            Err("workspace root was removed before the observation could be recorded".into())
         } else {
             Err("workspace changed before the observation could be recorded".into())
         };
@@ -335,6 +404,7 @@ impl Owner {
             }
             observe_elsewhere(store, self.graph_reader.as_ref(), &workspace_id, now);
         }
+        let scan_failed = recorded.is_err();
         match recorded {
             Ok(_) => {
                 if self.scan_errors.remove(&workspace_id).is_some() {
@@ -352,29 +422,39 @@ impl Owner {
                 }
             }
         }
+        if scan_failed {
+            self.check_retired_workspaces();
+        }
     }
 
     fn start_scan(&mut self, clock: &impl Clock) {
+        let urgent_after = self.urgent_after;
+        let urgent_due = self.urgent.iter().any(|id| {
+            self.last_scanned
+                .get(id)
+                .is_none_or(|at| clock.instant().saturating_duration_since(*at) >= urgent_after)
+        });
+        if !scan_due(
+            clock.instant(),
+            self.next_scan,
+            self.scan_pending,
+            urgent_due,
+        ) {
+            return;
+        }
+        self.check_retired_workspaces();
         let store = &mut self.parts.store;
-        let (last_scanned, urgent_after) = (&self.last_scanned, self.urgent_after);
+        let last_scanned = &self.last_scanned;
         let due = |id: &String| {
             last_scanned
                 .get(id)
                 .is_none_or(|at| clock.instant().saturating_duration_since(*at) >= urgent_after)
         };
-        if !scan_due(
-            clock.instant(),
-            self.next_scan,
-            self.scan_pending,
-            self.urgent.iter().any(due),
-        ) {
-            return;
-        }
         let urgent = &mut self.urgent;
         let previous_workspace = &mut self.previous_workspace;
         let workspace =
             std::iter::from_fn(|| urgent.iter().position(due).and_then(|at| urgent.remove(at)))
-                .find_map(|id| Registration::of(store.state(), &id))
+                .find_map(|id| Registration::of(store.state(), &id).filter(|of| of.root.is_dir()))
                 .or_else(|| {
                     let next = next_workspace(store.state(), previous_workspace.as_deref())
                         .and_then(|(id, _)| Registration::of(store.state(), &id));
@@ -398,5 +478,119 @@ impl Owner {
             }
         }
         self.next_scan = clock.instant() + self.scan_every;
+    }
+
+    fn drop_workspace_tracking(&mut self, workspace_id: &str) {
+        self.urgent.retain(|id| id != workspace_id);
+        self.last_scanned.remove(workspace_id);
+        self.scan_errors.remove(workspace_id);
+    }
+
+    fn note_removed(&mut self, workspace_id: &str) {
+        self.drop_workspace_tracking(workspace_id);
+        self.retired_workspaces.remove(workspace_id);
+        self.pending_forget.insert(workspace_id.to_owned());
+        self.prune_pending = true;
+        self.prune_retry_at = None;
+    }
+
+    fn note_workspace_active(&mut self, workspace_id: &str) {
+        self.pending_forget.remove(workspace_id);
+        self.retired_workspaces.remove(workspace_id);
+        if self.pending_forget.is_empty() {
+            self.prune_pending = false;
+            self.prune_retry_at = None;
+            self.prune_backoff = INITIAL_PRUNE_BACKOFF;
+        }
+    }
+
+    fn check_retired_workspaces(&mut self) {
+        let workspaces = self.parts.store.state().workspaces();
+        self.retired_workspaces
+            .retain(|id| workspaces.contains_key(id.as_str()));
+        let mut newly_retired = Vec::new();
+        for (id, workspace) in workspaces {
+            let key = id.as_str();
+            if retired(Path::new(&workspace.root)) {
+                if self.retired_workspaces.insert(key.to_owned()) {
+                    newly_retired.push(key.to_owned());
+                }
+            } else {
+                self.retired_workspaces.remove(key);
+            }
+        }
+        for id in newly_retired {
+            self.drop_workspace_tracking(&id);
+            self.pending_forget.insert(id);
+            self.prune_pending = true;
+            self.prune_retry_at = None;
+        }
+    }
+
+    fn take_prune_result(&mut self, clock: &impl Clock) {
+        while let Ok(result) = self.prune_results_rx.try_recv() {
+            self.prune_in_flight = false;
+            if result.succeeded {
+                self.prune_backoff = INITIAL_PRUNE_BACKOFF;
+                if !self.prune_pending {
+                    self.prune_retry_at = None;
+                }
+                continue;
+            }
+            let live = indexed_workspaces(self.parts.store.state());
+            for id in result.forget {
+                if !live.iter().any(|kept| kept == &id) {
+                    self.pending_forget.insert(id);
+                }
+            }
+            if !self.pending_forget.is_empty() {
+                self.prune_pending = true;
+                self.prune_retry_at = Some(clock.instant() + self.prune_backoff);
+                self.prune_backoff = (self.prune_backoff * 2).min(MAX_PRUNE_BACKOFF);
+            } else {
+                self.prune_backoff = INITIAL_PRUNE_BACKOFF;
+                self.prune_retry_at = None;
+            }
+        }
+    }
+
+    fn flush_prune(&mut self, clock: &impl Clock) {
+        if !self.prune_pending || self.prune_in_flight {
+            return;
+        }
+        if let Some(retry_at) = self.prune_retry_at
+            && clock.instant() < retry_at
+        {
+            return;
+        }
+        let live = indexed_workspaces(self.parts.store.state());
+        self.pending_forget
+            .retain(|id| !live.iter().any(|kept| kept == id));
+        if self.pending_forget.is_empty() {
+            self.prune_pending = false;
+            self.prune_retry_at = None;
+            self.prune_backoff = INITIAL_PRUNE_BACKOFF;
+            return;
+        }
+        let job = PruneJob {
+            live,
+            forget: self.pending_forget.iter().cloned().collect(),
+            reply: Some(self.prune_results_tx.clone()),
+        };
+        match self.parts.index_sender.try_send(IndexWork::Prune(job)) {
+            Ok(()) => {
+                self.prune_in_flight = true;
+                self.prune_pending = false;
+                self.prune_retry_at = None;
+                self.pending_forget.clear();
+            }
+            Err(mpsc::TrySendError::Disconnected(_)) => {
+                self.prune_in_flight = false;
+                self.prune_pending = false;
+                self.prune_retry_at = None;
+                self.pending_forget.clear();
+            }
+            Err(mpsc::TrySendError::Full(_)) => {}
+        }
     }
 }
