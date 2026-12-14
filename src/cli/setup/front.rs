@@ -40,26 +40,29 @@ pub(crate) fn open(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
     let mut freshness = Freshness::new(initial.is_some(), Instant::now(), STALE_AFTER);
     let mut session = Session::open(initial, detected(home, state), agents_ready(home, state));
     let (_screen, mut terminal) = open_screen()?;
+    let interval = Duration::from_millis(if session.app.motion.animate { 80 } else { 200 });
+    let mut next_refresh = Instant::now() + interval;
     loop {
         terminal.draw(|frame| session.render(frame))?;
-        let wait = Duration::from_millis(if session.app.motion.animate { 80 } else { 200 });
-        let polled = match event::poll(wait) {
+        let polled = match event::poll(next_refresh.saturating_duration_since(Instant::now())) {
             Ok(ready) => ready,
             Err(_) => return Ok(0),
         };
-        if !polled {
+        if Instant::now() >= next_refresh {
             session.tick();
-            let now = Instant::now();
             match read_workspace(state, Duration::from_millis(200)) {
                 Some(live) => {
-                    freshness.record(true, now);
+                    freshness.record(true, Instant::now());
                     session.app.set_live(Some(live));
                 }
-                None if !freshness.record(false, now) => {
+                None if !freshness.record(false, Instant::now()) => {
                     session.app.set_live(None);
                 }
                 None => {}
             }
+            next_refresh = Instant::now() + interval;
+        }
+        if !polled {
             continue;
         }
         let event = match event::read() {
@@ -180,14 +183,12 @@ fn read_workspace(
     };
     let dashboard_request =
         crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
-    match crate::ipc::client::call_until(state, &dashboard_request, deadline) {
-        Ok(reply) => match reply.outcome {
-            langspan_core::Outcome::Dashboard { dashboard } => {
-                Some(snapshot(&root, summary, &dashboard))
-            }
-            _ => Some((summary, Vec::new())),
-        },
-        Err(_) => Some((summary, Vec::new())),
+    let reply = crate::ipc::client::call_until(state, &dashboard_request, deadline).ok()?;
+    match reply.outcome {
+        langspan_core::Outcome::Dashboard { dashboard } => {
+            Some(snapshot(&root, summary, &dashboard))
+        }
+        _ => None,
     }
 }
 

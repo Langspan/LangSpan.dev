@@ -41,28 +41,7 @@ pub(crate) fn snapshot(
     if ours.is_empty() {
         return (summary, Vec::new());
     }
-    let ws_info: HashMap<&str, (&str, Option<&str>)> = dashboard
-        .workspaces
-        .iter()
-        .map(|w| {
-            (
-                w.workspace_id.as_str(),
-                (w.root.as_str(), w.branch_ref.as_deref()),
-            )
-        })
-        .collect();
-    let human: BTreeSet<&str> = dashboard
-        .swarms
-        .iter()
-        .filter(|s| !s.swarm.stopped && s.swarm.ended.is_none())
-        .flat_map(|s| &s.swarm.members)
-        .filter(|m| {
-            m.state == SwarmMemberState::Joined
-                && m.waiting
-                    .is_some_and(|w| matches!(w.kind, WaitKind::Permission | WaitKind::Question))
-        })
-        .map(|m| m.reservation.session_id.as_str())
-        .collect();
+    let human = sessions_needing_input(dashboard);
     let queued: BTreeSet<&str> = dashboard
         .push_turns
         .iter()
@@ -76,15 +55,7 @@ pub(crate) fn snapshot(
         .filter(|t| ours.contains(t.workspace_id.as_str()))
         .filter_map(|t| t.holder_session.as_deref())
         .collect();
-    let mut active_leases: HashMap<&str, Vec<&str>> = HashMap::new();
-    for edit in &dashboard.editing {
-        if ours.contains(edit.workspace_id.as_str()) {
-            active_leases
-                .entry(edit.session_id.as_str())
-                .or_default()
-                .push(edit.path.as_str());
-        }
-    }
+    let active_leases = workspace_leases(dashboard, &ours);
     let mut ws_proofs: HashMap<&str, Vec<(String, bool)>> = HashMap::new();
     let mut ws_receipt: HashMap<&str, String> = HashMap::new();
     for check in &dashboard.checks {
@@ -125,32 +96,19 @@ pub(crate) fn snapshot(
             .or_else(|| agent.editing.first().map(String::as_str))
             .or_else(|| agent.recent.first().map(|r| r.path.as_str()))
             .unwrap_or("");
-        let (state, stage) = match agent.state {
-            AgentState::Ended | AgentState::Exited => (State::Settled, 4),
-            _ if human.contains(sid) => {
-                (State::Hold, if holding_turn.contains(sid) { 4 } else { 1 })
-            }
-            _ if queued.contains(sid) => (State::Waiting, 4),
-            AgentState::Editing => (
-                State::Moving,
-                if holding_turn.contains(sid) { 4 } else { 1 },
-            ),
-            AgentState::Active => (
-                State::Moving,
-                if holding_turn.contains(sid) {
-                    4
-                } else if !file.is_empty() {
-                    1
-                } else {
-                    0
-                },
-            ),
-            _ => (State::Soaking, 0),
-        };
-        let (worktree, ws_branch) = ws_info
-            .get(agent.workspace_id.as_str())
-            .copied()
-            .unwrap_or(("", None));
+        let (state, stage) = worker_state(
+            agent.state,
+            human.contains(sid),
+            queued.contains(sid),
+            holding_turn.contains(sid),
+            !file.is_empty(),
+        );
+        let workspace = dashboard
+            .workspaces
+            .iter()
+            .find(|w| w.workspace_id == agent.workspace_id);
+        let worktree = workspace.map_or("", |w| w.root.as_str());
+        let ws_branch = workspace.and_then(|w| w.branch_ref.as_deref());
         let branch = agent
             .branch_ref
             .as_deref()
@@ -218,6 +176,53 @@ pub(crate) fn snapshot(
     (summary, workers)
 }
 
+fn workspace_leases<'a>(
+    dashboard: &'a Dashboard,
+    ours: &BTreeSet<&str>,
+) -> HashMap<&'a str, Vec<&'a str>> {
+    let mut leases: HashMap<&str, Vec<&str>> = HashMap::new();
+    for edit in &dashboard.editing {
+        if ours.contains(edit.workspace_id.as_str()) {
+            leases.entry(&edit.session_id).or_default().push(&edit.path);
+        }
+    }
+    leases
+}
+
+fn sessions_needing_input(dashboard: &Dashboard) -> BTreeSet<&str> {
+    dashboard
+        .swarms
+        .iter()
+        .filter(|s| !s.swarm.stopped && s.swarm.ended.is_none())
+        .flat_map(|s| &s.swarm.members)
+        .filter(|m| {
+            m.state == SwarmMemberState::Joined
+                && m.waiting
+                    .is_some_and(|w| matches!(w.kind, WaitKind::Permission | WaitKind::Question))
+        })
+        .map(|m| m.reservation.session_id.as_str())
+        .collect()
+}
+
+fn worker_state(
+    state: AgentState,
+    needs_human: bool,
+    queued: bool,
+    holds_turn: bool,
+    has_file: bool,
+) -> (State, usize) {
+    let stage = if holds_turn { 4 } else { 1 };
+    match state {
+        AgentState::Ended | AgentState::Exited => (State::Settled, 4),
+        _ if needs_human => (State::Hold, stage),
+        _ if queued => (State::Waiting, 4),
+        AgentState::Editing => (State::Moving, stage),
+        AgentState::Active if holds_turn || has_file => (State::Moving, stage),
+        AgentState::Active => (State::Moving, 0),
+        _ => (State::Soaking, 0),
+    }
+}
+
 fn attach_conflict_waits(
     dashboard: &Dashboard,
     ours: &BTreeSet<&str>,
@@ -264,30 +269,32 @@ fn attach_conflict_waits(
         ) else {
             continue;
         };
-        if waiter_idx == owner_idx
-            || workers[waiter_idx].wait.is_some()
-            || workers[waiter_idx].state == State::Settled
+        let Ok([waiter, owner]) = workers.get_disjoint_mut([waiter_idx, owner_idx]) else {
+            continue;
+        };
+        if waiter.wait.is_some()
+            || waiter.state == State::Settled
             || active_leases.contains_key(waiter_sid)
-            || workers[owner_idx].wait.is_some()
-            || workers[owner_idx].state.hidden()
+            || owner.wait.is_some()
+            || owner.state.hidden()
             || !holds_path(active_leases, holder_sid, path)
         {
             continue;
         }
         let symbol = semantic_symbol(dashboard, ours, holder_sid, path);
-        workers[owner_idx].live.file = Some(path.to_owned());
+        owner.live.file = Some(path.to_owned());
         if let Some(sym) = &symbol {
-            workers[owner_idx].live.symbol = Some(sym.clone());
+            owner.live.symbol = Some(sym.clone());
         }
-        workers[waiter_idx].wait = Some(Wait {
+        waiter.wait = Some(Wait {
             owner: owner_idx,
             relation: Relation::SameFile,
         });
-        workers[waiter_idx].live.file = Some(path.to_owned());
-        workers[waiter_idx].live.wait_symbol = symbol;
-        workers[waiter_idx].files_touched = workers[waiter_idx].files_touched.max(1);
-        workers[waiter_idx].state = State::Waiting;
-        workers[waiter_idx].stage = 0;
+        waiter.live.file = Some(path.to_owned());
+        waiter.live.wait_symbol = symbol;
+        waiter.files_touched = waiter.files_touched.max(1);
+        waiter.state = State::Waiting;
+        waiter.stage = 0;
     }
 }
 

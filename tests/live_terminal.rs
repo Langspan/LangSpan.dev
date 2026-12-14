@@ -363,6 +363,34 @@ fn bare_langspan_grok_only_install_leaves_unchecked_claude_unchanged_and_reopens
 }
 
 #[test]
+fn bare_langspan_reopens_a_grok_only_home_without_onboarding() {
+    let base = support::scratch_dir("ls-grok-reopen");
+    let home = base.join("home");
+    std::fs::create_dir_all(home.join(".grok")).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .current_dir(&base)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    scripted_size(
+        &command,
+        24,
+        80,
+        &[
+            ("Found your AI tools", "\r"),
+            ("Open workspace", "\r"),
+            ("1 Progress", "q"),
+        ],
+    );
+    assert!(home.join(".grok/hooks/langspan.json").is_file());
+    let reopened = scripted_size(&command, 24, 80, &[("1 Progress", "q")]);
+    assert!(!reopened.contains("Found your AI tools"), "{reopened}");
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
 fn bare_langspan_shows_occupied_workspace_and_contested_root_on_map_at_80x24() {
     let base = support::socket_fits(support::scratch_dir("ls-bare-occupied"));
     let home = base.join("home");
