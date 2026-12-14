@@ -17,12 +17,12 @@ pub(crate) enum Effect {
 
 impl Session {
     pub(crate) fn open(
-        summary: Option<langspan_core::StateSummary>,
+        live: Option<(langspan_core::StateSummary, Vec<super::model::Worker>)>,
         detected: [bool; 5],
         ready: bool,
     ) -> Self {
         Self {
-            app: App::workspace(summary),
+            app: App::workspace_live(live),
             card: (!ready).then(|| Onboarding::new(detected)),
         }
     }

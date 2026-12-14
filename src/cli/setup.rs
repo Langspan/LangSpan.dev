@@ -517,7 +517,9 @@ pub fn user_install(
     let accept_push = accept_push_option(options, install)?;
     let grok_choice = grok_flag::take(options)?;
     no_unused_options(options)?;
+    let grok_only = install && grok_flag::allows_empty(grok_choice);
     let vendors: Vec<Vendor> = match hosts {
+        Some(list) if list.trim().is_empty() && grok_only => Vec::new(),
         Some(list) => list
             .split(',')
             .map(|name| {
@@ -531,7 +533,6 @@ pub fn user_install(
             .collect::<Result<_, _>>()?,
         None => found_hosts(&home, &state_dir)?,
     };
-    let grok_only = install && grok_flag::allows_empty(grok_choice);
     if vendors.is_empty() && install && !grok_only {
         return Err(no_host(&home));
     }

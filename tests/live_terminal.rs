@@ -488,9 +488,9 @@ fn bare_langspan_shows_occupied_workspace_and_contested_root_on_map_at_80x24() {
         80,
         &[
             ("⏎ details", "2"),
-            ("same file", "\r"),
+            ("same file", "k\r"),
             ("waits until it finishes", "\x1b"),
-            ("Active dependencies", "q"),
+            ("[● Claude Code] src/lib.rs · editing", "q"),
         ],
     );
     daemon.stop();
@@ -500,6 +500,8 @@ fn bare_langspan_shows_occupied_workspace_and_contested_root_on_map_at_80x24() {
     assert!(shown.contains("2 Map ·1"), "{shown}");
     assert!(shown.contains("(paused · waiting)"), "{shown}");
     assert!(shown.contains("waits until it finishes"), "{shown}");
+    assert!(shown.contains("waiting         ◐ Codex"), "{shown}");
+    assert!(shown.contains("lease           src/lib.rs"), "{shown}");
     assert!(
         !shown.contains("Agent details are not available yet"),
         "{shown}"
@@ -528,74 +530,65 @@ fn bare_langspan_transitions_to_unavailable_on_coordinator_loss_and_recovers() {
         .env("TERM", "xterm-256color")
         .arg("--home")
         .arg(&home);
-    let (mut master, slave) = support::terminal::pair(24, 80);
-    let mut child = command
-        .stdin(Stdio::from(slave.try_clone().unwrap()))
-        .stdout(Stdio::from(slave.try_clone().unwrap()))
-        .stderr(Stdio::from(slave.try_clone().unwrap()))
-        .spawn()
-        .unwrap();
-    drop(slave);
+    let mut session = support::terminal::Session::lead(&command, 24, 80);
 
-    let wait_for_text = |master: &mut std::fs::File,
-                         child: &mut std::process::Child,
+    let wait_for_text = |session: &mut support::terminal::Session,
+                         cursor: &mut usize,
                          needle: &str,
                          timeout: Duration|
      -> String {
-        let mut raw = Vec::new();
-        let mut shown = String::new();
         let deadline = Instant::now() + timeout;
         loop {
-            if shown.contains(needle) {
-                return shown;
+            let shown = support::terminal::plain(&session.out);
+            if shown[*cursor..].contains(needle) {
+                let slice = shown[*cursor..].to_owned();
+                *cursor = shown.len();
+                return slice;
             }
-            let running = child.try_wait().unwrap().is_none();
-            if Instant::now() > deadline
-                || !running && !support::terminal::readable(master, Duration::ZERO)
-            {
-                panic!("did not see {needle:?}\n{shown}");
+            if Instant::now() > deadline {
+                panic!("did not see {needle:?} after offset {cursor}\n{shown}");
             }
-            if !support::terminal::readable(master, Duration::from_millis(200)) {
-                continue;
-            }
-            if let Some(chunk) = support::terminal::read_chunk(master) {
-                raw.extend_from_slice(&chunk);
-                shown = support::terminal::plain(&raw);
+            let alive = session.pump(Duration::from_millis(200));
+            let shown = support::terminal::plain(&session.out);
+            if !alive && !shown[*cursor..].contains(needle) {
+                panic!("process exited before seeing {needle:?}\n{shown}");
             }
         }
     };
 
+    let mut cursor = 0usize;
     let initial = wait_for_text(
-        &mut master,
-        &mut child,
+        &mut session,
+        &mut cursor,
         "All clear",
         Duration::from_secs(15),
     );
-    assert!(
-        !initial.contains("Workspace state is unavailable"),
-        "{initial}"
-    );
+    assert!(!initial.contains("state is unavailable"), "{initial}");
 
     daemon.stop();
     let lost = wait_for_text(
-        &mut master,
-        &mut child,
-        "Workspace state is unavailable",
+        &mut session,
+        &mut cursor,
+        "state is unavailable",
         Duration::from_secs(12),
     );
-    assert!(lost.contains("Workspace state is unavailable"), "{lost}");
+    assert!(lost.contains("state is unavailable"), "{lost}");
 
     let mut daemon2 = spawn_daemon(&home, &state);
     let recovered = wait_for_text(
-        &mut master,
-        &mut child,
-        "All clear",
+        &mut session,
+        &mut cursor,
+        "Today: 0 shipped",
         Duration::from_secs(12),
     );
-    assert!(recovered.contains("All clear"), "{recovered}");
+    assert!(recovered.contains("Today: 0 shipped"), "{recovered}");
+    assert!(recovered.contains("All cl"), "{recovered}");
 
-    support::terminal::send(&mut master, b"q");
-    let _ = child.wait();
+    session.send(b"q");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !session.exited() && Instant::now() < deadline {
+        session.pump(Duration::from_millis(100));
+    }
     daemon2.stop();
     let _ = std::fs::remove_dir_all(&base);
 }

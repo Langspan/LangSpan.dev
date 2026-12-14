@@ -19,9 +19,9 @@ const HOSTS: [(&str, &str); 5] = [
     ("Cursor", "cursor"),
 ];
 
-pub(super) fn host(worker: &Worker, narrow: bool) -> &'static str {
-    HOSTS.get(worker.harness).map_or(
-        worker.name,
+pub(super) fn host(worker: &Worker, narrow: bool) -> &str {
+    HOSTS.get(worker.harness).map_or_else(
+        || worker.display_name(),
         |(full, short)| if narrow { short } else { full },
     )
 }
@@ -58,7 +58,7 @@ pub(super) fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
         let info = format!(
             "▸ {} · {} · {}",
             host(worker, false),
-            worker.file,
+            worker.display_file(),
             worker.safety()
         );
         let area = column(content, 2, inner.width);
@@ -244,7 +244,7 @@ fn board(frame: &mut Frame, area: Rect, app: &App, ids: &[usize], selected: Opti
                 put(frame, lane, y + 1, line);
             }
             if step >= 3 {
-                let file = truncate_middle(worker.file, lane.width.into());
+                let file = truncate_middle(worker.display_file(), lane.width.into());
                 put(frame, lane, y + 2, Line::from(file).dim());
             }
         }

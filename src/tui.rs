@@ -18,6 +18,7 @@ pub use motion::{Motion, Palette};
 pub use view::render;
 
 pub(crate) mod launch;
+pub(crate) mod live;
 #[cfg(test)]
 mod new_swarm;
 mod onboarding;

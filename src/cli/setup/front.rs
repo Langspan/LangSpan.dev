@@ -15,10 +15,14 @@ use ratatui::backend::CrosstermBackend;
 
 use crate::install::Vendor;
 use crate::install::user_install::detect::{self, UserHome};
+use crate::tui::Worker;
 use crate::tui::launch::{Effect, Session};
+use crate::tui::live::{Freshness, snapshot};
 
 use super::guide::{claude_plugin, connected};
 use super::{Mode, user_install};
+
+const STALE_AFTER: Duration = Duration::from_secs(2);
 
 struct Screen;
 
@@ -32,11 +36,9 @@ impl Drop for Screen {
 }
 
 pub(crate) fn open(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
-    let mut session = Session::open(
-        first_summary(state),
-        detected(home, state),
-        agents_ready(home, state),
-    );
+    let initial = first_workspace(state);
+    let mut freshness = Freshness::new(initial.is_some(), Instant::now(), STALE_AFTER);
+    let mut session = Session::open(initial, detected(home, state), agents_ready(home, state));
     let (_screen, mut terminal) = open_screen()?;
     loop {
         terminal.draw(|frame| session.render(frame))?;
@@ -47,8 +49,16 @@ pub(crate) fn open(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         };
         if !polled {
             session.tick();
-            if let Some(summary) = read_summary(state, Duration::from_millis(80)) {
-                session.app.set_live(Some(summary));
+            let now = Instant::now();
+            match read_workspace(state, Duration::from_millis(200)) {
+                Some(live) => {
+                    freshness.record(true, now);
+                    session.app.set_live(Some(live));
+                }
+                None if !freshness.record(false, now) => {
+                    session.app.set_live(None);
+                }
+                None => {}
             }
             continue;
         }
@@ -127,13 +137,13 @@ fn resume(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<(), c
     Ok(())
 }
 
-fn first_summary(state: &Path) -> Option<langspan_core::StateSummary> {
+fn first_workspace(state: &Path) -> Option<(langspan_core::StateSummary, Vec<Worker>)> {
     let deadline = Instant::now() + Duration::from_secs(2);
     while Instant::now() < deadline {
-        if let Some(summary) = read_summary(state, Duration::from_millis(200)) {
-            return Some(summary);
+        if let Some(live) = read_workspace(state, Duration::from_millis(400)) {
+            return Some(live);
         }
-        if !state.join("daemon.sock").exists() {
+        if cfg!(unix) && !state.join("daemon.sock").exists() {
             return None;
         }
         let next = Instant::now() + Duration::from_millis(50);
@@ -145,22 +155,39 @@ fn first_summary(state: &Path) -> Option<langspan_core::StateSummary> {
     None
 }
 
-fn read_summary(state: &Path, budget: Duration) -> Option<langspan_core::StateSummary> {
+fn read_workspace(
+    state: &Path,
+    budget: Duration,
+) -> Option<(langspan_core::StateSummary, Vec<Worker>)> {
+    if cfg!(unix) && !state.join("daemon.sock").exists() {
+        return None;
+    }
     let dir = std::env::current_dir().ok()?;
     let now = crate::store::wall_now_ms();
     let from_ms = crate::time::midnight_now_ms(now);
     let root = crate::person::status_line::resolved_root(&dir.to_string_lossy());
-    let request = crate::protocol::Request::new(
+    let deadline = Instant::now() + budget;
+    let summary_request = crate::protocol::Request::new(
         "read",
         langspan_core::Command::StateSummary {
-            root: Some(root),
+            root: Some(root.clone()),
             from_ms,
         },
     );
-    let response = crate::ipc::client::call_until(state, &request, Instant::now() + budget).ok()?;
-    match response.outcome {
-        langspan_core::Outcome::StateSummary { summary } => Some(summary),
-        _ => None,
+    let response = crate::ipc::client::call_until(state, &summary_request, deadline).ok()?;
+    let langspan_core::Outcome::StateSummary { summary } = response.outcome else {
+        return None;
+    };
+    let dashboard_request =
+        crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+    match crate::ipc::client::call_until(state, &dashboard_request, deadline) {
+        Ok(reply) => match reply.outcome {
+            langspan_core::Outcome::Dashboard { dashboard } => {
+                Some(snapshot(&root, summary, &dashboard))
+            }
+            _ => Some((summary, Vec::new())),
+        },
+        Err(_) => Some((summary, Vec::new())),
     }
 }
 
@@ -169,6 +196,7 @@ fn agents_ready(home: &UserHome, state: &Path) -> bool {
     Vendor::ALL
         .into_iter()
         .any(|host| connected(host, &detect::inspect(host, home, state), plugin))
+        || grok_connected(home)
 }
 
 fn detected(home: &UserHome, state: &Path) -> [bool; 5] {
@@ -203,9 +231,7 @@ fn apply_install(
         options.insert("--home".to_owned(), home.home.display().to_string());
     }
     options.insert("--state-dir".to_owned(), state.display().to_string());
-    if !hosts.is_empty() {
-        options.insert("--hosts".to_owned(), hosts);
-    }
+    options.insert("--hosts".to_owned(), hosts);
     options.insert(
         "--grok".to_owned(),
         if grok_on { "yes" } else { "no" }.to_owned(),
@@ -300,16 +326,19 @@ fn step(
     2
 }
 
-fn grok_step(home: &UserHome, ready: bool) -> u8 {
+fn grok_connected(home: &UserHome) -> bool {
     let Some(dir) = crate::install::grok::home(&home.home, home.env_path("GROK_HOME")) else {
-        return 0;
+        return false;
     };
-    let saved = crate::install::read(&crate::install::grok::hooks_path(&dir))
+    crate::install::read(&crate::install::grok::hooks_path(&dir))
         .ok()
         .flatten()
         .and_then(|value| serde_json::to_string(&value).ok())
-        .is_some_and(|text| text.contains("langspan-managed:grok:v1"));
-    if !saved {
+        .is_some_and(|text| text.contains("langspan-managed:grok:v1"))
+}
+
+fn grok_step(home: &UserHome, ready: bool) -> u8 {
+    if !grok_connected(home) {
         0
     } else if ready {
         2

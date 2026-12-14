@@ -87,6 +87,18 @@ pub struct Proof {
     pub passed: bool,
 }
 
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub(crate) struct LiveText {
+    pub(crate) session_id: Option<String>,
+    pub(crate) name: Option<String>,
+    pub(crate) file: Option<String>,
+    pub(crate) symbol: Option<String>,
+    pub(crate) wait_symbol: Option<String>,
+    pub(crate) proofs: Vec<(String, bool)>,
+    pub(crate) receipt: Option<String>,
+    pub(crate) live: bool,
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Worker {
     pub name: &'static str,
@@ -108,9 +120,42 @@ pub struct Worker {
     pub error: Option<String>,
     pub pr: Option<u32>,
     pub pr_title: Option<String>,
+    pub(crate) live: LiveText,
 }
 
 impl Worker {
+    pub(crate) fn display_name(&self) -> &str {
+        self.live.name.as_deref().unwrap_or(self.name)
+    }
+
+    pub(crate) fn display_file(&self) -> &str {
+        self.live.file.as_deref().unwrap_or(self.file)
+    }
+
+    pub(crate) fn display_symbol(&self) -> Option<&str> {
+        self.live.symbol.as_deref().or(self.symbol)
+    }
+
+    pub(crate) fn wait_symbol(&self) -> Option<&str> {
+        self.live.wait_symbol.as_deref().or_else(|| {
+            self.wait.and_then(|edge| match edge.relation {
+                Relation::Uses(symbol) => Some(symbol),
+                Relation::SameFile => None,
+            })
+        })
+    }
+
+    pub(crate) fn wait_label(&self) -> Option<String> {
+        self.wait.map(|edge| {
+            self.wait_symbol()
+                .map_or_else(|| edge.relation.label(), |symbol| format!("uses {symbol}"))
+        })
+    }
+
+    pub(crate) fn is_semantic_wait(&self) -> bool {
+        self.wait_symbol().is_some()
+    }
+
     pub fn priority(&self) -> u8 {
         match self.state {
             State::Hold => 0,
@@ -184,12 +229,7 @@ impl Fixture {
                 .enumerate()
                 .filter_map(|(i, w)| w.wait.is_some_and(|edge| edge.owner == id).then_some(i))
                 .collect();
-            children.sort_by_key(|i| {
-                self.workers
-                    .get(*i)
-                    .and_then(|w| w.wait)
-                    .is_some_and(|edge| matches!(edge.relation, Relation::Uses(_)))
-            });
+            children.sort_by_key(|i| self.workers.get(*i).is_some_and(Worker::is_semantic_wait));
             if !children.is_empty() {
                 contested.push(id);
                 contested.extend(children);
@@ -264,17 +304,67 @@ impl App {
         self
     }
 
+    #[cfg(test)]
     pub(crate) fn workspace(summary: Option<StateSummary>) -> Self {
+        Self::workspace_live(summary.map(|s| (s, Vec::new())))
+    }
+
+    pub(crate) fn workspace_live(live: Option<(StateSummary, Vec<Worker>)>) -> Self {
         let mut app = Self::from_env();
         app.fixtures = vec![fixtures::fixture("workspace", 0, 0, 0, Vec::new())];
         app.fixture = 0;
-        app.set_live(summary);
+        app.set_live(live);
         app
     }
 
-    pub(crate) fn set_live(&mut self, summary: Option<StateSummary>) {
-        self.unavailable = summary.is_none();
-        self.summary = summary;
+    pub(crate) fn set_live(&mut self, live: Option<(StateSummary, Vec<Worker>)>) {
+        let selected_key = self
+            .visible()
+            .get(self.selection)
+            .and_then(|&id| self.data().workers.get(id))
+            .and_then(|w| w.live.session_id.clone());
+        match live {
+            Some((summary, workers)) => {
+                self.unavailable = false;
+                self.summary = Some(summary.clone());
+                let updated = fixtures::fixture_with_summary("workspace", summary, workers);
+                if let Some(slot) = self.fixtures.first_mut() {
+                    *slot = updated;
+                } else {
+                    self.fixtures.push(updated);
+                }
+                let visible = self.visible();
+                self.selection = selected_key
+                    .as_deref()
+                    .and_then(|key| {
+                        visible.iter().position(|&id| {
+                            self.data()
+                                .workers
+                                .get(id)
+                                .and_then(|w| w.live.session_id.as_deref())
+                                == Some(key)
+                        })
+                    })
+                    .unwrap_or_else(|| self.selection.min(visible.len().saturating_sub(1)));
+                if visible.is_empty() {
+                    self.expanded = false;
+                    self.detail_scroll = 0;
+                }
+            }
+            None => {
+                self.unavailable = true;
+                self.summary = None;
+                let empty = fixtures::fixture("workspace", 0, 0, 0, Vec::new());
+                if let Some(slot) = self.fixtures.first_mut() {
+                    *slot = empty;
+                } else {
+                    self.fixtures.push(empty);
+                }
+                self.selection = 0;
+                self.expanded = false;
+                self.detail_scroll = 0;
+            }
+        }
     }
 
     pub fn data(&self) -> &Fixture {
