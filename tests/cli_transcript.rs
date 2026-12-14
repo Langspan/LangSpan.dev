@@ -205,7 +205,6 @@ macro_rules! cases {
         fn case_of(outcome: &Outcome) -> &'static str {
             match outcome {
                 $(Outcome::$variant { .. } => $title,)*
-                Outcome::SemanticConflict { .. } => "admit, semantic conflict",
             }
         }
         const CASES: &[&str] = &[$($title,)*];
@@ -229,6 +228,7 @@ cases! {
     Reserved => "reserve",
     Admitted => "admit",
     Conflict => "admit, conflict",
+    SemanticConflict => "admit, semantic conflict",
     Completed => "complete",
     Observed => "observe",
     DiskObserved => "observe disk",

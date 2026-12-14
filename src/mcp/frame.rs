@@ -656,4 +656,40 @@ mod tests {
             )
         );
     }
+
+    #[test]
+    fn semantic_conflict_mcp_error_preserves_request_id_and_replay_status() {
+        for (request_id, replayed) in [("admit-fresh", false), ("admit-replayed", true)] {
+            let response = Response {
+                version: crate::protocol::PROTOCOL_VERSION,
+                request_id: request_id.into(),
+                replayed,
+                generation: 1,
+                lease_valid: None,
+                outcome: Outcome::SemanticConflict {
+                    holder_session_id: "claude-code.alice".into(),
+                    symbol: "Clock".into(),
+                    edge: langspan_core::SemanticEdge {
+                        relation: "uses".into(),
+                        symbol: "Clock".into(),
+                        hops: 1,
+                    },
+                    requested_scope: "src/status.rs".into(),
+                    holder_scope: "src/core.rs".into(),
+                    retry_after_ms: 80,
+                    summary: "claude-code.alice holds exported symbol Clock in src/core.rs, which src/status.rs uses; retry after 80 ms or wait for release.".into(),
+                },
+            };
+            let error =
+                tool_result(response).expect_err("semantic_conflict must map to JSON-RPC -32005");
+            assert_eq!(error.code, rmcp::model::ErrorCode(-32005));
+            let data = error.data.expect("structured semantic conflict data");
+            assert_eq!(data["request_id"], json!(request_id));
+            assert_eq!(data["replayed"], json!(replayed));
+            assert_eq!(
+                data["structured"]["holder_session_id"],
+                json!("claude-code.alice")
+            );
+        }
+    }
 }

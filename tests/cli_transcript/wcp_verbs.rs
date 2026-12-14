@@ -245,3 +245,67 @@ fn gate_uses_the_workspace_containing_the_requested_directory() {
         "none"
     );
 }
+
+#[test]
+fn claim_conflict_json_includes_retry_after_ms_hint() {
+    let t = setup();
+    let _ = answer(
+        &t,
+        &[
+            "claim",
+            "src/lib.rs",
+            "--session",
+            "claude-code.a",
+            "--ttl-ms",
+            "60000",
+            "--request-id",
+            "hold-1",
+        ],
+    );
+    let claim_out = output(
+        &t,
+        &[
+            "claim",
+            "src/lib.rs",
+            "--session",
+            "codex.b",
+            "--request-id",
+            "conflict-1",
+            "--json",
+        ],
+        2,
+    );
+    let claim_resp: Value = serde_json::from_str(&claim_out).unwrap();
+    assert_eq!(claim_resp["replayed"], false);
+    assert_eq!(claim_resp["outcome"]["type"], "conflict");
+    assert_eq!(
+        claim_resp["outcome"]["holders"][0]["session_id"],
+        "claude-code.a"
+    );
+    assert_eq!(
+        claim_resp["outcome"]["holders"][0]["paths"],
+        json!(["src/lib.rs"])
+    );
+    assert_eq!(
+        claim_resp["outcome"]["retry_after_ms"],
+        json!(langspan_core::DEFAULT_WAIT_MS)
+    );
+    let admit_out = output(
+        &t,
+        &[
+            "admit",
+            "codex.b",
+            "src/lib.rs",
+            "--request-id",
+            "conflict-2",
+            "--json",
+        ],
+        2,
+    );
+    let admit_resp: Value = serde_json::from_str(&admit_out).unwrap();
+    assert_eq!(admit_resp["outcome"]["type"], "conflict");
+    assert_eq!(
+        admit_resp["outcome"]["retry_after_ms"],
+        json!(langspan_core::DEFAULT_WAIT_MS)
+    );
+}
