@@ -223,9 +223,11 @@ fn hiding_every_row_closes_the_drawer_and_fits_the_map() {
     let settled = crate::tui::fixtures::worker(0, 4, crate::tui::State::Settled, 22, 0);
     let snoozed = crate::tui::fixtures::worker(1, 4, crate::tui::State::Soaking, 16, 0);
     let data = crate::tui::fixtures::fixture("all-quiet", 0, 2, 0, vec![settled, snoozed]);
-    let mut app = App::default();
-    app.fixtures = vec![data];
-    app.fixture = 0;
+    let mut app = App {
+        fixtures: vec![data],
+        fixture: 0,
+        ..App::default()
+    };
     assert!(app.visible().is_empty());
 
     app.handle_key(KeyCode::Char('s'));
