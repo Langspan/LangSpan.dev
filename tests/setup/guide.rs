@@ -761,7 +761,7 @@ fn inline_approval_saves_config_and_offers_the_interface_without_opening_it() {
 const INTERFACE: &str = "\x1b[?1049h";
 
 #[test]
-fn bare_langspan_lands_in_the_workspace_after_onboarding() {
+fn bare_langspan_lands_in_the_interface_after_the_guide() {
     let base = Base::new();
     let shown = inline_run(
         &base.home(),
@@ -826,17 +826,20 @@ fn bare_langspan_opens_the_interface_when_the_claude_plugin_is_enabled() {
 }
 
 #[test]
-fn bare_langspan_opens_onboarding_when_the_claude_plugin_is_turned_off() {
+fn bare_langspan_runs_the_guide_when_the_claude_plugin_is_turned_off() {
     let base = Base::new();
     fs::write(
         base.home().join(".claude/settings.json"),
         r#"{"enabledPlugins":{"langspan@langspan":false}}"#,
     )
     .unwrap();
-    let shown = inline_run(&base.home(), &base.0, &[], &[("Found your AI tools", "q")]);
-    assert!(shown.contains("Found your AI tools"), "{shown}");
-    assert!(shown.contains(INTERFACE), "{shown}");
-    assert!(!shown.contains("Choose agents"), "{shown}");
+    let shown = terminal_output(&base, &[], "q\n", true, false);
+    assert!(shown.contains("Choose agents"), "{shown}");
+    assert!(!shown.contains(INTERFACE), "{shown}");
+    let bare = inline_run(&base.home(), &base.0, &[], &[("Found your AI tools", "q")]);
+    assert!(bare.contains("Found your AI tools"), "{bare}");
+    assert!(bare.contains(INTERFACE), "{bare}");
+    assert!(!bare.contains("Choose agents"), "{bare}");
     assert_eq!(
         fs::read_to_string(base.home().join(".claude/settings.json")).unwrap(),
         r#"{"enabledPlugins":{"langspan@langspan":false}}"#
@@ -844,7 +847,7 @@ fn bare_langspan_opens_onboarding_when_the_claude_plugin_is_turned_off() {
 }
 
 #[test]
-fn bare_langspan_opens_onboarding_when_settings_name_a_missing_langspan() {
+fn bare_langspan_runs_the_guide_when_the_saved_settings_name_a_missing_langspan() {
     let base = Base::new();
     native_guide(
         &base,
@@ -876,7 +879,7 @@ fn bare_langspan_opens_onboarding_when_settings_name_a_missing_langspan() {
 }
 
 #[test]
-fn bare_langspan_opens_onboarding_when_another_coordinator_owns_the_settings() {
+fn bare_langspan_runs_the_guide_when_the_settings_are_another_coordinators() {
     let base = Base::new();
     let other = base.0.join("other");
     let installed = base.run(
