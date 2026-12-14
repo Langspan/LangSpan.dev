@@ -520,7 +520,23 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
         "{words}"
     );
     assert_eq!(w.hub_trunk(), red, "nothing was pushed while red");
-    assert_eq!(w.queue_records("").len(), 3);
+    let waiting = w.queue_records("");
+    assert_eq!(waiting.len(), 3);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let waited = [&c2, &c1, &d].map(|commit| {
+        let row = waiting
+            .iter()
+            .find(|row| row["commits"][0].as_str() == Some(commit.as_str()))
+            .unwrap();
+        now - row["queued_ms"].as_u64().unwrap()
+    });
+    assert!(
+        waited.windows(2).all(|p| p[0] >= p[1]),
+        "oldest first: {waited:?}"
+    );
     assert!(w.queue_records("ran").is_empty());
 
     assert_eq!(w.promotion(&red, "FAILURE").0, 0);

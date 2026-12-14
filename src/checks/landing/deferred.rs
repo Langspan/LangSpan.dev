@@ -333,6 +333,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn waiting_returns_the_oldest_landing_first() {
+        let state = std::env::temp_dir().join(format!("ls-wait-order-{}", std::process::id()));
+        let queue = directory(&state);
+        crate::fs::local::private_directory(&queue).unwrap();
+        for (name, queued_ms) in [("a", 20), ("b", 30), ("c", 10)] {
+            let record =
+                serde_json::json!({"commits": [name], "session": "s1", "queued_ms": queued_ms});
+            fs::write(queue.join(format!("{name}.json")), record.to_string()).unwrap();
+        }
+        let waited: Vec<_> = waiting(&state)
+            .iter()
+            .map(|(_, entry)| 40 - entry.queued_ms)
+            .collect();
+        assert_eq!(waited, [30, 20, 10], "oldest first");
+        fs::remove_dir_all(state).unwrap();
+    }
+
+    #[test]
     fn the_newest_ran_records_are_kept_and_read_back() {
         let state = std::env::temp_dir().join(format!("ls-land-queue-{}", std::process::id()));
         let _ = fs::remove_dir_all(&state);
