@@ -98,6 +98,7 @@ DenialRecord
 DenialRow
 Denials
 Dependent
+DirectUse
 DiskObservation
 DueWake
 EXAMPLE_DEFINITIONS
@@ -457,7 +458,10 @@ ScanCoverage
 ScanFailure
 ScanRow
 ScanSummary
+SemanticAdmission
+SemanticClaims
 SemanticEdge
+SemanticStatus
 SentPublication
 SentRecord
 Session
@@ -507,6 +511,7 @@ SwarmTerminal
 SwarmView
 SwarmWait
 SwarmWaitingMember
+SymbolEdit
 SymbolFinding
 SymbolFindingKind
 SymbolFindings
@@ -613,6 +618,7 @@ collisions
 count_refusals
 dashboard_denials
 decide
+decide_with_semantics
 definition_history
 due_wake
 example_sessions
