@@ -3,6 +3,41 @@ mod support;
 use std::process::Command;
 
 #[test]
+fn retired_setup_interactive_points_to_tui_onboarding_and_exits_zero() {
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .args(["setup", "--interactive"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let home = support::scratch_dir("ls-setup-interactive");
+    let home_str = home.to_string_lossy().into_owned();
+    for args in [&[][..], &["--home", &home_str][..]] {
+        let output = run(args);
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        let notice = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(notice.lines().count(), 1, "{notice}");
+        assert!(notice.contains("run `langspan`"), "{notice}");
+        assert!(
+            notice.to_ascii_lowercase().contains("onboarding"),
+            "{notice}"
+        );
+    }
+    let json_output = run(&["--json"]);
+    assert_eq!(json_output.status.code(), Some(1), "{json_output:?}");
+    let bad_flag = run(&["--yes"]);
+    assert_eq!(bad_flag.status.code(), Some(1), "{bad_flag:?}");
+    assert!(
+        String::from_utf8_lossy(&bad_flag.stderr).contains("--yes"),
+        "{bad_flag:?}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
 fn help_explains_the_usable_coordination_commands() {
     let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")
