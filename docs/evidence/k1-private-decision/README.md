@@ -101,3 +101,63 @@ The run records, transcripts, hook logs and coordinator event logs stay local
 with the operator. They hold the tasks' checkouts and the operator's paths.
 `results.md` is generated from them and names no path. This document's
 counts are read from the same records.
+
+## Command checks that cite this file
+
+Six README sentences in `docs/claims.json` use `results.md` as their evidence
+path. The study above did not measure those sentences. The claims check
+requires each reproduce command to appear in this README, and generated docs
+already read this results file. Each command is that sentence's check. It
+builds `langspan` from this checkout and, where the sentence is a coordinator
+command, starts that binary's coordinator. It does not rerun this study.
+
+`readme-watch-ndjson` runs `watch --ndjson --max-lines 1 --root` and reads the
+JSON line that command prints.
+
+```text
+cargo nextest run -p langspan --test status_line -E 'test(watch_resolves_relative_roots_from_the_calling_checkout)'
+```
+
+`readme-status-summary` reads `status --json` `summary` counts and one JSON
+line per streamed event.
+
+```text
+cargo nextest run -p langspan --test status_line -E 'test(headless_status_and_watch_share_the_snapshot_and_stream_persisted_events)'
+```
+
+`readme-session-verbs` runs `session list`, `claim`, `release` and `gate status`.
+
+```text
+cargo nextest run -p langspan --test cli_transcript -E 'test(wcp_verbs::)'
+```
+
+`readme-claude-code-statusline` applies Claude Code's status line with
+`install --hosts claude-code --statusline on --apply`.
+
+```text
+cargo nextest run -p langspan --test status_line -E 'test(install_adds_the_status_line_and_uninstall_removes_only_it)'
+```
+
+`readme-shell-statusline` runs `statusline --root` on a checkout.
+
+```text
+cargo nextest run -p langspan --test status_line -E 'test(statusline_honors_width_before_columns_and_ignores_color_settings)'
+```
+
+`readme-powered-by-wcp` checks that `docs/wcp.md` names the Workspace
+Coordination Protocol and that the README links to it.
+
+```text
+cargo nextest run -p langspan --test public_claims -E 'test(readme_wcp_link_names_the_protocol)'
+```
+
+On 14 December 2026 each command exited 0. The watch, status-summary and shell-statusline tests start the coordinator from the `langspan` binary that run built. The verb tests do the same. The install test writes a spare home and does not start a coordinator. The protocol-link test reads `docs/wcp.md`.
+
+| Sentence | Nextest run | Result |
+| --- | --- | --- |
+| `readme-watch-ndjson` | `5a161702-78eb-4d94-b088-144738d45f99` | 1 passed |
+| `readme-status-summary` | `f3e579af-ae19-402e-8929-a0315096b236` | 1 passed |
+| `readme-session-verbs` | `f333274e-8bbf-4b1d-be5f-7aa06bd1b2b7` | 6 passed |
+| `readme-claude-code-statusline` | `da2606eb-4111-4a9e-b407-a1139c78186b` | 1 passed |
+| `readme-shell-statusline` | `56c9452f-d0bc-4cd2-af50-a28153052650` | 1 passed |
+| `readme-powered-by-wcp` | `9e985aa3-470b-4940-b09a-c0b592b43251` | 1 passed |
