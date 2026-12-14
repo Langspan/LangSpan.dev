@@ -278,7 +278,7 @@ const HEADLESS_SENTENCES: &[&str] = &[
     "`langspan watch --ndjson` prints one JSON line per event.",
     "`langspan status --json` adds `summary` counts.",
     "`langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.",
-    "Claude Code installs its status line with `langspan install --hosts claude-code --statusline on`.",
+    "Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`.",
     "A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.",
     "Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).",
 ];
