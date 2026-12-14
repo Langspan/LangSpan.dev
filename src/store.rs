@@ -767,7 +767,7 @@ impl Store {
                         |path, name, digest| {
                             snapshot
                                 .as_ref()
-                                .is_some_and(|index| index.public_symbol(path, name, digest))
+                                .is_some_and(|index| index.public_symbol(path, name, Some(digest)))
                         },
                     );
                 }

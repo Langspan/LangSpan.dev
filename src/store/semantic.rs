@@ -4,7 +4,7 @@ use langspan_core::{Command, Decision, Outcome, SemanticStatus};
 use std::sync::Arc;
 
 pub(crate) trait SemanticFacts: Send + Sync {
-    fn public_symbol(&self, path: &str, name: &str, digest: &str) -> bool;
+    fn public_symbol(&self, path: &str, name: &str, base: Option<&str>) -> bool;
     fn direct_use(&self, module: &str, name: &str, path: &str) -> bool;
 }
 
@@ -40,8 +40,7 @@ impl Store {
         let snapshot = workspace.and_then(|ws| self.semantic_snapshot(ws));
         let lookup = |module: &str, name: &str, path: &str, base: Option<&str>| {
             snapshot.as_ref().is_some_and(|index| {
-                base.is_none_or(|digest| index.public_symbol(module, name, digest))
-                    && index.direct_use(module, name, path)
+                index.public_symbol(module, name, base) && index.direct_use(module, name, path)
             })
         };
         let mut decision = if self.semantic_blocking && snapshot.is_some() {

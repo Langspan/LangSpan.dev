@@ -15,8 +15,11 @@ use std::{
 use tokio::sync::oneshot;
 
 impl crate::store::SemanticFacts for crate::graph::semantic::SemanticIndex {
-    fn public_symbol(&self, path: &str, name: &str, digest: &str) -> bool {
-        self.public_symbol(path, name, digest)
+    fn public_symbol(&self, path: &str, name: &str, base: Option<&str>) -> bool {
+        match base {
+            Some(digest) => self.public_symbol(path, name, digest),
+            None => self.known_public(path, name),
+        }
     }
 
     fn direct_use(&self, module: &str, name: &str, path: &str) -> bool {

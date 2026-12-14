@@ -35,7 +35,7 @@ impl SemanticIndex {
         });
         public + uses
     }
-    fn known_public(&self, path: &str, name: &str) -> bool {
+    pub(crate) fn known_public(&self, path: &str, name: &str) -> bool {
         self.public
             .get(path)
             .is_some_and(|names| names.contains(name))

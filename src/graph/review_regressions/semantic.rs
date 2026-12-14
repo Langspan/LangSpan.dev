@@ -58,6 +58,8 @@ fn only_locally_parsed_public_visibility_survives_reopening() {
         let mut db = Index::open_reader(path).unwrap();
         let facts = db.semantic_index(&reg).unwrap().unwrap();
         assert_eq!(facts.public_symbol(api.0, "Clock", digest), expected);
+        let admission: &dyn crate::store::SemanticFacts = &facts;
+        assert_eq!(admission.public_symbol(api.0, "Clock", None), expected);
         assert!(!facts.public_symbol(api.0, "Local", digest));
     }
     writer
