@@ -33,7 +33,7 @@ A status says how far a feature has gone:
 | [Getting started](#getting-started) | 11 | 10 | 1 | 0 |
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 7 | 2 | 2 | 3 |
-| [Live workspace](#live-workspace) | 7 | 7 | 0 | 0 |
+| [Live workspace](#live-workspace) | 8 | 7 | 1 | 0 |
 | [Verified delivery](#verified-delivery) | 8 | 8 | 0 | 0 |
 | [Product value](#product-value) | 10 | 8 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
@@ -394,12 +394,23 @@ Start agents together on one task, track their tasks and keep work moving while 
 
 See what every agent is doing now, what needs you, and inspect any of it.
 
+### Workspace
+
+`workspace`: One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.
+
+- **Status:** on trunk
+- **Where you meet it:** `langspan` with no command in a terminal, onboarding when nothing is set up, 1 Progress and 2 Map
+- **Code:** `src/tui.rs`, `src/tui/launch.rs`, `src/tui/onboarding.rs`, `src/tui/shell.rs`, `src/cli/run.rs`
+- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
+- **Tests:** `tests/live_terminal.rs`
+- **Verify:** cargo nextest run -p langspan --test live_terminal -E 'test(bare_langspan_opens_onboarding)'
+
 ### Live terminal
 
 `live-terminal`: The terminal dashboard: what needs you first, then each agent, workspace and event, refreshed every two seconds.
 
 - **Status:** released
-- **Where you meet it:** `langspan live`, `langspan` with no command once an agent is set up (on trunk), Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`), `p` pauses, `/` filters, `?` shows every key
+- **Where you meet it:** `langspan live`, Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`), `p` pauses, `/` filters, `?` shows every key
 - **Code:** `src/cli/live.rs`, `src/cli/live/draw.rs`, `src/cli/live/term.rs`, `src/cli/live/theme.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
 - **Tests:** `src/cli/live/tests.rs`, `tests/live_terminal.rs`

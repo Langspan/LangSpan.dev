@@ -19,7 +19,8 @@ pub use model::{App, Bucket, Fixture, LAYOUTS, Proof, Relation, STAGES, State, W
 pub use motion::{Motion, Palette};
 pub use view::render;
 
+mod launch;
 #[cfg(test)]
 mod new_swarm;
-#[cfg(test)]
 mod onboarding;
+pub(crate) use launch::open;

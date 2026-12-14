@@ -416,11 +416,23 @@
       "summary": "See what every agent is doing now, what needs you, and inspect any of it.",
       "features": [
         {
+          "id": "workspace",
+          "name": "Workspace",
+          "status": "on trunk",
+          "summary": "One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.",
+          "where": ["`langspan` with no command in a terminal", "onboarding when nothing is set up", "1 Progress and 2 Map"],
+          "commands": [],
+          "modules": ["src/tui.rs", "src/tui/launch.rs", "src/tui/onboarding.rs", "src/tui/shell.rs", "src/cli/run.rs"],
+          "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
+          "tests": ["tests/live_terminal.rs"],
+          "verify": "cargo nextest run -p langspan --test live_terminal -E 'test(bare_langspan_opens_onboarding)'"
+        },
+        {
           "id": "live-terminal",
           "name": "Live terminal",
           "status": "released",
           "summary": "The terminal dashboard: what needs you first, then each agent, workspace and event, refreshed every two seconds.",
-          "where": ["`langspan live`", "`langspan` with no command once an agent is set up (on trunk)", "Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`)", "`p` pauses, `/` filters, `?` shows every key"],
+          "where": ["`langspan live`", "Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`)", "`p` pauses, `/` filters, `?` shows every key"],
           "commands": ["live"],
           "live_sections": ["Overview", "Agents", "Workspaces", "Activity"],
           "modules": ["src/cli/live.rs", "src/cli/live/draw.rs", "src/cli/live/term.rs", "src/cli/live/theme.rs"],

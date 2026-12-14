@@ -155,7 +155,8 @@ fn scripted(command: &mut Command, steps: &[(&str, &str)]) -> String {
                 break;
             }
             let running = child.try_wait().unwrap().is_none();
-            if Instant::now() > deadline || !running && !support::terminal::readable(&master, Duration::ZERO)
+            if Instant::now() > deadline
+                || !running && !support::terminal::readable(&master, Duration::ZERO)
             {
                 panic!("did not see {needle:?}\n{shown}");
             }

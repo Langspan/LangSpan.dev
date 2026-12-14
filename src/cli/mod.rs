@@ -59,7 +59,7 @@ pub fn ask(
 /// A partial UTF-8 key must return control to the bounded event poll.
 /// Crossterm restores the original terminal settings when raw mode ends.
 #[cfg(unix)]
-fn allow_partial_terminal_input() -> std::io::Result<()> {
+pub(crate) fn allow_partial_terminal_input() -> std::io::Result<()> {
     use rustix::termios::{OptionalActions, SpecialCodeIndex, tcgetattr, tcsetattr};
     let input = std::io::stdin();
     let mut mode = tcgetattr(&input)?;
