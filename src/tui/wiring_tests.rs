@@ -730,3 +730,89 @@ fn home_resolution_failure_surfaces_error_and_keeps_tools_unavailable() {
         "unverified tools must stay unavailable"
     );
 }
+
+#[test]
+fn onboarding_written_hooks_match_setup_defaults_with_usage_off() {
+    use crate::install::{
+        Presence, Vendor, grok, is_user_managed_for, managed_hooks, parse_user_hook, read,
+    };
+
+    let dir = TempDir::new("setup-defaults");
+    let home_dir = dir.path().join("h");
+    let state_dir = dir.path().join("s");
+    fs::create_dir_all(home_dir.join(".codex")).expect("create codex dir");
+    fs::create_dir_all(home_dir.join(".grok")).expect("create grok dir");
+    let home = UserHome::new(Some(home_dir.clone())).expect("explicit home");
+
+    let mut app = App::with_env(Some("1"), None)
+        .with_home(&home, &state_dir)
+        .without_coordinator();
+    assert!(!app.handle_key(KeyCode::Enter));
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        app.on_tick();
+        if app
+            .onboarding
+            .as_ref()
+            .is_some_and(|setup| setup.phase == Phase::Done)
+            || app.setup_error.is_some()
+        {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    assert_eq!(
+        app.onboarding.as_ref().expect("onboarding").phase,
+        Phase::Done,
+        "setup_error={:?}",
+        app.setup_error
+    );
+
+    let codex_settings = read(&home_dir.join(".codex/hooks.json"))
+        .expect("read codex hooks")
+        .expect("codex hooks.json exists");
+    let codex_hooks = managed_hooks(&codex_settings, |hook| {
+        is_user_managed_for(Vendor::Codex, hook)
+    });
+    assert!(!codex_hooks.is_empty(), "expected Codex user hooks");
+    for hook in &codex_hooks {
+        let parsed = parse_user_hook(Vendor::Codex, hook).expect("parse Codex user hook");
+        assert!(!parsed.usage, "onboarding must keep usage off by default");
+        assert!(
+            parsed.share_prompt,
+            "onboarding must match langspan setup prompt-summary default"
+        );
+        assert!(!parsed.outline_reads);
+        assert_eq!(parsed.presence, Presence::default());
+    }
+
+    let grok_settings = read(&home_dir.join(".grok/hooks/langspan.json"))
+        .expect("read grok hooks")
+        .expect("grok hooks file exists");
+    let grok_hooks = managed_hooks(&grok_settings, grok::managed);
+    assert!(!grok_hooks.is_empty(), "expected Grok user hooks");
+    for hook in &grok_hooks {
+        let parsed = grok::registration(hook).expect("parse Grok user hook");
+        assert!(!parsed.usage, "onboarding must keep usage off for Grok");
+        assert!(
+            parsed.share_prompt,
+            "onboarding must match langspan setup prompt-summary default for Grok"
+        );
+        assert!(!parsed.outline_reads);
+        assert_eq!(parsed.presence, Presence::default());
+    }
+}
+
+#[test]
+fn public_onboarding_render_truncates_long_setup_errors_like_shell() {
+    let long_error = "failed to write configuration file because the path is unusually long and exceeds forty terminal columns";
+    let app = App::from_env_with(Some("1"), None, Err(long_error.into()));
+    let public = public_screen(&app, 40, 24);
+    let shell_view = screen(&app, 40, 24);
+    assert_eq!(public, shell_view);
+    assert!(
+        public.contains('…'),
+        "expected truncated error line:\n{public}"
+    );
+}
