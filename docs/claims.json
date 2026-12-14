@@ -39,5 +39,53 @@
       "shared_passed": {"passed": "shared", "n": [10]},
       "shared_tokens": {"ratio": "langspan_shared", "over": "shared", "column": "Tokens per accepted task", "n": [10]}
     }
+  },
+  {
+    "id": "readme-watch-ndjson",
+    "sentence": "`langspan watch --ndjson` prints one JSON line per event.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "cargo nextest run -p langspan --test status_line -E 'test(watch_resolves_relative_roots_from_the_calling_checkout)'",
+    "values": {},
+    "note": "Isolated test of watch --ndjson --max-lines 1 --root. Empty values add no figure. Evidence stays on the 29 November record, which did not measure this sentence, because that is the results file the claims check can read. The reproduce command is in that record's README."
+  },
+  {
+    "id": "readme-status-summary",
+    "sentence": "`langspan status --json` adds `summary` counts.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "cargo nextest run -p langspan --test status_line -E 'test(headless_status_and_watch_share_the_snapshot_and_stream_persisted_events)'",
+    "values": {},
+    "note": "Isolated test of status --json summary and one JSON line per streamed event. Empty values add no figure. Evidence stays on the 29 November record, which did not measure this sentence, because that is the results file the claims check can read. The reproduce command is in that record's README."
+  },
+  {
+    "id": "readme-session-verbs",
+    "sentence": "`langspan session list`, `langspan claim`, `langspan release` and `langspan gate status` script sessions, leases and check receipts.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "cargo nextest run -p langspan --test cli_transcript -E 'test(wcp_verbs::)'",
+    "values": {},
+    "note": "Isolated tests of session, claim, release and gate status. Empty values add no figure. Evidence stays on the 29 November record, which did not measure this sentence, because that is the results file the claims check can read. The reproduce command is in that record's README."
+  },
+  {
+    "id": "readme-claude-code-statusline",
+    "sentence": "Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "cargo nextest run -p langspan --test status_line -E 'test(install_adds_the_status_line_and_uninstall_removes_only_it)'",
+    "values": {},
+    "note": "Isolated test that install --statusline on --apply writes Claude Code's status line. Empty values add no figure. Evidence stays on the 29 November record, which did not measure this sentence, because that is the results file the claims check can read. The reproduce command is in that record's README."
+  },
+  {
+    "id": "readme-shell-statusline",
+    "sentence": "A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "cargo nextest run -p langspan --test status_line -E 'test(statusline_honors_width_before_columns_and_ignores_color_settings)'",
+    "values": {},
+    "note": "Isolated test of statusline --root. Empty values add no figure. Evidence stays on the 29 November record, which did not measure this sentence, because that is the results file the claims check can read. The reproduce command is in that record's README."
+  },
+  {
+    "id": "readme-powered-by-wcp",
+    "sentence": "Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "cargo nextest run -p langspan --test public_claims -E 'test(readme_wcp_link_names_the_protocol)'",
+    "values": {},
+    "note": "Isolated test that docs/wcp.md names the Workspace Coordination Protocol. Empty values add no figure. Evidence stays on the 29 November record, which did not measure this sentence, because that is the results file the claims check can read. The reproduce command is in that record's README."
   }
 ]
