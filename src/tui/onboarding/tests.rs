@@ -121,8 +121,8 @@ fn one_tap_connects_each_tool_then_opens_the_workspace() {
         text.contains("Codex          ○ Connected  ○ Ready"),
         "{text}"
     );
-    for _ in 0..4 {
-        setup.on_tick();
+    for tool in [0, 0, 1, 1] {
+        setup.confirm(tool);
     }
     assert_eq!(setup.phase, Phase::Done);
     let text = screen(&setup, 80, 24);
@@ -143,11 +143,49 @@ fn one_connected_tool_reads_in_the_singular() {
     setup.key(KeyCode::Enter);
     let text = screen(&setup, 80, 24);
     assert!(text.contains("Connecting 1 tool\n") || text.contains("Connecting 1 tool "));
-    setup.on_tick();
+    setup.confirm(3);
     assert_eq!(setup.phase, Phase::Connecting);
-    setup.on_tick();
+    setup.confirm(3);
     let text = screen(&setup, 80, 24);
     assert!(text.contains("✓ 1 tool connected"), "{text}");
+}
+
+#[test]
+fn ticks_alone_never_report_a_tool_as_connected() {
+    let mut setup = Onboarding::new([true; 5]);
+    for key in [' ', 'j', 'j', ' ', 'j', ' ', 'j', ' '] {
+        setup.key(KeyCode::Char(key));
+    }
+    assert!(screen(&setup, 80, 24).contains("Connect Codex?"));
+    setup.key(KeyCode::Enter);
+    for _ in 0..20 {
+        setup.on_tick();
+    }
+    assert_eq!(setup.phase, Phase::Connecting);
+    let text = screen(&setup, 80, 24);
+    assert!(text.contains("Connecting 1 tool"), "{text}");
+    assert!(text.contains("Codex          ○ Connected  ○ Ready"), "{text}");
+    assert!(!text.contains('✓'), "{text}");
+    setup.confirm(0);
+    setup.confirm(1);
+    let text = screen(&setup, 80, 24);
+    assert!(text.contains("Codex          ✓ Connected  ○ Ready"), "{text}");
+    assert_eq!(setup.phase, Phase::Connecting);
+    setup.confirm(1);
+    assert_eq!(setup.phase, Phase::Done);
+    let text = screen(&setup, 80, 24);
+    assert!(text.contains("✓ 1 tool connected"), "{text}");
+    assert!(text.contains("Codex          ✓ Connected  ✓ Ready"), "{text}");
+}
+
+#[test]
+fn compact_screen_keeps_the_connect_action_and_hints() {
+    let text = screen(&Onboarding::new([true; 5]), 60, 16);
+    assert!(text.contains("before it ships."), "{text}");
+    assert!(text.contains("Cursor"), "{text}");
+    assert!(text.contains("⏎ Connect"), "{text}");
+    assert!(text.contains("Space toggle  ↑↓ select"), "{text}");
+    assert!(text.contains("Esc skip setup"), "{text}");
 }
 
 #[test]
@@ -179,7 +217,7 @@ fn every_step_fits_and_stays_in_plain_english() {
                 assert!(text.contains('╭') && text.contains('╰'), "{text}");
                 assert!(text.contains("before it ships.") || setup.phase != Phase::Approve);
                 setup.key(KeyCode::Enter);
-                setup.on_tick();
+                (0..5).for_each(|tool| setup.confirm(tool));
             }
         }
     }

@@ -20,21 +20,21 @@ const TAGLINE: &str =
     "Run AI coding tools together without file conflicts—and check their work before it ships.";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Phase {
+pub(crate) enum Phase {
     Approve,
     Connecting,
     Done,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Outcome {
+pub(crate) enum Outcome {
     Stay,
     Skip,
     Open,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Onboarding {
+pub(crate) struct Onboarding {
     pub(crate) tools: Vec<(usize, bool)>,
     pub(crate) selected: usize,
     pub(crate) progress: usize,
@@ -42,7 +42,7 @@ pub struct Onboarding {
 }
 
 impl Onboarding {
-    pub fn new(detected: [bool; 5]) -> Self {
+    pub(crate) fn new(detected: [bool; 5]) -> Self {
         Self {
             tools: (0..TOOLS.len())
                 .filter(|i| detected.get(*i).copied().unwrap_or(false))
@@ -62,7 +62,7 @@ impl Onboarding {
             .collect()
     }
 
-    pub fn key(&mut self, key: KeyCode) -> Outcome {
+    pub(crate) fn key(&mut self, key: KeyCode) -> Outcome {
         let last = self.tools.len().saturating_sub(1);
         match (self.phase, key) {
             (Phase::Done, KeyCode::Enter | KeyCode::Esc) => return Outcome::Open,
@@ -87,7 +87,9 @@ impl Onboarding {
         Outcome::Stay
     }
 
-    pub fn on_tick(&mut self) {
+    pub(crate) fn confirm(&mut self, _tool: usize) {}
+
+    pub(crate) fn on_tick(&mut self) {
         let steps = self.chosen().len() * 2;
         if self.phase == Phase::Connecting {
             self.progress = (self.progress + 1).min(steps);
@@ -244,7 +246,7 @@ fn connecting(setup: &Onboarding, palette: Palette) -> Vec<Line<'static>> {
     lines
 }
 
-pub fn render(frame: &mut Frame, setup: &Onboarding, palette: Palette) {
+pub(crate) fn render(frame: &mut Frame, setup: &Onboarding, palette: Palette) {
     let area = frame.area();
     if area.width < 20 || area.height < 4 {
         return;
