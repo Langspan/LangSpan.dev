@@ -1,10 +1,12 @@
 //! The Swarm section, the control pane of a running swarm (ADR 0063 item
 //! 10): a lane for each member, lead first; a flag naming the member that
 //! waits on the owner, with a key that moves focus to its pane; messaging
-//! one member or all; Stop, confirmed; and the task ledger's progress.
+//! one member or all; Stop, confirmed; the task ledger's progress; and
+//! Ember in a corner, beside the lanes and never over them.
 
 use super::theme::{Tones, focused};
-use super::{Effect, Mode, Tone, View};
+use super::{Effect, Mode, Tone, View, logo};
+use crate::cli::ember::{self, Mood};
 use crate::dashboard::terminal::{SwarmLane, SwarmLive, Tasks};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use langspan_core::{SwarmMemberState, WaitKind};
@@ -15,7 +17,12 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long Ember shows a piece shipped: its hop, then the teal light.
+const SHIPPED: Duration = Duration::from_secs(2);
+/// Columns the lanes keep before Ember takes the corner beside them.
+const LANES_MIN: u16 = 56;
 
 /// What a row of the Swarm section is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,6 +208,41 @@ impl View {
                 why(lane.wait?)
             },
         ))
+    }
+
+    /// Ember's mood for the run: waiting on the owner stops it.
+    fn mood(&self) -> Mood {
+        let lanes = || self.swarms().iter().flat_map(|s| &s.members);
+        if self.waiting().is_some() {
+            Mood::Waiting
+        } else if self.shipped.is_some_and(|at| at.elapsed() < SHIPPED) {
+            Mood::Shipped
+        } else if lanes().any(|l| {
+            matches!(
+                l.state,
+                SwarmMemberState::Requested
+                    | SwarmMemberState::Reserved
+                    | SwarmMemberState::Started
+            )
+        }) {
+            Mood::Forming
+        } else if lanes().any(|l| l.state == SwarmMemberState::Joined) {
+            Mood::Working
+        } else {
+            Mood::Resting
+        }
+    }
+
+    /// After an update: a task newly done is a piece shipped.
+    pub(super) fn count_shipped(&mut self) {
+        let done: usize = (self.swarms().iter())
+            .filter_map(|s| s.tasks.map(|t| t.done))
+            .sum();
+        if done > self.done && self.data.is_some() && self.done_seen {
+            self.shipped = Some(Instant::now());
+        }
+        self.done = done;
+        self.done_seen = true;
     }
 
     /// Focus the pane of `lane`, when it has one.
@@ -602,7 +644,7 @@ impl View {
         let tall = u16::try_from(said.width().div_ceil(usize::from(inside.width.max(1))))
             .unwrap_or(u16::MAX)
             .clamp(1, 3);
-        let [top, lanes] =
+        let [top, inside] =
             Layout::vertical([Constraint::Length(tall), Constraint::Min(0)]).areas(inside);
         frame.render_widget(
             Paragraph::new(said)
@@ -610,6 +652,17 @@ impl View {
                 .wrap(ratatui::widgets::Wrap { trim: true }),
             top,
         );
+        let corner = inside.width >= LANES_MIN + ember::WIDTH + 2 && inside.height > ember::HEIGHT;
+        let (lanes, corner) = if corner {
+            let [lanes, corner] = Layout::horizontal([
+                Constraint::Min(LANES_MIN),
+                Constraint::Length(ember::WIDTH + 2),
+            ])
+            .areas(inside);
+            (lanes, Some(corner))
+        } else {
+            (inside, None)
+        };
         let width = usize::from(lanes.width);
         let picks = self.picks();
         let (mut lines, at) = self.lane_lines(&picks, width, t);
@@ -638,6 +691,18 @@ impl View {
             })
             .collect();
         frame.render_widget(Paragraph::new(lines).style(base), lanes);
+        if let Some(corner) = corner {
+            let mood = self.mood();
+            let since = match (mood, self.shipped) {
+                (Mood::Shipped, Some(at)) => u64::try_from(at.elapsed().as_millis()).unwrap_or(0),
+                _ => crate::store::wall_now_ms(),
+            };
+            let pose = ember::pose(mood, since, self.animate);
+            let mut art = logo::lines(t, pose);
+            art.push(Line::styled(mood.word(), logo::light(t, mood.light())));
+            let area = Rect::new(corner.x + 1, corner.y, corner.width - 1, corner.height);
+            frame.render_widget(Paragraph::new(art), area);
+        }
         self.hits.extend(hits);
     }
 

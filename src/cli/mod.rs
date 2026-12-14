@@ -7,6 +7,7 @@ pub mod conformance;
 pub(crate) mod demo;
 mod dispatch_attempts;
 pub mod doctor;
+pub(crate) mod ember;
 #[cfg(unix)]
 pub(crate) mod exit_signals;
 mod ledger;

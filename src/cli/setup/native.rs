@@ -66,7 +66,7 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
     if !brand::room_for_mark() {
         brand::mark_line("Connect agents to this checkout.");
     } else {
-        brand::heading("LangSpan setup");
+        brand::intro(!state.exists())?;
         println!("Connect your coding agents to see who is working in this checkout.");
     }
     super::swarm_requirement(&state);

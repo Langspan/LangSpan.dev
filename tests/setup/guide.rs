@@ -270,21 +270,30 @@ fn drive_inline(
 }
 
 #[test]
-fn color_setup_shows_the_heading_and_quits_without_writing() {
+fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
     let base = Base::new();
     let before = base.snapshot();
     let shown = terminal_output(&base, &["setup", "--interactive"], "q\n", true, true);
     let (intro, _) = shown.split_once("Connected agents").expect(&shown);
-    assert!(intro.contains("\x1b[1mLangSpan setup\x1b[0m"), "{shown}");
-    assert!(!intro.chars().any(|c| "▀▄█".contains(c)), "{shown}");
+    assert!(intro.contains("\x1b[38;2;136;16;40m"), "{shown}");
+    assert!(!intro.contains("\x1b[38;2;216;120;89m"), "{shown}");
+    assert!(intro.contains("Resting"), "{shown}");
+    assert_eq!(
+        intro
+            .lines()
+            .filter(|line| line.chars().any(|c| "▀▄█".contains(c)))
+            .count(),
+        5
+    );
     assert_eq!(base.snapshot(), before);
 }
 
 #[test]
-fn a_monochrome_terminal_shows_the_setup_heading_without_color_codes() {
+fn a_monochrome_terminal_shows_the_mark_without_color_codes() {
     let base = Base::new();
     let shown = guide(&base, "q\n", true);
-    assert!(shown.contains("LangSpan setup"), "{shown}");
+    assert!(shown.contains("▄█████▄▄█████▀█▄"), "{shown}");
+    assert!(shown.contains("Resting"), "{shown}");
     assert!(!shown.contains('\x1b'), "{shown}");
 }
 
@@ -678,7 +687,7 @@ fn dashboard_handoff_keeps_the_pid_and_inherited_environment_until_sigint() {
 }
 
 #[test]
-fn compact_setup_names_the_next_step_on_one_line() {
+fn compact_setup_keeps_the_resting_word() {
     let base = Base::new();
     let shown = run_at_size(
         &base.home(),
@@ -692,15 +701,12 @@ fn compact_setup_names_the_next_step_on_one_line() {
         .lines()
         .find(|line| line.contains("LangSpan"))
         .unwrap();
-    assert!(
-        header.contains("Connect agents to this checkout."),
-        "{header}"
-    );
+    assert!(header.contains("Resting"), "{header}");
     assert!(header.chars().count() <= 58, "{header}");
 }
 
 #[test]
-fn text_only_setup_shows_the_setup_heading() {
+fn text_only_setup_keeps_the_resting_word() {
     let base = Base::new();
     let shown = run_at_size(
         &base.home(),
@@ -714,7 +720,7 @@ fn text_only_setup_shows_the_setup_heading() {
         .lines()
         .find(|line| line.contains("LangSpan"))
         .unwrap();
-    assert!(header.contains("LangSpan setup"), "{header}");
+    assert!(header.contains("Resting"), "{header}");
 }
 
 #[test]
