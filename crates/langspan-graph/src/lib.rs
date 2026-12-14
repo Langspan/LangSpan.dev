@@ -226,12 +226,14 @@ pub fn digest_blocks(graph: &mut FileGraph, source: &[u8], digest: impl Fn(&[u8]
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reference {
+    pub end_line: u32,
     pub name: String,
     pub line: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileGraph {
+    pub rust_root_items: std::collections::BTreeSet<usize>,
     pub rust_module_paths: std::collections::BTreeMap<usize, String>,
     pub symbols: Vec<Symbol>,
     pub references: Vec<Reference>,
@@ -272,6 +274,9 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
             graph
                 .rust_module_paths
                 .insert(node.start_byte(), path.to_owned());
+        }
+        if language == Language::Rust && node.parent().is_some_and(|p| p.kind() == "source_file") {
+            graph.rust_root_items.insert(node.start_byte());
         }
         names.extend(visit(
             language,
@@ -717,6 +722,7 @@ fn visit_java(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option
         let end = node.end_byte();
         let written = String::from_utf8_lossy(source.get(target.start_byte()..end).unwrap_or(&[]));
         graph.imports.push(Reference {
+            end_line: end_line(node),
             name: one_line(
                 written.trim_end_matches([';', ' ', '\n', '\t', '\r']),
                 SIGNATURE_BYTES,
@@ -780,6 +786,7 @@ fn visit(
         }
     } else if let Some(target) = import_target(language, node) {
         graph.imports.push(Reference {
+            end_line: end_line(node),
             name: one_line(
                 text(target, source).trim_matches(['"', '\'', '`']),
                 SIGNATURE_BYTES,
@@ -893,6 +900,7 @@ fn visit(
         let name = text(node, source);
         if !name.is_empty() && name.len() <= NAME_BYTES {
             graph.references.push(Reference {
+                end_line: end_line(node),
                 name: name.to_owned(),
                 line: line(node),
             });

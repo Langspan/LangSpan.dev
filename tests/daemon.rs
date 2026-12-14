@@ -12,6 +12,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "daemon/semantic.rs"]
+mod semantic;
 #[path = "daemon/slow_reads.rs"]
 mod slow_reads;
 
@@ -108,6 +110,8 @@ fn semantic_cold_literal_refusal() {
     f.start_with(&[("LANGSPAN_TEST_INDEX_FILES_PER_PASS", "0")]);
     std::fs::write(f.root.join("workspace/api.rs"), "pub struct Clock;").unwrap();
     f.setup();
+    assert!(matches!(f.call("cold-status", Command::Status).outcome,
+        Outcome::Status { summary: Some(summary), .. } if summary.semantic_status.get("w") == Some(&langspan_core::SemanticStatus::Cold)));
     let admit = |id: &str| Command::Admit {
         session_id: id.into(),
         paths: vec!["api.rs".into()],
@@ -116,7 +120,10 @@ fn semantic_cold_literal_refusal() {
     assert_eq!(f.call("first", admit("alice")).lease_valid, Some(true));
     let conflict = f.call("second", admit("bob"));
     assert!(matches!(conflict.outcome, Outcome::Conflict { .. }));
-    assert_eq!(serde_json::to_value(conflict.outcome).unwrap()["semantic_status"], "cold");
+    assert_eq!(
+        serde_json::to_value(conflict.outcome).unwrap()["semantic_status"],
+        "cold"
+    );
 }
 
 #[test]

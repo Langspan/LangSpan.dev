@@ -1,10 +1,88 @@
 use super::*;
 
 #[test]
+fn semantic_top_level_value_use_is_distinct_from_the_import_declaration() {
+    let (dir, mut db) = setup("semantic-top-level");
+    let api = ("api.ts", "export const size = 2;");
+    let user = ("user.ts", "import { size } from './api';\nsize + 1;");
+    let unused = ("unused.ts", "import {\n size\n} from './api';\n42;");
+    pass(&dir, &mut db, &[api, user, unused]);
+    let facts = db.semantic_index(&of(&dir.0)).unwrap().unwrap();
+    assert!(facts.direct_use(api.0, "size", user.0));
+    assert!(!facts.direct_use(api.0, "size", unused.0));
+}
+
+#[test]
+fn semantic_evidence_over_budget_is_omitted_until_capacity_returns() {
+    let (dir, mut db) = setup("semantic-budget");
+    let api = ("src/api.ts", "export function run() {}");
+    let caller = ("src/use.ts", "import * as api from './api';\napi.run();");
+    pass(&dir, &mut db, &[api, caller]);
+    let reg = of(&dir.0);
+    let mut snapshot = None;
+    db.refresh_budgeted(&reg, &mut snapshot, 0).unwrap();
+    assert!(
+        !snapshot
+            .as_ref()
+            .unwrap()
+            .direct_use(api.0, "run", caller.0)
+    );
+    db.refresh_budgeted(&reg, &mut snapshot, 4096).unwrap();
+    assert!(snapshot.unwrap().direct_use(api.0, "run", caller.0));
+}
+
+#[test]
+fn only_locally_parsed_public_visibility_survives_reopening() {
+    let (dir, mut writer) = setup("semantic-visibility");
+    let api = ("src/api.rs", "pub struct Clock;\npub(crate) struct Local;");
+    pass(&dir, &mut writer, &[api]);
+    let exported = transfer(&writer, &dir.0);
+    let reg = of(&dir.0);
+    let scan = scan_of(&[api]);
+    let digest = &scan.files[api.0];
+    let native = dir.0.join("graph.sqlite3");
+    let imported = dir.0.join("imported.sqlite3");
+    let mut destination = Index::open(&imported).unwrap();
+    destination
+        .import(
+            &reg,
+            &scan,
+            &mut &exported[..],
+            true,
+            NOW,
+            Instant::now() + Duration::from_secs(5),
+        )
+        .unwrap();
+    drop(destination);
+    for (path, expected) in [(&native, true), (&imported, false)] {
+        let mut db = Index::open_reader(path).unwrap();
+        let facts = db.semantic_index(&reg).unwrap().unwrap();
+        assert_eq!(facts.public_symbol(api.0, "Clock", digest), expected);
+        assert!(!facts.public_symbol(api.0, "Local", digest));
+    }
+    writer
+        .connection
+        .execute("UPDATE symbols SET public = NULL", [])
+        .unwrap();
+    drop(writer);
+    let mut legacy = Index::open_reader(&native).unwrap();
+    assert!(
+        !legacy
+            .semantic_index(&reg)
+            .unwrap()
+            .unwrap()
+            .public_symbol(api.0, "Clock", digest)
+    );
+}
+
+#[test]
 fn semantic_root_item_and_top_level_type_reference_survive_restart() {
     let (dir, mut db) = setup("semantic-root-type");
     let root = ("src/lib.rs", "pub struct Clock;");
-    let consumer = ("src/use.rs", "use crate::Clock;\nconst _: Option<Clock> = None;");
+    let consumer = (
+        "src/use.rs",
+        "use crate::Clock;\nconst _: Option<Clock> = None;",
+    );
     pass(&dir, &mut db, &[root, consumer]);
     drop(db);
     let mut db = Index::open_reader(&dir.0.join("graph.sqlite3")).unwrap();

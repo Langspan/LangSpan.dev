@@ -364,6 +364,7 @@ pub(super) fn index_worker(
     sender: mpsc::SyncSender<Job>,
     index: Result<crate::graph::Index, OpenFailure>,
     generation: u64,
+    semantic: Option<crate::graph::semantic_cache::SemanticRefresh>,
 ) {
     super::remote_worker::panic_in_thread_for_test();
     let mut index = match index {
@@ -389,6 +390,11 @@ pub(super) fn index_worker(
                         message,
                     }
                 });
+            if matches!(outcome, Outcome::GraphImported { applied: true, .. })
+                && let Some(worker) = &semantic
+            {
+                worker.imported(&request.of);
+            }
             let _ = request.reply.send(Response {
                 version: PROTOCOL_VERSION,
                 request_id: request.request_id,
@@ -405,6 +411,9 @@ pub(super) fn index_worker(
         };
         let job = match work {
             IndexWork::Prune(prune) => {
+                if let Some(worker) = &semantic {
+                    worker.prune(&prune.live, &prune.forget);
+                }
                 run_prune(&mut index, &mut scans, &mut next_retain, prune);
                 continue;
             }
@@ -425,6 +434,9 @@ pub(super) fn index_worker(
             deadline,
         ) {
             Ok(notices) => {
+                if let Some(worker) = &semantic {
+                    worker.refresh(of);
+                }
                 last_failure = None;
                 if !notices.is_empty() && !wait_to_report(report_gate) {
                     return;

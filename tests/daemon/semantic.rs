@@ -1,0 +1,283 @@
+use super::*;
+use langspan_core::{
+    ChangeKind, FileState, KeyedWrite, ObservedFile, SemanticStatus, ToolIdentity, UnitKey,
+};
+use sha2::{Digest, Sha256};
+
+const SOURCE: &str = "pub struct Clock;\npub(crate) struct Local;\n";
+const OPTIONS: &[(&str, &str)] = &[
+    ("LANGSPAN_TEST_SCAN_EVERY_MS", "40"),
+    ("LANGSPAN_TEST_SEMANTIC_BLOCKING", "1"),
+];
+
+fn holder(name: &str, kind: ChangeKind) -> Command {
+    let digest: String = Sha256::digest(SOURCE.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    Command::AdmitTool {
+        session_id: "alice".into(),
+        paths: vec!["api.rs".into()],
+        ttl_ms: 60_000,
+        operation: ToolIdentity {
+            operation_id: "holder".into(),
+            source: "test".into(),
+            tool: "Edit".into(),
+            input_digest: digest.clone(),
+        },
+        base: vec![ObservedFile {
+            path: "api.rs".into(),
+            state: FileState::Present {
+                digest: digest.clone(),
+                kind: langspan_core::FileKind::Regular,
+            },
+        }],
+        regions: vec![],
+        overwrites: vec![],
+        whole_file: vec![],
+        keys: vec![KeyedWrite {
+            key: UnitKey::Symbol {
+                path: "api.rs".into(),
+                symbol: vec![name.into()],
+            },
+            kind,
+            base_version: 0,
+            base_hash: digest.clone(),
+            observed_hash: digest,
+            renamed_to: None,
+        }],
+        called: vec![],
+        git_ignored: None,
+    }
+}
+
+fn requester() -> Command {
+    Command::Admit {
+        session_id: "bob".into(),
+        paths: vec!["caller.rs".into()],
+        ttl_ms: 60_000,
+    }
+}
+
+fn release(f: &Fixture, by: &str, lease: &str) {
+    assert!(matches!(
+        f.call(
+            &format!("release-{lease}"),
+            Command::Complete {
+                session_id: by.into(),
+                lease_id: lease.into(),
+            }
+        )
+        .outcome,
+        Outcome::Completed { .. }
+    ));
+}
+
+fn warm(f: &Fixture) {
+    let start = Instant::now();
+    loop {
+        if let Outcome::Status {
+            summary: Some(summary),
+            ..
+        } = f.call("status", Command::Status).outcome
+            && summary.semantic_status.get("w") == Some(&SemanticStatus::Warm)
+        {
+            return;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "workspace did not warm"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn indexed_fixture(options: &[(&str, &str)]) -> Fixture {
+    let mut f = Fixture::new();
+    let root = f.root.join("workspace");
+    support::git(&root, &["init", "-q"]);
+    for (file, body) in [
+        ("api.rs", SOURCE),
+        ("lib.rs", "mod api; mod caller;"),
+        (
+            "caller.rs",
+            "use crate::api::{Clock, Local};\nfn run(_: Clock, _: Local) {}",
+        ),
+    ] {
+        fs::write(root.join(file), body).unwrap();
+    }
+    support::git(&root, &["add", "api.rs", "lib.rs", "caller.rs"]);
+    support::git(&root, &["commit", "-qm", "fixture"]);
+    f.start_with(options);
+    f.setup();
+    warm(&f);
+    f
+}
+
+#[test]
+fn restored_public_claim_and_signature_change_refuse_until_release_or_handoff() {
+    let mut f = indexed_fixture(OPTIONS);
+    f.stop();
+    f.start_with(OPTIONS);
+    for id in ["alice", "bob"] {
+        assert!(matches!(
+            f.call(
+                &format!("new-{id}"),
+                Command::SessionRegister {
+                    session_id: id.into(),
+                    workspace_id: "w".into(),
+                    parent: None,
+                    headless: false
+                }
+            )
+            .outcome,
+            Outcome::Session { .. }
+        ));
+    }
+    warm(&f);
+    for (i, (name, kind, blocks)) in [
+        ("Local", ChangeKind::SignatureChange, false),
+        ("Clock", ChangeKind::BodyEdit, false),
+        ("Clock", ChangeKind::Replace, true),
+        ("Clock", ChangeKind::SignatureChange, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let grant = format!("grant-{i}");
+        let caller = format!("caller-{i}");
+        let outcome = f.call(&grant, holder(name, kind)).outcome;
+        assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
+        let outcome = f.call(&caller, requester()).outcome;
+        if blocks {
+            assert!(
+                matches!(outcome, Outcome::SemanticConflict { ref symbol, .. } if symbol == name),
+                "{outcome:?}"
+            );
+            if kind == ChangeKind::SignatureChange {
+                f.call(
+                    "handoff",
+                    Command::Handoff {
+                        session_id: "alice".into(),
+                        text: "Take over".into(),
+                        paths: vec!["api.rs".into()],
+                    },
+                );
+            } else {
+                release(&f, "alice", &grant);
+            }
+            let resumed = format!("resumed-{i}");
+            assert!(matches!(
+                f.call(&resumed, requester()).outcome,
+                Outcome::Admitted { .. }
+            ));
+            release(&f, "bob", &resumed);
+        } else {
+            assert!(matches!(outcome, Outcome::Admitted { .. }), "{outcome:?}");
+            release(&f, "bob", &caller);
+            release(&f, "alice", &grant);
+        }
+    }
+}
+
+#[test]
+fn semantic_same_path_new_registration_has_no_old_public_evidence() {
+    let f = indexed_fixture(OPTIONS);
+    let root = f.root.join("workspace");
+    support::owner_grants(&f.state_dir(), true);
+    assert!(matches!(
+        f.call(
+            "remove",
+            Command::WorkspaceRemove {
+                workspace_id: "w".into(),
+                apply: true
+            }
+        )
+        .outcome,
+        Outcome::WorkspaceRemoval { applied: true, .. }
+    ));
+    fs::write(root.join("caller.rs"), "fn independent() {}").unwrap();
+    assert!(matches!(
+        f.call(
+            "reregister",
+            Command::WorkspaceRegister {
+                workspace_id: "w".into(),
+                root: root.to_string_lossy().into_owned()
+            }
+        )
+        .outcome,
+        Outcome::Workspace { .. }
+    ));
+    for id in ["alice", "bob"] {
+        assert!(matches!(
+            f.call(
+                &format!("again-{id}"),
+                Command::SessionRegister {
+                    session_id: id.into(),
+                    workspace_id: "w".into(),
+                    parent: None,
+                    headless: false
+                }
+            )
+            .outcome,
+            Outcome::Session { .. }
+        ));
+    }
+    warm(&f);
+    assert!(matches!(
+        f.call("claim", holder("Clock", ChangeKind::Replace))
+            .outcome,
+        Outcome::Admitted { .. }
+    ));
+    assert!(matches!(
+        f.call("no-edge", requester()).outcome,
+        Outcome::Admitted { .. }
+    ));
+}
+
+#[test]
+fn semantic_blocking_is_disabled_by_default_on_a_warm_graph() {
+    let f = indexed_fixture(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "40")]);
+    assert!(matches!(
+        f.call("holder", holder("Clock", ChangeKind::SignatureChange))
+            .outcome,
+        Outcome::Admitted { .. }
+    ));
+    assert!(matches!(
+        f.call("caller", requester()).outcome,
+        Outcome::Admitted { .. }
+    ));
+}
+
+#[test]
+#[ignore = "measure fresh semantic refusal requests through the daemon socket"]
+fn semantic_refusal_latency() {
+    let f = indexed_fixture(OPTIONS);
+    assert!(matches!(
+        f.call("lease", holder("Clock", ChangeKind::SignatureChange))
+            .outcome,
+        Outcome::Admitted { .. }
+    ));
+    let mut samples = Vec::new();
+    for n in 0..512 {
+        let id = format!("attempt-{n}");
+        let command = requester();
+        let start = Instant::now();
+        let reply = f.call(&id, command);
+        samples.push(start.elapsed());
+        assert!(!reply.replayed);
+        assert!(matches!(
+            reply.outcome,
+            Outcome::SemanticConflict {
+                semantic_status: Some(SemanticStatus::Warm),
+                ..
+            }
+        ));
+    }
+    samples.sort_unstable();
+    println!(
+        "512 fresh socket refusals: p50 {:?}, p99 {:?}, max {:?}",
+        samples[256], samples[506], samples[511]
+    );
+    assert!(samples[506] <= Duration::from_millis(1));
+}

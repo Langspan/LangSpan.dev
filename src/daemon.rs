@@ -560,10 +560,29 @@ mod unix {
         let index_ready = {
             let sender = sender.clone();
             let (index, index_ready) = open_index(&graph_path);
+            let semantic = crate::graph::semantic_cache::SemanticRefresh::start(
+                graph_path.clone(),
+                store.semantic_cache.clone(),
+            )?;
+            for id in indexed_workspaces(store.state()) {
+                if let Some(of) = Registration::of(store.state(), &id) {
+                    semantic.refresh(&of);
+                }
+            }
+            store.semantic_blocking = std::env::var_os("LANGSPAN_TEST_SEMANTIC_BLOCKING")
+                .as_deref()
+                == Some(std::ffi::OsStr::new("1"));
             std::thread::Builder::new()
                 .name("langspan-indexer".into())
                 .spawn(move || {
-                    index_worker(index_receiver, transfer_receiver, sender, index, generation)
+                    index_worker(
+                        index_receiver,
+                        transfer_receiver,
+                        sender,
+                        index,
+                        generation,
+                        Some(semantic),
+                    )
                 })?;
             index_ready
         };

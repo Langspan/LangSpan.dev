@@ -40,6 +40,7 @@ const SEMANTIC_CONFLICT_MESSAGE: &str = "SEMANTIC_CONFLICT";
 /// its JSON text.
 pub(super) fn tool_result(response: Response) -> Result<CallToolResult, ErrorData> {
     if let Outcome::SemanticConflict {
+        semantic_status,
         holder_session_id,
         symbol,
         edge,
@@ -62,6 +63,7 @@ pub(super) fn tool_result(response: Response) -> Result<CallToolResult, ErrorDat
                     "requestedScope": requested_scope,
                     "holderScope": holder_scope,
                     "retry_after_ms": retry_after_ms,
+                    "semantic_status": semantic_status,
                 },
                 "summary": summary,
             })),
@@ -595,6 +597,7 @@ mod tests {
             generation: 1,
             lease_valid: None,
             outcome: Outcome::Conflict {
+                semantic_status: None,
                 holders: vec![langspan_core::Conflict {
                     lease_id: "lease-1".into(),
                     session_id: "claude-code.alice".into(),
@@ -621,6 +624,7 @@ mod tests {
             generation: 1,
             lease_valid: None,
             outcome: Outcome::SemanticConflict {
+                semantic_status: None,
                 holder_session_id: "claude-code.alice".into(),
                 symbol: "Clock".into(),
                 edge: langspan_core::SemanticEdge {
@@ -669,6 +673,7 @@ mod tests {
                 generation: 1,
                 lease_valid: None,
                 outcome: Outcome::SemanticConflict {
+                    semantic_status: None,
                     holder_session_id: "claude-code.alice".into(),
                     symbol: "Clock".into(),
                     edge: langspan_core::SemanticEdge {

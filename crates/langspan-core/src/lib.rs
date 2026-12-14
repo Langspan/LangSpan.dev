@@ -183,8 +183,10 @@ pub use report::{
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
-pub use semantic::SemanticEdge;
-pub(crate) use semantic::{SemanticAdmission, decide_with_semantics};
+pub use semantic::{
+    DirectUse, SemanticAdmission, SemanticClaims, SemanticEdge, SemanticStatus, SymbolEdit,
+    decide_with_semantics,
+};
 pub(crate) use sessions::activity::*;
 pub use sessions::*;
 pub(crate) use shared::*;

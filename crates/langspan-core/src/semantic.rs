@@ -3,7 +3,7 @@ mod tests;
 
 use crate::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SemanticEdge {
@@ -12,36 +12,43 @@ pub struct SemanticEdge {
     pub hops: u8,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SemanticStatus {
+    Cold,
+    Warm,
+}
+
 pub(crate) fn refusal_retry_after_ms(expires_at_ms: u64, now_ms: u64) -> u64 {
     expires_at_ms
         .saturating_sub(now_ms)
         .clamp(1, u64::from(MAX_WAIT_MS))
 }
 
-pub(super) struct SymbolEdit<'a> {
-    lease_id: &'a str,
-    path: &'a str,
-    symbol: &'a str,
-    public: bool,
-    claimed: bool,
-    interface_changed: bool,
+pub struct SymbolEdit<'a> {
+    pub lease_id: &'a str,
+    pub path: &'a str,
+    pub symbol: &'a str,
+    pub public: bool,
+    pub claimed: bool,
+    pub interface_changed: bool,
 }
 
-pub(crate) struct DirectUse<'a> {
-    workspace: &'a str,
-    path: &'a str,
-    imported_module: Option<&'a str>,
-    reference: &'a str,
+pub struct DirectUse<'a> {
+    pub workspace: &'a str,
+    pub path: &'a str,
+    pub imported_module: Option<&'a str>,
+    pub reference: &'a str,
 }
 
 struct LeaseSymbols {
     session: String,
     workspace: String,
-    paths: BTreeMap<String, BTreeSet<String>>,
+    paths: BTreeMap<String, BTreeMap<String, Option<String>>>,
 }
 
 #[derive(Default)]
-pub(crate) struct SemanticClaims {
+pub struct SemanticClaims {
     by_lease: BTreeMap<String, LeaseSymbols>,
 }
 
@@ -60,8 +67,12 @@ pub(super) fn replay_events(
 }
 
 impl SemanticClaims {
-    pub(crate) fn observe_edit(&mut self, edit: &SymbolEdit<'_>) {
-        if edit.public
+    pub fn observe_edit(&mut self, edit: &SymbolEdit<'_>) {
+        self.record_edit(edit, None);
+    }
+
+    pub fn record_edit(&mut self, edit: &SymbolEdit<'_>, base_digest: Option<&str>) {
+        if (edit.public || base_digest.is_some())
             && (edit.claimed || edit.interface_changed)
             && !edit.symbol.is_empty()
             && let Some(symbols) = self
@@ -69,11 +80,18 @@ impl SemanticClaims {
                 .get_mut(edit.lease_id)
                 .and_then(|lease| lease.paths.get_mut(edit.path))
         {
-            symbols.insert(edit.symbol.into());
+            symbols.insert(
+                edit.symbol.into(),
+                if edit.public {
+                    None
+                } else {
+                    base_digest.map(str::to_owned)
+                },
+            );
         }
     }
 
-    fn observe(&mut self, event: &Event, edits: &[SymbolEdit<'_>]) {
+    pub fn observe(&mut self, event: &Event, edits: &[SymbolEdit<'_>]) {
         match event {
             Event::LeaseGranted { lease } => {
                 self.by_lease
@@ -85,7 +103,7 @@ impl SemanticClaims {
                             .paths
                             .iter()
                             .cloned()
-                            .map(|p| (p, BTreeSet::new()))
+                            .map(|p| (p, BTreeMap::new()))
                             .collect(),
                     });
                 for edit in edits.iter().filter(|edit| edit.lease_id == lease.lease_id) {
@@ -107,6 +125,14 @@ impl SemanticClaims {
                     !held.paths.is_empty()
                 });
             }
+            Event::WorkspaceRemoved { workspace_id }
+            | Event::WorkspaceMoved {
+                workspace: Workspace { workspace_id, .. },
+                ..
+            } => {
+                self.by_lease
+                    .retain(|_, lease| lease.workspace != *workspace_id);
+            }
             Event::Booted { .. } => self.by_lease.clear(),
             Event::SessionEnded { session_id } => {
                 self.by_lease.retain(|_, held| &held.session != session_id)
@@ -116,13 +142,16 @@ impl SemanticClaims {
     }
 }
 
+pub type DependencyLookup<'a> = &'a dyn Fn(&str, &str, &str, Option<&str>) -> bool;
+
 #[derive(Clone, Copy, Default)]
-pub(crate) struct SemanticAdmission<'a> {
-    claims: Option<&'a SemanticClaims>,
-    uses: &'a [DirectUse<'a>],
+pub struct SemanticAdmission<'a> {
+    pub lookup: Option<DependencyLookup<'a>>,
+    pub claims: Option<&'a SemanticClaims>,
+    pub uses: &'a [DirectUse<'a>],
 }
 
-pub(crate) fn decide_with_semantics(
+pub fn decide_with_semantics(
     state: &State,
     command: &Command,
     request_id: &str,
@@ -167,32 +196,40 @@ impl SemanticAdmission<'_> {
             {
                 continue;
             }
-            for usage in self.uses {
-                if usage.workspace == me.workspace_id
-                    && let Some(module) = usage.imported_module
-                    && symbols
-                        .paths
-                        .get(module)
-                        .is_some_and(|names| names.contains(usage.reference))
-                    && paths.iter().any(|p| p == usage.path)
-                {
+            for (module, names) in &symbols.paths {
+                for (reference, base) in names {
+                    let requester = paths.iter().find(|path| {
+                        if let Some(lookup) = self.lookup {
+                            lookup(module, reference, path, base.as_deref())
+                        } else {
+                            base.is_none()
+                                && self.uses.iter().any(|usage| {
+                                    usage.workspace == me.workspace_id
+                                        && usage.path == path.as_str()
+                                        && usage.imported_module == Some(module)
+                                        && usage.reference == reference
+                                })
+                        }
+                    });
+                    let Some(path) = requester else { continue };
                     let retry_after_ms = refusal_retry_after_ms(lease.expires_at_ms, now_ms);
                     let summary = format!(
                         "{} holds exported symbol {} in {}, which {} uses; retry after {} ms or wait for release.",
-                        lease.session_id, usage.reference, module, usage.path, retry_after_ms
+                        lease.session_id, reference, module, path, retry_after_ms
                     );
                     return Some(Decision {
                         events: Vec::new(),
                         outcome: Outcome::SemanticConflict {
+                            semantic_status: None,
                             holder_session_id: lease.session_id.clone(),
-                            symbol: usage.reference.into(),
+                            symbol: reference.clone(),
                             edge: SemanticEdge {
                                 relation: "uses".into(),
-                                symbol: usage.reference.into(),
+                                symbol: reference.clone(),
                                 hops: 1,
                             },
-                            requested_scope: usage.path.into(),
-                            holder_scope: module.into(),
+                            requested_scope: path.clone(),
+                            holder_scope: module.clone(),
                             retry_after_ms,
                             summary,
                         },
