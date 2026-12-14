@@ -25,7 +25,7 @@ pub(crate) fn refusal_retry_after_ms(expires_at_ms: u64, now_ms: u64) -> u64 {
         .clamp(1, u64::from(MAX_WAIT_MS))
 }
 
-pub struct SymbolEdit<'a> {
+pub(super) struct SymbolEdit<'a> {
     pub lease_id: &'a str,
     pub path: &'a str,
     pub symbol: &'a str,
@@ -34,7 +34,7 @@ pub struct SymbolEdit<'a> {
     pub interface_changed: bool,
 }
 
-pub struct DirectUse<'a> {
+pub(super) struct DirectUse<'a> {
     pub workspace: &'a str,
     pub path: &'a str,
     pub imported_module: Option<&'a str>,
@@ -66,12 +66,78 @@ pub(super) fn replay_events(
     Ok(())
 }
 
+impl<'a> Extend<&'a Event> for SemanticClaims {
+    fn extend<T: IntoIterator<Item = &'a Event>>(&mut self, events: T) {
+        for event in events {
+            self.observe(event, &[]);
+        }
+    }
+}
+
 impl SemanticClaims {
-    pub fn observe_edit(&mut self, edit: &SymbolEdit<'_>) {
+    pub fn record_grant(
+        &mut self,
+        cmd: &Command,
+        outcome: &Outcome,
+        is_public: impl Fn(&str, &str, &str) -> bool,
+    ) {
+        let (Command::AdmitTool { keys, base, .. }, Outcome::Admitted { lease }) = (cmd, outcome)
+        else {
+            return;
+        };
+        for key in keys {
+            let UnitKey::Symbol { path, symbol } = &key.key else {
+                continue;
+            };
+            let [name] = symbol.as_slice() else { continue };
+            let Some(FileState::Present { digest, .. }) =
+                base.iter().find(|f| &f.path == path).map(|f| &f.state)
+            else {
+                continue;
+            };
+            self.record_edit(
+                &SymbolEdit {
+                    lease_id: &lease.lease_id,
+                    path,
+                    symbol: name,
+                    public: is_public(path, name, digest),
+                    claimed: key.kind == ChangeKind::Replace,
+                    interface_changed: matches!(
+                        key.kind,
+                        ChangeKind::SignatureChange | ChangeKind::Rename | ChangeKind::Remove
+                    ),
+                },
+                Some(digest),
+            );
+        }
+    }
+
+    pub fn decide(
+        &self,
+        state: &State,
+        command: &Command,
+        request_id: &str,
+        now_ms: u64,
+        lookup: DependencyLookup<'_>,
+    ) -> Decision {
+        decide_with_semantics(
+            state,
+            command,
+            request_id,
+            now_ms,
+            SemanticAdmission {
+                claims: Some(self),
+                lookup: Some(lookup),
+                uses: &[],
+            },
+        )
+    }
+
+    fn observe_edit(&mut self, edit: &SymbolEdit<'_>) {
         self.record_edit(edit, None);
     }
 
-    pub fn record_edit(&mut self, edit: &SymbolEdit<'_>, base_digest: Option<&str>) {
+    fn record_edit(&mut self, edit: &SymbolEdit<'_>, base_digest: Option<&str>) {
         if (edit.public || base_digest.is_some())
             && (edit.claimed || edit.interface_changed)
             && !edit.symbol.is_empty()
@@ -91,7 +157,7 @@ impl SemanticClaims {
         }
     }
 
-    pub fn observe(&mut self, event: &Event, edits: &[SymbolEdit<'_>]) {
+    fn observe(&mut self, event: &Event, edits: &[SymbolEdit<'_>]) {
         match event {
             Event::LeaseGranted { lease } => {
                 self.by_lease
@@ -142,16 +208,16 @@ impl SemanticClaims {
     }
 }
 
-pub type DependencyLookup<'a> = &'a dyn Fn(&str, &str, &str, Option<&str>) -> bool;
+type DependencyLookup<'a> = &'a dyn Fn(&str, &str, &str, Option<&str>) -> bool;
 
 #[derive(Clone, Copy, Default)]
-pub struct SemanticAdmission<'a> {
+pub(crate) struct SemanticAdmission<'a> {
     pub lookup: Option<DependencyLookup<'a>>,
     pub claims: Option<&'a SemanticClaims>,
     pub uses: &'a [DirectUse<'a>],
 }
 
-pub fn decide_with_semantics(
+pub(super) fn decide_with_semantics(
     state: &State,
     command: &Command,
     request_id: &str,

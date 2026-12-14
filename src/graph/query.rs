@@ -13,6 +13,19 @@ use std::{
 };
 
 impl Index {
+    pub(super) fn public_root_symbols(
+        &self,
+        ws: &str,
+        path: &str,
+    ) -> Result<std::collections::HashSet<String>, Failure> {
+        self.query_all(
+            "SELECT name FROM symbols WHERE workspace_id = ?1 AND path = ?2
+             GROUP BY name HAVING COUNT(*) = 1 AND MAX(public) = 1 AND MAX(root_item) = 1",
+            params![ws, path],
+            |row| row.get(0),
+        )
+    }
+
     pub(super) fn semantic_built(&self, ws: &str) -> Result<bool, Failure> {
         self.query_one(
             "SELECT EXISTS (SELECT 1 FROM files WHERE workspace_id = ?1 AND digest IS NOT NULL)

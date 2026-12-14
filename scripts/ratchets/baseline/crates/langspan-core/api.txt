@@ -98,7 +98,6 @@ DenialRecord
 DenialRow
 Denials
 Dependent
-DirectUse
 DiskObservation
 DueWake
 EXAMPLE_DEFINITIONS
@@ -189,7 +188,6 @@ LiveClaim
 LiveTrouble
 LivenessStatus
 LookedPath
-MAX_ALERTED
 MAX_ARITY
 MAX_AUTO_CHECK_ARGS
 MAX_AUTO_CHECK_ARG_BYTES
@@ -238,7 +236,6 @@ MAX_MAP_DEPTH
 MAX_MAP_EDGES
 MAX_MESSAGES
 MAX_NOTES
-MAX_NOTICES
 MAX_OUTLINED
 MAX_PATHS
 MAX_PATH_EDGES
@@ -278,7 +275,6 @@ MAX_TEST_NAMES
 MAX_TEST_NAME_BYTES
 MAX_TEST_RESULT_BYTES
 MAX_TOLD
-MAX_TOLD_NOTICES
 MAX_TOUCHED
 MAX_TRAILS
 MAX_TRAIL_FACTS
@@ -458,7 +454,6 @@ ScanCoverage
 ScanFailure
 ScanRow
 ScanSummary
-SemanticAdmission
 SemanticClaims
 SemanticEdge
 SemanticStatus
@@ -511,7 +506,6 @@ SwarmTerminal
 SwarmView
 SwarmWait
 SwarmWaitingMember
-SymbolEdit
 SymbolFinding
 SymbolFindingKind
 SymbolFindings
@@ -618,7 +612,6 @@ collisions
 count_refusals
 dashboard_denials
 decide
-decide_with_semantics
 definition_history
 due_wake
 example_sessions

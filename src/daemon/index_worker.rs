@@ -14,6 +14,30 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+impl crate::store::SemanticFacts for crate::graph::semantic::SemanticIndex {
+    fn public_symbol(&self, path: &str, name: &str, digest: &str) -> bool {
+        self.public_symbol(path, name, digest)
+    }
+
+    fn direct_use(&self, module: &str, name: &str, path: &str) -> bool {
+        self.direct_use(module, name, path)
+    }
+}
+
+impl crate::store::SemanticSource for crate::graph::semantic_cache::SemanticCache {
+    fn snapshot(
+        &self,
+        of: &Registration,
+    ) -> Option<std::sync::Arc<dyn crate::store::SemanticFacts>> {
+        self.snapshot(of)
+            .map(|facts| facts as std::sync::Arc<dyn crate::store::SemanticFacts>)
+    }
+
+    fn forget(&self, workspace: &str) {
+        self.forget(workspace);
+    }
+}
+
 pub(super) struct IndexJob {
     /// The registration the scan was of. A root or registration revision
     /// other than the one last indexed starts the index again.

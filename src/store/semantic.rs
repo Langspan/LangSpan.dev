@@ -1,14 +1,22 @@
 use super::Store;
-use crate::{graph::semantic::SemanticIndex, ids::registration::Registration};
-use langspan_core::{
-    ChangeKind, Command, Decision, FileState, Outcome, SemanticAdmission, SemanticStatus,
-    SymbolEdit, UnitKey,
-};
+use crate::ids::registration::Registration;
+use langspan_core::{Command, Decision, Outcome, SemanticStatus};
 use std::sync::Arc;
 
+pub(crate) trait SemanticFacts: Send + Sync {
+    fn public_symbol(&self, path: &str, name: &str, digest: &str) -> bool;
+    fn direct_use(&self, module: &str, name: &str, path: &str) -> bool;
+}
+
+pub(crate) trait SemanticSource: Send + Sync {
+    fn snapshot(&self, of: &Registration) -> Option<Arc<dyn SemanticFacts>>;
+    fn forget(&self, workspace: &str);
+}
+
 impl Store {
-    pub(super) fn semantic_snapshot(&self, workspace: &str) -> Option<Arc<SemanticIndex>> {
+    pub(super) fn semantic_snapshot(&self, workspace: &str) -> Option<Arc<dyn SemanticFacts>> {
         self.semantic_cache
+            .as_ref()?
             .snapshot(&Registration::of(&self.state, workspace)?)
     }
 
@@ -17,7 +25,7 @@ impl Store {
         cmd: &Command,
         id: &str,
         now: u64,
-    ) -> (Decision, Option<Arc<SemanticIndex>>) {
+    ) -> (Decision, Option<Arc<dyn SemanticFacts>>) {
         let session = match cmd {
             Command::Admit { session_id, .. }
             | Command::AdmitExpected { session_id, .. }
@@ -36,13 +44,12 @@ impl Store {
                     && index.direct_use(module, name, path)
             })
         };
-        let semantic = SemanticAdmission {
-            claims: (self.semantic_blocking && snapshot.is_some()).then_some(&self.semantic_claims),
-            uses: &[],
-            lookup: Some(&lookup),
+        let mut decision = if self.semantic_blocking && snapshot.is_some() {
+            self.semantic_claims
+                .decide(&self.state, cmd, id, now, &lookup)
+        } else {
+            langspan_core::decide(&self.state, cmd, id, now)
         };
-        let mut decision =
-            langspan_core::decide_with_semantics(&self.state, cmd, id, now, semantic);
         if let Outcome::Conflict {
             semantic_status, ..
         }
@@ -57,42 +64,5 @@ impl Store {
             });
         }
         (decision, snapshot)
-    }
-
-    pub(super) fn note_semantic_grant(
-        &mut self,
-        cmd: &Command,
-        outcome: &Outcome,
-        index: Option<&SemanticIndex>,
-    ) {
-        let (Command::AdmitTool { keys, base, .. }, Outcome::Admitted { lease }) = (cmd, outcome)
-        else {
-            return;
-        };
-        for key in keys {
-            let UnitKey::Symbol { path, symbol } = &key.key else {
-                continue;
-            };
-            let [name] = symbol.as_slice() else { continue };
-            let Some(FileState::Present { digest, .. }) =
-                base.iter().find(|f| &f.path == path).map(|f| &f.state)
-            else {
-                continue;
-            };
-            self.semantic_claims.record_edit(
-                &SymbolEdit {
-                    lease_id: &lease.lease_id,
-                    path,
-                    symbol: name,
-                    public: index.is_some_and(|index| index.public_symbol(path, name, digest)),
-                    claimed: key.kind == ChangeKind::Replace,
-                    interface_changed: matches!(
-                        key.kind,
-                        ChangeKind::SignatureChange | ChangeKind::Rename | ChangeKind::Remove
-                    ),
-                },
-                Some(digest),
-            );
-        }
     }
 }

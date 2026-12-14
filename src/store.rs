@@ -69,6 +69,7 @@ mod report_reader;
 mod retention;
 mod scan;
 mod semantic;
+pub(crate) use semantic::{SemanticFacts, SemanticSource};
 #[cfg(test)]
 mod sim_tests;
 mod usage;
@@ -383,7 +384,7 @@ pub struct Execution {
 }
 
 pub struct Store {
-    pub(crate) semantic_cache: crate::graph::semantic_cache::SemanticCache,
+    pub(crate) semantic_cache: Option<Box<dyn SemanticSource>>,
     pub(crate) semantic_blocking: bool,
     semantic_claims: langspan_core::SemanticClaims,
     connection: Connection,
@@ -760,7 +761,15 @@ impl Store {
                     return Err(error);
                 }
                 if self.semantic_blocking {
-                    self.note_semantic_grant(prepared, &decision.outcome, snapshot.as_deref());
+                    self.semantic_claims.record_grant(
+                        prepared,
+                        &decision.outcome,
+                        |path, name, digest| {
+                            snapshot
+                                .as_ref()
+                                .is_some_and(|index| index.public_symbol(path, name, digest))
+                        },
+                    );
                 }
                 decision.outcome
             }
@@ -961,9 +970,7 @@ impl Store {
         transaction.commit()?;
         self.state = Arc::new(next_state);
         if self.semantic_blocking {
-            for event in events {
-                self.semantic_claims.observe(event, &[]);
-            }
+            self.semantic_claims.extend(events);
         }
         if let Some(head) = head {
             self.head = chain::Head::Chained(head);

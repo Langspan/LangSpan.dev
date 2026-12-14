@@ -74,22 +74,12 @@ fn release(f: &Fixture, by: &str, lease: &str) {
 }
 
 fn warm(f: &Fixture) {
-    let start = Instant::now();
-    loop {
-        if let Outcome::Status {
+    support::wait_until("warm semantic index", Duration::from_secs(20), || {
+        matches!(f.call("status", Command::Status).outcome, Outcome::Status {
             summary: Some(summary),
             ..
-        } = f.call("status", Command::Status).outcome
-            && summary.semantic_status.get("w") == Some(&SemanticStatus::Warm)
-        {
-            return;
-        }
-        assert!(
-            start.elapsed() < Duration::from_secs(20),
-            "workspace did not warm"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+        } if summary.semantic_status.get("w") == Some(&SemanticStatus::Warm))
+    });
 }
 
 fn indexed_fixture(options: &[(&str, &str)]) -> Fixture {

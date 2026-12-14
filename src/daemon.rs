@@ -560,10 +560,12 @@ mod unix {
         let index_ready = {
             let sender = sender.clone();
             let (index, index_ready) = open_index(&graph_path);
+            let cache = crate::graph::semantic_cache::SemanticCache::default();
             let semantic = crate::graph::semantic_cache::SemanticRefresh::start(
                 graph_path.clone(),
-                store.semantic_cache.clone(),
+                cache.clone(),
             )?;
+            store.semantic_cache = Some(Box::new(cache));
             for id in indexed_workspaces(store.state()) {
                 if let Some(of) = Registration::of(store.state(), &id) {
                     semantic.refresh(&of);

@@ -177,10 +177,7 @@ impl Index {
             facts.weight -= facts.file_weight(path);
             facts.public.remove(path);
             if facts.versions.get(path).is_some_and(Option::is_some) {
-                let symbols: HashSet<String> = self.query_all(
-                    "SELECT name FROM symbols WHERE workspace_id = ?1 AND path = ?2 GROUP BY name HAVING COUNT(*) = 1 AND MAX(public) = 1 AND MAX(root_item) = 1",
-                    rusqlite::params![ws, path], |row| row.get(0),
-                )?;
+                let symbols = self.public_root_symbols(ws, path)?;
                 if !symbols.is_empty() {
                     facts.public.insert(path.clone(), Arc::new(symbols));
                 }
