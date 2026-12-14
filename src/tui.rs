@@ -18,3 +18,8 @@ mod map;
 pub use model::{App, Bucket, Fixture, LAYOUTS, Proof, Relation, STAGES, State, Wait, Worker};
 pub use motion::{Motion, Palette};
 pub use view::render;
+
+#[cfg(test)]
+mod new_swarm;
+#[cfg(test)]
+mod onboarding;
