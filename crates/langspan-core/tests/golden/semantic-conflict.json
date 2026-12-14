@@ -1,0 +1,288 @@
+{
+  "description": "Direct 1-hop dependent of a leased exported symbol is blocked with semantic_conflict carrying holder_session_id, symbol, edge, requestedScope, holderScope, retry_after_ms and summary; private symbols and unresolved imports are admitted; completing the lease unblocks immediately.",
+  "steps": [
+    {
+      "name": "register-ws",
+      "now_ms": 1000,
+      "command": {
+        "op": "workspace_register",
+        "workspace_id": "ws",
+        "root": "/repo"
+      },
+      "outcome": {
+        "type": "workspace",
+        "workspace": {
+          "workspace_id": "ws",
+          "root": "/repo"
+        }
+      }
+    },
+    {
+      "name": "register-holder",
+      "now_ms": 1000,
+      "command": {
+        "op": "session_register",
+        "session_id": "claude-code.alice",
+        "workspace_id": "ws"
+      },
+      "outcome": {
+        "type": "session",
+        "session": {
+          "session_id": "claude-code.alice",
+          "workspace_id": "ws",
+          "generation": 1
+        }
+      }
+    },
+    {
+      "name": "register-writer",
+      "now_ms": 1000,
+      "command": {
+        "op": "session_register",
+        "session_id": "codex.bob",
+        "workspace_id": "ws"
+      },
+      "outcome": {
+        "type": "session",
+        "session": {
+          "session_id": "codex.bob",
+          "workspace_id": "ws",
+          "generation": 1
+        }
+      }
+    },
+    {
+      "name": "holder-lease",
+      "now_ms": 1000,
+      "command": {
+        "op": "admit_tool",
+        "session_id": "claude-code.alice",
+        "paths": ["src/core.rs"],
+        "ttl_ms": 100,
+        "operation": {
+          "operation_id": "op-1",
+          "source": "claude-code",
+          "tool": "Edit",
+          "input_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "edits": [
+        {
+          "lease_id": "holder-lease",
+          "path": "src/core.rs",
+          "symbol": "Clock",
+          "public": true,
+          "claimed": true,
+          "interface_changed": false
+        },
+        {
+          "lease_id": "holder-lease",
+          "path": "src/core.rs",
+          "symbol": "helper",
+          "public": false,
+          "claimed": true,
+          "interface_changed": false
+        }
+      ],
+      "outcome": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "holder-lease",
+          "session_id": "claude-code.alice",
+          "workspace_id": "ws",
+          "paths": ["src/core.rs"],
+          "generation": 1,
+          "expires_at_ms": 1100,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-1",
+            "source": "claude-code",
+            "tool": "Edit",
+            "input_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "base_unknown": ["src/core.rs"]
+        }
+      }
+    },
+    {
+      "name": "writer-blocked",
+      "now_ms": 1020,
+      "command": {
+        "op": "admit_tool",
+        "session_id": "codex.bob",
+        "paths": ["src/status.rs"],
+        "ttl_ms": 100,
+        "operation": {
+          "operation_id": "op-2",
+          "source": "codex",
+          "tool": "Edit",
+          "input_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      },
+      "uses": [
+        {
+          "workspace": "ws",
+          "path": "src/status.rs",
+          "imported_module": "src/core.rs",
+          "reference": "Clock"
+        }
+      ],
+      "outcome": {
+        "type": "semantic_conflict",
+        "holder_session_id": "claude-code.alice",
+        "symbol": "Clock",
+        "edge": {
+          "relation": "uses",
+          "symbol": "Clock",
+          "hops": 1
+        },
+        "requestedScope": "src/status.rs",
+        "holderScope": "src/core.rs",
+        "retry_after_ms": 80,
+        "summary": "claude-code.alice holds exported symbol Clock in src/core.rs, which src/status.rs uses; retry after 80 ms or wait for release."
+      }
+    },
+    {
+      "name": "writer-private-admitted",
+      "now_ms": 1025,
+      "command": {
+        "op": "admit_tool",
+        "session_id": "codex.bob",
+        "paths": ["src/internal.rs"],
+        "ttl_ms": 100,
+        "operation": {
+          "operation_id": "op-3",
+          "source": "codex",
+          "tool": "Edit",
+          "input_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      },
+      "uses": [
+        {
+          "workspace": "ws",
+          "path": "src/internal.rs",
+          "imported_module": "src/core.rs",
+          "reference": "helper"
+        }
+      ],
+      "outcome": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "writer-private-admitted",
+          "session_id": "codex.bob",
+          "workspace_id": "ws",
+          "paths": ["src/internal.rs"],
+          "generation": 1,
+          "expires_at_ms": 1125,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-3",
+            "source": "codex",
+            "tool": "Edit",
+            "input_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          },
+          "base_unknown": ["src/internal.rs"]
+        }
+      }
+    },
+    {
+      "name": "writer-unresolved-admitted",
+      "now_ms": 1030,
+      "command": {
+        "op": "admit_tool",
+        "session_id": "codex.bob",
+        "paths": ["src/other.rs"],
+        "ttl_ms": 100,
+        "operation": {
+          "operation_id": "op-4",
+          "source": "codex",
+          "tool": "Edit",
+          "input_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      },
+      "uses": [
+        {
+          "workspace": "ws",
+          "path": "src/other.rs",
+          "imported_module": null,
+          "reference": "Clock"
+        }
+      ],
+      "outcome": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "writer-unresolved-admitted",
+          "session_id": "codex.bob",
+          "workspace_id": "ws",
+          "paths": ["src/other.rs"],
+          "generation": 1,
+          "expires_at_ms": 1130,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-4",
+            "source": "codex",
+            "tool": "Edit",
+            "input_digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          },
+          "base_unknown": ["src/other.rs"]
+        }
+      }
+    },
+    {
+      "name": "holder-complete",
+      "now_ms": 1040,
+      "command": {
+        "op": "complete",
+        "session_id": "claude-code.alice",
+        "lease_id": "holder-lease"
+      },
+      "outcome": {
+        "type": "completed",
+        "lease_id": "holder-lease"
+      }
+    },
+    {
+      "name": "writer-unblocked",
+      "now_ms": 1050,
+      "command": {
+        "op": "admit_tool",
+        "session_id": "codex.bob",
+        "paths": ["src/status.rs"],
+        "ttl_ms": 100,
+        "operation": {
+          "operation_id": "op-5",
+          "source": "codex",
+          "tool": "Edit",
+          "input_digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      },
+      "uses": [
+        {
+          "workspace": "ws",
+          "path": "src/status.rs",
+          "imported_module": "src/core.rs",
+          "reference": "Clock"
+        }
+      ],
+      "outcome": {
+        "type": "admitted",
+        "lease": {
+          "lease_id": "writer-unblocked",
+          "session_id": "codex.bob",
+          "workspace_id": "ws",
+          "paths": ["src/status.rs"],
+          "generation": 1,
+          "expires_at_ms": 1150,
+          "status": "active",
+          "operation": {
+            "operation_id": "op-5",
+            "source": "codex",
+            "tool": "Edit",
+            "input_digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          },
+          "base_unknown": ["src/status.rs"]
+        }
+      }
+    }
+  ]
+}

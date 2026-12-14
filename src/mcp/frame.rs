@@ -544,4 +544,30 @@ mod tests {
         assert!(body.get("next_offset").is_none());
         assert!(body.get("omitted_findings").is_none());
     }
+
+    #[test]
+    fn conflict_mcp_reply_carries_retry_after_ms_hint() {
+        let response = Response {
+            version: crate::protocol::PROTOCOL_VERSION,
+            request_id: "admit-conflict".into(),
+            replayed: false,
+            generation: 1,
+            lease_valid: None,
+            outcome: Outcome::Conflict {
+                holders: vec![langspan_core::Conflict {
+                    lease_id: "lease-1".into(),
+                    session_id: "claude-code.alice".into(),
+                    paths: vec!["src/api.rs".into()],
+                    regions: Vec::new(),
+                }],
+            },
+        };
+        let reply = tool_result(response).expect("conflict stays a structured tool result");
+        assert_eq!(reply.is_error, Some(false));
+        let body = reply.structured_content.as_ref().unwrap();
+        assert_eq!(
+            body["outcome"]["retry_after_ms"],
+            json!(langspan_core::DEFAULT_WAIT_MS)
+        );
+    }
 }
