@@ -3,7 +3,7 @@
 
 use super::theme::{Tones, focused, overlay, sheet};
 use super::{
-    Hit, LANES, Mode, SECTIONS, SWARM, TABS, Tone, VALUE, View, group, lanes, logo, palette, value,
+    Hit, LANES, Mode, SECTIONS, SWARM, TABS, Tone, View, group, lanes, palette, section_key,
 };
 use crate::dashboard::terminal::ago;
 use crossterm::event::KeyCode;
@@ -33,7 +33,7 @@ const HEADINGS: [&str; 9] = [
     "Recent activity",
     "",
 ];
-const EMPTY: [&str; 10] = [
+const EMPTY: [&str; 9] = [
     "Nothing needs you",
     "No recent write refusals",
     "Landing queue is empty",
@@ -42,7 +42,6 @@ const EMPTY: [&str; 10] = [
     "",
     "No workspaces",
     "No recent activity",
-    "",
     "No agents in this swarm view",
 ];
 /// One line under each empty section: what would appear there, and when.
@@ -64,7 +63,7 @@ const HELP: [(&str, &[(&str, &str)]); 4] = [
         "Move",
         &[
             ("Tab  ← →", "Next or previous section"),
-            ("0 – 9", "Go to a section (5 Lanes, 8 Value, 9 Swarm)"),
+            ("0–7, 9", "Go to a section (5 Lanes, 9 Swarm)"),
             #[cfg(unix)]
             ("n", "Start a swarm"),
             ("↑ ↓  j k", "Select a row; PgUp, PgDn, g and G jump"),
@@ -102,10 +101,6 @@ const HELP: [(&str, &[(&str, &str)]); 4] = [
             (
                 "M  X",
                 "Swarm: message one agent or all; stop, after asking",
-            ),
-            (
-                "[ ]  t  r",
-                "Value: previous or next part, tables, read again",
             ),
             (
                 "m",
@@ -223,7 +218,6 @@ impl View {
         self.page = usize::from(body.height.saturating_sub(2).max(1));
         match &self.mode {
             Mode::Details(..) => {}
-            _ if self.section == VALUE => self.draw_value(frame, body, &t),
             _ if self.section == LANES => self.draw_lanes(frame, body, &t),
             _ if self.section == SWARM => self.draw_swarm(frame, body, &t),
             _ => self.draw_section(frame, body, &t),
@@ -278,19 +272,6 @@ impl View {
                 ("enter", "keep".into(), KeyCode::Null),
                 ("esc", "clear".into(), KeyCode::Null),
             ],
-            Mode::Browse if self.section == VALUE => {
-                let tables = if self.value_open {
-                    "hide tables"
-                } else {
-                    "tables"
-                };
-                vec![
-                    ("↑↓", "scroll".into(), KeyCode::Null),
-                    ("[ ]", "part".into(), KeyCode::Char(']')),
-                    ("t", tables.into(), KeyCode::Char('t')),
-                    ("r", "read again".into(), KeyCode::Char('r')),
-                ]
-            }
             Mode::Message(..) | Mode::End(_) | Mode::Stop => {
                 vec![("esc", "cancel".into(), KeyCode::Esc)]
             }
@@ -430,7 +411,6 @@ impl View {
     pub(super) fn count(&self, section: usize) -> Option<usize> {
         let data = self.data.as_ref()?;
         match section {
-            VALUE => None,
             LANES => Some(data.lanes.len()),
             SWARM => Some(data.swarms.iter().map(|s| s.members.len()).sum()),
             0 => Some(
@@ -455,7 +435,6 @@ impl View {
             let heading = match index {
                 1 => Some("Needs attention"),
                 4 => Some("Work"),
-                VALUE => Some("Outcomes"),
                 _ => None,
             };
             if let Some(heading) = heading {
@@ -483,7 +462,7 @@ impl View {
                 .push((Rect::new(area.x, y, area.width, 1), Hit::Section(index)));
             lines.push(Line::from(vec![
                 Span::styled(if current { " ▌" } else { "  " }, t.accent),
-                Span::styled(format!("{index} "), t.muted),
+                Span::styled(format!("{} ", section_key(index)), t.muted),
                 Span::styled(format!("{name:<13}"), style),
                 Span::styled(unread, t.bad.bold()),
                 Span::styled(format!("{count:>3}"), if current { style } else { t.muted }),
@@ -497,7 +476,7 @@ impl View {
         if area.width < 78 {
             let name = SECTIONS.get(self.section).copied().unwrap_or_default();
             labels.push(Span::styled(
-                format!(" ‹ {} {name} ›", self.section),
+                format!(" ‹ {} {name} ›", section_key(self.section)),
                 t.accent.bold(),
             ));
             let half = area.width / 2;
@@ -513,9 +492,10 @@ impl View {
             labels.push(Span::raw(" "));
             let mut x = area.x + 1;
             for (index, name) in TABS.iter().enumerate() {
+                let key = section_key(index);
                 let mut label = match self.count(index).filter(|n| *n > 0 && index > 0) {
-                    Some(n) if area.width >= 104 => format!("{index} {name} {n}"),
-                    _ if area.width >= 104 => format!("{index} {name}"),
+                    Some(n) if area.width >= 104 => format!("{key} {name} {n}"),
+                    _ if area.width >= 104 => format!("{key} {name}"),
                     _ => (*name).to_owned(),
                 };
                 if self.unread.contains(&index) {
@@ -659,31 +639,6 @@ impl View {
             self.hits
                 .push((Rect::new(body.x, y, body.width, 1), Hit::Lane(lane)));
         }
-    }
-
-    /// The Value section: the delivery figures, or why there are none yet.
-    fn draw_value(&mut self, frame: &mut Frame<'_>, area: Rect, t: &Tones) {
-        let block = focused(" Value delivery ", t);
-        let inside = block.inner(area);
-        frame.render_widget(block, area);
-        let (lines, marks) = match &self.value {
-            Some(answer) => value::lines(answer, t, inside.width, self.value_open),
-            None => (
-                vec![
-                    Line::raw(""),
-                    Line::styled(
-                        "◌ Reading releases, the work mix and the coordinator's log…",
-                        t.muted,
-                    ),
-                ],
-                Vec::new(),
-            ),
-        };
-        self.value_marks = marks;
-        let max = lines.len().saturating_sub(usize::from(inside.height));
-        self.scroll = self.scroll.min(u16::try_from(max).unwrap_or(u16::MAX));
-        let paragraph = Paragraph::new(lines);
-        frame.render_widget(paragraph.scroll((self.scroll, 0)), inside);
     }
 
     fn reading(&mut self, frame: &mut Frame<'_>, area: Rect, label: &str, text: &str) {
@@ -842,8 +797,7 @@ impl View {
         let section = self.section;
         let quiet = self.quiet();
         if self.data.is_none() || (section == 0 && quiet && self.filter.is_empty()) {
-            let now_ms = crate::store::wall_now_ms();
-            let below = match (&self.data, &self.error) {
+            let mut lines = match (&self.data, &self.error) {
                 (None, Some(error)) => vec![
                     Line::styled("✗ The coordinator is not reachable", t.bad),
                     Line::styled(error.clone(), t.muted),
@@ -857,12 +811,7 @@ impl View {
                         Span::styled("  find out why", t.muted),
                     ]),
                 ],
-                (None, None) => vec![logo::shimmer(
-                    "Connecting to the coordinator…",
-                    t,
-                    self.animate,
-                    now_ms,
-                )],
+                (None, None) => vec![Line::styled("Connecting to the coordinator…", t.muted)],
                 _ => vec![
                     Line::styled(
                         if cfg!(unix) {
@@ -876,7 +825,7 @@ impl View {
                         Span::styled("✓ ", t.good),
                         Span::raw("Nothing needs you"),
                     ]),
-                    logo::shimmer("Waiting for agents to start work…", t, self.animate, now_ms),
+                    Line::styled("Waiting for agents to start work…", t.muted),
                     Line::raw(""),
                     Line::from(vec![
                         Span::styled("langspan demo", Style::new().bold()),
@@ -888,13 +837,19 @@ impl View {
                     ]),
                 ],
             };
-            let pose =
-                crate::cli::ember::pose(crate::cli::ember::Mood::Resting, now_ms, self.animate);
-            let mut lines = logo::lockup(t, inner.width, pose, below);
+            lines.insert(
+                0,
+                Line::styled("The shipping layer for AI coding agents", t.muted),
+            );
             let top = usize::from(inner.height).saturating_sub(lines.len()) / 3;
             let mut padded = vec![Line::raw(""); top];
             padded.append(&mut lines);
-            frame.render_widget(Paragraph::new(padded).block(block), body);
+            frame.render_widget(
+                Paragraph::new(padded)
+                    .wrap(ratatui::widgets::Wrap { trim: false })
+                    .block(block),
+                body,
+            );
             return;
         }
         let mut lines = vec![Line::raw("")];
