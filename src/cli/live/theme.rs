@@ -61,14 +61,7 @@ pub(super) fn detect(var: impl Fn(&str) -> Option<String>) -> (Depth, bool) {
 impl Tones {
     pub(super) fn new(depth: Depth, light: bool) -> Self {
         let fg = |color: Color| Style::new().fg(color);
-        let (accent, muted) = match (depth, light) {
-            (Depth::None, _) => (Style::new(), Style::new()),
-            (Depth::True, false) => (fg(Color::Rgb(216, 120, 89)), fg(Color::Rgb(161, 161, 170))),
-            (Depth::True, true) => (fg(Color::Rgb(184, 84, 52)), fg(Color::Rgb(100, 100, 110))),
-            (Depth::Indexed, false) => (fg(Color::Indexed(173)), fg(Color::Indexed(247))),
-            (Depth::Indexed, true) => (fg(Color::Indexed(130)), fg(Color::Indexed(242))),
-            (Depth::Sixteen, _) => (fg(Color::Magenta), Style::new().add_modifier(Modifier::DIM)),
-        };
+        let muted = Style::new().add_modifier(Modifier::DIM);
         let paint = |color| {
             if depth == Depth::None {
                 Style::new()
@@ -77,30 +70,20 @@ impl Tones {
             }
         };
         let select = match (depth, light) {
-            (Depth::True, false) => Some(Color::Rgb(42, 41, 38)),
-            (Depth::True, true) => Some(Color::Rgb(228, 226, 219)),
-            (Depth::Indexed, false) => Some(Color::Indexed(236)),
-            (Depth::Indexed, true) => Some(Color::Indexed(254)),
+            (Depth::Indexed | Depth::True, false) => Some(Color::Indexed(236)),
+            (Depth::Indexed | Depth::True, true) => Some(Color::Indexed(254)),
             _ => None,
         };
         let surface = match (depth, light) {
-            (Depth::True, false) => Some(Color::Rgb(29, 28, 26)),
-            (Depth::True, true) => Some(Color::Rgb(236, 234, 228)),
-            (Depth::Indexed, false) => Some(Color::Indexed(234)),
-            (Depth::Indexed, true) => Some(Color::Indexed(255)),
+            (Depth::Indexed | Depth::True, false) => Some(Color::Indexed(234)),
+            (Depth::Indexed | Depth::True, true) => Some(Color::Indexed(255)),
             _ => None,
         };
-        let focus = match (depth, light) {
-            (Depth::True, false) => fg(Color::Rgb(150, 92, 72)),
-            (Depth::True, true) => fg(Color::Rgb(206, 148, 126)),
-            (Depth::Indexed, false) => fg(Color::Indexed(131)),
-            (Depth::Indexed, true) => fg(Color::Indexed(181)),
-            _ => muted,
-        };
+        let accent = paint(Color::Cyan);
         Self {
             select,
             surface,
-            focus,
+            focus: accent,
             blend: depth == Depth::True,
             accent,
             muted,

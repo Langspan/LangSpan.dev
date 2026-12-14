@@ -427,6 +427,17 @@ See what every agent is doing now, what needs you, and inspect any of it.
 - **Tests:** `src/cli/live/tests.rs`
 - **Verify:** in langspan live select a row and press Enter; Esc closes the inspector
 
+### Command palette
+
+`command-palette`: Find any section, row, lane or action by typing a few of its letters.
+
+- **Status:** released
+- **Where you meet it:** `:` or `Ctrl-P` in the Live terminal
+- **Code:** `src/cli/live/palette.rs`
+- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
+- **Tests:** `src/cli/live/tests.rs`
+- **Verify:** in langspan live press : and type lanes; Enter opens the Lanes section
+
 ### Web dashboard
 
 `web-dashboard`: A read-only page of every agent on this machine and every teammate heard from, served on loopback with an access token.

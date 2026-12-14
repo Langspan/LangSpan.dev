@@ -454,6 +454,18 @@
           "verify": "in langspan live select a row and press Enter; Esc closes the inspector"
         },
         {
+          "id": "command-palette",
+          "name": "Command palette",
+          "status": "released",
+          "summary": "Find any section, row, lane or action by typing a few of its letters.",
+          "where": ["`:` or `Ctrl-P` in the Live terminal"],
+          "commands": [],
+          "modules": ["src/cli/live/palette.rs"],
+          "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
+          "tests": ["src/cli/live/tests.rs"],
+          "verify": "in langspan live press : and type lanes; Enter opens the Lanes section"
+        },
+        {
           "id": "web-dashboard",
           "name": "Web dashboard",
           "status": "released",
