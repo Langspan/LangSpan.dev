@@ -837,6 +837,10 @@ impl View {
                     ]),
                 ],
             };
+            lines.insert(
+                0,
+                Line::styled("The shipping layer for AI coding agents", t.muted),
+            );
             let top = usize::from(inner.height).saturating_sub(lines.len()) / 3;
             let mut padded = vec![Line::raw(""); top];
             padded.append(&mut lines);

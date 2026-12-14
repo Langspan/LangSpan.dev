@@ -34,6 +34,23 @@ fn inspected(view: &View) -> String {
     }
 }
 
+#[test]
+fn home_at_40_columns_wraps_the_tagline_without_truncating_words() {
+    let mut view = View::default();
+    view.update(Err(
+        "coordination unavailable: No such file or directory".into()
+    ));
+    let home = screen(&mut view, 40, 30);
+    assert!(
+        home.contains("agents"),
+        "tagline clipped at 40 cols:\n{home}"
+    );
+    assert!(
+        home.contains("directory"),
+        "error line clipped at 40 cols:\n{home}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn start_picker_offers_codex_and_agy_for_member_and_lead() {
