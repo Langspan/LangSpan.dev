@@ -274,6 +274,8 @@ pub(crate) type CoordinatorProbe =
     Arc<dyn Fn(&Path) -> crate::ipc::autostart::Outcome + Send + Sync>;
 pub(crate) type VerifyHook = Arc<dyn Fn(usize) + Send + Sync>;
 pub(crate) type SwarmLaunchFn = Arc<dyn Fn(&SwarmLaunch) -> Result<(), crate::Error> + Send + Sync>;
+pub(crate) type RealLaunchStartFn =
+    Arc<dyn Fn(&SwarmLaunch, &Path, &str, &Path) -> Result<(), crate::Error> + Send + Sync>;
 
 #[derive(Clone)]
 pub(crate) struct SetupTarget {
@@ -283,6 +285,8 @@ pub(crate) struct SetupTarget {
     pub(crate) start_coordinator: bool,
     pub(crate) coordinator_probe: Option<CoordinatorProbe>,
     pub(crate) verify_hook: Option<VerifyHook>,
+    pub(crate) launch_cwd: Option<PathBuf>,
+    pub(crate) launch_start: Option<RealLaunchStartFn>,
 }
 
 impl std::fmt::Debug for SetupTarget {
@@ -316,6 +320,8 @@ impl SetupTarget {
             start_coordinator: true,
             coordinator_probe: None,
             verify_hook: None,
+            launch_cwd: None,
+            launch_start: None,
         }
     }
 
@@ -811,12 +817,12 @@ struct LaunchRunner {
 }
 
 impl LaunchRunner {
-    fn spawn(launch: SwarmLaunch, state_dir: PathBuf) -> Result<Self, crate::Error> {
+    fn spawn(launch: SwarmLaunch, target: SetupTarget) -> Result<Self, crate::Error> {
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("langspan-tui-launch".into())
             .spawn(move || {
-                let outcome = match run_real_launch(&launch, &state_dir) {
+                let outcome = match run_real_launch(&launch, &target) {
                     Ok(()) => LaunchOutcome::Done,
                     Err(error) => LaunchOutcome::Failed(first_line(&error.to_string())),
                 };
@@ -828,15 +834,18 @@ impl LaunchRunner {
     }
 }
 
-fn run_real_launch(launch: &SwarmLaunch, state_dir: &Path) -> Result<(), crate::Error> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+fn run_real_launch(launch: &SwarmLaunch, target: &SetupTarget) -> Result<(), crate::Error> {
+    let cwd = match &target.launch_cwd {
+        Some(path) => path.canonicalize()?,
+        None => std::env::current_dir()?.canonicalize()?,
+    };
     let cwd_text = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
     let deadline = Instant::now() + Duration::from_secs(3);
     let config = crate::hook_workspace::resolve_workspace(
         &crate::hosts::port::Config {
             user_level: true,
             ..crate::hosts::port::Config::new(
-                state_dir.into(),
+                target.state_dir.clone(),
                 "",
                 PathBuf::new(),
                 crate::install::Vendor::ClaudeCode,
@@ -846,9 +855,23 @@ fn run_real_launch(launch: &SwarmLaunch, state_dir: &Path) -> Result<(), crate::
         deadline,
     )
     .map_err(|reply| crate::Error::from(reply.detail))?;
+    if let Some(start) = &target.launch_start {
+        return start(
+            launch,
+            &target.state_dir,
+            &config.workspace_id,
+            &config.root,
+        );
+    }
     let exe = std::env::current_exe()?;
     let size = crossterm::terminal::size().unwrap_or((80, 24));
-    launch.launch(state_dir, &config.workspace_id, &config.root, &exe, size)?;
+    launch.launch(
+        &target.state_dir,
+        &config.workspace_id,
+        &config.root,
+        &exe,
+        size,
+    )?;
     Ok(())
 }
 
@@ -1013,6 +1036,27 @@ impl App {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_launch_cwd(mut self, cwd: impl Into<PathBuf>) -> Self {
+        if let Some(target) = self.wiring.setup_target.as_mut() {
+            target.launch_cwd = Some(cwd.into());
+        }
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_launch_start(mut self, start: RealLaunchStartFn) -> Self {
+        if let Some(target) = self.wiring.setup_target.as_mut() {
+            target.launch_start = Some(start);
+        }
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn launch_in_flight(&self) -> bool {
+        self.wiring.launch_runner.is_some()
+    }
+
     pub(crate) fn launch_error(&self) -> Option<&str> {
         self.wiring.launch_error.as_deref()
     }
@@ -1153,7 +1197,7 @@ impl App {
             return;
         }
         if let Some(target) = self.wiring.setup_target.clone() {
-            match LaunchRunner::spawn(launch, target.state_dir) {
+            match LaunchRunner::spawn(launch, target) {
                 Ok(runner) => self.wiring.launch_runner = Some(runner),
                 Err(error) => self.wiring.launch_error = Some(first_line(&error.to_string())),
             }

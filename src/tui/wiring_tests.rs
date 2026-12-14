@@ -816,3 +816,142 @@ fn public_onboarding_render_truncates_long_setup_errors_like_shell() {
         "expected truncated error line:\n{public}"
     );
 }
+
+#[cfg(not(windows))]
+#[test]
+fn real_swarm_launch_succeeds_in_repo_with_claude_project_hook() {
+    use std::sync::{Arc, Mutex};
+
+    let dir = TempDir::new("proj-launch");
+    let home_dir = dir.path().join("home");
+    let state_dir = dir.path().join("state");
+    let repo_dir = dir.path().join("repo");
+    let fallback_repo = dir.path().join("fallback");
+    fs::create_dir_all(home_dir.join(".codex")).expect("create codex dir");
+    fs::create_dir_all(&state_dir).expect("create state dir");
+    fs::create_dir_all(&repo_dir).expect("create repo dir");
+    fs::create_dir_all(&fallback_repo).expect("create fallback repo dir");
+
+    for dir in [&repo_dir, &fallback_repo] {
+        let status = std::process::Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(dir)
+            .status()
+            .expect("init temp repo");
+        assert!(status.success());
+    }
+
+    let canonical_repo = repo_dir.canonicalize().expect("canonicalize repo");
+    let registration = crate::install::Registration {
+        executable: PathBuf::from("langspan"),
+        state_dir: state_dir.clone(),
+        workspace_id: "proj-ws-1".into(),
+        root: canonical_repo.clone(),
+        share_prompt: true,
+        code_briefing: true,
+        presence: crate::install::Presence::default(),
+        outline_reads: false,
+        usage: false,
+    };
+    let settings =
+        crate::install::plan(None, Some(&registration)).expect("plan Claude project hook");
+    let project_hook = canonical_repo.join(".claude/settings.local.json");
+    fs::create_dir_all(project_hook.parent().expect("hook parent")).expect("create .claude");
+    fs::write(
+        &project_hook,
+        crate::install::json_bytes(&settings).expect("encode Claude project hook"),
+    )
+    .expect("write Claude project hook");
+
+    let home = UserHome::new(Some(home_dir)).expect("explicit home");
+    connect_tool_for_home(1, &home, &state_dir).expect("connect Codex user hooks");
+
+    let recorded: Arc<Mutex<Vec<(SwarmLaunch, String, PathBuf)>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&recorded);
+    let mut app = App::default()
+        .with_home(&home, &state_dir)
+        .with_launch_cwd(&repo_dir)
+        .with_launch_start(Arc::new(move |launch, _state, workspace_id, root| {
+            sink.lock().expect("lock").push((
+                launch.clone(),
+                workspace_id.to_owned(),
+                root.to_path_buf(),
+            ));
+            Ok(())
+        }));
+    assert!(app.onboarding.is_none());
+
+    assert!(!app.handle_key(KeyCode::Char('n')));
+    for ch in "Launch with project hook".chars() {
+        assert!(!app.handle_key(KeyCode::Char(ch)));
+    }
+    assert!(!app.handle_key(KeyCode::Enter));
+    assert!(app.new_swarm.is_none());
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && app.launch_in_flight() {
+        app.on_tick();
+        std::thread::yield_now();
+    }
+    assert!(!app.launch_in_flight(), "launch runner did not finish");
+    assert_eq!(
+        app.launch_error(),
+        None,
+        "unexpected launch error: {:?}",
+        app.launch_error()
+    );
+    let launches = recorded.lock().expect("lock").clone();
+    assert_eq!(
+        launches,
+        vec![(
+            SwarmLaunch {
+                goal: "Launch with project hook".into(),
+                agents: vec![(1, 1)],
+            },
+            "proj-ws-1".into(),
+            canonical_repo,
+        )]
+    );
+
+    let fallback_recorded: Arc<Mutex<Vec<(SwarmLaunch, String, PathBuf)>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let fallback_sink = Arc::clone(&fallback_recorded);
+    let mut fallback_app = App::default()
+        .with_home(&home, &state_dir)
+        .with_launch_cwd(&fallback_repo)
+        .with_launch_start(Arc::new(move |launch, _state, workspace_id, root| {
+            fallback_sink.lock().expect("lock").push((
+                launch.clone(),
+                workspace_id.to_owned(),
+                root.to_path_buf(),
+            ));
+            Ok(())
+        }));
+    assert!(!fallback_app.handle_key(KeyCode::Char('n')));
+    for ch in "Launch with user hook".chars() {
+        assert!(!fallback_app.handle_key(KeyCode::Char(ch)));
+    }
+    assert!(!fallback_app.handle_key(KeyCode::Enter));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && fallback_app.launch_in_flight() {
+        fallback_app.on_tick();
+        std::thread::yield_now();
+    }
+    assert!(!fallback_app.launch_in_flight());
+    assert_eq!(fallback_app.launch_error(), None);
+    let canonical_fallback = fallback_repo
+        .canonicalize()
+        .expect("canonicalize fallback repo");
+    assert_eq!(
+        fallback_recorded.lock().expect("lock").clone(),
+        vec![(
+            SwarmLaunch {
+                goal: "Launch with user hook".into(),
+                agents: vec![(1, 1)],
+            },
+            crate::ids::user_workspace_id(&canonical_fallback),
+            canonical_fallback,
+        )]
+    );
+}
