@@ -6,6 +6,7 @@ mod hangup;
 mod support;
 
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// A closed window or SSH session must end Live, not leave it spinning.
 #[test]
@@ -90,4 +91,83 @@ fn exercise_terminal(mode: &str) {
 #[ignore = "leads a terminal session for the tests here"]
 fn stand_in() {
     support::stand_in::serve(|role, _| panic!("no {role} stand-in here"));
+}
+
+#[test]
+fn bare_langspan_opens_onboarding_then_the_workspace() {
+    let home = support::scratch_dir("ls-bare-tui");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    let shown = scripted(
+        &mut command,
+        &[
+            ("No AI coding tools found", "\r"),
+            ("1 Progress", "q"),
+            ("2 Map", ""),
+        ],
+    );
+    assert!(shown.contains("2 Map"), "{shown}");
+    assert!(!shown.contains("Choose agents"), "{shown}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn langspan_live_keeps_the_old_section_tabs() {
+    let home = support::scratch_dir("ls-live-stays");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .args(["live", "--state-dir"])
+        .arg(&home);
+    let shown = scripted(&mut command, &[("Overview", "q")]);
+    assert!(shown.contains("Overview"), "{shown}");
+    assert!(!shown.contains("No AI coding tools found"), "{shown}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+fn scripted(command: &mut Command, steps: &[(&str, &str)]) -> String {
+    let (mut master, slave) = support::terminal::pair(24, 80);
+    let mut child = command
+        .stdin(Stdio::from(slave.try_clone().unwrap()))
+        .stdout(Stdio::from(slave.try_clone().unwrap()))
+        .stderr(Stdio::from(slave.try_clone().unwrap()))
+        .spawn()
+        .unwrap();
+    drop(slave);
+    let mut raw = Vec::new();
+    let mut shown = String::new();
+    for (needle, keys) in steps {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            if shown.contains(needle) {
+                if !keys.is_empty() {
+                    support::terminal::send(&mut master, keys.as_bytes());
+                }
+                break;
+            }
+            let running = child.try_wait().unwrap().is_none();
+            if Instant::now() > deadline || !running && !support::terminal::readable(&master, Duration::ZERO)
+            {
+                panic!("did not see {needle:?}\n{shown}");
+            }
+            if !support::terminal::readable(&master, Duration::from_millis(200)) {
+                continue;
+            }
+            if let Some(chunk) = support::terminal::read_chunk(&mut master) {
+                raw.extend_from_slice(&chunk);
+                shown = support::terminal::plain(&raw);
+            }
+        }
+    }
+    let _ = child.wait();
+    shown
 }
