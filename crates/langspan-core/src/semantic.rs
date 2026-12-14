@@ -122,14 +122,14 @@ impl SemanticClaims {
     }
 }
 
-fn session_open(state: &State, session_id: &str) -> bool {
+fn session_open(state: &State, session: &SessionId) -> bool {
     state
         .sessions
-        .get(session_id)
-        .is_some_and(|session| session.generation == state.generation)
+        .get(session)
+        .is_some_and(|found| found.generation == state.generation)
         && state
             .activity
-            .get(session_id)
+            .get(session.as_str())
             .is_none_or(|activity| !activity.ended)
 }
 
@@ -186,7 +186,7 @@ impl SemanticAdmission<'_> {
                 || symbols.session != lease.session_id
                 || symbols.workspace != lease.workspace_id
                 || !live_lease(state, lease, now_ms)
-                || !session_open(state, &lease.session_id)
+                || !session_open(state, &SessionId::from(lease.session_id.as_str()))
             {
                 continue;
             }

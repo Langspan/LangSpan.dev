@@ -375,21 +375,9 @@ fn dst_crash_expiry_admit_recovers_after_ttl_reboot_and_resume() {
     ));
 }
 
-fn seed_range() -> std::ops::Range<u64> {
-    let start = std::env::var("LANGSPAN_DST_SEED_START")
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .unwrap_or(0);
-    let count = std::env::var("LANGSPAN_DST_SEEDS")
-        .ok()
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .unwrap_or(64);
-    start..(start + count)
-}
-
 #[test]
 fn dst_seeded_semantic_hold_wait_resume_and_crash_invariants() {
-    for seed in seed_range() {
+    for seed in 0..64 {
         let mut rng = SplitMix64(seed ^ 0x5EED_E060_CAFE_BABE);
         let mut h = Harness::new();
         let mut now: u64 = 10;
