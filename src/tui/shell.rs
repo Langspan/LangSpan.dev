@@ -6,6 +6,7 @@ use ratatui::{
     widgets::{Block, BorderType, Padding},
 };
 
+use super::{drawer, map};
 use super::{
     header,
     model::{App, LAYOUTS},
@@ -72,6 +73,16 @@ pub(super) fn put<'a>(frame: &mut Frame, area: Rect, y: u16, line: impl Into<Lin
     }
 }
 
+fn hints(app: &App) -> String {
+    if app.expanded {
+        return "↑↓ select  PgUp/PgDn scroll  Esc close  q quit".into();
+    }
+    if app.visible().get(app.selection).is_none() {
+        return HINTS.into();
+    }
+    HINTS.replacen("↑↓ select", "↑↓ select  ⏎ details", 1)
+}
+
 pub(super) fn panel(frame: &mut Frame, area: Rect, title: &str, border: Style) -> Rect {
     let block = Block::bordered()
         .padding(Padding::horizontal(1))
@@ -104,7 +115,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         Line::from(truncate_end(HINTS, area.width.into())).dim(),
     );
     let summary = app.summary();
-    let tucked = app.layout == 0 && summary.settled + summary.snoozed > 0;
+    let tucked = app.layout == 0 && !app.expanded && summary.settled + summary.snoozed > 0;
     if tucked {
         let (done, later) = if app.show_hidden {
             ("✓ ", "◷ ")
@@ -122,14 +133,41 @@ pub fn render(frame: &mut Frame, app: &App) {
         let height = progress::needs_you(frame, body, app, summary.needs_human);
         body = rows(body, height, body.height.saturating_sub(height));
     }
+    let wide = screen.width >= 120;
+    let content = drawer::content(body, app, wide);
     if app.layout == 0 {
-        progress::render(frame, body, app, screen.width > 80);
-    } else {
+        progress::render(frame, content, app, screen.width > 80);
+        drawer::render(frame, body, app, wide);
         put(
             frame,
-            body,
-            1,
-            Line::from("The Map tab is not ready yet").dim(),
+            area,
+            area.height - 1,
+            Line::from(format!(
+                "{:<width$}",
+                truncate_end(&hints(app), area.width.into()),
+                width = usize::from(area.width)
+            ))
+            .dim(),
+        );
+    } else {
+        let fit = map::height(app).min(content.height);
+        let map_area = if app.expanded {
+            content
+        } else {
+            rows(content, 0, fit)
+        };
+        map::render(frame, map_area, app);
+        drawer::render(frame, body, app, wide);
+        put(
+            frame,
+            area,
+            area.height - 1,
+            Line::from(format!(
+                "{:<width$}",
+                truncate_end(&hints(app), area.width.into()),
+                width = usize::from(area.width)
+            ))
+            .dim(),
         );
     }
 }
@@ -165,3 +203,5 @@ fn tabs(frame: &mut Frame, area: Rect, app: &App) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wired;
