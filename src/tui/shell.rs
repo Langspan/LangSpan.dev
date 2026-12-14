@@ -78,7 +78,7 @@ fn drawer_open(app: &App) -> bool {
     app.expanded && app.visible().get(app.selection).is_some()
 }
 
-fn hints(app: &App) -> &'static str {
+pub(super) fn hints(app: &App) -> &'static str {
     if drawer_open(app) {
         "↑↓ select  PgUp/PgDn scroll  Esc close  q quit"
     } else if app.visible().get(app.selection).is_some() {
@@ -162,6 +162,9 @@ pub fn render(frame: &mut Frame, app: &App) {
     drawer::render(frame, body, app, wide);
     if let Some(swarm) = &app.new_swarm {
         new_swarm::render(frame, body_area, swarm, app.palette);
+    }
+    if let Some(error) = app.launch_error() {
+        render_setup_error(frame, error, app.palette);
     }
 }
 

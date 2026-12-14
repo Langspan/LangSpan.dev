@@ -15,7 +15,7 @@ const MAX_AGENTS: u8 = 4;
 const MAX_GOAL: usize = 200;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Choice {
+pub(crate) enum Choice {
     Stay,
     Cancel,
     Launch,
@@ -29,7 +29,7 @@ pub struct NewSwarm {
 }
 
 impl NewSwarm {
-    pub fn new(connected: [bool; 5]) -> Self {
+    pub(crate) fn new(connected: [bool; 5]) -> Self {
         Self {
             goal: String::new(),
             agents: (0..TOOLS.len())
@@ -44,7 +44,7 @@ impl NewSwarm {
         self.agents.iter().map(|(_, n)| usize::from(*n)).sum()
     }
 
-    pub fn key(&mut self, key: KeyCode) -> Choice {
+    pub(crate) fn key(&mut self, key: KeyCode) -> Choice {
         match key {
             KeyCode::Esc => return Choice::Cancel,
             KeyCode::Enter if !self.goal.trim().is_empty() && self.total() > 0 => {

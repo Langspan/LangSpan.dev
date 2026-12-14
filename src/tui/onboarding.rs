@@ -20,14 +20,14 @@ const TAGLINE: &str =
     "Run AI coding tools together without file conflicts—and check their work before it ships.";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Phase {
+pub(crate) enum Phase {
     Approve,
     Connecting,
     Done,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Outcome {
+pub(crate) enum Outcome {
     Stay,
     Skip,
     Open,
@@ -45,7 +45,7 @@ pub struct Onboarding {
 const SPIN: [char; 4] = ['◐', '◓', '◑', '◒'];
 
 impl Onboarding {
-    pub fn new(detected: [bool; 5]) -> Self {
+    pub(crate) fn new(detected: [bool; 5]) -> Self {
         Self {
             tools: (0..TOOLS.len())
                 .filter(|i| detected.get(*i).copied().unwrap_or(false))
@@ -73,7 +73,7 @@ impl Onboarding {
             .collect()
     }
 
-    pub fn key(&mut self, key: KeyCode) -> Outcome {
+    pub(crate) fn key(&mut self, key: KeyCode) -> Outcome {
         let last = self.tools.len().saturating_sub(1);
         match (self.phase, key) {
             (Phase::Done, KeyCode::Enter | KeyCode::Esc) => return Outcome::Open,
@@ -98,7 +98,7 @@ impl Onboarding {
         Outcome::Stay
     }
 
-    pub fn confirm(&mut self, tool: usize) {
+    pub(crate) fn confirm(&mut self, tool: usize) {
         let chosen = self.chosen_ids();
         if self.phase != Phase::Connecting || !chosen.contains(&tool) {
             return;
@@ -114,7 +114,7 @@ impl Onboarding {
         }
     }
 
-    pub fn on_tick(&mut self) {
+    pub(crate) fn on_tick(&mut self) {
         self.frame = self.frame.wrapping_add(1);
     }
 }

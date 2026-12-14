@@ -7,7 +7,7 @@ use ratatui::{
 
 use super::{
     model::{App, LAYOUTS},
-    new_swarm, onboarding,
+    new_swarm, onboarding, shell,
 };
 
 fn pluralize(count: u32, singular: &str, plural: &str) -> String {
@@ -130,13 +130,17 @@ pub fn render(frame: &mut Frame, app: &App) {
     );
     put(frame, area, 2, Line::from(value_line).dim());
 
+    let footer_row = (area.height >= 4).then_some(area.height - 1);
+    let body_limit = footer_row.unwrap_or(area.height);
     let visible = app.visible();
     if visible.is_empty() {
-        put(frame, area, 4, Line::from(" No active work").dim());
+        if 4 < body_limit {
+            put(frame, area, 4, Line::from(" No active work").dim());
+        }
     } else {
         for (row, worker_id) in visible.into_iter().enumerate() {
             let y = 4 + row as u16;
-            if y >= area.height {
+            if y >= body_limit {
                 break;
             }
             let Some(worker) = data.workers.get(worker_id) else {
@@ -157,15 +161,41 @@ pub fn render(frame: &mut Frame, app: &App) {
             );
         }
     }
+    render_footer_and_overlays(frame, area, body_limit, footer_row, app);
+}
+
+fn render_footer_and_overlays(
+    frame: &mut Frame,
+    area: Rect,
+    body_limit: u16,
+    footer_row: Option<u16>,
+    app: &App,
+) {
+    if let Some(y) = footer_row {
+        let footer = shell::truncate_end(&format!(" {}", shell::hints(app)), area.width.into());
+        put(frame, area, y, Line::from(footer).dim());
+    }
     if let Some(swarm) = &app.new_swarm {
         let body = Rect::new(
             area.x,
             area.y.saturating_add(3),
             area.width,
-            area.height.saturating_sub(3),
+            body_limit.saturating_sub(3),
         );
         if body.width >= 20 && body.height >= 4 {
             new_swarm::render(frame, body, swarm, app.palette);
         }
+    }
+    if let Some(error) = app.launch_error()
+        && area.width >= 20
+        && area.height >= 5
+    {
+        let text = shell::truncate_end(&format!(" ! {error}"), area.width.into());
+        put(
+            frame,
+            area,
+            area.height - 2,
+            Line::from(text).style(app.palette.ink(Some(Color::Red))),
+        );
     }
 }

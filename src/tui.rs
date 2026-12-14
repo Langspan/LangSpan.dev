@@ -13,14 +13,13 @@ pub mod view;
 mod drawer;
 mod map;
 
-pub use model::{
-    App, Bucket, Fixture, HostStatus, LAYOUTS, Proof, Relation, STAGES, SetupStep, SetupTarget,
-    State, SwarmLaunch, Wait, Worker, detect_hosts,
-};
+pub use model::{App, Bucket, Fixture, LAYOUTS, Proof, Relation, STAGES, State, Wait, Worker};
 pub use motion::{Motion, Palette};
+pub use new_swarm::NewSwarm;
+pub use onboarding::Onboarding;
 pub use view::render;
 
-pub mod new_swarm;
-pub mod onboarding;
+mod new_swarm;
+mod onboarding;
 #[cfg(test)]
 mod wiring_tests;

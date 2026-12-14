@@ -1,7 +1,10 @@
 use std::{
-    collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock},
+    sync::{
+        Arc, LazyLock, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
@@ -49,7 +52,7 @@ impl State {
         }
     }
 
-    pub fn bucket(self) -> Bucket {
+    pub(crate) fn bucket(self) -> Bucket {
         match self {
             Self::Moving => Bucket::Active,
             Self::Waiting => Bucket::Waiting,
@@ -118,7 +121,7 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn priority(&self) -> u8 {
+    pub(crate) fn priority(&self) -> u8 {
         match self.state {
             State::Hold => 0,
             State::Stalled => 1,
@@ -128,7 +131,7 @@ impl Worker {
         }
     }
 
-    pub fn safety(&self) -> &'static str {
+    pub(crate) fn safety(&self) -> &'static str {
         if self.door == "ONE-WAY" {
             "Safety check · Needs your OK (sensitive change)"
         } else {
@@ -262,22 +265,22 @@ fn grok_connected(dir: &Path, state_dir: &Path) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct HostStatus {
-    pub detected: [bool; 5],
-    pub connected: [bool; 5],
+pub(crate) struct HostStatus {
+    pub(crate) detected: [bool; 5],
+    pub(crate) connected: [bool; 5],
 }
 
 pub(crate) type CoordinatorProbe =
     Arc<dyn Fn(&Path) -> crate::ipc::autostart::Outcome + Send + Sync>;
 pub(crate) type VerifyHook = Arc<dyn Fn(usize) + Send + Sync>;
-pub(crate) type SwarmLaunchFn = Arc<dyn Fn(&SwarmLaunch) -> Result<(), String> + Send + Sync>;
+pub(crate) type SwarmLaunchFn = Arc<dyn Fn(&SwarmLaunch) -> Result<(), crate::Error> + Send + Sync>;
 
 #[derive(Clone)]
-pub struct SetupTarget {
-    pub home: PathBuf,
-    pub state_dir: PathBuf,
-    pub explicit_home: bool,
-    pub start_coordinator: bool,
+pub(crate) struct SetupTarget {
+    pub(crate) home: PathBuf,
+    pub(crate) state_dir: PathBuf,
+    pub(crate) explicit_home: bool,
+    pub(crate) start_coordinator: bool,
     pub(crate) coordinator_probe: Option<CoordinatorProbe>,
     pub(crate) verify_hook: Option<VerifyHook>,
 }
@@ -305,7 +308,7 @@ impl PartialEq for SetupTarget {
 impl Eq for SetupTarget {}
 
 impl SetupTarget {
-    pub fn for_home(home: &UserHome, state_dir: &Path) -> Self {
+    pub(crate) fn for_home(home: &UserHome, state_dir: &Path) -> Self {
         Self {
             home: home.home.clone(),
             state_dir: state_dir.to_path_buf(),
@@ -316,36 +319,59 @@ impl SetupTarget {
         }
     }
 
-    pub fn from_env() -> Option<Self> {
-        let home = UserHome::new(None).ok()?;
-        let state_dir = home.state_dir(None);
-        Some(Self::for_home(&home, &state_dir))
-    }
-
-    pub fn without_coordinator(mut self) -> Self {
-        self.start_coordinator = false;
-        self
-    }
-
     fn user_home(&self) -> Result<UserHome, crate::Error> {
         UserHome::new(self.explicit_home.then(|| self.home.clone()))
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum SetupStep {
-    Install(usize),
-    Verify(usize),
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct SwarmLaunch {
+    pub(crate) goal: String,
+    pub(crate) agents: Vec<(usize, u8)>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct SwarmLaunch {
-    pub goal: String,
-    pub agents: Vec<(usize, u8)>,
+pub(crate) fn tool_can_launch(tool: usize) -> bool {
+    SWARM_HOST_IDS
+        .get(tool)
+        .is_some_and(|id| crate::swarm::supports_host(id))
+}
+
+fn launchable_connected(connected: [bool; 5]) -> [bool; 5] {
+    std::array::from_fn(|tool| {
+        connected.get(tool).copied().unwrap_or(false) && tool_can_launch(tool)
+    })
+}
+
+fn validate_launch(agents: &[(usize, u8)]) -> Result<(), crate::Error> {
+    let mut total: usize = 0;
+    for &(tool, count) in agents {
+        if count == 0 {
+            continue;
+        }
+        if !tool_can_launch(tool) {
+            let name = onboarding::TOOLS.get(tool).map_or("This tool", |t| t.0);
+            return Err(format!(
+                "{name} cannot launch in a swarm yet. Lower its count to 0 or pick another tool."
+            )
+            .into());
+        }
+        total += usize::from(count);
+    }
+    if total == 0 {
+        return Err("Pick at least one agent to launch a swarm.".into());
+    }
+    if total > langspan_core::MAX_SWARM {
+        return Err(format!(
+            "Pick at most {} agents total to launch a swarm (currently {total}).",
+            langspan_core::MAX_SWARM
+        )
+        .into());
+    }
+    Ok(())
 }
 
 impl SwarmLaunch {
-    pub fn host_counts(&self) -> Vec<(&'static str, u8)> {
+    pub(crate) fn host_counts(&self) -> Vec<(&'static str, u8)> {
         self.agents
             .iter()
             .filter(|(_, count)| *count > 0)
@@ -353,7 +379,8 @@ impl SwarmLaunch {
             .collect()
     }
 
-    pub fn to_swarm_choice(&self) -> Option<crate::swarm::Choice> {
+    pub(crate) fn to_swarm_choice(&self) -> Option<crate::swarm::Choice> {
+        validate_launch(&self.agents).ok()?;
         let mut expanded = self
             .host_counts()
             .into_iter()
@@ -365,7 +392,32 @@ impl SwarmLaunch {
         })
     }
 
-    pub fn launch(
+    pub(crate) fn goal_message_request(
+        &self,
+        workspace_id: &str,
+        swarm_id: &str,
+    ) -> Option<crate::protocol::Request> {
+        let goal = self.goal.trim();
+        if goal.is_empty() {
+            return None;
+        }
+        let id = crate::ids::wire_id("swarm-goal", &[swarm_id, goal]);
+        let command = langspan_core::Command::SendMessage {
+            workspace_id: workspace_id.to_owned(),
+            from: None,
+            to: None,
+            text: goal.to_owned(),
+            paths: Vec::new(),
+            to_paths: Vec::new(),
+            to_symbol: None,
+            remote: false,
+            sender_source: None,
+            now: false,
+        };
+        Some(crate::protocol::Request::new(id, command))
+    }
+
+    pub(crate) fn launch(
         &self,
         state_dir: &Path,
         workspace_id: &str,
@@ -373,6 +425,7 @@ impl SwarmLaunch {
         exe: &Path,
         size: (u16, u16),
     ) -> Result<crate::swarm::Launched, crate::Error> {
+        validate_launch(&self.agents)?;
         let choice = self
             .to_swarm_choice()
             .ok_or("pick at least one agent to launch a swarm")?;
@@ -386,35 +439,46 @@ impl SwarmLaunch {
             size,
         })?;
         let _ = crate::swarm::save_choice(state_dir, &choice);
+        if let Some(request) = self.goal_message_request(&launched.workspace_id, &launched.swarm_id)
+        {
+            let response = crate::ipc::client::call(state_dir, &request)?;
+            if let langspan_core::Outcome::Error { message, .. } = response.outcome {
+                return Err(format!("could not deliver swarm goal: {message}").into());
+            }
+        }
         Ok(launched)
-    }
-
-    pub(crate) fn goal_message_request(
-        &self,
-        _workspace_id: &str,
-        _swarm_id: &str,
-    ) -> Option<crate::protocol::Request> {
-        None
     }
 }
 
-pub fn detect_hosts(home: &UserHome, state_dir: &Path) -> HostStatus {
+pub(crate) fn detect_hosts(home: &UserHome, state_dir: &Path) -> HostStatus {
     use crate::install::{grok, user_install::detect};
     let mut status = HostStatus::default();
     for tool in 0..5 {
         if let Some(vendor) = tool_vendor(tool) {
             let report = detect::inspect(vendor, home, state_dir);
-            status.detected[tool] = report.present == Some(true);
-            status.connected[tool] = report.user_install == detect::UserInstall::Current;
+            if let Some(slot) = status.detected.get_mut(tool) {
+                *slot = report.present == Some(true);
+            }
+            if let Some(slot) = status.connected.get_mut(tool) {
+                *slot = report.user_install == detect::UserInstall::Current;
+            }
         } else if tool == 2 {
             let dir = grok::home(&home.home, home.env_path("GROK_HOME"));
-            status.detected[tool] = dir.is_some() || binary_present(home, "grok");
-            status.connected[tool] = dir
-                .as_deref()
-                .is_some_and(|grok_dir| grok_connected(grok_dir, state_dir));
+            if let Some(slot) = status.detected.get_mut(tool) {
+                *slot = dir.is_some() || binary_present(home, "grok");
+            }
+            if let Some(slot) = status.connected.get_mut(tool) {
+                *slot = dir
+                    .as_deref()
+                    .is_some_and(|grok_dir| grok_connected(grok_dir, state_dir));
+            }
         }
     }
     status
+}
+
+fn first_line(text: &str) -> String {
+    text.lines().next().unwrap_or(text).to_owned()
 }
 
 fn format_setup_error(error: &str, target: &SetupTarget) -> String {
@@ -424,56 +488,216 @@ fn format_setup_error(error: &str, target: &SetupTarget) -> String {
     } else {
         error.to_owned()
     };
-    shortened.lines().next().unwrap_or(&shortened).to_owned()
+    first_line(&shortened)
+}
+
+fn write_json_hook_file<'a>(
+    path: &Path,
+    plan: impl Fn(Option<serde_json::Value>) -> Result<serde_json::Value, crate::Error> + 'a,
+) -> Result<(), crate::Error> {
+    let original = crate::fs::settings_file::read_bytes(path)?;
+    let existing = crate::install::parse_json(path, original.as_deref())?;
+    let planned = plan(existing.clone())?;
+    if existing.as_ref() != Some(&planned) {
+        let target_path = path.to_path_buf();
+        let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
+            let existing = crate::install::parse_json(&target_path, now)?;
+            let planned = plan(existing)?;
+            crate::install::json_bytes(&planned)
+        };
+        crate::install::write_planned(path, original.as_deref(), &replan)?;
+    }
+    Ok(())
+}
+
+fn write_vendor_mcp(
+    vendor: crate::install::Vendor,
+    path: &Path,
+    server: &crate::install::user_install::McpServer,
+) -> Result<(), crate::Error> {
+    use crate::install::{self, Vendor, user_install};
+    let original = crate::fs::settings_file::read_bytes(path)?;
+    match vendor {
+        Vendor::ClaudeCode => {
+            let existing = install::parse_json(path, original.as_deref())?.ok_or_else(|| {
+                format!(
+                    "{} does not exist yet; start Claude Code once, then connect again",
+                    path.display()
+                )
+            })?;
+            let planned = user_install::plan_claude(existing.clone(), Some(server))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            if existing != planned {
+                let target_path = path.to_path_buf();
+                let server = server.clone();
+                let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
+                    let existing = install::parse_json(&target_path, now)?.ok_or_else(|| {
+                        format!(
+                            "{} was removed while writing; nothing was changed",
+                            target_path.display()
+                        )
+                    })?;
+                    let planned = user_install::plan_claude(existing, Some(&server))
+                        .map_err(|e| format!("{}: {e}", target_path.display()))?;
+                    install::json_bytes(&planned)
+                };
+                install::write_planned(path, original.as_deref(), &replan)?;
+            }
+        }
+        Vendor::Cursor | Vendor::Antigravity => {
+            let plan_mcp = move |existing: Option<serde_json::Value>| {
+                if vendor == Vendor::Antigravity {
+                    user_install::plan_antigravity(existing, Some(server))
+                } else {
+                    user_install::plan_claude(
+                        existing.unwrap_or_else(|| serde_json::json!({})),
+                        Some(server),
+                    )
+                }
+            };
+            let existing = install::parse_mcp_json(vendor, path, original.as_deref())?;
+            let planned =
+                plan_mcp(existing.clone()).map_err(|e| format!("{}: {e}", path.display()))?;
+            if existing.as_ref() != Some(&planned) {
+                let target_path = path.to_path_buf();
+                let server = server.clone();
+                let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
+                    let existing = install::parse_mcp_json(vendor, &target_path, now)?;
+                    let planned = if vendor == Vendor::Antigravity {
+                        user_install::plan_antigravity(existing, Some(&server))
+                    } else {
+                        user_install::plan_claude(
+                            existing.unwrap_or_else(|| serde_json::json!({})),
+                            Some(&server),
+                        )
+                    }
+                    .map_err(|e| format!("{}: {e}", target_path.display()))?;
+                    install::json_bytes(&planned)
+                };
+                install::write_planned(path, original.as_deref(), &replan)?;
+            }
+        }
+        Vendor::Codex => {
+            let existing = install::parse_text(path, original.as_deref())?;
+            let planned = user_install::plan_codex(existing.as_deref(), Some(server))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            if existing.as_deref() != Some(planned.as_str()) {
+                let target_path = path.to_path_buf();
+                let server = server.clone();
+                let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
+                    let existing = install::parse_text(&target_path, now)?;
+                    Ok(user_install::plan_codex(existing.as_deref(), Some(&server))
+                        .map_err(|e| format!("{}: {e}", target_path.display()))?
+                        .into_bytes())
+                };
+                install::write_planned(path, original.as_deref(), &replan)?;
+            }
+        }
+        Vendor::Hermes => return Err("the Hermes agent is not supported in TUI setup".into()),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn connect_tool_for_home(
+    tool: usize,
+    home: &UserHome,
+    state_dir: &Path,
+) -> Result<(), crate::Error> {
+    let target = SetupTarget::for_home(home, state_dir);
+    connect_tool(tool, &target)
 }
 
 fn connect_tool(tool: usize, target: &SetupTarget) -> Result<(), crate::Error> {
+    let home = target.user_home()?;
+    let state_dir = std::path::absolute(&target.state_dir)?;
+    let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
+    let registration = crate::install::UserRegistration {
+        executable: executable.clone(),
+        state_dir: state_dir.clone(),
+        share_prompt: false,
+        presence: crate::install::Presence::default(),
+        outline_reads: false,
+        usage: true,
+    };
     if let Some(vendor) = tool_vendor(tool) {
-        let mut options = BTreeMap::from([
-            (
-                "--state-dir".into(),
-                target.state_dir.to_string_lossy().into_owned(),
-            ),
-            ("--hosts".into(), vendor.name().into()),
-            ("--skill".into(), String::new()),
-        ]);
-        if target.explicit_home {
-            options.insert("--home".into(), target.home.to_string_lossy().into_owned());
+        let files = home.files(vendor);
+        let reg = &registration;
+        write_json_hook_file(&files.hooks, move |existing| {
+            crate::install::plan_user_for(vendor, existing, Some(reg)).map_err(Into::into)
+        })?;
+        if vendor == crate::install::Vendor::ClaudeCode
+            && let Some(dir) = crate::install::grok::home(&home.home, home.env_path("GROK_HOME"))
+        {
+            write_json_hook_file(&crate::install::grok::hooks_path(&dir), move |existing| {
+                crate::install::grok::plan(existing, Some(reg))
+            })?;
         }
-        crate::cli::setup::user_install(true, &mut options, crate::cli::setup::Mode::GuideApply)?;
+        let server = crate::install::user_install::McpServer {
+            executable,
+            state_dir,
+            hooked_host: None,
+            accept_push: false,
+        };
+        write_vendor_mcp(vendor, &files.mcp, &server)?;
         return Ok(());
     }
     if tool == 2 {
-        let home = target.user_home()?;
         let dir = crate::install::grok::home(&home.home, home.env_path("GROK_HOME")).ok_or(
             "Grok Build configuration directory (~/.grok) is missing; start grok once, then connect again",
         )?;
-        let state_dir = std::path::absolute(&target.state_dir)?;
-        let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
-        let registration = crate::install::UserRegistration {
-            executable,
-            state_dir,
-            share_prompt: false,
-            presence: crate::install::Presence::default(),
-            outline_reads: false,
-            usage: true,
-        };
-        let path = crate::install::grok::hooks_path(&dir);
-        let original = crate::fs::settings_file::read_bytes(&path)?;
-        let existing = crate::install::parse_json(&path, original.as_deref())?;
-        let planned = crate::install::grok::plan(existing.clone(), Some(&registration))?;
-        if existing.as_ref() != Some(&planned) {
-            let target_path = path.clone();
-            let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
-                let existing = crate::install::parse_json(&target_path, now)?;
-                let planned = crate::install::grok::plan(existing, Some(&registration))?;
-                crate::install::json_bytes(&planned)
-            };
-            crate::install::write_planned(&path, original.as_deref(), &replan)?;
-        }
+        let reg = &registration;
+        write_json_hook_file(&crate::install::grok::hooks_path(&dir), move |existing| {
+            crate::install::grok::plan(existing, Some(reg))
+        })?;
         return Ok(());
     }
     Err(format!("unknown tool index {tool}").into())
+}
+
+fn evaluate_coordinator_outcome(
+    state_dir: &Path,
+    outcome: crate::ipc::autostart::Outcome,
+) -> Result<(), crate::Error> {
+    match outcome {
+        crate::ipc::autostart::Outcome::Running
+        | crate::ipc::autostart::Outcome::Started { ready: true, .. } => Ok(()),
+        crate::ipc::autostart::Outcome::Started { ready: false, .. } => {
+            Err("coordinator did not accept connections within 5 seconds".into())
+        }
+        crate::ipc::autostart::Outcome::Skipped(reason) => {
+            let final_probe = Instant::now() + Duration::from_millis(100);
+            if crate::ipc::client::accepts(state_dir, final_probe) {
+                return Ok(());
+            }
+            let detail = match reason {
+                "disabled" => {
+                    "coordinator autostart is disabled (LANGSPAN_AUTOSTART=off); start `langspan daemon` and try again"
+                        .to_owned()
+                }
+                "service_installed" => {
+                    "coordinator login service is installed but not accepting connections; start it or run `langspan doctor`"
+                        .to_owned()
+                }
+                "another_caller_starting" => {
+                    "another coordinator startup is in progress; coordinator did not accept connections in time"
+                        .to_owned()
+                }
+                "started_recently" => {
+                    "coordinator startup was skipped (started_recently) and is not accepting connections"
+                        .to_owned()
+                }
+                "no_time_left" => "coordinator did not accept connections in time".to_owned(),
+                other => {
+                    format!("coordinator startup skipped ({other}) and is not accepting connections")
+                }
+            };
+            Err(detail.into())
+        }
+        crate::ipc::autostart::Outcome::Failed(error) => {
+            Err(format!("coordinator could not start: {error}").into())
+        }
+    }
 }
 
 fn verify_tool(tool: usize, target: &SetupTarget) -> Result<(), crate::Error> {
@@ -510,20 +734,142 @@ fn verify_tool(tool: usize, target: &SetupTarget) -> Result<(), crate::Error> {
                     deadline,
                 )
             };
-            match outcome {
-                crate::ipc::autostart::Outcome::Running
-                | crate::ipc::autostart::Outcome::Started { ready: true, .. }
-                | crate::ipc::autostart::Outcome::Skipped(_) => {}
-                crate::ipc::autostart::Outcome::Started { ready: false, .. } => {
-                    return Err("coordinator did not accept connections within 5 seconds".into());
-                }
-                crate::ipc::autostart::Outcome::Failed(error) => {
-                    return Err(format!("coordinator could not start: {error}").into());
-                }
-            }
+            evaluate_coordinator_outcome(&state_dir, outcome)?;
         }
     }
     Ok(())
+}
+
+enum SetupUpdate {
+    Installed(usize),
+    Verified(usize),
+    Failed(String),
+}
+
+#[derive(Clone)]
+struct SetupRunner {
+    rx: Arc<Mutex<mpsc::Receiver<SetupUpdate>>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl SetupRunner {
+    fn spawn(chosen: Vec<usize>, target: SetupTarget) -> Result<Self, crate::Error> {
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&cancel);
+        std::thread::Builder::new()
+            .name("langspan-tui-setup".into())
+            .spawn(move || {
+                for tool in chosen {
+                    if stop.load(Ordering::Acquire) {
+                        return;
+                    }
+                    if let Err(error) = connect_tool(tool, &target) {
+                        let _ = tx.send(SetupUpdate::Failed(format_setup_error(
+                            &error.to_string(),
+                            &target,
+                        )));
+                        return;
+                    }
+                    if tx.send(SetupUpdate::Installed(tool)).is_err() {
+                        return;
+                    }
+                    if stop.load(Ordering::Acquire) {
+                        return;
+                    }
+                    if let Err(error) = verify_tool(tool, &target) {
+                        let _ = tx.send(SetupUpdate::Failed(format_setup_error(
+                            &error.to_string(),
+                            &target,
+                        )));
+                        return;
+                    }
+                    if tx.send(SetupUpdate::Verified(tool)).is_err() {
+                        return;
+                    }
+                }
+            })?;
+        Ok(Self {
+            rx: Arc::new(Mutex::new(rx)),
+            cancel,
+        })
+    }
+
+    fn cancel(&self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+
+enum LaunchOutcome {
+    Done,
+    Failed(String),
+}
+
+#[derive(Clone)]
+struct LaunchRunner {
+    rx: Arc<Mutex<mpsc::Receiver<LaunchOutcome>>>,
+}
+
+impl LaunchRunner {
+    fn spawn(launch: SwarmLaunch, state_dir: PathBuf) -> Result<Self, crate::Error> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("langspan-tui-launch".into())
+            .spawn(move || {
+                let outcome = match run_real_launch(&launch, &state_dir) {
+                    Ok(()) => LaunchOutcome::Done,
+                    Err(error) => LaunchOutcome::Failed(first_line(&error.to_string())),
+                };
+                let _ = tx.send(outcome);
+            })?;
+        Ok(Self {
+            rx: Arc::new(Mutex::new(rx)),
+        })
+    }
+}
+
+fn run_real_launch(launch: &SwarmLaunch, state_dir: &Path) -> Result<(), crate::Error> {
+    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd_text = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let config = crate::hook_workspace::resolve_workspace(
+        &crate::hosts::port::Config {
+            user_level: true,
+            ..crate::hosts::port::Config::new(
+                state_dir.into(),
+                "",
+                PathBuf::new(),
+                crate::install::Vendor::ClaudeCode,
+            )
+        },
+        Some(cwd_text),
+        deadline,
+    )
+    .map_err(|reply| crate::Error::from(reply.detail))?;
+    let exe = std::env::current_exe()?;
+    let size = crossterm::terminal::size().unwrap_or((80, 24));
+    launch.launch(state_dir, &config.workspace_id, &config.root, &exe, size)?;
+    Ok(())
+}
+
+#[derive(Clone, Default)]
+pub struct Wiring {
+    pub(crate) setup_target: Option<SetupTarget>,
+    setup_runner: Option<SetupRunner>,
+    launch_runner: Option<LaunchRunner>,
+    launcher: Option<SwarmLaunchFn>,
+    pub(crate) launch_error: Option<String>,
+    pub(crate) last_launch: Option<SwarmLaunch>,
+}
+
+impl std::fmt::Debug for Wiring {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Wiring")
+            .field("setup_target", &self.setup_target)
+            .field("launch_error", &self.launch_error)
+            .field("last_launch", &self.last_launch)
+            .finish()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -543,10 +889,8 @@ pub struct App {
     pub onboarding: Option<onboarding::Onboarding>,
     pub new_swarm: Option<new_swarm::NewSwarm>,
     pub connected: [bool; 5],
-    pub pending_setup: VecDeque<SetupStep>,
-    pub setup_target: Option<SetupTarget>,
     pub setup_error: Option<String>,
-    pub pending_launch: Option<SwarmLaunch>,
+    pub wiring: Wiring,
 }
 
 impl Default for App {
@@ -567,10 +911,8 @@ impl Default for App {
             onboarding: None,
             new_swarm: None,
             connected: [true; 5],
-            pending_setup: VecDeque::new(),
-            setup_target: None,
             setup_error: None,
-            pending_launch: None,
+            wiring: Wiring::default(),
         }
     }
 }
@@ -579,7 +921,11 @@ impl App {
     pub fn from_env() -> Self {
         let no_animation = std::env::var("LANGSPAN_NO_ANIMATION").ok();
         let no_color = std::env::var("NO_COLOR").ok();
-        Self::from_env_with(no_animation.as_deref(), no_color.as_deref(), UserHome::new(None))
+        Self::from_env_with(
+            no_animation.as_deref(),
+            no_color.as_deref(),
+            UserHome::new(None),
+        )
     }
 
     pub(crate) fn from_env_with(
@@ -587,13 +933,22 @@ impl App {
         no_color: Option<&str>,
         home: Result<UserHome, crate::Error>,
     ) -> Self {
-        let app = Self::with_env(no_animation, no_color);
+        let mut app = Self::with_env(no_animation, no_color);
         match home {
             Ok(home) => {
                 let state_dir = home.state_dir(None);
                 app.with_home(&home, &state_dir)
             }
-            Err(_) => app,
+            Err(error) => {
+                app.connected = [false; 5];
+                app.onboarding = Some(onboarding::Onboarding::new([false; 5]));
+                app.wiring.setup_target = None;
+                app.setup_error = Some(format!(
+                    "could not detect installed tools: {}",
+                    first_line(&error.to_string())
+                ));
+                app
+            }
         }
     }
 
@@ -610,26 +965,27 @@ impl App {
         self
     }
 
-    pub fn with_hosts(mut self, status: HostStatus) -> Self {
+    pub(crate) fn with_hosts(mut self, status: HostStatus) -> Self {
+        self.cancel_setup();
         self.connected = status.connected;
         self.onboarding = if status.connected.iter().any(|&ready| ready) {
             None
         } else {
             Some(onboarding::Onboarding::new(status.detected))
         };
-        self.pending_setup.clear();
         self.setup_error = None;
         self
     }
 
-    pub fn with_home(mut self, home: &UserHome, state_dir: &Path) -> Self {
+    pub(crate) fn with_home(mut self, home: &UserHome, state_dir: &Path) -> Self {
         let status = detect_hosts(home, state_dir);
-        self.setup_target = Some(SetupTarget::for_home(home, state_dir));
+        self.wiring.setup_target = Some(SetupTarget::for_home(home, state_dir));
         self.with_hosts(status)
     }
 
-    pub fn without_coordinator(mut self) -> Self {
-        if let Some(target) = self.setup_target.as_mut() {
+    #[cfg(test)]
+    pub(crate) fn without_coordinator(mut self) -> Self {
+        if let Some(target) = self.wiring.setup_target.as_mut() {
             target.start_coordinator = false;
         }
         self
@@ -637,7 +993,7 @@ impl App {
 
     #[cfg(test)]
     pub(crate) fn with_coordinator_probe(mut self, probe: CoordinatorProbe) -> Self {
-        if let Some(target) = self.setup_target.as_mut() {
+        if let Some(target) = self.wiring.setup_target.as_mut() {
             target.coordinator_probe = Some(probe);
         }
         self
@@ -645,42 +1001,25 @@ impl App {
 
     #[cfg(test)]
     pub(crate) fn with_verify_hook(mut self, hook: VerifyHook) -> Self {
-        if let Some(target) = self.setup_target.as_mut() {
+        if let Some(target) = self.wiring.setup_target.as_mut() {
             target.verify_hook = Some(hook);
         }
         self
     }
 
     #[cfg(test)]
-    pub(crate) fn with_launcher(self, _launcher: SwarmLaunchFn) -> Self {
+    pub(crate) fn with_launcher(mut self, launcher: SwarmLaunchFn) -> Self {
+        self.wiring.launcher = Some(launcher);
         self
     }
 
     pub(crate) fn launch_error(&self) -> Option<&str> {
-        None
+        self.wiring.launch_error.as_deref()
     }
 
-    pub fn take_launch(&mut self) -> Option<SwarmLaunch> {
-        self.pending_launch.take()
-    }
-
-    pub fn launch_pending(
-        &mut self,
-        workspace_id: &str,
-        root: &Path,
-        exe: &Path,
-        size: (u16, u16),
-    ) -> Option<Result<crate::swarm::Launched, crate::Error>> {
-        let launch = self.pending_launch.take()?;
-        let state_dir = self
-            .setup_target
-            .as_ref()
-            .map(|target| target.state_dir.clone())
-            .or_else(|| UserHome::new(None).ok().map(|home| home.state_dir(None)));
-        let Some(state_dir) = state_dir else {
-            return Some(Err("cannot resolve state directory for swarm launch".into()));
-        };
-        Some(launch.launch(&state_dir, workspace_id, root, exe, size))
+    #[cfg(test)]
+    pub(crate) fn take_launch(&mut self) -> Option<SwarmLaunch> {
+        self.wiring.last_launch.take()
     }
 
     pub fn data(&self) -> &Fixture {
@@ -712,17 +1051,27 @@ impl App {
         ids
     }
 
-    fn start_onboarding_connect(&mut self, chosen: &[usize]) {
-        self.pending_setup.clear();
-        self.setup_error = None;
-        for &tool in chosen {
-            self.pending_setup.push_back(SetupStep::Install(tool));
-            self.pending_setup.push_back(SetupStep::Verify(tool));
+    fn cancel_setup(&mut self) {
+        if let Some(runner) = self.wiring.setup_runner.take() {
+            runner.cancel();
         }
     }
 
-    fn step_setup(&mut self) {
-        let Some(step) = self.pending_setup.pop_front() else {
+    fn start_onboarding_connect(&mut self, chosen: &[usize]) {
+        self.cancel_setup();
+        self.setup_error = None;
+        let Some(target) = self.wiring.setup_target.clone() else {
+            self.setup_error = Some("setup target is not configured".into());
+            return;
+        };
+        match SetupRunner::spawn(chosen.to_vec(), target) {
+            Ok(runner) => self.wiring.setup_runner = Some(runner),
+            Err(error) => self.setup_error = Some(first_line(&error.to_string())),
+        }
+    }
+
+    fn poll_setup(&mut self) {
+        let Some(runner) = self.wiring.setup_runner.clone() else {
             return;
         };
         if self
@@ -730,40 +1079,96 @@ impl App {
             .as_ref()
             .is_none_or(|setup| setup.phase != onboarding::Phase::Connecting)
         {
-            self.pending_setup.clear();
+            self.cancel_setup();
             return;
         }
-        let Some(target) = self.setup_target.clone() else {
-            self.pending_setup.clear();
-            self.setup_error = Some("setup target is not configured".into());
-            return;
-        };
-        let (tool, result, mark_connected) = match step {
-            SetupStep::Install(tool) => (tool, connect_tool(tool, &target), false),
-            SetupStep::Verify(tool) => (tool, verify_tool(tool, &target), true),
-        };
-        match result {
-            Ok(()) => {
-                if mark_connected && let Some(slot) = self.connected.get_mut(tool) {
-                    *slot = true;
-                }
-                if let Some(setup) = self.onboarding.as_mut() {
-                    setup.confirm(tool);
+        let mut disconnected = false;
+        let mut updates = Vec::new();
+        if let Ok(rx) = runner.rx.lock() {
+            loop {
+                match rx.try_recv() {
+                    Ok(update) => updates.push(update),
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
                 }
             }
-            Err(error) => {
-                self.pending_setup.clear();
-                self.setup_error = Some(format_setup_error(&error.to_string(), &target));
+        }
+        for update in updates {
+            match update {
+                SetupUpdate::Installed(tool) => {
+                    if let Some(setup) = self.onboarding.as_mut() {
+                        setup.confirm(tool);
+                    }
+                }
+                SetupUpdate::Verified(tool) => {
+                    if let Some(slot) = self.connected.get_mut(tool) {
+                        *slot = true;
+                    }
+                    if let Some(setup) = self.onboarding.as_mut() {
+                        setup.confirm(tool);
+                    }
+                }
+                SetupUpdate::Failed(error) => {
+                    self.setup_error = Some(error);
+                    disconnected = true;
+                    break;
+                }
+            }
+        }
+        if disconnected {
+            self.cancel_setup();
+        }
+    }
+
+    fn poll_launch(&mut self) {
+        let Some(runner) = self.wiring.launch_runner.clone() else {
+            return;
+        };
+        let mut done = false;
+        if let Ok(rx) = runner.rx.lock() {
+            match rx.try_recv() {
+                Ok(LaunchOutcome::Done) => done = true,
+                Ok(LaunchOutcome::Failed(error)) => {
+                    self.wiring.launch_error = Some(error);
+                    done = true;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => done = true,
+            }
+        }
+        if done {
+            self.wiring.launch_runner = None;
+        }
+    }
+
+    fn submit_launch(&mut self, launch: SwarmLaunch) {
+        self.wiring.last_launch = Some(launch.clone());
+        if let Some(launcher) = self.wiring.launcher.clone() {
+            if let Err(error) = launcher(&launch) {
+                self.wiring.launch_error = Some(first_line(&error.to_string()));
+            }
+            return;
+        }
+        if let Some(target) = self.wiring.setup_target.clone() {
+            match LaunchRunner::spawn(launch, target.state_dir) {
+                Ok(runner) => self.wiring.launch_runner = Some(runner),
+                Err(error) => self.wiring.launch_error = Some(first_line(&error.to_string())),
             }
         }
     }
 
     pub fn on_tick(&mut self) {
         self.motion.on_tick();
-        if let Some(setup) = self.onboarding.as_mut() {
+        if self.motion.animate
+            && let Some(setup) = self.onboarding.as_mut()
+        {
             setup.on_tick();
         }
-        self.step_setup();
+        self.poll_setup();
+        self.poll_launch();
     }
 
     pub fn handle_key(&mut self, key: KeyCode) -> bool {
@@ -779,7 +1184,7 @@ impl App {
             match outcome {
                 onboarding::Outcome::Skip | onboarding::Outcome::Open => {
                     self.onboarding = None;
-                    self.pending_setup.clear();
+                    self.cancel_setup();
                     self.setup_error = None;
                     self.layout = 0;
                 }
@@ -793,9 +1198,14 @@ impl App {
         }
         if let Some(dialog) = self.new_swarm.as_mut() {
             match dialog.key(key) {
-                new_swarm::Choice::Stay => {}
+                new_swarm::Choice::Stay => {
+                    if !matches!(key, KeyCode::Enter) {
+                        self.wiring.launch_error = None;
+                    }
+                }
                 new_swarm::Choice::Cancel => {
                     self.new_swarm = None;
+                    self.wiring.launch_error = None;
                 }
                 new_swarm::Choice::Launch => {
                     let goal = dialog.goal.trim().to_owned();
@@ -805,8 +1215,13 @@ impl App {
                         .copied()
                         .filter(|(_, count)| *count > 0)
                         .collect();
+                    if let Err(error) = validate_launch(&agents) {
+                        self.wiring.launch_error = Some(first_line(&error.to_string()));
+                        return false;
+                    }
+                    self.wiring.launch_error = None;
                     self.new_swarm = None;
-                    self.pending_launch = Some(SwarmLaunch { goal, agents });
+                    self.submit_launch(SwarmLaunch { goal, agents });
                 }
             }
             return false;
@@ -861,7 +1276,18 @@ impl App {
         match key {
             KeyCode::Char('q') => return true,
             KeyCode::Char('n') => {
-                self.new_swarm = Some(new_swarm::NewSwarm::new(self.connected));
+                let launchable = launchable_connected(self.connected);
+                let cursor_only = !launchable.iter().any(|&on| on)
+                    && self.connected.get(4).copied().unwrap_or(false);
+                self.wiring.launch_error = if cursor_only {
+                    Some(
+                        "Cursor cannot launch in a swarm yet. Connect Claude Code, Codex, Grok Build, or Antigravity."
+                            .into(),
+                    )
+                } else {
+                    None
+                };
+                self.new_swarm = Some(new_swarm::NewSwarm::new(launchable));
                 return false;
             }
             KeyCode::Char(digit @ '1'..='2') => {
@@ -870,7 +1296,10 @@ impl App {
             }
             KeyCode::Char('s') => self.show_hidden = !self.show_hidden,
             KeyCode::Enter => self.expanded = selected.is_some() && !self.expanded,
-            KeyCode::Esc => self.expanded = false,
+            KeyCode::Esc => {
+                self.expanded = false;
+                self.wiring.launch_error = None;
+            }
             KeyCode::Down | KeyCode::Char('j') | KeyCode::Up | KeyCode::Char('k') => {
                 let pos = old.iter().position(|id| Some(*id) == selected).unwrap_or(0);
                 let next = if matches!(key, KeyCode::Down | KeyCode::Char('j')) {

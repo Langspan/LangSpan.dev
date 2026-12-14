@@ -1,24 +1,21 @@
 use std::{
-    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
+    time::{Duration, Instant},
 };
 
 use crossterm::event::KeyCode;
 
 use super::{
-    model::{App, HostStatus, SwarmLaunch},
+    model::{App, HostStatus, SwarmLaunch, connect_tool_for_home},
     onboarding::{
         Phase,
         tests::{assert_plain, draw},
     },
     shell,
 };
-use crate::{
-    cli::setup::{Mode, user_install},
-    install::user_install::detect::UserHome,
-};
+use crate::install::user_install::detect::UserHome;
 
 struct TempDir(PathBuf);
 
@@ -85,18 +82,8 @@ fn connected_host_opens_main_screen_and_populates_new_swarm() {
     fs::create_dir_all(home_dir.join(".codex")).expect("create codex dir");
     fs::create_dir_all(&state_dir).expect("create state dir");
 
-    let mut options = BTreeMap::from([
-        ("--home".into(), home_dir.to_string_lossy().into_owned()),
-        (
-            "--state-dir".into(),
-            state_dir.to_string_lossy().into_owned(),
-        ),
-        ("--hosts".into(), "codex".into()),
-        ("--skill".into(), String::new()),
-    ]);
-    user_install(true, &mut options, Mode::GuideApply).expect("install codex");
-
     let home = UserHome::new(Some(home_dir)).expect("explicit home");
+    connect_tool_for_home(1, &home, &state_dir).expect("install codex");
     let mut app = App::default().with_home(&home, &state_dir);
     assert!(app.onboarding.is_none());
     assert_eq!(app.connected, [false, true, false, false, false]);
@@ -216,7 +203,8 @@ fn no_animation_env_still_finishes_real_onboarding_on_ticks_with_plain_copy() {
     );
     assert_plain(&screen(&app, 80, 24));
 
-    for _ in 0..8 {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
         app.on_tick();
         assert_eq!(app.motion.tick, 0);
         assert_plain(&screen(&app, 80, 24));
@@ -224,9 +212,11 @@ fn no_animation_env_still_finishes_real_onboarding_on_ticks_with_plain_copy() {
             .onboarding
             .as_ref()
             .is_some_and(|setup| setup.phase == Phase::Done)
+            || app.setup_error.is_some()
         {
             break;
         }
+        std::thread::yield_now();
     }
 
     assert_eq!(
@@ -269,7 +259,11 @@ fn onboarding_plumbing_appears_only_on_connection_error() {
     assert_plain(&screen(&app, 80, 24));
 
     assert!(!app.handle_key(KeyCode::Enter));
-    app.on_tick();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline && app.setup_error.is_none() {
+        app.on_tick();
+        std::thread::yield_now();
+    }
 
     let error = app
         .setup_error
@@ -311,15 +305,18 @@ fn grok_build_detects_and_connects_through_native_hooks_path() {
     assert!(screen(&app, 80, 24).contains("Connect Grok Build?"));
 
     assert!(!app.handle_key(KeyCode::Enter));
-    for _ in 0..8 {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
         app.on_tick();
         if app
             .onboarding
             .as_ref()
             .is_some_and(|setup| setup.phase == Phase::Done)
+            || app.setup_error.is_some()
         {
             break;
         }
+        std::thread::yield_now();
     }
 
     assert_eq!(
@@ -523,7 +520,10 @@ fn skipped_coordinator_autostart_does_not_confirm_ready_and_shows_reason() {
     }
 
     assert_eq!(
-        app.onboarding.as_ref().expect("onboarding stays open").phase,
+        app.onboarding
+            .as_ref()
+            .expect("onboarding stays open")
+            .phase,
         Phase::Connecting
     );
     assert!(!app.connected[1]);
@@ -619,8 +619,16 @@ fn no_animation_keeps_onboarding_spinner_still_while_setup_completes() {
         }));
 
     assert!(!app.handle_key(KeyCode::Enter));
-    let _ = entered_rx.recv_timeout(Duration::from_millis(500));
+    assert!(
+        entered_rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+        "setup worker did not reach verification"
+    );
+    app.on_tick();
     let before = screen(&app, 80, 24);
+    assert!(
+        before.contains("Codex          ✓ Connected  ○ Ready"),
+        "{before}"
+    );
     let frame_before = app.onboarding.as_ref().expect("onboarding").frame;
 
     for _ in 0..4 {
@@ -655,6 +663,23 @@ fn no_animation_keeps_onboarding_spinner_still_while_setup_completes() {
         Phase::Done
     );
     assert!(app.connected[1]);
+
+    let mut animated = App {
+        motion: super::motion::Motion::live(),
+        onboarding: Some(super::onboarding::Onboarding::new([
+            false, true, false, false, false,
+        ])),
+        ..App::default()
+    };
+    animated
+        .onboarding
+        .as_mut()
+        .expect("onboarding")
+        .key(KeyCode::Enter);
+    let live_before = screen(&animated, 80, 24);
+    animated.on_tick();
+    assert_eq!(animated.onboarding.as_ref().expect("onboarding").frame, 1);
+    assert_ne!(screen(&animated, 80, 24), live_before);
 }
 
 #[test]
