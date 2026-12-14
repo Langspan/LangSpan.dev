@@ -15,21 +15,21 @@ const MAX_AGENTS: u8 = 4;
 const MAX_GOAL: usize = 200;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Choice {
+pub(crate) enum Choice {
     Stay,
     Cancel,
     Launch,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct NewSwarm {
+pub(crate) struct NewSwarm {
     pub(crate) goal: String,
     pub(crate) agents: Vec<(usize, u8)>,
     pub(crate) selected: usize,
 }
 
 impl NewSwarm {
-    pub fn new(connected: [bool; 5]) -> Self {
+    pub(crate) fn new(connected: [bool; 5]) -> Self {
         Self {
             goal: String::new(),
             agents: (0..TOOLS.len())
@@ -44,7 +44,7 @@ impl NewSwarm {
         self.agents.iter().map(|(_, n)| usize::from(*n)).sum()
     }
 
-    pub fn key(&mut self, key: KeyCode) -> Choice {
+    pub(crate) fn key(&mut self, key: KeyCode) -> Choice {
         match key {
             KeyCode::Esc => return Choice::Cancel,
             KeyCode::Enter if !self.goal.trim().is_empty() && self.total() > 0 => {
@@ -111,7 +111,7 @@ fn tail(text: &str, room: usize) -> String {
     std::iter::once('…').chain(kept.into_iter().rev()).collect()
 }
 
-pub fn render(frame: &mut Frame, area: Rect, swarm: &NewSwarm, palette: Palette) {
+pub(crate) fn render(frame: &mut Frame, area: Rect, swarm: &NewSwarm, palette: Palette) {
     frame.buffer_mut().set_style(area, Style::default().dim());
     let room = usize::from(area.width.saturating_sub(8)).min(56);
     let cursor = Span::styled("▏", palette.accent());
