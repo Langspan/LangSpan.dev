@@ -878,6 +878,10 @@ impl Drop for Screen {
 }
 
 pub fn run(state: &Path) -> Result<u8, crate::Error> {
+    super::setup::open_live(state)
+}
+
+pub(crate) fn dashboard(state: &Path) -> Result<u8, crate::Error> {
     run_section(state, 0, None)
 }
 

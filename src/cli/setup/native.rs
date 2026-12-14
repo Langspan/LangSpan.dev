@@ -161,7 +161,7 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
         hermes_guide::run(&home, &state)?;
     }
     if land {
-        return crate::cli::live::run(&state);
+        return crate::cli::live::dashboard(&state);
     }
     finish(&home, root, &state)
 }
@@ -210,7 +210,7 @@ fn resume(
             "Your connections",
             &[&action, "Choose agents", "More actions", "Done"],
         )? {
-            Some(0) if pending.is_empty() => return crate::cli::live::run(state).map(Some),
+            Some(0) if pending.is_empty() => return crate::cli::live::dashboard(state).map(Some),
             Some(0) => {
                 for host in pending {
                     if !connect(host, root, state)? {
@@ -271,7 +271,7 @@ fn connect(host: Vendor, root: Option<&Path>, state: &Path) -> Result<bool, crat
 fn finish(home: &UserHome, root: Option<&Path>, state: &Path) -> Result<u8, crate::Error> {
     inline::no_step();
     match inline::choice("Setup", &["Open LangSpan", "More actions", "Done"])? {
-        Some(0) => crate::cli::live::run(state),
+        Some(0) => crate::cli::live::dashboard(state),
         Some(1) => more(home, root, state),
         _ => Ok(0),
     }

@@ -35,7 +35,7 @@ impl Drop for Screen {
     }
 }
 
-pub fn open_live(state: &Path) -> Result<u8, crate::Error> {
+pub(crate) fn open_live(state: &Path) -> Result<u8, crate::Error> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("LangSpan's terminal interface needs an interactive terminal.".into());
     }
