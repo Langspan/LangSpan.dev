@@ -39,11 +39,9 @@ pub fn open_live(state: &Path) -> Result<u8, crate::Error> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("LangSpan's terminal interface needs an interactive terminal.".into());
     }
+    crate::ipc::autostart::prepare_state_dir(state)?;
     #[cfg(unix)]
-    let _quiet = {
-        crate::ipc::autostart::prepare_state_dir(state)?;
-        crate::cli::terminal::Quiet::start(state)?
-    };
+    let _quiet = crate::cli::terminal::Quiet::start(state)?;
     open(&UserHome::new(None)?, state)
 }
 

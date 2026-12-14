@@ -14,7 +14,7 @@ pub(crate) fn terminal_closed() -> std::io::Result<bool> {
     }
 }
 
-/// While Live draws, standard error goes to `live.log` in the state
+/// While the terminal interface draws, standard error goes to `live.log` in the state
 /// directory, owner-only and rewritten by each run. Dropping it restores stderr.
 pub(crate) struct Quiet(std::os::fd::OwnedFd);
 
