@@ -172,6 +172,65 @@ impl Drop for Home {
 }
 
 #[test]
+fn approving_claude_does_not_write_grok_when_grok_is_off() {
+    let h = Home::with_grok();
+    let output = h
+        .cli_command(&[
+            "install",
+            "--apply",
+            "--hosts",
+            "claude-code",
+            "--grok",
+            "no",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(h.home.join(CLAUDE).is_file());
+    assert!(
+        !h.home.join(NATIVE).exists(),
+        "grok hooks were written for an unchecked Grok"
+    );
+}
+
+#[test]
+fn approving_grok_alone_writes_its_hooks() {
+    let base = support::scratch_dir("ls-grok-only");
+    let home = base.join("home");
+    fs::create_dir_all(home.join(".grok")).unwrap();
+    let state = base.join("state");
+    let output = support::in_home(&mut Process::new(env!("CARGO_BIN_EXE_langspan")), &home)
+        .current_dir(&base)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args([
+            "install",
+            "--apply",
+            "--grok",
+            "yes",
+            "--home",
+            home.to_str().unwrap(),
+            "--state-dir",
+            state.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(home.join(NATIVE).is_file(), "grok hooks were not written");
+    assert!(!home.join(CLAUDE).exists());
+    let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
 fn grok_native_hook_groups_round_trip_without_the_claude_watcher_or_post_tool_batch() {
     let h = Home::with_grok();
     h.cli(&["install", "--apply"]);

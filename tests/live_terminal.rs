@@ -118,6 +118,73 @@ fn bare_langspan_opens_onboarding_then_the_workspace() {
 }
 
 #[test]
+fn bare_langspan_says_when_workspace_state_is_unavailable() {
+    let home = support::scratch_dir("ls-bare-unavailable");
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    let shown = scripted(&mut command, &[("1 Progress", "q")]);
+    assert!(shown.contains("Workspace state is unavailable"), "{shown}");
+    assert!(!shown.contains("All clear"), "{shown}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn bare_langspan_shows_the_coordinator_summary_when_it_answers() {
+    let home = support::scratch_dir("ls-bare-approval");
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
+    let state = home.join(".local/state/langspan");
+    let mut daemon_cmd = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut daemon_cmd, &home);
+    daemon_cmd
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["daemon", "--state-dir"])
+        .arg(&state)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut daemon = support::Owned::spawn(&mut daemon_cmd);
+    support::wait_for("approval daemon", support::DAEMON_START_HANG, || {
+        if state.join("daemon.sock").exists() {
+            Ok(())
+        } else if daemon.child().try_wait().unwrap().is_some() {
+            Err("daemon exited before creating socket".into())
+        } else {
+            Err("socket not ready yet".into())
+        }
+    });
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    let shown = scripted(&mut command, &[("1 Progress", "q")]);
+    daemon.stop();
+    assert!(shown.contains("All clear"), "{shown}");
+    assert!(!shown.contains("Workspace state is unavailable"), "{shown}");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
 fn langspan_live_keeps_the_old_section_tabs() {
     let home = support::scratch_dir("ls-live-stays");
     let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
