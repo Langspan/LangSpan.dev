@@ -197,7 +197,10 @@ fn empty_claim_follows_the_live_count() {
     let text = screen(&app, 80, 24).join("\n");
     assert!(text.contains(" 1 working"), "{text}");
     assert!(!text.contains("No agents are working here yet"), "{text}");
-    assert!(text.contains("Agent details are not available yet"), "{text}");
+    assert!(
+        text.contains("Agent details are not available yet"),
+        "{text}"
+    );
 }
 
 #[test]
