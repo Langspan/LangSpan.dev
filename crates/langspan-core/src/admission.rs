@@ -1196,25 +1196,33 @@ pub(crate) fn decide_holders(
     base: &Vec<ObservedFile>,
     regions: &Vec<PathRegions>,
     now_ms: u64,
+    semantic: crate::SemanticAdmission<'_>,
 ) -> Result<Decision, CoreError> {
     crate::swarm::check_replaced(state, session_id)?;
     let session = current_session(state, session_id)?;
     let paths = normalized_paths(paths)?;
     let base = normalized_files(base)?;
     let regions = trusted_regions(regions, &paths, base.iter())?;
+    let mut holders = holders_of(
+        state,
+        &SessionId::from(session_id.as_str()),
+        &WorkspaceId::from(session.workspace_id.as_str()),
+        &paths,
+        (&regions, &[]),
+        true,
+        now_ms,
+    );
+    for conflict in semantic.conflicts(state, session, &paths, now_ms) {
+        if holders
+            .iter()
+            .all(|held| held.lease_id != conflict.lease_id)
+        {
+            holders.push(conflict);
+        }
+    }
     Ok(Decision {
         events: Vec::new(),
-        outcome: Outcome::Holders {
-            holders: holders_of(
-                state,
-                &SessionId::from(session_id.as_str()),
-                &WorkspaceId::from(session.workspace_id.as_str()),
-                &paths,
-                (&regions, &[]),
-                true,
-                now_ms,
-            ),
-        },
+        outcome: Outcome::Holders { holders },
     })
 }
 
