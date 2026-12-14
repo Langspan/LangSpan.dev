@@ -1,6 +1,6 @@
 use super::*;
 #[test]
-fn a_bound_process_exit_is_recorded_and_completes_its_sessions_admission() {
+fn process_exit_is_recorded_without_releasing_admission_authority() {
     let directory =
         std::env::temp_dir().join(format!("langspan-liveness-owner-{}", std::process::id()));
     let _ = fs::remove_dir_all(&directory);

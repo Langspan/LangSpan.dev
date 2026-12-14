@@ -33,7 +33,7 @@ fn record(state: &State) -> Value {
 }
 
 #[test]
-fn process_observations_do_not_grant_renew_or_reattach_and_only_an_exit_releases() {
+fn process_observations_do_not_grant_renew_release_or_reattach() {
     let mut state = ready();
     let before = state.clone();
     for (status, at) in [("alive", 20), ("unknown", 30)] {
@@ -64,6 +64,7 @@ fn process_observations_do_not_grant_renew_or_reattach_and_only_an_exit_releases
     assert_eq!(record(&state)["observed_at_ms"], 40);
     assert_eq!(record(&state)["generation"], 1);
     assert_eq!(state.sessions(), before.sessions());
+    assert_eq!(state.intents(), before.intents());
     assert_eq!(state.workspaces(), before.workspaces());
     assert_eq!(state.leases()["lease"].status, LeaseStatus::Completed);
     assert_eq!(state.leases()["lease"].expires_at_ms, 1010);
@@ -81,6 +82,7 @@ fn an_exit_seen_before_any_binding_releases_nothing_and_ends_nothing() {
     assert_eq!(record(&state)["status"], "exited");
     assert_eq!(state.leases(), before.leases());
     assert_eq!(state.sessions(), before.sessions());
+    assert_eq!(state.intents(), before.intents());
     assert_eq!(state.workspaces(), before.workspaces());
 }
 
