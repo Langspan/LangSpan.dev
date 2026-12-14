@@ -35,11 +35,12 @@ pub fn render(frame: &mut Frame, app: &App) {
         if let Some(error) = &app.setup_error {
             let area = frame.area();
             if area.width >= 20 && area.height >= 4 {
+                let text = shell::truncate_end(&format!(" ! {error}"), area.width.into());
                 put(
                     frame,
                     area,
                     area.height - 2,
-                    Line::from(format!(" ! {error}")).style(app.palette.ink(Some(Color::Red))),
+                    Line::from(text).style(app.palette.ink(Some(Color::Red))),
                 );
             }
         }

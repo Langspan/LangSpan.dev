@@ -615,10 +615,10 @@ fn connect_tool(tool: usize, target: &SetupTarget) -> Result<(), crate::Error> {
     let registration = crate::install::UserRegistration {
         executable: executable.clone(),
         state_dir: state_dir.clone(),
-        share_prompt: false,
+        share_prompt: true,
         presence: crate::install::Presence::default(),
         outline_reads: false,
-        usage: true,
+        usage: false,
     };
     if let Some(vendor) = tool_vendor(tool) {
         let files = home.files(vendor);
