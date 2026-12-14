@@ -40,6 +40,7 @@ tests/mcp_frame.rs	1
 tests/mcp_hooked.rs	2
 tests/messages.rs	1
 tests/messages/output.rs	2
+tests/moments_landed.rs	1
 tests/network_git.rs	1
 tests/notify.rs	6
 tests/operations.rs	2
