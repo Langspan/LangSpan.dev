@@ -10,9 +10,7 @@ pub mod shell;
 mod tests;
 pub mod view;
 
-#[cfg(all())]
 mod drawer;
-#[cfg(all())]
 mod map;
 
 pub use model::{App, Bucket, Fixture, LAYOUTS, Proof, Relation, STAGES, State, Wait, Worker};

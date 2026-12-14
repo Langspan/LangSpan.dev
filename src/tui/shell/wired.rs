@@ -217,3 +217,47 @@ fn map_header_follows_the_live_summary_not_the_worker_list() {
     assert!(rows[4].contains("! 1 needs you"), "{}", rows[4]);
     assert!(!rows.join("\n").contains("Needs your OK"));
 }
+
+#[test]
+fn hiding_every_row_closes_the_drawer_and_fits_the_map() {
+    let settled = crate::tui::fixtures::worker(0, 4, crate::tui::State::Settled, 22, 0);
+    let snoozed = crate::tui::fixtures::worker(1, 4, crate::tui::State::Soaking, 16, 0);
+    let data = crate::tui::fixtures::fixture("all-quiet", 0, 2, 0, vec![settled, snoozed]);
+    let mut app = App::default();
+    app.fixtures = vec![data];
+    app.fixture = 0;
+    assert!(app.visible().is_empty());
+
+    app.handle_key(KeyCode::Char('s'));
+    assert!(app.visible().get(app.selection).is_some());
+    app.handle_key(KeyCode::Enter);
+    assert!(app.expanded);
+    app.handle_key(KeyCode::Char('s'));
+    assert!(app.expanded);
+    assert!(app.visible().is_empty());
+
+    let shown = screen(&app, 120, 36);
+    let mut quiet = app.clone();
+    quiet.expanded = false;
+    let closed = screen(&quiet, 120, 36);
+    assert_eq!(
+        shown.last().expect("footer"),
+        closed.last().expect("footer"),
+        "footer {}",
+        shown.last().expect("footer")
+    );
+    assert_eq!(shown[34], " s  1 settled · 1 snoozed");
+    assert!(!shown.last().expect("footer").contains("Esc close"));
+
+    app.layout = 1;
+    let map = screen(&app, 120, 36);
+    let text = map.join("\n");
+    assert!(text.contains("Nothing is being edited right now"), "{text}");
+    assert!(!text.contains("Active dependencies"), "{text}");
+    let mut map_quiet = app.clone();
+    map_quiet.expanded = false;
+    assert_eq!(
+        map.last().expect("footer"),
+        screen(&map_quiet, 120, 36).last().expect("footer")
+    );
+}
