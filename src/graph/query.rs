@@ -12,6 +12,63 @@ use std::{
     time::Instant,
 };
 
+#[cfg(test)]
+impl Index {
+    pub(super) fn semantic_built(&self, ws: &str) -> Result<bool, Failure> {
+        self.query_one(
+            "SELECT EXISTS (SELECT 1 FROM files WHERE workspace_id = ?1 AND digest IS NOT NULL)
+             OR (NOT EXISTS (SELECT 1 FROM files WHERE workspace_id = ?1)
+                 AND EXISTS (SELECT 1 FROM passes WHERE workspace_id = ?1))",
+            [ws],
+            |row| row.get(0),
+        )
+    }
+
+    pub(super) fn semantic_versions(
+        &self,
+        ws: &str,
+    ) -> Result<std::collections::HashMap<String, Option<String>>, Failure> {
+        self.query_all(
+            "SELECT path, CASE WHEN digest = scan_digest AND partial = 0
+             AND NOT EXISTS (SELECT 1 FROM unread u WHERE u.workspace_id = f.workspace_id
+                             AND u.path = f.path) THEN digest END
+             FROM files f WHERE workspace_id = ?1",
+            [ws],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
+    pub(super) fn file_uses(
+        &self,
+        ws: &str,
+        path: &str,
+    ) -> Result<Option<super::semantic::FileUses>, Failure> {
+        let targets: Vec<String> = self.query_all(
+            "SELECT DISTINCT target FROM imports WHERE workspace_id = ?1 AND path = ?2",
+            params![ws, path],
+            |row| row.get(0),
+        )?;
+        if targets.is_empty() {
+            return Ok(None);
+        }
+        let names = self.query_all(
+            "SELECT callee FROM calls WHERE workspace_id = ?1 AND path = ?2
+             UNION SELECT r.name FROM refs r WHERE r.workspace_id = ?1 AND r.path = ?2
+             AND EXISTS (SELECT 1 FROM symbols s WHERE s.workspace_id = ?1 AND s.path = ?2
+                 AND r.line BETWEEN s.line AND s.end_line AND NOT EXISTS (
+                     SELECT 1 FROM imports i WHERE i.workspace_id = ?1 AND i.path = ?2
+                     AND i.line BETWEEN s.line AND r.line))",
+            params![ws, path],
+            |r| r.get(0),
+        )?;
+        Ok(Some(super::semantic::FileUses {
+            targets,
+            names,
+            ..Default::default()
+        }))
+    }
+}
+
 const SYMBOL_SELECT: &str =
     "SELECT s.path, s.name, s.kind, s.line, s.end_line, s.signature, s.exported, f.digest
      FROM symbols s JOIN files f ON f.workspace_id = s.workspace_id AND f.path = s.path";
