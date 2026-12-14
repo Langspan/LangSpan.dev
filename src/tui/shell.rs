@@ -73,8 +73,12 @@ pub(super) fn put<'a>(frame: &mut Frame, area: Rect, y: u16, line: impl Into<Lin
     }
 }
 
+fn drawer_open(app: &App) -> bool {
+    app.expanded && app.visible().get(app.selection).is_some()
+}
+
 fn hints(app: &App) -> String {
-    if app.expanded {
+    if drawer_open(app) {
         return "↑↓ select  PgUp/PgDn scroll  Esc close  q quit".into();
     }
     if app.visible().get(app.selection).is_none() {
@@ -115,7 +119,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         Line::from(truncate_end(HINTS, area.width.into())).dim(),
     );
     let summary = app.summary();
-    let tucked = app.layout == 0 && !app.expanded && summary.settled + summary.snoozed > 0;
+    let tucked = app.layout == 0 && !drawer_open(app) && summary.settled + summary.snoozed > 0;
     if tucked {
         let (done, later) = if app.show_hidden {
             ("✓ ", "◷ ")
@@ -151,7 +155,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         );
     } else {
         let fit = map::height(app).min(content.height);
-        let map_area = if app.expanded {
+        let map_area = if drawer_open(app) {
             content
         } else {
             rows(content, 0, fit)
