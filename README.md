@@ -54,7 +54,7 @@ A swarm holds a lead and up to three other agents. If setup needs attention, `la
 
 ## Follow the work in the terminal
 
-The terminal interface shows agents, held edits, messages, checks and delivery; **Swarm** shows members and their tasks.
+The terminal shows agents, held edits, messages and checks. **Swarm** (`9`) shows members and their tasks.
 
 | Key | Action |
 | --- | --- |
@@ -94,7 +94,7 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 - **Checks on the combined code.** Choose the command that must pass for your repository. Landing requires a passing check for the exact tree the agents' commits produce together. A change to that tree needs fresh evidence. [Checks and landing](docs/usage/checks-and-landing.md)
 - **Protection against conflicting edits.** Supported hooks hold a stale or overlapping write and tell the agent what to reread.
 - **Notices about dependent code.** A local source index alerts related sessions when function signatures, names or references change. It matches names, not resolved types.
-- **Session-owned commits.** `langspan commit --mine` commits only the lines attributable to that session.
+- **Session-owned commits and pull requests.** `langspan commit --mine` commits only the lines attributable to that session, and `langspan ship BRANCH COMMIT... --pr` pushes those commits to a pull-request branch and opens or updates its GitHub pull request without touching the shared checkout.
 - **Promotion toward release.** `langspan promote` can prepare a tested snapshot for the default branch, subject to your GitHub checks and review rules. LangSpan can trace changes to tagged releases; your deployment system handles production.
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
 - **Reusable tools and task skills.** An agent can look up a checked example of a similar task to see which files changed and which helpers it used. Claude Code also gets task skills for landing, recovering after a restart, and committing its own lines without you relaying the steps. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)

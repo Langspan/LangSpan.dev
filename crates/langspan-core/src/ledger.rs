@@ -72,6 +72,15 @@ impl ClaimHistory {
             .and(self.last_claimer.as_deref())
     }
 
+    pub(crate) fn rebind(&mut self, from: &str, to: &str) {
+        if self.last_claimer.as_deref() == Some(from) {
+            self.last_claimer = Some(to.into());
+        }
+        if let Some(epoch) = self.taken_back_at_epoch.remove(from) {
+            self.taken_back_at_epoch.insert(to.into(), epoch);
+        }
+    }
+
     fn record(&mut self, old: &LedgerTask, new: &LedgerTask, by: &str) {
         if new.state == TaskState::Claimed && old.state != TaskState::Claimed {
             self.epoch += 1;
