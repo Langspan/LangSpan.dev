@@ -66,7 +66,7 @@ new tree.
 | `--json` | Prints the whole result, including every attempt. |
 
 `langspan land-queue WORKSPACE --onto BRANCH` shows who holds the turn and who
-waits (also in `status` and on the dashboard). `langspan land-cancel WORKSPACE
+waits (also in `langspan status`). `langspan land-cancel WORKSPACE
 --onto BRANCH --request-id ID` stops a waiting landing.
 
 If the push is refused because the target moved, it combines again and
@@ -1023,7 +1023,7 @@ integration head before recording green and running the queued landings.
 | Running the queue | When a promotion passes, `promote` runs the queue in the order it was queued, each landing through the same gate as any other, and sends the session a message saying how it ended (landed, conflict or gate failure) for its next turn. |
 | Landing again while queued | Keeps the first place. |
 | Storage | One file per landing under `land-queue/` in the state directory. |
-| Dashboard | The Value view, under Coordination, shows what waits, how long each queued landing waited and how it ended. A held landing shows in its session's lane in the Live dashboard, and the dashboard's records show each promotion's verdict. |
+| Inspect a landing | Run `langspan land-queue WORKSPACE --onto BRANCH` to see who holds the push turn and who is waiting for it. After a promotion runs a held landing, check the session's message for its result. |
 
 ### Route promotion failures and verify repairs
 

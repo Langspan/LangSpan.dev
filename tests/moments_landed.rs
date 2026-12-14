@@ -1,9 +1,4 @@
 #![cfg(unix)]
-//! The dashboard's event feed serves a landing (issue #755): a real daemon,
-//! real Git repositories with a shared remote, the real CLI landing two
-//! branches, and the page's own `/api/events` over real TCP. Processes, Git
-//! and a socket are what is verified here: the feed must carry what the
-//! daemon recorded.
 
 mod support;
 use support::git;
@@ -11,8 +6,6 @@ use support::git;
 use serde_json::Value;
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
-    net::TcpStream,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
@@ -21,7 +14,6 @@ use std::{
 struct World {
     base: PathBuf,
     daemon: Option<Child>,
-    dashboard: Option<Child>,
 }
 
 impl World {
@@ -66,11 +58,7 @@ impl World {
         git(&work, &["checkout", "--quiet", "main"]);
         let state = base.join("state");
         support::private_dir(&state);
-        let mut world = Self {
-            base,
-            daemon: None,
-            dashboard: None,
-        };
+        let mut world = Self { base, daemon: None };
         world.daemon = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
@@ -116,47 +104,16 @@ impl World {
         )
     }
 
-    /// `/api/events` from the page's own server, as parsed JSON.
-    fn feed(&mut self) -> Value {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["dashboard", "--listen", "127.0.0.1:0", "--state-dir"])
-            .arg(self.base.join("state"))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        self.dashboard = Some(child);
-        let rest = line.trim().strip_prefix("http://127.0.0.1:").expect(&line);
-        let (port, query) = rest.split_once("/?t=").unwrap();
-        let mut stream = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        write!(
-            stream,
-            "GET /api/events?after=0&limit=1000 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-LangSpan-Token: {query}\r\nConnection: close\r\n\r\n"
-        )
-        .unwrap();
-        let mut reply = String::new();
-        stream.read_to_string(&mut reply).unwrap();
-        let (head, body) = reply.split_once("\r\n\r\n").unwrap();
-        assert!(head.starts_with("HTTP/1.1 200"), "{reply}");
-        serde_json::from_str(body).unwrap()
+    fn feed(&self) -> Value {
+        let (code, body) = self.cli(&["events", "--after", "0", "--limit", "1000", "--json"]);
+        assert_eq!(code, 0, "{body}");
+        serde_json::from_str(&body).unwrap()
     }
 }
 
 impl Drop for World {
     fn drop(&mut self) {
-        for child in [self.dashboard.take(), self.daemon.take()]
-            .into_iter()
-            .flatten()
-        {
-            let mut child = child;
+        if let Some(mut child) = self.daemon.take() {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -166,7 +123,7 @@ impl Drop for World {
 
 #[test]
 fn the_event_feed_serves_a_landing_with_its_branch_and_commits() {
-    let mut w = World::new();
+    let w = World::new();
     let both = ["feature-a", "feature-b"];
     let verify = ["--", "sh", "-c", "grep -q A a.txt && grep -q B b.txt"];
     let (code, text) = w.cli(
@@ -200,31 +157,34 @@ fn the_event_feed_serves_a_landing_with_its_branch_and_commits() {
         .to_owned();
 
     let feed = w.feed();
-    let row = feed["events"]
+    let row = feed["outcome"]["events"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|row| row["type"] == "landed")
+        .find(|row| row["event"]["type"] == "landed")
         .unwrap_or_else(|| panic!("no landed row in the feed: {feed}"));
-    assert_eq!(row["landing"]["onto"], "main", "{row}");
-    assert_eq!(row["landing"]["commit"], landed.as_str(), "{row}");
-    assert!(
-        row["seq"].as_u64().is_some() && row["at_ms"].is_null(),
+    assert_eq!(row["event"]["landing"]["onto"], "main", "{row}");
+    assert_eq!(
+        row["event"]["landing"]["commit_oid"],
+        landed.as_str(),
         "{row}"
     );
-    let inputs = row["landing"]["inputs"].as_array().unwrap();
+    assert!(
+        row["seq"].as_u64().is_some() && row["event"]["at_ms"].is_null(),
+        "{row}"
+    );
+    let inputs = row["event"]["landing"]["inputs"].as_array().unwrap();
     assert!(
         !inputs.is_empty() && inputs.iter().all(Value::is_string),
         "{row}"
     );
-    assert_eq!(row["workspace_id"], "app", "{row}");
-    assert_eq!(feed["version"], 2);
+    assert_eq!(row["event"]["landing"]["workspace_id"], "app", "{row}");
     assert!(
-        feed["events"]
+        feed["outcome"]["events"]
             .as_array()
             .unwrap()
             .iter()
-            .filter(|r| r["type"] != "landed")
-            .all(|r| r.get("landing").is_none())
+            .filter(|r| r["event"]["type"] != "landed")
+            .all(|r| r["event"].get("landing").is_none())
     );
 }

@@ -18,8 +18,6 @@ use crate::Error;
 const PATH: &str = super::issue_areas::POLICY_PATH;
 const LIMIT: usize = 4096;
 
-/// The classes of work, in the order the policy and the page give them.
-pub(crate) const CLASSES: [&str; 3] = ["feature", "bug", "enabler"];
 /// The policy of a repository that declares none.
 pub(crate) const NONE_DECLARED: Policy = Policy {
     mix: [70, 20, 10],
@@ -55,34 +53,10 @@ struct Mix {
 /// What a policy aims for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Policy {
-    /// The shares, in the order of `CLASSES`, adding up to 100.
+    /// The shares, for features, bugs and enablers, adding up to 100.
     pub(crate) mix: [u64; 3],
     /// The most sessions working in one area at once, when limited.
     pub(crate) per_area: Option<u64>,
-}
-
-/// The class of an issue of type `kind`, one of `github::TYPES`: a story is
-/// a feature, and a bug and an enabler are themselves. An epic or an
-/// untyped issue has none.
-pub(crate) fn issue_class(kind: &str) -> Option<&'static str> {
-    match kind {
-        "story" => Some("feature"),
-        "bug" => Some("bug"),
-        "enabler" => Some("enabler"),
-        _ => None,
-    }
-}
-
-/// The class of a change of Conventional Commits type `kind`, one of
-/// `history::TYPES`: `feat` is a feature, `fix` a bug fix, and tests, docs,
-/// refactors, chores and CI are enablers. A change of no known type has none.
-pub(crate) fn class(kind: Option<&str>) -> Option<&'static str> {
-    match kind? {
-        "feat" => Some("feature"),
-        "fix" => Some("bug"),
-        "test" | "docs" | "refactor" | "chore" | "ci" => Some("enabler"),
-        _ => None,
-    }
 }
 
 /// Parse and check the policy file's bytes.
@@ -150,6 +124,51 @@ pub(crate) fn blob(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_takes_the_file_from_the_branch_and_none_when_it_has_none() {
+        let root = std::env::temp_dir().join(format!("ls-policy-read-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git")
+                .current_dir(&root)
+                .args([
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        };
+        git(&["init", "--quiet", "--initial-branch=main"]);
+        std::fs::create_dir_all(root.join(".langspan")).unwrap();
+        git(&["commit", "--quiet", "--allow-empty", "-m", "start"]);
+        git(&["branch", "bare"]);
+        let file = r#"{"version": 1, "mix": {"feature": 50, "bug": 25, "enabler": 25}}"#;
+        std::fs::write(root.join(PATH), file).unwrap();
+        git(&["add", "."]);
+        git(&["commit", "--quiet", "-m", "chore: the policy"]);
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        let found = read(&root, "main", deadline).unwrap();
+        assert_eq!(
+            found,
+            Some(Policy {
+                mix: [50, 25, 25],
+                per_area: None
+            }),
+            "version 1"
+        );
+        assert_eq!(read(&root, "bare", deadline).unwrap(), None);
+        std::fs::write(root.join(PATH), "{}").unwrap();
+        git(&["commit", "--quiet", "-am", "chore: break it"]);
+        let error = read(&root, "main", deadline).unwrap_err().to_string();
+        assert!(error.contains("not valid"), "{error}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     const fn policy(mix: [u64; 3], per_area: Option<u64>) -> Policy {
         Policy { mix, per_area }
