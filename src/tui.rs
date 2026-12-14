@@ -10,3 +10,6 @@ pub mod view;
 pub use model::{App, Bucket, Fixture, LAYOUTS, Proof, Relation, STAGES, State, Wait, Worker};
 pub use motion::{Motion, Palette};
 pub use view::render;
+
+pub mod new_swarm;
+pub mod onboarding;
