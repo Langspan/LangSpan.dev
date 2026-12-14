@@ -20,21 +20,21 @@ const TAGLINE: &str =
     "Run AI coding tools together without file conflicts—and check their work before it ships.";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Phase {
+pub enum Phase {
     Approve,
     Connecting,
     Done,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Outcome {
+pub enum Outcome {
     Stay,
     Skip,
     Open,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct Onboarding {
+pub struct Onboarding {
     pub(crate) tools: Vec<(usize, bool)>,
     pub(crate) selected: usize,
     pub(crate) reached: [u8; 5],
@@ -45,7 +45,7 @@ pub(crate) struct Onboarding {
 const SPIN: [char; 4] = ['◐', '◓', '◑', '◒'];
 
 impl Onboarding {
-    pub(crate) fn new(detected: [bool; 5]) -> Self {
+    pub fn new(detected: [bool; 5]) -> Self {
         Self {
             tools: (0..TOOLS.len())
                 .filter(|i| detected.get(*i).copied().unwrap_or(false))
@@ -58,7 +58,7 @@ impl Onboarding {
         }
     }
 
-    fn chosen_ids(&self) -> Vec<usize> {
+    pub(crate) fn chosen_ids(&self) -> Vec<usize> {
         self.tools
             .iter()
             .filter(|(_, on)| *on)
@@ -73,7 +73,7 @@ impl Onboarding {
             .collect()
     }
 
-    pub(crate) fn key(&mut self, key: KeyCode) -> Outcome {
+    pub fn key(&mut self, key: KeyCode) -> Outcome {
         let last = self.tools.len().saturating_sub(1);
         match (self.phase, key) {
             (Phase::Done, KeyCode::Enter | KeyCode::Esc) => return Outcome::Open,
@@ -98,7 +98,7 @@ impl Onboarding {
         Outcome::Stay
     }
 
-    pub(crate) fn confirm(&mut self, tool: usize) {
+    pub fn confirm(&mut self, tool: usize) {
         let chosen = self.chosen_ids();
         if self.phase != Phase::Connecting || !chosen.contains(&tool) {
             return;
@@ -114,7 +114,7 @@ impl Onboarding {
         }
     }
 
-    pub(crate) fn on_tick(&mut self) {
+    pub fn on_tick(&mut self) {
         self.frame = self.frame.wrapping_add(1);
     }
 }

@@ -1,4 +1,8 @@
-use std::sync::LazyLock;
+use std::{
+    collections::VecDeque,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
 
 use crossterm::event::KeyCode;
 use langspan_core::StateSummary;
@@ -7,7 +11,9 @@ use ratatui::style::Color;
 use super::{
     fixtures,
     motion::{Motion, Palette},
+    new_swarm, onboarding,
 };
+use crate::install::user_install::detect::UserHome;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Bucket {
@@ -206,6 +212,79 @@ impl Fixture {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct HostStatus {
+    pub detected: [bool; 5],
+    pub connected: [bool; 5],
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SetupTarget {
+    pub home: PathBuf,
+    pub state_dir: PathBuf,
+    pub explicit_home: bool,
+    pub start_coordinator: bool,
+}
+
+impl SetupTarget {
+    pub fn for_home(home: &UserHome, state_dir: &Path) -> Self {
+        Self {
+            home: home.home.clone(),
+            state_dir: state_dir.to_path_buf(),
+            explicit_home: home.explicit(),
+            start_coordinator: true,
+        }
+    }
+
+    pub fn from_env() -> Option<Self> {
+        let home = UserHome::new(None).ok()?;
+        let state_dir = home.state_dir(None);
+        Some(Self::for_home(&home, &state_dir))
+    }
+
+    pub fn without_coordinator(mut self) -> Self {
+        self.start_coordinator = false;
+        self
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SetupStep {
+    Install(usize),
+    Verify(usize),
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SwarmLaunch {
+    pub goal: String,
+    pub agents: Vec<(usize, u8)>,
+}
+
+impl SwarmLaunch {
+    pub fn host_counts(&self) -> Vec<(&'static str, u8)> {
+        Vec::new()
+    }
+
+    pub fn to_swarm_choice(&self) -> Option<crate::swarm::Choice> {
+        None
+    }
+
+    pub fn launch(
+        &self,
+        _state_dir: &Path,
+        _workspace_id: &str,
+        _root: &Path,
+        _exe: &Path,
+        _size: (u16, u16),
+    ) -> Result<crate::swarm::Launched, crate::Error> {
+        Err("not wired yet".into())
+    }
+}
+
+pub fn detect_hosts(_home: &UserHome, _state_dir: &Path) -> HostStatus {
+    HostStatus::default()
+}
+
 #[derive(Clone, Debug)]
 pub struct App {
     pub fixtures: Vec<Fixture>,
@@ -220,6 +299,13 @@ pub struct App {
     pub motion: Motion,
     pub palette: Palette,
     pub summary: Option<StateSummary>,
+    pub onboarding: Option<onboarding::Onboarding>,
+    pub new_swarm: Option<new_swarm::NewSwarm>,
+    pub connected: [bool; 5],
+    pub pending_setup: VecDeque<SetupStep>,
+    pub setup_target: Option<SetupTarget>,
+    pub setup_error: Option<String>,
+    pub pending_launch: Option<SwarmLaunch>,
 }
 
 impl Default for App {
@@ -237,6 +323,13 @@ impl Default for App {
             motion: Motion::frozen(),
             palette: Palette::color(),
             summary: None,
+            onboarding: None,
+            new_swarm: None,
+            connected: [true; 5],
+            pending_setup: VecDeque::new(),
+            setup_target: None,
+            setup_error: None,
+            pending_launch: None,
         }
     }
 }
@@ -259,6 +352,25 @@ impl App {
     pub fn with_summary(mut self, summary: StateSummary) -> Self {
         self.summary = Some(summary);
         self
+    }
+
+    pub fn with_hosts(self, _status: HostStatus) -> Self {
+        self
+    }
+
+    pub fn with_home(self, _home: &UserHome, _state_dir: &Path) -> Self {
+        self
+    }
+
+    pub fn without_coordinator(mut self) -> Self {
+        if let Some(target) = self.setup_target.as_mut() {
+            target.start_coordinator = false;
+        }
+        self
+    }
+
+    pub fn take_launch(&mut self) -> Option<SwarmLaunch> {
+        self.pending_launch.take()
     }
 
     pub fn data(&self) -> &Fixture {

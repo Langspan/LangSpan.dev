@@ -15,11 +15,14 @@ mod drawer;
 #[cfg(test)]
 mod map;
 
-pub use model::{App, Bucket, Fixture, LAYOUTS, Proof, Relation, STAGES, State, Wait, Worker};
+pub use model::{
+    App, Bucket, Fixture, HostStatus, LAYOUTS, Proof, Relation, STAGES, SetupStep, SetupTarget,
+    State, SwarmLaunch, Wait, Worker, detect_hosts,
+};
 pub use motion::{Motion, Palette};
 pub use view::render;
 
+pub mod new_swarm;
+pub mod onboarding;
 #[cfg(test)]
-mod new_swarm;
-#[cfg(test)]
-mod onboarding;
+mod wiring_tests;
