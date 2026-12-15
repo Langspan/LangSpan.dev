@@ -6,11 +6,16 @@
 # A pull request that changes only Markdown builds
 # nothing, except the Markdown in KNOWLEDGE_PATHS: the agent instructions,
 # the engineering knowledge and the skills, which tests read
-# (tests/engineering_knowledge.rs, tests/readme_and_agent_docs.rs). Other files under docs/
+# (tests/engineering_knowledge.rs, tests/readme_and_agent_docs.rs), and the
+# skill files setup installs (SETUP_SOURCES). Other files under docs/
 # count as code, since a test replays a recorded host session kept in
 # docs/evidence/. The jobs still run and pass, so a required check is never
 # left waiting, as it would be with a workflow-level paths filter. Pushes to
 # main, manual runs and the nightly run always check.
+#
+# A pull request that touches SETUP_SOURCES runs tests/setup.rs with the
+# ci-fast set. On a pull request, selector mode `full` is that set, and the
+# set leaves setup out, so #1607 merged red (#1613).
 #
 # The benchmark harness's dry runs (tests/benchmark_harness.rs) took about
 # 11 minutes of macOS's 18 (issue #286), so they run in bench.yml, outside
@@ -44,6 +49,10 @@ BENCH_PATHS='^benchmarks/
 
 KNOWLEDGE_PATHS='^(AGENTS|CLAUDE)\.md$|^docs/engineering(-standard)?\.md$|^docs/engineering/|^\.agents/skills/'
 
+# Sources tests/setup.rs renders: the task-skill registry, the skill files
+# setup installs, and the plan that prints those files.
+SETUP_SOURCES='^src/cli/task_skills\.rs$|^src/cli/task_skills/|^src/skill\.md$|^src/cli/skill\.rs$|^src/cli/setup/plan\.rs$'
+
 code=true
 dry_runs=run
 from=
@@ -59,7 +68,8 @@ fi
 if [ -n "$from" ]; then
   changed=$(git diff --no-renames --name-only "$from" "$to")
   if [ "$EVENT" = pull_request ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '\.md$' | grep -q . \
-      && ! printf '%s\n' "$changed" | grep -Eq "$KNOWLEDGE_PATHS"; then
+      && ! printf '%s\n' "$changed" | grep -Eq "$KNOWLEDGE_PATHS" \
+      && ! printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
     code=false
   fi
   pattern=$(printf '%s' "$BENCH_PATHS" | tr -d '\n ')
@@ -109,6 +119,29 @@ if [ "$select_mode" != selected ] && [ "$select_mode" != full ]; then
   select_targets=
   select_filter=
   select_reason="full: unrecognized selector mode; conservative fallback to full suite"
+fi
+if [ "$EVENT" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
+  # The fast lane runs this selection instead of the ci-fast profile. Keep
+  # every ci-fast term and add the setup binary the profile leaves out.
+  fast_list=$(cd "$here/.." && sh "$here/ci-fast-targets.sh")
+  select_targets=$(printf '%s\n--test\nsetup' "$fast_list" | tr '\n' ' ')
+  raw=$(awk '
+    /^\[profile\.ci-fast\]$/ { in_profile = 1; next }
+    /^\[/ { in_profile = 0 }
+    in_profile && /default-filter *= *"""/ { grab = 1; next }
+    grab && /^"""/ { exit }
+    grab { printf "%s ", $0 }
+  ' "$here/../.config/nextest.toml")
+  select_filter=$(printf '%s' "$raw" | sed 's/)[[:space:]]*-[[:space:]]*test(/ | binary_id(langspan::setup)) - test(/')
+  case "$select_filter" in
+    *'binary_id(langspan::setup)'*) ;;
+    *)
+      echo "ci-changes.sh: could not add langspan::setup to the ci-fast filter" >&2
+      exit 1
+      ;;
+  esac
+  select_mode=selected
+  select_reason="selected ci-fast plus langspan::setup: the diff touches a setup skill source"
 fi
 
 echo "code=$code" >> "$GITHUB_OUTPUT"
