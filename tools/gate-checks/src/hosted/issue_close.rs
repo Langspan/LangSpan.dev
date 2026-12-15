@@ -1,3 +1,4 @@
+mod bodies;
 mod shell;
 
 use super::cla::pyval::{self, Outcome, get, str_of};
@@ -30,6 +31,15 @@ fn may_close(text: &str) -> bool {
     gh_word(&text) && crate::re!(r"(?i)close|\bapi\b").is_match(&text)
 }
 
+fn may_publish(text: &str) -> bool {
+    let text = text.replace("\\\n", "");
+    gh_word(&text)
+        && crate::re!(
+            r"(?i)close|\bapi\b|\bcomment\b|\breview\b|\bcreate\b|\bedit\b|body-file|--body"
+        )
+        .is_match(&text)
+}
+
 struct Close {
     repo: Option<String>,
     reason: String,
@@ -37,7 +47,7 @@ struct Close {
     issue: Option<String>,
 }
 
-type Values = BTreeMap<&'static str, Vec<String>>;
+type Values = BTreeMap<&'static str, Vec<shell::Word>>;
 
 fn close_flag(name: &str) -> Option<Option<&'static str>> {
     Some(match name {
@@ -64,10 +74,17 @@ fn any_flag(name: &str) -> Option<Option<&'static str>> {
     close_flag(name).or_else(|| api_flag(name))
 }
 
+fn kept(word: &shell::Word, text: &str) -> shell::Word {
+    shell::Word {
+        text: text.to_string(),
+        substitutes: word.substitutes,
+    }
+}
+
 fn options(
-    args: &[String],
+    args: &[shell::Word],
     table: fn(&str) -> Option<Option<&'static str>>,
-) -> (Values, Vec<String>) {
+) -> (Values, Vec<shell::Word>) {
     let mut values = Values::new();
     let mut words = Vec::new();
     let mut args = args.iter();
@@ -78,14 +95,14 @@ fn options(
         };
         let two: String = word.chars().take(2).collect();
         let (key, value) = if name.starts_with("--") && eq && table(name).is_some() {
-            (table(name), value.to_string())
+            (table(name), kept(word, value))
         } else if table(word).is_some() {
             (table(word), args.next().cloned().unwrap_or_default())
         } else if table(&two).is_some() && !word.starts_with("--") && word.chars().count() > 2 {
-            let rest = &word[two.len()..];
+            let rest = &word.text[two.len()..];
             (
                 table(&two),
-                rest.strip_prefix('=').unwrap_or(rest).to_string(),
+                kept(word, rest.strip_prefix('=').unwrap_or(rest)),
             )
         } else {
             if !word.starts_with('-') {
@@ -100,17 +117,15 @@ fn options(
     (values, words)
 }
 
-fn basename(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
+fn is_gh(word: &shell::Word) -> bool {
+    let name = word.rsplit('/').next().unwrap_or(word);
+    name.eq_ignore_ascii_case("gh") || name.eq_ignore_ascii_case("agent-gh")
 }
 
 fn closes(command: &str) -> Result<Vec<Close>, String> {
     let mut found = Vec::new();
     for segment in shell::segments(command)? {
-        let Some(at) = segment
-            .iter()
-            .position(|word| basename(word).to_lowercase() == "gh")
-        else {
+        let Some(at) = segment.iter().position(is_gh) else {
             continue;
         };
         let env_repo = segment[..at]
@@ -138,7 +153,9 @@ fn closes(command: &str) -> Result<Vec<Close>, String> {
 }
 
 fn last(values: &Values, key: &str) -> Option<String> {
-    values.get(key).and_then(|v| v.last()).cloned()
+    values
+        .get(key)
+        .and_then(|v| v.last().map(|w| w.text.clone()))
 }
 
 fn py_isdigit(text: &str) -> bool {
@@ -150,15 +167,15 @@ fn py_isdigit(text: &str) -> bool {
         })
 }
 
-fn close_args(args: &[String], global: &Values) -> Close {
+fn close_args(args: &[shell::Word], global: &Values) -> Close {
     let (values, words) = options(args, close_flag);
-    let issue = words.get(2).cloned().unwrap_or_default();
+    let issue = words.get(2).map(|w| w.text.clone()).unwrap_or_default();
     let url = crate::re!(r"^https?://[^/]+/([^/]+/[^/]+)/issues/(\d+)").captures(&issue);
     let repo = values
         .get("repo")
         .filter(|v| !v.is_empty())
         .or_else(|| global.get("repo").filter(|v| !v.is_empty()))
-        .and_then(|v| v.last().cloned());
+        .and_then(|v| v.last().map(|w| w.text.clone()));
     let bare = issue.trim_start_matches('#');
     let number = match &url {
         Some(found) => found.get(2).map(|m| m.as_str().to_string()),
@@ -173,13 +190,18 @@ fn close_args(args: &[String], global: &Values) -> Close {
         reason: last(&values, "reason").unwrap_or_default(),
         comment: values
             .get("comment")
-            .map(|v| v.join(" "))
+            .map(|v| {
+                v.iter()
+                    .map(|w| w.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
             .unwrap_or_default(),
         issue: number,
     }
 }
 
-fn api_close(values: &Values, words: &[String]) -> Option<Close> {
+fn api_close(values: &Values, words: &[shell::Word]) -> Option<Close> {
     let listed = values.get("field").cloned().unwrap_or_default();
     let mut fields: Vec<(String, String)> = Vec::new();
     for f in &listed {
@@ -195,7 +217,11 @@ fn api_close(values: &Values, words: &[String]) -> Option<Close> {
             .find(|(k, _)| k == key)
             .map_or("", |(_, v)| v.as_str())
     };
-    let text = listed.join(" ");
+    let text = listed
+        .iter()
+        .map(|word| word.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
     let graphql = words.first().is_some_and(|w| w == "graphql");
     let query = field("query");
     let unread: Vec<&str> = fields
@@ -573,6 +599,9 @@ fn guard(raw: &str) -> Res<()> {
         if may_close(raw) {
             return deny("the hook input is unreadable and may close an issue.");
         }
+        if may_publish(raw) {
+            return deny("the hook input is unreadable and may publish a body.");
+        }
         return Ok(());
     };
     let cwd = if pyval::truthy(&cwd) {
@@ -592,8 +621,10 @@ fn guard(raw: &str) -> Res<()> {
     let Value::String(command) = command else {
         return Ok(());
     };
+    let joined = command.replace("\\\n", "");
+    let stdin_bodies = shell::body_file_stdin(&joined);
     let command = shell::resolve_heredocs(&command);
-    if !may_close(&command) {
+    if !may_publish(&command) {
         return Ok(());
     }
     let seconds = deadline_seconds()?;
@@ -614,6 +645,27 @@ fn guard(raw: &str) -> Res<()> {
             ));
         }
     };
+    let cwd_text = match &cwd {
+        Value::String(text) => text.clone(),
+        _ => ".".to_string(),
+    };
+    let published = match bodies::publication(&command, &stdin_bodies, Path::new(&cwd_text)) {
+        Ok(published) => published,
+        Err(error) => {
+            return deny(format!(
+                "can't read the command ({error}); write the close as a plain command."
+            ));
+        }
+    };
+    match bodies::content_hits(&published, Path::new(&cwd_text)) {
+        Ok(hits) if hits.is_empty() => {}
+        Ok(hits) => return deny(hits.join(" ")),
+        Err(error) => {
+            return deny(format!(
+                "the content check could not read its blocklist ({error})."
+            ));
+        }
+    }
     let guard = Guard { cwd, deadline };
     let mut checked: HashSet<(Option<String>, String)> = HashSet::new();
     for close in &found {
@@ -647,6 +699,11 @@ fn guard(raw: &str) -> Res<()> {
             other => other?,
         }
         checked.insert(key);
+    }
+    if published.opaque {
+        return deny(
+            "can't read a body, title or comment this command would publish; pass it with --body or a readable --body-file.",
+        );
     }
     Ok(())
 }
@@ -728,5 +785,400 @@ mod tests {
         assert!(may_close("g\\\nh api x"));
         assert!(!may_close("ghost close"));
         assert!(!may_close("gh issue view 1"));
+    }
+
+    #[test]
+    fn a_bot_comment_with_a_session_link_is_refused_on_that_line() {
+        let link = format!("https://{}/code/session_{}", "claude.ai", "0123");
+        let command = format!("gh issue comment 9 --body 'ready\n{link}\n'");
+        let raw =
+            serde_json::json!({"tool_input": {"command": command}, "cwd": "/tmp"}).to_string();
+        match guard(&raw) {
+            Err(Stop::Deny(reason)) => {
+                assert!(reason.contains("comment:2: agent session link"), "{reason}");
+                assert!(!reason.contains(&link), "{reason}");
+            }
+            Err(Stop::Crash(error)) => panic!("crashed: {error}"),
+            Ok(()) => panic!("the session link was published"),
+        }
+    }
+
+    fn session_link() -> String {
+        format!("https://{}/code/session_{}", "claude.ai", "0123")
+    }
+
+    fn decide(command: &str, cwd: &str) -> Result<(), String> {
+        let raw = serde_json::json!({"tool_input": {"command": command}, "cwd": cwd}).to_string();
+        match guard(&raw) {
+            Ok(()) => Ok(()),
+            Err(Stop::Deny(reason)) => Err(reason),
+            Err(Stop::Crash(error)) => panic!("{command}: {error}"),
+        }
+    }
+
+    fn assert_allowed(command: &str) {
+        decide(command, "/tmp").unwrap_or_else(|reason| panic!("{command}: {reason}"));
+    }
+
+    fn assert_refused(command: &str, line: &str) {
+        let link = session_link();
+        let reason = decide(command, "/tmp").expect_err(command);
+        assert!(reason.contains(line), "{command}\n{reason}");
+        assert!(!reason.contains(&link), "{reason}");
+    }
+
+    #[test]
+    fn every_supported_body_input_is_checked_and_a_clean_write_is_allowed() {
+        let link = session_link();
+        for command in [
+            "gh issue comment 12 --body 'close soon'",
+            "gh pr review 4 --body 'looks fine'",
+            "gh pr create --title \"Close leaked fds\" --body 'It is fixed.'",
+            "gh pr create --title \"Close leaked fds\" --body-file - <<'EOF'\nIt's fixed.\nEOF",
+            "gh pr create --title \"Close stale sockets\" --body \"$(cat <<'EOF'\nAdds a \"grace period.\nEOF\n)\"",
+            "gh issue view 12",
+            "gh pr close 12",
+            "gh pr checkout 3",
+            "git status",
+            "gh api -X=GET repos/acme/widgets/issues/5 --input body.json",
+            "gh api graphql -f query='query($o:String!){ repository(owner:$o,name:\"r\"){ id } }' -f o=\"$(gh repo view --json owner -q .owner.login)\"",
+        ] {
+            assert_allowed(command);
+        }
+
+        let dir = std::env::temp_dir().join(format!("gh-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dirty = dir.join("dirty.txt");
+        let clean = dir.join("clean.txt");
+        let input = dir.join("body.json");
+        std::fs::write(&input, json!({"body": format!("ok\n{link}\n")}).to_string()).unwrap();
+        std::fs::write(&dirty, format!("ok\n{link}\n")).unwrap();
+        std::fs::write(&clean, "ok\n").unwrap();
+        let dirty = dirty.display().to_string();
+        let clean = clean.display().to_string();
+        assert_allowed(&format!("gh pr comment 3 --body-file '{clean}'"));
+        assert_refused(
+            &format!("gh pr edit 2 --body-file '{dirty}'"),
+            "body:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh pr comment 3 -F '{dirty}'"),
+            "comment:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh api --method POST --input '{}'", input.display()),
+            "body:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh api -X POST repos/a/b/issues/1/comments -F body=@{dirty}"),
+            "body:2: agent session link",
+        );
+
+        assert_refused(
+            &format!("gh issue comment 9 --body 'ready\n{link}\n'"),
+            "comment:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh issue comment 9 -b 'ready\n{link}'"),
+            "comment:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh issue comment 9 --body='{link}'"),
+            "comment:1: agent session link",
+        );
+        assert_refused(
+            &format!("gh pr comment 3 --body '{link}'"),
+            "comment:1: agent session link",
+        );
+        assert_refused(
+            &format!("gh pr review 4 --body 'looks fine\n{link}'"),
+            "review:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh pr review 4 -c -b 'looks fine\n{link}'"),
+            "review:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh pr create --title t --body 'ok\n{link}'"),
+            "body:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh issue create -t t -b '{link}'"),
+            "body:1: agent session link",
+        );
+        assert_refused(
+            &format!("gh issue edit 2 --body '{link}'"),
+            "body:1: agent session link",
+        );
+        assert_refused(
+            &format!("gh pr create -t 'ok\n{link}' -b ok"),
+            "title:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh issue comment 9 --body-file - <<'EOF'\nok\n{link}\nEOF\n"),
+            "comment:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh issue comment 9 --body \"$(cat <<'EOF'\nok\n{link}\nEOF\n)\""),
+            "comment:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh issue close 9 --comment 'ok\n{link}'"),
+            "comment:2: agent session link",
+        );
+        assert_refused(
+            &format!("gh pr close 9 --comment '{link}'"),
+            "comment:1: agent session link",
+        );
+        assert_refused(
+            &format!("gh api -X POST repos/a/b/issues/9/comments -f body='ok\n{link}'"),
+            "body:2: agent session link",
+        );
+        assert_refused(
+            &format!(
+                "gh api graphql -f query='mutation {{ addComment(input: {{body: \"{link}\"}}) {{ id }} }}'"
+            ),
+            "query:1: agent session link",
+        );
+        assert_refused(
+            &format!("gh issue comment 5 --body 'ok'\ngh pr review 8 --body 'ok\n{link}'"),
+            "review:2: agent session link",
+        );
+
+        let unread = decide("gh issue comment 1 --body \"$(cat notes.md)\"", "/tmp")
+            .expect_err("unreadable body");
+        assert!(unread.contains("can't read a body"), "{unread}");
+        let editor = decide("gh issue create -t t --editor", "/tmp").expect_err("editor");
+        assert!(editor.contains("can't read a body"), "{editor}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn magic_fields_graphql_variables_and_nested_bodies_are_checked() {
+        let link = session_link();
+        let dir = std::env::temp_dir().join(format!("gh-write-fields-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cwd = dir.to_str().unwrap();
+        std::fs::write(dir.join("notes"), format!("ok\n{link}\n")).unwrap();
+        std::fs::write(dir.join("clean"), "ok\n").unwrap();
+        std::fs::write(
+            dir.join("readq"),
+            format!("query {{ viewer {{ login }} }}\n{link}\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("mutfile"),
+            format!("mutation {{ addComment(input: {{body: \"x\"}}) {{ id }} }}\n{link}\n"),
+        )
+        .unwrap();
+
+        let allow = |command: &str| {
+            decide(command, cwd).unwrap_or_else(|reason| panic!("{command}: {reason}"));
+        };
+        let refuse = |command: &str, line: &str| {
+            let reason = decide(command, cwd).expect_err(command);
+            assert!(reason.contains(line), "{command}\n{reason}");
+            assert!(!reason.contains(&link), "{reason}");
+        };
+        let quiet = |command: &str| {
+            let found = bodies::publication(command, &[], Path::new(cwd))
+                .unwrap_or_else(|error| panic!("{command}: {error}"));
+            let hits = bodies::content_hits(&found, Path::new(cwd))
+                .unwrap_or_else(|error| panic!("{command}: {error}"));
+            assert!(!found.opaque, "{command}");
+            assert!(hits.is_empty(), "{command}\n{hits:?}");
+        };
+
+        refuse(
+            "gh api -X POST repos/a/b/issues/1/comments -F body=@notes",
+            "body:2: agent session link",
+        );
+        refuse(
+            "gh api -X POST repos/a/b/issues/1/comments -Fbody=@notes",
+            "body:2: agent session link",
+        );
+        allow("gh api -X POST repos/a/b/issues/1/comments -F body=@clean");
+        allow("gh api -X POST repos/a/b/issues/1/comments -f body=@notes");
+        allow("gh api -X POST repos/a/b/issues/1/comments -f body=@-");
+        allow("gh api -X POST repos/a/b/issues/1/comments -F body=@@notes");
+        allow("gh api -X POST repos/a/b/issues/1/comments -f body=@missing");
+        refuse(
+            &format!("gh api -X POST repos/a/b/issues/1/comments -F body='@@{link}'"),
+            "body:1: agent session link",
+        );
+        let stdin = decide("gh api -X POST repos/a/b/issues/1/comments -F body=@-", cwd)
+            .expect_err("stdin field");
+        assert!(stdin.contains("can't read a body"), "{stdin}");
+        assert!(!stdin.contains(&link), "{stdin}");
+        let missing = decide(
+            "gh api -X POST repos/a/b/issues/1/comments -F body=@missing",
+            cwd,
+        )
+        .expect_err("missing field file");
+        assert!(missing.contains("can't read a body"), "{missing}");
+
+        let query =
+            "mutation($b:String!){addComment(input:{subjectId:\"X\",body:$b}){clientMutationId}}";
+        refuse(
+            &format!("gh api graphql -f query='{query}' -f b='{link}'"),
+            "body:1: agent session link",
+        );
+        allow(&format!("gh api graphql -f query='{query}' -f b='ship it'"));
+        refuse(
+            &format!("gh api graphql -f query='{query}' -F b=@notes"),
+            "body:2: agent session link",
+        );
+        quiet(&format!("gh api graphql -f query='{query}' -F b=@clean"));
+        refuse(
+            "gh api graphql -F query=@mutfile",
+            "query:2: agent session link",
+        );
+        quiet("gh api graphql -F query=@readq");
+        for name in ["mutfile", "readq"] {
+            let query = std::fs::read_to_string(dir.join(name)).unwrap();
+            std::fs::write(
+                dir.join(format!("{name}.json")),
+                json!({ "query": query }).to_string(),
+            )
+            .unwrap();
+        }
+        refuse(
+            "gh api graphql --input mutfile.json",
+            "body:2: agent session link",
+        );
+        quiet("gh api graphql --input readq.json");
+        allow(&format!(
+            "gh api graphql -f query='query($b:String!){{ repository(owner:\"a\",name:$b){{ id }} }}' -f b='{link}'"
+        ));
+
+        refuse(
+            &format!("gh api repos/a/b/pulls/1/reviews -f body=ok -f 'comments[][body]={link}'"),
+            "body:1: agent session link",
+        );
+        allow("gh api repos/a/b/pulls/1/reviews -f body=ok -f 'comments[][body]=ship it'");
+        refuse(
+            &format!("gh api repos/a/b/issues/1/comments -f body=ok -f 'comments[][title]={link}'"),
+            "title:1: agent session link",
+        );
+        allow(&format!(
+            "gh api -X POST repos/a/b/issues/1/comments -f body=ok -f assignee='{link}'"
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn single_quoted_backticks_are_scanned_and_unquoted_substitution_is_unreadable() {
+        assert_allowed("gh issue comment 12 --body 'Fixed `foo`'");
+        assert_allowed("gh pr review 4 --body 'Check `bodies.rs`'");
+        assert_allowed("gh issue comment 12 --body 'cost is $(dollars)'");
+        assert_allowed("gh issue comment 9 --body-file - <<'EOF'\nCheck `bodies.rs`.\nEOF\n");
+        assert_allowed("gh issue comment 9 --body-file - <<EOF\nAll clean.\nEOF\n");
+        assert_refused(
+            &format!(
+                "gh issue comment 12 --body 'Fixed `foo`\n{link}'",
+                link = session_link()
+            ),
+            "comment:2: agent session link",
+        );
+
+        for command in [
+            "gh issue comment 9 --body $(cat dirty.md)",
+            "gh api -X POST repos/a/b/issues/1/comments -f body=$(cat dirty.md)",
+            "gh issue comment 9 --body-file - <<EOF\n$(cat dirty.md)\nEOF\n",
+            "gh issue comment 9 --body \"$(cat <<EOF\n$(cat dirty.md)\nEOF\n)\"",
+            "gh issue comment 9 --body \"$(cat <<'EOF'\nok\nEOF\n)$(cat dirty.md)\"",
+        ] {
+            let reason = decide(command, "/tmp").expect_err(command);
+            assert!(reason.contains("can't read a body"), "{command}\n{reason}");
+            assert!(!reason.contains("session_"), "{reason}");
+        }
+    }
+
+    #[test]
+    fn unreadable_graphql_queries_stay_opaque_without_a_literal_mutation() {
+        let cwd = Path::new("/tmp");
+        for command in [
+            "gh api graphql --input -",
+            "gh api graphql --input /dev/stdin",
+            "cat mut.json | gh api graphql --input -",
+            "gh api graphql -F query=@-",
+            "gh api graphql -f query=\"$(cat mut.graphql)\"",
+            "gh api graphql -f query=`cat mut.graphql`",
+            "gh api graphql -F query=@missing-d06c-query.graphql",
+        ] {
+            let found = bodies::publication(command, &shell::body_file_stdin(command), cwd)
+                .unwrap_or_else(|error| panic!("{command}: {error}"));
+            assert!(found.opaque, "{command}");
+        }
+        let readable = "gh api graphql -f query='query { viewer { login } }'";
+        let found = bodies::publication(readable, &[], cwd).unwrap();
+        assert!(!found.opaque, "{readable}");
+    }
+
+    #[test]
+    fn a_missing_comment_input_is_not_a_content_denial() {
+        assert_allowed("gh api repos/acme/widgets/issues/5/comments --input body.json");
+    }
+
+    #[test]
+    fn the_hook_forwards_every_publish_and_skips_reads() {
+        let dir = std::env::temp_dir().join(format!("gh-write-hook-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("scripts")).unwrap();
+        let log = dir.join("handed.log");
+        std::fs::write(
+            dir.join("scripts/gate-checks.sh"),
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nprintf probe\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        let hook = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.claude/hooks/issue-close.sh");
+        let run = |command: &str| {
+            let event = serde_json::json!({"tool_input": {"command": command}}).to_string();
+            let mut child = std::process::Command::new("bash")
+                .arg(&hook)
+                .env("CLAUDE_PROJECT_DIR", &dir)
+                .env("PATH", "/usr/bin:/bin")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            std::io::Write::write_all(&mut child.stdin.take().unwrap(), event.as_bytes()).unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success(), "{command}: {output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        for command in [
+            "git status",
+            "echo close the door",
+            "cargo test --api",
+            "gh issue view 12",
+            "gh run list",
+            "gh pr checkout 3",
+            "gh pr diff",
+        ] {
+            assert_eq!(run(command), "", "{command}");
+        }
+        assert!(!log.exists(), "a read reached gate-checks");
+        for command in [
+            "gh issue comment 1 --body ok",
+            "gh pr review 1 --body ok",
+            "gh pr create --title t --body ok",
+            "gh issue edit 1 --body ok",
+            "gh issue close 1",
+            "gh api repos/a/b/issues/1/comments -f body=ok",
+        ] {
+            assert_eq!(run(command), "probe", "{command}");
+        }
+        let handed = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(handed.lines().count(), 6, "{handed}");
+        assert!(handed.lines().all(|line| line == "issue-close"), "{handed}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

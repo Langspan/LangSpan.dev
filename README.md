@@ -91,7 +91,7 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 
 ## How it works
 
-- **Checks on the combined code.** Choose the command that must pass for your repository. Landing requires a passing check for the exact tree the agents' commits produce together. A change to that tree needs fresh evidence. [Checks and landing](docs/usage/checks-and-landing.md)
+- **Checks and landing.** Your check must pass on the exact combined tree. The repository’s GitHub hook checks bot issue, pull request, comment and review bodies before publication. [Checks and landing](docs/usage/checks-and-landing.md)
 - **Protection against conflicting edits.** Supported hooks hold a stale or overlapping write and tell the agent what to reread.
 - **Notices about dependent code.** A local source index alerts related sessions when function signatures, names or references change. It matches names, not resolved types.
 - **Session-owned commits and pull requests.** `langspan commit --mine` commits only the lines attributable to that session, and `langspan ship BRANCH COMMIT... --pr` pushes those commits to a pull-request branch and opens or updates its GitHub pull request without touching the shared checkout.

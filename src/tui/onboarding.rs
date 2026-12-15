@@ -34,7 +34,7 @@ pub(crate) enum Outcome {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(crate) struct Onboarding {
+pub struct Onboarding {
     pub(crate) tools: Vec<(usize, bool)>,
     pub(crate) selected: usize,
     pub(crate) reached: [u8; 5],
@@ -58,7 +58,7 @@ impl Onboarding {
         }
     }
 
-    fn chosen_ids(&self) -> Vec<usize> {
+    pub(crate) fn chosen_ids(&self) -> Vec<usize> {
         self.tools
             .iter()
             .filter(|(_, on)| *on)
