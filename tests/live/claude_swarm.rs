@@ -301,8 +301,7 @@ fn exercise(base: &Path, inside: bool) {
         "langspan swarm view"
     };
     lane.key(&[live, "Enter"]);
-    lane.see("Overview");
-    lane.key(&["0"]);
+    lane.see("Swarm control");
     lane.see("Start a swarm");
     lane.key(&["n"]);
     lane.see("Your settings");

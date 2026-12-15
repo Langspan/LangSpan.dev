@@ -105,30 +105,21 @@ pub(super) fn run<T>(
     body: impl FnOnce(&Path) -> Result<T, Error>,
 ) -> Result<T, Error> {
     let deadline = Instant::now() + GIT_BUDGET;
-    if check.log.is_none() {
-        return integrate::with_checkout(root, commit, deadline, body);
-    }
+    let key = check.log.as_ref().map(|_| {
+        crate::ids::wire_id(
+            "gate",
+            &[
+                &root.to_string_lossy(),
+                &target.workspace_id,
+                &target.remote,
+                &target.onto,
+            ],
+        )
+    });
     let state = fs::canonicalize(state_dir)?;
-    let cache = state.join("gate-checkouts");
-    local::private_directory(&cache)?;
-    let cache = cache.join(crate::ids::wire_id(
-        "gate",
-        &[
-            &root.to_string_lossy(),
-            &target.workspace_id,
-            &target.remote,
-            &target.onto,
-        ],
-    ));
-    local::private_directory(&cache)?;
-    let lock = local::private_file(&cache.join("lock"), true)?;
-    match lock.try_lock() {
-        Ok(()) => {}
-        Err(fs::TryLockError::WouldBlock) => {
-            return integrate::with_checkout(root, commit, deadline, body);
-        }
-        Err(fs::TryLockError::Error(error)) => return Err(error.into()),
-    }
+    let Some((cache, _lock)) = super::retention::before_build(&state, key.as_deref(), None)? else {
+        return integrate::with_checkout(root, commit, deadline, body);
+    };
     let (name, reused) = take_checkout(&cache, commit)?;
     let dir = cache.join(&name);
     prepare(root, &dir, &name, reused, commit, deadline)?;

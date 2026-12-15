@@ -98,6 +98,7 @@ fn failed_log(
             CheckResult::Inconclusive {} => {}
         }
     }
+    crate::checks::landing::retention::check_floor(state_dir, None)?;
     let (id, log) = gate_log::start(&latest, tree)?;
     let limit = std::time::Duration::from_secs(gate.timeout_s);
     let mut file = crate::fs::local::private_file(&log, true)?;

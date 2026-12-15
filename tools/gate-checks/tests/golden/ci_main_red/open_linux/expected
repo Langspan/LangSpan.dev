@@ -41,6 +41,6 @@ Could not read the log of Linux: gh stub: HTTP 404: no fixture api/repos_o_r_act
 
 Since the last green Linux run on main, [run 199](https://github.com/o/r/actions/runs/199) at `c0ffee0`: could not compare the commits: gh api repos/o/r/compare/c0ffee0000000000000000000000000000000002...c0ffee0000000000000000000000000000000003 exited 1: gh stub: HTTP 404: no fixture api/repos_o_r_compare_c0ffee0000000000000000000000000000000002___c0ffee0000000000000000000000000000000003
 
-Nothing is reverted automatically. Until this issue closes, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. This issue closes when Linux is green on main again.
+Nothing is reverted automatically. While this issue has the `main-red` label, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. When Linux is green again, landing resumes. Closing the incident requires a `Prevented-by: <test path, check or PR>` line.
 @@@@ summary
 Opened https://github.com/o/r/issues/7

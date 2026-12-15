@@ -90,8 +90,6 @@ impl Run {
 }
 
 fn still(run: &mut Run) {
-    run.frame(b"Overview");
-    run.send(b"0");
     run.frame(b"up to date");
     let settle = Instant::now() + Duration::from_millis(500);
     while Instant::now() < settle && terminal::readable(run.master(), Duration::from_millis(50)) {
@@ -130,10 +128,10 @@ fn still(run: &mut Run) {
         redraws.len()
     );
     run.send(b"?");
-    run.frame(b"Look closer");
+    run.frame(b"Swarm keys");
     run.drain();
     run.send(b"\x1b");
-    run.frame(b"watch a refusal happen");
+    run.frame(b"Start a swarm in tmux panes.");
     run.drain();
     run.send(b"q");
     let status = run.exit();
@@ -144,13 +142,11 @@ fn still(run: &mut Run) {
 }
 
 fn animated(run: &mut Run) {
-    run.frame(b"Overview");
-    run.send(b"0");
     run.frame(b"up to date");
     run.frame(b"\x1b[38;2;");
     run.send(b"?");
     let started = Instant::now();
-    run.frame(b"Look closer");
+    run.frame(b"Swarm keys");
     let elapsed = started.elapsed();
     assert!(
         elapsed < Duration::from_secs(2),
@@ -159,7 +155,7 @@ fn animated(run: &mut Run) {
     );
     run.drain();
     run.send(b"\x1b");
-    run.frame(b"watch a refusal happen");
+    run.frame(b"Start a swarm in tmux panes.");
     run.drain();
     run.send(b"q");
     let status = run.exit();
