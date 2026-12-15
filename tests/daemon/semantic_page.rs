@@ -102,6 +102,53 @@ fn the_daemon_summary_counts_a_paused_requester_as_waiting_until_release() {
 }
 
 #[test]
+fn the_daemon_counts_every_paused_requester_past_the_map_page() {
+    let f = indexed_fixture(OPTIONS);
+    let blocked = langspan_core::DASHBOARD_ITEMS / 2 + 1;
+    assert!(matches!(
+        f.call("holder", held_in("api.rs", "first")).outcome,
+        Outcome::Admitted { .. }
+    ));
+    for n in 0..blocked {
+        let id = format!("waiter-{n}");
+        assert!(matches!(
+            f.call(
+                &format!("new-{id}"),
+                Command::SessionRegister {
+                    session_id: id.clone(),
+                    workspace_id: "w".into(),
+                    parent: None,
+                    headless: false,
+                }
+            )
+            .outcome,
+            Outcome::Session { .. }
+        ));
+        assert!(matches!(
+            admit(&f, &format!("refused-{id}"), &id, "caller.rs"),
+            Outcome::SemanticConflict { .. }
+        ));
+    }
+    match f
+        .call(
+            "summary",
+            Command::StateSummary {
+                root: None,
+                from_ms: 0,
+            },
+        )
+        .outcome
+    {
+        Outcome::StateSummary { summary } => {
+            assert_eq!(summary.waiting, u32::try_from(blocked).unwrap(), "{summary:?}");
+        }
+        other => panic!("expected the summary, got {other:?}"),
+    }
+    let rows = semantic_rows(&f, "page");
+    assert!(rows.len() <= langspan_core::DASHBOARD_ITEMS / 2, "{rows:#?}");
+}
+
+#[test]
 fn an_older_live_refusal_survives_a_page_of_newer_obsolete_ones() {
     let f = indexed_fixture(OPTIONS);
     let root = f.root.join("workspace");

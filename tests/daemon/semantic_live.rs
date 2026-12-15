@@ -114,6 +114,21 @@ fn workspace(
     squeezed(&shown)
 }
 
+fn status_bar(f: &Fixture, root: &Path, home: &Path) -> String {
+    let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+    let output = support::in_home(&mut command, home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--state-dir")
+        .arg(support::socket_fits(f.state_dir()))
+        .args(["statusline", "--deadline-ms", "5000", "--root"])
+        .arg(root)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
 fn squeezed(text: &str) -> String {
     text.split_whitespace().collect()
 }
@@ -156,6 +171,8 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
         matches!(&summary, Outcome::StateSummary { summary } if (summary.active, summary.waiting) == (1, 1)),
         "{summary:?}"
     );
+    let bar = status_bar(&f, &root, &home);
+    assert!(bar.starts_with("◆ langspan  1 working · all clear"), "{bar}");
     for size in SIZES {
         let shown = workspace(
             &f,
@@ -193,6 +210,8 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
         .outcome,
         Outcome::Admitted { .. }
     ));
+    let bar = status_bar(&f, &root, &home);
+    assert!(bar.starts_with("◆ langspan  2 working · all clear"), "{bar}");
     for size in SIZES {
         let shown = workspace(
             &f,
