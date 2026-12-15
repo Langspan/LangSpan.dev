@@ -178,7 +178,7 @@ fn details(app: &App, id: usize, worker: &Worker, room: usize) -> Vec<Line<'stat
         });
         field("relation", format!("{}{owner}", edge.relation.label()));
         field("hops", "1".into());
-        field("retry_after_ms", "1200".into());
+        field("retry_after_ms", worker.retry_after_ms.to_string());
         if let Relation::Uses(_) = edge.relation {
             field("error", "SEMANTIC_CONFLICT · -32005".into());
         }

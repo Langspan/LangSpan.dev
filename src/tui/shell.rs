@@ -137,6 +137,10 @@ pub fn render(frame: &mut Frame, app: &App) {
         let height = progress::needs_you(frame, body, app, summary.needs_human);
         body = rows(body, height, body.height.saturating_sub(height));
     }
+    if let Some(text) = &app.data().notice {
+        let height = banner(frame, body, app, text);
+        body = rows(body, height, body.height.saturating_sub(height));
+    }
     let wide = screen.width >= 120;
     let content = drawer::content(body, app, wide);
     if app.layout == 0 {
@@ -151,6 +155,31 @@ pub fn render(frame: &mut Frame, app: &App) {
         map::render(frame, map_area, app);
     }
     drawer::render(frame, body, app, wide);
+}
+
+fn banner(frame: &mut Frame, body: Rect, app: &App, text: &str) -> u16 {
+    let room = usize::from(body.width.saturating_sub(2));
+    let mut lines = vec![String::new()];
+    for word in text.split(' ') {
+        let full = lines
+            .last()
+            .is_some_and(|row| !row.is_empty() && width(row) + 1 + width(word) > room);
+        if full {
+            lines.push(String::new());
+        }
+        if let Some(row) = lines.last_mut() {
+            if !row.is_empty() {
+                row.push(' ');
+            }
+            row.push_str(word);
+        }
+    }
+    let ink = app.palette.ink(Some(Color::Yellow));
+    for (y, row) in lines.iter().enumerate() {
+        let line = Line::from(vec![Span::styled("▌ ", ink), Span::raw(row.clone())]);
+        put(frame, body, y as u16, line);
+    }
+    lines.len() as u16 + 1
 }
 
 fn tabs(frame: &mut Frame, area: Rect, app: &App) {

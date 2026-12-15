@@ -658,7 +658,7 @@ impl Store {
         }
         let outcome = match original.route() {
             Route::Read => {
-                match decide(&self.state, prepared, request_id, now_ms).outcome {
+                match self.decide_admission(prepared, request_id, now_ms).0.outcome {
                     Outcome::Status {
                         mut state,
                         summary: Some(mut summary),

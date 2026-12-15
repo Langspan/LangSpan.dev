@@ -100,6 +100,7 @@ pub struct Worker {
     pub file: &'static str,
     pub symbol: Option<&'static str>,
     pub wait: Option<Wait>,
+    pub(crate) retry_after_ms: u64,
     pub switching_owner: bool,
     pub door: &'static str,
     pub blast_radius: &'static str,
@@ -160,6 +161,7 @@ pub struct Fixture {
     pub cap_percent: u8,
     pub tokens_per_min: usize,
     pub summary: StateSummary,
+    pub(crate) notice: Option<String>,
 }
 
 impl Fixture {
