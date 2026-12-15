@@ -431,6 +431,16 @@ mod tests {
         .unwrap();
     }
 
+    fn write_claude_plugin(home: &std::path::Path) {
+        let settings = home.join(".claude/settings.json");
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        std::fs::write(
+            settings,
+            "{\"enabledPlugins\":{\"langspan@langspan\":true}}\n",
+        )
+        .unwrap();
+    }
+
     #[test]
     fn grok_only_approval_stays_unconnected_until_its_hooks_are_written() {
         let base = scratch("only");
@@ -512,6 +522,36 @@ mod tests {
         assert!(!shown.contains("✓ 2 tools connected"), "{shown}");
         assert!(shown.contains("Claude Code was not saved."), "{shown}");
         assert!(!shown.contains("Grok Build was not saved."), "{shown}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn mixed_approval_keeps_grok_unconnected_when_only_claude_is_saved() {
+        let base = scratch("claude-saved");
+        let home = UserHome::new(Some(base.join("home"))).unwrap();
+        let state = base.join("state");
+        let chosen = [0usize, 2];
+        write_claude_plugin(&home.home);
+        assert!(!home.home.join(".grok/hooks/langspan.json").is_file());
+        let mut session = Session::open(None, [true, false, true, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let claude_saved = evidence(&home, &state, &chosen, true, None);
+        session.installed(
+            &claude_saved,
+            note_for(&claude_saved, &chosen, None, &home, None),
+        );
+        let shown = card(&session);
+        assert!(
+            shown.contains(&status("Claude Code", true, true)),
+            "{shown}"
+        );
+        assert!(
+            shown.contains(&status("Grok Build", false, false)),
+            "{shown}"
+        );
+        assert_eq!(claude_saved, vec![(0, 2), (2, 0)]);
+        assert!(!shown.contains("Claude Code was not saved."), "{shown}");
+        assert!(shown.contains("Grok Build was not saved."), "{shown}");
         let _ = std::fs::remove_dir_all(&base);
     }
 }
