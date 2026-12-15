@@ -365,6 +365,13 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
             &["wait_source"],
         );
     }
+    if !granted.has("swarm_headless") {
+        strip(
+            value,
+            |f| has_all(f, &["swarm_id", "members"]),
+            &["headless"],
+        );
+    }
     if !granted.has("swarm_observations") {
         strip(value, |f| has_all(f, &["kind", "since"]), &["wait_source"]);
         strip(
@@ -563,6 +570,7 @@ fn event_needs(event: &Event) -> Needs {
         E::SwarmEnded { end, .. } if end.reason != langspan_core::SwarmExitReason::ServerGone => {
             Needs::Capability("swarm_end")
         }
+        E::HeadlessMemberJoined { .. } => Needs::Capability("swarm_headless"),
         E::SwarmJoinObserved { .. } => Needs::Capability("swarm_observations"),
         E::SwarmPaneClosed { .. } => Needs::Capability("swarm_pane_watcher"),
         E::SwarmMemberExited { reason, .. } => exit_needs(*reason),
@@ -866,6 +874,7 @@ pub fn fits_with(granted: Capabilities, command: &Command) -> bool {
             step: langspan_core::SwarmStep::Unstarted { .. },
             ..
         } => granted.has("swarms") && granted.has("swarm_add"),
+        Command::SwarmHeadless { .. } => granted.has("swarms") && granted.has("swarm_headless"),
         Command::SwarmStart { .. }
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }

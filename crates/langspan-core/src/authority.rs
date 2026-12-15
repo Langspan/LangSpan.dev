@@ -37,6 +37,7 @@ pub fn authority(command: &Command) -> Authority {
         | Command::TaskUpdate { .. }
         | Command::SwarmEnd { .. }
         | Command::SwarmAdd { .. }
+        | Command::SwarmHeadless { .. }
         | Command::SwarmStart { .. }
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }

@@ -1,6 +1,14 @@
 import type { Event } from "./records.ts";
 import type { Stamp, SwarmEnd, SwarmExitReason, U64 } from "./values.ts";
 
+export interface HeadlessMemberJoined {
+  type: "headless_member_joined";
+  swarm_id: string;
+  session_id: string;
+  lead: boolean;
+  at: Stamp;
+}
+
 export interface SwarmMemberRequested {
   type: "swarm_member_requested";
   swarm_id: string;
@@ -55,7 +63,7 @@ export interface SwarmEnded {
   end: SwarmEnd;
 }
 
-type SwarmEvent = SwarmJoinObserved | SwarmMemberRequested | SwarmMemberUnstarted | SwarmMemberRebound | SwarmMemberExited | SwarmPaneClosed | SwarmEnded;
+type SwarmEvent = HeadlessMemberJoined | SwarmJoinObserved | SwarmMemberRequested | SwarmMemberUnstarted | SwarmMemberRebound | SwarmMemberExited | SwarmPaneClosed | SwarmEnded;
 
 export function isSwarmEvent<T extends SwarmEvent["type"]>(
   event: Event,
