@@ -4,6 +4,43 @@ use super::{FilePlan, Mode, Planned, ServicePlan, UserHome};
 use crate::install::{self as hooks, Vendor};
 use std::path::Path;
 
+pub(super) fn hook_file<'a>(
+    path: std::path::PathBuf,
+    remove: super::RemovePolicy,
+    plan: impl Fn(
+        Option<serde_json::Value>,
+    ) -> Result<(serde_json::Value, Option<String>), crate::Error>
+    + 'a,
+) -> Result<(FilePlan<'a>, Option<String>), crate::Error> {
+    let original = crate::fs::settings_file::read_bytes(&path)?;
+    let existing = hooks::parse_json(&path, original.as_deref())?;
+    let (planned, note) = plan(existing.clone()).map_err(|e| format!("{}: {e}", path.display()))?;
+    let target = path.clone();
+    let uninstall = matches!(remove, super::RemovePolicy::VendorHooks(_));
+    let replan = move |now: Option<&[u8]>| {
+        let existing = hooks::parse_json(&target, now)?;
+        if existing.is_none() && uninstall {
+            return Err(format!(
+                "{} was removed meanwhile; nothing to remove",
+                target.display()
+            )
+            .into());
+        }
+        let (planned, _) = plan(existing).map_err(|e| format!("{}: {e}", target.display()))?;
+        hooks::json_bytes(&planned)
+    };
+    Ok((
+        FilePlan {
+            path,
+            planned: Planned::Json(existing, planned, None),
+            original,
+            replan: Box::new(replan),
+            remove,
+        },
+        note,
+    ))
+}
+
 impl Mode {
     pub(super) fn applies(self) -> bool {
         matches!(self, Self::Apply | Self::ApplyInSetup | Self::GuideApply)

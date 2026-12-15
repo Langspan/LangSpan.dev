@@ -26,8 +26,6 @@ pub mod promote;
 mod quarantine;
 mod submission;
 
-pub(crate) use deferred::queued as queued_landings;
-
 use crate::{
     checks::{
         integrate::{self, Combination, ConflictFile, Merged, Ran, Rename},

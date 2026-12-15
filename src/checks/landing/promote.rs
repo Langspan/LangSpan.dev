@@ -66,7 +66,6 @@ use super::gate;
 use crate::{
     checks::integrate::{self, Merge, Wins},
     git,
-    person::value::gh,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -849,20 +848,11 @@ fn override_block(changes: &[(String, String)]) -> String {
 
 /// `gh` with `args`, its standard output, or what failed and what to do.
 fn call(gh: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, crate::Error> {
-    let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
-    match gh::run(
+    crate::git::github::call(
         gh,
         args,
         deadline.min(Instant::now() + deadline::call_limit()),
-        true,
-    )? {
-        (Some(0), out) => Ok(out),
-        (code, _) => Err(format!(
-            "gh {what} failed (exit {}); check that `gh auth status` passes and that this sign-in can write pull requests to the repository",
-            code.map_or("none".into(), |c| c.to_string())
-        )
-        .into()),
-    }
+    )
 }
 
 /// The heads of the merged pull requests that are in `head`'s history,
@@ -1193,11 +1183,9 @@ fn destination(
     }
     let url_key = format!("remote.{remote}.url");
     let url = git::output(root, &["config", "--get", &url_key], deadline, 4096).unwrap_or_default();
-    let repository = gh::repository(String::from_utf8_lossy(&url).trim()).ok_or_else(|| {
-        format!("{remote} is not a github.com remote; promote opens its pull request on GitHub through gh")
-    })?;
-    let gh = gh::find(std::env::var_os("PATH").as_deref())
-        .ok_or("promote needs the GitHub CLI, gh, on PATH and signed in (`gh auth login`); nothing was opened or merged")?;
+    let repository =
+        crate::git::github::require_repository(remote, &String::from_utf8_lossy(&url), "promote")?;
+    let gh = crate::git::github::require_cli("promote")?;
     Ok((into, repository, gh))
 }
 

@@ -61,4 +61,6 @@ pub mod daemon;
 
 pub mod mcp;
 
+pub mod tui;
+
 pub mod cli;

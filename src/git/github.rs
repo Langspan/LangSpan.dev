@@ -38,6 +38,36 @@ pub(crate) fn repository(url: &str) -> Option<String> {
     (valid(owner) && valid(name)).then(|| format!("{owner}/{name}"))
 }
 
+pub(crate) fn require_repository(remote: &str, url: &str, command: &str) -> Result<String, Error> {
+    repository(url.trim()).ok_or_else(|| {
+        format!(
+            "{remote} is not a github.com remote; {command} opens its pull request on GitHub through gh"
+        )
+        .into()
+    })
+}
+
+pub(crate) fn require_cli(command: &str) -> Result<PathBuf, Error> {
+    find(std::env::var_os("PATH").as_deref()).ok_or_else(|| {
+        format!(
+            "{command} needs the GitHub CLI, gh, on PATH and signed in (`gh auth login`); nothing was opened or merged"
+        )
+        .into()
+    })
+}
+
+pub(crate) fn call(gh: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, Error> {
+    let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
+    match run(gh, args, deadline, true)? {
+        (Some(0), out) => Ok(out),
+        (code, _) => Err(format!(
+            "gh {what} failed (exit {}); check that `gh auth status` passes and that this sign-in can write pull requests to the repository",
+            code.map_or("none".into(), |c| c.to_string())
+        )
+        .into()),
+    }
+}
+
 /// One `gh` run: its exit code and, when `answer` is set, its standard
 /// output; otherwise that output goes nowhere, unread. Standard input is
 /// closed, standard error is never read, and its process group is stopped at

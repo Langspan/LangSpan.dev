@@ -34,10 +34,11 @@ pub(super) fn no_step() {
 }
 
 pub(super) fn supported() -> bool {
+    let (min_w, min_h) = crate::tui::shell::MIN_SIZE;
     io::stdin().is_terminal()
         && io::stdout().is_terminal()
         && std::env::var("TERM").is_ok_and(|term| !term.is_empty() && term != "dumb")
-        && terminal::size().is_ok_and(|(w, h)| w >= 58 && h >= 14)
+        && terminal::size().is_ok_and(|(w, h)| w >= min_w && h >= min_h)
 }
 
 struct RawMode;
@@ -98,7 +99,7 @@ pub(super) fn menu(
             origin = frame.area().y;
             let color = brand::colors();
             let accent = if color {
-                Style::new().fg(Color::Rgb(216, 120, 89))
+                Style::new().fg(Color::Cyan)
             } else {
                 Style::new()
             };

@@ -15,7 +15,7 @@ langspan-windows = { path = "crates/langspan-windows" }
 
 [package]
 name = "langspan"
-version = "0.59.2"
+version = "0.61.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
@@ -31,6 +31,7 @@ langspan-core = { path = "crates/langspan-core" }
 langspan-graph = { path = "crates/langspan-graph" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+toml = { version = "=1.2.1", default-features = false, features = ["std", "parse", "serde"] }
 sha2 = { version = "=0.11.1", default-features = false }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 rmcp = { version = "=3.11.0", default-features = false, features = ["server", "macros", "transport-io"] }
@@ -187,11 +188,6 @@ unsafe_code = "forbid"
 [lints.clippy]
 dbg_macro = "deny"
 todo = "deny"
-
-# Issue #794: the Live view captured from two real Claude Code sessions; ignored.
-[[test]]
-name = "claude_live_view_scenes"
-path = "tests/live/claude_live_view_scenes.rs"
 
 # Issue #959: a stale whole-file write by Antigravity over a peer's commit is refused; ignored.
 [[test]]

@@ -206,13 +206,8 @@ A window with no data is empty, not zero: "No value yet" until the first
 
 ## Consequences
 
-- `langspan live` has a Value section (owner's request, 3 December 2026) that
-  draws the same answer as text, computed by the same function in the
-  terminal's own process for the repository it was started in. It has the
-  sections, charts and tables above, folded where the page folds them. A
-  chart's trend is said in words, as a least-squares slope, rather than drawn
-  as a dotted line.
-
+- The Value section added to `langspan live` in December 2026 has been
+  removed. Opening Live no longer starts a Value refresh for the repository.
 - An owner can see delivery, cost and the coordinator's own work on one page,
   with GitHub figures only after turning them on.
 - Trends reflect the whole process, not LangSpan alone. The controlled test

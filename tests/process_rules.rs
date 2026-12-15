@@ -319,7 +319,7 @@ fn an_unlisted_copied_code_marker_is_found() {
 fn copied_or_adapted_code_is_listed_in_notice_with_its_license() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let notice = read("NOTICE");
-    let self_owned_allowlist = ["src/dashboard/dashboard.html"];
+    let self_owned_allowlist: [&str; 0] = [];
     let files = tracked_code_files(root);
     assert!(
         files.len() > 100,

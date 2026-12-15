@@ -98,12 +98,9 @@ const STUBS: &[(&str, &[&str])] = &[
 const NOT_YET_CLEAN: &[(&str, &str)] = &[
     ("docs/concepts/land-and-promote.md", "banned"),
     ("docs/concepts/message-delivery.md", "banned"),
-    ("docs/concepts/shared-checkout.md", "banned"),
     ("docs/hosts/antigravity.md", "banned"),
     ("docs/hosts/claude-code.md", "banned"),
-    ("docs/hosts/codex.md", "banned"),
     ("docs/hosts/cursor.md", "banned"),
-    ("docs/hosts/hermes.md", "banned"),
     ("docs/reference/what-leaves-your-machine.md", "banned"),
     ("docs/troubleshooting.md", "banned"),
     ("docs/usage/automatic-peer-briefings.md", "banned"),
@@ -119,7 +116,6 @@ const NOT_YET_CLEAN: &[(&str, &str)] = &[
     ("docs/usage/start-the-coordinator.md", "banned"),
     ("docs/usage/the-coordination-report.md", "banned"),
     ("docs/usage/the-day-so-far.md", "banned"),
-    ("docs/usage/the-live-dashboard.md", "banned"),
     ("docs/usage/tokens-per-merged-change.md", "banned"),
     (
         "docs/usage/try-the-coordination-loop-with-the-cli.md",
@@ -1164,6 +1160,7 @@ fn page_set(root: &Path) -> BTreeSet<String> {
         "docs/install.md",
         "docs/quickstart.md",
         "docs/common-tasks.md",
+        "docs/wcp.md",
         "SECURITY.md",
     ]
     .into_iter()
@@ -1827,4 +1824,18 @@ fn docs_pipe_ends_the_command() {
         [&["status", "--json"]],
         "expected the command before the pipe"
     );
+}
+
+#[test]
+fn headless_reference_documents_the_stream_and_its_bounded_form() {
+    let reference = include_str!("../../docs/reference/cli.md");
+    for term in [
+        "watch --ndjson",
+        "--max-lines",
+        "status --json",
+        "summary",
+        "--width",
+    ] {
+        assert!(reference.contains(term), "CLI reference lacks {term}");
+    }
 }

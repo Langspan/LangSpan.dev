@@ -3,13 +3,13 @@ use super::{
     ClaudeSetup, UserHome, Vendor, brand, connection_changes, detect, display_name, host_files,
     plan_hosts, report, repository, verify,
 };
-use crate::cli::setup::{Guide, PlanResult, hermes_guide, inline, offer_dashboard};
+use crate::cli::setup::{Guide, PlanResult, hermes_guide, inline};
 use std::path::{Path, PathBuf};
 
-/// The setup guide. With `front_door`, what a bare `langspan` opens: the
-/// terminal interface on a machine where an agent is set up (by `langspan
-/// setup` or the Claude Code plugin), otherwise the setup guide, whose
-/// finished setup opens the interface instead of asking what to do next.
+/// The setup guide. With `front_door`, a large terminal opens the workspace
+/// (1 Progress and 2 Map), and first-run onboarding when no agent is set up.
+/// A small terminal still runs this guide. `langspan live` stays the old
+/// interface. `setup --interactive` still asks what to do next.
 pub fn interactive(home_option: Option<&String>, front_door: bool) -> Result<u8, crate::Error> {
     if front_door {
         let home = UserHome::new(home_option.map(PathBuf::from))?;
@@ -41,12 +41,8 @@ pub fn interactive(home_option: Option<&String>, front_door: bool) -> Result<u8,
                 _ => {}
             }
         }
-        let plugin = ClaudeSetup::inspect(&home).is_ok_and(|claude| claude.plugin);
-        let set_up = Vendor::ALL
-            .into_iter()
-            .any(|host| super::connected(host, &detect::inspect(host, &home, &state), plugin));
-        if set_up {
-            return crate::cli::live::run(&state);
+        if inline::supported() {
+            return crate::cli::setup::front::open(&home, &state);
         }
     }
     run(home_option, front_door).map_err(|error| brand::literal(error).into())
@@ -66,11 +62,11 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
     if !brand::room_for_mark() {
         brand::mark_line("Connect agents to this checkout.");
     } else {
-        brand::intro(!state.exists())?;
+        brand::heading("LangSpan setup");
         println!("Connect your coding agents to see who is working in this checkout.");
     }
     super::swarm_requirement(&state);
-    if let Some(result) = resume(&home, &state, root, &reports)? {
+    if let Some(result) = resume(&state, root, &reports)? {
         return Ok(result);
     }
     let mut labels = reports
@@ -168,12 +164,11 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
     if land {
         return crate::cli::live::run(&state);
     }
-    finish(&home, root, &state)
+    finish(root, &state)
 }
 
 /// Resume only receipts from the active checkout and the currently configured host.
 fn resume(
-    home: &UserHome,
     state: &Path,
     root: Option<&Path>,
     reports: &[(Vendor, detect::HostReport)],
@@ -222,10 +217,10 @@ fn resume(
                         return Ok(Some(0));
                     }
                 }
-                return finish(home, root, state).map(Some);
+                return finish(root, state).map(Some);
             }
             Some(1) => {}
-            Some(2) => return more(home, root, state).map(Some),
+            Some(2) => return more(root).map(Some),
             _ => return Ok(Some(0)),
         }
     }
@@ -273,23 +268,19 @@ fn connect(host: Vendor, root: Option<&Path>, state: &Path) -> Result<bool, crat
     }
 }
 
-fn finish(home: &UserHome, root: Option<&Path>, state: &Path) -> Result<u8, crate::Error> {
+fn finish(root: Option<&Path>, state: &Path) -> Result<u8, crate::Error> {
     inline::no_step();
     match inline::choice("Setup", &["Open LangSpan", "More actions", "Done"])? {
         Some(0) => crate::cli::live::run(state),
-        Some(1) => more(home, root, state),
+        Some(1) => more(root),
         _ => Ok(0),
     }
 }
 
-fn more(home: &UserHome, root: Option<&Path>, state: &Path) -> Result<u8, crate::Error> {
-    match inline::choice(
-        "More actions",
-        &["Open browser dashboard", "Review repository policy", "Done"],
-    )? {
-        Some(0) => offer_dashboard(home, state)?,
-        Some(1) if let Some(root) = root => repository::offer(root)?,
-        Some(1) => println!("Run langspan setup repository in a Git checkout."),
+fn more(root: Option<&Path>) -> Result<u8, crate::Error> {
+    match inline::choice("More actions", &["Review repository policy", "Done"])? {
+        Some(0) if let Some(root) = root => repository::offer(root)?,
+        Some(0) => println!("Run langspan setup repository in a Git checkout."),
         _ => {}
     }
     Ok(0)

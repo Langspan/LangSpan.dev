@@ -4,7 +4,7 @@
 task in a shared checkout.
 **Covers:** starting Claude Code and Codex in `tmux` panes,
 the control pane, the task ledger and stopping a swarm.
-Antigravity can also start as a lead or member. Native swarm acceptance is pending.
+Antigravity and Grok Build can also start as a lead or member. Native swarm acceptance is pending.
 
 A **swarm** is the group of agents you start together on one task. You pick one
 **lead** and up to three other agents (4 members at most). LangSpan opens each
@@ -24,12 +24,16 @@ hand stay coordinated as before.
   checkout path and review the LangSpan hooks in `/hooks`. The launcher
   asks Codex which hooks are active and trusted before opening panes.
   For Antigravity, install `agy` and enable the workspace hooks in
-  `.agents/hooks.json`.
+  `.agents/hooks.json`. For Grok Build, install `grok`, start it once, then
+  run `langspan install --hosts claude-code --apply`. That writes the native
+  Grok hooks to `~/.grok/hooks/langspan.json` (or under `GROK_HOME`). The
+  launcher checks that file for this coordinator's session-start hook before
+  opening panes and names the install command when it is missing.
 
 ## Start from your checkout
 
 In the terminal interface, select the **Start a swarm** row on the home screen
-(or press `n` or open the command palette) to pick the lead and other agents.
+(or press `n`) to pick the lead and other agents.
 Use the left and right arrows to choose zero to three other agents. Use
 the up and down arrows to select a role and Space to switch its host.
 Press Enter to start or Esc to cancel. The next start remembers your last
@@ -44,7 +48,36 @@ langspan swarm start --lead claude-code --with claude-code
 langspan swarm start --lead codex --with claude-code,codex
 # Trunk only (unreleased), pending native acceptance as of 6 December 2026
 langspan swarm start --lead antigravity --with claude-code
+# Unreleased, no live Grok swarm run yet as of 13 December 2026
+langspan swarm start --lead claude-code --with grok
 ```
+
+### Grok Build members
+
+The start screen lists Grok Build when `grok` is on `PATH`. LangSpan records
+Grok sessions as Claude Code ([ADR 0066](../adr/0066-grok-build-native-hooks.md),
+issue #1201), so the roster and control pane show a Grok member as a Claude
+Code session named `grok-N`. Each Grok pane starts `grok` with no arguments
+at the checkout, with `GROK_HOME` set to the Grok home the launcher checked.
+Grok picks its own session ID, so its first session-start hook joins the
+member named in its pane in the same way as a rejoin. The native Grok hook
+does not step aside for a project-level Claude Code hook, because Grok skips
+LangSpan's imported Claude hooks.
+
+What is verified: unit tests cover the launch command, the pane's
+`GROK_HOME`, the hook-file check (every event Grok supports must reach this
+coordinator, with the tool matcher this version writes) and the start-screen
+listing. A test runs the real native hook command in a checkout with a
+project Claude hook and a recorded pane, and the member joins and gets its
+brief. Known gap: messages sent to a Grok member's reserved session ID are
+not routed, and the lead gets no "joined as" notice when the member binds its
+own session ID. Reserved-ID routing covers Antigravity sessions only, and Grok
+sessions are recorded as Claude Code. Address a Grok member by the session ID
+the roster shows once it joins. Not yet verified: a live Grok swarm run, that
+Grok passes the pane's `LANGSPAN_SWARM`, `LANGSPAN_SWARM_MEMBER` and
+`TMUX_PANE` variables to its hooks, and the brief reaching Grok's first turn.
+Waiting flags for Grok panes are also unverified: Claude Code's extra waiting
+hooks come from `--settings`, which `grok` does not take.
 
 The launcher uses the workspace of the offered hosts' project hooks
 that run in this checkout. In a linked worktree, the inherited hook resolves
@@ -80,7 +113,7 @@ The start screen and `langspan swarm start` say what applies to your lead:
   The shell stays for `langspan` commands. Your Claude Code permissions decide
   any other command it runs. The mechanism is verified in Claude Code's print
   mode only, and its effect on MCP tools is unverified.
-- **Codex and Antigravity:** LangSpan can't remove the lead's edit and shell
+- **Codex, Antigravity and Grok Build:** LangSpan can't remove the lead's edit and shell
   tools. The start says so and names the refusal below, the only enforcement
   for these leads.
 

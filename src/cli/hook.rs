@@ -7,6 +7,8 @@ use langspan::hook::{antigravity, claude_code, codex, cursor, hermes};
 use langspan::install::Vendor;
 use std::{path::PathBuf, process::ExitCode};
 
+const GROK_RUNNER_INJECTED_HOOK_EVENT_ENV: &str = "GROK_HOOK_EVENT";
+
 pub(crate) fn hook(input: Vec<String>) -> ExitCode {
     if input
         .get(1)
@@ -57,8 +59,25 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             _ => None,
         }
         .ok_or(
-            "usage: langspan hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--workspace ID --root DIR]",
+            "usage: langspan hook claude-code|codex|cursor|antigravity|hermes [--event NAME] [--caller grok] [--workspace ID --root DIR]",
         )?;
+        let native_grok = match options.remove("--caller").as_deref() {
+            None => false,
+            Some("grok") if vendor == Vendor::ClaudeCode => true,
+            Some(_) => return Err("--caller takes grok on a claude-code hook".into()),
+        };
+        if vendor == Vendor::ClaudeCode
+            && !native_grok
+            && std::env::var_os(GROK_RUNNER_INJECTED_HOOK_EVENT_ENV)
+                .is_some_and(|event| !event.is_empty())
+        {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+            let _ = langspan::hook::read_stdin_until(deadline);
+            return Ok(0);
+        }
+        if native_grok && background_watcher {
+            return Err("--caller grok cannot run the between-steps watcher".into());
+        }
         let event = match (vendor.names_event(), options.remove("--event")) {
             (true, Some(event)) if vendor.hook_events().contains(&event.as_str()) => Some(event),
             (true, Some(event)) => {
@@ -110,6 +129,7 @@ pub(crate) fn hook(input: Vec<String>) -> ExitCode {
             root,
             vendor,
             user_level,
+            native_grok,
             ttl_ms: number(&mut options, "--ttl-ms", 30_000)?,
             budget: std::time::Duration::from_millis(number(&mut options, "--budget-ms", 1500)?),
             share_prompt: switch(&mut options, "--prompt-summary")?,
@@ -423,6 +443,7 @@ mod tests {
             root: PathBuf::new(),
             vendor: Vendor::ClaudeCode,
             user_level: true,
+            native_grok: false,
             ttl_ms: 30_000,
             budget: Duration::from_millis(budget_ms),
             share_prompt: false,

@@ -69,7 +69,7 @@ recent lines are matched.
 ## What a refused write says
 
 Each refusal names the file, the session that changed it and the next step.
-The following replies are from a run of a trunk build of 0.16.2 in which two
+The following replies are from a run of a development build of 0.16.2 in which two
 Claude Code sessions, A and B, change `src/session.rs`. The hook events were
 written by hand in Claude Code's event shape; no Claude Code process ran.
 
@@ -131,7 +131,7 @@ run either: the hook refuses it and names the landing command to run instead
 4. Ask each agent to run `langspan land` to put its commits on the integration
    branch. [Land and promote](land-and-promote.md) shows what happens next.
 
-To watch all sessions, run `langspan dashboard --open`
+To watch all sessions, run `langspan live`
 ([the live dashboard](../usage/the-live-dashboard.md)).
 
 ## Limits

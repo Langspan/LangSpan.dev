@@ -71,6 +71,14 @@ Protected verification is the reference implementations, contracts, golden vecto
 - **Human accountability.** Agent approval can't replace a required human review.
 - **Outcome-driven engineering.** Count accepted, released work, with abandoned attempts and costs.
 
+## Gates
+
+TWO-WAY means any change outside the ONE-WAY doors below.
+
+- **No approval for TWO-WAY work.** Replace a routine approval with a deterministic check that fails and tells the agent the fix: a type, a lint with fix text, a red-first test, a formal model or a hard-failing CI job. When a check triggers, the agent fixes it and never parks for a human click. A check that flags an added test, an exact count bump, a golden update or a TWO-WAY refactor and demands approval is a defect; make it name the fix.
+- **Human gates only for ONE-WAY doors and ambiguous product specs.** The doors are `.github/workflows/`; CODEOWNERS; rulesets; the test-integrity checker (`tools/gate-checks/src/hosted/test_integrity` and `test-integrity.yml`); `.langspan/promotion.json` and the paths its `hosted_policy` lists; secrets, auth, release credentials and environments; persisted schemas; breaking public or wire contracts; and irreversible destructive actions.
+- **No nagging.** Don't interrupt the owner for a reversible tactical choice: batch order, the next slice, a safe cleanup, a wording tweak, rebuildable local state or one finding at a time. Keep working on unblocked TWO-WAY tasks, and send ONE-WAY and product-intent questions as one short async list, each with a recommended default.
+
 ## Evidence
 
 - Every performance or cost number is measured, with hardware, version and sample size, or labeled **Target**.

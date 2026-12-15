@@ -10,6 +10,7 @@ use langspan_core::{Command, Outcome};
 use std::path::PathBuf;
 
 mod build_report;
+mod codex_trust;
 mod in_use;
 mod stale_copy;
 mod state_split;
@@ -34,6 +35,17 @@ pub fn doctor(
     json: bool,
 ) -> Result<u8, crate::Error> {
     Ok(report(&findings(state_dir, root, home)?, json))
+}
+
+pub(crate) fn codex_trust_problem(
+    home: &UserHome,
+    root: Option<&std::path::Path>,
+) -> Option<String> {
+    use crate::install::{self, Vendor};
+    let files = home.files(Vendor::Codex);
+    let settings = install::read(&files.hooks).ok()??;
+    let ours = |hook: &serde_json::Value| install::is_user_managed_for(Vendor::Codex, hook);
+    codex_trust::problem(&files.hooks, &files.mcp, root, &settings, ours)
 }
 
 /// Preview or safely restore working copies that lack lines `HEAD` gained,
@@ -194,7 +206,7 @@ pub fn findings(
                     Ok(None) => (Vec::new(), Vec::new(), Vec::new()),
                     Ok(Some(settings)) => {
                         let ours = |hook: &serde_json::Value| install::is_managed_for(vendor, hook);
-                        for problem in project_group_findings(vendor, &settings, &path) {
+                        for problem in project_hook_findings(vendor, &settings, &path, root, home) {
                             note(false, problem);
                         }
                         (
@@ -366,10 +378,14 @@ pub fn findings(
             note(ok, text);
         }
     }
-    let user_level = user_level_findings(state_dir, home, in_use.as_ref(), &mut binaries)?;
+    if std::env::var_os("GROK_HOOK_EVENT").is_some_and(|event| !event.is_empty()) {
+        note(true, "warning: GROK_HOOK_EVENT is set. Unset it before starting Claude Code so LangSpan's hooks can run.".into());
+    }
+    let user_level = user_level_findings(state_dir, root, home, in_use.as_ref(), &mut binaries)?;
     for (ok, text) in user_level
         .into_iter()
         .chain(hermes_finding(state_dir, home))
+        .chain(grok_findings(home))
         .chain(state_split::finding(home))
     {
         note(ok, text);
@@ -917,6 +933,48 @@ fn version_findings(
     findings
 }
 
+fn grok_findings(home: &UserHome) -> Vec<(bool, String)> {
+    use crate::install::{self, Vendor, grok};
+    let Some(dir) = grok::home(&home.home, home.env_path("GROK_HOME")) else {
+        return Vec::new();
+    };
+    let path = grok::hooks_path(&dir);
+    let location = path.display();
+    let native = match install::read(&path) {
+        Ok(Some(settings))
+            if install::missing_events(Vendor::ClaudeCode, &settings, grok::managed)
+                .into_iter()
+                .all(|event| !grok::supports_event(event)) =>
+        {
+            (true, format!("grok: LangSpan's hooks are in {location}"))
+        }
+        Ok(_) => (
+            false,
+            format!("grok: LangSpan's hooks are not in {location}; run langspan install --apply"),
+        ),
+        Err(error) => (false, format!("grok: {error}")),
+    };
+    std::iter::once(native)
+        .chain(
+            grok::import_finding(
+                &home.files(Vendor::ClaudeCode).hooks,
+                &dir,
+                home.env_value("GROK_CLAUDE_HOOKS_ENABLED").as_deref(),
+            )
+            .map(|(off, text)| {
+                (
+                    true,
+                    if off {
+                        text
+                    } else {
+                        format!("warning: {text}")
+                    },
+                )
+            }),
+        )
+        .collect()
+}
+
 /// The Hermes agent's install, when its profile holds LangSpan's block
 /// (ADR 0053). It is not in `Vendor::ALL`, so only this reports it.
 fn hermes_finding(state_dir: &std::path::Path, home: &UserHome) -> Option<(bool, String)> {
@@ -981,6 +1039,7 @@ fn default_state_dir_finding(
 
 fn user_level_findings(
     state_dir: &std::path::Path,
+    root: Option<&std::path::Path>,
     home: &UserHome,
     in_use: Option<&InUse>,
     binaries: &mut Vec<(String, PathBuf)>,
@@ -1023,6 +1082,12 @@ fn user_level_findings(
                 Ok(Some(settings)) => {
                     let ours =
                         |hook: &serde_json::Value| install::is_user_managed_for(vendor, hook);
+                    if vendor == Vendor::Codex
+                        && let Some(problem) =
+                            codex_trust::problem(&files.hooks, &files.mcp, root, &settings, ours)
+                    {
+                        findings.push((false, problem));
+                    }
                     if let Some(problem) = switched_off_finding(vendor, &files.hooks, &settings) {
                         findings.push((false, problem));
                     }
@@ -1129,15 +1194,10 @@ fn user_level_findings(
                 findings.push((
                     problems.is_empty(),
                     format!(
-                        "{name}: user-level hooks installed in {} for {} event(s), state directory {}{problems}{}",
+                        "{name}: user-level hooks installed in {} for {} event(s), state directory {}{problems}.",
                         files.hooks.display(),
                         hooks.len(),
                         first.state_dir.display(),
-                        if vendor == Vendor::Codex {
-                            ". Codex runs them only after you review and trust them with /hooks."
-                        } else {
-                            "."
-                        }
                     ),
                 ));
             }
@@ -1173,13 +1233,24 @@ fn user_level_findings(
     Ok(findings)
 }
 
-fn project_group_findings(
+fn project_hook_findings(
     vendor: crate::install::Vendor,
     settings: &serde_json::Value,
     path: &std::path::Path,
+    root: &std::path::Path,
+    home: &UserHome,
 ) -> Vec<String> {
     use crate::install::{self, Vendor};
     let mut findings = Vec::new();
+    if vendor == Vendor::Codex {
+        findings.extend(codex_trust::problem(
+            path,
+            &home.files(vendor).mcp,
+            Some(root),
+            settings,
+            |hook| install::is_managed_for(vendor, hook),
+        ));
+    }
     let table = vendor.installed_table(settings);
     if vendor == Vendor::Antigravity
         && table == install::ANTIGRAVITY_HOOK_NAME

@@ -270,30 +270,56 @@ fn drive_inline(
 }
 
 #[test]
-fn a_color_terminal_can_show_the_static_brand_mark_and_quit_without_writing() {
+fn more_actions_leaves_the_browser_closed() {
+    let home = support::scratch_dir("ls-menu");
+    fs::create_dir(home.join(".claude")).unwrap();
+    fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let receipt = home.join("opened");
+    support::write_executable(home.join(opener), "#!/bin/sh\n: > \"$HOME/opened\"\n");
+    let mut command = inline_terminal(&home, &home, env!("CARGO_BIN_EXE_langspan"), "xterm");
+    command
+        .env("PATH", &home)
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["setup", "--interactive", "--home"])
+        .arg(&home);
+    let shown = drive_inline(
+        command,
+        32,
+        &[("review", " \r"), ("Open LangSpan", "j\r"), ("policy", "q")],
+        0,
+    );
+    assert!(!receipt.exists());
+    fs::remove_dir_all(home).unwrap();
+    assert!(!shown.to_lowercase().contains("browser"), "{shown}");
+    assert!(!shown.contains("dashboard_ready"), "{shown}");
+}
+
+#[test]
+fn color_setup_shows_the_heading_and_quits_without_writing() {
     let base = Base::new();
     let before = base.snapshot();
     let shown = terminal_output(&base, &["setup", "--interactive"], "q\n", true, true);
     let (intro, _) = shown.split_once("Connected agents").expect(&shown);
-    assert!(intro.contains("\x1b[38;2;136;16;40m"), "{shown}");
-    assert!(!intro.contains("\x1b[38;2;216;120;89m"), "{shown}");
-    assert!(intro.contains("Resting"), "{shown}");
-    assert_eq!(
-        intro
-            .lines()
-            .filter(|line| line.chars().any(|c| "▀▄█".contains(c)))
-            .count(),
-        5
-    );
+    assert!(intro.contains("\x1b[1mLangSpan setup\x1b[0m"), "{shown}");
+    assert!(!intro.chars().any(|c| "▀▄█".contains(c)), "{shown}");
     assert_eq!(base.snapshot(), before);
 }
 
 #[test]
-fn a_monochrome_terminal_shows_the_mark_without_color_codes() {
+fn a_monochrome_terminal_shows_the_setup_heading_without_color_codes() {
     let base = Base::new();
     let shown = guide(&base, "q\n", true);
-    assert!(shown.contains("▄█████▄▄█████▀█▄"), "{shown}");
-    assert!(shown.contains("Resting"), "{shown}");
+    assert!(shown.contains("LangSpan setup"), "{shown}");
     assert!(!shown.contains('\x1b'), "{shown}");
 }
 
@@ -567,127 +593,8 @@ fn inline_terminal(
     command
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum DashboardOffer {
-    Decline,
-    ExplicitHome,
-    InheritedHome,
-}
-
-fn dashboard_offer(offer: DashboardOffer) {
-    use std::path::Path;
-
-    let base = Base::new();
-    let home = base.home();
-    let config = base.0.join("claude config");
-    fs::create_dir(&config).unwrap();
-    let explicit = offer != DashboardOffer::InheritedHome;
-    let settings = if explicit {
-        home.join(".claude")
-    } else {
-        config.clone()
-    };
-    fs::write(
-        settings.join("settings.json"),
-        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
-    )
-    .unwrap();
-
-    let opener = base.0.join(if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    });
-    support::write_executable(
-        &opener,
-        r#"#!/bin/sh
-printf '%s\n' "$PPID" "$HOME" "${CLAUDE_CONFIG_DIR-unset}" "$1" > opened
-kill -INT "$PPID"
-"#,
-    );
-
-    let decline = offer == DashboardOffer::Decline;
-    let steps = [
-        ("review", " \r"),
-        ("Open LangSpan", "j\r"),
-        ("browser", "\r"),
-        (
-            "Open the local dashboard now?",
-            if decline { "n\n" } else { "yes\n" },
-        ),
-    ];
-    let mut command = inline_terminal(&home, &base.0, "/bin/sh", "xterm-256color");
-    let binary = env!("CARGO_BIN_EXE_langspan");
-    command
-        .env("CLAUDE_CONFIG_DIR", &config)
-        .env("LANGSPAN_NO_ANIMATION", "1")
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args([
-            "-c",
-            r#"echo $$ > setup.pid; PATH="$PWD" exec "$@""#,
-            "setup",
-            binary,
-            "setup",
-            "--interactive",
-        ]);
-    if explicit {
-        command
-            .env("HOME", &base.0)
-            .env("XDG_STATE_HOME", base.0.join("other state"))
-            .arg("--home")
-            .arg(&home);
-    }
-    let dashboard_port = fs::File::open(binary).unwrap();
-    dashboard_port.lock().unwrap();
-    let expected_status = if decline { 0 } else { -Signal::INT.as_raw() };
-    let shown = drive_inline(command, 32, &steps, expected_status);
-    let receipt = base.0.join("opened");
-    if decline {
-        assert!(!receipt.exists());
-        assert!(!shown.contains("dashboard_ready"));
-        return;
-    }
-    let opened = fs::read_to_string(receipt).unwrap();
-    let fields: Vec<_> = opened.lines().collect();
-    let [pid, observed_home, observed_config, redirect] = fields[..] else {
-        panic!("unexpected browser opener arguments and environment: {opened:?}");
-    };
-    assert_eq!(
-        pid,
-        fs::read_to_string(base.0.join("setup.pid")).unwrap().trim()
-    );
-    assert_eq!(Path::new(observed_home), home);
-    assert_eq!(
-        observed_config,
-        if explicit {
-            "unset"
-        } else {
-            config.to_str().unwrap()
-        }
-    );
-    assert_eq!(
-        Path::new(redirect).parent().unwrap(),
-        home.join(".local/state/langspan")
-    );
-}
-
 #[test]
-fn dashboard_handoff_decline_leaves_the_browser_closed() {
-    dashboard_offer(DashboardOffer::Decline);
-}
-
-#[test]
-fn dashboard_handoff_keeps_the_pid_and_uses_the_explicit_home_until_sigint() {
-    dashboard_offer(DashboardOffer::ExplicitHome);
-}
-
-#[test]
-fn dashboard_handoff_keeps_the_pid_and_inherited_environment_until_sigint() {
-    dashboard_offer(DashboardOffer::InheritedHome);
-}
-
-#[test]
-fn compact_setup_keeps_the_resting_word() {
+fn compact_setup_names_the_next_step_on_one_line() {
     let base = Base::new();
     let shown = run_at_size(
         &base.home(),
@@ -701,12 +608,15 @@ fn compact_setup_keeps_the_resting_word() {
         .lines()
         .find(|line| line.contains("LangSpan"))
         .unwrap();
-    assert!(header.contains("Resting"), "{header}");
+    assert!(
+        header.contains("Connect agents to this checkout."),
+        "{header}"
+    );
     assert!(header.chars().count() <= 58, "{header}");
 }
 
 #[test]
-fn text_only_setup_keeps_the_resting_word() {
+fn text_only_setup_shows_the_setup_heading() {
     let base = Base::new();
     let shown = run_at_size(
         &base.home(),
@@ -720,7 +630,7 @@ fn text_only_setup_keeps_the_resting_word() {
         .lines()
         .find(|line| line.contains("LangSpan"))
         .unwrap();
-    assert!(header.contains("Resting"), "{header}");
+    assert!(header.contains("LangSpan setup"), "{header}");
 }
 
 #[test]
@@ -773,7 +683,11 @@ fn bare_langspan_lands_in_the_interface_after_the_guide() {
         &base.home(),
         &base.0,
         &[],
-        &[("review", "\r"), ("continue", "\r"), (INTERFACE, "q")],
+        &[
+            ("Found your AI tools", "\r"),
+            ("Open workspace", "\r"),
+            ("1 Progress", "q"),
+        ],
     );
     assert!(
         base.home().join(".claude/settings.json").is_file(),
@@ -782,6 +696,8 @@ fn bare_langspan_lands_in_the_interface_after_the_guide() {
     let (guide, interface) = shown.split_once(INTERFACE).expect(&shown);
     assert!(!guide.contains("More actions"), "{shown}");
     assert!(interface.contains("LangSpan"), "{shown}");
+    assert!(interface.contains("1 Progress"), "{shown}");
+    assert!(interface.contains("2 Map"), "{shown}");
 }
 
 #[test]
@@ -798,9 +714,10 @@ fn bare_langspan_opens_the_interface_once_an_agent_is_set_up() {
     };
     let before = setup();
     let shown = inline_run(&base.home(), &base.0, &[], &[(INTERFACE, "q")]);
-    let (guide, _) = shown.split_once(INTERFACE).expect(&shown);
+    let (guide, interface) = shown.split_once(INTERFACE).expect(&shown);
     assert!(!guide.contains("Choose agents"), "{shown}");
     assert!(!guide.contains("Review changes"), "{shown}");
+    assert!(interface.contains("1 Progress"), "{shown}");
     assert_eq!(setup(), before);
     let setup = native_guide(&base, &[("Choose agents", "q")]);
     assert!(!setup.contains(INTERFACE), "{setup}");
@@ -815,8 +732,9 @@ fn bare_langspan_opens_the_interface_when_the_claude_plugin_is_enabled() {
     )
     .unwrap();
     let shown = inline_run(&base.home(), &base.0, &[], &[(INTERFACE, "q")]);
-    let (guide, _) = shown.split_once(INTERFACE).expect(&shown);
+    let (guide, interface) = shown.split_once(INTERFACE).expect(&shown);
     assert!(!guide.contains("Choose agents"), "{shown}");
+    assert!(interface.contains("1 Progress"), "{shown}");
     assert_eq!(
         fs::read_to_string(base.home().join(".claude/settings.json")).unwrap(),
         r#"{"enabledPlugins":{"langspan@langspan":true}}"#
@@ -831,8 +749,17 @@ fn bare_langspan_runs_the_guide_when_the_claude_plugin_is_turned_off() {
         r#"{"enabledPlugins":{"langspan@langspan":false}}"#,
     )
     .unwrap();
-    let shown = inline_run(&base.home(), &base.0, &[], &[("Choose agents", "q")]);
+    let shown = terminal_output(&base, &[], "q\n", true, false);
+    assert!(shown.contains("Choose agents"), "{shown}");
     assert!(!shown.contains(INTERFACE), "{shown}");
+    let bare = inline_run(&base.home(), &base.0, &[], &[("Found your AI tools", "q")]);
+    assert!(bare.contains("Found your AI tools"), "{bare}");
+    assert!(bare.contains(INTERFACE), "{bare}");
+    assert!(!bare.contains("Choose agents"), "{bare}");
+    assert_eq!(
+        fs::read_to_string(base.home().join(".claude/settings.json")).unwrap(),
+        r#"{"enabledPlugins":{"langspan@langspan":false}}"#
+    );
 }
 
 #[test]
@@ -852,8 +779,17 @@ fn bare_langspan_runs_the_guide_when_the_saved_settings_name_a_missing_langspan(
         fs::write(&path, text.replace(exe, "/nonexistent/langspan")).unwrap();
     }
     assert!(moved > 0, "the settings do not name {exe}");
+    let bare = inline_run(&base.home(), &base.0, &[], &[("Found your AI tools", "q")]);
+    assert!(bare.contains("Found your AI tools"), "{bare}");
+    assert!(bare.contains(INTERFACE), "{bare}");
+    assert!(!bare.contains("Choose agents"), "{bare}");
+    assert!(
+        fs::read_to_string(base.home().join(".claude/settings.json"))
+            .unwrap()
+            .contains("/nonexistent/langspan")
+    );
     // The menu places each word on its own, so wait for the label's last: "Needs update".
-    let shown = inline_run(&base.home(), &base.0, &[], &[("update", "q")]);
+    let shown = native_guide(&base, &[("update", "q")]);
     assert!(shown.contains("Choose agents"), "{shown}");
     assert!(!shown.contains(INTERFACE), "{shown}");
 }
@@ -876,13 +812,12 @@ fn bare_langspan_runs_the_guide_when_the_settings_are_another_coordinators() {
         None,
     );
     assert!(installed.status.success(), "{}", text(&installed));
-    let shown = inline_run(
-        &base.home(),
-        &base.0,
-        &[],
-        // The last word of "Uses another coordinator".
-        &[("coordinator", "q")],
-    );
+    let bare = inline_run(&base.home(), &base.0, &[], &[("Found your AI tools", "q")]);
+    assert!(bare.contains("Found your AI tools"), "{bare}");
+    assert!(bare.contains(INTERFACE), "{bare}");
+    assert!(!bare.contains("Choose agents"), "{bare}");
+    // The last word of "Uses another coordinator".
+    let shown = native_guide(&base, &[("coordinator", "q")]);
     assert!(shown.contains("Choose agents"), "{shown}");
     assert!(!shown.contains(INTERFACE), "{shown}");
 }

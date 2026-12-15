@@ -1,0 +1,28 @@
+use super::brand;
+use std::io::{BufRead, IsTerminal, Read, Write};
+use std::path::Path;
+
+/// Ask a yes-or-no question; only "y" or "yes" on a line of its own is yes.
+fn confirm(question: &str) -> Result<bool, crate::Error> {
+    print!("{question}");
+    std::io::stdout().flush()?;
+    let mut choice = String::new();
+    std::io::stdin().lock().take(256).read_line(&mut choice)?;
+    Ok(choice.len() < 256
+        && choice.ends_with('\n')
+        && matches!(choice.trim().to_ascii_lowercase().as_str(), "y" | "yes"))
+}
+
+/// The typed guide's last step: the terminal interface, in the terminal setup ran in.
+pub(super) fn offer_live(state: &Path) -> Result<(), crate::Error> {
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Ok(());
+    }
+    brand::heading("Watch your agents");
+    println!("LangSpan shows each agent's work, and what it held, in this terminal.");
+    println!("Press q to come back to the shell. Run langspan to open it again.");
+    if confirm("Open LangSpan now? [y/N] ")? {
+        crate::cli::live::run(state)?;
+    }
+    Ok(())
+}

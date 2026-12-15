@@ -70,6 +70,8 @@ mod compact;
 mod head;
 pub mod index_file;
 mod query;
+#[cfg(test)]
+mod semantic;
 mod write;
 
 pub use head::InflightRow;
@@ -331,6 +333,8 @@ impl Index {
 
 #[cfg(test)]
 mod review_regressions {
+    mod semantic;
+
     use super::*;
     use super::{head::*, query::*, write::*};
     use langspan_core::{GraphCoverage, SymbolRef};
@@ -1390,6 +1394,75 @@ mod review_regressions {
         let mut method = index.symbol("w", "status", 10).unwrap().remove(0);
         index.add_detail("w", &mut method).unwrap();
         assert_eq!(method.callers.unwrap().sites, ["src/status.rs:4"]);
+    }
+
+    #[test]
+    fn an_index_from_an_older_extractor_reparses_unchanged_sources_without_notices() {
+        let (dir, mut index) = setup("extractor-upgrade");
+        let fixture = [
+            (
+                "src/store.rs",
+                "pub(crate) fn inside(a: u8) -> u8 { a }\npub fn open(a: u8) {}\n",
+            ),
+            (
+                "src/lib.py",
+                "def outer():\n    def inner():\n        pass\n",
+            ),
+            ("README.md", "# store\n"),
+        ];
+        pass(&dir, &mut index, &fixture);
+        index
+            .connection
+            .execute_batch(
+                "UPDATE symbols SET exported = 1;
+                 INSERT INTO baselines(workspace_id, path, name, kind, signature)
+                    VALUES ('w', 'src/lib.py', 'inner', 'function', 'def inner()');
+                 DROP TABLE IF EXISTS extractor;",
+            )
+            .unwrap();
+        drop(index);
+        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
+        let notices = pass(&dir, &mut index, &fixture);
+        assert!(notices.is_empty(), "{notices:?}");
+        let flags = |index: &Index| -> Vec<(String, bool)> {
+            index
+                .query_all(
+                    "SELECT name, exported FROM symbols ORDER BY name",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap()
+        };
+        let row = |name: &str, exported| (name.to_owned(), exported);
+        assert_eq!(
+            flags(&index),
+            [
+                row("inner", false),
+                row("inside", true),
+                row("open", true),
+                row("outer", true),
+            ]
+        );
+        let baselines: Vec<String> = index
+            .query_all(
+                "SELECT name FROM baselines WHERE path = 'src/lib.py' ORDER BY name",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(baselines, ["outer"]);
+        drop(index);
+        let mut index = Index::open(&dir.0.join("graph.sqlite3")).unwrap();
+        index
+            .connection
+            .execute("UPDATE symbols SET exported = 1 WHERE name = 'inner'", [])
+            .unwrap();
+        pass(&dir, &mut index, &fixture);
+        assert_eq!(
+            flags(&index)[0],
+            row("inner", true),
+            "a current index is not parsed again"
+        );
     }
 
     #[test]

@@ -41,6 +41,92 @@ pub(crate) fn resolve_workspace(
     resolve_event_workspace(config, cwd, deadline, None)
 }
 
+pub(crate) fn resolve_swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
+    if cfg!(windows) {
+        return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055). On native Windows, start each agent by hand.".into());
+    }
+    let cwd = std::env::current_dir()?;
+    resolve_swarm_workspace_at(state, &cwd)
+}
+
+pub(crate) fn resolve_swarm_workspace_at(state: &Path, cwd: &Path) -> Result<Config, crate::Error> {
+    if cfg!(windows) {
+        return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055). On native Windows, start each agent by hand.".into());
+    }
+    let cwd = cwd.canonicalize()?;
+    #[cfg(unix)]
+    let budget = crate::tmux::TmuxEnv::current().call_timeout();
+    #[cfg(not(unix))]
+    let budget = std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + budget;
+    let git = if cwd.ancestors().any(|dir| dir.join(".git").exists()) {
+        Some(crate::git::identity(&cwd, deadline)?)
+    } else {
+        None
+    };
+    let main = git
+        .as_ref()
+        .filter(|git| git.common_dir.ends_with(".git"))
+        .and_then(|git| git.common_dir.parent());
+    let cwd_text = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
+    let resolve = |config: Config| {
+        resolve_workspace(&config, Some(cwd_text), deadline)
+            .map_err(|reply| crate::Error::from(reply.detail))
+    };
+    let project = |vendor: Vendor| {
+        let main_only = vendor.worktree_hooks() == crate::install::WorktreeHooks::MainOnly
+            && git
+                .as_ref()
+                .zip(main)
+                .is_some_and(|(git, main)| git.root != main);
+        cwd.ancestors()
+            .take_while(|dir| {
+                !main_only && git.as_ref().is_none_or(|git| dir.starts_with(&git.root))
+            })
+            .chain(main.filter(|_| !vendor.project_hooks_at_cwd_only()))
+            .find_map(|dir| install_at(vendor, state, dir))
+            .map(|(_, reg)| {
+                resolve(Config::new(
+                    state.into(),
+                    reg.workspace_id,
+                    reg.root,
+                    vendor,
+                ))
+            })
+            .transpose()
+    };
+    let mut selected: Option<Config> = None;
+    for vendor in Vendor::ALL.into_iter().filter(|v| v.supports_swarm()) {
+        if let Some(config) = project(vendor)? {
+            if let Some(first) = &selected {
+                if first.workspace_id != config.workspace_id || first.root != config.root {
+                    return Err(format!(
+                        "{} uses workspace {} at {}, and {} uses {} at {}. Configure both project hooks for the same workspace before starting a swarm.",
+                        crate::hosts::display_name(first.vendor.name()),
+                        first.workspace_id,
+                        first.root.display(),
+                        crate::hosts::display_name(vendor.name()),
+                        config.workspace_id,
+                        config.root.display()
+                    )
+                    .into());
+                }
+            } else {
+                selected = Some(config);
+            }
+        }
+    }
+    selected.map_or_else(
+        || {
+            resolve(Config {
+                user_level: true,
+                ..Config::new(state.into(), "", PathBuf::new(), Vendor::ClaudeCode)
+            })
+        },
+        Ok,
+    )
+}
+
 pub(crate) fn resolve_event_workspace(
     config: &Config,
     cwd: Option<&str>,
@@ -121,7 +207,7 @@ fn resolve_user_event(
     deadline: HookDeadline,
     event: Option<&str>,
 ) -> Result<Config, Reply> {
-    let root = user_event_root(config.vendor, cwd, deadline.by, event)?;
+    let root = user_event_root(config.vendor, cwd, deadline.by, event, !config.native_grok)?;
     let mut resolved = config.clone();
     resolved.workspace_id =
         adopted_workspace_id(config, &root, deadline).unwrap_or_else(|| user_workspace_id(&root));
@@ -134,7 +220,7 @@ pub(crate) fn user_hook_root(
     cwd: Option<&str>,
     deadline: Instant,
 ) -> Result<PathBuf, Reply> {
-    user_event_root(vendor, cwd, deadline, None)
+    user_event_root(vendor, cwd, deadline, None, true)
 }
 
 fn user_event_root(
@@ -142,6 +228,7 @@ fn user_event_root(
     cwd: Option<&str>,
     deadline: Instant,
     event: Option<&str>,
+    defer: bool,
 ) -> Result<PathBuf, Reply> {
     let cwd = cwd
         .filter(|cwd| !cwd.is_empty())
@@ -161,7 +248,7 @@ fn user_event_root(
             )));
         }
     };
-    if let Some(file) = project_install(vendor, &cwd, &git, event)? {
+    if defer && let Some(file) = project_install(vendor, &cwd, &git, event)? {
         return Err(Reply::none(
             "deferred_to_project",
             format!(

@@ -15,6 +15,7 @@ mod remote_worker;
 mod report_worker;
 mod repository;
 mod request_id;
+mod request_validation;
 mod scan_worker;
 mod seen;
 mod subscriptions;
@@ -35,7 +36,8 @@ mod unix {
         graph_query, observe_elsewhere, outline_read, prepare_brief,
     };
     use super::index_worker::{
-        IndexJob, Transfer, forward_transfer, index_worker, is_transfer, open_index,
+        IndexJob, IndexWork, PruneJob, PruneResult, Transfer, forward_transfer, index_worker,
+        is_transfer, open_index,
     };
     use super::liveness_worker::{Probed, Worker as LivenessWorker};
     use super::prepare::prepare;
@@ -49,7 +51,7 @@ mod unix {
         protocol::{self, PROTOCOL_VERSION, Request, Response, reads_event},
         store::{Execution, Store},
     };
-    use langspan_core::{Command, ErrorCode, Outcome, Route, State, validate_request_id};
+    use langspan_core::{Command, ErrorCode, Outcome, Route, State};
     use serde::Deserialize;
     use std::{
         fs,
@@ -553,7 +555,7 @@ mod unix {
             .spawn(move || scan_worker::run(scan_receiver, scan_result_sender))?;
         let report_sender = start_report_reader(&directory, &store)?;
         let hub = Hub::start(&directory, &store)?;
-        let (index_sender, index_receiver) = mpsc::sync_channel::<IndexJob>(1);
+        let (index_sender, index_receiver) = mpsc::sync_channel::<IndexWork>(1);
         let (transfer_sender, transfer_receiver) = mpsc::sync_channel::<Transfer>(1);
         let index_ready = {
             let sender = sender.clone();
@@ -1162,16 +1164,10 @@ mod unix {
         let granted = protocol::Capabilities::negotiate(version, request.capabilities.as_deref());
         let request_id = request.request_id;
         let command = request.command;
-        if !protocol::answers(version) {
-            return error(
-                request_id,
-                store.state().generation(),
-                ErrorCode::UnsupportedVersion,
-                unsupported_version(),
-            );
-        }
-        if let Err(e) = validate_request_id(&request_id) {
-            return relayed(request_id, store.state().generation(), e.code, e.message);
+        if let Err((code, message)) =
+            super::request_validation::validate(version, granted, &request_id, &command)
+        {
+            return relayed(request_id, store.state().generation(), code, message);
         }
         if let Command::AutoCheckEnable {
             argv,
@@ -1386,6 +1382,8 @@ mod unix {
     mod liveness_tests;
     #[cfg(all(test, unix))]
     mod owner_sim_tests;
+    #[cfg(all(test, unix))]
+    mod prune_tests;
     #[cfg(test)]
     mod registration_tests;
     #[cfg(test)]
