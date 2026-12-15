@@ -1,10 +1,36 @@
-use std::io::{BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 pub const PAST_LIMIT: &str = "ran past its";
+
+pub const TEXT_FILE_BUSY_ATTEMPTS: u32 = 10;
+
+pub fn start_retrying_while_a_forked_child_holds_the_binary_open<T>(
+    shown: &str,
+    mut spawn: impl FnMut() -> io::Result<T>,
+) -> Result<T, String> {
+    let mut attempt = 1;
+    loop {
+        match spawn() {
+            Ok(started) => return Ok(started),
+            Err(error) if error.kind() != io::ErrorKind::ExecutableFileBusy => {
+                return Err(format!("could not start {shown}: {error}"));
+            }
+            Err(error) if attempt == TEXT_FILE_BUSY_ATTEMPTS => {
+                return Err(format!(
+                    "could not start {shown}: {error}; still busy after {TEXT_FILE_BUSY_ATTEMPTS} attempts"
+                ));
+            }
+            Err(_) => {
+                std::thread::sleep(Duration::from_millis(10 * u64::from(attempt)));
+                attempt += 1;
+            }
+        }
+    }
+}
 
 pub struct Ran {
     pub shown: String,
@@ -78,13 +104,13 @@ pub fn run(command: &mut Command, limit: Duration) -> Result<Ran, String> {
             .collect::<String>();
     let started = Instant::now();
     let deadline = started + limit;
-    let mut child = command
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .map_err(|error| format!("could not start {shown}: {error}"))?;
+        .process_group(0);
+    let mut child =
+        start_retrying_while_a_forked_child_holds_the_binary_open(&shown, || command.spawn())?;
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
     let pid = child.id();
@@ -131,13 +157,13 @@ impl Background {
         limit: Duration,
     ) -> Result<Background, String> {
         let shown = format!("{command:?}");
-        let mut child = command
+        command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
-            .process_group(0)
-            .spawn()
-            .map_err(|error| format!("could not start {shown}: {error}"))?;
+            .process_group(0);
+        let mut child =
+            start_retrying_while_a_forked_child_holds_the_binary_open(&shown, || command.spawn())?;
         let (sender, lines) = mpsc::channel();
         let stderr = child.stderr.take();
         std::thread::spawn(move || {
