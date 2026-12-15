@@ -13,6 +13,7 @@ static READ_SEQ: AtomicU64 = AtomicU64::new(1);
 pub(crate) struct Call {
     pub id: Value,
     pub request_id: String,
+    pub explicit_request_id: bool,
     pub command: Box<Command>,
     pub shape: Shape,
     pub door: String,
@@ -58,20 +59,32 @@ pub(crate) fn plan_bytes(bytes: &[u8]) -> Planned {
     let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
         return Planned::Parse;
     };
+    let (batch, actions) = plan_frame(&value);
+    Planned::Work { batch, actions }
+}
+
+pub(crate) fn plan_frame(value: &Value) -> (bool, Vec<Action>) {
     match value {
-        Value::Array(items) if items.is_empty() => Planned::Work {
-            batch: false,
-            actions: vec![Action::Reply(invalid_request_id(&Value::Null))],
-        },
-        Value::Array(items) => Planned::Work {
-            batch: true,
-            actions: items.iter().map(plan_value).collect(),
-        },
-        other => Planned::Work {
-            batch: false,
-            actions: vec![plan_value(&other)],
-        },
+        Value::Array(items) if items.is_empty() => {
+            (false, vec![Action::Reply(invalid_request_id(&Value::Null))])
+        }
+        Value::Array(items) => (true, items.iter().map(plan_value).collect()),
+        other => (false, vec![plan_value(other)]),
     }
+}
+
+pub(crate) fn reply_id(action: &Action) -> Option<Value> {
+    match action {
+        Action::Call(call) if !call.notify => Some(call.id.clone()),
+        Action::Subscribe(sub) if !sub.notify => Some(sub.id.clone()),
+        Action::Reply(value) => Some(value.get("id").cloned().unwrap_or(Value::Null)),
+        Action::Discover(frame) => Some(frame.get("id").cloned().unwrap_or(Value::Null)),
+        _ => None,
+    }
+}
+
+pub(crate) fn planned_reply_ids(actions: &[Action]) -> Vec<Value> {
+    actions.iter().filter_map(reply_id).collect()
 }
 
 fn plan_value(value: &Value) -> Action {
@@ -376,14 +389,15 @@ fn make_call(
     door: &str,
     key: Key,
 ) -> Action {
-    let request_id = match request_key(params, key) {
-        Ok(request_id) => request_id,
+    let (request_id, explicit_request_id) = match request_key(params, key) {
+        Ok(pair) => pair,
         Err(_) if notify => return Action::Silent,
         Err(summary) => return Action::Reply(invalid_params(id, summary)),
     };
     Action::Call(Call {
         id: id.clone(),
         request_id,
+        explicit_request_id,
         command: Box::new(command),
         shape,
         door: door.to_string(),
@@ -391,7 +405,7 @@ fn make_call(
     })
 }
 
-fn request_key(params: &Value, key: Key) -> Result<String, &'static str> {
+fn request_key(params: &Value, key: Key) -> Result<(String, bool), &'static str> {
     if let Some(raw) = params.get("request_id") {
         let Some(text) = raw.as_str() else {
             return Err("request_id must be a string.");
@@ -401,12 +415,12 @@ fn request_key(params: &Value, key: Key) -> Result<String, &'static str> {
                 "request_id must be 1 to 128 ASCII letters, digits, dots, underscores or hyphens.",
             );
         }
-        return Ok(text.to_string());
+        return Ok((text.to_string(), true));
     }
     if matches!(key, Key::Durable) {
         return Err("A mutation requires request_id so a retry is the same operation.");
     }
-    Ok(read_identity())
+    Ok((read_identity(), false))
 }
 
 fn read_identity() -> String {

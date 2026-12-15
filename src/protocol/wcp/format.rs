@@ -1,8 +1,12 @@
+use super::plan::{Action, Shape, reply_id};
 use crate::protocol::{Response, encode};
 use langspan_core::Event;
 use serde_json::{Value, json};
 
 const SUMMARY_LIMIT: usize = 512;
+const LONGEST_READ_REQUEST_ID: &str = "wcp.read.4294967295.18446744073709551615";
+pub(crate) const OWNER_ONLY_SUMMARY: &str = "The coordinator endpoint is not an owner-only socket.";
+pub(crate) const SUBSCRIPTIONS_FULL_SUMMARY: &str = "the coordinator holds 64 open connections already; close one, or read events with notifications/poll";
 
 pub(crate) fn encode_line(value: &Value) -> Vec<u8> {
     match encode(value) {
@@ -21,11 +25,72 @@ pub(crate) fn bound_reply(value: &Value) -> Value {
     }
 }
 
+pub(crate) fn batch_fits(actions: &[Action]) -> bool {
+    let mut slots = Vec::new();
+    for action in actions {
+        let Some(slot) = reserve_slot(action) else {
+            continue;
+        };
+        if encode(&slot).is_err() {
+            return false;
+        }
+        slots.push(slot);
+    }
+    slots.is_empty() || encode(&Value::Array(slots)).is_ok()
+}
+
+pub(crate) fn batch_budget_exceeded() -> Value {
+    budget_exceeded(
+        &Value::Null,
+        "Batch reply budget exceeds 64 KiB; send fewer requests per batch.",
+    )
+}
+
+fn reserve_slot(action: &Action) -> Option<Value> {
+    let id = reply_id(action)?;
+    let transport = unavailable(&id, OWNER_ONLY_SUMMARY);
+    let dispatch = match action {
+        Action::Call(call) => {
+            let key = if call.explicit_request_id {
+                call.request_id.as_str()
+            } else {
+                LONGEST_READ_REQUEST_ID
+            };
+            reserved_budget(
+                &call.id,
+                key,
+                matches!(call.shape, Shape::Acquire | Shape::Release),
+            )
+        }
+        Action::Subscribe(sub) => budget_exceeded(&sub.id, SUBSCRIPTIONS_FULL_SUMMARY),
+        Action::Reply(value) => min_by_len(value.clone(), budget_from(value)),
+        Action::Discover(_) => budget_from(&json!({"id": id})),
+        Action::Silent => return None,
+    };
+    Some(max_by_len(dispatch, transport))
+}
+
+fn min_by_len(left: Value, right: Value) -> Value {
+    if json_len(&right) < json_len(&left) {
+        right
+    } else {
+        left
+    }
+}
+
+fn max_by_len(left: Value, right: Value) -> Value {
+    if json_len(&right) > json_len(&left) {
+        right
+    } else {
+        left
+    }
+}
+
 pub(crate) fn reserved_budget(id: &Value, request_id: &str, names_lease: bool) -> Value {
     let mut result = serde_json::Map::new();
     result.insert("door".into(), json!("two-way"));
     result.insert("replayed".into(), json!(false));
-    result.insert("generation".into(), json!(0));
+    result.insert("generation".into(), json!(u64::MAX));
     result.insert("request_id".into(), json!(request_id));
     if names_lease {
         result.insert("lease_valid".into(), json!(false));
@@ -422,5 +487,66 @@ mod tests {
         }));
         assert!(json_len(&actual) <= json_len(&reserved));
         assert!(encode(&reserved).is_ok());
+    }
+
+    #[test]
+    fn batch_fits_covers_transport_errors_up_to_the_first_exceeding_size() {
+        let make_batch = |count: usize, method: &str, with_key: bool| -> Value {
+            Value::Array(
+                (0..count)
+                    .map(|index| {
+                        let params = if with_key {
+                            json!({
+                                "session_id": format!("s{index:03}"),
+                                "workspace_id": "w",
+                                "request_id": format!("q{index:03}")
+                            })
+                        } else if method == "wcp/initialize" {
+                            json!({"protocolVersion": "0.1"})
+                        } else {
+                            json!({})
+                        };
+                        json!({
+                            "jsonrpc": "2.0",
+                            "id": index,
+                            "method": method,
+                            "params": params
+                        })
+                    })
+                    .collect(),
+            )
+        };
+        for (method, with_key, expected_max) in [
+            ("wcp/initialize", false, 352usize),
+            ("sessions/register", true, 290usize),
+            ("state/snapshot", false, 250usize),
+        ] {
+            let (batch_ok, actions_ok) =
+                super::super::plan::plan_frame(&make_batch(expected_max, method, with_key));
+            assert!(batch_ok);
+            assert!(batch_fits(&actions_ok), "{method} at {expected_max}");
+            let ids = super::super::plan::planned_reply_ids(&actions_ok);
+            for line in [
+                unavailable_line(&ids, OWNER_ONLY_SUMMARY, true),
+                lost_line(&ids, true),
+            ] {
+                assert!(line.len() <= crate::protocol::MAX_FRAME_BYTES);
+                let parsed: Value = serde_json::from_slice(&line).unwrap();
+                let items = parsed.as_array().unwrap();
+                assert_eq!(items.len(), expected_max);
+                for (index, item) in items.iter().enumerate() {
+                    assert_eq!(item["id"], json!(index));
+                    assert_eq!(item["error"]["code"], json!(-32603));
+                }
+            }
+            let (batch_over, actions_over) =
+                super::super::plan::plan_frame(&make_batch(expected_max + 1, method, with_key));
+            assert!(batch_over);
+            assert!(
+                !batch_fits(&actions_over),
+                "{method} should refuse {}",
+                expected_max + 1
+            );
+        }
     }
 }

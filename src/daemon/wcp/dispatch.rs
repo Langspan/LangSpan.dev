@@ -34,31 +34,23 @@ pub(super) async fn run_frame(context: &Context, bytes: &[u8]) -> FrameOut {
             follow: None,
         };
     };
-    let limit = if batch {
-        reply_budget(context, &actions)
-    } else {
-        usize::MAX
-    };
+    if batch && !wcp::batch_fits(&actions) {
+        return FrameOut {
+            body: Body::Value(wcp::batch_budget_exceeded()),
+            follow: None,
+        };
+    }
     let mut replies = Vec::new();
     let mut follow = None;
-    let mut reported = 0usize;
     for action in actions {
-        let counts = reports_reply(&action);
-        if counts && reported >= limit {
-            continue;
-        }
         match perform(context, action).await {
             Step::None => {}
-            Step::Reply(value) => {
-                replies.push(value);
-                reported += usize::from(counts);
-            }
+            Step::Reply(value) => replies.push(value),
             Step::Follow(next) => {
                 let answered = next.reply.is_some();
                 if let Some(value) = next.reply {
                     replies.push(value);
                 }
-                reported += usize::from(counts);
                 follow = Some(Follow {
                     id: next.id,
                     after: next.after,
@@ -69,60 +61,6 @@ pub(super) async fn run_frame(context: &Context, bytes: &[u8]) -> FrameOut {
     }
     let (body, follow) = bound_frame(body_of(batch, replies), follow);
     FrameOut { body, follow }
-}
-
-fn reply_budget(context: &Context, actions: &[Action]) -> usize {
-    let mut kept = Vec::new();
-    let mut count = 0usize;
-    for action in actions {
-        let Some(slot) = reserve_slot(context, action) else {
-            continue;
-        };
-        kept.push(slot);
-        if crate::protocol::encode(&Value::Array(kept.clone())).is_ok() {
-            count += 1;
-        } else {
-            break;
-        }
-    }
-    count
-}
-
-fn reserve_slot(context: &Context, action: &Action) -> Option<Value> {
-    let slot = match action {
-        Action::Call(call) if !call.notify => {
-            wcp::reserved_budget(&call.id, &call.request_id, names_lease(&call.shape))
-        }
-        Action::Subscribe(sub) if !sub.notify => wcp::reserved_budget(&sub.id, "", false),
-        Action::Reply(value) => value.clone(),
-        Action::Discover(frame) => discover_value(context, frame),
-        _ => return None,
-    };
-    if crate::protocol::encode(&slot).is_ok() {
-        Some(slot)
-    } else {
-        Some(wcp::invalid_request())
-    }
-}
-
-fn discover_value(context: &Context, frame: &Value) -> Value {
-    match discover(context, frame) {
-        Step::Reply(value) => value,
-        _ => wcp::invalid_request(),
-    }
-}
-
-fn names_lease(shape: &Shape) -> bool {
-    matches!(shape, Shape::Acquire | Shape::Release)
-}
-
-fn reports_reply(action: &Action) -> bool {
-    match action {
-        Action::Call(call) => !call.notify,
-        Action::Subscribe(sub) => !sub.notify,
-        Action::Reply(_) | Action::Discover(_) => true,
-        Action::Silent => false,
-    }
 }
 
 fn bound_frame(body: Body, follow: Option<Follow>) -> (Body, Option<Follow>) {
@@ -210,6 +148,7 @@ async fn perform_call(context: &Context, call: Call) -> Step {
     let Call {
         id,
         request_id,
+        explicit_request_id: _,
         command,
         shape,
         door,

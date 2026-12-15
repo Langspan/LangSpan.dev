@@ -1444,7 +1444,11 @@ fn an_oversized_initialize_batch_is_refused_before_partial_execution() {
     let reply: Value = serde_json::from_str(lines[0]).unwrap();
     assert_eq!(reply["id"], Value::Null, "{reply}");
     assert_eq!(reply["error"]["code"], json!(-32002), "{reply}");
-    assert_eq!(reply["error"]["message"], json!("BUDGET_EXCEEDED"), "{reply}");
+    assert_eq!(
+        reply["error"]["message"],
+        json!("BUDGET_EXCEEDED"),
+        "{reply}"
+    );
 }
 
 #[test]
@@ -1472,7 +1476,11 @@ fn an_oversized_mutation_batch_executes_nothing() {
         let reply = ipc_batch(&daemon.state_dir(), &requests);
         assert_eq!(reply["id"], Value::Null, "{reply}");
         assert_eq!(reply["error"]["code"], json!(-32002), "{reply}");
-        assert_eq!(reply["error"]["message"], json!("BUDGET_EXCEEDED"), "{reply}");
+        assert_eq!(
+            reply["error"]["message"],
+            json!("BUDGET_EXCEEDED"),
+            "{reply}"
+        );
     }
     let listed = ipc_rpc(
         &daemon.state_dir(),
@@ -1481,7 +1489,10 @@ fn an_oversized_mutation_batch_executes_nothing() {
     let sessions = listed["result"]["structured"]["sessions"]
         .as_array()
         .unwrap();
-    assert!(sessions.is_empty(), "oversized batch mutated state: {listed}");
+    assert!(
+        sessions.is_empty(),
+        "oversized batch mutated state: {listed}"
+    );
 }
 
 #[test]
@@ -1602,7 +1613,11 @@ fn piped_stdio_replies_invalid_request_to_idless_invalid_object() {
         let reply: Value = serde_json::from_str(lines[0]).unwrap();
         assert_eq!(reply["id"], Value::Null, "{reply}");
         assert_eq!(reply["error"]["code"], json!(-32600), "{reply}");
-        assert_eq!(reply["error"]["message"], json!("INVALID_REQUEST"), "{reply}");
+        assert_eq!(
+            reply["error"]["message"],
+            json!("INVALID_REQUEST"),
+            "{reply}"
+        );
     }
 }
 

@@ -143,10 +143,7 @@ impl Socket {
 }
 
 fn refuse_follow(body: Body, id: &Value) -> Body {
-    let err = wcp::budget_exceeded(
-        id,
-        "the coordinator holds 64 open connections already; close one, or read events with notifications/poll",
-    );
+    let err = wcp::budget_exceeded(id, wcp::SUBSCRIPTIONS_FULL_SUMMARY);
     match body {
         Body::Silent => Body::Value(err),
         Body::Value(Value::Array(mut items)) => {
@@ -206,7 +203,7 @@ enum ConnectFail {
 impl ConnectFail {
     fn summary(self) -> &'static str {
         match self {
-            ConnectFail::OwnerOnly => "The coordinator endpoint is not an owner-only socket.",
+            ConnectFail::OwnerOnly => wcp::OWNER_ONLY_SUMMARY,
             ConnectFail::Down => "The coordinator is not accepting connections.",
         }
     }
@@ -264,27 +261,12 @@ where
     });
     let (stdin_task, mut stdin) = spawn_stdin(input);
     let mut link = None;
-    let mut seq = Sequencer {
-        queue: VecDeque::new(),
-        output: out_tx,
-    };
+    let mut seq = Sequencer::new(out_tx, QUEUE_FRAMES);
     let mut stdin_open = true;
     let mut failed = None;
     while failed.is_none() && (stdin_open || link.is_some()) {
         tokio::select! {
             biased;
-            incoming = stdin.recv(), if stdin_open => {
-                match incoming {
-                    None => {
-                        stdin_open = false;
-                        on_stdin_end(&mut link, &mut seq).await;
-                    }
-                    Some(Err(error)) => failed = Some(error),
-                    Some(Ok(line)) => {
-                        let _ = on_line(state, &mut link, &mut seq, &line).await;
-                    }
-                }
-            }
             incoming = recv_link(&mut link), if link.is_some() => {
                 match incoming {
                     Some(line) => {
@@ -296,6 +278,18 @@ where
                     None => {
                         seq.finish_pending().await;
                         close_link(&mut link).await;
+                    }
+                }
+            }
+            incoming = stdin.recv(), if stdin_open && seq.has_room() => {
+                match incoming {
+                    None => {
+                        stdin_open = false;
+                        on_stdin_end(&mut link, &mut seq).await;
+                    }
+                    Some(Err(error)) => failed = Some(error),
+                    Some(Ok(line)) => {
+                        let _ = on_line(state, &mut link, &mut seq, &line).await;
                     }
                 }
             }
@@ -395,8 +389,13 @@ async fn on_line(
             .await;
         return Ok(());
     }
-    let ids = tracked_ids(line, &value);
-    let batch = value.as_array().is_some_and(|items| !items.is_empty());
+    let (batch, actions) = wcp::plan_frame(&value);
+    if batch && !wcp::batch_fits(&actions) {
+        seq.push_local(wcp::encode_line(&wcp::batch_budget_exceeded()))
+            .await;
+        return Ok(());
+    }
+    let ids = wcp::planned_reply_ids(&actions);
     if link.is_none() {
         match connect(state).await {
             Ok(stream) => *link = Some(open_link(stream)),
@@ -424,20 +423,10 @@ async fn on_line(
     Ok(())
 }
 
-fn tracked_ids(line: &[u8], value: &Value) -> Vec<Value> {
-    let ids = wcp::reply_ids(value);
-    if !ids.is_empty() {
-        ids
-    } else if wcp::expects_reply(line) {
-        vec![Value::Null]
-    } else {
-        Vec::new()
-    }
-}
-
 struct Sequencer {
     queue: VecDeque<Slot>,
     output: mpsc::Sender<Vec<u8>>,
+    limit: usize,
 }
 
 enum Slot {
@@ -446,6 +435,17 @@ enum Slot {
 }
 
 impl Sequencer {
+    fn new(output: mpsc::Sender<Vec<u8>>, limit: usize) -> Self {
+        Self {
+            queue: VecDeque::new(),
+            output,
+            limit,
+        }
+    }
+
+    fn has_room(&self) -> bool {
+        self.queue.len() < self.limit
+    }
     async fn emit(&self, bytes: Vec<u8>) {
         let _ = self.output.send(bytes).await;
     }
@@ -584,6 +584,25 @@ mod tests {
         assert!(!super::keep_reading_after_stdin_eof(false));
     }
 
+    #[tokio::test]
+    async fn sequencer_bounds_pending_slots_at_queue_frames() {
+        let (tx, mut rx) = super::frame_queue::<Vec<u8>>();
+        let mut seq = super::Sequencer::new(tx, QUEUE_FRAMES);
+        assert!(seq.has_room());
+        seq.push_need(vec![serde_json::json!(1)], false);
+        for index in 1..QUEUE_FRAMES {
+            assert!(seq.has_room(), "stopped early at {index}");
+            seq.push_local(format!("{index}\n").into_bytes()).await;
+        }
+        assert!(!seq.has_room());
+        seq.on_daemon(b"reply\n".to_vec()).await;
+        assert!(seq.has_room());
+        assert_eq!(rx.recv().await.unwrap(), b"reply\n");
+        for index in 1..QUEUE_FRAMES {
+            assert_eq!(rx.recv().await.unwrap(), format!("{index}\n").into_bytes());
+        }
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn proxy_backpressures_stdin_and_drains_daemon_replies_when_sequencer_is_full() {
@@ -594,7 +613,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let state = std::path::PathBuf::from(format!("/tmp/ls-wcp-bp-{}-{stamp}", std::process::id()));
+        let state =
+            std::path::PathBuf::from(format!("/tmp/ls-wcp-bp-{}-{stamp}", std::process::id()));
         std::fs::create_dir_all(&state).unwrap();
         std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
         let sock_path = state.join("daemon.sock");
@@ -612,7 +632,10 @@ mod tests {
             let _ = saw_req_tx.send(());
             let _ = release_rx.await;
             let reply = r#"{"jsonrpc":"2.0","id":1,"result":{"structured":{},"summary":"ok","door":"two-way"}}"#;
-            write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+            write
+                .write_all(format!("{reply}\n").as_bytes())
+                .await
+                .unwrap();
             write.flush().await.unwrap();
         });
 
@@ -637,7 +660,9 @@ mod tests {
         });
 
         stdin_writer
-            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"sessions/list\",\"params\":{}}\n")
+            .write_all(
+                b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"sessions/list\",\"params\":{}}\n",
+            )
             .await
             .unwrap();
         stdin_writer.flush().await.unwrap();
