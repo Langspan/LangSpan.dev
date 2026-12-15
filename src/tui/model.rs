@@ -1045,7 +1045,7 @@ impl App {
             Some((summary, workers)) => {
                 self.unavailable = false;
                 self.summary = Some(summary.clone());
-                let daily = summary.collisions_avoided_today;
+                let canonical = summary.clone();
                 let refusals: Vec<_> = workers
                     .iter()
                     .filter_map(|w| Some((w.session.clone(), w.live.refusal.clone()?)))
@@ -1060,8 +1060,7 @@ impl App {
                     super::live::semantic_conflict(self, requester, outcome);
                 }
                 if let Some(data) = self.fixtures.first_mut() {
-                    data.summary.collisions_avoided_today = daily;
-                    self.summary = Some(data.summary.clone());
+                    data.summary = canonical;
                 }
                 let visible = self.visible();
                 self.selection = selected_key

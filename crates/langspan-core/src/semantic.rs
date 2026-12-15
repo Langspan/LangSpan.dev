@@ -142,9 +142,11 @@ impl SemanticClaims {
         module: &str,
         symbol: &str,
         now_ms: u64,
+        seen: impl Fn(&str) -> bool,
     ) -> bool {
         self.by_lease.iter().any(|(id, claim)| {
-            claim.session == session
+            seen(id)
+                && claim.session == session
                 && claim
                     .paths
                     .get(module)

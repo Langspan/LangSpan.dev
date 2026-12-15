@@ -131,8 +131,12 @@ retired. Status reports the temperature for each workspace. A conflict
 receipt carries the temperature at the original decision. The dashboard
 lists recent semantic refusals in `semantic_conflicts`, apart from literal
 conflicts, each with its symbol, edge, holder scope, requested scope and
-retry delay, only while the holder's live lease still claims that symbol.
-The terminal Map draws each one as its own edge. Clients request these
+retry delay, only while a live lease granted before the refusal still
+claims that symbol. A later lease on the same symbol does not revive it.
+The daemon filters the whole denial window before it fills the page and
+keeps the newest live refusal per requester. The state summary counts those
+requesters as waiting, so the status line, the terminal header and the
+daemon agree. The terminal Map draws each one as its own edge. Clients request these
 fields with the `semantic_status` capability.
 
 A successful keyed symbol admission supplies holder evidence. The daemon

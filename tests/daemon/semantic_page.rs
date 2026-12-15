@@ -106,7 +106,11 @@ fn an_older_live_refusal_survives_a_page_of_newer_obsolete_ones() {
     let f = indexed_fixture(OPTIONS);
     let root = f.root.join("workspace");
     fs::write(root.join("time.rs"), SOURCE).unwrap();
-    fs::write(root.join("lib.rs"), "mod api; mod caller; mod time; mod clock;").unwrap();
+    fs::write(
+        root.join("lib.rs"),
+        "mod api; mod caller; mod time; mod clock;",
+    )
+    .unwrap();
     fs::write(
         root.join("clock.rs"),
         "use crate::time::Clock;\nfn tick(_: Clock) {}",

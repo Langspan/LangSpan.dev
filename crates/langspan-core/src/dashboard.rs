@@ -212,6 +212,7 @@ pub struct DenialRecord {
     pub at_ms: Option<u64>,
     pub generation: Option<u64>,
     pub semantic: Option<SemanticDenial>,
+    pub receipt: Option<u64>,
 }
 
 /// Recent refusals, newest first, from the last `window` recorded events
@@ -1201,14 +1202,22 @@ pub fn dashboard_denials(
     conflicts: Vec<DenialRecord>,
     stale_refusals: Vec<DenialRecord>,
     mut semantic_conflicts: Vec<DenialRecord>,
+    grants: &BTreeMap<String, u64>,
 ) -> Denials {
+    let mut paused = BTreeSet::new();
     semantic_conflicts.retain(|record| {
+        let seen = |lease: &str| {
+            record
+                .receipt
+                .zip(grants.get(lease))
+                .is_none_or(|(refused, granted)| *granted < refused)
+        };
         record.semantic.as_ref().is_some_and(|s| {
             record
                 .holders
                 .iter()
-                .any(|holder| claims.holds(state, holder, &s.holder_scope, &s.symbol, now_ms))
-        })
+                .any(|holder| claims.holds(state, holder, &s.holder_scope, &s.symbol, now_ms, seen))
+        }) && paused.insert(record.session_id.clone())
     });
     let rows = |records: Vec<DenialRecord>| -> (Vec<DenialRow>, bool) {
         let (rows, omitted) = bounded(

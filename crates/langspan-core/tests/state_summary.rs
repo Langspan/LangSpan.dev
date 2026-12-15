@@ -70,7 +70,7 @@ proptest! {
                 other=>panic!("unexpected local state {other:?}")
             }]+=1;
         }
-        let s=state_summary(&state,None,&query(&[],0));
+        let s=state_summary(&state,None,&query(&[],0),&Default::default());
         prop_assert_eq!([s.active,s.waiting,s.needs_human,s.settled,s.snoozed], buckets);
         prop_assert_eq!(s.total,s.active+s.waiting+s.needs_human);
         prop_assert_eq!((s.total+s.settled+s.snoozed) as usize,cases.iter().filter(|c| c.0!=0).count());
@@ -108,7 +108,12 @@ fn summary_counts_only_placed_collisions_landings_and_failures() {
         })
         .collect();
     let counts = |n, from| {
-        let s = state_summary(&State::default(), None, &query(&events[..n], from));
+        let s = state_summary(
+            &State::default(),
+            None,
+            &query(&events[..n], from),
+            &Default::default(),
+        );
         (
             s.collisions_avoided_today,
             s.shipped_today,
