@@ -89,7 +89,7 @@ impl World {
         self.base.join("hub.git")
     }
     fn command(&self, args: &[&str], env: &[(&str, &Path)]) -> Process {
-        let mut command = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let mut command = support::gate_command();
         command
             .current_dir(self.work())
             .env("TMPDIR", &self.base)

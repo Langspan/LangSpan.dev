@@ -17,7 +17,7 @@ fn gated_world() -> World {
 }
 
 fn gate(w: &World, root: &Path, commit: &str, floor: u64) -> std::process::Output {
-    Process::new(env!("CARGO_BIN_EXE_langspan"))
+    support::gate_command()
         .current_dir(root)
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_STATE_FLOOR_BYTES", floor.to_string())

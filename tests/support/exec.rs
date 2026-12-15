@@ -91,6 +91,12 @@ pub fn output_once_not_busy(
     make().output().unwrap()
 }
 
+pub fn gate_command() -> std::process::Command {
+    let mut command = std::process::Command::new(langspan_executable());
+    command.env("LANGSPAN_STATE_FLOOR_BYTES", "0");
+    command
+}
+
 pub fn langspan_executable() -> std::path::PathBuf {
     std::env::var_os("NEXTEST_BIN_EXE_langspan")
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_langspan").into())

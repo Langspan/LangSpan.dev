@@ -91,7 +91,7 @@ impl World {
         let state = base.join("state");
         support::private_dir(&state);
         let mut world = Self { base, daemon: None };
-        let mut daemon = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        let mut daemon = support::gate_command();
         daemon.env("LANGSPAN_AUTOSTART", "off");
         for (key, value) in extra_env {
             daemon.env(key, value);
@@ -129,7 +129,7 @@ impl World {
         self.base.join("hub.git")
     }
     fn cli(&self, args: &[&str]) -> (i32, String) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        let output = support::gate_command()
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(self.base.join("state"))
@@ -689,7 +689,7 @@ impl World {
         )
     }
     fn spawn(&self, args: &[&str]) -> Child {
-        Process::new(env!("CARGO_BIN_EXE_langspan"))
+        support::gate_command()
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(self.base.join("state"))
@@ -752,7 +752,7 @@ fn consecutive_landings_clean_and_reuse_the_same_gate_checkout() {
     let mut checkouts = Vec::new();
     for branch in ["feature-a", "feature-b"] {
         let commit = git(&work, &["rev-parse", branch]);
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        let output = support::gate_command()
             .current_dir(&work)
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
@@ -1466,7 +1466,7 @@ async fn an_mcp_landing_whose_record_fails_reports_the_push_and_commit() {
     let w = World::new();
     let hub_main = || git(&w.hub(), &["rev-parse", "refs/heads/main"]);
     let original = hub_main();
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    let mut command = tokio::process::Command::from(support::gate_command());
     command.env("LANGSPAN_AUTOSTART", "off");
     command
         .arg("mcp")
@@ -1528,7 +1528,7 @@ async fn an_mcp_landing_whose_record_fails_reports_the_push_and_commit() {
 async fn an_mcp_check_whose_command_creates_an_untracked_file_says_so_and_what_to_do() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
     let w = World::new();
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    let mut command = tokio::process::Command::from(support::gate_command());
     command.env("LANGSPAN_AUTOSTART", "off");
     command
         .arg("mcp")
@@ -1647,7 +1647,7 @@ async fn a_secret_on_a_check_command_line_never_reaches_the_store_cli_or_mcp() {
         "{status}"
     );
 
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    let mut command = tokio::process::Command::from(support::gate_command());
     command.env("LANGSPAN_AUTOSTART", "off");
     command
         .arg("mcp")
@@ -1716,7 +1716,7 @@ async fn agents_check_and_land_through_the_mcp_adapter() {
     let before = w.checkout();
     let hub_main = || git(&w.hub(), &["rev-parse", "refs/heads/main"]);
     let original = hub_main();
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    let mut command = tokio::process::Command::from(support::gate_command());
     command.env("LANGSPAN_AUTOSTART", "off");
     command
         .arg("mcp")
@@ -1787,7 +1787,7 @@ async fn agents_check_and_land_through_the_mcp_adapter() {
 impl World {
     /// `cli` with the push budget cut to `budget_ms`, a test-only setting.
     fn cli_with_push_budget(&self, budget_ms: u64, args: &[&str]) -> (i32, String) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        let output = support::gate_command()
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(self.base.join("state"))
@@ -1928,7 +1928,7 @@ fn uncommitted_work_in_the_checkout_never_blocks_a_landing_and_is_never_pushed()
 async fn agents_see_the_landing_queue_and_conflict_hunks_and_cancel_a_wait_through_mcp() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
     let w = World::new();
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    let mut command = tokio::process::Command::from(support::gate_command());
     command.env("LANGSPAN_AUTOSTART", "off");
     command
         .arg("mcp")
@@ -2816,7 +2816,7 @@ impl World {
         (older, unreadable)
     }
     fn cli_in(&self, state: &Path, args: &[&str]) -> (i32, String) {
-        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+        let output = support::gate_command()
             .env("LANGSPAN_AUTOSTART", "off")
             .arg("--state-dir")
             .arg(state)
@@ -3047,7 +3047,7 @@ async fn two_agent_sessions_landing_through_mcp_land_in_arrival_order() {
     let w = World::new();
     let original = w.hub_main();
     let connect = || async {
-        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+        let mut command = tokio::process::Command::from(support::gate_command());
         command.env("LANGSPAN_AUTOSTART", "off");
         command
             .arg("mcp")
@@ -3089,7 +3089,7 @@ async fn two_agent_sessions_landing_through_mcp_land_in_arrival_order() {
         let state = w.base.join("state");
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
-            let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+            let output = tokio::process::Command::from(support::gate_command())
                 .env("LANGSPAN_AUTOSTART", "off")
                 .arg("--state-dir")
                 .arg(&state)
@@ -3520,7 +3520,7 @@ fn symbols_name_two_signature_changes_and_a_removal_that_git_combines_cleanly() 
 #[test]
 fn symbols_past_their_time_limit_are_skipped_with_a_note_and_the_check_runs() {
     let w = World::with_definitions();
-    let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+    let output = support::gate_command()
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_TEST_SYMBOL_BUDGET_MS", "0")
         .arg("--state-dir")
@@ -3558,7 +3558,7 @@ fn symbols_past_their_time_limit_are_skipped_with_a_note_and_the_check_runs() {
 async fn agents_ask_for_definition_findings_through_mcp() {
     use rmcp::{ServiceExt, model::CallToolRequestParams, transport::TokioChildProcess};
     let w = World::with_definitions();
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_langspan"));
+    let mut command = tokio::process::Command::from(support::gate_command());
     command.env("LANGSPAN_AUTOSTART", "off");
     command
         .arg("mcp")

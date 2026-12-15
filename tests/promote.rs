@@ -138,7 +138,7 @@ impl World {
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
-        let mut command = Command::new(support::langspan_executable());
+        let mut command = support::gate_command();
         command
             .args(args)
             .current_dir(self.work())
