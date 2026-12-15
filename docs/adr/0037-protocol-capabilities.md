@@ -77,7 +77,7 @@ capability, in name order. The table below is generated: each row's fields are
 | `renames` | the rename fields of interface changes, history entries and in-flight symbols, and private interface changes (roadmap D7) | 4 |
 | `reservations` | a briefing's `reserved`, the `reserved` event, and the `reserve` command ([ADR 0044](0044-reserved-numbers.md), issue #299) | none |
 | `same_task` | a briefing peer's `same_task` (issue #537) | none |
-| `semantic_status` | the semantic index temperature per registered workspace in status and for the requested workspace in a literal or semantic conflict (ADR 0067) | none |
+| `semantic_status` | the semantic index temperature per registered workspace in status and for the requested workspace in a literal or semantic conflict, and a dashboard conflict row's `semantic` refusal (ADR 0067) | none |
 | `sender_source` | a message's `sender_source`, and `send_message`'s `sender_source` (issue #64) | none |
 | `session_limits` | the `session_limited` event of a session that stopped on a usage or rate limit (issue #93) | none |
 | `session_resume` | the `session_resume` command and `session_resumed` event for a resumed host's new process (issue #1147); a client does not send it to a daemon without it, so a resume there records no liveness | none |

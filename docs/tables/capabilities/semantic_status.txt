@@ -1,1 +1,1 @@
-the semantic index temperature per registered workspace in status and for the requested workspace in a literal or semantic conflict (ADR 0067)
+the semantic index temperature per registered workspace in status and for the requested workspace in a literal or semantic conflict, and a dashboard conflict row's `semantic` refusal (ADR 0067)
