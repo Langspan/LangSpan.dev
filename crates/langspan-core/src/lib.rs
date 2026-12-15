@@ -70,6 +70,7 @@ mod typed_parts;
 mod usage;
 mod validate;
 mod wake;
+pub mod wcp;
 mod workspaces;
 mod write_check;
 pub use admission::*;
