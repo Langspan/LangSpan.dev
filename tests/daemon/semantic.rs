@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 
 #[path = "semantic_live.rs"]
 mod live;
+#[path = "semantic_page.rs"]
+mod page;
 
 const SOURCE: &str = "pub struct Clock;\npub(crate) struct Local;\n";
 const OPTIONS: &[(&str, &str)] = &[

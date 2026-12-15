@@ -263,14 +263,16 @@ fn live_refresh_draws_a_daemon_semantic_refusal_and_clears_it_on_release() {
         "more_conflicts": false, "stale_refusals": [], "more_stale_refusals": false, "window": 5000
     }))
     .expect("denials");
-    let daemon = StateSummary {
-        active: 2,
-        total: 2,
-        ..StateSummary::default()
+    let refresh = |dash: &langspan_core::Dashboard, waiting: u32| {
+        let daemon = StateSummary {
+            active: 2 - waiting,
+            waiting,
+            total: 2,
+            ..StateSummary::default()
+        };
+        Some(super::snapshot("/tmp/repo", daemon, dash))
     };
-    let refresh =
-        |dash: &langspan_core::Dashboard| Some(super::snapshot("/tmp/repo", daemon.clone(), dash));
-    let mut app = App::workspace_live(refresh(&dash));
+    let mut app = App::workspace_live(refresh(&dash, 1));
     app.layout = 1;
     assert_eq!(app.summary().collisions_avoided_today, 0);
     for (width, height) in SIZES {
@@ -302,7 +304,7 @@ fn live_refresh_draws_a_daemon_semantic_refusal_and_clears_it_on_release() {
         assert!(scrolled.contains("symbol          UnixMs"), "{scrolled}");
     }
     dash.editing.clear();
-    app.set_live(refresh(&dash));
+    app.set_live(refresh(&dash, 0));
     for (width, height) in SIZES {
         let rows = screen(&app, width, height);
         let text = rows.join("\n");
@@ -379,9 +381,11 @@ fn refused(
 fn refreshed(
     dash: &langspan_core::Dashboard,
     daily: u32,
+    waiting: u32,
 ) -> Option<(langspan_core::StateSummary, Vec<crate::tui::Worker>)> {
     let daemon = langspan_core::StateSummary {
-        active: 3,
+        active: 3 - waiting,
+        waiting,
         total: 3,
         collisions_avoided_today: daily,
         ..langspan_core::StateSummary::default()
@@ -401,7 +405,7 @@ fn live_refusal_names_the_requested_path_not_the_first_one() {
             "core/clock.rs"
         )]),
     );
-    let mut app = App::workspace_live(refreshed(&dash, 0));
+    let mut app = App::workspace_live(refreshed(&dash, 0, 1));
     app.layout = 1;
     for (width, height) in SIZES {
         let rows = screen(&app, width, height);
@@ -435,7 +439,7 @@ fn one_holder_blocking_two_modules_keeps_both_live_edges() {
             ),
         ]),
     );
-    let mut app = App::workspace_live(refreshed(&dash, 0));
+    let mut app = App::workspace_live(refreshed(&dash, 0, 2));
     let workers = &app.data().workers;
     assert_eq!(workers[1].wait.map(|w| w.owner), Some(0));
     assert_eq!(workers[2].wait.map(|w| w.owner), Some(0));
@@ -465,7 +469,7 @@ fn daily_total_stays_canonical_and_the_drawer_clears_after_release() {
         )]),
     );
     let released = occupied(&[(SESSIONS[0], "core/clock.rs")], serde_json::json!([]));
-    let mut app = App::workspace_live(refreshed(&held, 4));
+    let mut app = App::workspace_live(refreshed(&held, 4, 1));
     assert_eq!(app.summary().collisions_avoided_today, 4);
     let progress = screen(&app, 120, 36).join("\n");
     assert!(progress.contains("4 conflicts prevented"), "{progress}");
@@ -474,7 +478,7 @@ fn daily_total_stays_canonical_and_the_drawer_clears_after_release() {
     assert!(map.contains(EDGE), "{map}");
     assert!(map.contains("4 conflicts prevented"), "{map}");
     app.layout = 0;
-    app.set_live(refreshed(&released, 4));
+    app.set_live(refreshed(&released, 4, 0));
     assert_eq!(app.summary().collisions_avoided_today, 4);
     for (width, height) in SIZES {
         let mut open = app.clone();

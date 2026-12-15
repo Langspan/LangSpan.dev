@@ -143,6 +143,19 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
         matches!(&refused, Outcome::SemanticConflict { requested_scope, .. } if requested_scope == "caller.rs"),
         "{refused:?}"
     );
+    let summary = f
+        .call(
+            "summary",
+            Command::StateSummary {
+                root: None,
+                from_ms: 0,
+            },
+        )
+        .outcome;
+    assert!(
+        matches!(&summary, Outcome::StateSummary { summary } if (summary.active, summary.waiting) == (1, 1)),
+        "{summary:?}"
+    );
     for size in SIZES {
         let shown = workspace(
             &f,
@@ -156,6 +169,7 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
             ],
         );
         for text in [
+            "1 working · 1 waiting",
             "[● Claude Code] api.rs",
             "Breaking change prevented: Codex paused on caller.rs",
             "updates Clock in api.rs",
