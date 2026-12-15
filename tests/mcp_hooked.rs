@@ -336,6 +336,185 @@ async fn wcp_profile_returns_sessions_for_the_requested_workspace() {
 }
 
 #[tokio::test]
+async fn activity_cursor_advances_past_more_than_400_foreign_events() {
+    let mut fixture = Fixture::new();
+    fixture.start_daemon().await;
+    let client = fixture.connect(&["--tools", "wcp"], None).await;
+    let second = fixture.base.join("second");
+    fs::create_dir(&second).unwrap();
+    fs::write(second.join("b.txt"), "foreign\n").unwrap();
+    for (workspace, root) in [("first", fixture.root()), ("second", second)] {
+        let registered = client
+            .call(
+                "langspan_workspace_register",
+                json!({"workspace_id": workspace, "root": root, "request_id": workspace}),
+            )
+            .await;
+        assert_eq!(registered.is_error, Some(false), "{registered:?}");
+        let session = format!("codex.{workspace}");
+        let registered = client
+            .call(
+                "langspan_session_register",
+                json!({"session_id": session, "workspace_id": workspace, "request_id": session}),
+            )
+            .await;
+        assert_eq!(registered.is_error, Some(false), "{registered:?}");
+    }
+    let initial = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id": "first", "after_seq": 0, "limit": 10}),
+        )
+        .await;
+    assert_eq!(initial.is_error, Some(false), "{initial:?}");
+    let start_seq = initial.structured_content.unwrap()["next_seq"]
+        .as_u64()
+        .unwrap();
+    assert!(start_seq > 0);
+
+    for i in 0..210 {
+        let admitted = client
+            .call(
+                "langspan_admit",
+                json!({
+                    "request_id": format!("foreign-admit-{i}"),
+                    "session_id": "codex.second",
+                    "paths": ["b.txt"],
+                    "ttl_ms": 5_000,
+                }),
+            )
+            .await;
+        assert_eq!(admitted.is_error, Some(false), "{admitted:?}");
+        let lease_id = admitted.structured_content.unwrap()["outcome"]["lease"]["lease_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let completed = client
+            .call(
+                "langspan_complete",
+                json!({
+                    "request_id": format!("foreign-complete-{i}"),
+                    "session_id": "codex.second",
+                    "lease_id": lease_id,
+                }),
+            )
+            .await;
+        assert_eq!(completed.is_error, Some(false), "{completed:?}");
+    }
+
+    for (id, text) in [
+        ("first-handoff-1", "first step"),
+        ("first-handoff-2", "second step"),
+    ] {
+        let handoff = client
+            .call(
+                "langspan_handoff",
+                json!({
+                    "request_id": id,
+                    "session_id": "codex.first",
+                    "text": text,
+                    "paths": ["a.txt"],
+                }),
+            )
+            .await;
+        assert_eq!(handoff.is_error, Some(false), "{handoff:?}");
+    }
+
+    let tail_admitted = client
+        .call(
+            "langspan_admit",
+            json!({
+                "request_id": "tail-admit",
+                "session_id": "codex.second",
+                "paths": ["b.txt"],
+                "ttl_ms": 5_000,
+            }),
+        )
+        .await;
+    assert_eq!(tail_admitted.is_error, Some(false), "{tail_admitted:?}");
+    let tail_lease = tail_admitted.structured_content.unwrap()["outcome"]["lease"]["lease_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let tail_completed = client
+        .call(
+            "langspan_complete",
+            json!({
+                "request_id": "tail-complete",
+                "session_id": "codex.second",
+                "lease_id": tail_lease,
+            }),
+        )
+        .await;
+    assert_eq!(tail_completed.is_error, Some(false), "{tail_completed:?}");
+
+    let poll1 = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id": "first", "after_seq": start_seq, "limit": 1}),
+        )
+        .await;
+    assert_eq!(poll1.is_error, Some(false), "{poll1:?}");
+    let view1 = poll1.structured_content.unwrap();
+    assert_eq!(
+        view1["recent_events"].as_array().unwrap().len(),
+        0,
+        "{view1}"
+    );
+    let mid_seq = view1["next_seq"].as_u64().unwrap();
+    assert!(
+        mid_seq > start_seq,
+        "cursor stalled at {start_seq}: {view1}"
+    );
+
+    let poll2 = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id": "first", "after_seq": mid_seq, "limit": 1}),
+        )
+        .await;
+    assert_eq!(poll2.is_error, Some(false), "{poll2:?}");
+    let view2 = poll2.structured_content.unwrap();
+    let events2 = view2["recent_events"].as_array().unwrap();
+    assert_eq!(events2.len(), 1, "{view2}");
+    let first_seq = events2[0]["seq"].as_u64().unwrap();
+    let after_first = view2["next_seq"].as_u64().unwrap();
+    assert_eq!(after_first, first_seq, "{view2}");
+
+    let poll3 = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id": "first", "after_seq": after_first, "limit": 10}),
+        )
+        .await;
+    assert_eq!(poll3.is_error, Some(false), "{poll3:?}");
+    let view3 = poll3.structured_content.unwrap();
+    let events3 = view3["recent_events"].as_array().unwrap();
+    assert_eq!(events3.len(), 1, "{view3}");
+    let second_seq = events3[0]["seq"].as_u64().unwrap();
+    assert!(second_seq > first_seq, "{view3}");
+    let end_seq = view3["next_seq"].as_u64().unwrap();
+    assert!(
+        end_seq > second_seq,
+        "cursor did not advance past trailing foreign events: {view3}"
+    );
+
+    let poll4 = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id": "first", "after_seq": end_seq, "limit": 10}),
+        )
+        .await;
+    assert_eq!(poll4.is_error, Some(false), "{poll4:?}");
+    let view4 = poll4.structured_content.unwrap();
+    assert!(
+        view4["recent_events"].as_array().unwrap().is_empty(),
+        "{view4}"
+    );
+    assert_eq!(view4["next_seq"].as_u64().unwrap(), end_seq, "{view4}");
+}
+
+#[tokio::test]
 async fn every_tool_is_listed_with_tools_all_in_every_state() {
     let mut fixture = Fixture::new();
     let default = fixture.connect(&[], Some(1_000)).await;
