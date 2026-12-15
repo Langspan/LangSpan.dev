@@ -180,6 +180,22 @@ fn listing(
     ))
 }
 
+fn range_is_breaking(
+    root: &Path,
+    base: &str,
+    head: &str,
+    deadline: Instant,
+) -> Result<bool, crate::Error> {
+    let range = format!("{base}..{head}");
+    let log = git::output(
+        root,
+        &["log", "--no-merges", "-z", "--format=%B", &range, "--"],
+        deadline,
+        16 << 20,
+    )?;
+    Ok(String::from_utf8_lossy(&log).split('\0').any(breaking))
+}
+
 fn promote_work(
     ctx: &Context<'_>,
     delivery: &Promotion,
@@ -279,6 +295,7 @@ fn promote_work(
         promotion.since.as_deref(),
         &changes,
         promotion.changes,
+        range_is_breaking(root, main, &head, deadline::fresh_budget())?,
         &promotion.fixes,
         &promotion.batch,
         methods.is_some_and(MergeMethods::uses_squash),
