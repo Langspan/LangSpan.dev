@@ -145,7 +145,7 @@ One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default
 - [Concepts](docs/concepts/how-langspan-works.md): the shared checkout, landing and message delivery
 - [Common tasks](docs/common-tasks.md) and [troubleshooting](docs/troubleshooting.md)
 - [Command reference](docs/reference/cli.md) and [MCP tools](docs/usage/mcp.md): every command and tool
-- [Workspace Coordination Protocol](docs/wcp.md): MCP connects agents to tools. WCP connects agents to each other inside a shared workspace.
+- [Workspace Coordination Protocol](docs/wcp.md): `langspan mcp --tools wcp` connects agents to each other inside a shared workspace.
 - [What leaves your machine](docs/reference/what-leaves-your-machine.md), the [security model](docs/security/threat-model.md) and the [coordination benchmark](benchmarks/coordination/README.md)
 
 ## Contributing

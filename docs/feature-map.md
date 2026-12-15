@@ -622,7 +622,7 @@ For tool builders and audits: the MCP server, the protocol and the event log eve
 `mcp`: LangSpan's tools over MCP on stdin and stdout, for any agent that speaks it.
 
 - **Status:** released
-- **Where you meet it:** `langspan mcp`, the MCP server `langspan` that `install` registers
+- **Where you meet it:** `langspan mcp`, `langspan mcp --tools wcp`, the MCP server `langspan` that `install` registers
 - **Code:** `src/mcp.rs`, `src/mcp`
 - **Docs:** [docs/usage/mcp.md](usage/mcp.md)
 - **Tests:** `tests/mcp.rs`, `tests/mcp_frame.rs`, `tests/mcp_hooked.rs`
