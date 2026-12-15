@@ -25,6 +25,8 @@ export interface SwarmReservation {
   lead: boolean;
 }
 
+export type SemanticStatus = "cold" | "warm";
+
 export interface SemanticEdge {
   relation: string;
   symbol: string;

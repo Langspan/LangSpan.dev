@@ -217,7 +217,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             response.lease_valid == Some(true),
             lease.expires_at_ms
         ),
-        Outcome::Conflict { holders } => {
+        Outcome::Conflict { holders, .. } => {
             println!("Conflict; no files admitted.");
             for holder in holders {
                 println!(
