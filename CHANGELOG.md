@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.62.0](https://github.com/Langspan/LangSpan.dev/compare/v0.61.0...v0.62.0) (2026-12-15)
+
+
+### Features
+
+* **cli:** open the new TUI from bare langspan ([41e6014](https://github.com/Langspan/LangSpan.dev/commit/41e6014811d18c27280e846b676b19b227d7d2ec))
+* **core:** hold precise direct dependents of leased public symbols ([c8bac13](https://github.com/Langspan/LangSpan.dev/commit/c8bac13f9d3cb3d81affdfb18a845e6628ec8d0e))
+* **graph:** hydrate workspace direct uses from SQLite ([c83496d](https://github.com/Langspan/LangSpan.dev/commit/c83496d5df0797e5774d386827c1f349598c2eaf))
+* **graph:** index direct semantic uses per workspace ([1677317](https://github.com/Langspan/LangSpan.dev/commit/16773172d01ec0eca7576796ab342716581971bc))
+* **graph:** prune subgraphs on unregister and worktree removal ([c86bf9c](https://github.com/Langspan/LangSpan.dev/commit/c86bf9cae5e9abbe9a3b725f9c8cb58f6834dad7))
+* **graph:** refresh semantic facts for changed file versions ([f3007de](https://github.com/Langspan/LangSpan.dev/commit/f3007de95d3a6fe23ed2fefc2a052eb11a6453bb))
+* **ship:** open or update pull request with --pr ([63430a8](https://github.com/Langspan/LangSpan.dev/commit/63430a8a1fe10ad3e9a3fb5a908ba21eea0e3c84))
+* **swarm:** offer Grok Build as a swarm lead or member ([485f774](https://github.com/Langspan/LangSpan.dev/commit/485f7740eaf773049ad13cf2e131cec0084f2cf6))
+* **tui:** add core model, fixtures, motion, and TestBackend harness ([a3cc820](https://github.com/Langspan/LangSpan.dev/commit/a3cc8204fed306cb2c7dcabe49d2c722c4224439))
+* **tui:** draw the Map ego-graph and the Enter drawer ([f780a4f](https://github.com/Langspan/LangSpan.dev/commit/f780a4f414e9ab6d4248ea47c47436773bcb9e11))
+* **tui:** one-screen first-run onboarding and the n new swarm dialog ([7e7ece3](https://github.com/Langspan/LangSpan.dev/commit/7e7ece3d52e7682fd3f45d69e9a82dc67cae1a7f))
+* **tui:** open the workspace from bare langspan ([cf9d136](https://github.com/Langspan/LangSpan.dev/commit/cf9d136e12beb7029f926fbef5e2b7a022402f20))
+* **tui:** record the 15-second swarm demo and test keys and resizes ([3b35577](https://github.com/Langspan/LangSpan.dev/commit/3b3557730b435f86d1a12ed0c2ff8b102d3104a8))
+* **tui:** shell, honest header and Progress tab ([812b030](https://github.com/Langspan/LangSpan.dev/commit/812b03009e93825136e636ce98a28f5dc123b85d))
+* **tui:** wire first-run onboarding and n new swarm into App ([75f83ac](https://github.com/Langspan/LangSpan.dev/commit/75f83aca5fb9556d9b7e4b8f66cec803e78b55bd))
+* **tui:** wire first-run onboarding and n new swarm into App ([b5e110a](https://github.com/Langspan/LangSpan.dev/commit/b5e110a6881a91bca5d4a4a9d8273229fefb8359))
+* **tui:** wire the Map and Enter drawer into the shell ([abdf674](https://github.com/Langspan/LangSpan.dev/commit/abdf674a069f9065fe5bb9cd81ceaae60974356e))
+
+
+### Bug fixes
+
+* **core:** rebind keeps task claim history, proven by a task-ledger stateright model ([e6f90c3](https://github.com/Langspan/LangSpan.dev/commit/e6f90c3a410037344e42d3801cb54cf655cc49c6))
+* **dashboard:** correct the guides and restore the landing test deadline allowance ([a0c685a](https://github.com/Langspan/LangSpan.dev/commit/a0c685a34f9bf82156329cc15ac97ce2eb5583f8))
+* **docs:** check headless claims with isolated tests ([2c5442b](https://github.com/Langspan/LangSpan.dev/commit/2c5442b1f8c764d6be5c264b479e68b8446f8c14))
+* **graph:** discard ambiguous Rust module fallbacks ([9cbe410](https://github.com/Langspan/LangSpan.dev/commit/9cbe41039c9b7ded39a07fdc89711ece1189e66d))
+* **setup:** finish retiring the browser dashboard so main is green ([24b8ca4](https://github.com/Langspan/LangSpan.dev/commit/24b8ca4229b286e257f9188de2a358abe4bbfd9e)), Refs [#1577](https://github.com/Langspan/LangSpan.dev/issues/1577), Refs [#1578](https://github.com/Langspan/LangSpan.dev/issues/1578)
+* **tui:** address round-1 review findings and ratchets ([7d07298](https://github.com/Langspan/LangSpan.dev/commit/7d07298358289be67b6e678dcc7269fdc8fde858))
+* **tui:** bound workspace refresh during navigation ([8fe1575](https://github.com/Langspan/LangSpan.dev/commit/8fe157554117156e8c01bc49643c24cdba5d304a))
+* **tui:** match setup hook defaults and truncate onboarding errors ([827b43a](https://github.com/Langspan/LangSpan.dev/commit/827b43a09e290328976c3dabd22bc11e94b168cc))
+* **tui:** populate live workers, honor grok-only setup and align thresholds ([2b71a80](https://github.com/Langspan/LangSpan.dev/commit/2b71a80f09000709c694debc1deac5fbdbff65fb))
+* **tui:** read workspace state and honor setup checkboxes ([cdd2cbe](https://github.com/Langspan/LangSpan.dev/commit/cdd2cbeede1578422e5d46c3504cdd7201312b41))
+* **tui:** render literal footer hints for each drawer state ([8b02915](https://github.com/Langspan/LangSpan.dev/commit/8b029151bf8429651313255955e91881847e4524))
+* **tui:** resolve project-hook workspace for real swarm launch ([e65679e](https://github.com/Langspan/LangSpan.dev/commit/e65679e6a2f4142c1c06d6222d3507aa795b73bb))
+
 ## [0.61.0](https://github.com/Langspan/LangSpan.dev/compare/v0.60.0...v0.61.0) (2026-12-14)
 
 
