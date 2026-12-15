@@ -1,4 +1,4 @@
-//! Presentation of the changes approved by `setup` and the interactive guide.
+//! Presentation of the changes planned by `setup`.
 use super::brand::literal;
 use super::{FilePlan, Mode, Planned, ServicePlan};
 use crate::install::{self as hooks, Vendor};

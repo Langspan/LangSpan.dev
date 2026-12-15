@@ -106,6 +106,10 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         && std::io::stdout().is_terminal()
         && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
     {
+        if std::env::var_os("TERM").is_some_and(|term| term.is_empty() || term == "dumb") {
+            print!("{HELP}");
+            return Ok(Some(0));
+        }
         return open_workspace(input.get(1)).map(Some);
     }
     if input.is_empty() || input.iter().any(|v| v == "--help" || v == "-h") {

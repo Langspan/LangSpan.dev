@@ -266,6 +266,17 @@ fn inline_terminal(
 const INTERFACE: &str = "\x1b[?1049h";
 
 #[test]
+fn bare_langspan_shows_plain_help_on_a_text_only_terminal() {
+    let home = support::scratch_dir("ls-text-terminal");
+    for term in ["dumb", ""] {
+        let shown = run_at_size(&home, &home, &[], &[], term, 32);
+        assert!(shown.contains("Usage: langspan"), "{shown}");
+        assert!(!shown.contains(INTERFACE), "{shown}");
+    }
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn bare_langspan_lands_in_the_interface_after_the_guide() {
     let base = Base::new();
     let shown = inline_run(

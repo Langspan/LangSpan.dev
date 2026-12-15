@@ -1027,8 +1027,8 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     }
     crate::ipc::autostart::check_state_dir(&state_dir)?;
     let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
-    println!("LangSpan setup for {}", home.home.display());
-    println!("State directory: {}", state_dir.display());
+    println!("LangSpan setup for {}", brand::literal(home.home.display()));
+    println!("State directory: {}", brand::literal(state_dir.display()));
     println!("Hook and MCP files:");
     let mode = if verbose { Mode::Plan } else { Mode::Brief };
     let mut plan_options = options.clone();

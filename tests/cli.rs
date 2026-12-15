@@ -2,6 +2,25 @@ mod support;
 
 use std::process::Command;
 
+#[cfg(unix)]
+#[test]
+fn plain_setup_escapes_terminal_controls_in_the_file_preview() {
+    let root = support::scratch_dir("ls-preview");
+    let home = root.join("check\x1b[2J\u{202e}out");
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    let output = support::in_home(&mut cmd, &home)
+        .args(["setup", "--home"])
+        .arg(&home)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let shown = String::from_utf8(output.stdout).unwrap();
+    assert!(!shown.contains(['\x1b', '\u{202e}']), "{shown:?}");
+    assert!(shown.contains(r"check\u{1b}[2J\u{202e}out/.claude/settings.json"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn retired_setup_interactive_points_to_tui_onboarding_and_exits_zero() {
     let run = |args: &[&str]| {
