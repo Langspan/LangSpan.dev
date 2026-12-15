@@ -614,7 +614,6 @@ dependencies = [
 name = "langspan-core"
 version = "0.62.0"
 dependencies = [
- "schemars",
  "serde",
 ]
 
