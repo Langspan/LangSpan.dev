@@ -28,9 +28,9 @@ The script does the following:
 3. Checks the archive's SHA-256 against `SHA256SUMS` before it extracts anything.
 4. If the [GitHub CLI](https://cli.github.com/) is installed and signed in to github.com, runs `gh attestation verify` on the archive for this repository's `release.yml` ([verify where the archive was built](#verify-a-download)); a failed check installs nothing. gh uses its own sign-in, which the script doesn't read. Only the active github.com account counts, so another account's expired sign-in doesn't skip the check. Without gh, signed out, or with gh older than 2.49, the script says the check was skipped.
 5. Copies `langspan` to `~/.local/bin`. It doesn't use root or change your shell startup files.
-6. Prints the installed path and shows how to put it first on `PATH` if needed. In a foreground terminal it opens the new binary's setup guide. Review the plan and choose which agent files to change. Press `q` at the first prompt to finish with just the binary installed.
+6. Prints the installed path and shows how to put it first on `PATH` if needed. In a foreground terminal it opens the new binary's TUI. Review the plan and choose which agent files to change. Press `q` at the first prompt to finish with just the binary installed.
 
-For an install without the guide, pipe the script into `LANGSPAN_NO_SETUP=1 sh`. In CI, a background job or redirected output, the installer prints the command to start the guide later.
+For an install without onboarding, pipe the script into `LANGSPAN_NO_SETUP=1 sh`. In CI, a background job or redirected output, the installer prints the command to start onboarding later.
 
 A failed download, a checksum that doesn't match or an unknown platform stops it with a message that says what failed and what to do; nothing is installed. Each release attaches the script as `install.sh`, and `SHA256SUMS` lists it.
 
@@ -64,7 +64,7 @@ On macOS or Linux with [Homebrew](https://brew.sh), close Claude Code and run:
 brew install langspan/tap/langspan && langspan
 ```
 
-On a computer with no agent set up, the second command opens the setup guide after Homebrew finishes; once one is, `langspan` opens the terminal interface and `langspan setup --interactive` opens the guide. If Homebrew refuses to load the formula from an untrusted tap, run `brew trust --formula langspan/tap/langspan` and install again.
+The second command opens the terminal interface, with onboarding when no agent is set up. If Homebrew refuses to load the formula from an untrusted tap, run `brew trust --formula langspan/tap/langspan` and install again.
 
 The formula installs the latest release's archive for your target, checks it against the SHA-256 the formula holds, and links `langspan` into Homebrew's `bin`. `brew test langspan` runs the installed `langspan --version`. `brew upgrade langspan` installs a newer release; then run `langspan doctor`, which names a coordinator still running the earlier build and the command that restarts it ([mixed versions](usage.md#mixed-versions-after-an-upgrade)). Hooks that `langspan setup` installs name Homebrew's `opt` link, so they run the upgraded binary. `brew uninstall langspan` removes the binary; [Remove LangSpan](#remove-langspan) removes the rest.
 
@@ -72,7 +72,7 @@ The tap is [Langspan/homebrew-tap](https://github.com/Langspan/homebrew-tap). Af
 
 ## Use npm
 
-Run the guide directly with `npx langspan`. To keep the CLI installed and open the guide when installation succeeds, run:
+Run onboarding directly with `npx langspan`. To keep the CLI installed and open onboarding when installation succeeds, run:
 
 ```shell
 npm install -g langspan && langspan
@@ -116,7 +116,7 @@ mkdir -p "$HOME/.local/bin" &&
 install -m 0755 langspan "$HOME/.local/bin/langspan" &&
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.$(basename "$SHELL")rc" &&
 export PATH="$HOME/.local/bin:$PATH" &&
-langspan setup --interactive &&
+langspan &&
 langspan doctor
 ```
 
@@ -128,7 +128,7 @@ The block does the following:
 2. Downloads the archive and checks it against `SHA256SUMS`. The check prints `OK`; on Linux without `shasum`, use `sha256sum -c` instead.
 3. Extracts the archive into a folder of the same name and enters it.
 4. Installs `langspan` in `~/.local/bin`, and adds that folder to `PATH` in your shell's startup file (`~/.zshrc` or `~/.bashrc`) for new shells.
-5. Runs `langspan setup --interactive`. Choose your agents, review the changes and approve the plan to start the coordinator.
+5. Runs `langspan`. Review the detected tools and approve setup in the TUI.
 
 zsh and bash 5.1 or later take a pasted block as a whole, so setup's question waits for you. An older bash, such as macOS's `/bin/bash` 3.2, runs pasted lines one at a time, and this block isn't tested there; use zsh.
 

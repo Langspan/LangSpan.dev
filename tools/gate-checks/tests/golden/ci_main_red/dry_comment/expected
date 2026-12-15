@@ -47,12 +47,13 @@ Since the last green macOS run on main, [run 198](https://github.com/o/r/actions
 - #501 `feat: a thing (#501)`
 - #502 `fix: ping @someone about x (#298) (#502)`
 
-macOS runs after merge (macos-postmerge.yml), so no landing gate ran it. Nothing is reverted automatically. Until this issue closes, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. This issue closes when macOS is green on main again.
+macOS runs after merge (macos-postmerge.yml), so no landing gate ran it. Nothing is reverted automatically. While this issue has the `main-red` label, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. When macOS is green again, landing resumes. Closing the incident requires a `Prevented-by: <test path, check or PR>` line.
 
 @@@@ stderr
 @@@@ argv
 gh [api] [repos/o/r/actions/runs/200]
 gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: macOS checks failing on main" in:title] [--json] [number,title] [--limit] [20]
+gh [issue] [view] [7] [--repo] [o/r] [--json] [body,labels]
 gh [run] [download] [200] [--repo] [o/r] [--pattern] [junit-macos-*] [--dir] [DIR]
 gh [api] [repos/o/r/actions/runs/200/jobs?per_page=100]
 gh [api] [--help]
@@ -111,5 +112,5 @@ Since the last green macOS run on main, [run 198](https://github.com/o/r/actions
 - #501 `feat: a thing (#501)`
 - #502 `fix: ping @someone about x (#298) (#502)`
 
-macOS runs after merge (macos-postmerge.yml), so no landing gate ran it. Nothing is reverted automatically. Until this issue closes, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. This issue closes when macOS is green on main again.
+macOS runs after merge (macos-postmerge.yml), so no landing gate ran it. Nothing is reverted automatically. While this issue has the `main-red` label, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. When macOS is green again, landing resumes. Closing the incident requires a `Prevented-by: <test path, check or PR>` line.
 

@@ -28,7 +28,7 @@ Usage: langspan --help
                                  each still answers when called. --accept-push on lets
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
-  setup --interactive              Open the keyboard-driven setup guide
+  setup --interactive              Print how to open onboarding in the TUI
   live                           Open Progress and Map, as with langspan with no command.
                                  Use swarm view for the swarm control pane.
   swarm start --lead HOST [--with HOST,...]

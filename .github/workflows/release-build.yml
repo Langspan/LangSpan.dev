@@ -8,8 +8,8 @@ name: Release build
 # its target, and the notices as `notices`, so the caller's later jobs
 # download them as before.
 #
-# `stamp` is for next.yml only: it sets the root package's version in
-# Cargo.toml and Cargo.lock to the tag's pre-release version before the
+# `stamp` is for @next and the @latest train: it sets the root package's version in
+# Cargo.toml and Cargo.lock to the tag's version before the
 # build, so the binary reports the version it is published as. The --locked
 # build then fails if the two files disagree.
 on:
@@ -24,7 +24,7 @@ on:
         required: true
         type: string
       stamp:
-        description: "Set the package version to the tag's pre-release version first (next.yml)"
+        description: "Set the package version to the tag's version before building"
         required: false
         type: boolean
         default: false
@@ -87,13 +87,13 @@ jobs:
           rustup target add "$TARGET"
       # Only the root package's version line in each file changes; the
       # --locked build below refuses the result if they disagree.
-      - name: Stamp the pre-release version
+      - name: Stamp the package version
         if: inputs.stamp
         run: |
           set -euo pipefail
           version=${TAG#v}
-          grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]{14}\.[0-9a-z]+' <<< "$version" ||
-            { echo "stamp takes an @next pre-release tag; got: $TAG" >&2; exit 1; }
+          grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-next\.[0-9]{14}\.[0-9a-z]+)?' <<< "$version" ||
+            { echo "stamp takes an X.Y.Z or @next tag; got: $TAG" >&2; exit 1; }
           awk -v v="$version" '
             /^\[/ { inside = ($0 == "[package]") }
             inside && !done && /^version = "/ { $0 = "version = \"" v "\""; done = 1 }
