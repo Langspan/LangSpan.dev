@@ -315,8 +315,8 @@ fn holders(f: &Fixture, id: &str) -> Vec<langspan_core::Conflict> {
 }
 
 #[test]
-fn semantic_blocking_is_on_by_default_and_holders_poll_follows_the_claim() {
-    let f = indexed_fixture(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "40")]);
+fn semantic_holders_poll_follows_the_claim() {
+    let f = indexed_fixture(OPTIONS);
     assert!(matches!(
         f.call("holder", holder("Clock", ChangeKind::SignatureChange))
             .outcome,
@@ -340,11 +340,8 @@ fn semantic_blocking_is_on_by_default_and_holders_poll_follows_the_claim() {
 }
 
 #[test]
-fn semantic_blocking_switch_off_admits_on_a_warm_graph() {
-    let f = indexed_fixture(&[
-        ("LANGSPAN_TEST_SCAN_EVERY_MS", "40"),
-        ("LANGSPAN_TEST_SEMANTIC_BLOCKING", "0"),
-    ]);
+fn semantic_blocking_is_disabled_by_default_on_a_warm_graph() {
+    let f = indexed_fixture(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "40")]);
     assert!(matches!(
         f.call("holder", holder("Clock", ChangeKind::SignatureChange))
             .outcome,
