@@ -2,6 +2,8 @@ pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod harness;
 mod header;
+#[cfg(test)]
+mod live;
 pub mod model;
 pub mod motion;
 mod progress;
