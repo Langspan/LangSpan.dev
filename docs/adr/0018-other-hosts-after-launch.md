@@ -152,6 +152,10 @@ and hooks reporting, the shorter list and its instructions totaled 29,731 bytes,
 
 ## Consequences
 
+The opt-in WCP profile selects a fixed list from the same router. Hosts can
+request workspace coordination schemas without polling for hook activity.
+Direct calls use the full router in every profile.
+
 - At launch, LangSpan coordinates only hooked hosts. The README and usage
   guide name them and no others.
 - When rules-file hosts are added, their limits must be stated as such: they
