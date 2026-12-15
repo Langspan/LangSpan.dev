@@ -5892,3 +5892,49 @@ fn swarm_end_capability_gates_the_command_lookup_and_new_event_reasons() {
         serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
     assert!(event_types(&new).contains("swarm_ended"));
 }
+
+#[test]
+fn headless_capability_gates_start_event_and_roster_field() {
+    let start: Request =
+        serde_json::from_str(include_str!("../fixtures/swarm-headless-command-v10.json")).unwrap();
+    let event = serde_json::from_str(include_str!(
+        "../fixtures/headless-member-joined-event-v10.json"
+    ))
+    .unwrap();
+    let page = answer(langspan_core::Outcome::Events {
+        events: vec![langspan_core::RecordedEvent { seq: 1, event }],
+    });
+    let mut roster: Response = serde_json::from_slice(include_bytes!(
+        "../fixtures/capabilities/swarm_add/without.json"
+    ))
+    .unwrap();
+    let langspan_core::Outcome::Swarm { swarm } = &mut roster.outcome else {
+        panic!("swarm fixture")
+    };
+    swarm.headless = true;
+    for enabled in [false, true] {
+        let mut caps = vec!["swarms".into(), "withheld_events".into()];
+        if enabled {
+            caps.push("swarm_headless".into());
+        }
+        let granted = Capabilities::negotiate(PROTOCOL_VERSION, Some(&caps));
+        let encode = |response| -> serde_json::Value {
+            serde_json::from_slice(&encode_with(granted, None, response).unwrap()).unwrap()
+        };
+        assert_eq!(fits_with(granted, &start.command), enabled);
+        let events = encode(&page);
+        assert_eq!(
+            event_types(&events).contains("headless_member_joined"),
+            enabled
+        );
+        if !enabled {
+            assert_eq!(events["withheld"], 1);
+        }
+        assert_eq!(
+            encode(&roster)["outcome"]["swarm"]
+                .get("headless")
+                .and_then(|v| v.as_bool()),
+            enabled.then_some(true)
+        );
+    }
+}
