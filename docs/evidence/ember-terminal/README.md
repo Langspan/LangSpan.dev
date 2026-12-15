@@ -71,7 +71,7 @@ before the first question. The follow-up setup and home captures use tmux
 below the last line of output. The four `*-no-color-still` captures
 complete the colour and motion combinations for home and setup.
 
-The [pose tests](../../../src/cli/live/tests.rs) check the five state words,
+The [pose tests](https://github.com/Langspan/LangSpan.dev/blob/007094e866191182577a6050c1927d130de12f7b/src/cli/live/tests.rs) check the five state words,
 antenna colours, raised sign, blink and shipped hop. The
 [control pane capture](../swarm-control-pane/captures/control-pane-120x40-waiting.txt)
 shows the waiting sign beside three unobstructed lanes. Its

@@ -15,27 +15,9 @@ overlapping edits there, and each agent commits only its own lines with
 `langspan commit --mine`
 ([commits in a shared checkout](commits-in-a-shared-checkout.md)).
 
-In a terminal, `langspan` without arguments opens the keyboard-driven guide
-described below on a computer where no agent is set up yet;
-`langspan setup --interactive` opens it at any time. In a terminal smaller
-than 58 × 14 the guide asks typed questions instead. When input or output is
-not a terminal, `langspan` prints its help.
+### Use TUI onboarding
 
-At **Review changes**, enter `f` to see individual file paths, then approve
-or decline.
-
-### Use the keyboard-driven guide
-
-Run `langspan` in a terminal on a computer with no agent set up, or
-`langspan setup --interactive` at any time. The guide
-has three numbered steps. Use the arrow keys and Space to choose agents, then
-review the changes before applying them. The connection step lists three
-states, one per line: settings **Saved**, startup hook **Observed** and MCP
-briefing **Verified**, and numbers what to do next in the agent. You can reopen the guide from the same checkout to check
-again. When `langspan` started the guide, it opens the terminal dashboard
-once setup finishes. When `langspan setup --interactive` started it, choose
-**Open LangSpan**. A terminal too small for the guide gets a plain one that
-asks instead.
+Run `langspan` in a terminal. On first run, review the detected tools, approve setup and choose **Open workspace**. The compatibility command `langspan setup --interactive` prints the command to open onboarding and exits successfully.
 
 ## Run setup
 

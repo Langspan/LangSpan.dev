@@ -1,5 +1,4 @@
-//! A file's identity and hard-link count, the Windows counterpart of a Unix
-//! device, inode and `nlink` (ADR 0055).
+//! Windows file identity, hard-link counts and available volume space (ADR 0055).
 
 use std::{
     fs::{File, OpenOptions},
@@ -14,6 +13,23 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 use crate::owner_only::check;
+
+/// Bytes available to the caller on the volume containing this directory.
+pub fn available_bytes(directory: &Path) -> io::Result<u64> {
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let path = crate::owner_only::wide(directory.as_os_str());
+    let mut bytes = 0;
+    // SAFETY: path is NUL-terminated, bytes is writable and the other outputs are optional.
+    check(unsafe {
+        GetDiskFreeSpaceExW(
+            path.as_ptr(),
+            &mut bytes,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    })?;
+    Ok(bytes)
+}
 
 /// Which file a handle is open on, and how many names it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,8 +54,7 @@ pub fn file_id(file: &File) -> io::Result<FileId> {
     })
 }
 
-/// Returns the identity of `path`, opened without read or write access. A
-/// final symbolic link or junction is followed only when `follow` is set.
+/// Opens without read or write access and follows a final link or junction only if requested.
 pub fn file_id_at(path: &Path, follow: bool) -> io::Result<FileId> {
     let flags = FILE_FLAG_BACKUP_SEMANTICS
         | if follow {
