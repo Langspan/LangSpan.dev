@@ -82,7 +82,7 @@ fn picker_caps_members_and_cancels_before_launch() {
     }
     let text = screen(&mut view, 40, 16);
     assert!(text.contains("Member 3: Claude Code") && !text.contains("Member 4:"));
-    assert!(text.contains("How far: until checks pass"));
+    assert!(text.contains("How far: until checks pass"), "{text}");
     assert!(!press(&mut view, KeyCode::Esc));
     assert!(view.destination.is_none());
 }
