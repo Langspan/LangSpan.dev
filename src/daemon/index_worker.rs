@@ -14,6 +14,33 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+impl crate::store::SemanticFacts for crate::graph::semantic::SemanticIndex {
+    fn public_symbol(&self, path: &str, name: &str, base: Option<&str>) -> bool {
+        match base {
+            Some(digest) => self.public_symbol(path, name, digest),
+            None => self.known_public(path, name),
+        }
+    }
+
+    fn direct_use(&self, module: &str, name: &str, path: &str) -> bool {
+        self.direct_use(module, name, path)
+    }
+}
+
+impl crate::store::SemanticSource for crate::graph::semantic_cache::SemanticCache {
+    fn snapshot(
+        &self,
+        of: &Registration,
+    ) -> Option<std::sync::Arc<dyn crate::store::SemanticFacts>> {
+        self.snapshot(of)
+            .map(|facts| facts as std::sync::Arc<dyn crate::store::SemanticFacts>)
+    }
+
+    fn forget(&self, workspace: &str) {
+        self.forget(workspace);
+    }
+}
+
 pub(super) struct IndexJob {
     /// The registration the scan was of. A root or registration revision
     /// other than the one last indexed starts the index again.
@@ -364,6 +391,7 @@ pub(super) fn index_worker(
     sender: mpsc::SyncSender<Job>,
     index: Result<crate::graph::Index, OpenFailure>,
     generation: u64,
+    semantic: Option<crate::graph::semantic_cache::SemanticRefresh>,
 ) {
     super::remote_worker::panic_in_thread_for_test();
     let mut index = match index {
@@ -389,6 +417,11 @@ pub(super) fn index_worker(
                         message,
                     }
                 });
+            if matches!(outcome, Outcome::GraphImported { applied: true, .. })
+                && let Some(worker) = &semantic
+            {
+                worker.imported(&request.of);
+            }
             let _ = request.reply.send(Response {
                 version: PROTOCOL_VERSION,
                 request_id: request.request_id,
@@ -405,6 +438,9 @@ pub(super) fn index_worker(
         };
         let job = match work {
             IndexWork::Prune(prune) => {
+                if let Some(worker) = &semantic {
+                    worker.prune(&prune.live, &prune.forget);
+                }
                 run_prune(&mut index, &mut scans, &mut next_retain, prune);
                 continue;
             }
@@ -425,6 +461,9 @@ pub(super) fn index_worker(
             deadline,
         ) {
             Ok(notices) => {
+                if let Some(worker) = &semantic {
+                    worker.refresh(of);
+                }
                 last_failure = None;
                 if !notices.is_empty() && !wait_to_report(report_gate) {
                     return;

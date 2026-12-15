@@ -70,8 +70,8 @@ mod compact;
 mod head;
 pub mod index_file;
 mod query;
-#[cfg(test)]
-mod semantic;
+pub(crate) mod semantic;
+pub(crate) mod semantic_cache;
 mod write;
 
 pub use head::InflightRow;
@@ -241,7 +241,7 @@ impl Index {
             for symbol in &graph.symbols {
                 let body = bytes.get(symbol.bytes.clone()).unwrap_or_default();
                 transaction.execute(
-                    "INSERT INTO symbols VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    "INSERT INTO symbols(workspace_id,path,name,kind,line,end_line,signature,exported,body_digest,public,root_item) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                     params![
                         workspace_id,
                         path,
@@ -251,7 +251,9 @@ impl Index {
                         symbol.end_line,
                         symbol.signature,
                         symbol.exported,
-                        crate::ids::sha256::hex(&crate::ids::sha256::digest(body))
+                        crate::ids::sha256::hex(&crate::ids::sha256::digest(body)),
+                        symbol.public,
+                        language != Language::Rust || graph.rust_root_items.contains(&symbol.bytes.start)
                     ],
                 )?;
             }
@@ -269,8 +271,14 @@ impl Index {
             }
             for import in &graph.imports {
                 transaction.execute(
-                    "INSERT INTO imports VALUES (?1, ?2, ?3, ?4)",
-                    params![workspace_id, path, import.name, import.line],
+                    "INSERT INTO imports VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        workspace_id,
+                        path,
+                        import.name,
+                        import.line,
+                        import.end_line
+                    ],
                 )?;
             }
             transaction.execute(

@@ -15,8 +15,8 @@ binary or page, as well as its tests.
 
 [`feature-map.json`](feature-map.json) is the source; this page is generated
 from it by `bash scripts/gate-checks.sh gen-docs`. `tests/tool_count_in_docs.rs` fails
-when a `langspan` command, a section of the Live terminal or a view of the web
-dashboard has no feature, or when a path the map names doesn't exist. To add a
+when a `langspan` command or a section of the Live terminal has no feature,
+or when a path the map names doesn't exist. To add a
 feature, add it to the JSON file under the area a user would look in, then run
 the generator.
 
@@ -33,9 +33,9 @@ A status says how far a feature has gone:
 | [Getting started](#getting-started) | 11 | 10 | 1 | 0 |
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 7 | 2 | 2 | 3 |
-| [Live workspace](#live-workspace) | 7 | 7 | 0 | 0 |
-| [Verified delivery](#verified-delivery) | 8 | 8 | 0 | 0 |
-| [Product value](#product-value) | 10 | 8 | 0 | 2 |
+| [Live workspace](#live-workspace) | 8 | 7 | 1 | 0 |
+| [Verified delivery](#verified-delivery) | 9 | 8 | 1 | 0 |
+| [Product value](#product-value) | 7 | 5 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
 ## Getting started
@@ -69,7 +69,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 `setup`: Go from nothing to coordinated sessions: one plan of the hosts, files and login service, asked once and applied, then `doctor`.
 
 - **Status:** released
-- **Where you meet it:** `langspan setup`, `langspan setup --interactive` (the keyboard-driven setup guide), `langspan setup repository`, `S` in the Live terminal's key help
+- **Where you meet it:** `langspan setup`, `langspan setup --interactive` (prints how to open TUI onboarding), `langspan setup repository`, `S` in the Live terminal's key help
 - **Code:** `src/cli/setup.rs`, `src/cli/setup`, `src/install.rs`
 - **Docs:** [docs/usage/set-up-in-one-command.md](usage/set-up-in-one-command.md)
 - **Tests:** `tests/setup.rs`, `tests/setup/guide.rs`
@@ -271,7 +271,7 @@ Get related work to each agent before its next affected decision, and stop confl
 `remote-sharing`: Publish this workspace's work summary to teammates through the Git remote and receive theirs, without pushing source.
 
 - **Status:** released
-- **Where you meet it:** `langspan remote enable|disable|outbox|sent WORKSPACE`, teammates in briefings and on the dashboard
+- **Where you meet it:** `langspan remote enable|disable|outbox|sent WORKSPACE`, teammates in briefings
 - **Code:** `src/git/remote.rs`, `crates/langspan-core/src/remote.rs`
 - **Docs:** [docs/usage/share-context-through-a-git-remote.md](usage/share-context-through-a-git-remote.md)
 - **Tests:** `tests/remote.rs`, `tests/remote_backoff.rs`
@@ -330,7 +330,7 @@ Start agents together on one task, track their tasks and keep work moving while 
 `start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.
 
 - **Status:** on trunk ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
-- **Where you meet it:** Start a swarm on the Overview or press `n`, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm (`9`): `w` focuses the waiting agent
+- **Where you meet it:** `n` in `langspan` opens New swarm, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`: Start a swarm on Overview, Swarm (`9`): `w` focuses the waiting agent
 - **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/live/swarm.rs`, `crates/langspan-core/src/swarm.rs`
 - **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
 - **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`
@@ -394,60 +394,71 @@ Start agents together on one task, track their tasks and keep work moving while 
 
 See what every agent is doing now, what needs you, and inspect any of it.
 
+### Workspace
+
+`workspace`: One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.
+
+- **Status:** on trunk
+- **Where you meet it:** `langspan` or `langspan live` in a terminal, onboarding when nothing is set up, 1 Progress and 2 Map
+- **Code:** `src/tui.rs`, `src/tui/launch.rs`, `src/tui/onboarding.rs`, `src/tui/shell.rs`, `src/cli/setup/front.rs`, `src/cli/run.rs`
+- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
+- **Tests:** `tests/live_terminal.rs`
+- **Verify:** cargo nextest run -p langspan --test live_terminal -E 'test(bare_langspan_opens_onboarding)'
+
 ### Live terminal
 
-`live-terminal`: The terminal dashboard: what needs you first, then each agent, workspace and event, refreshed every two seconds.
+`live-terminal`: Compatibility control pane from `langspan swarm view`, not the one TUI: what needs you, then each agent, workspace and event.
 
 - **Status:** released
-- **Where you meet it:** `langspan live`, `langspan` with no command once an agent is set up (on trunk), Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`), `p` pauses, `/` filters, `?` shows every key
+- **Where you meet it:** `langspan swarm view`, not `langspan`, Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`), `p` pauses, `/` filters, `?` shows every key
 - **Code:** `src/cli/live.rs`, `src/cli/live/draw.rs`, `src/cli/live/term.rs`, `src/cli/live/theme.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
+- **Docs:** [docs/usage/the-live-dashboard.md#compatibility-pane](usage/the-live-dashboard.md#compatibility-pane)
 - **Tests:** `src/cli/live/tests.rs`, `tests/live_terminal.rs`
-- **Verify:** tmux new-session -d -s map -x 100 -y 30 'langspan live'; tmux capture-pane -p -t map shows the section tabs; tmux send-keys -t map q
+- **Verify:** tmux new-session -d -s map -x 100 -y 30 'langspan swarm view'; tmux capture-pane -p -t map shows the section tabs; tmux send-keys -t map q
 
 ### Lanes
 
-`lanes`: Each session's recent work on one row of time: edits, reads, commands, held writes and messages.
+`lanes`: Each session's recent work on one row of time in `langspan swarm view`: edits, reads, commands, held writes and messages.
 
 - **Status:** released
-- **Where you meet it:** Live terminal: Lanes (`5`), the dashboard's Live view canvas
-- **Code:** `src/cli/live/lanes.rs`, `src/dashboard/dashboard-live-view.js`
-- **Docs:** [docs/usage/the-live-dashboard.md#live](usage/the-live-dashboard.md#live)
-- **Tests:** `src/cli/live/tests.rs`, `tests/live-view-render.test.mjs`
-- **Verify:** in langspan live press 5; each session has one row
+- **Where you meet it:** `langspan swarm view`: Lanes (`5`)
+- **Code:** `src/cli/live/lanes.rs`
+- **Docs:** [docs/usage/the-live-dashboard.md#compatibility-pane](usage/the-live-dashboard.md#compatibility-pane)
+- **Tests:** `src/cli/live/tests.rs`
+- **Verify:** in langspan swarm view press 5; each session has one row
 
 ### Inspector
 
 `inspector`: Everything the coordinator knows about the selected row's file: holds, who touched it, notices, refused edits, messages and notes; `y` copies it.
 
 - **Status:** released
-- **Where you meet it:** `Enter` on a row in the Live terminal, `y` and `Y` copy
+- **Where you meet it:** `Enter` on a row in `langspan swarm view`, `y` and `Y` copy
 - **Code:** `src/cli/live.rs`, `src/cli/live/draw.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
+- **Docs:** [docs/usage/the-live-dashboard.md#compatibility-pane](usage/the-live-dashboard.md#compatibility-pane)
 - **Tests:** `src/cli/live/tests.rs`
-- **Verify:** in langspan live select a row and press Enter; Esc closes the inspector
+- **Verify:** in langspan swarm view select a row and press Enter; Esc closes the inspector
 
 ### Command palette
 
 `command-palette`: Find any section, row, lane or action by typing a few of its letters.
 
 - **Status:** released
-- **Where you meet it:** `:` or `Ctrl-P` in the Live terminal
+- **Where you meet it:** `:` or `Ctrl-P` in `langspan swarm view`
 - **Code:** `src/cli/live/palette.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
+- **Docs:** [docs/usage/the-live-dashboard.md#compatibility-pane](usage/the-live-dashboard.md#compatibility-pane)
 - **Tests:** `src/cli/live/tests.rs`
-- **Verify:** in langspan live press : and type lanes; Enter opens the Lanes section
+- **Verify:** in langspan swarm view press : and type lanes; Enter opens the Lanes section
 
 ### Web dashboard
 
-`web-dashboard`: A read-only page of every agent on this machine and every teammate heard from, served on loopback with an access token.
+`web-dashboard`: The retired dashboard command points to the terminal. Scripts read snapshots with `langspan status --json` and events with `langspan watch --ndjson` or MCP `langspan_events`.
 
 - **Status:** released
-- **Where you meet it:** `langspan dashboard --open`, dashboard: Live view, `W` in the Live terminal's key help, `GET /api/events`
-- **Code:** `src/dashboard.rs`, `src/dashboard`, `src/dashboard/dashboard.html`, `src/dashboard/dashboard-live.js`, `src/dashboard/dashboard-live-view.js`
+- **Where you meet it:** `langspan dashboard`
+- **Code:** `src/cli/run.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md](usage/the-live-dashboard.md)
-- **Tests:** `tests/dashboard.rs`, `tests/dashboard_page.rs`, `tests/live_view.rs`, `tests/live-view-model.test.mjs`
-- **Verify:** node scripts/dashboard-browser-check.mjs --browser PATH checks the page at five widths in both themes
+- **Tests:** `tests/cli.rs`, `tests/status_line.rs`, `tests/mcp.rs`
+- **Verify:** langspan dashboard prints a pointer to langspan and rejects --listen
 
 ### Status and workspaces
 
@@ -485,6 +496,17 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Docs:** [docs/concepts/commit-mine.md](concepts/commit-mine.md), [docs/usage/commits-in-a-shared-checkout.md](usage/commits-in-a-shared-checkout.md)
 - **Tests:** `tests/commit_guard.rs`, `tests/adopt.rs`, `tests/git_hook.rs`, `tests/worker_commit.rs`
 - **Verify:** langspan status --mine shows what commit --mine would commit; it changes nothing
+
+### Check your own lines
+
+`check-mine`: Run a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leave the shared checkout untouched.
+
+- **Status:** on trunk
+- **Where you meet it:** `langspan check --mine [--session ID] [--root DIR] -- COMMAND...`
+- **Code:** `src/ownership/check_mine.rs`
+- **Docs:** [docs/usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines](usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines), [docs/reference/cli.md](reference/cli.md)
+- **Tests:** `tests/check_mine.rs`
+- **Verify:** langspan check --mine -- cat FILE prints this session's lines and leaves the checkout unchanged
 
 ### Recorded checks
 
@@ -566,39 +588,6 @@ Commit only your own lines, check the exact tree, and land and release only what
 ## Product value
 
 Measure throughput, rework and cost, and keep the delivery evidence.
-
-### Value view
-
-`value-view`: What each release delivered, DORA's four keys, the work mix, the backlog, what LangSpan did between agents and the landing queue.
-
-- **Status:** released
-- **Where you meet it:** dashboard: Value view, `GET /api/value`
-- **Code:** `src/person/value/mod.rs`, `src/person/value`, `src/dashboard/dashboard-value.js`, `src/dashboard/dashboard-value-view.js`
-- **Docs:** [docs/concepts/value-view.md](concepts/value-view.md), [docs/usage/the-live-dashboard.md#value](usage/the-live-dashboard.md#value), [docs/usage/value-first-delivery.md](usage/value-first-delivery.md)
-- **Tests:** `tests/dashboard_value.rs`, `tests/value-view.test.mjs`
-- **Verify:** curl -H "X-LangSpan-Token: TOKEN" http://127.0.0.1:7311/api/value returns version 1 figures
-
-### Moments and scoreboard
-
-`moments`: Scenes of what coordination did, and a scoreboard whose counts name where they came from.
-
-- **Status:** released
-- **Where you meet it:** dashboard: Moments view
-- **Code:** `src/dashboard/dashboard-moments.js`, `src/dashboard/dashboard-moments-view.js`
-- **Docs:** [docs/usage/the-live-dashboard.md#moments](usage/the-live-dashboard.md#moments)
-- **Tests:** `tests/moments.test.mjs`, `tests/moments_landed.rs`
-- **Verify:** langspan dashboard --open, then the Moments button; Left and Right move between scenes
-
-### Benchmark replay
-
-`benchmark-replay`: Two recorded benchmark runs of one task, worktrees only against LangSpan, side by side.
-
-- **Status:** released
-- **Where you meet it:** `langspan dashboard --replay DIR`, dashboard: Replay view
-- **Code:** `src/dashboard/replay.rs`, `src/dashboard/dashboard-replay.js`, `src/dashboard/dashboard-replay-view.js`
-- **Docs:** [docs/usage/the-live-dashboard.md#replay](usage/the-live-dashboard.md#replay), [benchmarks/coordination/README.md](../benchmarks/coordination/README.md)
-- **Tests:** `tests/dashboard_replay.rs`, `tests/replay.test.mjs`, `tests/replay-view.test.mjs`
-- **Verify:** langspan dashboard --replay DIR --open shows the Replay button
 
 ### Coordination report
 

@@ -122,6 +122,31 @@ deterministic simulation tests show that:
 3. a release or handoff unblocks at once;
 4. a cold graph falls back to literal locks and reports `"cold"`.
 
+## Daemon integration
+
+The indexer signals a separate graph reader after a pass or an applied import.
+The reader coalesces updates per registration, shares immutable snapshots
+with admission and discards a completed refresh if its registration has
+retired. Status reports the temperature for each workspace. A conflict
+receipt carries the temperature at the original decision. Clients request
+these fields with the `semantic_status` capability.
+
+A successful keyed symbol admission supplies holder evidence. The daemon
+matches the file's base digest to the locally parsed symbol row. A named
+symbol replacement claims the symbol. Signature changes, renames and
+removals qualify, and body edits do not. Imported and older symbol rows
+have unknown narrow visibility until a local parse. A daemon restart
+invalidates leases and reads the graph for the recovered registrations.
+E04b leaves enforcement behind `LANGSPAN_TEST_SEMANTIC_BLOCKING=1`
+for daemon tests. E07 owns its production default.
+
+The reader shares unchanged per-file evidence between snapshots. Its budget
+for retained names and import targets is 16 MiB per root and 128 MiB across
+roots, charging each string its length plus 64 bytes. Path inventories,
+resolved paths and temporary SQLite allocations are additional. Files over
+budget contribute no semantic refusal evidence and are reconsidered on a
+later pass. A warm status means the registered graph has been built.
+
 ## Consequences
 
 - An agent can be refused a write that ADR 0029 would only have warned

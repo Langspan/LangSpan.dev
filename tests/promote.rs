@@ -51,6 +51,10 @@ impl World {
     /// as a different commit, main was merged back into trunk, and two
     /// commits landed after it.
     fn new() -> (Self, String, String) {
+        Self::with_old_message("feat: old work\n\nFixes #5")
+    }
+
+    fn with_old_message(old_message: &str) -> (Self, String, String) {
         let base = support::scratch_dir("ls-promote");
         fs::create_dir_all(base.join("bin")).unwrap();
         let hub = base.join("hub.git");
@@ -70,7 +74,7 @@ impl World {
         world.commit("a.txt", "chore: start");
         git(&work, &["push", "-q", "origin", "main"]);
         git(&work, &["checkout", "-q", "-b", "trunk"]);
-        let old = world.commit("old.txt", "feat: old work\n\nFixes #5");
+        let old = world.commit("old.txt", old_message);
         git(&work, &["push", "-q", "origin", "trunk"]);
         git(&work, &["checkout", "-q", "main"]);
         git(&work, &["merge", "-q", "--squash", "trunk"]);
@@ -138,7 +142,7 @@ impl World {
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
-        let mut command = Command::new(support::langspan_executable());
+        let mut command = support::gate_command();
         command
             .args(args)
             .current_dir(self.work())
@@ -172,6 +176,25 @@ fn stand_in() {
 fn after<'a>(call: &'a [String], flag: &str) -> &'a str {
     let at = call.iter().position(|word| word == flag).unwrap();
     &call[at + 1]
+}
+
+#[test]
+fn a_previously_squashed_breaking_change_still_marks_the_title() {
+    let (world, old, _) = World::with_old_message("fix!: old work");
+    world.github(
+        "merged",
+        json!([{"headRefOid": old, "headRefName": "trunk", "isCrossRepository": false,
+            "mergedAt": "2026-11-28T10:00:00Z"}]),
+    );
+    let (code, plan) = world.promote(&["--dry-run"]);
+    assert_eq!(code, 0, "{plan}");
+    assert_eq!(plan["since"], old);
+    assert_eq!(plan["changes"], 2);
+    assert!(!plan["body"].as_str().unwrap().contains("old work"));
+    assert_eq!(
+        plan["title"],
+        format!("feat{}: land 2 change(s) from trunk", '!')
+    );
 }
 
 #[test]

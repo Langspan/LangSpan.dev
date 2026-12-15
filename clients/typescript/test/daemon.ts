@@ -17,11 +17,11 @@ export interface Coordinator {
   stop(): Promise<void>;
 }
 
-export async function startCoordinator(): Promise<Coordinator> {
+export async function startCoordinator(env: NodeJS.ProcessEnv = {}): Promise<Coordinator> {
   const stateDir = await mkdtemp(join(tmpdir(), "langspan-ts-"));
   const root = await mkdtemp(join(tmpdir(), "langspan-ts-root-"));
   const daemon = spawn(bin, ["daemon", "--state-dir", stateDir], {
-    env: { ...process.env, LANGSPAN_AUTOSTART: "off" },
+    env: { ...process.env, ...env, LANGSPAN_AUTOSTART: "off" },
     stdio: "ignore",
   });
   const stop = async () => {

@@ -37,6 +37,17 @@ pub fn doctor(
     Ok(report(&findings(state_dir, root, home)?, json))
 }
 
+pub(crate) fn codex_trust_problem(
+    home: &UserHome,
+    root: Option<&std::path::Path>,
+) -> Option<String> {
+    use crate::install::{self, Vendor};
+    let files = home.files(Vendor::Codex);
+    let settings = install::read(&files.hooks).ok()??;
+    let ours = |hook: &serde_json::Value| install::is_user_managed_for(Vendor::Codex, hook);
+    codex_trust::problem(&files.hooks, &files.mcp, root, &settings, ours)
+}
+
 /// Preview or safely restore working copies that lack lines `HEAD` gained,
 /// saving each leftover edit under `state_dir/backups/` before restoring `HEAD`.
 pub fn restore(

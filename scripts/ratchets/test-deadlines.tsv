@@ -21,8 +21,6 @@ tests/coordinator_lifetime.rs	6
 tests/count.rs	1
 tests/daemon.rs	3
 tests/daemon_contract.rs	2
-tests/dashboard.rs	2
-tests/dashboard_value.rs	1
 tests/formatter_notice.rs	1
 tests/git_hook.rs	1
 tests/graph.rs	30

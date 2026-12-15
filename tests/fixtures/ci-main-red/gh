@@ -77,6 +77,7 @@ case "$1 ${2:-}" in
     path=${2%%\?*}
     serve "api/$(printf '%s' "$path" | tr '/.=' '___')"
     ;;
+  "issue view") serve issue-view.json ;;
   "issue list") serve issue-list.json ;;
   "run download")
     if [ -f "${GH_STUB_OVERRIDE:-}/download-error" ]; then
@@ -109,7 +110,7 @@ case "$1 ${2:-}" in
     cat >>"$GH_STUB_LOG.body"
     echo "https://github.com/o/r/issues/7"
     ;;
-  "issue close" | "label create") ;;
+  "issue edit" | "issue reopen" | "issue close" | "label create") ;;
   "workflow run")
     if [ -f "$over/dispatch-error" ]; then
       cat "$over/dispatch-error" >&2

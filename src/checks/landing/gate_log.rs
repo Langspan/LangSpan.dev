@@ -120,6 +120,7 @@ pub(super) fn check(
     let Some(latest) = &check.log else {
         return super::run_check(state, root, target, tree, check, id);
     };
+    super::retention::check_floor(state, None)?;
     let (id, log) = start(latest, &tree.tree)?;
     let run = super::Check {
         log: Some(log.clone()),

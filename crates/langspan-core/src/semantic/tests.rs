@@ -84,11 +84,13 @@ impl Run {
             now,
             SemanticAdmission {
                 claims: Some(&self.claims),
+                lookup: None,
                 uses: &uses,
             },
         );
         match decision.outcome {
             Outcome::SemanticConflict {
+                semantic_status: _,
                 holder_session_id,
                 symbol,
                 edge,
@@ -323,6 +325,7 @@ fn semantic_conflict_decision_vector_matches_core() {
             step.now_ms,
             SemanticAdmission {
                 claims: (!uses.is_empty()).then_some(&claims),
+                lookup: None,
                 uses: &uses,
             },
         );

@@ -311,6 +311,7 @@ impl Drop for MockCoordinator {
 
 fn semantic_outcome() -> Outcome {
     Outcome::SemanticConflict {
+        semantic_status: None,
         holder_session_id: HOLDER.into(),
         symbol: SYMBOL.into(),
         edge: langspan_core::SemanticEdge {

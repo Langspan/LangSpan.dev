@@ -231,3 +231,31 @@ fn every_step_fits_and_stays_in_plain_english() {
         }
     }
 }
+
+#[test]
+fn a_finished_install_stays_openable_until_every_tool_is_ready() {
+    let mut setup = Onboarding::new([true, false, false, false, false]);
+    setup.key(KeyCode::Enter);
+    setup.finish(
+        &[(0, 1)],
+        Some("Background sync is turned off, so these tools are not ready.".into()),
+    );
+    assert_ne!(setup.phase, Phase::Done);
+    let text = screen(&setup, 80, 24);
+    assert!(text.contains("Open workspace"), "{text}");
+    assert!(text.contains("Background sync is turned off"), "{text}");
+    assert_plain(&text);
+    assert_eq!(setup.key(KeyCode::Enter), Outcome::Open);
+}
+
+#[test]
+fn a_failed_install_returns_to_approval_with_the_message() {
+    let mut setup = Onboarding::new([true, false, false, false, false]);
+    setup.key(KeyCode::Enter);
+    setup.fail("Claude Code was not saved.".into());
+    assert_eq!(setup.phase, Phase::Approve);
+    let text = screen(&setup, 80, 24);
+    assert!(text.contains("Claude Code was not saved."), "{text}");
+    assert!(text.contains("Found your AI tools"), "{text}");
+    assert_plain(&text);
+}

@@ -47,7 +47,7 @@ struct Waiting {
 fn waiting_on(admitted: &Result<Response, Failure>) -> Option<Waiting> {
     match admitted {
         Ok(Response {
-            outcome: Outcome::Conflict { holders },
+            outcome: Outcome::Conflict { holders, .. },
             replayed: false,
             ..
         }) => Some(Waiting {
@@ -225,7 +225,7 @@ impl Session<'_> {
                         lease.lease_id
                     ),
                 ),
-                Outcome::Conflict { holders } if !response.replayed => match &waited {
+                Outcome::Conflict { holders, .. } if !response.replayed => match &waited {
                     Some(wait) => deny_after_wait(&holders, &regions, wait.waited),
                     None => deny(&holders, &regions),
                 },
@@ -966,6 +966,7 @@ mod tests {
                         ),
                         Command::AdmitTool { .. } => (
                             Outcome::SemanticConflict {
+                                semantic_status: None,
                                 holder_session_id: "claude-code.alice".into(),
                                 symbol: "Clock".into(),
                                 edge: langspan_core::SemanticEdge {

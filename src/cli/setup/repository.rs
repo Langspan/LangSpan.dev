@@ -4,8 +4,9 @@ mod create;
 #[path = "repo_inspect.rs"]
 mod inspect;
 
-use super::brand::literal;
+use super::brand::{heading, literal};
 use crate::{Error, checks::landing::gate};
+use std::io::{BufRead, Read, Write};
 use std::path::Path;
 
 const POLICY: &str = ".langspan/land.json";
@@ -34,8 +35,17 @@ fn choose_quarantine() -> Result<bool, Error> {
 }
 
 fn input(prompt: &str, limit: usize) -> Result<String, Error> {
-    super::input(prompt, limit)?
-        .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into())
+    print!("{}", literal(prompt));
+    std::io::stdout().flush()?;
+    let mut line = String::new();
+    std::io::stdin()
+        .lock()
+        .take(limit as u64)
+        .read_line(&mut line)?;
+    if line.len() == limit || !line.ends_with('\n') {
+        return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into());
+    }
+    Ok(line.trim().to_owned())
 }
 
 fn yes(prompt: &str) -> Result<bool, Error> {
@@ -177,7 +187,7 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
     if !crate::git::identity(root, inspect::deadline()).is_ok_and(|id| id.root == root) {
         return Ok(());
     }
-    super::heading("Repository setup");
+    heading("Repository setup");
     println!(
         "Use one shared checkout to coordinate edits, or one worktree per agent to isolate files."
     );
@@ -304,6 +314,31 @@ pub(super) fn offer(root: &Path) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// Review or configure this repository without repeating host setup.
+pub fn setup_repository() -> Result<u8, crate::Error> {
+    use std::io::IsTerminal;
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Err("Run langspan setup repository in an interactive terminal.".into());
+    }
+    let cwd = std::env::current_dir()?;
+    let root = crate::git::identity(
+        &cwd,
+        std::time::Instant::now() + std::time::Duration::from_secs(2),
+    )
+    .map_err(|error| format!("Run langspan setup repository in a Git checkout. {error}"))?
+    .root;
+    match offer(&root) {
+        Err(e) if end_of_input(&e) => Ok(0),
+        result => result.map(|()| 0),
+    }
+}
+
+fn end_of_input(error: &crate::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|e| e.kind() == std::io::ErrorKind::UnexpectedEof)
 }
 
 #[cfg(test)]
