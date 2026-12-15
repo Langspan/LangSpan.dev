@@ -45,18 +45,20 @@ fn valid(frame: &Value) -> bool {
         && (id.is_null() || id.is_string() || id.is_number())
 }
 
+fn invalid_request() -> Vec<u8> {
+    let response = error(
+        &Value::Null,
+        -32600,
+        "INVALID_REQUEST",
+        payload(json!({}), "Expected a JSON-RPC 2.0 request."),
+    );
+    format!("{response}\n").into_bytes()
+}
+
 pub(super) fn answer(frame: &Value, semantic_blocking: bool) -> Vec<u8> {
     let id = &frame["id"];
-    let invalid = || {
-        error(
-            &Value::Null,
-            -32600,
-            "INVALID_REQUEST",
-            payload(json!({}), "Expected a JSON-RPC 2.0 request."),
-        )
-    };
     let response = if !valid(frame) {
-        invalid()
+        return invalid_request();
     } else if frame.get("id").is_none() {
         return Vec::new();
     } else if frame["method"] != "wcp/initialize" {
@@ -88,18 +90,18 @@ pub(super) fn answer(frame: &Value, semantic_blocking: bool) -> Vec<u8> {
             ),
         }
     };
-    encode(&response)
-        .unwrap_or_else(|_| encode(&invalid()).expect("fixed WCP error fits one frame"))
+    encode(&response).unwrap_or_else(|_| invalid_request())
 }
 
 fn forward(state: &Path, mut frame: Value) -> Result<Vec<u8>, crate::Error> {
-    if !valid(&frame) || frame.get("id").is_none() {
+    if valid(&frame)
+        && frame.get("id").is_some()
+        && let Some(object) = frame.as_object_mut()
+    {
+        object.retain(|key, _| matches!(key.as_str(), "jsonrpc" | "method" | "params" | "id"));
+    } else {
         return Ok(answer(&frame, false));
     }
-    frame
-        .as_object_mut()
-        .expect("validated request")
-        .retain(|key, _| matches!(key.as_str(), "jsonrpc" | "method" | "params" | "id"));
     let request = encode(&frame)?;
     let deadline = Instant::now() + Duration::from_secs(5);
     if let Ok(bytes) = crate::ipc::client::exchange_frame(state, &request, deadline)

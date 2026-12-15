@@ -85,6 +85,24 @@ fn initialize_reports_the_running_daemons_capabilities() {
 }
 
 #[test]
+fn oversized_reply_returns_a_bounded_invalid_request_frame() {
+    let mut fixture = Fixture::new();
+    fixture.start();
+    let mut frame = json!({"jsonrpc":"2.0","method":"wcp/initialize","id":"",
+        "params":{"protocolVersion":"0.1"}});
+    let id_bytes = langspan::protocol::MAX_FRAME_BYTES - frame.to_string().len() - 1;
+    frame["id"] = json!("a".repeat(id_bytes));
+    let bytes = request(&fixture, frame);
+    assert_eq!(bytes.last(), Some(&b'\n'));
+    assert!(bytes.len() <= langspan::protocol::MAX_FRAME_BYTES);
+    let reply: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(reply["jsonrpc"], "2.0");
+    assert_eq!(reply.get("id"), Some(&Value::Null));
+    assert_eq!(reply["error"]["code"], -32600);
+    assert_eq!(reply["error"]["message"], "INVALID_REQUEST");
+}
+
+#[test]
 fn unsupported_version_returns_the_supported_version() {
     let mut fixture = Fixture::new();
     fixture.start();
