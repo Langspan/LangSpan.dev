@@ -176,13 +176,6 @@ impl View {
         })
     }
 
-    pub(super) fn picked_session(&self) -> Option<String> {
-        if self.section != super::SWARM {
-            return None;
-        }
-        self.pick_session(self.selection)
-    }
-
     /// The member waiting on the owner, first by the coordinator's ranking.
     pub(super) fn waiting(&self) -> Option<(&SwarmLive, &SwarmLane)> {
         self.swarms()
@@ -263,22 +256,19 @@ impl View {
                 }
             }
             KeyCode::Char('X') => {
-                if let Some(Pick::Member(i, _) | Pick::Outside(i, _)) = self.picked()
-                    && self.swarms().get(i).is_some_and(|s| s.ended.is_some())
-                {
-                    self.notice(
+                let index = match self.picked() {
+                    Some(Pick::Member(i, _) | Pick::Outside(i, _)) => i,
+                    None => 0,
+                };
+                match self.swarms().get(index) {
+                    None => self.notice("No swarm is running here", Tone::Info),
+                    Some(s) if s.ended.is_some() => self.notice(
                         "This run has ended. Close its panes after review.",
                         Tone::Info,
-                    );
-                    return true;
-                }
-                if self.swarms().is_empty() {
-                    self.notice("No swarm is running here", Tone::Info);
-                } else {
-                    self.mode = Mode::Stop;
+                    ),
+                    Some(s) => self.mode = Mode::Stop(s.swarm_id.clone()),
                 }
             }
-            KeyCode::Char('/') => {}
             _ => return false,
         }
         true
@@ -356,12 +346,18 @@ impl View {
     }
 
     pub(super) fn stop_key(&mut self, key: KeyEvent) {
-        self.mode = Mode::Browse;
+        let Mode::Stop(id) = std::mem::take(&mut self.mode) else {
+            return;
+        };
         if !matches!(key.code, KeyCode::Char('y' | 'Y')) {
             self.notice("Kept the swarm running", Tone::Info);
             return;
         }
-        let Some(swarm) = self.swarms().first() else {
+        let Some(swarm) = self
+            .swarms()
+            .iter()
+            .find(|s| s.swarm_id == id && s.ended.is_none())
+        else {
             return;
         };
         let job = Job::Stop {
@@ -581,10 +577,7 @@ impl View {
                     Span::styled("✓ ", t.good),
                     Span::raw("No swarm is running here"),
                 ]),
-                Line::styled(
-                    "langspan swarm start --lead claude-code starts one in tmux panes.",
-                    t.muted,
-                ),
+                Line::styled("n  Start a swarm in tmux panes.", t.muted),
             ];
             frame.render_widget(Paragraph::new(lines).style(base), inside);
             return;
@@ -630,11 +623,11 @@ impl View {
         };
         let scroll = scroll.saturating_sub(height).min(lines.len());
         lines.drain(..scroll);
-        let hits: Vec<(Rect, super::Hit)> = (at.into_iter())
+        let hits: Vec<(Rect, usize)> = (at.into_iter())
             .filter(|(_, line)| *line >= scroll && line - scroll < height)
             .map(|(i, line)| {
                 let y = lanes.y + u16::try_from(line - scroll).unwrap_or(u16::MAX);
-                (Rect::new(lanes.x, y, lanes.width, 1), super::Hit::Row(i))
+                (Rect::new(lanes.x, y, lanes.width, 1), i)
             })
             .collect();
         frame.render_widget(Paragraph::new(lines).style(base), lanes);
@@ -663,10 +656,14 @@ impl View {
                 " End run for review? y end · any other key cancels",
                 t.warn.bold(),
             ),
-            Mode::Stop => {
-                let panes: usize = (self.swarms().first()).map_or(0, |s| {
-                    s.members.iter().filter(|l| l.pane_id.is_some()).count()
-                });
+            Mode::Stop(id) => {
+                let panes: usize = self
+                    .swarms()
+                    .iter()
+                    .find(|s| &s.swarm_id == id)
+                    .map_or(0, |s| {
+                        s.members.iter().filter(|l| l.pane_id.is_some()).count()
+                    });
                 Line::from(vec![
                     Span::styled(
                         format!(" Stop the swarm and close its {panes} agent panes? "),
