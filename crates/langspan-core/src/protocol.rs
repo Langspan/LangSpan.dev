@@ -72,6 +72,7 @@ pub const CAPABILITIES: &[(&str, Option<u16>)] = &[
     ("renames", Some(PROTOCOL_VERSION_4)),
     ("reservations", None),
     ("same_task", None),
+    ("semantic_status", None),
     ("sender_source", None),
     ("session_limits", None),
     ("session_resume", None),

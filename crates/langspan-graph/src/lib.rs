@@ -226,12 +226,14 @@ pub fn digest_blocks(graph: &mut FileGraph, source: &[u8], digest: impl Fn(&[u8]
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reference {
+    pub end_line: u32,
     pub name: String,
     pub line: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileGraph {
+    pub rust_root_items: std::collections::BTreeSet<usize>,
     pub rust_module_paths: std::collections::BTreeMap<usize, String>,
     pub symbols: Vec<Symbol>,
     pub references: Vec<Reference>,
@@ -262,9 +264,9 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
         ..FileGraph::default()
     };
     // An explicit stack: source nesting depth is attacker-controlled.
-    let mut stack = vec![(tree.root_node(), false, false)];
+    let mut stack = vec![(tree.root_node(), false, false, false)];
     let mut names = std::collections::HashSet::new();
-    while let Some((node, in_type, in_python_function)) = stack.pop() {
+    while let Some((node, in_type, in_python_function, is_rust_root_item)) = stack.pop() {
         if language == Language::Rust
             && node.kind() == "mod_item"
             && let Some(path) = rust_scope::module_path(node, source)
@@ -272,6 +274,9 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
             graph
                 .rust_module_paths
                 .insert(node.start_byte(), path.to_owned());
+        }
+        if is_rust_root_item {
+            graph.rust_root_items.insert(node.start_byte());
         }
         names.extend(visit(
             language,
@@ -284,13 +289,14 @@ pub fn extract(language: Language, source: &[u8]) -> Result<FileGraph, String> {
         let child_in_python_function = in_python_function
             || (language == Language::Python && node.kind() == "function_definition");
         let child_in_type = in_type || is_type_body(language, node.kind());
+        let rust_root = language == Language::Rust && node.kind() == "source_file";
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
         for child in children.into_iter().rev() {
             if names.remove(&child.id()) {
                 continue;
             }
-            stack.push((child, child_in_type, child_in_python_function));
+            stack.push((child, child_in_type, child_in_python_function, rust_root));
         }
         if graph.symbols.len() >= MAX_SYMBOLS
             || graph.references.len() >= MAX_REFERENCES
@@ -717,6 +723,7 @@ fn visit_java(node: Node, source: &[u8], graph: &mut FileGraph) -> Option<Option
         let end = node.end_byte();
         let written = String::from_utf8_lossy(source.get(target.start_byte()..end).unwrap_or(&[]));
         graph.imports.push(Reference {
+            end_line: end_line(node),
             name: one_line(
                 written.trim_end_matches([';', ' ', '\n', '\t', '\r']),
                 SIGNATURE_BYTES,
@@ -780,6 +787,7 @@ fn visit(
         }
     } else if let Some(target) = import_target(language, node) {
         graph.imports.push(Reference {
+            end_line: end_line(node),
             name: one_line(
                 text(target, source).trim_matches(['"', '\'', '`']),
                 SIGNATURE_BYTES,
@@ -893,6 +901,7 @@ fn visit(
         let name = text(node, source);
         if !name.is_empty() && name.len() <= NAME_BYTES {
             graph.references.push(Reference {
+                end_line: end_line(node),
                 name: name.to_owned(),
                 line: line(node),
             });

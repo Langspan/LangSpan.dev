@@ -209,7 +209,8 @@ fn is_commit_mine_args(args: &[String]) -> bool {
             subcommand = Some(arg.as_str());
         }
     }
-    matches!(subcommand, Some("adopt")) || (matches!(subcommand, Some("commit" | "status")) && mine)
+    matches!(subcommand, Some("adopt"))
+        || (matches!(subcommand, Some("commit" | "status" | "check")) && mine)
 }
 
 fn current_invocation() -> Option<SenderCall> {
@@ -793,6 +794,8 @@ mod tests {
             "FOO=1 env -u BAR langspan adopt claude-code.alice",
             "langspan adopt -- -weird-session",
             "langspan commit -m 'fix' --mine",
+            "langspan check --mine -- cargo test",
+            "langspan --state-dir /s check --mine --session claude-code.alice -- true",
         ] {
             assert!(runs_commit_mine(matched), "expected match for {matched:?}");
         }
@@ -804,6 +807,8 @@ mod tests {
             "langspan status --json",
             "langspan commit -m '--mine'",
             "langspan commit -- --mine",
+            "langspan check run w --name n -- true",
+            "langspan check -- session",
         ] {
             assert!(
                 !runs_commit_mine(ignored),

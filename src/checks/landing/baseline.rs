@@ -145,6 +145,7 @@ pub(crate) fn base_fails_all(
             names.len()
         )?;
         let env = [(FAILURES, failures.as_path()), (ONLY, only.as_path())];
+        super::retention::check_floor(state_dir, None)?;
         let ran = integrate::with_checkout(root, base, Instant::now() + CHECKOUT_BUDGET, |dir| {
             integrate::run_command_logged(dir, argv, limit, log, &env).map(|(ran, _)| ran)
         })?;
