@@ -135,7 +135,7 @@ pub(super) fn before_build(
         .filter(|(_, p)| Some(p) != wanted.as_ref())
         .count();
     let capacity = CHECKOUTS - usize::from(wanted.is_some());
-    let now = SystemTime::now();
+    let now = SystemTime::UNIX_EPOCH + Duration::from_millis(crate::store::wall_now_ms());
     let mut free = available(state)?;
     for (used, path) in entries {
         let other = Some(&path) != wanted.as_ref();
