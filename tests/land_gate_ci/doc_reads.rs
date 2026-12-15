@@ -191,8 +191,7 @@ fn tool_count_reads_whichever_terminal_ui_exists_and_nothing_undeclared() {
         }
     }
     let new_ui = ["src/tui.rs", "src/tui/flow.rs"];
-    let refused_paths = ["src/undeclared.rs", "src/dashboard/dashboard.html"];
-    for source in new_ui.iter().chain(&refused_paths) {
+    for source in new_ui.iter().chain(&["src/undeclared.rs"]) {
         let path = root.join(source);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, source).unwrap();
@@ -210,11 +209,17 @@ fn tool_count_reads_whichever_terminal_ui_exists_and_nothing_undeclared() {
         assert!(read.status.success(), "{read:?}");
         assert_eq!(read.stdout, source.as_bytes());
     }
-    for source in refused_paths {
-        let refused = run(source);
-        assert!(!refused.status.success(), "{refused:?}");
-        assert!(String::from_utf8_lossy(&refused.stderr).contains("Operation not permitted"));
-    }
+    let refused = run("src/undeclared.rs");
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("Operation not permitted"));
+    let retired = root.join("src/dashboard/dashboard.html");
+    fs::create_dir_all(retired.parent().unwrap()).unwrap();
+    fs::write(&retired, "src/dashboard/dashboard.html").unwrap();
+    let refused_dashboard = run("src/dashboard/dashboard.html");
+    assert!(!refused_dashboard.status.success(), "{refused_dashboard:?}");
+    assert!(
+        String::from_utf8_lossy(&refused_dashboard.stderr).contains("Operation not permitted")
+    );
     for source in old_ui {
         let path = root.join(source);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
