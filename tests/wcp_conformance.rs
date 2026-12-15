@@ -10,7 +10,7 @@ use std::{
     os::unix::net::UnixStream,
     path::PathBuf,
     process::{Command, Stdio},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const MAX_FRAME_BYTES: usize = 65_536;
@@ -87,22 +87,25 @@ impl WcpHarness {
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
         self.daemon = Some(support::Owned::spawn(&mut cmd));
-        let deadline = Instant::now() + support::DAEMON_START_HANG;
         let probe = init_frame(json!("ready"), "0.1");
-        loop {
-            if self.try_ipc(&probe).is_ok_and(|r| r["jsonrpc"] == "2.0") {
-                return;
-            }
-            if let Some(st) = self.daemon.as_mut().unwrap().child().try_wait().unwrap() {
-                let out = self.daemon.take().unwrap().wait_with_output();
-                panic!(
-                    "daemon exited: {st}: {}",
-                    String::from_utf8_lossy(&out.stderr)
-                );
-            }
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(15));
-        }
+        support::wait_for(
+            "daemon wcp/initialize",
+            support::DAEMON_START_HANG,
+            || match self.try_ipc(&probe) {
+                Ok(r) if r["jsonrpc"] == "2.0" => Ok(()),
+                Ok(r) => Err(format!("unexpected probe reply: {r}")),
+                Err(err) => {
+                    if let Some(st) = self.daemon.as_mut().unwrap().child().try_wait().unwrap() {
+                        let out = self.daemon.take().unwrap().wait_with_output();
+                        panic!(
+                            "daemon exited: {st}: {}",
+                            String::from_utf8_lossy(&out.stderr)
+                        );
+                    }
+                    Err(err)
+                }
+            },
+        );
     }
 
     fn try_ipc(&self, frame: &Value) -> Result<Value, String> {
@@ -406,7 +409,7 @@ fn wcp_error_codes_cover_jsonrpc_and_protocol_failures() {
         h.err_code(&["complete", ALICE, "dup", "--request-id", "e8"]),
         "lease_not_active"
     );
-    let (exp_code, exp_out, exp_err) = h.cli(&[
+    let exp_args = [
         "claim",
         "exp.rs",
         "--session",
@@ -416,11 +419,19 @@ fn wcp_error_codes_cover_jsonrpc_and_protocol_failures() {
         "--request-id",
         "exp",
         "--json",
-    ]);
-    assert!(matches!(exp_code, 0 | 3), "{exp_code}: {exp_out}{exp_err}");
+    ];
+    let (exp_code, exp_out, exp_err) = h.cli(&exp_args);
     let exp_val: Value = serde_json::from_str(&exp_out).unwrap();
     assert_eq!(exp_val["outcome"]["type"], "admitted");
-    std::thread::sleep(Duration::from_millis(20));
+    let expected_code = if exp_val["lease_valid"] == true { 0 } else { 3 };
+    assert_eq!(
+        exp_code, expected_code,
+        "exit 0 while live, 3 if 1ms lease already expired: {exp_out}{exp_err}"
+    );
+    support::wait_until("1ms lease expires", Duration::from_secs(10), || {
+        let (code, out, _) = h.cli(&exp_args);
+        code == 3 && serde_json::from_str::<Value>(&out).is_ok_and(|v| v["lease_valid"] == false)
+    });
     assert_eq!(
         h.err_code(&["complete", ALICE, "exp", "--request-id", "e9"]),
         "lease_expired"
