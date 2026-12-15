@@ -10,7 +10,6 @@ homepage.workspace = true
 description = "Pure event-sourced coordination rules for LangSpan"
 
 [dependencies]
-schemars = "=1.2.3"
 serde = { version = "=1.0.230", features = ["derive"] }
 
 [dev-dependencies]
