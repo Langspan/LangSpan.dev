@@ -1,4 +1,4 @@
-//! `langspan check run|status|flaky|auto`: the drivers for recorded checks.
+//! `langspan check run|status|flaky|auto` and `check --mine`: recorded checks and a tree of one session's lines.
 
 use crate::flags::number;
 use langspan::cli::ask;
@@ -461,6 +461,100 @@ fn snapshot_with_write_generation<E>(
     })
 }
 
+pub(crate) fn owns_check(input: &[String]) -> bool {
+    let mut mine = false;
+    let mut skip_value = false;
+    let mut command = None;
+    for arg in input {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if arg == "--" {
+            break;
+        }
+        if arg == "--mine" {
+            mine = true;
+            continue;
+        }
+        if crate::flags::takes_value(arg) == Some(true) {
+            skip_value = true;
+            continue;
+        }
+        if arg.starts_with('-') {
+            continue;
+        }
+        if command.is_none() {
+            command = Some(arg.as_str());
+        }
+    }
+    mine && command == Some("check")
+}
+
+pub(crate) fn mine(input: &[String]) -> Result<u8, langspan::Error> {
+    let crate::flags::ParsedOptions {
+        args,
+        command,
+        mut options,
+        symbols,
+        tags,
+        apply,
+        json,
+    } = crate::flags::parse_options(input.to_vec())?;
+    if apply {
+        return Err("option --apply is not valid for this command".into());
+    }
+    if json {
+        return Err("option --json is not valid for this command".into());
+    }
+    if !symbols.is_empty() {
+        return Err("option --symbol is not valid for this command".into());
+    }
+    if !tags.is_empty() {
+        return Err("option --tag is not valid for this command".into());
+    }
+    mine_positionals(&args, &command)?;
+    let state = crate::flags::state_dir(&mut options)?;
+    options.remove("--mine");
+    let root = crate::local::root_dir(&mut options)?;
+    let session = options.remove("--session");
+    langspan::cli::options::no_unused_options(&options)?;
+    let session = crate::local::resolve_session(&state, &root, session)?;
+    langspan::ownership::commit::check_mine(&state, &root, &session, &command)
+}
+
+fn mine_positionals(args: &[String], command: &[String]) -> Result<(), langspan::Error> {
+    let Some(before) = args
+        .len()
+        .checked_sub(command.len())
+        .and_then(|end| args.get(..end))
+    else {
+        return Err(
+            "argument is not valid for langspan check --mine [--session ID] [--root DIR] -- COMMAND..."
+                .into(),
+        );
+    };
+    let mut saw_check = false;
+    for word in before {
+        if !saw_check && word == "check" {
+            saw_check = true;
+            continue;
+        }
+        return Err(format!(
+            "argument {word} is not valid for langspan check --mine [--session ID] [--root DIR] -- COMMAND..."
+        )
+        .into());
+    }
+    if saw_check {
+        Ok(())
+    } else {
+        Err(
+            "argument is not valid for langspan check --mine [--session ID] [--root DIR] -- COMMAND..."
+                .into(),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,5 +587,56 @@ mod tests {
                 .unwrap();
         assert_eq!(snapped.writes_before, None);
         assert_eq!(snapped.head, None);
+    }
+
+    #[test]
+    fn check_mine_rejects_extra_positionals_and_json() {
+        let err = |args: &[&str]| {
+            mine(&args.iter().copied().map(str::to_owned).collect::<Vec<_>>())
+                .unwrap_err()
+                .to_string()
+        };
+        let extra = err(&[
+            "check",
+            "--mine",
+            "foo",
+            "--session",
+            "s",
+            "--root",
+            "missing",
+            "--state-dir",
+            "missing",
+            "--",
+            "true",
+        ]);
+        assert!(extra.contains("argument foo"), "{extra}");
+        let status = err(&[
+            "check",
+            "status",
+            "w",
+            "--mine",
+            "--session",
+            "s",
+            "--root",
+            "missing",
+            "--state-dir",
+            "missing",
+        ]);
+        assert!(status.contains("argument status"), "{status}");
+        assert!(!status.contains("a command is required"), "{status}");
+        let json = err(&[
+            "check",
+            "--mine",
+            "--json",
+            "--session",
+            "s",
+            "--root",
+            "missing",
+            "--state-dir",
+            "missing",
+            "--",
+            "true",
+        ]);
+        assert_eq!(json, "option --json is not valid for this command");
     }
 }

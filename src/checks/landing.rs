@@ -24,6 +24,7 @@ mod hold;
 mod line;
 pub mod promote;
 mod quarantine;
+mod retention;
 mod submission;
 
 use crate::{

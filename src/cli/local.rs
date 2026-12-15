@@ -16,7 +16,7 @@ pub(crate) fn root_dir(options: &mut BTreeMap<String, String>) -> Result<PathBuf
     }
 }
 
-fn resolve_session(
+pub(crate) fn resolve_session(
     state_dir: &Path,
     root: &Path,
     session: Option<String>,

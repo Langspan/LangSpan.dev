@@ -323,31 +323,6 @@ fn the_command_reference_names_every_command() {
     );
 }
 
-/// The strings of `const NAME: [&str; N] = [ ... ];` in `source`, as
-/// `SECTIONS` in `src/cli/live.rs` declares the terminal Live sections.
-fn string_array(source: &str, name: &str) -> Vec<String> {
-    let start = source
-        .find(&format!("const {name}:"))
-        .unwrap_or_else(|| panic!("no `const {name}` array"));
-    let body = &source[start..];
-    let end = body.find("\n];").expect("the array ends with `];`");
-    body[..end]
-        .lines()
-        .skip(1)
-        .filter_map(|line| line.trim().strip_prefix('"')?.split('"').next())
-        .map(str::to_owned)
-        .collect()
-}
-
-#[test]
-fn the_feature_map_readers_find_sections_and_views() {
-    let source = "const SECTIONS: [&str; 2] = [\n    \"Overview\",\n    \"Active holds\",\n];";
-    assert_eq!(
-        string_array(source, "SECTIONS"),
-        ["Overview", "Active holds"]
-    );
-}
-
 const FEATURE_MAP: &str = "docs/feature-map.json";
 const STATUSES: &[&str] = &["released", "on trunk", "proposed"];
 
@@ -413,14 +388,12 @@ fn the_feature_map_names_every_command_and_view() {
         .iter()
         .filter_map(|form| form.split_whitespace().next().map(str::to_owned))
         .collect();
-    let live = fs::read_to_string(root.join("src/cli/live.rs")).unwrap();
-    let sections: BTreeSet<String> = string_array(&live, "SECTIONS").into_iter().collect();
+    let sections: BTreeSet<String> = langspan::tui::LAYOUTS
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     assert!(commands.len() > 50, "read only {} commands", commands.len());
-    assert!(
-        sections.len() >= 9,
-        "read only {} Live sections",
-        sections.len()
-    );
+    assert_eq!(langspan::tui::LAYOUTS, ["Progress", "Map"]);
 
     let mut problems = Vec::new();
     for (field, what, product, source) in [
@@ -431,10 +404,10 @@ fn the_feature_map_names_every_command_and_view() {
             "src/cli/run/option_table.rs",
         ),
         (
-            "live_sections",
-            "terminal Live section",
+            "workspace_views",
+            "workspace view",
             &sections,
-            "src/cli/live.rs SECTIONS",
+            "src/tui/model.rs LAYOUTS",
         ),
     ] {
         let (missing, unknown) = held_to(&map, field, product);

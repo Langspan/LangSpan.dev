@@ -1,0 +1,9 @@
+exit 2
+@@@@ stdout
+@@@@ stderr
+incident-guard: could not read incident evidence
+@@@@ argv
+gh [issue] [view] [7] [--repo] [o/r] [--json] [body,labels]
+gh [api] [repos/o/r/issues/7/comments?per_page=100] [--paginate] [--slurp]
+@@@@ body
+@@@@ summary

@@ -33,8 +33,8 @@ A status says how far a feature has gone:
 | [Getting started](#getting-started) | 11 | 10 | 1 | 0 |
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 7 | 2 | 2 | 3 |
-| [Live workspace](#live-workspace) | 8 | 7 | 1 | 0 |
-| [Verified delivery](#verified-delivery) | 8 | 8 | 0 | 0 |
+| [Live workspace](#live-workspace) | 4 | 3 | 1 | 0 |
+| [Verified delivery](#verified-delivery) | 9 | 8 | 1 | 0 |
 | [Product value](#product-value) | 7 | 5 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
@@ -69,7 +69,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 `setup`: Go from nothing to coordinated sessions: one plan of the hosts, files and login service, asked once and applied, then `doctor`.
 
 - **Status:** released
-- **Where you meet it:** `langspan setup`, `langspan setup --interactive` (the keyboard-driven setup guide), `langspan setup repository`, `S` in the Live terminal's key help
+- **Where you meet it:** `langspan setup`, `langspan setup --interactive` (prints how to open TUI onboarding), `langspan setup repository`, bare `langspan` (TUI onboarding)
 - **Code:** `src/cli/setup.rs`, `src/cli/setup`, `src/install.rs`
 - **Docs:** [docs/usage/set-up-in-one-command.md](usage/set-up-in-one-command.md)
 - **Tests:** `tests/setup.rs`, `tests/setup/guide.rs`
@@ -183,7 +183,7 @@ Get related work to each agent before its next affected decision, and stop confl
 `held-edits`: A write to a file another session holds, or made against a stale read or another session's recent lines, is held or refused with the reason and what to do next.
 
 - **Status:** released
-- **Where you meet it:** the agent's tool result (a hook `deny`), Live terminal: Refusals (`1`) and Active holds (`3`), `langspan policy WORKSPACE`, `langspan admit` and `langspan complete` for hand-driven holds
+- **Where you meet it:** the agent's tool result (a hook `deny`), `langspan policy WORKSPACE`, `langspan admit` and `langspan complete` for hand-driven holds
 - **Code:** `crates/langspan-core/src/admission.rs`, `crates/langspan-core/src/policy.rs`, `crates/langspan-core/src/lines.rs`, `src/hook/admit.rs`, `src/hook/deny.rs`
 - **Docs:** [docs/usage/coordination-policies.md](usage/coordination-policies.md), [docs/usage/source-versions.md](usage/source-versions.md), [docs/usage/try-the-coordination-loop-with-the-cli.md](usage/try-the-coordination-loop-with-the-cli.md)
 - **Tests:** `tests/coordination_policy.rs`, `tests/stale_source.rs`, `tests/line_ownership.rs`, `tests/refusal_outcomes.rs`
@@ -330,10 +330,10 @@ Start agents together on one task, track their tasks and keep work moving while 
 `start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.
 
 - **Status:** on trunk ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
-- **Where you meet it:** Start a swarm on the Overview or press `n`, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm (`9`): `w` focuses the waiting agent
-- **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/live/swarm.rs`, `crates/langspan-core/src/swarm.rs`
-- **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
-- **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`
+- **Where you meet it:** `n` in `langspan` opens New swarm, Press `n` in the swarm control pane, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm control pane: `w` focuses the waiting agent
+- **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/swarm_control/swarm.rs`, `crates/langspan-core/src/swarm.rs`
+- **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/usage/the-live-dashboard.md#swarm-control-pane](usage/the-live-dashboard.md#swarm-control-pane), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
+- **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `src/cli/swarm_control/tests.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`
 - **Verify:** langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop
 
 ### Task ledger
@@ -405,50 +405,6 @@ See what every agent is doing now, what needs you, and inspect any of it.
 - **Tests:** `tests/live_terminal.rs`
 - **Verify:** cargo nextest run -p langspan --test live_terminal -E 'test(bare_langspan_opens_onboarding)'
 
-### Live terminal
-
-`live-terminal`: The terminal dashboard: what needs you first, then each agent, workspace and event, refreshed every two seconds.
-
-- **Status:** released
-- **Where you meet it:** `langspan swarm view`, Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`), `p` pauses, `/` filters, `?` shows every key
-- **Code:** `src/cli/live.rs`, `src/cli/live/draw.rs`, `src/cli/live/term.rs`, `src/cli/live/theme.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
-- **Tests:** `src/cli/live/tests.rs`, `tests/live_terminal.rs`
-- **Verify:** tmux new-session -d -s map -x 100 -y 30 'langspan swarm view'; tmux capture-pane -p -t map shows the section tabs; tmux send-keys -t map q
-
-### Lanes
-
-`lanes`: Each session's recent work on one row of time: edits, reads, commands, held writes and messages.
-
-- **Status:** released
-- **Where you meet it:** Live terminal: Lanes (`5`)
-- **Code:** `src/cli/live/lanes.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
-- **Tests:** `src/cli/live/tests.rs`
-- **Verify:** in langspan swarm view press 5; each session has one row
-
-### Inspector
-
-`inspector`: Everything the coordinator knows about the selected row's file: holds, who touched it, notices, refused edits, messages and notes; `y` copies it.
-
-- **Status:** released
-- **Where you meet it:** `Enter` on a row in the Live terminal, `y` and `Y` copy
-- **Code:** `src/cli/live.rs`, `src/cli/live/draw.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
-- **Tests:** `src/cli/live/tests.rs`
-- **Verify:** in langspan swarm view select a row and press Enter; Esc closes the inspector
-
-### Command palette
-
-`command-palette`: Find any section, row, lane or action by typing a few of its letters.
-
-- **Status:** released
-- **Where you meet it:** `:` or `Ctrl-P` in the Live terminal
-- **Code:** `src/cli/live/palette.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
-- **Tests:** `src/cli/live/tests.rs`
-- **Verify:** in langspan swarm view press : and type lanes; Enter opens the Lanes section
-
 ### Web dashboard
 
 `web-dashboard`: The retired dashboard command points to the terminal. Scripts read snapshots with `langspan status --json` and events with `langspan watch --ndjson` or MCP `langspan_events`.
@@ -497,6 +453,17 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Tests:** `tests/commit_guard.rs`, `tests/adopt.rs`, `tests/git_hook.rs`, `tests/worker_commit.rs`
 - **Verify:** langspan status --mine shows what commit --mine would commit; it changes nothing
 
+### Check your own lines
+
+`check-mine`: Run a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leave the shared checkout untouched.
+
+- **Status:** on trunk
+- **Where you meet it:** `langspan check --mine [--session ID] [--root DIR] -- COMMAND...`
+- **Code:** `src/ownership/check_mine.rs`
+- **Docs:** [docs/usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines](usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines), [docs/reference/cli.md](reference/cli.md)
+- **Tests:** `tests/check_mine.rs`
+- **Verify:** langspan check --mine -- cat FILE prints this session's lines and leaves the checkout unchanged
+
 ### Recorded checks
 
 `checks`: Run a command and bind its result to the exact tree it ran on; run one after each batch of writes; find tests that flip on unchanged code.
@@ -535,7 +502,7 @@ Commit only your own lines, check the exact tree, and land and release only what
 `landing`: Push the combined result only if its check passed on exactly that tree, taking the push turn first come first served; never forced.
 
 - **Status:** released
-- **Where you meet it:** `langspan land`, `langspan land WORKSPACE --onto BRANCH`, `langspan land-queue`, `langspan land-cancel`, Live terminal: Queue (`2`)
+- **Where you meet it:** `langspan land`, `langspan land WORKSPACE --onto BRANCH`, `langspan land-queue`, `langspan land-cancel`
 - **Code:** `src/checks/landing.rs`, `src/checks/landing`, `src/cli/land.rs`
 - **Docs:** [docs/concepts/land-and-promote.md](concepts/land-and-promote.md), [docs/usage/checks-and-landing.md](usage/checks-and-landing.md)
 - **Tests:** `tests/landing.rs`, `tests/land_gate.rs`, `tests/stop_the_line.rs`
