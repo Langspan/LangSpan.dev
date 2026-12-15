@@ -12,7 +12,7 @@ run-name: macOS post-merge${{ inputs.sha && format(' {0}', inputs.sha) || '' }}
 # the soak. @next and @latest publish only a commit with a green run here
 # (scripts/green-sha.sh), and job main-red opens, updates or closes the
 # macOS main-red issue (`gate-checks ci-main-red`), which stops landings
-# while it is open.
+# while it carries the main-red label.
 on:
   push:
     branches: [main]

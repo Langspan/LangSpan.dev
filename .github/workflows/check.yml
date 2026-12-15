@@ -935,8 +935,8 @@ jobs:
   # workflow checks too. After every push
   # to main, for each platform, `gate-checks ci-main-red` opens the issue
   # "main-red: <platform> checks failing on main" when that platform's check
-  # failed or was cancelled, or comments on it while it is open, and closes
-  # it with the green run's link once the check passes. Nothing is reverted.
+  # failed or was cancelled, or comments on it while it is open. On green,
+  # landing resumes and the issue stays open until prevention is recorded.
   # When every test passed and each failing job failed on GitHub's runner or
   # services (an artifact upload timeout, a cache error, a lost runner), the
   # first attempt opens no issue: it starts rerun-failed.yml, which reruns the

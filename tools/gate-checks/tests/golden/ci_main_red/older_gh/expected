@@ -48,6 +48,6 @@ Since the last green macOS run on main, [run 198](https://github.com/o/r/actions
 - #501 `feat: a thing (#501)`
 - #502 `fix: ping @someone about x (#298) (#502)`
 
-macOS runs after merge (macos-postmerge.yml), so no landing gate ran it. Nothing is reverted automatically. Until this issue closes, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. This issue closes when macOS is green on main again.
+macOS runs after merge (macos-postmerge.yml), so no landing gate ran it. Nothing is reverted automatically. While this issue has the `main-red` label, `langspan land` refuses every landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` line naming this issue. When macOS is green again, landing resumes. Closing the incident requires a `Prevented-by: <test path, check or PR>` line.
 @@@@ summary
 Opened https://github.com/o/r/issues/7

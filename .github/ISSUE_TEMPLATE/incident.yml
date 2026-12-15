@@ -1,0 +1,22 @@
+name: Incident
+description: Record a main CI or release incident and the change that prevents recurrence.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Start the title with `main-red:` for a CI failure or `@latest train paused` for a paused release.
+  - type: textarea
+    id: failure
+    attributes:
+      label: What failed?
+      description: Describe the failure and link the affected run.
+    validations:
+      required: true
+  - type: textarea
+    id: prevented-by
+    attributes:
+      label: Prevented-by
+      description: Name the test, check or pull request that prevents this failure. Start the line with the prefix shown below.
+      placeholder: "Prevented-by: tests/example.rs"
+    validations:
+      required: true
