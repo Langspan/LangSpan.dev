@@ -25,6 +25,14 @@ export interface SwarmReservation {
   lead: boolean;
 }
 
+export type SemanticStatus = "cold" | "warm";
+
+export interface SemanticEdge {
+  relation: string;
+  symbol: string;
+  hops: number;
+}
+
 export type SwarmTarget =
   | { kind: "private"; socket: string; session: string }
   | { kind: "enclosing"; session_id: string };

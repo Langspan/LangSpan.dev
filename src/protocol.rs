@@ -95,6 +95,21 @@ pub(crate) fn encode_chained(
         return encode(response);
     }
     let mut earlier = response.clone();
+    if !granted.has("semantic_status") {
+        match &mut earlier.outcome {
+            Outcome::Status {
+                summary: Some(summary),
+                ..
+            } => summary.semantic_status.clear(),
+            Outcome::Conflict {
+                semantic_status, ..
+            }
+            | Outcome::SemanticConflict {
+                semantic_status, ..
+            } => *semantic_status = None,
+            _ => {}
+        }
+    }
     if !granted.has("observed_unadmitted") {
         if let Outcome::Report { report } = &mut earlier.outcome {
             for host in &mut report.hosts {

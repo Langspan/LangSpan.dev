@@ -2,9 +2,9 @@
 
 **For:** developers whose agents share one checkout and one Git index, and
 who want each session to commit only its own work.
-**Covers:** the commit guard, `commit --mine` and `status --mine`, `ship`,
-`catch-up`, `adopt`, how formatters keep authorship, and the Git
-`pre-commit` hook.
+**Covers:** the commit guard, `commit --mine` and `status --mine`,
+`check --mine`, `ship`, `catch-up`, `adopt`, how formatters keep
+authorship, and the Git `pre-commit` hook.
 **Before you start:** hooks installed for your agents
 ([connect a native agent](connect-a-native-agent.md)) and a running
 coordinator ([start the coordinator](start-the-coordinator.md)).
@@ -237,6 +237,30 @@ It runs the same attribution as `commit --mine` and finds its session the same
 way. It changes nothing: no private index, no commit, and Git reads run with
 `--no-optional-locks`. The MCP tool `langspan_my_changes` does the same. Other
 worktrees and machines are not included.
+
+## Check only this session's lines
+
+A check run in the shared checkout sees every session's unfinished edits.
+`check --mine` runs a command against `HEAD` plus only this session's
+uncommitted lines, the same lines `commit --mine` would commit, in a
+temporary tree, and leaves this checkout untouched.
+
+```sh
+langspan check --mine [--session ID] [--root DIR] -- COMMAND...
+```
+
+The command's exit code is this command's. It sees `CARGO_TARGET_DIR` as
+this process was given it. When that variable is unset, Cargo builds inside
+the temporary tree, and that build is removed with the tree, so the next
+run builds again. `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`
+are not passed on, so the command cannot use this checkout's index. The
+temporary tree is removed when the command finishes, when it fails, when
+this process is interrupted, and when it does not finish within 30 minutes
+(that wait exits 1; an interrupt exits 130 for SIGINT and 143 for SIGTERM;
+neither is the command's exit code). A patch that does not apply is
+reported and the command is not run. Hunks `commit --mine` would refuse stay as they are in
+`HEAD`. With nothing of this session's to take, the command runs against
+`HEAD`.
 
 ## Ship your commits to a pull-request branch
 

@@ -84,12 +84,36 @@ impl Run {
             now,
             SemanticAdmission {
                 claims: Some(&self.claims),
+                lookup: None,
                 uses: &uses,
             },
         );
         match decision.outcome {
-            Outcome::Conflict { holders } => {
-                assert_eq!(holders[0].session_id, "holder");
+            Outcome::SemanticConflict {
+                semantic_status: _,
+                holder_session_id,
+                symbol,
+                edge,
+                requested_scope,
+                holder_scope,
+                retry_after_ms,
+                summary,
+            } => {
+                assert_eq!(holder_session_id, "holder");
+                assert_eq!(symbol, reference);
+                assert_eq!(
+                    edge,
+                    SemanticEdge {
+                        relation: "uses".into(),
+                        symbol: reference.into(),
+                        hops: 1,
+                    }
+                );
+                assert_eq!(requested_scope, CALLER);
+                assert_eq!(holder_scope, MODULE);
+                assert_eq!(retry_after_ms, refusal_retry_after_ms(101, now));
+                assert!(summary.contains("holder"));
+                assert!(summary.contains(reference));
                 assert!(decision.events.is_empty());
                 true
             }
@@ -227,4 +251,97 @@ fn model_release_and_handoff_clear_the_hold_at_the_next_decision() {
             }
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+struct Vector {
+    steps: Vec<VectorStep>,
+}
+
+#[derive(serde::Deserialize)]
+struct VectorStep {
+    name: String,
+    now_ms: u64,
+    command: Command,
+    #[serde(default)]
+    edits: Vec<VectorEdit>,
+    #[serde(default)]
+    uses: Vec<VectorUse>,
+    outcome: serde_json::Value,
+}
+
+#[derive(serde::Deserialize)]
+struct VectorEdit {
+    lease_id: String,
+    path: String,
+    symbol: String,
+    public: bool,
+    claimed: bool,
+    interface_changed: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct VectorUse {
+    workspace: String,
+    path: String,
+    imported_module: Option<String>,
+    reference: String,
+}
+
+#[test]
+fn semantic_conflict_decision_vector_matches_core() {
+    let raw = include_str!("../../tests/golden/semantic-conflict.json");
+    let vector: Vector = serde_json::from_str(raw).unwrap();
+    let mut state = State::default();
+    apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+    let mut claims = SemanticClaims::default();
+    for step in &vector.steps {
+        let uses: Vec<DirectUse<'_>> = step
+            .uses
+            .iter()
+            .map(|u| DirectUse {
+                workspace: &u.workspace,
+                path: &u.path,
+                imported_module: u.imported_module.as_deref(),
+                reference: &u.reference,
+            })
+            .collect();
+        let edits: Vec<SymbolEdit<'_>> = step
+            .edits
+            .iter()
+            .map(|e| SymbolEdit {
+                lease_id: &e.lease_id,
+                path: &e.path,
+                symbol: &e.symbol,
+                public: e.public,
+                claimed: e.claimed,
+                interface_changed: e.interface_changed,
+            })
+            .collect();
+        let decision = decide_with_semantics(
+            &state,
+            &step.command,
+            &step.name,
+            step.now_ms,
+            SemanticAdmission {
+                claims: (!uses.is_empty()).then_some(&claims),
+                lookup: None,
+                uses: &uses,
+            },
+        );
+        let got = serde_json::to_value(&decision.outcome).unwrap();
+        assert_eq!(got, step.outcome, "step {}", step.name);
+        assert!(!got.to_string().contains("-32005"));
+        replay_events(&mut state, &decision.events, Some((&mut claims, &edits))).unwrap();
+    }
+}
+
+#[test]
+fn retry_after_ms_clamps_remaining_lease_time_to_wait_bound() {
+    assert_eq!(refusal_retry_after_ms(1_000, 1_000), 1);
+    assert_eq!(refusal_retry_after_ms(1_050, 1_000), 50);
+    assert_eq!(
+        refusal_retry_after_ms(61_000, 1_000),
+        u64::from(MAX_WAIT_MS)
+    );
 }

@@ -118,6 +118,11 @@ Usage: langspan --help
                                  Run a command and record its result for the exact
                                  working tree it ran on
   check status WORKSPACE         Which recorded results apply to the tree as it is now
+  check --mine [--session ID] [--root DIR] -- COMMAND...
+                                 Run COMMAND against HEAD plus only this session's
+                                 uncommitted lines, in a temporary tree, and leave
+                                 this checkout as it is. Its exit code is COMMAND's.
+                                 CARGO_TARGET_DIR is the one this process was given
   review [--since REV] [--to REV] [--root DIR] [--workspace ID]
                                  Read-only local comparison between a reviewed revision
                                  (default: the last review handoff) and the current

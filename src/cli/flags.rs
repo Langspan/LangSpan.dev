@@ -645,7 +645,7 @@ pub(crate) fn flags_of(words: &[&str], before: &[&str]) -> &'static Flags {
 /// Whether some command declares `name` as a flag that takes a value
 /// (`Some(true)`) or none (`Some(false)`). The parser reads this before
 /// the command's words are known.
-fn takes_value(name: &str) -> Option<bool> {
+pub(crate) fn takes_value(name: &str) -> Option<bool> {
     let name = if name == "-m" { "--message" } else { name };
     if EVERY_COMMAND.contains(&name) || COMMANDS.iter().any(|flags| flags.values.contains(&name)) {
         Some(true)

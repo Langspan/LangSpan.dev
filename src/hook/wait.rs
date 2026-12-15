@@ -60,7 +60,10 @@ pub(crate) fn keep_refusal(
     reply: &crate::hosts::port::Reply,
 ) {
     use std::io::Write;
-    if !matches!(reply.coverage, "denied" | "denied_stale") {
+    if !matches!(
+        reply.coverage,
+        "denied" | "denied_stale" | "denied_semantic"
+    ) {
         return;
     }
     let body = serde_json::json!({
@@ -98,6 +101,7 @@ pub(crate) fn kept_refusal(
     let coverage = match value.get("coverage")?.as_str()? {
         "denied" => "denied",
         "denied_stale" => "denied_stale",
+        "denied_semantic" => "denied_semantic",
         _ => return None,
     };
     Some(crate::hosts::port::Reply {

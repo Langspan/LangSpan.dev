@@ -2,7 +2,7 @@
 
 use std::io::Write;
 
-use super::{exec::langspan_executable, process::Owned, scratch::socket_fits, waits::wait_for};
+use super::{process::Owned, scratch::socket_fits, waits::wait_for};
 
 /// Sets `"owner_grants"` to `on` in `state_dir/config.json`, keeping its
 /// other keys, as the owner does around an owner-grant command (issue #335).
@@ -59,7 +59,7 @@ pub fn coordinator(state_dir: &std::path::Path) -> Owned {
     socket_fits(state_dir);
     let stderr = std::fs::File::create(daemon_stderr(state_dir)).unwrap();
     let mut daemon = Owned::spawn(
-        std::process::Command::new(langspan_executable())
+        super::exec::gate_command()
             .env("LANGSPAN_AUTOSTART", "off")
             .args(["daemon", "--state-dir"])
             .arg(state_dir)
