@@ -87,6 +87,10 @@ fn setup_command(
     setup(options, json)
 }
 
+fn open_workspace(home: Option<&String>) -> Result<u8, langspan::Error> {
+    langspan::cli::setup::guide::interactive(home, true)
+}
+
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
     use std::io::IsTerminal;
     if let [flag, state, action, workspace, key] = input
@@ -105,7 +109,7 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         && std::io::stdout().is_terminal()
         && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
     {
-        return langspan::cli::setup::guide::interactive(input.get(1), true).map(Some);
+        return open_workspace(input.get(1)).map(Some);
     }
     if input.is_empty() || input.iter().any(|v| v == "--help" || v == "-h") {
         print!("{HELP}");

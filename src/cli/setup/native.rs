@@ -6,10 +6,10 @@ use super::{
 use crate::cli::setup::{Guide, PlanResult, hermes_guide, inline};
 use std::path::{Path, PathBuf};
 
-/// The setup guide. With `front_door`, what a bare `langspan` opens: the
-/// terminal interface on a machine where an agent is set up (by `langspan
-/// setup` or the Claude Code plugin), otherwise the setup guide, whose
-/// finished setup opens the interface instead of asking what to do next.
+/// The setup guide. With `front_door`, a large terminal opens the workspace
+/// (1 Progress and 2 Map), and first-run onboarding when no agent is set up.
+/// A small terminal still runs this guide. `langspan live` stays the old
+/// interface. `setup --interactive` still asks what to do next.
 pub fn interactive(home_option: Option<&String>, front_door: bool) -> Result<u8, crate::Error> {
     if front_door {
         let home = UserHome::new(home_option.map(PathBuf::from))?;
@@ -41,12 +41,8 @@ pub fn interactive(home_option: Option<&String>, front_door: bool) -> Result<u8,
                 _ => {}
             }
         }
-        let plugin = ClaudeSetup::inspect(&home).is_ok_and(|claude| claude.plugin);
-        let set_up = Vendor::ALL
-            .into_iter()
-            .any(|host| super::connected(host, &detect::inspect(host, &home, &state), plugin));
-        if set_up {
-            return crate::cli::live::run(&state);
+        if inline::supported() {
+            return crate::cli::setup::front::open(&home, &state);
         }
     }
     run(home_option, front_door).map_err(|error| brand::literal(error).into())
