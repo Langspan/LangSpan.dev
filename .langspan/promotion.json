@@ -19,6 +19,7 @@
     "scripts/verify-promotion.sh", "scripts/land-gate.sh",
     "scripts/green-sha.sh",
     ".github/workflows/latest-train.yml",
+    ".github/latest-train/gates.sh",
     ".github/workflows/ratchet-tighten.yml", ".github/workflows/prune-landed-branches.yml"
   ],
   "jobs": [

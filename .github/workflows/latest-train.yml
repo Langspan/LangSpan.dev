@@ -1,31 +1,13 @@
 name: latest train
-# Promotes a soaked @next to @latest once a day, with no approval when every
-# gate passes (issue #1458, Stage 3). It never publishes anything itself: it
-# merges release-please's pull request, and release.yml then tags, builds,
-# checks and publishes as for any release.
-#
-# evaluate checks the gates in its gates step and changes nothing. The train
-# promotes only when:
-#   1. no "@latest train paused" issue is open (the kill switch), no
-#      main-red issue and no release-blocker issue is open;
-#   2. npm's `next` names an @next whose tag commit has releasable
-#      (feat, fix, perf, deps) commits since `latest` and no breaking change;
-#   3. that exact commit passed a scheduled or dispatched Nightly DST, Fuzz
-#      and Load run (soak dispatches the missing ones on the @next tag) and
-#      Linux, Windows and macOS post-merge (scripts/green-sha.sh);
-#   4. exactly one release pull request is open, based on a main commit that
-#      contains the @next commit, and nothing landed between them is
-#      releasable, breaking or a hosted policy change.
+# Evaluates npm's @next commit against the issue, release history, soak,
+# platform and hosted-policy gates. In live mode on main, promote dispatches
+# Release with that SHA. Release repeats the gates, tags the soaked commit
+# and records its version bump and fixtures on main through a pull request.
 #
 # Dry run: a run promotes only on main, when the repository variable
 # LATEST_TRAIN_MODE is `live`, and for a manual run only with dry_run
 # unchecked. Until the owner sets the variable, after two daily dry runs,
 # every run only reports what it would do.
-#
-# promote merges the release pull request with a short-lived installation
-# token of the release GitHub App, never GITHUB_TOKEN, so its checks and the
-# merge queue run as for any pull request. The app's key is a secret of the
-# release environment alone (#1456).
 #
 # verify-latest runs after each Release run on main: it installs
 # langspan@latest from npm into an empty HOME, as a user does, and runs
@@ -43,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Evaluate and report without merging the release pull request
+        description: Evaluate and report without dispatching Release
         type: boolean
         default: true
 permissions: {}
@@ -61,12 +43,10 @@ jobs:
       actions: read # the nightly and platform check runs
       contents: read
       issues: read # the kill switch, main-red and release-blocker issues
-      pull-requests: read # the release pull request
     outputs:
       ready: ${{ steps.gates.outputs.ready }}
       live: ${{ steps.mode.outputs.live }}
-      pr: ${{ steps.gates.outputs.pr }}
-      head: ${{ steps.gates.outputs.head }}
+      soaked: ${{ steps.gates.outputs.soaked }}
       next: ${{ steps.gates.outputs.next }}
       reason: ${{ steps.gates.outputs.reason }}
       unsoaked: ${{ steps.gates.outputs.unsoaked }}
@@ -86,114 +66,17 @@ jobs:
           set -euo pipefail
           if [ "$MODE" = live ] && [ "$REF" = refs/heads/main ] && [ "$MANUAL_DRY_RUN" != true ]; then
             echo "live=true" >> "$GITHUB_OUTPUT"
-            echo "Live: a ready train merges the release pull request." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Live: a ready train dispatches Release." | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "live=false" >> "$GITHUB_OUTPUT"
-            echo "Dry run: LATEST_TRAIN_MODE is '${MODE:-unset}' on $REF; nothing is merged." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Dry run: LATEST_TRAIN_MODE is '${MODE:-unset}' on $REF; Release is not dispatched." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - id: gates
         name: Check the train's gates
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          : "${GH_REPO:?latest-train: GH_REPO must name the repository}"
-          RELEASE_BRANCH=${RELEASE_BRANCH:-release-please--branches--main--components--langspan}
-          output=${GITHUB_OUTPUT:-/dev/stdout}
-          summary=${GITHUB_STEP_SUMMARY:-/dev/null}
-
-          out() { printf '%s=%s\n' "$1" "$2" >> "$output"; }
-          stop() {
-            echo "Not ready: $1" | tee -a "$summary"
-            out ready false
-            out reason "$1"
-            exit 0
-          }
-          releasable() {
-            grep -Eq '^(feat|fix|perf|deps)(\([^)]*\))?!?: ' <<< "$1"
-          }
-          breaking() {
-            local log
-            log=$(git log --format='%s%n%b' "$1") || exit 1
-            grep -Eq '^[a-z]+(\([^)]*\))?!: |^BREAKING[ -]CHANGE: ' <<< "$log"
-          }
-
-          paused=$(gh issue list --state open --search 'in:title "@latest train paused"' --json number,title \
-            --jq '[.[] | select(.title | startswith("@latest train paused"))] | .[0].number // empty')
-          [ -z "$paused" ] || stop "the kill switch is on: issue #$paused is open; close it to resume"
-
-          red=$(gh issue list --state open --label main-red --json number --jq '.[0].number // empty')
-          [ -z "$red" ] || stop "a main-red issue is open: #$red"
-
-          blocker=$(gh issue list --state open --label release-blocker --json number --jq '.[0].number // empty')
-          [ -z "$blocker" ] || stop "an open release-blocker issue blocks a release: #$blocker"
-
-          next=$(npm view langspan dist-tags.next)
-          latest=$(npm view langspan dist-tags.latest)
-          grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]{14}\.[0-9a-f]+' <<< "$next" ||
-            { echo "latest-train: npm's next is not an @next version: $next" >&2; exit 1; }
-          grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' <<< "$latest" ||
-            { echo "latest-train: npm's latest is not X.Y.Z: $latest" >&2; exit 1; }
-          soaked=$(git rev-parse --verify --quiet "refs/tags/v$next^{commit}") ||
-            { echo "latest-train: no tag v$next for npm's next" >&2; exit 1; }
-          released=$(git rev-parse --verify --quiet "refs/tags/v$latest^{commit}") ||
-            { echo "latest-train: no tag v$latest for npm's latest" >&2; exit 1; }
-          out soaked "$soaked"
-          out next "$next"
-          out latest "$latest"
-          echo "@next $next is $soaked; @latest $latest is $released." | tee -a "$summary"
-
-          git merge-base --is-ancestor "$released" "$soaked" ||
-            stop "@next $next is not ahead of @latest $latest"
-          count=0
-          while IFS= read -r subject; do
-            if releasable "$subject"; then count=$((count + 1)); fi
-          done < <(git log --format=%s "$released..$soaked")
-          [ "$count" -gt 0 ] || stop "@next $next holds no feat, fix, perf or deps commit since @latest $latest"
-          ! breaking "$released..$soaked" ||
-            stop "a breaking change is in $released..$soaked; the owner releases a major or minor bump by hand"
-
-          unsoaked=()
-          for workflow in dst-nightly.yml fuzz.yml load.yml; do
-            runs=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?head_sha=$soaked&status=success&per_page=100" \
-              --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch")] | length')
-            [ "$runs" -gt 0 ] || unsoaked+=("$workflow")
-          done
-          if [ "${#unsoaked[@]}" -gt 0 ]; then
-            out unsoaked "${unsoaked[*]}"
-            stop "@next $soaked has not soaked in ${unsoaked[*]}: no green scheduled or dispatched run on that commit"
-          fi
-          [ "$(bash scripts/green-sha.sh "$soaked")" = true ] ||
-            stop "@next $soaked lacks green Rust checks, Windows or macOS post-merge"
-
-          pr=$(gh pr list --state open --head "$RELEASE_BRANCH" --base main --json number,headRefOid \
-            --jq 'if length == 1 then "\(.[0].number) \(.[0].headRefOid)" else empty end')
-          [ -n "$pr" ] || stop "there is not exactly one open release pull request from $RELEASE_BRANCH"
-          read -r number head <<< "$pr"
-          base=$(gh api "repos/$GH_REPO/commits/$head" --jq '.parents[0].sha')
-          git cat-file -e "$base^{commit}" ||
-            { echo "latest-train: the release pull request's base $base is not in this clone" >&2; exit 1; }
-          git merge-base --is-ancestor "$soaked" "$base" ||
-            stop "the release pull request is based on $base, which does not contain @next $soaked"
-          while IFS= read -r subject; do
-            ! releasable "$subject" ||
-              stop "main has a releasable commit after @next that has not soaked: $subject"
-          done < <(git log --format=%s "$soaked..$base")
-          ! breaking "$soaked..$base" || stop "a breaking change landed after @next $soaked"
-          policy=$(git show "$soaked:.langspan/promotion.json")
-          workflow=$(jq -er '.workflow | strings' <<< "$policy")
-          paths=()
-          while IFS= read -r path; do paths+=("$path"); done < <(jq -er '.hosted_policy[]' <<< "$policy")
-          changed=$(git --literal-pathspecs diff --name-only "$soaked" "$base" -- \
-            .langspan/promotion.json ".github/workflows/$workflow" "${paths[@]}")
-          [ -z "$changed" ] || stop "hosted policy changed after @next $soaked: $(tr '\n' ' ' <<< "$changed")"
-
-          out ready true
-          out pr "$number"
-          out head "$head"
-          out reason "release pull request #$number promotes @next $next ($soaked) with $count releasable commit(s)"
-          echo "Ready: release pull request #$number at $head promotes @next $next." | tee -a "$summary"
+        run: bash .github/latest-train/gates.sh
 
   # The nightlies run on main's newest commit, which is rarely an @next one,
   # so the train runs each missing soak on the @next tag itself; its run's
@@ -222,35 +105,23 @@ jobs:
           done
 
   promote:
-    name: Merge the release pull request
+    name: Release the soaked commit
     needs: evaluate
     if: needs.evaluate.outputs.ready == 'true' && needs.evaluate.outputs.live == 'true'
     runs-on: ubuntu-24.04
-    environment: release
     timeout-minutes: 10
-    permissions: {}
+    permissions:
+      actions: write
     steps:
-      # A token for this repository only, revoked when the job ends.
-      - id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: write # merge the release pull request
-          permission-pull-requests: write # enqueue it
-      - name: Enqueue the release pull request at the evaluated head
+      - name: Dispatch Release on main
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR: ${{ needs.evaluate.outputs.pr }}
-          HEAD: ${{ needs.evaluate.outputs.head }}
-          NEXT: ${{ needs.evaluate.outputs.next }}
+          SOAKED: ${{ needs.evaluate.outputs.soaked }}
         run: |
           set -euo pipefail
-          gh pr merge "$PR" --auto --squash --match-head-commit "$HEAD"
-          echo "Enqueued release pull request #$PR at $HEAD, promoting @next $NEXT." | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$SOAKED" =~ ^[0-9a-f]{40}$ ]]
+          gh workflow run release.yml --ref main -f sha="$SOAKED"
 
   verify-latest:
     name: Install @latest from npm and run it
