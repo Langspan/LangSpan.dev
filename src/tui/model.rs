@@ -107,11 +107,14 @@ pub(crate) struct LiveText {
     pub(crate) proofs: Vec<(String, bool)>,
     pub(crate) receipt: Option<String>,
     pub(crate) live: bool,
+    pub(crate) refusal: Option<langspan_core::Outcome>,
+    pub(crate) leases: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Worker {
     pub name: &'static str,
+    pub(crate) session: String,
     pub harness: usize,
     pub branch: String,
     pub worktree: String,
@@ -122,6 +125,7 @@ pub struct Worker {
     pub file: &'static str,
     pub symbol: Option<&'static str>,
     pub wait: Option<Wait>,
+    pub(crate) retry_after_ms: u64,
     pub switching_owner: bool,
     pub door: &'static str,
     pub blast_radius: &'static str,
@@ -215,6 +219,7 @@ pub struct Fixture {
     pub cap_percent: u8,
     pub tokens_per_min: usize,
     pub summary: StateSummary,
+    pub notice: Option<String>,
 }
 
 impl Fixture {
@@ -1040,11 +1045,22 @@ impl App {
             Some((summary, workers)) => {
                 self.unavailable = false;
                 self.summary = Some(summary.clone());
+                let canonical = summary.clone();
+                let refusals: Vec<_> = workers
+                    .iter()
+                    .filter_map(|w| Some((w.session.clone(), w.live.refusal.clone()?)))
+                    .collect();
                 let updated = fixtures::fixture_with_summary("workspace", summary, workers);
                 if let Some(slot) = self.fixtures.first_mut() {
                     *slot = updated;
                 } else {
                     self.fixtures.push(updated);
+                }
+                for (requester, outcome) in &refusals {
+                    super::live::semantic_conflict(self, requester, outcome);
+                }
+                if let Some(data) = self.fixtures.first_mut() {
+                    data.summary = canonical;
                 }
                 let visible = self.visible();
                 self.selection = selected_key

@@ -216,11 +216,13 @@ fn setup_verbose_shows_each_file_once_in_full() {
         shown.contains(".codex/AGENTS.md would get the same skill text as "),
         "{shown}"
     );
-    for name in [
+    let expected_task_skills = [
         "langspan-land",
         "langspan-recover",
         "langspan-shared-commit",
-    ] {
+        "langspan-wcp",
+    ];
+    for name in expected_task_skills {
         let heading = format!("skills/{name}/SKILL.md would become (");
         assert_eq!(shown.matches(&heading).count(), 1, "{name}: {shown}");
         assert!(
@@ -232,7 +234,7 @@ fn setup_verbose_shows_each_file_once_in_full() {
         shown
             .matches("<!-- langspan-managed:task-skill:v1 -->")
             .count(),
-        3,
+        expected_task_skills.len(),
         "{shown}"
     );
     assert_eq!(base.snapshot(), before, "{shown}");

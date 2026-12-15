@@ -658,7 +658,11 @@ impl Store {
         }
         let outcome = match original.route() {
             Route::Read => {
-                match decide(&self.state, prepared, request_id, now_ms).outcome {
+                match self
+                    .decide_admission(prepared, request_id, now_ms)
+                    .0
+                    .outcome
+                {
                     Outcome::Status {
                         mut state,
                         summary: Some(mut summary),
@@ -786,9 +790,15 @@ impl Store {
         now_ms: u64,
     ) -> StoreResult<Outcome> {
         if let Command::StateSummary { root, from_ms } = prepared {
+            let paused = self.paused(now_ms)?;
             return self.daily(None, *from_ms, self.anchored_now_ms(), now_ms, |query| {
                 Outcome::StateSummary {
-                    summary: langspan_core::state_summary(&self.state, root.as_deref(), query),
+                    summary: langspan_core::state_summary(
+                        &self.state,
+                        root.as_deref(),
+                        query,
+                        &paused,
+                    ),
                 }
             });
         }

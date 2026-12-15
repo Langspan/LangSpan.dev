@@ -142,8 +142,9 @@ message:
 ◆ langspan  3 working · 1 needs you · 1 conflict prevented · checks ✓
 ```
 
-The working count includes active sessions, sessions waiting for a landing
-turn, and swarm members waiting for permission or an answer. The line covers
+The working count includes only active sessions. Sessions waiting for a landing
+turn or paused by a breaking-change refusal are left out of it, and swarm
+members waiting for permission or an answer count under "needs you". The line covers
 this repository and its linked worktrees. Conflicts prevented and failed checks
 count from local midnight. Set `--width N` or `COLUMNS` to drop the conflict
 count and then the check result as space runs out. Requests for input stay visible.
@@ -534,14 +535,15 @@ by default.
 | Cursor | The project rule `.cursor/rules/langspan.mdc` | `langspan hooks remove cursor --root DIR --apply` |
 | Antigravity | The rule `~/.gemini/config/rules/langspan.md` (`--hosts antigravity`), or the project rule `.agents/rules/langspan.md` (`hooks install antigravity --skill`), with `trigger: always_on` | `langspan uninstall --apply --hosts antigravity`, or `langspan hooks remove antigravity --root DIR --apply` |
 
-For Claude Code, `install --skill` also writes three short task skills beside
-it, each at most 4 KiB:
+For Claude Code, `install --skill` also writes the following task skills.
+Each fits in 4 KiB.
 
 | Task skill | For |
 | --- | --- |
 | `langspan-land` | Check, land, read the queue when the push turn is busy, cancel a waiting landing. |
 | `langspan-recover` | After a coordinator restart: reattach the session, refresh the intent, read what peers did. |
 | `langspan-shared-commit` | When a commit is held, commit only your own lines. |
+| `langspan-wcp` | Register, read workspace activity, coordinate file edits and leave a handoff through MCP. |
 
 The dry run lists each file and its size. They are whole files marked as
 LangSpan's: a `SKILL.md` of the same name that LangSpan did not write stops the

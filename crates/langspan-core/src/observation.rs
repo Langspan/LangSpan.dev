@@ -309,7 +309,7 @@ impl CheckoutRun {
     /// change while it ran already showed that checkout or the command
     /// changed no file and the change left branch and HEAD in place.
     /// `changes` are the workspace's changes, to find the first.
-    pub fn explains(&self, change: &CheckoutChange, changes: &[CheckoutChange]) -> bool {
+    pub(crate) fn explains(&self, change: &CheckoutChange, changes: &[CheckoutChange]) -> bool {
         if change.workspace_id != self.workspace_id
             || change.generation != self.generation
             || change.at_ms < self.started_ms

@@ -188,6 +188,19 @@ pub struct DenialRow {
     /// Absent when the record carries no time (conflicts) or one from an
     /// earlier daemon run.
     pub age_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semantic: Option<SemanticDenial>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SemanticDenial {
+    pub symbol: String,
+    pub edge: crate::SemanticEdge,
+    #[serde(rename = "holderScope")]
+    pub holder_scope: String,
+    #[serde(rename = "requestedScope")]
+    pub requested_scope: String,
+    pub retry_after_ms: u64,
 }
 
 /// A denial as the store recovered it, before bounding.
@@ -198,6 +211,8 @@ pub struct DenialRecord {
     pub holders: Vec<String>,
     pub at_ms: Option<u64>,
     pub generation: Option<u64>,
+    pub semantic: Option<SemanticDenial>,
+    pub receipt: Option<u64>,
 }
 
 /// Recent refusals, newest first, from the last `window` recorded events
@@ -209,6 +224,8 @@ pub struct Denials {
     pub stale_refusals: Vec<DenialRow>,
     pub more_stale_refusals: bool,
     pub window: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub semantic_conflicts: Vec<DenialRow>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1176,16 +1193,32 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
     }
 }
 
-/// Bound the denials a store recovered, newest first, for a dashboard.
-/// `more_*` says the store found more than it passed.
+/// Bound the denials a store recovered, newest first, for a dashboard, with
+/// every requester a live semantic refusal pauses, unbounded; `more_*` flags.
 pub fn dashboard_denials(
     state: &State,
+    claims: &crate::SemanticClaims,
     now_ms: u64,
     conflicts: Vec<DenialRecord>,
-    more_conflicts: bool,
     stale_refusals: Vec<DenialRecord>,
-    more_stale_refusals: bool,
-) -> Denials {
+    mut semantic_conflicts: Vec<DenialRecord>,
+    grants: &BTreeMap<String, u64>,
+) -> (Denials, BTreeSet<String>) {
+    let mut paused = BTreeSet::new();
+    semantic_conflicts.retain(|record| {
+        let seen = |lease: &str| {
+            record
+                .receipt
+                .zip(grants.get(lease))
+                .is_none_or(|(refused, granted)| *granted < refused)
+        };
+        record.semantic.as_ref().is_some_and(|s| {
+            record
+                .holders
+                .iter()
+                .any(|holder| claims.holds(state, holder, &s.holder_scope, &s.symbol, now_ms, seen))
+        }) && paused.insert(record.session_id.clone())
+    });
     let rows = |records: Vec<DenialRecord>| -> (Vec<DenialRow>, bool) {
         let (rows, omitted) = bounded(
             records.into_iter().map(|record| {
@@ -1199,25 +1232,35 @@ pub fn dashboard_denials(
                         .at_ms
                         .zip(record.generation)
                         .and_then(|(at, g)| current_age(state, now_ms, at, g)),
+                    semantic: record.semantic,
                 }
             }),
             DASHBOARD_ITEMS / 2,
             DENIAL_BYTES,
             |row| {
-                100 + encoded(&row.session_id) + encoded_all(&row.paths) + encoded_all(&row.holders)
+                100 + encoded(&row.session_id)
+                    + encoded_all(&row.paths)
+                    + encoded_all(&row.holders)
+                    + row.semantic.as_ref().map_or(0, |s| {
+                        100 + 2 * encoded(&s.symbol)
+                            + encoded(&s.holder_scope)
+                            + encoded(&s.requested_scope)
+                    })
             },
         );
         (rows, omitted > 0)
     };
-    let (conflicts, cut_conflicts) = rows(conflicts);
-    let (stale_refusals, cut_refusals) = rows(stale_refusals);
-    Denials {
+    let (conflicts, more_conflicts) = rows(conflicts);
+    let (stale_refusals, more_stale_refusals) = rows(stale_refusals);
+    let denials = Denials {
         conflicts,
-        more_conflicts: more_conflicts || cut_conflicts,
+        more_conflicts,
         stale_refusals,
-        more_stale_refusals: more_stale_refusals || cut_refusals,
+        more_stale_refusals,
         window: DENIAL_WINDOW,
-    }
+        semantic_conflicts: rows(semantic_conflicts).0,
+    };
+    (denials, paused)
 }
 
 /// The version of the `/api/events` page; a breaking change bumps it.

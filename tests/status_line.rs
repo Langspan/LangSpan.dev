@@ -537,6 +537,7 @@ fn summary_line_grammar_and_width_keep_human_attention_visible() {
     ] {
         let s = StateSummary {
             needs_human: n,
+            active: n,
             total: n,
             collisions_avoided_today: n,
             broken_builds_today: n,

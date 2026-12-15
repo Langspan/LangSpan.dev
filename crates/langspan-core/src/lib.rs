@@ -70,6 +70,8 @@ mod typed_parts;
 mod usage;
 mod validate;
 mod wake;
+mod wcp;
+pub use wcp::wcp_discovery;
 mod workspaces;
 mod write_check;
 pub use admission::*;
@@ -101,7 +103,7 @@ pub use dashboard::{
     AgentRow, AgentState, ChangeRow, CheckRow, DASHBOARD_AGENTS, DASHBOARD_ITEMS, DASHBOARD_PATHS,
     DASHBOARD_TEXT, DENIAL_WINDOW, Dashboard, DashboardEvent, DashboardEvents, DenialRecord,
     DenialRow, Denials, EditRow, LandingRow, MessageRow, NoteRow, NoticeRow, OverlapRow,
-    PublishRow, RecentFile, ScanRow, WorkspaceRow, dashboard_denials,
+    PublishRow, RecentFile, ScanRow, SemanticDenial, WorkspaceRow, dashboard_denials,
 };
 pub use decisions::{
     DECISION_LINE_BYTES, DECISION_LINES, DECISION_PATHS, RecordedDecision, Reversal, ReversalKind,
