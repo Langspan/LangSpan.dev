@@ -2,8 +2,8 @@ mod format;
 mod plan;
 
 pub(crate) use format::{
-    budget_exceeded, encode_line, event_notification, failure, invalid_request, lost_line,
-    parse_error, subscribed, success, unavailable_line,
+    bound_reply, budget_exceeded, encode_line, event_notification, failure, invalid_request,
+    lost_line, parse_error, reserved_budget, subscribed, success, unavailable_line,
 };
 pub(crate) use plan::{Action, Call, Planned, Shape, plan_bytes};
 

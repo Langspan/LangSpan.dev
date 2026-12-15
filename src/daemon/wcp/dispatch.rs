@@ -34,17 +34,31 @@ pub(super) async fn run_frame(context: &Context, bytes: &[u8]) -> FrameOut {
             follow: None,
         };
     };
+    let limit = if batch {
+        reply_budget(context, &actions)
+    } else {
+        usize::MAX
+    };
     let mut replies = Vec::new();
     let mut follow = None;
+    let mut reported = 0usize;
     for action in actions {
+        let counts = reports_reply(&action);
+        if counts && reported >= limit {
+            continue;
+        }
         match perform(context, action).await {
             Step::None => {}
-            Step::Reply(value) => replies.push(value),
+            Step::Reply(value) => {
+                replies.push(value);
+                reported += usize::from(counts);
+            }
             Step::Follow(next) => {
                 let answered = next.reply.is_some();
                 if let Some(value) = next.reply {
                     replies.push(value);
                 }
+                reported += usize::from(counts);
                 follow = Some(Follow {
                     id: next.id,
                     after: next.after,
@@ -53,9 +67,81 @@ pub(super) async fn run_frame(context: &Context, bytes: &[u8]) -> FrameOut {
             }
         }
     }
-    FrameOut {
-        body: body_of(batch, replies),
-        follow,
+    let (body, follow) = bound_frame(body_of(batch, replies), follow);
+    FrameOut { body, follow }
+}
+
+fn reply_budget(context: &Context, actions: &[Action]) -> usize {
+    let mut kept = Vec::new();
+    let mut count = 0usize;
+    for action in actions {
+        let Some(slot) = reserve_slot(context, action) else {
+            continue;
+        };
+        kept.push(slot);
+        if crate::protocol::encode(&Value::Array(kept.clone())).is_ok() {
+            count += 1;
+        } else {
+            break;
+        }
+    }
+    count
+}
+
+fn reserve_slot(context: &Context, action: &Action) -> Option<Value> {
+    let slot = match action {
+        Action::Call(call) if !call.notify => {
+            wcp::reserved_budget(&call.id, &call.request_id, names_lease(&call.shape))
+        }
+        Action::Subscribe(sub) if !sub.notify => wcp::reserved_budget(&sub.id, "", false),
+        Action::Reply(value) => value.clone(),
+        Action::Discover(frame) => discover_value(context, frame),
+        _ => return None,
+    };
+    if crate::protocol::encode(&slot).is_ok() {
+        Some(slot)
+    } else {
+        Some(wcp::invalid_request())
+    }
+}
+
+fn discover_value(context: &Context, frame: &Value) -> Value {
+    match discover(context, frame) {
+        Step::Reply(value) => value,
+        _ => wcp::invalid_request(),
+    }
+}
+
+fn names_lease(shape: &Shape) -> bool {
+    matches!(shape, Shape::Acquire | Shape::Release)
+}
+
+fn reports_reply(action: &Action) -> bool {
+    match action {
+        Action::Call(call) => !call.notify,
+        Action::Subscribe(sub) => !sub.notify,
+        Action::Reply(_) | Action::Discover(_) => true,
+        Action::Silent => false,
+    }
+}
+
+fn bound_frame(body: Body, follow: Option<Follow>) -> (Body, Option<Follow>) {
+    let Body::Value(value) = body else {
+        return (body, follow);
+    };
+    let fitted = wcp::bound_reply(&value);
+    let follow = follow.filter(|follow| follow_kept(&fitted, follow));
+    (Body::Value(fitted), follow)
+}
+
+fn follow_kept(value: &Value, follow: &Follow) -> bool {
+    if !follow.answered {
+        return true;
+    }
+    let matched = |item: &Value| item.get("id") == Some(&follow.id) && item.get("result").is_some();
+    match value {
+        Value::Array(items) => items.iter().any(matched),
+        item => matched(item),
     }
 }
 

@@ -120,7 +120,10 @@ impl Socket {
     async fn write_body(&self, writer: &mut EndpointWriter, body: &Body) -> bool {
         match body {
             Body::Silent => true,
-            Body::Value(value) => write_bytes(writer, &wcp::encode_line(value), self.io_ms).await,
+            Body::Value(value) => {
+                let fitted = wcp::bound_reply(value);
+                write_bytes(writer, &wcp::encode_line(&fitted), self.io_ms).await
+            }
         }
     }
 
@@ -359,8 +362,12 @@ async fn settle_link(link: &mut Option<Link>, seq: &mut Sequencer) {
     seq.finish_pending().await;
 }
 
+fn keep_reading_after_stdin_eof(has_need: bool) -> bool {
+    has_need
+}
+
 async fn on_stdin_end(link: &mut Option<Link>, seq: &mut Sequencer) {
-    if !seq.has_need() {
+    if !keep_reading_after_stdin_eof(seq.has_need()) {
         close_link(link).await;
         return;
     }
@@ -368,8 +375,6 @@ async fn on_stdin_end(link: &mut Option<Link>, seq: &mut Sequencer) {
     if let Some(link) = link.as_mut() {
         let _ = link.write.shutdown().await;
     }
-    #[cfg(windows)]
-    settle_link(link, seq).await;
 }
 
 async fn on_line(
@@ -571,5 +576,11 @@ mod tests {
             assert!(tx.try_send(Vec::new()).is_ok());
         }
         assert!(tx.try_send(Vec::new()).is_err());
+    }
+
+    #[test]
+    fn stdin_eof_keeps_reading_while_a_reply_is_outstanding() {
+        assert!(super::keep_reading_after_stdin_eof(true));
+        assert!(!super::keep_reading_after_stdin_eof(false));
     }
 }

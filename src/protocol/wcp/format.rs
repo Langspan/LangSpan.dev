@@ -11,6 +11,132 @@ pub(crate) fn encode_line(value: &Value) -> Vec<u8> {
     }
 }
 
+pub(crate) fn bound_reply(value: &Value) -> Value {
+    if encode(value).is_ok() {
+        return value.clone();
+    }
+    match value {
+        Value::Array(items) => bound_array(items),
+        item => shrink_target(item).unwrap_or_else(invalid_request),
+    }
+}
+
+pub(crate) fn reserved_budget(id: &Value, request_id: &str, names_lease: bool) -> Value {
+    let mut result = serde_json::Map::new();
+    result.insert("door".into(), json!("two-way"));
+    result.insert("replayed".into(), json!(false));
+    result.insert("generation".into(), json!(0));
+    result.insert("request_id".into(), json!(request_id));
+    if names_lease {
+        result.insert("lease_valid".into(), json!(false));
+    }
+    budget_from(&json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": Value::Object(result)
+    }))
+}
+
+fn budget_from(reply: &Value) -> Value {
+    let id = reply.get("id").cloned().unwrap_or(Value::Null);
+    let source = reply.get("result").or_else(|| reply.pointer("/error/data"));
+    let door = source
+        .and_then(|body| body.get("door"))
+        .and_then(Value::as_str)
+        .unwrap_or("two-way");
+    let mut err = failure(
+        &id,
+        -32002,
+        "BUDGET_EXCEEDED",
+        "Reply exceeds 64 KiB.",
+        door,
+        json!({}),
+        None,
+    );
+    if let Some(source) = source
+        && let Some(data) = err
+            .pointer_mut("/error/data")
+            .and_then(Value::as_object_mut)
+    {
+        for key in ["replayed", "generation", "request_id", "lease_valid"] {
+            if let Some(value) = source.get(key) {
+                data.insert(key.to_string(), value.clone());
+            }
+        }
+    }
+    err
+}
+
+fn bound_array(items: &[Value]) -> Value {
+    let mut fitted: Vec<Value> = items
+        .iter()
+        .map(|item| {
+            if encode(item).is_ok() {
+                item.clone()
+            } else {
+                shrink_target(item).unwrap_or_else(invalid_request)
+            }
+        })
+        .collect();
+    while encode(&Value::Array(fitted.clone())).is_err() {
+        let Some(index) = shrink_index(&fitted) else {
+            return prefix_that_fits(fitted);
+        };
+        fitted[index] = shrink_target(&fitted[index]).unwrap_or_else(invalid_request);
+    }
+    Value::Array(fitted)
+}
+
+fn shrink_index(items: &[Value]) -> Option<usize> {
+    let mut best: Option<(usize, usize)> = None;
+    for (index, item) in items.iter().enumerate() {
+        if shrink_target(item).is_none() {
+            continue;
+        }
+        let size = json_len(item);
+        if best.as_ref().is_none_or(|(_, largest)| size > *largest) {
+            best = Some((index, size));
+        }
+    }
+    best.map(|(index, _)| index)
+}
+
+fn shrink_target(item: &Value) -> Option<Value> {
+    let compact = budget_from(item);
+    if encode(&compact).is_ok() && json_len(&compact) < json_len(item) {
+        return Some(compact);
+    }
+    if encode(item).is_err() {
+        let bare = invalid_request();
+        if json_len(&bare) < json_len(item) {
+            return Some(bare);
+        }
+    }
+    None
+}
+
+fn prefix_that_fits(items: Vec<Value>) -> Value {
+    let mut kept = Vec::new();
+    for item in items {
+        kept.push(item);
+        if encode(&Value::Array(kept.clone())).is_err() {
+            kept.pop();
+            break;
+        }
+    }
+    if kept.is_empty() {
+        invalid_request()
+    } else {
+        Value::Array(kept)
+    }
+}
+
+fn json_len(value: &Value) -> usize {
+    serde_json::to_vec(value)
+        .map(|bytes| bytes.len())
+        .unwrap_or(usize::MAX)
+}
+
 pub(crate) fn parse_error() -> Value {
     failure(
         &Value::Null,
@@ -211,4 +337,90 @@ fn event_summary(event: &Event) -> String {
     let value = serde_json::to_value(event).unwrap_or(Value::Null);
     let name = value.get("type").and_then(Value::as_str).unwrap_or("event");
     bound(&format!("event {name}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn success_like(id: u64, blob: &str) -> Value {
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "structured": {"blob": blob},
+                "summary": "ok",
+                "door": "two-way",
+                "replayed": false,
+                "generation": 3,
+                "request_id": format!("req-{id}")
+            }
+        })
+    }
+
+    #[test]
+    fn a_fitting_reply_is_unchanged() {
+        let reply = success_like(1, "ok");
+        assert_eq!(bound_reply(&reply), reply);
+    }
+
+    #[test]
+    fn an_oversized_reply_keeps_its_id_and_replay_meta() {
+        let reply = success_like(7, &"x".repeat(70_000));
+        assert!(encode(&reply).is_err());
+        let fitted = bound_reply(&reply);
+        assert!(encode(&fitted).is_ok());
+        assert_eq!(fitted["id"], json!(7));
+        assert_eq!(fitted["error"]["code"], json!(-32002));
+        assert_eq!(fitted["error"]["message"], json!("BUDGET_EXCEEDED"));
+        assert_eq!(fitted["error"]["data"]["replayed"], json!(false));
+        assert_eq!(fitted["error"]["data"]["generation"], json!(3));
+        assert_eq!(fitted["error"]["data"]["request_id"], json!("req-7"));
+    }
+
+    #[test]
+    fn a_batch_over_one_frame_stays_an_array_of_the_same_ids() {
+        let blob = "y".repeat(400);
+        let batch = Value::Array((0..200).map(|id| success_like(id, &blob)).collect());
+        assert!(encode(&batch).is_err());
+        let fitted = bound_reply(&batch);
+        let encoded = encode(&fitted).expect("one frame");
+        assert!(encoded.len() <= crate::protocol::MAX_FRAME_BYTES);
+        let items = fitted.as_array().expect("array");
+        assert_eq!(items.len(), 200);
+        for (index, item) in items.iter().enumerate() {
+            assert_eq!(item["id"], json!(index));
+            let meta = item
+                .get("result")
+                .or_else(|| item.pointer("/error/data"))
+                .expect("meta");
+            assert!(meta.get("replayed").is_some(), "{item}");
+            assert_eq!(meta["request_id"], json!(format!("req-{index}")));
+            if let Some(error) = item.get("error") {
+                assert_eq!(error["code"], json!(-32002));
+            }
+        }
+        assert!(items.iter().any(|item| item.get("error").is_some()));
+    }
+
+    #[test]
+    fn a_real_budget_error_fits_in_its_reservation() {
+        let id = json!("call-1");
+        let reserved = reserved_budget(&id, "request-1", true);
+        let actual = budget_from(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "structured": {"x": "y".repeat(80)},
+                "summary": "ok",
+                "door": "one-way",
+                "replayed": true,
+                "generation": 4,
+                "request_id": "request-1",
+                "lease_valid": true
+            }
+        }));
+        assert!(json_len(&actual) <= json_len(&reserved));
+        assert!(encode(&reserved).is_ok());
+    }
 }

@@ -1011,7 +1011,20 @@ fn stdio_reconnects_after_idle_and_loss_without_resending() {
     register_workspace(&daemon);
     let mut child = spawn_wcp(&daemon.state_dir());
     let lines = stdout_lines(&mut child);
-    std::thread::sleep(Duration::from_millis(2500));
+    let mut idle = UnixStream::connect(daemon.state_dir().join("daemon.sock")).unwrap();
+    idle.set_nonblocking(true).unwrap();
+    support::wait_for(
+        "the daemon to drop an idle first read",
+        Duration::from_secs(8),
+        || match idle.read(&mut [0u8; 1]) {
+            Ok(0) => Ok(()),
+            Ok(read) => Err(format!("read {read} bytes from an idle socket")),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                Err("still open".into())
+            }
+            Err(error) => Err(error.to_string()),
+        },
+    );
     let stdin = child.child().stdin.as_mut().unwrap();
     writeln!(
         stdin,
@@ -1264,6 +1277,109 @@ fn a_snapshot_cursor_matches_the_summary_revision() {
     }
     stop.store(true, Ordering::Relaxed);
     worker.join().unwrap();
+}
+
+#[test]
+fn a_batch_over_64kib_keeps_each_call_id_and_replay_meta() {
+    let mut daemon = WcpDaemon::new("ls-wcp-frame");
+    daemon.start(&[]);
+    register_workspace(&daemon);
+    let probe = ipc_rpc(
+        &daemon.state_dir(),
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 999,
+            "method": "sessions/register",
+            "params": {"session_id": "s999", "workspace_id": "w", "request_id": "q999"}
+        }),
+    );
+    assert!(probe.get("result").is_some(), "{probe}");
+    let one_len = serde_json::to_vec(&probe).unwrap().len();
+    let mut count = 280usize;
+    let requests = loop {
+        let requests: Vec<Value> = (0..count)
+            .map(|index| {
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": index,
+                    "method": "sessions/register",
+                    "params": {
+                        "session_id": format!("s{index:03}"),
+                        "workspace_id": "w",
+                        "request_id": format!("q{index:03}")
+                    }
+                })
+            })
+            .collect();
+        let line = serde_json::to_vec(&Value::Array(requests.clone())).unwrap();
+        if line.len() < langspan::protocol::MAX_FRAME_BYTES {
+            break requests;
+        }
+        count -= 1;
+        assert!(count > 2, "one register batch cannot fill a frame");
+    };
+    assert!(
+        count * one_len > langspan::protocol::MAX_FRAME_BYTES,
+        "count {count} measured reply {one_len}"
+    );
+    let reply = ipc_batch(&daemon.state_dir(), &Value::Array(requests));
+    let items = reply
+        .as_array()
+        .unwrap_or_else(|| panic!("not an array: {reply}"));
+    assert_eq!(items.len(), count, "{reply}");
+    assert!(
+        items.iter().any(|item| item["error"]["code"] == -32002),
+        "every reply fit; measured {one_len} times {count}"
+    );
+    for (index, item) in items.iter().enumerate() {
+        assert_eq!(item["id"], json!(index), "{item}");
+        assert_ne!(item["error"]["message"], json!("INVALID_REQUEST"), "{item}");
+        let meta = item
+            .get("result")
+            .or_else(|| item.pointer("/error/data"))
+            .unwrap_or_else(|| panic!("no meta: {item}"));
+        assert!(meta["replayed"].is_boolean(), "{item}");
+        assert_eq!(meta["request_id"], json!(format!("q{index:03}")), "{item}");
+        if item["error"]["code"] == -32002 {
+            assert_eq!(item["error"]["message"], json!("BUDGET_EXCEEDED"), "{item}");
+        }
+    }
+    let shrunk = items
+        .iter()
+        .find(|item| item["error"]["code"] == -32002)
+        .unwrap();
+    let id = shrunk["id"].as_u64().unwrap();
+    let again = ipc_rpc(
+        &daemon.state_dir(),
+        &json!({
+            "jsonrpc": "2.0",
+            "id": "again",
+            "method": "sessions/register",
+            "params": {
+                "session_id": format!("s{id:03}"),
+                "workspace_id": "w",
+                "request_id": format!("q{id:03}")
+            }
+        }),
+    );
+    assert_eq!(again["result"]["replayed"], json!(true), "{again}");
+}
+
+fn ipc_batch(state_dir: &Path, request: &Value) -> Value {
+    let mut stream = UnixStream::connect(state_dir.join("daemon.sock")).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    writeln!(stream, "{request}").unwrap();
+    stream.flush().unwrap();
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).unwrap();
+    assert!(
+        line.len() <= langspan::protocol::MAX_FRAME_BYTES,
+        "{}",
+        line.len()
+    );
+    serde_json::from_str(line.trim()).unwrap_or_else(|error| panic!("{error}: {line}"))
 }
 
 fn register_workspace(daemon: &WcpDaemon) {
