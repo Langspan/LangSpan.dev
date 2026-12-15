@@ -23,9 +23,6 @@ pub(super) struct Tones {
     /// Whether colours can be blended and may move: the shimmers. Turned
     /// off with the other motion by `LANGSPAN_NO_ANIMATION`.
     pub(super) blend: bool,
-    /// A surface one step off the terminal's background, for panels drawn
-    /// as filled areas instead of boxes; none where it can't be chosen safely.
-    pub(super) surface: Option<Color>,
     /// The border of the pane the keys move in.
     pub(super) focus: Style,
 }
@@ -74,15 +71,9 @@ impl Tones {
             (Depth::Indexed | Depth::True, true) => Some(Color::Indexed(254)),
             _ => None,
         };
-        let surface = match (depth, light) {
-            (Depth::Indexed | Depth::True, false) => Some(Color::Indexed(234)),
-            (Depth::Indexed | Depth::True, true) => Some(Color::Indexed(255)),
-            _ => None,
-        };
         let accent = paint(Color::Cyan);
         Self {
             select,
-            surface,
             focus: accent,
             blend: depth == Depth::True,
             accent,
@@ -124,31 +115,6 @@ pub(super) fn panel<'a>(title: &str, t: &Tones) -> Block<'a> {
 /// The pane the keys move in: its border warmer than the others'.
 pub(super) fn focused<'a>(title: &str, t: &Tones) -> Block<'a> {
     panel(title, t).border_style(t.focus)
-}
-
-/// A secondary panel: a filled surface with its title on the first row, no
-/// box, where the terminal can show one; otherwise a quiet box.
-pub(super) fn sheet<'a>(title: &str, t: &Tones) -> Block<'a> {
-    match t.surface {
-        Some(surface) => Block::new()
-            .style(Style::new().bg(surface))
-            .padding(Padding::horizontal(2))
-            .title(Span::styled(format!("  {}", title.trim()), t.muted.bold())),
-        None => panel(title, t),
-    }
-}
-
-/// A panel drawn over the screen: its border in the accent, so it reads as on top.
-pub(super) fn overlay<'a>(title: &str, t: &Tones) -> Block<'a> {
-    let block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(t.accent)
-        .padding(Padding::horizontal(1))
-        .title(Span::styled(title.to_owned(), t.accent.bold()));
-    match t.surface {
-        Some(surface) => block.style(Style::new().bg(surface)),
-        None => block,
-    }
 }
 
 #[cfg(test)]

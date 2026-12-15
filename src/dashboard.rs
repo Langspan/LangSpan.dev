@@ -1,6 +1,5 @@
 use crate::{ipc::client, protocol::Request};
 
-pub(crate) mod steps;
 pub(crate) mod terminal;
 
 use langspan_core::{Command, DashboardEvent, DashboardEvents, Outcome};
