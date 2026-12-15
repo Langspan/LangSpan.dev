@@ -7,6 +7,8 @@ mod swarm;
 mod term;
 mod theme;
 
+#[cfg(unix)]
+use super::terminal::{Quiet, terminal_closed};
 use crate::dashboard::terminal::{Live, Reader, Row, ago};
 use crossterm::{
     cursor::{Hide, Show},
@@ -861,52 +863,7 @@ fn edits(tool: &str) -> bool {
         || tool == "apply_patch"
 }
 
-/// A terminal that closes while waiting for input can no longer draw.
-#[cfg(unix)]
-fn terminal_closed() -> io::Result<bool> {
-    use rustix::event::{PollFd, PollFlags, Timespec, poll};
-    let input = io::stdin();
-    let mut fds = [PollFd::new(&input, PollFlags::IN)];
-    match poll(&mut fds, Some(&Timespec::default())) {
-        Ok(_) => Ok(fds.first().is_some_and(|fd| {
-            fd.revents()
-                .intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)
-        })),
-        Err(rustix::io::Errno::INTR) => Ok(false),
-        Err(error) => Err(error.into()),
-    }
-}
-
 struct Screen;
-
-/// While Live draws, standard error goes to `live.log` in the state
-/// directory, owner-only and rewritten by each run. Dropping it restores stderr.
-#[cfg(unix)]
-struct Quiet(std::os::fd::OwnedFd);
-
-#[cfg(unix)]
-impl Quiet {
-    fn start(state: &Path) -> Result<Self, crate::Error> {
-        use std::os::{fd::AsFd, unix::fs::OpenOptionsExt};
-        let saved = rustix::io::dup(io::stderr().as_fd()).map_err(io::Error::from)?;
-        let log = std::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .mode(0o600)
-            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
-            .open(state.join("live.log"))?;
-        rustix::stdio::dup2_stderr(&log).map_err(io::Error::from)?;
-        Ok(Self(saved))
-    }
-}
-
-#[cfg(unix)]
-impl Drop for Quiet {
-    fn drop(&mut self) {
-        let _ = rustix::stdio::dup2_stderr(&self.0);
-    }
-}
 
 impl Drop for Screen {
     fn drop(&mut self) {
@@ -919,7 +876,7 @@ impl Drop for Screen {
 }
 
 pub fn run(state: &Path) -> Result<u8, crate::Error> {
-    run_section(state, 0, None)
+    super::setup::open_live(state)
 }
 
 pub fn swarm(state: &Path, id: Option<&str>) -> Result<u8, crate::Error> {

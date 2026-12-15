@@ -296,11 +296,13 @@ fn exercise(base: &Path, inside: bool) {
     );
     lane.see("$");
     let live = if inside {
-        "LANGSPAN_NO_ANIMATION=1 langspan live"
+        "LANGSPAN_NO_ANIMATION=1 langspan swarm view"
     } else {
-        "langspan live"
+        "langspan swarm view"
     };
     lane.key(&[live, "Enter"]);
+    lane.see("Overview");
+    lane.key(&["0"]);
     lane.see("Start a swarm");
     lane.key(&["n"]);
     lane.see("Your settings");

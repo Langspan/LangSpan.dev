@@ -1,8 +1,8 @@
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::terminal::{
     Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
@@ -34,7 +34,28 @@ impl Drop for Screen {
     }
 }
 
+pub(crate) fn open_live(state: &Path) -> Result<u8, crate::Error> {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return Err("LangSpan's terminal interface needs an interactive terminal.".into());
+    }
+    crate::ipc::autostart::prepare_state_dir(state)?;
+    #[cfg(unix)]
+    let _quiet = crate::cli::terminal::Quiet::start(state)?;
+    open(&UserHome::new(None)?, state)
+}
+
 pub(crate) fn open(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
+    let result = interactive(home, state);
+    #[cfg(unix)]
+    if result.is_err() && crate::cli::terminal::terminal_closed().unwrap_or(false) {
+        return Ok(0);
+    }
+    result
+}
+
+fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
+    #[cfg(unix)]
+    let signals = crate::cli::exit_signals::ExitSignals::install()?;
     let initial = first_workspace(state);
     let mut freshness = Freshness::new(initial.is_some(), Instant::now(), STALE_AFTER);
     let mut session = Session::open(initial, detected(home, state), agents_ready(home, state));
@@ -42,7 +63,11 @@ pub(crate) fn open(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
     let interval = Duration::from_millis(if session.app.motion.animate { 80 } else { 200 });
     let mut next_refresh = Instant::now() + interval;
     loop {
-        terminal.draw(|frame| session.render(frame))?;
+        #[cfg(unix)]
+        if signals.requested() || crate::cli::terminal::terminal_closed()? {
+            return Ok(0);
+        }
+        let area = terminal.draw(|frame| session.render(frame))?.area;
         let polled = match event::poll(next_refresh.saturating_duration_since(Instant::now())) {
             Ok(ready) => ready,
             Err(_) => return Ok(0),
@@ -72,6 +97,15 @@ pub(crate) fn open(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
             continue;
         };
         if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
+            continue;
+        }
+        let (width, height) = crate::tui::shell::MIN_SIZE;
+        if area.width < width || area.height < height {
+            if key.code == KeyCode::Char('q')
+                || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
+            {
+                return Ok(0);
+            }
             continue;
         }
         if drive(&mut terminal, home, state, &mut session, key)? {

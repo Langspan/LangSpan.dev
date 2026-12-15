@@ -399,7 +399,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 `workspace`: One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.
 
 - **Status:** on trunk
-- **Where you meet it:** `langspan` with no command in a terminal, onboarding when nothing is set up, 1 Progress and 2 Map
+- **Where you meet it:** `langspan` or `langspan live` in a terminal, onboarding when nothing is set up, 1 Progress and 2 Map
 - **Code:** `src/tui.rs`, `src/tui/launch.rs`, `src/tui/onboarding.rs`, `src/tui/shell.rs`, `src/cli/setup/front.rs`, `src/cli/run.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
 - **Tests:** `tests/live_terminal.rs`
@@ -410,11 +410,11 @@ See what every agent is doing now, what needs you, and inspect any of it.
 `live-terminal`: The terminal dashboard: what needs you first, then each agent, workspace and event, refreshed every two seconds.
 
 - **Status:** released
-- **Where you meet it:** `langspan live`, Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`), `p` pauses, `/` filters, `?` shows every key
+- **Where you meet it:** `langspan swarm view`, Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`), `p` pauses, `/` filters, `?` shows every key
 - **Code:** `src/cli/live.rs`, `src/cli/live/draw.rs`, `src/cli/live/term.rs`, `src/cli/live/theme.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
 - **Tests:** `src/cli/live/tests.rs`, `tests/live_terminal.rs`
-- **Verify:** tmux new-session -d -s map -x 100 -y 30 'langspan live'; tmux capture-pane -p -t map shows the section tabs; tmux send-keys -t map q
+- **Verify:** tmux new-session -d -s map -x 100 -y 30 'langspan swarm view'; tmux capture-pane -p -t map shows the section tabs; tmux send-keys -t map q
 
 ### Lanes
 
@@ -425,7 +425,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 - **Code:** `src/cli/live/lanes.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
 - **Tests:** `src/cli/live/tests.rs`
-- **Verify:** in langspan live press 5; each session has one row
+- **Verify:** in langspan swarm view press 5; each session has one row
 
 ### Inspector
 
@@ -436,7 +436,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 - **Code:** `src/cli/live.rs`, `src/cli/live/draw.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
 - **Tests:** `src/cli/live/tests.rs`
-- **Verify:** in langspan live select a row and press Enter; Esc closes the inspector
+- **Verify:** in langspan swarm view select a row and press Enter; Esc closes the inspector
 
 ### Command palette
 
@@ -447,7 +447,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 - **Code:** `src/cli/live/palette.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
 - **Tests:** `src/cli/live/tests.rs`
-- **Verify:** in langspan live press : and type lanes; Enter opens the Lanes section
+- **Verify:** in langspan swarm view press : and type lanes; Enter opens the Lanes section
 
 ### Web dashboard
 

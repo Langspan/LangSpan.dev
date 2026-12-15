@@ -249,7 +249,7 @@ jobs:
           NEXT: ${{ needs.evaluate.outputs.next }}
         run: |
           set -euo pipefail
-          gh pr merge "$PR" --auto --merge --match-head-commit "$HEAD"
+          gh pr merge "$PR" --auto --squash --match-head-commit "$HEAD"
           echo "Enqueued release pull request #$PR at $HEAD, promoting @next $NEXT." | tee -a "$GITHUB_STEP_SUMMARY"
 
   verify-latest:

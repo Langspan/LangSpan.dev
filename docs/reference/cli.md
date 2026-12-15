@@ -212,7 +212,7 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan` (or `langspan live`) | Shows local agents, coordination activity and the landing queue in the terminal. With no agent set up, `langspan` runs the setup guide first. | [Terminal dashboard](../usage/the-live-dashboard.md#watch-from-a-terminal) |
+| `langspan` (or `langspan live`) | Opens Progress and Map for this checkout. When no agent is set up, onboarding opens first. | [Terminal workspace](../usage/the-live-dashboard.md#watch-from-a-terminal) |
 | `langspan dashboard` | Prints a pointer to `langspan` (the terminal view). The HTTP server options are retired. | [The live dashboard](../usage/the-live-dashboard.md) |
 | `langspan today` | What each session did since local midnight, refusals, checks, landings, and what is still open. | [The day so far](../usage/the-day-so-far.md) |
 | `langspan report WORKSPACE` | What coordination did, and what each session did after a refusal. | [The coordination report](../usage/the-coordination-report.md) |

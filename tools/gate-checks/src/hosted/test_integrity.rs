@@ -105,16 +105,19 @@ const USAGE: &str = "Check that a green test result is real.
       GitHub User other than LOGIN with OWNER, MEMBER or COLLABORATOR
       association. An allowlisted reviewer app other than LOGIN can also approve
       findings only for modified (not deleted) golden files. The findings head
-      must be the approved head or its merge ref, and the diff must leave
-      hosted policy untouched.
+      must be the approved head, its merge ref, or a one-parent commit whose
+      parent is the findings base and whose tree is that head merged onto the
+      base (a squash). The diff must leave hosted policy untouched.
       Findings default to $RUNNER_TEMP/test-integrity-findings.json and the
       policy root defaults to $LANGSPAN_GATE_CHECKS_POLICY. Exit 1 if uncleared.
 
   gate-checks test-integrity merge-group-pr REF [--base REV] [--head REV]
       Print the pull request number from a GitHub merge-queue head ref
       (gh-readonly-queue/<base>/pr-<N>-<sha>) and exit 0. With --base REV,
-      also verify that REV..HEAD (or REV..--head) contains one first-parent
-      commit (one pull request in the merge group); exit 1 otherwise.
+      also verify that REV..HEAD (or REV..--head) contains at least one
+      first-parent commit; exit 1 otherwise. A batched merge group holds one
+      first-parent commit per queued pull request, and the named pull request
+      is the last. Test integrity scans the whole group from its base.
 ";
 
 const DEFAULT_DEADLINE: f64 = 60.0;
@@ -824,6 +827,44 @@ fn findings_bound(findings_head: &str, parents: &[String], head_sha: &str) -> bo
         || matches!(parents, [_, second] if second.eq_ignore_ascii_case(head_sha))
 }
 
+fn squash_bound(
+    repo: &str,
+    base: &str,
+    findings_head: &str,
+    parents: &[String],
+    head_sha: &str,
+) -> bool {
+    let [parent] = parents else {
+        return false;
+    };
+    if !parent.eq_ignore_ascii_case(base) {
+        return false;
+    }
+    let merged = git::git(&[
+        "-C",
+        repo,
+        "merge-tree",
+        "--write-tree",
+        "--no-messages",
+        parent,
+        head_sha,
+    ]);
+    let tree = git::git(&[
+        "-C",
+        repo,
+        "rev-parse",
+        "--verify",
+        &format!("{findings_head}^{{tree}}"),
+    ]);
+    match (merged, tree) {
+        (Ok(merged), Ok(tree)) => {
+            let merged = merged.lines().next().map_or("", str::trim);
+            hex_sha(merged) && merged == tree.trim()
+        }
+        _ => false,
+    }
+}
+
 fn golden_deletions(finding_paths: &[String], deleted: &[String]) -> Result<(), String> {
     let renamed_or_deleted_golden =
         |path: &String| path.starts_with("tests/golden/") || path.contains("/tests/golden/");
@@ -909,9 +950,11 @@ fn read_app_scope(
         .skip(1)
         .map(String::from)
         .collect::<Vec<_>>();
-    if !findings_bound(head, &parents, head_sha) {
+    if !findings_bound(head, &parents, head_sha)
+        && !squash_bound(repo, base, head, &parents, head_sha)
+    {
         return Err(format!(
-            "findings head {} is not the approved head or its merge ref",
+            "findings head {} is not the approved head, its merge ref or its squash",
             &head[..10]
         ));
     }
@@ -1117,14 +1160,6 @@ fn merge_group_pr(io: &mut Io, args: &[String]) -> i32 {
             .into_iter()
             .filter(|l| !py::strip(l).is_empty())
             .count();
-        if commits > 1 {
-            io.warn(&format!(
-                "test-integrity: merge_group contains {commits} pull requests between {} and {}; only single-PR merge groups are supported",
-                short(&base),
-                short(&head)
-            ));
-            return 1;
-        }
         if commits == 0 {
             io.warn(&format!(
                 "test-integrity: merge_group contains no commits between {} and {}",
@@ -1382,10 +1417,20 @@ mod tests {
         }
 
         fn approval(&self, findings_head: &str, reviewed: &str, review: J) -> (i32, String) {
+            self.approval_from(&self.base, findings_head, reviewed, review)
+        }
+
+        fn approval_from(
+            &self,
+            base: &str,
+            findings_head: &str,
+            reviewed: &str,
+            review: J,
+        ) -> (i32, String) {
             run_reviews(
                 &self.root,
                 Some(&self.repo),
-                &self.base,
+                base,
                 findings_head,
                 reviewed,
                 Some(GOLDEN),
@@ -1439,6 +1484,57 @@ mod tests {
         let f = ApprovalRepo::new("merge-ref");
         let (code, out) = f.approval(&f.merge, &f.head, approved_bot(&f.head));
         assert_eq!(code, 0, "{out}");
+    }
+
+    fn squash_of(f: &ApprovalRepo, extra: bool) -> (String, String) {
+        let trunk = fixture_git(&f.repo, &["rev-parse", &format!("{}^1", f.merge)]);
+        fixture_git(&f.repo, &["read-tree", &f.merge]);
+        if extra {
+            std::fs::write(f.repo.join("other.txt"), "not in the pull request").unwrap();
+            fixture_git(&f.repo, &["add", "other.txt"]);
+        }
+        let squash = fixture_commit(&f.repo, "squash", &[&trunk]);
+        (trunk, squash)
+    }
+
+    #[test]
+    fn approval_counts_golden_app_when_findings_head_squashes_the_head_onto_its_parent() {
+        let f = ApprovalRepo::new("squash");
+        let (trunk, squash) = squash_of(&f, false);
+        let (code, out) = f.approval_from(&trunk, &squash, &f.head, approved_bot(&f.head));
+        assert_eq!(code, 0, "{out}");
+    }
+
+    #[test]
+    fn approval_refuses_a_squash_whose_parent_is_after_the_findings_base() {
+        let f = ApprovalRepo::new("squash-after-base");
+        let (_, squash) = squash_of(&f, false);
+        let (code, out) = f.approval(&squash, &f.head, approved_bot(&f.head));
+        assert_eq!(code, 1, "{out}");
+    }
+
+    #[test]
+    fn approval_refuses_a_squash_that_holds_more_than_the_approved_head() {
+        let f = ApprovalRepo::new("squash-widened");
+        let (trunk, widened) = squash_of(&f, true);
+        let (code, out) = f.approval_from(&trunk, &widened, &f.head, approved_bot(&f.head));
+        assert_eq!(code, 1, "{out}");
+        assert!(
+            out.contains("not the approved head, its merge ref or its squash"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn approval_refuses_a_squash_of_another_head() {
+        let f = ApprovalRepo::new("squash-other");
+        let (trunk, squash) = squash_of(&f, false);
+        let (code, out) = f.approval_from(&trunk, &squash, &trunk, approved_bot(&trunk));
+        assert_eq!(code, 1, "{out}");
+        assert!(
+            out.contains("not the approved head, its merge ref or its squash"),
+            "{out}"
+        );
     }
 
     #[test]
