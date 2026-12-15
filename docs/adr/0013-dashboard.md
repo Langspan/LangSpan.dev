@@ -1,8 +1,6 @@
 # ADR 0013: A loopback dashboard
 
-**Status:** Implementation decision for the owner-directed coordination work,
-24 November 2026. It adds a reader, not a control: nothing on the page changes
-coordination state.
+**Status:** The HTTP transport described here was retired in December 2026. The terminal still uses the coordinator’s read-only snapshot. `langspan dashboard` prints a pointer to the terminal, and setup no longer launches a browser.
 
 ## Context
 
