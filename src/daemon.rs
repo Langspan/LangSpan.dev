@@ -573,9 +573,9 @@ mod unix {
                     semantic.refresh(&of);
                 }
             }
-            store.semantic_blocking = std::env::var_os("LANGSPAN_TEST_SEMANTIC_BLOCKING")
+            store.semantic_blocking = std::env::var_os("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF")
                 .as_deref()
-                == Some(std::ffi::OsStr::new("1"));
+                != Some(std::ffi::OsStr::new("1"));
             std::thread::Builder::new()
                 .name("langspan-indexer".into())
                 .spawn(move || {
