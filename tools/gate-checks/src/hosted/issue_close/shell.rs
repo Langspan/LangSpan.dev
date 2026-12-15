@@ -235,17 +235,68 @@ fn is_punct(c: char) -> bool {
     PUNCTUATION.contains(c)
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct Word {
+    pub text: String,
+    pub substitutes: bool,
+}
+
+impl std::ops::Deref for Word {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+
+impl PartialEq<str> for Word {
+    fn eq(&self, other: &str) -> bool {
+        self.text == other
+    }
+}
+
+impl PartialEq<&str> for Word {
+    fn eq(&self, other: &&str) -> bool {
+        self.text == *other
+    }
+}
+
+impl Word {
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+}
+
+pub struct StdinBody {
+    pub text: String,
+    pub opaque: bool,
+}
+
 struct Lexer<'a> {
     chars: std::str::Chars<'a>,
     pushback: Vec<char>,
     state: State,
+    substitutes: bool,
 }
 
 impl Lexer<'_> {
-    fn read_token(&mut self) -> Result<Option<String>, String> {
+    fn peek(&self) -> Option<char> {
+        self.pushback
+            .last()
+            .copied()
+            .or_else(|| self.chars.clone().next())
+    }
+
+    fn note_expansion(&mut self, c: char, single: bool) {
+        if !single && expansion_start(c, self.peek()) {
+            self.substitutes = true;
+        }
+    }
+
+    fn read_token(&mut self) -> Result<Option<Word>, String> {
         let mut quoted = false;
         let mut escaped = State::Word;
         let mut token = String::new();
+        self.substitutes = false;
         loop {
             let next = self.pushback.pop().or_else(|| self.chars.next());
             match self.state {
@@ -273,6 +324,7 @@ impl Lexer<'_> {
                     }
                     Some(c) if c == '\'' || c == '"' => self.state = State::Quote(c),
                     Some(c) => {
+                        self.note_expansion(c, false);
                         token.push(c);
                         self.state = State::Word;
                     }
@@ -286,7 +338,10 @@ impl Lexer<'_> {
                             escaped = State::Quote(q);
                             self.state = State::Escape('\\');
                         }
-                        Some(c) => token.push(c),
+                        Some(c) => {
+                            self.note_expansion(c, q == '\'');
+                            token.push(c);
+                        }
                     }
                 }
                 State::Escape(e) => {
@@ -296,6 +351,7 @@ impl Lexer<'_> {
                     if let State::Quote(q) = escaped
                         && c != e
                         && c != q
+                        && !matches!(c, '$' | '`')
                     {
                         token.push(e);
                     }
@@ -327,7 +383,10 @@ impl Lexer<'_> {
                         escaped = State::Word;
                         self.state = State::Escape('\\');
                     }
-                    Some(c) if !is_punct(c) => token.push(c),
+                    Some(c) if !is_punct(c) => {
+                        self.note_expansion(c, false);
+                        token.push(c);
+                    }
                     Some(c) => {
                         self.pushback.push(c);
                         self.state = State::Space;
@@ -338,24 +397,90 @@ impl Lexer<'_> {
                 },
             }
         }
-        Ok((quoted || !token.is_empty()).then_some(token))
+        Ok((quoted || !token.is_empty()).then_some(Word {
+            text: token,
+            substitutes: self.substitutes,
+        }))
     }
 }
 
-pub fn segments(command: &str) -> Result<Vec<Vec<String>>, String> {
+pub(super) fn expansion_start(c: char, next: Option<char>) -> bool {
+    c == '`'
+        || c == '$' && next.is_some_and(|n| n.is_ascii_alphanumeric() || "_{(*@#?$!-".contains(n))
+}
+
+pub fn body_file_stdin(command: &str) -> Vec<StdinBody> {
+    static FEED: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r#"(?i)(?:--body-file|-F)(?:=|[ \t]+)-[ \t]+<<(-?)[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([A-Za-z0-9_.-]+))"#,
+        )
+        .unwrap_or_else(|e| panic!("{e}"))
+    });
+    let mut out = Vec::new();
+    let mut from = 0;
+    while from < command.len() {
+        let Some(found) = FEED.captures(&command[from..]) else {
+            break;
+        };
+        let matched = found.get(0).map_or(0, |m| m.end());
+        let whole = found.get(0).map_or("", |m| m.as_str());
+        let expands = found.get(4).is_some() && !whole.contains('\\');
+        let delimiter = (2..=4)
+            .find_map(|group| found.get(group))
+            .map_or("", |m| m.as_str());
+        let strip = found.get(1).is_some_and(|m| m.as_str() == "-");
+        let after = from + matched;
+        let rest = &command[after..];
+        let Some(nl) = rest.find('\n') else {
+            break;
+        };
+        let mut body = Vec::new();
+        let mut closed = false;
+        let mut used = nl + 1;
+        for line in rest[nl + 1..].split('\n') {
+            let compare = if strip {
+                line.trim_start_matches('\t')
+            } else {
+                line
+            };
+            let step = line.len() + 1;
+            if compare == delimiter {
+                closed = true;
+                used += step;
+                break;
+            }
+            body.push(line);
+            used += step;
+        }
+        if !closed || delimiter.is_empty() {
+            break;
+        }
+        let text = body.join("\n");
+        let opaque = expands && super::bodies::has_substitution(&text);
+        out.push(StdinBody { text, opaque });
+        from = (after + used).min(command.len());
+    }
+    out
+}
+
+pub fn segments(command: &str) -> Result<Vec<Vec<Word>>, String> {
     let text = without_comments(command);
     let mut lexer = Lexer {
         chars: text.chars(),
         pushback: Vec::new(),
         state: State::Space,
+        substitutes: false,
     };
     let mut tokens = Vec::new();
     while let Some(token) = lexer.read_token()? {
         tokens.push(token);
     }
-    tokens.push("\n".into());
+    tokens.push(Word {
+        text: "\n".into(),
+        substitutes: false,
+    });
     let mut found = Vec::new();
-    let mut segment: Vec<String> = Vec::new();
+    let mut segment: Vec<Word> = Vec::new();
     for token in tokens {
         if !token.is_empty() && token.chars().all(is_punct) {
             if !segment.is_empty() {
@@ -373,7 +498,11 @@ mod tests {
     use super::*;
 
     fn split(command: &str) -> Vec<Vec<String>> {
-        segments(command).unwrap_or_else(|e| panic!("{e}"))
+        segments(command)
+            .unwrap_or_else(|e| panic!("{e}"))
+            .into_iter()
+            .map(|segment| segment.into_iter().map(|word| word.text).collect())
+            .collect()
     }
 
     #[test]
@@ -413,5 +542,50 @@ mod tests {
             resolve_heredocs("bash <<'EOF'\ngh issue close 5\nEOF"),
             "bash <<'EOF'\ngh issue close 5\nEOF"
         );
+    }
+
+    #[test]
+    fn substitution_is_marked_outside_single_quotes_only() {
+        let flag = |command: &str, text: &str| {
+            segments(command)
+                .unwrap_or_else(|e| panic!("{e}"))
+                .into_iter()
+                .flatten()
+                .find(|word| word.text == text)
+                .map(|word| word.substitutes)
+        };
+        assert_eq!(
+            flag("gh issue comment 1 --body 'Fixed `foo`'", "Fixed `foo`"),
+            Some(false)
+        );
+        assert_eq!(
+            flag(
+                "gh issue comment 1 --body \"$(cat dirty.md)\"",
+                "$(cat dirty.md)"
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            flag("gh issue comment 1 --body $(cat dirty.md)", "$"),
+            Some(true)
+        );
+        assert_eq!(
+            flag("gh issue comment 1 --body `cat dirty.md`", "`cat"),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn an_expanding_body_file_heredoc_with_substitution_is_opaque() {
+        let quoted = body_file_stdin("gh issue comment 9 --body-file - <<'EOF'\nCheck `x`.\nEOF\n");
+        assert_eq!(quoted.len(), 1);
+        assert!(!quoted[0].opaque);
+        assert_eq!(quoted[0].text, "Check `x`.");
+        let expanding =
+            body_file_stdin("gh issue comment 9 --body-file - <<EOF\n$(cat dirty.md)\nEOF\n");
+        assert!(expanding[0].opaque);
+        let clean = body_file_stdin("gh issue comment 9 --body-file - <<EOF\nAll clean.\nEOF\n");
+        assert!(!clean[0].opaque);
+        assert_eq!(clean[0].text, "All clean.");
     }
 }

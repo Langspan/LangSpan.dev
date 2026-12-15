@@ -8,11 +8,12 @@
 //! grants nothing the socket does not. RFC 6455 text frames only, each at
 //! most one protocol frame.
 
+mod http;
 pub(crate) mod tokens;
 
 use super::connection::{Context, Incoming, Outgoing, Reader as Frames, Writer, hold};
-use crate::dashboard::{Parsed, base64, host_allowed, parse_head};
 use crate::protocol::MAX_FRAME_BYTES;
+use http::{Parsed, base64, host_allowed, parse_head};
 use serde::Deserialize;
 use std::{io, net::SocketAddr, time::Duration};
 use tokio::{
@@ -135,7 +136,7 @@ async fn handshake(
     let mut reader = BufReader::new(reader);
     let checked = match timeout(io_timeout, read_head(&mut reader)).await {
         Ok(Ok(head)) => parse_head(&head)
-            .map_err(|reply| (reply.status, "malformed request"))
+            .map_err(|status| (status, "malformed request"))
             .and_then(|request| {
                 let clients = tokens::Clients::read(&context.directory)
                     .map_err(|_| (500, "the client tokens could not be read"))?;

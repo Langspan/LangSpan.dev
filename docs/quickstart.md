@@ -124,10 +124,8 @@ repository.
 4. Ask each session to commit with `langspan commit --mine`. Each commit takes
    only that session's lines.
 
-Run `langspan dashboard --open` to watch both sessions, the files each one
-edited, and the refused write in a browser. To see the dashboard before you
-run any agents, run `langspan dashboard --demo --open`, which shows labeled,
-simulated data.
+Run `langspan live` to watch both sessions in the terminal. Open Refusals
+(`1`) to see which file was held and which session held it.
 
 ## Optional example without an agent
 

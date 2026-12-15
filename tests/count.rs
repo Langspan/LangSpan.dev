@@ -11,8 +11,7 @@ mod support;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
-    net::TcpStream,
+    io::Write,
     path::PathBuf,
     process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
@@ -27,7 +26,6 @@ const APRIL_1_EARLY: u64 = 1_806_546_600_000;
 struct World {
     base: PathBuf,
     daemon: Option<Child>,
-    dashboard: Option<Child>,
 }
 
 impl World {
@@ -36,11 +34,7 @@ impl World {
         fs::create_dir_all(base.join("work/src")).unwrap();
         let state = base.join("state");
         support::private_dir(&state);
-        let world = Self {
-            base,
-            daemon: None,
-            dashboard: None,
-        };
+        let world = Self { base, daemon: None };
         for file in ["src/lib.rs", "src/other.rs"] {
             fs::write(world.work().join(file), "pub fn lib() {}\n").unwrap();
         }
@@ -72,11 +66,7 @@ impl World {
         }
     }
     fn stop(&mut self) {
-        for child in [self.dashboard.take(), self.daemon.take()]
-            .into_iter()
-            .flatten()
-        {
-            let mut child = child;
+        if let Some(mut child) = self.daemon.take() {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -169,27 +159,6 @@ impl World {
         assert_eq!(diagnostic["coverage"], expected, "{diagnostic}");
         denied
     }
-    /// Start the local page; its port and token.
-    fn dashboard(&mut self) -> (u16, String) {
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .args(["dashboard", "--listen", "127.0.0.1:0", "--state-dir"])
-            .arg(self.state())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        self.dashboard = Some(child);
-        let rest = line.trim().strip_prefix("http://127.0.0.1:").unwrap();
-        let (port, query) = rest.split_once('/').unwrap();
-        (
-            port.parse().unwrap(),
-            query.strip_prefix("?t=").unwrap().into(),
-        )
-    }
 }
 
 impl Drop for World {
@@ -197,24 +166,6 @@ impl Drop for World {
         self.stop();
         let _ = fs::remove_dir_all(&self.base);
     }
-}
-
-/// The local page's JSON view.
-fn api_state(port: u16, token: &str) -> Value {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    write!(
-        stream,
-        "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-LangSpan-Token: {token}\r\nConnection: close\r\n\r\n"
-    )
-    .unwrap();
-    let mut reply = String::new();
-    stream.read_to_string(&mut reply).unwrap();
-    let (head, body) = reply.split_once("\r\n\r\n").unwrap();
-    assert!(head.starts_with("HTTP/1.1 200"), "{reply}");
-    serde_json::from_str(body).unwrap()
 }
 
 /// Words that would claim what a refusal achieved. The disclaimer's own
@@ -384,14 +335,6 @@ fn refusals_are_counted_once_a_day_in_their_own_local_month() {
     );
     assert_no_outcome_claimed(line[0]);
 
-    let (port, token) = w.dashboard();
-    let state = api_state(port, &token);
-    let month = &state["refusals_this_month"];
-    assert_eq!(month["refusals"], now["refusals"], "{month:#}");
-    assert_eq!(month["by_kind"], now["by_kind"]);
-    assert_eq!(month["month"], now["month"]);
-    assert_eq!(month["note"], "A refusal is not proof of avoided rework.");
-
     let (code, _, err) = w.cli(&["count", "--month", "2027-13"], None);
     assert_eq!(code, 1);
     assert!(err.contains("2027-03"), "{err}");
@@ -456,19 +399,6 @@ fn a_truncated_month_says_so_wherever_its_count_is_shown() {
         .find(|line| line.starts_with("This month, "))
         .unwrap_or_else(|| panic!("{today}"));
     assert!(line.contains(qualifier), "{line}");
-
-    let (port, token) = w.dashboard();
-    let month = &api_state(port, &token)["refusals_this_month"];
-    assert_eq!(month["truncated"], true, "{month:#}");
-    assert!(
-        month["line"].as_str().unwrap_or("").contains(qualifier),
-        "{month:#}"
-    );
-    let page = include_str!("../src/dashboard/dashboard.html");
-    assert!(
-        page.contains("m.line"),
-        "the page renders the daemon's line"
-    );
 }
 
 #[test]

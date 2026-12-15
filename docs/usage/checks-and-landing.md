@@ -66,7 +66,7 @@ new tree.
 | `--json` | Prints the whole result, including every attempt. |
 
 `langspan land-queue WORKSPACE --onto BRANCH` shows who holds the turn and who
-waits (also in `status` and on the dashboard). `langspan land-cancel WORKSPACE
+waits (also in `langspan status`). `langspan land-cancel WORKSPACE
 --onto BRANCH --request-id ID` stops a waiting landing.
 
 If the push is refused because the target moved, it combines again and
@@ -474,7 +474,8 @@ comments with the green commit. Nothing is reverted automatically.
 Claude Code sessions in this repository can close an issue as completed only
 on green main CI. A `PreToolUse` hook in `.claude/settings.json` runs
 `.claude/hooks/issue-close.sh` before each Bash call. A command whose text
-names no `gh` with `close` or `api` passes there at once; any other goes to
+names no `gh`, or names `gh` but none of `close`, `api`, `comment`, `review`,
+`create`, `edit`, `body-file` or `--body`, passes there at once. Any other goes to
 `gate-checks issue-close`, built and cached by `scripts/gate-checks.sh`. If
 that build fails or the guard doesn't answer within 25 s (a first build after
 a change to `tools/gate-checks` can take longer), the wrapper denies the
@@ -491,8 +492,24 @@ unclosed quote, the hook denies it if `gh` appears outside that data. A close is
 `state=closed`, or with a JSON body (`--input`), whose state the hook can't
 read; or `gh api graphql` with `closeIssue`, `updateIssue` to `CLOSED`, a
 field set to `CLOSED`, or a query it can't read (`--input`, an `@file`
-field, or `$(...)` or backticks in a field). A command
-that closes no issue passes at once, without a `gh` call. A close with
+field, or `$(...)` or backticks in a field). The same guard checks text
+this command would publish. It reads `--body`, `--title`, `--comment` and
+`--body-file`, including a here-document fed to `-`. For `gh api`,
+`-f` and `--raw-field` stay literal, and `-F` and `--field` read `@file`
+for any file name. `@-` is unread stdin. `@@` is a literal `@`. A GraphQL
+mutation is checked in the query and in every variable. Any other write is
+checked on each `body`, `title` and `comment` field, including a nested
+name such as `comments[][body]`, and on a readable `--input` file. A `GET`,
+a GraphQL query, or `gh api` with no fields and no `--input` publishes
+nothing, so the guard does not scan it. Blocked text, including a session
+link, is denied as `name:line`, and the denial does not repeat that text. A
+body, title or comment the guard cannot read (a command substitution,
+`--editor` or `--web` with no body, `@-`, or a `--body-file` or `@file` it
+cannot read) is denied too. A missing `--input` file is left alone, because
+that call sends no body. The guard publishes nothing itself.
+
+A command that closes no issue and publishes no body passes at once, without
+a `gh` call. A close with
 reason "not planned" passes unless the issue is labeled `main-red`, which
 the hook reads with one `gh issue view`, or the close names no issue number
 (a GraphQL close). Those need green main CI like any other close, so closing
@@ -1023,7 +1040,7 @@ integration head before recording green and running the queued landings.
 | Running the queue | When a promotion passes, `promote` runs the queue in the order it was queued, each landing through the same gate as any other, and sends the session a message saying how it ended (landed, conflict or gate failure) for its next turn. |
 | Landing again while queued | Keeps the first place. |
 | Storage | One file per landing under `land-queue/` in the state directory. |
-| Dashboard | The Value view, under Coordination, shows what waits, how long each queued landing waited and how it ended. A held landing shows in its session's lane in the Live dashboard, and the dashboard's records show each promotion's verdict. |
+| Inspect a landing | Run `langspan land-queue WORKSPACE --onto BRANCH` to see who holds the push turn and who is waiting for it. After a promotion runs a held landing, check the session's message for its result. |
 
 ### Route promotion failures and verify repairs
 

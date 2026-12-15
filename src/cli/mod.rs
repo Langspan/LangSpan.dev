@@ -24,10 +24,8 @@ pub use dispatch_attempts::{dispatch_attempt, dispatch_status};
 pub use review::run as review;
 
 use crate::hook::{self, Config};
-use crate::install::Vendor;
 use langspan_core::{Command, Outcome};
-use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::path::Path;
 
 pub fn report(
     kind: &str,
@@ -71,74 +69,5 @@ pub(crate) fn allow_partial_terminal_input() -> std::io::Result<()> {
 /// Select the project or user hook that will run when the agents start.
 /// Its resolver owns the workspace ID, including for linked worktrees.
 pub fn swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
-    if cfg!(windows) {
-        return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055). On native Windows, start each agent by hand.".into());
-    }
-    let cwd = std::env::current_dir()?.canonicalize()?;
-    #[cfg(unix)]
-    let budget = crate::tmux::TmuxEnv::current().call_timeout();
-    #[cfg(not(unix))]
-    let budget = std::time::Duration::from_secs(3);
-    let deadline = Instant::now() + budget;
-    let git = if cwd.ancestors().any(|dir| dir.join(".git").exists()) {
-        Some(crate::git::identity(&cwd, deadline)?)
-    } else {
-        None
-    };
-    let main = git
-        .as_ref()
-        .filter(|git| git.common_dir.ends_with(".git"))
-        .and_then(|git| git.common_dir.parent());
-    let cwd_text = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
-    let resolve = |config: Config| {
-        crate::hook_workspace::resolve_workspace(&config, Some(cwd_text), deadline)
-            .map_err(|reply| crate::Error::from(reply.detail))
-    };
-    let project = |vendor: Vendor| {
-        let main_only = vendor.worktree_hooks() == crate::install::WorktreeHooks::MainOnly
-            && git
-                .as_ref()
-                .zip(main)
-                .is_some_and(|(git, main)| git.root != main);
-        cwd.ancestors()
-            .take_while(|dir| {
-                !main_only && git.as_ref().is_none_or(|git| dir.starts_with(&git.root))
-            })
-            .chain(main.filter(|_| !vendor.project_hooks_at_cwd_only()))
-            .find_map(|dir| hook::install_at(vendor, state, dir))
-            .map(|(_, reg)| {
-                resolve(Config::new(
-                    state.into(),
-                    reg.workspace_id,
-                    reg.root,
-                    vendor,
-                ))
-            })
-            .transpose()
-    };
-    let mut selected: Option<Config> = None;
-    for vendor in Vendor::ALL.into_iter().filter(|v| v.supports_swarm()) {
-        if let Some(config) = project(vendor)? {
-            if let Some(first) = &selected {
-                if first.workspace_id != config.workspace_id || first.root != config.root {
-                    return Err(format!(
-                        "{} uses workspace {} at {}, and {} uses {} at {}. Configure both project hooks for the same workspace before starting a swarm.",
-                        crate::hosts::display_name(first.vendor.name()), first.workspace_id, first.root.display(),
-                        crate::hosts::display_name(vendor.name()), config.workspace_id, config.root.display()
-                    ).into());
-                }
-            } else {
-                selected = Some(config);
-            }
-        }
-    }
-    selected.map_or_else(
-        || {
-            resolve(Config {
-                user_level: true,
-                ..Config::new(state.into(), "", PathBuf::new(), Vendor::ClaudeCode)
-            })
-        },
-        Ok,
-    )
+    crate::hook_workspace::resolve_swarm_workspace(state)
 }
