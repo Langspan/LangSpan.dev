@@ -217,9 +217,7 @@ fn tool_count_reads_whichever_terminal_ui_exists_and_nothing_undeclared() {
     fs::write(&retired, "src/dashboard/dashboard.html").unwrap();
     let refused_dashboard = run("src/dashboard/dashboard.html");
     assert!(!refused_dashboard.status.success(), "{refused_dashboard:?}");
-    assert!(
-        String::from_utf8_lossy(&refused_dashboard.stderr).contains("Operation not permitted")
-    );
+    assert!(String::from_utf8_lossy(&refused_dashboard.stderr).contains("Operation not permitted"));
     for source in old_ui {
         let path = root.join(source);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
