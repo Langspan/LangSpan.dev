@@ -17,7 +17,12 @@ pub struct StateSummary {
     pub usage_pct: Option<u8>,
 }
 
-pub fn state_summary(state: &State, root: Option<&str>, query: &TodayQuery<'_>) -> StateSummary {
+pub fn state_summary(
+    state: &State,
+    root: Option<&str>,
+    query: &TodayQuery<'_>,
+    paused: &BTreeSet<String>,
+) -> StateSummary {
     let group = root.map(|dir| {
         crate::status_line::workspace_at(state, dir)
             .map(|id| crate::status_line::repository_of(state, id))
@@ -75,7 +80,7 @@ pub fn state_summary(state: &State, root: Option<&str>, query: &TodayQuery<'_>) 
             AgentState::EarlierRun => continue,
             AgentState::Ended | AgentState::Exited => &mut summary.settled,
             _ if human.contains(id) => &mut summary.needs_human,
-            _ if queued.contains(id) => &mut summary.waiting,
+            _ if queued.contains(id) || paused.contains(id) => &mut summary.waiting,
             AgentState::Editing | AgentState::Active => &mut summary.active,
             _ => &mut summary.snoozed,
         };

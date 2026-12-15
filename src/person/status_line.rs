@@ -37,7 +37,7 @@ pub fn summary_text(summary: &StateSummary, width: Option<usize>) -> String {
         1 => "1 needs you".into(),
         n => format!("{n} need you"),
     };
-    let base = format!("◆ langspan  {} working · {attention}", summary.total);
+    let base = format!("◆ langspan  {} working · {attention}", summary.active);
     let conflicts = match summary.collisions_avoided_today {
         0 => String::new(),
         1 => " · 1 conflict prevented".into(),

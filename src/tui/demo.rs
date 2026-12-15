@@ -2,7 +2,7 @@ use std::{fs, io, path::Path};
 
 use ratatui::{Terminal, backend::TestBackend};
 
-use langspan::tui::{App, Proof, Relation, State, Wait, fixtures, render};
+use langspan::tui::{App, Proof, Relation, State, Wait, fixtures, shell::render};
 
 const STORY: [(&str, u16, &str); 10] = [
     ("01-welcome", 1400, "Set up your workspace"),
@@ -20,12 +20,12 @@ const STORY: [(&str, u16, &str); 10] = [
     (
         "05-map-same-file",
         1700,
-        "Conflict prevented: Grok Build waits for Claude Code to finish core/clock.rs",
+        "Two tools reached core/clock.rs · Grok Build waits its turn",
     ),
     (
         "06-map-breaking-change",
         2000,
-        "Breaking change prevented: Codex paused while Claude Code updates UnixMs",
+        "Claude Code is changing UnixMs · Codex uses it, so Codex pauses",
     ),
     (
         "07-drawer",
@@ -105,6 +105,11 @@ fn scene(beat: usize) -> App {
         fixture.past_collisions = 2;
         fixture.summary.collisions_avoided_today = 2;
     }
+    fixture.notice = match beat {
+        4 => Some("Conflict prevented: Grok Build waited for Claude Code to finish editing core/clock.rs".into()),
+        5 => Some("Breaking change prevented: Codex paused on cli/status.rs while Claude Code updates UnixMs in core".into()),
+        _ => None,
+    };
     let mut app = App {
         fixtures: vec![fixture],
         fixture: 0,
