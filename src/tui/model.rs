@@ -107,6 +107,7 @@ pub(crate) struct LiveText {
     pub(crate) proofs: Vec<(String, bool)>,
     pub(crate) receipt: Option<String>,
     pub(crate) live: bool,
+    pub(crate) refusal: Option<langspan_core::Outcome>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -1043,12 +1044,20 @@ impl App {
             Some((summary, workers)) => {
                 self.unavailable = false;
                 self.summary = Some(summary.clone());
+                let refusals: Vec<_> = workers
+                    .iter()
+                    .filter_map(|w| Some((w.session.clone(), w.live.refusal.clone()?)))
+                    .collect();
                 let updated = fixtures::fixture_with_summary("workspace", summary, workers);
                 if let Some(slot) = self.fixtures.first_mut() {
                     *slot = updated;
                 } else {
                     self.fixtures.push(updated);
                 }
+                for (requester, outcome) in &refusals {
+                    super::live::semantic_conflict(self, requester, outcome);
+                }
+                self.summary = Some(self.data().summary.clone());
                 let visible = self.visible();
                 self.selection = selected_key
                     .as_deref()

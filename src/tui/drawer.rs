@@ -182,7 +182,7 @@ fn details(app: &App, id: usize, worker: &Worker, room: usize) -> Vec<Line<'stat
         let relation = worker.wait_label().unwrap_or_default();
         field("relation", format!("{relation}{owner}"));
         field("hops", "1".into());
-        if !worker.live.live {
+        if !worker.live.live || worker.live.refusal.is_some() {
             field("retry_after_ms", worker.retry_after_ms.to_string());
         }
         if worker.is_semantic_wait() {

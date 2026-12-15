@@ -2,19 +2,14 @@ use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
 use langspan_core::{
-    AgentState, CheckResult, CollisionKind, CollisionState, Dashboard, StateSummary,
+    AgentState, CheckResult, CollisionKind, CollisionState, Dashboard, Outcome, StateSummary,
     SwarmMemberState, WaitKind,
 };
 
-use super::model::{LiveText, Relation, State, Wait, Worker};
-
-#[cfg(test)]
 use super::{
-    model::{App, Bucket},
+    model::{App, Bucket, LiveText, Relation, State, Wait, Worker},
     progress::host,
 };
-#[cfg(test)]
-use langspan_core::Outcome;
 
 pub(crate) struct Freshness {
     last_ok: Option<Instant>,
@@ -172,10 +167,12 @@ pub(crate) fn snapshot(
                 proofs,
                 receipt,
                 live: true,
+                refusal: None,
             },
         });
     }
 
+    attach_semantic_refusals(dashboard, &active_leases, &index_by_session, &mut workers);
     attach_conflict_waits(
         dashboard,
         &ours,
@@ -242,7 +239,7 @@ fn attach_conflict_waits(
 ) {
     let mut candidates: Vec<(&str, &str, &str)> = Vec::new();
     if let Some(denials) = &dashboard.denials {
-        for conflict in &denials.conflicts {
+        for conflict in denials.conflicts.iter().filter(|c| c.semantic.is_none()) {
             for holder in &conflict.holders {
                 for path in &conflict.paths {
                     candidates.push((conflict.session_id.as_str(), holder.as_str(), path.as_str()));
@@ -283,6 +280,7 @@ fn attach_conflict_waits(
             continue;
         };
         if waiter.wait.is_some()
+            || waiter.live.refusal.is_some()
             || waiter.state == State::Settled
             || active_leases.contains_key(waiter_sid)
             || owner.wait.is_some()
@@ -378,7 +376,6 @@ fn short_oid(oid: &str) -> String {
     }
 }
 
-#[cfg(test)]
 fn area(path: &str) -> &str {
     let mut parts = path.split('/');
     match (parts.next(), parts.next()) {
@@ -388,12 +385,52 @@ fn area(path: &str) -> &str {
     }
 }
 
-#[cfg(test)]
 fn free(worker: &Worker, file: &str) -> bool {
-    worker.wait.is_none() && !worker.state.hidden() && worker.file == file
+    worker.wait.is_none() && !worker.state.hidden() && worker.display_file() == file
 }
 
-#[cfg(test)]
+fn attach_semantic_refusals(
+    dashboard: &Dashboard,
+    active_leases: &HashMap<&str, Vec<&str>>,
+    index_by_session: &HashMap<&str, usize>,
+    workers: &mut [Worker],
+) {
+    let rows = dashboard.denials.iter().flat_map(|d| &d.conflicts);
+    for row in rows {
+        let (Some(semantic), Some(holder), Some(path)) =
+            (&row.semantic, row.holders.first(), row.paths.first())
+        else {
+            continue;
+        };
+        let (Some(&waiter), Some(&owner)) = (
+            index_by_session.get(row.session_id.as_str()),
+            index_by_session.get(holder.as_str()),
+        ) else {
+            continue;
+        };
+        let Ok([waiter, owner]) = workers.get_disjoint_mut([waiter, owner]) else {
+            continue;
+        };
+        if waiter.live.refusal.is_some()
+            || !holds_path(active_leases, holder, &semantic.holder_scope)
+        {
+            continue;
+        }
+        owner.live.file = Some(semantic.holder_scope.clone());
+        waiter.live.file = Some(path.clone());
+        waiter.live.refusal = Some(Outcome::SemanticConflict {
+            semantic_status: None,
+            holder_session_id: holder.clone(),
+            symbol: semantic.symbol.clone(),
+            edge: semantic.edge.clone(),
+            requested_scope: path.clone(),
+            holder_scope: semantic.holder_scope.clone(),
+            retry_after_ms: semantic.retry_after_ms,
+            summary: String::new(),
+        });
+    }
+}
+
 pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcome) -> bool {
     let Outcome::SemanticConflict {
         holder_session_id,
@@ -417,7 +454,8 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
     let owner = workers.iter().position(|w| {
         w.session == *holder_session_id
             && free(w, holder_scope)
-            && w.symbol == Some(symbol.as_str())
+            && w.display_symbol().is_none_or(|held| held == symbol)
+            && (w.live.live || w.symbol.is_some())
     });
     let requester = workers
         .iter()
@@ -428,13 +466,14 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
     let (Some(held), Some(paused)) = (workers.get(owner), workers.get(requester)) else {
         return false;
     };
-    let Some(name) = held.symbol.filter(|_| owner != requester) else {
+    if owner == requester {
         return false;
-    };
+    }
+    let relation = held.symbol.map_or(Relation::SameFile, Relation::Uses);
     let notice = format!(
-        "Breaking change prevented: {} paused on {} while {} updates {name} in {}",
+        "Breaking change prevented: {} paused on {} while {} updates {symbol} in {}",
         host(paused, false),
-        paused.file,
+        paused.display_file(),
         host(held, false),
         area(holder_scope)
     );
@@ -446,15 +485,20 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
     data.summary.collisions_avoided_today += 1;
     data.notice = Some(notice);
     if let Some(paused) = data.workers.get_mut(requester) {
-        paused.wait = Some(Wait {
-            owner,
-            relation: Relation::Uses(name),
-        });
+        paused.wait = Some(Wait { owner, relation });
+        if relation == Relation::SameFile {
+            paused.live.wait_symbol = Some(symbol.clone());
+        }
         if active {
             paused.state = State::Waiting;
         }
         paused.tokens_per_min = 0;
         paused.retry_after_ms = *retry_after_ms;
+    }
+    if let Some(held) = data.workers.get_mut(owner)
+        && held.symbol.is_none()
+    {
+        held.live.symbol = Some(symbol.clone());
     }
     true
 }
@@ -573,6 +617,7 @@ mod tests {
                 more_paths: 0,
                 holders: vec!["claude-code.aaaaaaaa".into()],
                 age_ms: None,
+                semantic: None,
             }],
             more_conflicts: false,
             stale_refusals: Vec::new(),

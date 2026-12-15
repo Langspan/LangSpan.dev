@@ -188,6 +188,17 @@ pub struct DenialRow {
     /// Absent when the record carries no time (conflicts) or one from an
     /// earlier daemon run.
     pub age_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semantic: Option<SemanticDenial>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SemanticDenial {
+    pub symbol: String,
+    pub edge: crate::SemanticEdge,
+    #[serde(rename = "holderScope")]
+    pub holder_scope: String,
+    pub retry_after_ms: u64,
 }
 
 /// A denial as the store recovered it, before bounding.
@@ -198,6 +209,7 @@ pub struct DenialRecord {
     pub holders: Vec<String>,
     pub at_ms: Option<u64>,
     pub generation: Option<u64>,
+    pub semantic: Option<SemanticDenial>,
 }
 
 /// Recent refusals, newest first, from the last `window` recorded events
@@ -1199,12 +1211,18 @@ pub fn dashboard_denials(
                         .at_ms
                         .zip(record.generation)
                         .and_then(|(at, g)| current_age(state, now_ms, at, g)),
+                    semantic: record.semantic,
                 }
             }),
             DASHBOARD_ITEMS / 2,
             DENIAL_BYTES,
             |row| {
-                100 + encoded(&row.session_id) + encoded_all(&row.paths) + encoded_all(&row.holders)
+                100 + encoded(&row.session_id)
+                    + encoded_all(&row.paths)
+                    + encoded_all(&row.holders)
+                    + row.semantic.as_ref().map_or(0, |s| {
+                        100 + 2 * encoded(&s.symbol) + encoded(&s.holder_scope)
+                    })
             },
         );
         (rows, omitted > 0)

@@ -107,6 +107,13 @@ pub(crate) fn encode_chained(
             | Outcome::SemanticConflict {
                 semantic_status, ..
             } => *semantic_status = None,
+            Outcome::Dashboard { dashboard } => {
+                if let Some(denials) = &mut dashboard.denials {
+                    for row in &mut denials.conflicts {
+                        row.semantic = None;
+                    }
+                }
+            }
             _ => {}
         }
     }

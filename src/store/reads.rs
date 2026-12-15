@@ -51,7 +51,7 @@ impl Store {
         let mut statement = self.connection.prepare(
             "SELECT command_json, outcome_json, request_id FROM receipts
              WHERE rowid > (SELECT coalesce(max(rowid), 0) FROM receipts) - ?1
-               AND json_extract(outcome_json, '$.type') = 'conflict'
+               AND json_extract(outcome_json, '$.type') IN ('conflict', 'semantic_conflict')
              ORDER BY rowid DESC LIMIT ?2",
         )?;
         let mut rows = statement.query(params![window, page])?;
@@ -87,20 +87,41 @@ impl Store {
             else {
                 continue;
             };
-            let Outcome::Conflict { holders, .. } = outcome else {
-                continue;
+            let (holders, semantic) = match outcome {
+                Outcome::Conflict { holders, .. } => (
+                    holders
+                        .into_iter()
+                        .map(|holder| holder.session_id)
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .into_iter()
+                        .collect(),
+                    None,
+                ),
+                Outcome::SemanticConflict {
+                    holder_session_id,
+                    symbol,
+                    edge,
+                    holder_scope,
+                    retry_after_ms,
+                    ..
+                } => (
+                    vec![holder_session_id],
+                    Some(langspan_core::SemanticDenial {
+                        symbol,
+                        edge,
+                        holder_scope,
+                        retry_after_ms,
+                    }),
+                ),
+                _ => continue,
             };
             conflicts.push(DenialRecord {
                 session_id,
                 paths,
-                holders: holders
-                    .into_iter()
-                    .map(|holder| holder.session_id)
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .collect(),
+                holders,
                 at_ms: None,
                 generation: None,
+                semantic,
             });
         }
         let mut statement = self.connection.prepare(
@@ -127,6 +148,7 @@ impl Store {
                     holders: Vec::new(),
                     at_ms: Some(at_ms),
                     generation: Some(generation),
+                    semantic: None,
                 });
             }
         }
