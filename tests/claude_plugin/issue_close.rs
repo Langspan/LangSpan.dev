@@ -1139,7 +1139,10 @@ fn publication_guard_checks_agent_gh_before_running_the_publisher() {
     let f = Fixture::new();
     let publisher = f.root.join("bin/agent-gh");
     let receipt = f.root.join("published");
-    support::write_executable(&publisher, "printf '%s' \"$5\" >> \"$RECEIPT\"\n");
+    support::write_executable(
+        &publisher,
+        "#!/bin/sh\nprintf '%s' \"$5\" >> \"$RECEIPT\"\n",
+    );
     let project = &f.root;
     fs::create_dir_all(project.join("scripts")).unwrap();
     support::write_executable(
