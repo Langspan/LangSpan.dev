@@ -1,5 +1,7 @@
 # Workspace coordination protocol (WCP) — v0.1 draft
 
+For the implemented discovery wire contract, see the [WCP 0.1 specification](../spec/wcp/v0.1/spec.md), [JSON Schema](../spec/wcp/v0.1/schema.json) and [bindings](../spec/wcp/v0.1/bindings.md).
+
 > **MCP connects agents to tools. WCP connects agents to each other inside a shared workspace.**
 
 ## 1. Abstract

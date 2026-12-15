@@ -1,4 +1,7 @@
 use crate::protocol::encode;
+use langspan_core::wcp::{
+    Capabilities, Conflicts, Discovery, Leases, Planned, Semantic, Support, Version,
+};
 use serde_json::{Value, json};
 use std::{
     io::{BufRead, Read, Write},
@@ -8,26 +11,31 @@ use std::{
 
 const VERSION: &str = "0.1";
 
-fn support(available: bool) -> &'static str {
-    if available { "built" } else { "planned" }
+fn support(available: bool) -> Support {
+    if available {
+        Support::Built
+    } else {
+        Support::Planned
+    }
 }
 
-fn capabilities(semantic_blocking: bool) -> Value {
+fn capabilities(semantic_blocking: bool) -> Capabilities {
     let tools = crate::hosts::tool_names::TOOL_NAMES;
     let files = tools.contains(&"langspan_admit") && tools.contains(&"langspan_complete");
-    let conflicts = if semantic_blocking {
-        json!({"semantic":{"maxHops":1,"mode":"block"}})
-    } else {
-        json!({})
-    };
-    json!({
-        "leases":{"file":support(files),"task":"planned","build":"planned"},
-        "handoffs":support(tools.contains(&"langspan_handoff")),
-        "gates":support(tools.contains(&"langspan_integrate_check")),
-        "events":support(tools.contains(&"langspan_events")),
-        "skills":support(!crate::hosts::SKILL_SOURCE.trim().is_empty()),
-        "conflicts":conflicts
-    })
+    Capabilities {
+        leases: Leases {
+            file: support(files),
+            task: Planned::Planned,
+            build: Planned::Planned,
+        },
+        handoffs: support(tools.contains(&"langspan_handoff")),
+        gates: support(tools.contains(&"langspan_integrate_check")),
+        events: support(tools.contains(&"langspan_events")),
+        skills: support(!crate::hosts::SKILL_SOURCE.trim().is_empty()),
+        conflicts: Conflicts {
+            semantic: semantic_blocking.then(Semantic::direct_block),
+        },
+    }
 }
 
 fn payload(structured: Value, summary: &'static str) -> Value {
@@ -82,7 +90,7 @@ pub(super) fn answer(frame: &Value, semantic_blocking: bool) -> Vec<u8> {
                 payload(json!({}), "Supply protocolVersion as a string."),
             ),
             Some(VERSION) => json!({"jsonrpc":"2.0","id":id,"result":payload(
-                json!({"protocolVersion":VERSION,"capabilities":capabilities(semantic_blocking)}),
+                json!(Discovery { protocol_version: Version::V01, capabilities: capabilities(semantic_blocking) }),
                 "The coordinator supports WCP 0.1.")}),
             Some(_) => error(
                 id,
