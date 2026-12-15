@@ -39,15 +39,17 @@ A P0 or P1 finding blocks the merge. A standard change gets one review pass; a c
 
 ## Releases
 
-release-please keeps a release pull request open on `main` ([`release.yml`](../.github/workflows/release.yml)). The owner merges it by hand until they set `LATEST_TRAIN_MODE` to `live`. After that, the daily `@latest` train ([`latest-train.yml`](../.github/workflows/latest-train.yml)) merges it when its gates pass. The release workflow adds the release's fixtures ([ADR 0058](adr/0058-a-release-pull-request-carries-its-fixtures.md)). Before merging, review the new snapshots and any new `NAMED_` list. If the fixtures job fails, run `bash scripts/release-fixtures.sh VERSION` on the release branch and push the result. [CONTRIBUTING.md](../CONTRIBUTING.md) explains how each title type affects the version.
+release-please keeps a release pull request open on `main` ([`release.yml`](../.github/workflows/release.yml)). The owner can merge it for a manual release. The release workflow adds the release's fixtures ([ADR 0058](adr/0058-a-release-pull-request-carries-its-fixtures.md)). Before merging, review the new snapshots and any new `NAMED_` list. If the fixtures job fails, run `bash scripts/release-fixtures.sh VERSION` on the release branch and push the result. [CONTRIBUTING.md](../CONTRIBUTING.md) explains how each title type affects the version.
 
-`next.yml` cuts an `@next` pre-release from the newest `main` commit that passed Linux, Windows and macOS post-merge, versioned as the patch after the higher of npm's `latest` and that commit's `Cargo.toml`; a change to a hosted policy path pauses it for owner review. `release.yml` publishes `@latest` only when the release commit's first parent passed the same three checks (job `platforms-green`); otherwise the draft Release stays a draft and nothing reaches npm. The release event of an `@next` pre-release starts no npm publish.
+`next.yml` cuts an `@next` pre-release from the newest `main` commit that passed Linux, Windows and macOS post-merge, versioned as the patch after the higher of npm's `latest` and that commit's `Cargo.toml`; a change to a hosted policy path pauses it for owner review. `release.yml` publishes `@latest` only when the soaked commit (or the release commit’s first parent for a manual merge) passed the same three checks (job `platforms-green`); otherwise the draft Release stays a draft and nothing reaches npm. The release event of an `@next` pre-release starts no npm publish.
 
-`latest-train.yml` promotes a soaked `@next` to `@latest` once a day; its `gates` step decides. It merges the release pull request with the release app's token only when every gate passes:
+`latest-train.yml` promotes a soaked `@next` to `@latest` once a day; it dispatches `release.yml` on main with the soaked SHA when these gates pass:
 - no `@latest train paused`, `main-red` or `release-blocker` issue is open (a P0 or P1 label alone does not stop it, so label an issue `release-blocker` when it must hold a release);
 - the `@next` commit has releasable commits since `@latest` and no breaking change;
 - that exact commit passed a scheduled or dispatched Nightly DST, Fuzz and Load run and all three platform checks (the train dispatches any missing run on the `v<next>` tag, so a later day's run can count it);
-- nothing releasable, breaking or hosted-policy landed between it and the release pull request's base.
+- hosted policy matches between the soaked commit and main.
+
+Release reruns `.github/latest-train/gates.sh` and checks the live setting and requested SHA. It tags the soaked commit, builds it with the stable version and opens a pull request to record the version, changelog and fixtures on main. Merge that pull request before merging main’s open release-please pull request.
 
 It only reports until the owner sets the repository variable `LATEST_TRAIN_MODE` to `live`. After each release it installs `langspan@latest` from npm into an empty home and runs it. A failure opens the `@latest train paused` issue, the kill switch, which names the rollback, `npm dist-tag add langspan@<previous> latest`. Closing the issue resumes the train. A breaking change is released by hand.
 
