@@ -701,6 +701,20 @@ mod control_pane {
     }
 
     #[test]
+    fn stop_confirms_the_selected_run_even_when_rows_reorder() {
+        let mut live = Core::swarm(1, 1).live(5);
+        let mut other = live.swarms[0].clone();
+        other.swarm_id = "other".into();
+        other.members[0].session_id = "codex.other".into();
+        live.swarms.push(other);
+        let mut view = control(live);
+        press(&mut view, KeyCode::Down);
+        press(&mut view, KeyCode::Char('X'));
+        press(&mut view, KeyCode::Char('y'));
+        assert!(matches!(&jobs(&mut view)[..], [Job::Stop { swarm_id, .. }] if swarm_id == "other"));
+    }
+
+    #[test]
     fn escape_during_a_notice_acts_at_once() {
         let mut core = Core::swarm(1, 1);
         let mut view = control(core.live(5));
