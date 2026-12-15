@@ -24,25 +24,21 @@ curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/ins
 
 The script checks the download against the release's `SHA256SUMS`. It
 installs `langspan` in `~/.local/bin` without root and, in an interactive
-terminal, opens the setup guide. If the script prints a line that adds
+terminal, opens TUI onboarding. If the script prints a line that adds
 `~/.local/bin` to your `PATH`, run it. To install with Homebrew or npm,
 verify the download yourself or install by hand, see the
 [install guide](install.md).
 
 ## 2. Connect your agent
 
-If the installer opened the guide, continue there. Otherwise, run this from
+If the installer opened onboarding, continue there. Otherwise, run this from
 your checkout:
 
 ```shell
-langspan setup --interactive
+langspan
 ```
 
-In **Choose agents**, use Space to select your host and Enter to review its
-hooks and configuration. Review the files the plan changes, then apply them.
-Then start your agent in this checkout. The guide waits until LangSpan has
-seen the agent's startup hook and an MCP briefing there, and says when the
-connection is verified; you can exit and resume later. In Codex, enable
+In **Found your AI tools**, review the tool selection and approve setup. Choose **Open workspace**, then start your agent in this checkout. In Codex, enable
 `features.hooks` and use `/hooks` to review and trust the LangSpan hooks.
 
 To land work later, the repository needs a landing policy: the branch agents
