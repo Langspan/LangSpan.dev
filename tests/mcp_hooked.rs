@@ -252,6 +252,36 @@ const HOOKED_CLAUDE: &[&str] = &["--tools", "hooked", "--host", "claude-code"];
 const HOOKED_CODEX: &[&str] = &["--tools", "hooked", "--host", "codex"];
 
 #[tokio::test]
+async fn wcp_profile_lists_coordination_tools_and_routes_the_pre_wcp_names() {
+    let fixture = Fixture::new();
+    let client = fixture.connect(&["--tools", "wcp"], None).await;
+    assert_eq!(
+        client.names().await,
+        [
+            "langspan_activity",
+            "langspan_admit",
+            "langspan_complete",
+            "langspan_handoff",
+            "langspan_session_register",
+            "langspan_workspace_register",
+        ]
+    );
+    for suffix in include_str!("fixtures/pre-wcp-tool-names.txt").split_whitespace() {
+        let name = format!("langspan_{suffix}");
+        let request = CallToolRequestParams::new(name.clone()).with_arguments(
+            json!({"unknown_probe_field": true}).as_object().unwrap().clone(),
+        );
+        let answer = timeout(DEADLINE, client.service.call_tool(request))
+            .await
+            .unwrap()
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let content = serde_json::to_value(answer).unwrap();
+        let diagnostic = content["content"][0]["text"].as_str().unwrap();
+        assert!(diagnostic.contains("unknown_probe_field"), "{name}: {diagnostic}");
+    }
+}
+
+#[tokio::test]
 async fn every_tool_is_listed_with_tools_all_in_every_state() {
     let mut fixture = Fixture::new();
     let default = fixture.connect(&[], Some(1_000)).await;
