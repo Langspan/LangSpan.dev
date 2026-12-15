@@ -107,8 +107,8 @@ landing prints a line that starts with `LANDED`.
 
 1. Run `langspan status`. It lists the workspace and the swarm's sessions.
 2. Run `git log --stat`. Each agent's commit holds only its own lines.
-3. In the terminal interface, the **Swarm** section shows the members and
-   their tasks, and **Lanes** shows each session's recent activity.
+3. In `langspan`, **1 Progress** shows the members and what needs you, and
+   **2 Map** shows the files they are editing.
 
 ## Two sessions you open yourself
 
@@ -124,8 +124,8 @@ repository.
 4. Ask each session to commit with `langspan commit --mine`. Each commit takes
    only that session's lines.
 
-Run `langspan live` to watch both sessions in the terminal. Open Refusals
-(`1`) to see which file was held and which session held it.
+Run `langspan` to watch both sessions in the terminal. **1 Progress** shows
+which file was held and which session held it.
 
 ## Optional example without an agent
 
