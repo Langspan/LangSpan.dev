@@ -273,8 +273,7 @@ impl Admission<'_> {
         if let Some(record) = local::read_private(&dir.join(&key), 65536)? {
             return saved(&dir.join(&key), &record, &identity);
         }
-        let target = std::fs::canonicalize(&dir)?.join("cargo-target.noindex");
-        local::private_directory(&target)?;
+        let target = proof_target(&dir, 40_000_000_000)?;
         let log_path = dir.join(format!("{key}.log"));
         let log = local::private_file(&log_path, true)?;
         log.set_len(0)?;
@@ -407,6 +406,12 @@ impl Admission<'_> {
     }
 }
 
+fn proof_target(dir: &Path, _cap: u64) -> Result<std::path::PathBuf, Error> {
+    let target = std::fs::canonicalize(dir)?.join("cargo-target.noindex");
+    local::private_directory(&target)?;
+    Ok(target)
+}
+
 /// Whether the kept full verification record at `path` is `identity`.
 fn saved(path: &Path, record: &[u8], identity: &Value) -> Result<(), Error> {
     let record: Value = serde_json::from_slice(record)?;
@@ -425,6 +430,21 @@ fn saved(path: &Path, record: &[u8], identity: &Value) -> Result<(), Error> {
 #[cfg(test)]
 mod newer_tests {
     use super::*;
+
+    #[test]
+    fn oversized_proof_target_is_clean_before_verification() {
+        let scratch = crate::checks::rewrite::Scratch::new().unwrap();
+        let record = scratch.file("saved-proof", b"evidence").unwrap();
+        let dir = record.parent().unwrap();
+        let target = proof_target(dir, 64).unwrap();
+        std::fs::write(target.join("old"), [42; 64]).unwrap();
+        proof_target(dir, 64).unwrap();
+        assert!(target.join("old").exists());
+        std::fs::write(target.join("extra"), [42]).unwrap();
+        let clean = proof_target(dir, 64).unwrap();
+        assert_eq!(clean.read_dir().unwrap().count(), 0);
+        assert_eq!(std::fs::read(record).unwrap(), b"evidence");
+    }
 
     #[test]
     fn a_policy_with_a_key_this_build_lacks_names_the_file_at_the_revision() {

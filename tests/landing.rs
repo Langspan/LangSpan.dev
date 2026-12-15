@@ -11,6 +11,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "landing/retention.rs"]
+mod retention;
 mod support;
 
 fn git(root: &Path, args: &[&str]) -> String {
