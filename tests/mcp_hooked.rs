@@ -324,7 +324,15 @@ async fn wcp_profile_returns_sessions_for_the_requested_workspace() {
     let sessions = view["sessions"].as_array().unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0]["session_id"], "codex.first");
-    assert!(view["recent_events"].as_array().unwrap().len() <= 1);
+    let events = view["recent_events"].as_array().unwrap();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["session_id"], "codex.first");
+    assert!(
+        events
+            .iter()
+            .all(|event| event["session_id"] != "codex.second"),
+        "{events:?}"
+    );
 }
 
 #[tokio::test]
