@@ -1706,10 +1706,7 @@ impl Repo {
         let out = Command::new("bash")
             .arg(root().join("scripts/ci-changes.sh"))
             .current_dir(&self.0)
-            .env(
-                "LANGSPAN_GATE_CHECKS_CACHE",
-                Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks"),
-            )
+            .env("LANGSPAN_GATE_CHECKS_CACHE", support::gate_checks_cache())
             .env("EVENT", event)
             .env("BEFORE", base)
             .env("BASE_SHA", base)
@@ -1940,9 +1937,15 @@ fn the_full_lane_builds_once_per_platform_and_tests_the_archive_in_every_shard()
             "{tests} should use six time shards, got {matrix}"
         );
         assert!(
-            !shards.contains("actions/cache"),
-            "{tests} uses the build cache"
+            !shards.contains("actions/cache/save"),
+            "{tests} saves a cache"
         );
+        for restore in shards.split("uses: actions/cache").skip(1) {
+            assert!(
+                restore.starts_with("/restore@") && restore.contains(GATE_CHECKS_CACHE_KEY),
+                "{tests} uses the build cache: {restore}"
+            );
+        }
     }
 }
 
@@ -2066,7 +2069,7 @@ fn the_required_checks_wait_for_the_build_and_every_shard_whatever_they_ended_wi
 
 fn gate_checks_cache() -> PathBuf {
     support::gate_checks();
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks")
+    support::gate_checks_cache()
 }
 
 /// Runs scripts/ci-shard-results.sh over `dir` with the given results;
@@ -3084,7 +3087,8 @@ fn pull_requests_read_the_build_cache_and_only_trusted_pushes_write_it() {
         let job = job(&text, id);
         let restore = job
             .split("uses: actions/cache/restore@")
-            .nth(1)
+            .skip(1)
+            .find(|restore| !restore.contains(GATE_CHECKS_CACHE_KEY))
             .unwrap_or_else(|| panic!("{id} restores no build cache"));
         for part in [
             "BUILD_PREFIX: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain.toml') }}-\n",
@@ -3494,6 +3498,120 @@ fn linux_lints_beside_its_build_and_macos_in_its_build() {
     assert!(!job(&text, "macos").contains("LANGSPAN_CHECK_LINT"));
 }
 
+const GATE_CHECKS_CACHE_KEY: &str = "key: gate-checks-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tools/gate-checks/Cargo.toml', 'tools/gate-checks/Cargo.lock', 'tools/gate-checks/src/**') }}";
+
+#[test]
+fn every_linux_job_that_runs_gate_checks_restores_one_build_that_only_a_main_push_saves() {
+    let text = workflow("check.yml");
+    for id in [
+        "linux",
+        "linux-lint",
+        "linux-tests",
+        "linux-result",
+        "main-red",
+    ] {
+        let all = steps(&job(&text, id));
+        let restore = all
+            .iter()
+            .position(|step| step.contains("- name: Restore the gate-checks build\n"))
+            .unwrap_or_else(|| panic!("{id} does not restore the gate-checks build"));
+        let step = &all[restore];
+        assert!(
+            step.contains("uses: actions/cache/restore@"),
+            "{id}: {step}"
+        );
+        assert!(
+            step.contains("path: ~/.cache/langspan/gate-checks\n"),
+            "{id}: {step}"
+        );
+        assert!(step.contains(GATE_CHECKS_CACHE_KEY), "{id}: {step}");
+        assert!(
+            !step.contains("restore-keys"),
+            "{id} restores another commit's gate-checks: {step}"
+        );
+        let first_use = all
+            .iter()
+            .position(|step| {
+                [
+                    "run: bash scripts/gate-checks.sh",
+                    "run: bash scripts/ci-changes.sh",
+                    "run: sh scripts/check.sh",
+                    "run: bash scripts/ci-shard-results.sh",
+                ]
+                .iter()
+                .any(|script| step.contains(script))
+            })
+            .unwrap_or_else(|| panic!("{id} runs no gate-checks"));
+        assert!(
+            restore < first_use,
+            "{id} builds gate-checks before restoring it"
+        );
+        let saves = all
+            .iter()
+            .filter(|step| {
+                step.contains("actions/cache/save@")
+                    && step.contains("~/.cache/langspan/gate-checks")
+            })
+            .count();
+        assert_eq!(saves, usize::from(id == "linux"), "{id}");
+    }
+    let save = steps(&job(&text, "linux"))
+        .into_iter()
+        .find(|step| step.contains("- name: Save the gate-checks build\n"))
+        .unwrap();
+    assert!(save.contains(GATE_CHECKS_CACHE_KEY), "{save}");
+    assert!(
+        save.contains("github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.changes.outcome == 'success' && steps.gate-checks-cache.outputs.cache-hit != 'true'"),
+        "{save}"
+    );
+    let script = read("scripts/gate-checks.sh");
+    for input in [
+        "tools/gate-checks/Cargo.toml",
+        "tools/gate-checks/Cargo.lock",
+        "rust-toolchain.toml",
+        "find tools/gate-checks/src -type f -name '*.rs'",
+    ] {
+        assert!(
+            script.contains(input),
+            "the cache key and gate-checks.sh's key name different inputs: {input}"
+        );
+    }
+    assert!(script.contains("cache=$HOME/.cache/langspan/gate-checks\n"));
+}
+
+#[test]
+fn the_suite_shares_one_policy_build_of_gate_checks_on_every_platform() {
+    let script = read("scripts/test-foreign-home.sh");
+    let block = "if [ \"$stage\" != archive ]; then\n  gate_checks=$(bash \"$policy_scripts/gate-checks.sh\" --binary)\n  LANGSPAN_GATE_CHECKS_CACHE=${gate_checks%/*/*}\n  export LANGSPAN_GATE_CHECKS_CACHE\nfi\n";
+    assert!(
+        !script.contains("bash scripts/gate-checks.sh --binary"),
+        "{script}"
+    );
+    assert!(script.contains(block), "{script}");
+    assert!(
+        !script.contains("Darwin ]; then\n  gate_checks="),
+        "{script}"
+    );
+    assert!(script.find(block).unwrap() < script.find("foreign cargo nextest run").unwrap());
+    let support = read("tests/support/exec.rs");
+    assert!(support.contains("std::env::var_os(\"LANGSPAN_GATE_CHECKS_CACHE\")"));
+    assert!(support.contains(".env(\"LANGSPAN_GATE_CHECKS_CACHE\", gate_checks_cache())"));
+    for path in [
+        "tests/ci_workflows.rs",
+        "tests/release_fixtures.rs",
+        "tests/support/exec.rs",
+    ] {
+        let text = read(path);
+        let built_apart = text
+            .matches("env!(\"CARGO_TARGET_TMPDIR\")).join(\"gate-checks\")")
+            .count();
+        assert!(
+            built_apart <= usize::from(path == "tests/support/exec.rs"),
+            "{path} builds gate-checks apart from the shared build"
+        );
+    }
+}
+
 #[test]
 fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outside_the_workspace() {
     let text = workflow("check.yml");
@@ -3507,13 +3625,30 @@ fn ci_formats_lints_tests_and_audits_tools_gate_checks_by_its_own_manifest_outsi
         "CARGO_TARGET_DIR: ${{ runner.temp }}/gate-checks\n",
         "cargo fmt --manifest-path tools/gate-checks/Cargo.toml --all -- --check\n",
         "cargo clippy --manifest-path tools/gate-checks/Cargo.toml --all-targets --locked -- -D warnings\n",
-        "cargo test --manifest-path tools/gate-checks/Cargo.toml --locked\n",
+        "NEXTEST_PROFILE: default\n",
+        "NEXTEST_RETRIES: \"0\"\n",
+        "cargo nextest run --manifest-path tools/gate-checks/Cargo.toml --locked\n",
     ] {
         assert!(
             step.contains(line),
             "the gate-checks step lacks {line}:\n{step}"
         );
     }
+    assert!(
+        !step.contains("cargo test --manifest-path tools/gate-checks"),
+        "cargo test runs the gate-checks test binaries one after another:\n{step}"
+    );
+    let installs = steps(&lint)
+        .into_iter()
+        .position(|step| {
+            step.contains("bash scripts/install-ci-tools.sh \"$HOME/.cache/langspan-ci-tools\" cargo-nextest\n")
+        })
+        .expect("linux-lint installs cargo-nextest");
+    let runs = steps(&lint)
+        .into_iter()
+        .position(|step| step.contains("- name: Check tools/gate-checks\n"))
+        .unwrap();
+    assert!(installs < runs, "{lint}");
     let check = read("scripts/check.sh");
     let portable = check
         .split("if [ \"$portable\" = true ]; then\n")
@@ -4085,7 +4220,7 @@ fn a_red_or_green_main_runs_the_main_red_report_for_each_platform_with_issues_wr
                 "if: github.event_name == 'push' || inputs.main_red_dry_run == matrix.platform"
             )
             .count(),
-        3,
+        4,
         "{report}"
     );
     let permissions = report.split("    permissions:\n").nth(1).unwrap();
