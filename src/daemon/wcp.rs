@@ -1,7 +1,7 @@
 use crate::protocol::encode;
 use serde_json::{Value, json};
 use std::{
-    io::{self, BufRead, Read, Write},
+    io::{BufRead, Read, Write},
     path::Path,
     time::{Duration, Instant},
 };
@@ -13,7 +13,7 @@ fn support(available: bool) -> &'static str {
 }
 
 fn capabilities(semantic_blocking: bool) -> Value {
-    let tools = crate::mcp::TOOL_NAMES;
+    let tools = crate::hosts::tool_names::TOOL_NAMES;
     let files = tools.contains(&"langspan_admit") && tools.contains(&"langspan_complete");
     let conflicts = if semantic_blocking {
         json!({"semantic":{"maxHops":1,"mode":"block"}})
@@ -25,7 +25,7 @@ fn capabilities(semantic_blocking: bool) -> Value {
         "handoffs":support(tools.contains(&"langspan_handoff")),
         "gates":support(tools.contains(&"langspan_integrate_check")),
         "events":support(tools.contains(&"langspan_events")),
-        "skills":support(crate::cli::task_skills::SKILLS.iter().any(|skill| !skill.body.is_empty())),
+        "skills":support(!crate::hosts::SKILL_SOURCE.trim().is_empty()),
         "conflicts":conflicts
     })
 }
@@ -39,10 +39,11 @@ fn error(id: &Value, code: i32, message: &str, data: Value) -> Value {
 }
 
 fn valid(frame: &Value) -> bool {
-    let id = &frame["id"];
-    frame["jsonrpc"] == "2.0"
-        && frame["method"].is_string()
-        && (id.is_null() || id.is_string() || id.is_number())
+    frame.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
+        && frame.get("method").is_some_and(Value::is_string)
+        && frame
+            .get("id")
+            .is_none_or(|id| id.is_null() || id.is_string() || id.is_number())
 }
 
 fn invalid_request() -> Vec<u8> {
@@ -56,12 +57,13 @@ fn invalid_request() -> Vec<u8> {
 }
 
 pub(super) fn answer(frame: &Value, semantic_blocking: bool) -> Vec<u8> {
-    let id = &frame["id"];
-    let response = if !valid(frame) {
+    if !valid(frame) {
         return invalid_request();
-    } else if frame.get("id").is_none() {
+    }
+    let Some(id) = frame.get("id") else {
         return Vec::new();
-    } else if frame["method"] != "wcp/initialize" {
+    };
+    let response = if frame.get("method").and_then(Value::as_str) != Some("wcp/initialize") {
         error(
             id,
             -32601,
@@ -69,7 +71,10 @@ pub(super) fn answer(frame: &Value, semantic_blocking: bool) -> Vec<u8> {
             payload(json!({}), "Unknown WCP method."),
         )
     } else {
-        match frame["params"]["protocolVersion"].as_str() {
+        match frame
+            .pointer("/params/protocolVersion")
+            .and_then(Value::as_str)
+        {
             None => error(
                 id,
                 -32602,
@@ -106,23 +111,25 @@ fn forward(state: &Path, mut frame: Value) -> Result<Vec<u8>, crate::Error> {
     let deadline = Instant::now() + Duration::from_secs(5);
     if let Ok(bytes) = crate::ipc::client::exchange_frame(state, &request, deadline)
         && let Ok(reply) = serde_json::from_slice::<Value>(&bytes)
-        && reply["jsonrpc"] == "2.0"
-        && reply["id"] == frame["id"]
+        && reply.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
+        && reply.get("id") == frame.get("id")
         && (reply.get("result").is_some() ^ reply.get("error").is_some())
     {
         return Ok(bytes);
     }
     encode(&error(
-        &frame["id"],
+        frame.get("id").unwrap_or(&Value::Null),
         -32603,
         "INTERNAL_ERROR",
         payload(json!({}), "The coordinator did not return a WCP reply."),
     ))
 }
 
-pub fn serve_stdio(state: &Path) -> Result<(), crate::Error> {
-    let mut input = io::stdin().lock();
-    let mut output = io::stdout().lock();
+pub fn serve_stdio(
+    state: &Path,
+    mut input: impl BufRead,
+    mut output: impl Write,
+) -> Result<(), crate::Error> {
     let mut line = Vec::new();
     loop {
         line.clear();
