@@ -314,16 +314,12 @@ impl McpAdapter {
             .map_or(0, |elapsed| {
                 u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
             });
-        let resume = match cursor {
-            activity::EventCursor::Latest => head.max(scanned),
-            activity::EventCursor::After(_) => scanned,
-        };
         Ok(activity::build(
             &state,
             &events,
             scan.as_ref(),
             workspace_id,
-            resume,
+            scanned,
             now_ms,
         ))
     }
@@ -359,7 +355,6 @@ impl McpAdapter {
             if page.is_empty() {
                 break;
             }
-            let short = page.len() < usize::try_from(EVENT_PAGE).unwrap_or(usize::MAX);
             for recorded in page {
                 cursor = recorded.seq;
                 if activity::for_workspace(state, &recorded.event, workspace_id) {
@@ -369,7 +364,7 @@ impl McpAdapter {
                     }
                 }
             }
-            if (newest && cursor >= head) || (!newest && short) {
+            if newest && cursor >= head {
                 break;
             }
         }

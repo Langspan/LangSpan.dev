@@ -57,21 +57,10 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn nested_text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
-    const HOLDERS: &[&str] = &[
-        "workspace",
-        "session",
-        "lease",
-        "intent",
-        "git",
-        "observation",
-        "liveness",
-        "message",
-        "adoption",
-        "trail",
-    ];
-    HOLDERS
-        .iter()
-        .find_map(|holder| value.get(*holder).and_then(|child| text(child, key)))
+    value
+        .as_object()?
+        .values()
+        .find_map(|child| text(child, key))
 }
 
 fn event_in_workspace(state: &State, event: &Value, workspace_id: &str) -> bool {
@@ -319,5 +308,77 @@ mod tests {
             1_000,
         );
         assert_eq!(view["next_seq"], 403);
+    }
+
+    #[test]
+    fn nested_workspace_events_stay_in_their_workspace() {
+        use langspan_core::{CheckRecord, CheckResult, Landing};
+
+        let landed = Event::Landed {
+            landing: Landing {
+                landing_id: "land-1".into(),
+                workspace_id: "a".into(),
+                onto: "main".into(),
+                commit_oid: "1".repeat(40),
+                tree_oid: "2".repeat(40),
+                inputs: vec!["3".repeat(40)],
+                check_id: "check-1".into(),
+                rebased: Vec::new(),
+                adapted: Vec::new(),
+            },
+        };
+        let checked = Event::CheckRecorded {
+            check: CheckRecord {
+                check_id: "check-1".into(),
+                workspace_id: "a".into(),
+                name: "unit".into(),
+                command: "cargo test".into(),
+                tree_oid: "2".repeat(40),
+                head_oid: None,
+                inputs: Vec::new(),
+                result: CheckResult::Passed {},
+                duration_ms: 10,
+                recorded_ms: 1_000,
+                generation: 1,
+                changed_since: false,
+                symbol_findings: None,
+            },
+            tests: None,
+        };
+        let booted = Event::Booted { generation: 1 };
+        let state = State::default();
+
+        assert!(for_workspace(&state, &landed, "a"));
+        assert!(!for_workspace(&state, &landed, "b"));
+        assert!(for_workspace(&state, &checked, "a"));
+        assert!(!for_workspace(&state, &checked, "b"));
+        assert!(!for_workspace(&state, &booted, "a"));
+
+        let events = [
+            RecordedEvent {
+                seq: 1,
+                event: booted,
+            },
+            RecordedEvent {
+                seq: 2,
+                event: checked,
+            },
+            RecordedEvent {
+                seq: 3,
+                event: landed,
+            },
+        ];
+        let view_a = build(&state, &events, None, "a", 3, 2_000);
+        let kinds_a: Vec<&str> = view_a["recent_events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["kind"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds_a, vec!["landed", "check_recorded"]);
+        assert_eq!(view_a["next_seq"], 3);
+
+        let view_b = build(&state, &events, None, "b", 3, 2_000);
+        assert!(view_b["recent_events"].as_array().unwrap().is_empty());
     }
 }

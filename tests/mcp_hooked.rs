@@ -326,12 +326,34 @@ async fn wcp_profile_returns_sessions_for_the_requested_workspace() {
     assert_eq!(sessions[0]["session_id"], "codex.first");
     let events = view["recent_events"].as_array().unwrap();
     assert_eq!(events.len(), 1, "{events:?}");
-    assert_eq!(events[0]["session_id"], "codex.first");
     assert!(
         events
             .iter()
             .all(|event| event["session_id"] != "codex.second"),
         "{events:?}"
+    );
+    let broader = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id":"first","after_seq":0,"limit":10}),
+        )
+        .await;
+    assert_eq!(broader.is_error, Some(false), "{broader:?}");
+    let broader_events = broader.structured_content.unwrap()["recent_events"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert!(
+        broader_events
+            .iter()
+            .any(|event| event["session_id"] == "codex.first"),
+        "{broader_events:?}"
+    );
+    assert!(
+        broader_events
+            .iter()
+            .all(|event| event["session_id"] != "codex.second"),
+        "{broader_events:?}"
     );
 }
 
@@ -512,6 +534,258 @@ async fn activity_cursor_advances_past_more_than_400_foreign_events() {
         "{view4}"
     );
     assert_eq!(view4["next_seq"].as_u64().unwrap(), end_seq, "{view4}");
+}
+
+#[tokio::test]
+async fn activity_keeps_nested_workspace_events_and_cursor_does_not_skip_them() {
+    let mut fixture = Fixture::new();
+    fixture.start_daemon().await;
+    let client = fixture.connect(&["--tools", "wcp"], None).await;
+    let second = fixture.base.join("second");
+    fs::create_dir(&second).unwrap();
+    fs::write(second.join("b.txt"), "foreign\n").unwrap();
+    for (workspace, root) in [("first", fixture.root()), ("second", second)] {
+        let registered = client
+            .call(
+                "langspan_workspace_register",
+                json!({"workspace_id": workspace, "root": root, "request_id": workspace}),
+            )
+            .await;
+        assert_eq!(registered.is_error, Some(false), "{registered:?}");
+        let session = format!("codex.{workspace}");
+        let registered = client
+            .call(
+                "langspan_session_register",
+                json!({"session_id": session, "workspace_id": workspace, "request_id": session}),
+            )
+            .await;
+        assert_eq!(registered.is_error, Some(false), "{registered:?}");
+    }
+    let initial = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id": "first", "after_seq": 0, "limit": 10}),
+        )
+        .await;
+    assert_eq!(initial.is_error, Some(false), "{initial:?}");
+    let start_seq = initial.structured_content.unwrap()["next_seq"]
+        .as_u64()
+        .unwrap();
+
+    let recorded = langspan::ipc::client::call(
+        &fixture.state_dir(),
+        &langspan::protocol::Request::new(
+            "record-check-first",
+            langspan_core::Command::RecordCheck {
+                workspace_id: "first".into(),
+                name: "unit".into(),
+                command: "cargo test".into(),
+                tree_oid: "a".repeat(40),
+                head_oid: None,
+                inputs: Vec::new(),
+                result: langspan_core::CheckResult::Passed {},
+                duration_ms: 10,
+                report: None,
+                tests: None,
+                rerun: None,
+                writes_before: None,
+                command_id: None,
+                symbol_findings: None,
+            },
+        ),
+    )
+    .expect("record check");
+    assert!(
+        matches!(
+            recorded.outcome,
+            langspan_core::Outcome::CheckRecorded { .. }
+        ),
+        "{:?}",
+        recorded.outcome
+    );
+
+    let foreign = client
+        .call(
+            "langspan_handoff",
+            json!({
+                "request_id": "foreign-after-check",
+                "session_id": "codex.second",
+                "text": "after check",
+                "paths": ["b.txt"],
+            }),
+        )
+        .await;
+    assert_eq!(foreign.is_error, Some(false), "{foreign:?}");
+
+    let poll_first = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id": "first", "after_seq": start_seq, "limit": 1}),
+        )
+        .await;
+    assert_eq!(poll_first.is_error, Some(false), "{poll_first:?}");
+    let view_first = poll_first.structured_content.unwrap();
+    let events_first = view_first["recent_events"].as_array().unwrap();
+    assert_eq!(events_first.len(), 1, "{view_first}");
+    assert_eq!(events_first[0]["kind"], "check_recorded", "{view_first}");
+    let check_seq = events_first[0]["seq"].as_u64().unwrap();
+    assert_eq!(
+        view_first["next_seq"].as_u64().unwrap(),
+        check_seq,
+        "{view_first}"
+    );
+
+    let poll_second = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id": "second", "after_seq": start_seq, "limit": 10}),
+        )
+        .await;
+    assert_eq!(poll_second.is_error, Some(false), "{poll_second:?}");
+    let view_second = poll_second.structured_content.unwrap();
+    let events_second = view_second["recent_events"].as_array().unwrap();
+    assert!(
+        events_second
+            .iter()
+            .all(|event| event["kind"] != "check_recorded"),
+        "{view_second}"
+    );
+    assert!(
+        view_second["next_seq"].as_u64().unwrap() > check_seq,
+        "{view_second}"
+    );
+}
+
+#[tokio::test]
+async fn latest_activity_stays_on_last_scanned_seq_when_page_hits_byte_budget() {
+    let mut fixture = Fixture::new();
+    fixture.start_daemon().await;
+    support::owner_grants(&fixture.state_dir(), true);
+    let client = fixture.connect(&["--tools", "wcp"], None).await;
+    let second = fixture.base.join("second");
+    fs::create_dir(&second).unwrap();
+    fs::write(second.join("b.txt"), "foreign\n").unwrap();
+    for (workspace, root) in [("first", fixture.root()), ("second", second)] {
+        let registered = client
+            .call(
+                "langspan_workspace_register",
+                json!({"workspace_id": workspace, "root": root, "request_id": workspace}),
+            )
+            .await;
+        assert_eq!(registered.is_error, Some(false), "{registered:?}");
+        let session = format!("codex.{workspace}");
+        let registered = client
+            .call(
+                "langspan_session_register",
+                json!({"session_id": session, "workspace_id": workspace, "request_id": session}),
+            )
+            .await;
+        assert_eq!(registered.is_error, Some(false), "{registered:?}");
+    }
+
+    for i in 0..20 {
+        let argv: Vec<String> = (0..20)
+            .map(|j| format!("{i:02}-{j:02}-{}", "x".repeat(994)))
+            .collect();
+        let enabled = langspan::ipc::client::call(
+            &fixture.state_dir(),
+            &langspan::protocol::Request::new(
+                format!("big-check-{i}"),
+                langspan_core::Command::AutoCheckEnable {
+                    workspace_id: "second".into(),
+                    name: format!("check-{i}"),
+                    argv,
+                    timeout_s: 60,
+                    on_interface_change: None,
+                },
+            ),
+        )
+        .expect("auto check enable");
+        assert!(
+            matches!(enabled.outcome, langspan_core::Outcome::AutoCheck { .. }),
+            "{:?}",
+            enabled.outcome
+        );
+    }
+
+    let handoff = client
+        .call(
+            "langspan_handoff",
+            json!({
+                "request_id": "tail-first-handoff",
+                "session_id": "codex.first",
+                "text": "after budgeted pages",
+                "paths": ["a.txt"],
+            }),
+        )
+        .await;
+    assert_eq!(handoff.is_error, Some(false), "{handoff:?}");
+
+    let mut expected_scanned = 0u64;
+    let mut first_page_len = 0usize;
+    for page_idx in 0..8 {
+        let raw_page = langspan::ipc::client::call(
+            &fixture.state_dir(),
+            &langspan::protocol::Request::new(
+                format!("inspect-page-{page_idx}"),
+                langspan_core::Command::Events {
+                    after: expected_scanned,
+                    limit: 50,
+                },
+            ),
+        )
+        .expect("read event page");
+        let events = match raw_page.outcome {
+            langspan_core::Outcome::Events { events } => events,
+            other => panic!("unexpected events outcome: {other:?}"),
+        };
+        if page_idx == 0 {
+            first_page_len = events.len();
+        }
+        expected_scanned = events.last().expect("non-empty page").seq;
+    }
+    assert!(
+        first_page_len < 50,
+        "expected byte budget to shorten page below 50, got {first_page_len}"
+    );
+
+    let poll1 = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id": "first", "after_seq": 0, "limit": 10}),
+        )
+        .await;
+    assert_eq!(poll1.is_error, Some(false), "{poll1:?}");
+    let view1 = poll1.structured_content.unwrap();
+    let events1 = view1["recent_events"].as_array().unwrap();
+    assert!(
+        events1.iter().all(|event| event["kind"] != "message_sent"),
+        "expected handoff to sit beyond the first 8 budgeted pages: {view1}"
+    );
+    let scanned_seq = view1["next_seq"].as_u64().unwrap();
+    assert_eq!(scanned_seq, expected_scanned, "{view1}");
+
+    let poll2 = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id": "first", "after_seq": scanned_seq, "limit": 10}),
+        )
+        .await;
+    assert_eq!(poll2.is_error, Some(false), "{poll2:?}");
+    let view2 = poll2.structured_content.unwrap();
+    let events2 = view2["recent_events"].as_array().unwrap();
+    let handoff_event = events2
+        .iter()
+        .find(|event| event["kind"] == "message_sent")
+        .unwrap_or_else(|| {
+            panic!("second poll missed workspace event after {scanned_seq}: {view2}")
+        });
+    let handoff_seq = handoff_event["seq"].as_u64().unwrap();
+    assert!(handoff_seq > scanned_seq, "{view2}");
+    assert!(
+        view2["next_seq"].as_u64().unwrap() >= handoff_seq,
+        "{view2}"
+    );
 }
 
 #[tokio::test]
