@@ -32,8 +32,7 @@ hand stay coordinated as before.
 
 ## Start from your checkout
 
-In the terminal interface, select the **Start a swarm** row on the home screen
-(or press `n`) to pick the lead and other agents.
+In `langspan swarm view`, press `n` to pick the lead and other agents.
 Use the left and right arrows to choose zero to three other agents. Use
 the up and down arrows to select a role and Space to switch its host.
 Press Enter to start or Esc to cancel. The next start remembers your last
