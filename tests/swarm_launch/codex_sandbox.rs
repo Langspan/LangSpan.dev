@@ -70,7 +70,8 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
             env!("CARGO_BIN_EXE_langspan"),
             "--state-dir",
             f.state().to_str().unwrap(),
-            "live",
+            "swarm",
+            "view",
         ]);
         let pane = pane.trim();
         let screen = || f.tmux_text(&["capture-pane", "-pt", pane]);

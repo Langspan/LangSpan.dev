@@ -10,14 +10,14 @@ and the retirement of the browser HTTP dashboard.
 
 ## Watch from a terminal
 
-Run `langspan` with no command to open this checkout. The header says what
+Run `langspan` or `langspan live` to open this checkout. The header says what
 needs you, or that the workspace state is unavailable. `1` is Progress and
 `2` is Map. When no coding tool is set up, the same screen asks which tools
 to connect, then opens the workspace. It reads the coordinator directly and
 needs no browser. Use `langspan status --json` for scripts.
 
-`langspan live` opens the earlier terminal dashboard, set up or not. The
-sections and keys below belong to that dashboard. `2` there is Queue, not Map.
+`langspan swarm view` opens the swarm control pane. Its sections and keys
+are listed below.
 
 | Section | Key | What it shows |
 | --- | --- | --- |

@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// The setup guide. With `front_door`, a large terminal opens the workspace
 /// (1 Progress and 2 Map), and first-run onboarding when no agent is set up.
-/// A small terminal still runs this guide. `langspan live` stays the old
-/// interface. `setup --interactive` still asks what to do next.
+/// A small terminal still runs this guide. `setup --interactive` asks what to do next.
 pub fn interactive(home_option: Option<&String>, front_door: bool) -> Result<u8, crate::Error> {
     if front_door {
         let home = UserHome::new(home_option.map(PathBuf::from))?;
@@ -162,7 +161,7 @@ fn run(home_option: Option<&String>, land: bool) -> Result<u8, crate::Error> {
         hermes_guide::run(&home, &state)?;
     }
     if land {
-        return crate::cli::live::run(&state);
+        return crate::cli::live::dashboard(&state);
     }
     finish(root, &state)
 }
@@ -210,7 +209,7 @@ fn resume(
             "Your connections",
             &[&action, "Choose agents", "More actions", "Done"],
         )? {
-            Some(0) if pending.is_empty() => return crate::cli::live::run(state).map(Some),
+            Some(0) if pending.is_empty() => return crate::cli::live::dashboard(state).map(Some),
             Some(0) => {
                 for host in pending {
                     if !connect(host, root, state)? {
@@ -271,7 +270,7 @@ fn connect(host: Vendor, root: Option<&Path>, state: &Path) -> Result<bool, crat
 fn finish(root: Option<&Path>, state: &Path) -> Result<u8, crate::Error> {
     inline::no_step();
     match inline::choice("Setup", &["Open LangSpan", "More actions", "Done"])? {
-        Some(0) => crate::cli::live::run(state),
+        Some(0) => crate::cli::live::dashboard(state),
         Some(1) => more(root),
         _ => Ok(0),
     }

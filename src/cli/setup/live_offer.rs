@@ -22,7 +22,7 @@ pub(super) fn offer_live(state: &Path) -> Result<(), crate::Error> {
     println!("LangSpan shows each agent's work, and what it held, in this terminal.");
     println!("Press q to come back to the shell. Run langspan to open it again.");
     if confirm("Open LangSpan now? [y/N] ")? {
-        crate::cli::live::run(state)?;
+        crate::cli::live::dashboard(state)?;
     }
     Ok(())
 }
