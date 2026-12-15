@@ -291,7 +291,7 @@ impl McpAdapter {
             Outcome::Status { state, .. } => state,
             other => return Err(unexpected_activity(&other)),
         };
-        let events = self
+        let (events, scanned) = self
             .workspace_events(&state, workspace_id, after_seq, limit, newest, head)
             .await?;
         let scan = match self
@@ -315,8 +315,8 @@ impl McpAdapter {
                 u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
             });
         let resume = match cursor {
-            activity::EventCursor::Latest => head,
-            activity::EventCursor::After(seq) => seq,
+            activity::EventCursor::Latest => head.max(scanned),
+            activity::EventCursor::After(_) => scanned,
         };
         Ok(activity::build(
             &state,
@@ -336,7 +336,7 @@ impl McpAdapter {
         limit: u32,
         newest: bool,
         head: u64,
-    ) -> Result<Vec<langspan_core::RecordedEvent>, serde_json::Value> {
+    ) -> Result<(Vec<langspan_core::RecordedEvent>, u64), serde_json::Value> {
         let mut matched = Vec::new();
         let mut cursor = after;
         let mut pages = 0u32;
@@ -356,19 +356,19 @@ impl McpAdapter {
                 Outcome::Events { events } => events,
                 other => return Err(unexpected_activity(&other)),
             };
-            let Some(last) = page.last().map(|recorded| recorded.seq) else {
+            if page.is_empty() {
                 break;
-            };
+            }
             let short = page.len() < usize::try_from(EVENT_PAGE).unwrap_or(usize::MAX);
             for recorded in page {
+                cursor = recorded.seq;
                 if activity::for_workspace(state, &recorded.event, workspace_id) {
                     matched.push(recorded);
                     if !newest && matched.len() == usize::try_from(limit).unwrap_or(usize::MAX) {
-                        return Ok(matched);
+                        return Ok((matched, cursor));
                     }
                 }
             }
-            cursor = last;
             if (newest && cursor >= head) || (!newest && short) {
                 break;
             }
@@ -379,7 +379,7 @@ impl McpAdapter {
                 matched.drain(0..matched.len() - keep);
             }
         }
-        Ok(matched)
+        Ok((matched, cursor))
     }
 
     fn tool_router() -> ToolRouter<Self> {
