@@ -128,10 +128,12 @@ The indexer signals a separate graph reader after a pass or an applied import.
 The reader coalesces updates per registration, shares immutable snapshots
 with admission and discards a completed refresh if its registration has
 retired. Status reports the temperature for each workspace. A conflict
-receipt carries the temperature at the original decision. The dashboard's
-recent conflicts list a semantic refusal with its symbol, edge, holder scope
-and retry delay, which the terminal Map draws while the holder keeps its
-lease. Clients request these fields with the `semantic_status` capability.
+receipt carries the temperature at the original decision. The dashboard
+lists recent semantic refusals in `semantic_conflicts`, apart from literal
+conflicts, each with its symbol, edge, holder scope, requested scope and
+retry delay, only while the holder's live lease still claims that symbol.
+The terminal Map draws each one as its own edge. Clients request these
+fields with the `semantic_status` capability.
 
 A successful keyed symbol admission supplies holder evidence. The daemon
 matches the file's base digest to the locally parsed symbol row. A named
