@@ -463,6 +463,21 @@ fn dashboard_semantic_rows_keep_the_requested_path_and_spare_literal_conflicts()
 }
 
 #[test]
+fn production_daemon_refuses_a_direct_importer_by_default() {
+    let f = indexed_fixture(&[]);
+    assert!(matches!(
+        f.call("holder", holder("Clock", ChangeKind::SignatureChange))
+            .outcome,
+        Outcome::Admitted { .. }
+    ));
+    let outcome = f.call("caller", requester()).outcome;
+    assert!(
+        matches!(outcome, Outcome::SemanticConflict { ref symbol, .. } if symbol == "Clock"),
+        "{outcome:?}"
+    );
+}
+
+#[test]
 fn semantic_blocking_is_disabled_by_default_on_a_warm_graph() {
     let f = indexed_fixture(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "40")]);
     assert!(matches!(
