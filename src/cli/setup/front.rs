@@ -211,7 +211,7 @@ fn read_workspace(
         },
     );
     let response = crate::ipc::client::call_until(state, &summary_request, deadline).ok()?;
-    let langspan_core::Outcome::StateSummary { summary } = response.outcome else {
+    let langspan_core::Outcome::StateSummary { summary, .. } = response.outcome else {
         return None;
     };
     let dashboard_request =
