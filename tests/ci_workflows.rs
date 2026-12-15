@@ -166,7 +166,8 @@ const HOSTED_GATE: [&str; 22] = [
     "scripts/land-gate.sh",
 ];
 
-const HOSTED_WRITE_TOKEN: [&str; 2] = [
+const HOSTED_WRITE_TOKEN: [&str; 3] = [
+    ".github/workflows/incident-guard.yml",
     ".github/workflows/ratchet-tighten.yml",
     ".github/workflows/prune-landed-branches.yml",
 ];
@@ -4412,6 +4413,7 @@ impl MainRed {
                     "issue create",
                     "issue comment",
                     "issue close",
+                    "issue edit",
                     "label create",
                     "workflow run",
                 ]
@@ -4847,7 +4849,18 @@ fn a_red_platform_with_an_open_issue_comments_on_it() {
 #[test]
 fn a_green_platform_closes_its_open_issue_with_the_green_runs_link_and_no_other() {
     let issues = open_issues(&[(7, MACOS_TITLE), (9, LINUX_TITLE)]);
-    let run = main_red("Linux", "success", false, &[("issue-list.json", &issues)]);
+    let run = main_red(
+        "Linux",
+        "success",
+        false,
+        &[
+            ("issue-list.json", &issues),
+            (
+                "issue-view.json",
+                r#"{"body":"Prevented-by: #44","labels":[{"name":"main-red"}]}"#,
+            ),
+        ],
+    );
     assert!(run.ok, "{}", run.stderr);
     let writes = run.writes();
     assert_eq!(writes.len(), 1, "{}", run.calls);
@@ -8856,4 +8869,40 @@ fn the_release_build_stamps_a_stable_version() {
             original.replace("1.0.0", "1.1.0")
         );
     }
+}
+
+#[test]
+fn incident_guard_checks_closed_events_with_only_issue_write_access() {
+    let text = workflow("incident-guard.yml");
+    assert!(text.contains("\non:\n  issues:\n    types: [closed]\n"));
+    assert!(text.contains("\npermissions: {}\n"));
+    assert_eq!(
+        workflow_write_scopes(&text),
+        BTreeSet::from(["issues".into()])
+    );
+    let guard = job(&text, "incident-guard");
+    for required in [
+        "if: github.repository == 'Langspan/LangSpan.dev'",
+        "contents: read",
+        "issues: write",
+        "ref: main",
+        "persist-credentials: false",
+        "ISSUE_TITLE: ${{ github.event.issue.title }}",
+        "ISSUE_NUMBER: ${{ github.event.issue.number }}",
+        "ISSUE_LABELS: ${{ toJSON(github.event.issue.labels.*.name) }}",
+        "REPO: ${{ github.repository }}",
+        "run: bash scripts/gate-checks.sh incident-guard",
+    ] {
+        assert!(guard.contains(required), "{required}");
+    }
+    for step in steps(&guard) {
+        let mut in_env = false;
+        for line in step.lines() {
+            if !line.starts_with("          ") {
+                in_env = line.trim() == "env:";
+            }
+            assert!(in_env || !line.contains("${{"), "{line}");
+        }
+    }
+    assert!(job(&workflow("latest-train.yml"), "kill-switch").contains("Prevented-by:"));
 }

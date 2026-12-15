@@ -90,7 +90,11 @@ fn run_case(case: &Path) -> Ran {
     }
     let mut command = Command::new(BINARY);
     command
-        .arg("ci-main-red")
+        .arg(if case.starts_with(CASES) {
+            "ci-main-red"
+        } else {
+            "incident-guard"
+        })
         .current_dir(root())
         .env_clear()
         .env(
@@ -127,8 +131,8 @@ fn run_case(case: &Path) -> Ran {
     Ran { report, argv, body }
 }
 
-fn cases() -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = std::fs::read_dir(CASES)
+fn cases(dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
         .expect("read the cases")
         .map(|e| e.expect("a case").path())
         .filter(|p| p.is_dir())
@@ -138,9 +142,18 @@ fn cases() -> Vec<PathBuf> {
 }
 
 #[test]
-fn every_main_red_case_makes_the_gh_calls_and_payloads_the_python_script_made() {
-    let cases = cases();
-    assert_eq!(cases.len(), 19, "{cases:?}");
+fn main_red_issue_transitions() {
+    check_cases(Path::new(CASES), 23);
+}
+
+#[test]
+fn incident_closure_guard() {
+    check_cases(&Path::new(CASES).with_file_name("incident_guard"), 7);
+}
+
+fn check_cases(dir: &Path, count: usize) {
+    let cases = cases(dir);
+    assert_eq!(cases.len(), count, "{cases:?}");
     let mut failed = Vec::new();
     for case in &cases {
         let expected = std::fs::read_to_string(case.join("expected")).expect("read expected");
@@ -160,7 +173,7 @@ fn every_main_red_case_makes_the_gh_calls_and_payloads_the_python_script_made() 
 fn every_issue_written_is_one_the_land_gate_reads() {
     let red = regex::Regex::new(RED_REPORT).unwrap();
     let mut writes = 0;
-    for case in cases() {
+    for case in cases(Path::new(CASES)) {
         let ran = run_case(&case);
         for line in ran.argv.lines() {
             if line.starts_with("gh [issue] [create] ") {
@@ -176,7 +189,9 @@ fn every_issue_written_is_one_the_land_gate_reads() {
                     case.display()
                 );
             }
-            if line.starts_with("gh [issue] [create] ") || line.starts_with("gh [issue] [comment] ")
+            if line.starts_with("gh [issue] [create] ")
+                || (line.starts_with("gh [issue] [comment] ")
+                    && line.ends_with(" [--body-file] [-]"))
             {
                 writes += 1;
                 assert!(red.is_match(&ran.body), "{}: {}", case.display(), ran.body);
