@@ -37,8 +37,7 @@ Space inserts text into the goal. Up and down select a tool. Left and right
 set that tool's count. Enter starts only with a goal and one to four agents.
 Esc cancels.
 
-`langspan swarm view` still opens the older control pane. There, select
-**Start a swarm** on Overview, or press `n`. Up and down select a role, Space
+`langspan swarm view` still opens the swarm control pane. Press `n` to pick hosts. Up and down select a role, Space
 switches its host, and left and right add or remove members. That screen
 shows **How far: until checks pass** and **Mode: Your settings**. The next
 start remembers your last successful choice. It does not take the goal; give

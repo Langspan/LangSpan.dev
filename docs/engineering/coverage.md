@@ -52,7 +52,7 @@ behavior case grades what the agent then did.
 | VER-012 | [Lossless failure summary](../engineering-standard.md#verification-integrity) | engineering-review, test-integrity | review | none | none |
 | DES-001 | [Codified taste](../engineering-standard.md#interaction-design) | terminal-design, usability-research, web-design-engineering | review | none | none |
 | DES-002 | [Frequency-based motion](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review | T06 | none |
-| DES-003 | [Instant keyboard response](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review | T06 | B04 |
+| DES-003 | [Instant keyboard response](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | test: `tests/live_terminal.rs` | T06 | B04 |
 | DES-004 | [Perceptual responsiveness](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review | none | none |
 | DES-005 | [Duration discipline](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review | none | none |
 | DES-006 | [Spatial continuity](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review | none | none |
@@ -65,7 +65,7 @@ behavior case grades what the agent then did.
 | DES-013 | [Comparative prototyping](../engineering-standard.md#interaction-design) | terminal-design, usability-research, web-design-engineering | review | none | none |
 | DES-014 | [Representative performance](../engineering-standard.md#interaction-design) | terminal-design, web-design-engineering | review | T13 | none |
 | DES-015 | [Mobile interaction integrity](../engineering-standard.md#interaction-design) | web-design-engineering | review | T13 | none |
-| DES-016 | [Adversarial UI testing](../engineering-standard.md#interaction-design) | terminal-design, usability-research, web-design-engineering | review | none | none |
+| DES-016 | [Adversarial UI testing](../engineering-standard.md#interaction-design) | terminal-design, usability-research, web-design-engineering | test: `tests/tui_matrix.rs`, `tests/tui_fuzz.rs` | none | none |
 | DES-017 | [Independent design review](../engineering-standard.md#interaction-design) | usability-research, web-design-engineering | review | none | B04 |
 | DES-018 | [Human creative judgment](../engineering-standard.md#interaction-design) | usability-research, web-design-engineering | review | none | none |
 | DES-019 | [Before, after and why](../engineering-standard.md#interaction-design) | usability-research, web-design-engineering | review | none | none |
@@ -120,4 +120,4 @@ behavior case grades what the agent then did.
 | ORG-015 | [Foundation before automation](../engineering-standard.md#organic-engineering) | delivery-engineering, multi-agent-scaling | review | none | none |
 | ORG-016 | [Post-release outer ring](../engineering-standard.md#organic-engineering) | delivery-engineering | review | none | none |
 
-Of 105 principles, 105 are defined with examples, 105 are carried by a skill, 29 have an acceptance criterion that runs in a test suite, 40 are named by a routing case and 15 by a behavior case.
+Of 105 principles, 105 are defined with examples, 105 are carried by a skill, 31 have an acceptance criterion that runs in a test suite, 40 are named by a routing case and 15 by a behavior case.

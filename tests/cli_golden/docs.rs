@@ -1841,47 +1841,72 @@ fn docs_new_swarm_types_the_goal_before_enter() {
 }
 
 #[test]
-fn docs_old_live_keys_point_at_the_compatibility_pane() {
+fn docs_swarm_controls_and_workspace_have_distinct_guides() {
     let root = Path::new(ROOT);
     let page = read(root, "docs/usage/the-live-dashboard.md");
-    let watch = slice_between(&page, "## Watch from a terminal", "## Compatibility pane");
-    let compat = slice_between(&page, "## Compatibility pane", "## Replay");
+    let watch = slice_between(&page, "## Watch from a terminal", "## Swarm control pane");
+    let controls = slice_between(&page, "## Swarm control pane", "## Replay");
     assert!(watch.contains("one TUI"), "{watch}");
-    assert!(
-        !watch.contains("Overview"),
-        "the one TUI section still lists old keys"
-    );
-    assert!(compat.contains("`langspan swarm view`"));
-    assert!(compat.contains("not the one TUI"));
-    for key in [
-        "Overview is `0`",
+    assert!(!watch.contains("swarm view"), "{watch}");
+    for retired in [
+        "Overview",
         "Agents `4`",
+        "Lanes `5`",
         "Workspaces `6`",
         "Activity `7`",
+        "Swarm `9`",
+        "`/` filters",
+        "command palette",
     ] {
-        assert!(compat.contains(key), "compatibility pane missing {key}");
+        assert!(!page.contains(retired), "guide still advertises {retired}");
+    }
+    for control in [
+        "`langspan swarm view [SWARM]`",
+        "Enter to focus",
+        "`w` to focus",
+        "`M` to write",
+        "`E` to end",
+        "`X` to stop",
+        "`n` to pick hosts",
+        "`?` for keys",
+        "`p` to pause",
+        "`y` to copy",
+        "`Y` to copy",
+    ] {
+        assert!(
+            controls.contains(control),
+            "missing swarm control {control}"
+        );
     }
     let map = read(root, "docs/feature-map.json");
     let workspace = feature_slice(&map, "workspace");
     assert!(workspace.contains("docs/usage/the-live-dashboard.md#watch-from-a-terminal"));
-    assert!(!workspace.contains("#compatibility-pane"));
-    for id in ["live-terminal", "lanes", "inspector", "command-palette"] {
-        let feature = feature_slice(&map, id);
+    assert!(!workspace.contains("#swarm-control-pane"));
+    let swarm = feature_slice(&map, "start-a-swarm");
+    assert!(swarm.contains("docs/usage/the-live-dashboard.md#swarm-control-pane"));
+    assert!(!swarm.contains("#watch-from-a-terminal"));
+
+    let guide = read(root, "docs/feature-map.md");
+    for (id, title) in [
+        ("live-terminal", "Live terminal"),
+        ("lanes", "Lanes"),
+        ("inspector", "Inspector"),
+        ("command-palette", "Command palette"),
+    ] {
         assert!(
-            feature.contains("docs/usage/the-live-dashboard.md#compatibility-pane"),
-            "{id} still points at the one-TUI stub"
+            !map.contains(&format!("\"id\": \"{id}\"")),
+            "{id} is retired"
         );
         assert!(
-            !feature.contains("#watch-from-a-terminal"),
-            "{id} still points at the one TUI"
+            !guide.lines().any(|line| line == format!("### {title}")),
+            "{title} is retired"
         );
     }
-    let live = feature_slice(&map, "live-terminal");
-    assert!(live.contains("not the one TUI"));
-    assert!(live.contains("`langspan swarm view`, not `langspan`"));
-    let guide = read(root, "docs/feature-map.md");
-    let rendered = slice_between(&guide, "### Live terminal", "### Lanes");
-    assert!(rendered.contains("#compatibility-pane"));
+    for catalog in [&map, &guide] {
+        assert!(!catalog.contains("#compatibility-pane"));
+    }
+    let rendered = slice_between(&guide, "### Start a swarm", "### Task ledger");
+    assert!(rendered.contains("#swarm-control-pane"));
     assert!(!rendered.contains("#watch-from-a-terminal"));
 }
 
