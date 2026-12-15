@@ -1,7 +1,7 @@
 # LangSpan
 
 ## Branches
-In a shared checkout, commit your lines with `langspan commit --mine -m MESSAGE`. Open the bot pull request with `langspan ship BRANCH COMMIT --pr --title TEXT --body-file FILE --base main`. Reviewed changes enter the squash merge queue.
+In shared checkouts, use `langspan commit --mine -m MESSAGE`. Open a bot PR with `langspan ship BRANCH COMMIT --pr --title TEXT --body-file FILE --base main`. Reviewed PRs enter the squash merge queue.
 
 ## Constraints
 - One local domain shares one daemon and state dir; each worktree is its own admission domain.
