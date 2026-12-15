@@ -421,7 +421,12 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
     });
     let requester = workers
         .iter()
-        .position(|w| w.session == requester && free(w, requested_scope));
+        .position(|w| w.session == requester && free(w, requested_scope))
+        .filter(|&id| {
+            !workers
+                .iter()
+                .any(|w| w.wait.is_some_and(|e| e.owner == id))
+        });
     let (Some(owner), Some(requester)) = (owner, requester) else {
         return false;
     };
@@ -453,6 +458,7 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
         if active {
             paused.state = State::Waiting;
         }
+        data.tokens_per_min = data.tokens_per_min.saturating_sub(paused.tokens_per_min);
         paused.tokens_per_min = 0;
         paused.retry_after_ms = *retry_after_ms;
     }

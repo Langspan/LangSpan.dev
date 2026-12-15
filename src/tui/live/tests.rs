@@ -232,7 +232,11 @@ fn semantic_conflict_never_hides_a_worker_already_waiting_on_the_requester() {
     let data = app.data();
     let order = data.map_order();
     for (id, worker) in data.workers.iter().enumerate() {
-        assert!(order.contains(&id), "{} missing from {order:?}", worker.name);
+        assert!(
+            order.contains(&id),
+            "{} missing from {order:?}",
+            worker.name
+        );
     }
     assert_eq!(data, &before);
     app.layout = 1;
