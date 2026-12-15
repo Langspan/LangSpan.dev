@@ -1,29 +1,36 @@
-use super::{Discovery, Version};
+use crate::wcp::{Discovery, Version};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-#[derive(Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "id"))]
-#[serde(untagged)]
-pub enum Id {
-    Text(String),
-    Number(serde_json::Number),
-    Null,
+macro_rules! id_types {
+    ($($variant:ident($ty:ty)),+) => {
+        #[derive(Serialize, Deserialize)]
+        #[serde(untagged)]
+        pub enum Id<N> { $($variant($ty)),+, Null }
+
+        #[cfg(test)]
+        impl<N: Shape> Shape for Id<N> {
+            fn schema() -> serde_json::Value {
+                serde_json::json!({"anyOf":[$(<$ty>::schema()),+, {"type":"null"}]})
+            }
+            fn field() -> serde_json::Value {
+                serde_json::json!({"$ref":"#/$defs/id"})
+            }
+        }
+    };
 }
+
+id_types!(Text(String), Number(N));
 
 macro_rules! literal {
     ($name:ident, $text:literal) => {
-        #[derive(Serialize, Deserialize)]
-        #[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
-        #[serde(try_from = "String")]
-        enum $name {
-            #[serde(rename = $text)]
-            Value,
+        wire_strings! {
+            #[derive(Serialize, Deserialize)]
+            #[serde(try_from = "String")]
+            enum $name { Value = $text }
         }
 
         impl TryFrom<String> for $name {
             type Error = &'static str;
-
             fn try_from(value: String) -> Result<Self, Self::Error> {
                 (value == $text).then_some(Self::Value).ok_or($text)
             }
@@ -34,55 +41,44 @@ macro_rules! literal {
 literal!(Rpc, "2.0");
 literal!(Initialize, "wcp/initialize");
 
-#[derive(Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "request"))]
-struct Request<M, P> {
-    jsonrpc: Rpc,
-    id: Id,
-    method: M,
-    params: P,
+wire_object! {
+    #[derive(Serialize, Deserialize)]
+    struct Request<N, M, P> { jsonrpc: Rpc, id: Id<N>, method: M, params: P }
 }
 
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "notification", extend("not" = {"required":["id"]})))]
-struct Notification {
-    #[serde(rename = "jsonrpc")]
-    _rpc: Rpc,
-    #[serde(rename = "method")]
-    _method: String,
+wire_object! {
+    #[derive(Deserialize)]
+    struct Notification { _rpc as "jsonrpc": Rpc, _method as "method": String }
 }
 
-#[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
-struct Params {
-    #[serde(rename = "protocolVersion")]
-    version: String,
+wire_object! {
+    #[derive(Deserialize)]
+    struct Params { version as "protocolVersion": String }
 }
 
-pub enum Frame {
+pub enum Frame<N> {
     Invalid,
     Notification,
     Request {
-        id: Id,
+        id: Id<N>,
         discovery: Result<(), ErrorKind>,
     },
 }
 
-impl Frame {
-    pub fn parse(value: &Value) -> Self {
-        if !value.is_object() {
-            return Self::Invalid;
+impl<N: serde::de::DeserializeOwned> Frame<N> {
+    pub fn notification<'de>(input: impl serde::Deserializer<'de>) -> Self {
+        match Notification::deserialize(input) {
+            Ok(_) => Self::Notification,
+            Err(_) => Self::Invalid,
         }
-        if value.get("id").is_none() {
-            return match Notification::deserialize(value) {
-                Ok(_) => Self::Notification,
-                Err(_) => Self::Invalid,
-            };
-        }
-        if value.get("params").is_some_and(Value::is_object)
-            && let Ok(request) = Request::<Initialize, Params>::deserialize(value)
-        {
-            let discovery = Version::deserialize(Value::String(request.params.version))
+    }
+
+    pub fn request<'de>(input: impl serde::Deserializer<'de> + Copy, object_params: bool) -> Self {
+        if object_params && let Ok(request) = Request::<N, Initialize, Params>::deserialize(input) {
+            let version = serde::de::value::StringDeserializer::<serde::de::value::Error>::new(
+                request.params.version,
+            );
+            let discovery = Version::deserialize(version)
                 .map(|_| ())
                 .map_err(|_| ErrorKind::UnsupportedVersion);
             return Self::Request {
@@ -90,7 +86,7 @@ impl Frame {
                 discovery,
             };
         }
-        match Request::<String, Option<serde::de::IgnoredAny>>::deserialize(value) {
+        match Request::<N, String, Option<serde::de::IgnoredAny>>::deserialize(input) {
             Ok(request) => {
                 let kind = match Initialize::try_from(request.method) {
                     Ok(_) => ErrorKind::InvalidParams,
@@ -106,24 +102,29 @@ impl Frame {
     }
 }
 
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
-enum Door {
-    #[serde(rename = "two-way")]
-    TwoWay,
+wire_strings! {
+    #[derive(Serialize)]
+    enum Door { TwoWay = "two-way" }
 }
 
 #[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "{T}Payload"))]
-struct Payload<T> {
-    structured: T,
-    #[cfg_attr(test, schemars(length(min = 1, max = 512)))]
-    summary: &'static str,
-    door: Door,
+struct Summary(&'static str);
+
+impl Summary {
+    const LIMIT: usize = 512;
+    const fn new(text: &'static str) -> Self {
+        assert!(!text.is_empty() && text.len() <= Self::LIMIT);
+        Self(text)
+    }
+}
+
+wire_object! {
+    #[derive(Serialize)]
+    struct Payload<T> { structured: T, summary: Summary, door: Door }
 }
 
 impl<T> Payload<T> {
-    fn new(structured: T, summary: &'static str) -> Self {
+    fn new(structured: T, summary: Summary) -> Self {
         Self {
             structured,
             summary,
@@ -132,82 +133,74 @@ impl<T> Payload<T> {
     }
 }
 
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "success", extend("not" = {"required":["error"]})))]
-struct Success {
-    jsonrpc: Rpc,
-    id: Id,
-    result: Payload<Discovery>,
+wire_object! {
+    #[derive(Serialize)]
+    struct Success<N> { jsonrpc: Rpc, id: Id<N>, result: Payload<Discovery> }
 }
 
 const SUPPORTED: &str = "The coordinator supports WCP 0.1.";
 
-pub fn success(id: Id, discovery: Discovery) -> impl Serialize {
+pub fn success<N: Serialize>(id: Id<N>, discovery: Discovery) -> impl Serialize {
     Success {
         jsonrpc: Rpc::Value,
         id,
-        result: Payload::new(discovery, SUPPORTED),
+        result: Payload::new(discovery, const { Summary::new(SUPPORTED) }),
     }
 }
 
 #[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
-#[serde(deny_unknown_fields)]
 struct Empty {}
 
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
-struct Supported {
-    #[serde(rename = "protocolVersion")]
-    version: Version,
+wire_object! {
+    #[derive(Serialize)]
+    struct Supported { version as "protocolVersion": Version }
 }
 
-struct Code<const N: i32>;
+pub(super) struct FixedInteger<const N: i32>;
 
-impl<const N: i32> Serialize for Code<N> {
+impl<const N: i32> Serialize for FixedInteger<N> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_i32(N)
     }
 }
 
-#[cfg(test)]
-impl<const N: i32> schemars::JsonSchema for Code<N> {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        format!("Code{N}").into()
-    }
-
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({ "const": N })
-    }
+wire_object! {
+    #[derive(Serialize)]
+    struct ErrorFields<C, T> { code: C, data: Payload<T> }
 }
 
 macro_rules! errors {
-    ($( $kind:ident($code:literal, $message:literal, $summary:expr, $ty:ty, $details:expr) ),+ $(,)?) => {
+    ($tag:literal, $( $kind:ident($code:literal, $message:literal, $summary:expr, $ty:ty, $details:expr) ),+ $(,)?) => {
         pub enum ErrorKind { $( $kind ),+ }
 
         #[derive(Serialize)]
-        #[cfg_attr(test, derive(schemars::JsonSchema))]
-        #[serde(tag = "message")]
+        #[serde(tag = $tag)]
         enum RpcError {
             $( #[serde(rename = $message)]
-            $kind { code: Code<$code>, data: Payload<$ty> } ),+
+            $kind(ErrorFields<FixedInteger<$code>, $ty>) ),+
         }
 
         impl ErrorKind {
             fn body(self) -> RpcError {
                 match self {
-                    $( Self::$kind => RpcError::$kind { code: Code, data: Payload::new($details, $summary) } ),+
+                    $( Self::$kind => RpcError::$kind(ErrorFields { code: FixedInteger, data: Payload::new($details, const { Summary::new($summary) }) }) ),+
                 }
+            }
+        }
+
+        #[cfg(test)]
+        impl crate::wcp::schema::Shape for RpcError {
+            fn schema() -> serde_json::Value {
+                serde_json::json!({"oneOf": [$(
+                    schemas::tagged(ErrorFields::<FixedInteger<$code>, $ty>::schema(), $tag, $message)
+                ),+]})
             }
         }
     };
 }
 
 errors! {
+    "message",
     Parse(-32700, "PARSE_ERROR", "Expected a JSON request.", Empty, Empty {}),
     InvalidRequest(-32600, "INVALID_REQUEST", "Expected a JSON-RPC 2.0 request.", Empty, Empty {}),
     MethodNotFound(-32601, "METHOD_NOT_FOUND", "Unknown WCP method.", Empty, Empty {}),
@@ -216,15 +209,12 @@ errors! {
     UnsupportedVersion(-32004, "UNSUPPORTED_VERSION", SUPPORTED, Supported, Supported {version: Version::V01}),
 }
 
-#[derive(Serialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "failure", extend("not" = {"required":["result"]})))]
-struct Failure {
-    jsonrpc: Rpc,
-    id: Id,
-    error: RpcError,
+wire_object! {
+    #[derive(Serialize)]
+    struct Failure<N> { jsonrpc: Rpc, id: Id<N>, error: RpcError }
 }
 
-pub fn failure(id: Id, kind: ErrorKind) -> impl Serialize {
+pub fn failure<N: Serialize>(id: Id<N>, kind: ErrorKind) -> impl Serialize {
     Failure {
         jsonrpc: Rpc::Value,
         id,
@@ -233,74 +223,10 @@ pub fn failure(id: Id, kind: ErrorKind) -> impl Serialize {
 }
 
 #[cfg(test)]
-pub(super) fn schema() -> Value {
-    use schemars::generate::{Contract, SchemaSettings};
-    let mut settings = SchemaSettings::draft2020_12();
-    settings.contract = Contract::Serialize;
-    let mut generator = settings.into_generator();
-    let frames = [
-        generator.subschema_for::<Request<Initialize, Params>>(),
-        generator.subschema_for::<Notification>(),
-        generator.subschema_for::<Success>(),
-        generator.subschema_for::<Failure>(),
-    ];
-    let error_data = <Payload<serde_json::Map<String, Value>> as schemars::JsonSchema>::json_schema(
-        &mut generator,
-    );
-    generator
-        .definitions_mut()
-        .insert("errorData".into(), error_data.into());
-    serde_json::json!({
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "Workspace Coordination Protocol 0.1",
-        "oneOf": frames,
-        "$defs": generator.definitions(),
-    })
-}
+use crate::wcp::schema::Shape;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
+mod schemas;
 
-    #[test]
-    fn request_extensions_and_explicit_null_ids_survive_discovery() {
-        for id in [Value::Null, json!(u64::MAX), json!(-2.5), json!("client")] {
-            let input = json!({"id":id, "jsonrpc":"2.0", "method":"wcp/initialize", "extra":true,
-                "params":{"protocolVersion":"0.1", "extra":[]}
-            });
-            let Frame::Request {
-                id: parsed,
-                discovery: Ok(()),
-            } = Frame::parse(&input)
-            else {
-                panic!("expected discovery request for {input}");
-            };
-            assert_eq!(serde_json::to_value(parsed).unwrap(), id);
-        }
-    }
-
-    #[test]
-    fn malformed_params_do_not_hide_the_method_or_turn_an_id_into_a_notification() {
-        let mut input = json!({"jsonrpc":"2.0", "method":"future", "params":["0.1"]});
-        assert!(matches!(Frame::parse(&input), Frame::Notification));
-        input["id"] = json!(false);
-        assert!(matches!(Frame::parse(&input), Frame::Invalid));
-        input["id"] = Value::Null;
-        assert!(matches!(
-            Frame::parse(&input),
-            Frame::Request {
-                discovery: Err(ErrorKind::MethodNotFound),
-                ..
-            }
-        ));
-        input["method"] = json!("wcp/initialize");
-        assert!(matches!(
-            Frame::parse(&input),
-            Frame::Request {
-                discovery: Err(ErrorKind::InvalidParams),
-                ..
-            }
-        ));
-    }
-}
+#[cfg(test)]
+pub(super) use schemas::schema;
