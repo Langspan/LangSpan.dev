@@ -15,7 +15,6 @@ flowchart LR
     Local["Coordinator and state"] -->|"default: nothing"| None["No network"]
     Local -.->|"remote enable"| Remote["Your Git remote"]
     Cmd["land, ship, promote"] -->|"commands you run"| Remote
-    Dash["dashboard"] -.->|"GitHub data on"| GH["GitHub API via gh"]
 ```
 
 *Figure 1. Data leaves only through your own Git remote or your own `gh`, and
@@ -32,8 +31,6 @@ paths are off by default.*
 | Landing and shipping | Never automatic | `langspan land`, `ship`, `catch-up`, `integrate check` | Git fetches and pushes of your commits, without force | Your Git remote, with Git's own sign-in | Don't run the command; `land` is a dry run without `--apply` in its `--onto` form |
 | Promotion | Never automatic | `langspan promote` | Opens or updates one pull request: title, and a body listing the landed commits' IDs and subjects; `--merge` asks GitHub to merge | GitHub, through your signed-in `gh` | `promote --dry-run` prints the title and body and sends nothing |
 | Issue closing | A `close_issue` command in `.langspan/land.json` | After a landing pushes | Whatever that command sends, such as `gh issue close` | Wherever the command goes | Remove `close_issue` |
-| Dashboard GitHub data | `git config langspan.dashboardGithub true` | While the Value view is open, at most every 10 minutes | Read-only `gh api --method GET` requests for CI runs, issues and pull requests | GitHub, through your `gh` | `git config --unset langspan.dashboardGithub` |
-| Dashboard listener | Never off loopback without `--allow-network` | `langspan dashboard` | The read-only page and its API, to whoever holds the URL's token | `127.0.0.1` unless you pass `--allow-network` | Stop the command |
 | Automatic checks | `langspan check auto WORKSPACE --name NAME -- COMMAND` | After a session's batch of writes | Whatever your command sends | Wherever your command goes | `check auto WORKSPACE --off` |
 
 The `langspan` binary makes no network request of its own: it reaches the
@@ -76,4 +73,3 @@ ref, so don't turn sharing on for a public repository.
   every sharing option.
 - [Security model](../security/threat-model.md): trust boundaries and threats
   for each path.
-- [The Value view](../concepts/value-view.md): the dashboard's GitHub data.

@@ -15,8 +15,8 @@ binary or page, as well as its tests.
 
 [`feature-map.json`](feature-map.json) is the source; this page is generated
 from it by `bash scripts/gate-checks.sh gen-docs`. `tests/tool_count_in_docs.rs` fails
-when a `langspan` command, a section of the Live terminal or a view of the web
-dashboard has no feature, or when a path the map names doesn't exist. To add a
+when a `langspan` command or a section of the Live terminal has no feature,
+or when a path the map names doesn't exist. To add a
 feature, add it to the JSON file under the area a user would look in, then run
 the generator.
 
@@ -35,7 +35,7 @@ A status says how far a feature has gone:
 | [Swarms](#swarms) | 7 | 2 | 2 | 3 |
 | [Live workspace](#live-workspace) | 8 | 7 | 1 | 0 |
 | [Verified delivery](#verified-delivery) | 8 | 8 | 0 | 0 |
-| [Product value](#product-value) | 10 | 8 | 0 | 2 |
+| [Product value](#product-value) | 7 | 5 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
 ## Getting started
@@ -271,7 +271,7 @@ Get related work to each agent before its next affected decision, and stop confl
 `remote-sharing`: Publish this workspace's work summary to teammates through the Git remote and receive theirs, without pushing source.
 
 - **Status:** released
-- **Where you meet it:** `langspan remote enable|disable|outbox|sent WORKSPACE`, teammates in briefings and on the dashboard
+- **Where you meet it:** `langspan remote enable|disable|outbox|sent WORKSPACE`, teammates in briefings
 - **Code:** `src/git/remote.rs`, `crates/langspan-core/src/remote.rs`
 - **Docs:** [docs/usage/share-context-through-a-git-remote.md](usage/share-context-through-a-git-remote.md)
 - **Tests:** `tests/remote.rs`, `tests/remote_backoff.rs`
@@ -421,10 +421,10 @@ See what every agent is doing now, what needs you, and inspect any of it.
 `lanes`: Each session's recent work on one row of time: edits, reads, commands, held writes and messages.
 
 - **Status:** released
-- **Where you meet it:** Live terminal: Lanes (`5`), the dashboard's Live view canvas
-- **Code:** `src/cli/live/lanes.rs`, `src/dashboard/dashboard-live-view.js`
-- **Docs:** [docs/usage/the-live-dashboard.md#live](usage/the-live-dashboard.md#live)
-- **Tests:** `src/cli/live/tests.rs`, `tests/live-view-render.test.mjs`
+- **Where you meet it:** Live terminal: Lanes (`5`)
+- **Code:** `src/cli/live/lanes.rs`
+- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
+- **Tests:** `src/cli/live/tests.rs`
 - **Verify:** in langspan live press 5; each session has one row
 
 ### Inspector
@@ -451,14 +451,14 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 ### Web dashboard
 
-`web-dashboard`: A read-only page of every agent on this machine and every teammate heard from, served on loopback with an access token.
+`web-dashboard`: The HTTP server and browser dashboard are retired; `langspan dashboard` points to `langspan` in the terminal, and scripts use `langspan status --json`, `langspan watch --ndjson`, or MCP `langspan_events`.
 
 - **Status:** released
-- **Where you meet it:** `langspan dashboard --open`, dashboard: Live view, `W` in the Live terminal's key help, `GET /api/events`
-- **Code:** `src/dashboard.rs`, `src/dashboard`, `src/dashboard/dashboard.html`, `src/dashboard/dashboard-live.js`, `src/dashboard/dashboard-live-view.js`
+- **Where you meet it:** `langspan dashboard`
+- **Code:** `src/dashboard.rs`, `src/cli/serve.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md](usage/the-live-dashboard.md)
-- **Tests:** `tests/dashboard.rs`, `tests/dashboard_page.rs`, `tests/live_view.rs`, `tests/live-view-model.test.mjs`
-- **Verify:** node scripts/dashboard-browser-check.mjs --browser PATH checks the page at five widths in both themes
+- **Tests:** `tests/cli_golden.rs`, `tests/status_line.rs`
+- **Verify:** langspan dashboard prints a pointer to langspan and exits 0
 
 ### Status and workspaces
 
@@ -577,39 +577,6 @@ Commit only your own lines, check the exact tree, and land and release only what
 ## Product value
 
 Measure throughput, rework and cost, and keep the delivery evidence.
-
-### Value view
-
-`value-view`: What each release delivered, DORA's four keys, the work mix, the backlog, what LangSpan did between agents and the landing queue.
-
-- **Status:** released
-- **Where you meet it:** dashboard: Value view, `GET /api/value`
-- **Code:** `src/person/value/mod.rs`, `src/person/value`, `src/dashboard/dashboard-value.js`, `src/dashboard/dashboard-value-view.js`
-- **Docs:** [docs/concepts/value-view.md](concepts/value-view.md), [docs/usage/the-live-dashboard.md#value](usage/the-live-dashboard.md#value), [docs/usage/value-first-delivery.md](usage/value-first-delivery.md)
-- **Tests:** `tests/dashboard_value.rs`, `tests/value-view.test.mjs`
-- **Verify:** curl -H "X-LangSpan-Token: TOKEN" http://127.0.0.1:7311/api/value returns version 1 figures
-
-### Moments and scoreboard
-
-`moments`: Scenes of what coordination did, and a scoreboard whose counts name where they came from.
-
-- **Status:** released
-- **Where you meet it:** dashboard: Moments view
-- **Code:** `src/dashboard/dashboard-moments.js`, `src/dashboard/dashboard-moments-view.js`
-- **Docs:** [docs/usage/the-live-dashboard.md#moments](usage/the-live-dashboard.md#moments)
-- **Tests:** `tests/moments.test.mjs`, `tests/moments_landed.rs`
-- **Verify:** langspan dashboard --open, then the Moments button; Left and Right move between scenes
-
-### Benchmark replay
-
-`benchmark-replay`: Two recorded benchmark runs of one task, worktrees only against LangSpan, side by side.
-
-- **Status:** released
-- **Where you meet it:** `langspan dashboard --replay DIR`, dashboard: Replay view
-- **Code:** `src/dashboard/replay.rs`, `src/dashboard/dashboard-replay.js`, `src/dashboard/dashboard-replay-view.js`
-- **Docs:** [docs/usage/the-live-dashboard.md#replay](usage/the-live-dashboard.md#replay), [benchmarks/coordination/README.md](../benchmarks/coordination/README.md)
-- **Tests:** `tests/dashboard_replay.rs`, `tests/replay.test.mjs`, `tests/replay-view.test.mjs`
-- **Verify:** langspan dashboard --replay DIR --open shows the Replay button
 
 ### Coordination report
 

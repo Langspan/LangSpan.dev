@@ -21,9 +21,8 @@ Retried and let through: 3 (the same session was admitted on the same files afte
 A refusal is not proof of avoided rework.
 ```
 
-Without `--month YYYY-MM`, it counts the current local month. The local page
-(`langspan dashboard`) shows the same count for the current month, and its
-`/api/state` view carries it as `refusals_this_month`.
+Run `langspan count` for the current local month or `langspan count --json`
+to read the total from the `refusals` field.
 
 ## How refusals are counted
 
@@ -82,9 +81,9 @@ landing has no admission and is never counted there.
 
 | Case | Result |
 | --- | --- |
-| `truncated: true` | The line in `today` and on the local page ends with "(truncated: counted from the newest 20000 refusal records only)". |
+| `truncated: true` | The line in `today` ends with "(truncated: counted from the newest 20000 refusal records only)". |
 | `retained_since_ms` present | The line says "(incomplete: retention removed the records from before ...)". The refusals of that part are gone, so the total is not the month's complete count. |
-| A local day start could not be read from the time zone rules | No count is shown: `count` exits 1, and `today` and the local page say the count could not be read. |
+| A local day start could not be read from the time zone rules | No count is shown: `count` exits 1, and `today` says the count could not be read. |
 | The daemon is down | `count` exits 1 with "coordination unavailable"; no earlier figure is kept or shown. |
 
 ## Check that it worked

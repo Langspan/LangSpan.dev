@@ -3,7 +3,7 @@
 **For:** anyone who wants the mental model before using LangSpan or reading
 its reference.
 **Covers:** the parts of LangSpan, what happens on one hook call, and where the
-CLI, the MCP tools and the dashboard fit.
+CLI, the MCP tools and the terminal Live view fit.
 **Before you start:** no setup needed. To see the flow on your machine, run
 `langspan demo` ([quickstart](../quickstart.md)).
 
@@ -34,10 +34,10 @@ flowchart LR
     Coord -->|"briefing, refusal or notice"| Hook
     CLI["langspan CLI"] -->|"same operations"| Coord
     MCP["langspan mcp"] -->|"same operations"| Coord
-    Dash["langspan dashboard"] -->|"read-only queries"| Coord
+    Live["langspan live"] -->|"reads activity"| Coord
 ```
 
-*Figure 1. Hooks, the CLI, the MCP server and the dashboard all call the same
+*Figure 1. Hooks, the CLI, the MCP server and the Live view all call the same
 coordinator, which is the only writer of the state.*
 
 | Part | Runs as | Does |
@@ -47,7 +47,7 @@ coordinator, which is the only writer of the state.*
 | State | A SQLite database in your state directory, by default `~/.local/state/langspan` | Records every change as an appended event. Current state is derived from the events. |
 | Git | Your own `git` | Supplies the facts about files and branches. LangSpan reads it with `--no-optional-locks` and changes your branch or index only through a command you run, such as `langspan commit --mine`. |
 | CLI and MCP | `langspan COMMAND` and `langspan mcp` | Offer the same operations to you and to agents that call tools. |
-| Dashboard | `langspan dashboard` | Serves a read-only page on loopback of every session, file and held write. |
+| Live view | `langspan live` | Shows sessions, file activity and held writes in the terminal. |
 
 ## One hook call
 
