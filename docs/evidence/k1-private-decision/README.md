@@ -104,7 +104,7 @@ counts are read from the same records.
 
 ## Command checks that cite this file
 
-Six README sentences in `docs/claims.json` use `results.md` as their evidence
+Nine README sentences in `docs/claims.json` use `results.md` as their evidence
 path. The study above did not measure those sentences. The claims check
 requires each reproduce command to appear in this README, and generated docs
 already read this results file. Each command is that sentence's check. It
@@ -159,7 +159,22 @@ both prevention banners.
 cargo nextest run -p langspan --test tui_matrix -E 'test(the_committed_recording_matches_the_story) | test(record_demo) | test(story_conflict_beats_show_their_banner_on_the_map)'
 ```
 
-On 14 December 2026 each command exited 0. The watch, status-summary and shell-statusline tests start the coordinator from the `langspan` binary that run built. The verb tests do the same. The install test writes a spare home and does not start a coordinator. The protocol-link test reads `docs/wcp.md`. On 15 December 2026 the recording command also exited 0; it draws frames in memory and starts no coordinator.
+`readme-four-part-story` checks that the README opens with the story line,
+that each part links a section, and that those sections' sentences have
+claim entries.
+
+```text
+cargo nextest run -p langspan --test public_claims -E 'test(readme_opens_with_the_four_part_story) | test(readme_headless_sentences_have_claim_entries)'
+```
+
+`readme-mcp-and-wcp` negotiates `wcp/initialize` and drives sessions, leases,
+handoffs and notifications between sessions over local IPC and stdio.
+
+```text
+cargo nextest run -p langspan --test wcp_jsonrpc -E 'test(wcp_initialize_negotiates_version_and_live_capabilities_over_ipc_and_stdio) | test(wcp_namespaces_errors_and_notifications_work_over_ipc)'
+```
+
+On 14 December 2026 each command exited 0. The watch, status-summary and shell-statusline tests start the coordinator from the `langspan` binary that run built. The verb tests do the same. The install test writes a spare home and does not start a coordinator. The protocol-link test reads `docs/wcp.md`. On 15 December 2026 the recording command also exited 0; it draws frames in memory and starts no coordinator. The same day the four-part story command exited 0 reading the README and `docs/claims.json`, and the MCP and WCP command exited 0 against a coordinator started from the built binary.
 
 | Sentence | Nextest run | Result |
 | --- | --- | --- |
@@ -170,3 +185,5 @@ On 14 December 2026 each command exited 0. The watch, status-summary and shell-s
 | `readme-shell-statusline` | `56c9452f-d0bc-4cd2-af50-a28153052650` | 1 passed |
 | `readme-powered-by-wcp` | `9e985aa3-470b-4940-b09a-c0b592b43251` | 1 passed |
 | `readme-story-recording` | `6768835c-7f5e-46ae-b7cb-0e9d86dc6eaf` | 3 passed |
+| `readme-four-part-story` | `a1ba1cf8-02cd-43b7-aeaa-cb84e9c88ae0` | 2 passed |
+| `readme-mcp-and-wcp` | `80ee9be5-47b5-43f1-ab10-c0515023930c` | 2 passed |

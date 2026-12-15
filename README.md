@@ -6,7 +6,11 @@
 
 **The shipping layer for AI coding agents.**
 
-LangSpan helps developers take a task from parallel edits in one checkout to a combined change ready for review. Give a lead agent the task. LangSpan tells agents when a peer changes code they use, shows you which pane needs a decision, and checks their work together before it lands. You keep your agents, Git, CI, and release process.
+[One TUI](#follow-the-work-in-the-terminal); also [fully headless](#run-it-headless); also [a status bar in your own harness](#a-status-bar-in-your-harness); all powered by [WCP](docs/wcp.md).
+
+MCP connects agents to tools; WCP connects agents to each other.
+
+Give a lead agent a task; its agents edit one checkout in parallel. LangSpan tells each agent when a peer changes code it uses, shows which pane needs you, and checks the combined work before it lands. You keep your agents, Git, CI and release process.
 
 <img alt="LangSpan's terminal screen: four agents work, one waits for a file and one pauses on a breaking change until the edit is ready" src="docs/assets/recordings/story.gif" width="640">
 
@@ -56,7 +60,7 @@ A swarm holds a lead and up to three other agents. If setup needs attention, `la
 
 Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm).
 
-The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) names that screen. For scripts, use `langspan status --json` or `langspan watch --ndjson`.
+The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) names that screen.
 
 ## What we've measured
 
@@ -84,7 +88,7 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 - **Checks and landing.** Your check must pass on the exact combined tree. The repository’s GitHub hook checks bot issue, pull request, comment and review bodies before publication. [Checks and landing](docs/usage/checks-and-landing.md)
 - **Protection against conflicting edits.** Supported hooks hold a stale or overlapping write and tell the agent what to reread.
 - **Notices about dependent code.** A local source index alerts related sessions when function signatures, names or references change. It matches names, not resolved types.
-- **Session-owned lines.** `langspan check --mine -- COMMAND...` checks your session’s lines. `langspan commit --mine` commits them. `langspan ship BRANCH COMMIT... --pr` pushes those commits and opens or updates a GitHub pull request without touching the shared checkout.
+- **Session-owned lines.** `langspan check --mine -- COMMAND...` (not yet released) checks your session’s lines. `langspan commit --mine` commits them. `langspan ship BRANCH COMMIT... --pr` pushes those commits and opens or updates a GitHub pull request without touching the shared checkout.
 - **Promotion toward release.** `langspan promote` prepares a tested snapshot for the default branch. Your deployment system handles production.
 - **Briefings and messages.** Agents learn about related uncommitted work, and `langspan message --to-path` or `--to-symbol` delivers relevant handoffs.
 - **Reusable tools and task skills.** Look up a checked example of a similar task. Claude Code gets skills for landing, recovery and its own commits. [Worked examples](docs/usage/checks-and-landing.md#worked-examples-from-finished-checked-tasks) · [Installed guidance](docs/usage/connect-a-native-agent.md#the-langspan-skill)
@@ -143,7 +147,7 @@ One checkout is the default ([ADR 0046](docs/adr/0046-shared-checkout-by-default
 - [Concepts](docs/concepts/how-langspan-works.md): the shared checkout, landing and message delivery
 - [Common tasks](docs/common-tasks.md) and [troubleshooting](docs/troubleshooting.md)
 - [Command reference](docs/reference/cli.md) and [MCP tools](docs/usage/mcp.md): every command and tool
-- [Workspace Coordination Protocol](docs/wcp.md): `langspan mcp --tools wcp` connects agents to each other inside a shared workspace.
+- [Workspace Coordination Protocol](docs/wcp.md): the [v0.1 specification](spec/wcp/v0.1/spec.md); `langspan mcp --tools wcp` and `langspan wcp` are not yet released
 - [What leaves your machine](docs/reference/what-leaves-your-machine.md), the [security model](docs/security/threat-model.md) and the [coordination benchmark](benchmarks/coordination/README.md)
 
 ## Contributing
