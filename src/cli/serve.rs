@@ -19,14 +19,9 @@ pub(crate) async fn wcp(
     options: &BTreeMap<String, String>,
 ) -> Result<u8, langspan::Error> {
     no_unused_options(options)?;
-    tokio::task::spawn_blocking(move || {
-        langspan::daemon::serve_wcp_stdio(
-            &state_dir,
-            std::io::stdin().lock(),
-            std::io::stdout().lock(),
-        )
-    })
-    .await??;
+    let input = tokio::io::BufReader::new(tokio::io::stdin());
+    let output = tokio::io::stdout();
+    langspan::daemon::serve_wcp_stdio(&state_dir, input, output).await?;
     Ok(0)
 }
 

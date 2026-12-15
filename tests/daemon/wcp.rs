@@ -85,7 +85,7 @@ fn initialize_reports_the_running_daemons_capabilities() {
 }
 
 #[test]
-fn oversized_reply_returns_a_bounded_invalid_request_frame() {
+fn oversized_reply_returns_a_bounded_budget_refusal() {
     let mut fixture = Fixture::new();
     fixture.start();
     let mut frame = json!({"jsonrpc":"2.0","method":"wcp/initialize","id":"",
@@ -98,8 +98,8 @@ fn oversized_reply_returns_a_bounded_invalid_request_frame() {
     let reply: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(reply["jsonrpc"], "2.0");
     assert_eq!(reply.get("id"), Some(&Value::Null));
-    assert_eq!(reply["error"]["code"], -32600);
-    assert_eq!(reply["error"]["message"], "INVALID_REQUEST");
+    assert_eq!(reply["error"]["code"], -32002);
+    assert_eq!(reply["error"]["message"], "BUDGET_EXCEEDED");
 }
 
 #[test]

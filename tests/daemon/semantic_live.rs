@@ -168,7 +168,7 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
         )
         .outcome;
     assert!(
-        matches!(&summary, Outcome::StateSummary { summary } if (summary.active, summary.waiting) == (1, 1)),
+        matches!(&summary, Outcome::StateSummary { summary, .. } if (summary.active, summary.waiting) == (1, 1)),
         "{summary:?}"
     );
     let bar = status_bar(&f, &root, &home);
