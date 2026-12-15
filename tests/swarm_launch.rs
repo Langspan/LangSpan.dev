@@ -26,6 +26,8 @@ mod end;
 mod interruption;
 #[path = "swarm_launch/lead.rs"]
 mod lead;
+#[path = "swarm_launch/menu.rs"]
+mod menu;
 #[path = "swarm_launch/start_order.rs"]
 mod start_order;
 #[path = "swarm_launch/stop.rs"]

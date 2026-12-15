@@ -35,6 +35,22 @@ fn inspected(view: &View) -> String {
 }
 
 #[test]
+fn setup_shortcut_launches_bare_langspan_with_the_live_state_directory() {
+    let mut view = View::default();
+    press(&mut view, KeyCode::Char('?'));
+    assert!(press(&mut view, KeyCode::Char('S')));
+    let mut command = Command::new("langspan");
+    let state = Path::new("live-state");
+    view.destination.unwrap().configure(&mut command, state);
+    assert_eq!(command.get_args().len(), 0);
+    assert!(
+        command.get_envs().any(|(key, value)| {
+            key == "LANGSPAN_STATE_DIR" && value == Some(state.as_os_str())
+        })
+    );
+}
+
+#[test]
 fn home_at_40_columns_wraps_the_tagline_without_truncating_words() {
     let mut view = View::default();
     view.update(Err(

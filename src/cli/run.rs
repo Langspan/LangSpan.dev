@@ -86,22 +86,19 @@ fn setup_command(
         );
     }
     if options.remove("--interactive").is_some() {
-        use std::io::IsTerminal;
-        let home = options.remove("--home");
+        options.remove("--home");
         no_unused_options(options)?;
-        if json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-            return Err(
-                "Interactive setup needs a terminal. Run langspan setup for a plain preview."
-                    .into(),
-            );
+        if json {
+            return Err("--json is not valid for interactive setup".into());
         }
-        return langspan::cli::setup::guide::interactive(home.as_ref(), false);
+        println!("For TUI onboarding, run `langspan` in a terminal.");
+        return Ok(0);
     }
     setup(options, json)
 }
 
 fn open_workspace(home: Option<&String>) -> Result<u8, langspan::Error> {
-    langspan::cli::setup::guide::interactive(home, true)
+    langspan::cli::setup::open_workspace(home)
 }
 
 fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
@@ -122,6 +119,10 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         && std::io::stdout().is_terminal()
         && (input.is_empty() || matches!(input, [flag, _] if flag == "--home"))
     {
+        if std::env::var_os("TERM").is_some_and(|term| term.is_empty() || term == "dumb") {
+            print!("{HELP}");
+            return Ok(Some(0));
+        }
         return open_workspace(input.get(1)).map(Some);
     }
     if input.is_empty() || input.iter().any(|v| v == "--help" || v == "-h") {
@@ -129,7 +130,7 @@ fn entry(input: &[String]) -> Result<Option<u8>, langspan::Error> {
         return Ok(Some(0));
     }
     if input == ["setup", "repository"] {
-        return langspan::cli::setup::guide::setup_repository().map(Some);
+        return langspan::cli::setup::setup_repository().map(Some);
     }
     if input == ["--version"] {
         println!("langspan {}", env!("CARGO_PKG_VERSION"));

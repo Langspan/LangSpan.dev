@@ -14,7 +14,7 @@ To install LangSpan and choose which agents to connect:
 npm install -g langspan && langspan
 ```
 
-In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding when nothing is set up; without a terminal, it prints help. `langspan setup --interactive` opens the guide again.
+In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding when nothing is set up; without a terminal, it prints help. `langspan setup --interactive` prints how to open TUI onboarding.
 
 ## What the package does
 

@@ -108,9 +108,7 @@ impl Destination {
         match self {
             Self::Start(choice) => start::command(command, state, &choice),
             Self::Setup => {
-                command
-                    .env("LANGSPAN_STATE_DIR", state)
-                    .args(["setup", "--interactive"]);
+                command.env("LANGSPAN_STATE_DIR", state);
             }
             Self::Web => {
                 command
