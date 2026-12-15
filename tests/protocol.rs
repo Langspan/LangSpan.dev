@@ -53,6 +53,30 @@ fn inferred_wait_source_reaches_granted_writers_and_event_readers() {
 }
 
 #[test]
+fn dashboard_semantic_refusal_reaches_only_semantic_status_readers() {
+    let original: Response =
+        serde_json::from_slice(include_bytes!("../fixtures/dashboard-outcome-v10.json")).unwrap();
+    let mut wire = serde_json::to_value(&original).unwrap();
+    wire["outcome"]["dashboard"]["denials"]["conflicts"][0]["semantic"] = serde_json::json!({
+        "symbol": "Clock", "holderScope": "api.rs", "retry_after_ms": 80,
+        "edge": {"relation": "uses", "symbol": "Clock", "hops": 1}
+    });
+    let page: Response = serde_json::from_value(wire.clone()).unwrap();
+    let current = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["semantic_status".into()]));
+    let sent: serde_json::Value =
+        serde_json::from_slice(&encode_with(current, None, &page).unwrap()).unwrap();
+    assert_eq!(
+        sent["outcome"]["dashboard"]["denials"]["conflicts"][0]["semantic"],
+        wire["outcome"]["dashboard"]["denials"]["conflicts"][0]["semantic"]
+    );
+    let legacy = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["swarms".into()]));
+    assert_eq!(
+        encode_with(legacy, None, &page).unwrap(),
+        encode_with(legacy, None, &original).unwrap()
+    );
+}
+
+#[test]
 fn swarm_attach_with_join_event_downgrades_for_a_swarms_only_daemon() {
     let released = include_bytes!("../fixtures/swarm-attach-command-v10.json");
     let mut request: Request = serde_json::from_slice(released).unwrap();

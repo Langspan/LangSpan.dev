@@ -184,6 +184,133 @@ fn semantic_conflict_resolves_both_endpoints_by_session() {
 }
 
 #[test]
+fn live_refresh_draws_a_daemon_semantic_refusal_and_clears_it_on_release() {
+    use langspan_core::{AgentRow, AgentState, Dashboard, EditRow, StateSummary, WorkspaceRow};
+    let wire = include_bytes!("../../../fixtures/dashboard-outcome-v10.json");
+    let Outcome::Dashboard { dashboard } =
+        serde_json::from_slice::<crate::protocol::Response>(wire)
+            .expect("dashboard fixture")
+            .outcome
+    else {
+        panic!("dashboard fixture");
+    };
+    let mut dash = Dashboard {
+        swarms: Vec::new(),
+        push_turns: Vec::new(),
+        checks: Vec::new(),
+        interface_changes: Vec::new(),
+        collisions: Default::default(),
+        ..dashboard
+    };
+    dash.workspaces = vec![WorkspaceRow {
+        workspace_id: "w1".into(),
+        group: None,
+        root: "/tmp/repo".into(),
+        branch_ref: Some("main".into()),
+        sessions: 2,
+        scan_failure: None,
+        publishing: None,
+        teammates: 0,
+        coverage: None,
+    }];
+    dash.agents = [
+        ("claude-code", AgentState::Editing),
+        ("codex", AgentState::Active),
+    ]
+    .into_iter()
+    .zip(SESSIONS)
+    .map(|((host, state), sid)| AgentRow {
+        id: None,
+        group: None,
+        local: true,
+        machine: None,
+        host: host.into(),
+        session: sid.rsplit('.').next().unwrap_or(sid).into(),
+        session_id: Some(sid.into()),
+        workspace_id: "w1".into(),
+        branch_ref: Some("main".into()),
+        task: None,
+        intent: None,
+        editing: Vec::new(),
+        recent: Vec::new(),
+        more_files: 0,
+        state,
+        liveness: None,
+        active_age_ms: Some(60_000),
+        heard_age_ms: None,
+        adopted_by: None,
+        adopted: Vec::new(),
+    })
+    .collect();
+    dash.editing = vec![EditRow {
+        workspace_id: "w1".into(),
+        path: "core/clock.rs".into(),
+        session_id: SESSIONS[0].into(),
+        expires_in_ms: 30_000,
+        base_unknown: false,
+    }];
+    dash.denials = serde_json::from_value(serde_json::json!({
+        "conflicts": [{
+            "session_id": SESSIONS[1], "paths": ["cli/status.rs"], "more_paths": 0,
+            "holders": [SESSIONS[0]], "age_ms": null,
+            "semantic": {
+                "symbol": "UnixMs", "holderScope": "core/clock.rs", "retry_after_ms": 950,
+                "edge": {"relation": "uses", "symbol": "UnixMs", "hops": 1}
+            }
+        }],
+        "more_conflicts": false, "stale_refusals": [], "more_stale_refusals": false, "window": 5000
+    }))
+    .expect("denials");
+    let daemon = StateSummary {
+        active: 2,
+        total: 2,
+        ..StateSummary::default()
+    };
+    let refresh =
+        |dash: &langspan_core::Dashboard| Some(super::snapshot("/tmp/repo", daemon.clone(), dash));
+    let mut app = App::workspace_live(refresh(&dash));
+    app.layout = 1;
+    assert_eq!(app.summary().collisions_avoided_today, 1);
+    for (width, height) in SIZES {
+        let rows = screen(&app, width, height);
+        let text = rows.join("\n");
+        assert!(rows[1].contains("1 working · 1 waiting"), "{}", rows[1]);
+        assert!(text.contains(EDGE), "{width}x{height}\n{text}");
+        assert!(text.contains("[● Claude Code] core/clock.rs"), "{text}");
+        assert_eq!(banner(&rows), BANNER, "{width}x{height}\n{text}");
+        let mut open = app.clone();
+        open.selection = open
+            .visible()
+            .iter()
+            .position(|&id| id == 1)
+            .expect("codex");
+        open.handle_key(KeyCode::Enter);
+        let drawer = screen(&open, width, height).join("\n");
+        for field in [
+            "relation        uses UnixMs · ● Claude Code",
+            "hops            1",
+            "retry_after_ms  950",
+            "error           SEMANTIC_CONFLICT · -32005",
+        ] {
+            assert!(drawer.contains(field), "{width}x{height} {field}\n{drawer}");
+        }
+        open.handle_key(KeyCode::PageDown);
+        open.handle_key(KeyCode::PageDown);
+        let scrolled = screen(&open, width, height).join("\n");
+        assert!(scrolled.contains("symbol          UnixMs"), "{scrolled}");
+    }
+    dash.editing.clear();
+    app.set_live(refresh(&dash));
+    for (width, height) in SIZES {
+        let rows = screen(&app, width, height);
+        let text = rows.join("\n");
+        assert!(!text.contains("──✗"), "{width}x{height}\n{text}");
+        assert_eq!(banner(&rows), "", "{width}x{height}\n{text}");
+        assert!(rows[1].contains("2 working · 0 waiting"), "{}", rows[1]);
+    }
+}
+
+#[test]
 fn semantic_conflict_keeps_a_pending_approval_in_needs_you() {
     let mut app = swarm();
     app.fixtures[0].workers[1].state = State::Hold;

@@ -340,6 +340,38 @@ fn semantic_holders_poll_follows_the_claim() {
 }
 
 #[test]
+fn dashboard_carries_the_semantic_refusal_for_the_live_map() {
+    let f = indexed_fixture(OPTIONS);
+    assert!(matches!(
+        f.call("holder", holder("Clock", ChangeKind::SignatureChange))
+            .outcome,
+        Outcome::Admitted { .. }
+    ));
+    let refused = f.call("caller", requester()).outcome;
+    let Outcome::SemanticConflict { retry_after_ms, .. } = refused else {
+        panic!("expected a semantic refusal, got {refused:?}");
+    };
+    let Outcome::Dashboard { dashboard } = f.call("dashboard", Command::Dashboard).outcome else {
+        panic!("expected the dashboard");
+    };
+    let denials = serde_json::to_value(&dashboard.denials).unwrap();
+    let rows = denials["conflicts"].as_array().cloned().unwrap_or_default();
+    assert!(
+        rows.iter().any(|row| row["session_id"] == "bob"
+            && row["holders"] == serde_json::json!(["alice"])
+            && row["paths"] == serde_json::json!(["caller.rs"])
+            && row["semantic"]
+                == serde_json::json!({
+                    "symbol": "Clock",
+                    "edge": {"relation": "uses", "symbol": "Clock", "hops": 1},
+                    "holderScope": "api.rs",
+                    "retry_after_ms": retry_after_ms,
+                })),
+        "{denials:#}"
+    );
+}
+
+#[test]
 fn semantic_blocking_is_disabled_by_default_on_a_warm_graph() {
     let f = indexed_fixture(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "40")]);
     assert!(matches!(
