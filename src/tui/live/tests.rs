@@ -224,11 +224,11 @@ fn semantic_conflict_never_hides_a_worker_already_waiting_on_the_requester() {
         });
     });
     let before = app.data().clone();
-    semantic_conflict(
+    assert!(!semantic_conflict(
         &mut app,
         SESSIONS[1],
         &refusal("core/clock.rs", "cli/status.rs", "UnixMs"),
-    );
+    ));
     let data = app.data();
     let order = data.map_order();
     for (id, worker) in data.workers.iter().enumerate() {
@@ -253,8 +253,11 @@ fn semantic_conflict_never_hides_a_worker_already_waiting_on_the_requester() {
         .expect("grok selectable");
     open.handle_key(KeyCode::Enter);
     let drawer = screen(&open, 80, 24).join("\n");
-    assert!(drawer.contains("Grok Build"), "{drawer}");
-    assert!(drawer.contains("same file"), "{drawer}");
+    assert!(
+        drawer.contains("Grok Build is waiting for Codex"),
+        "{drawer}"
+    );
+    assert!(drawer.contains("relation        same file"), "{drawer}");
 }
 
 #[test]

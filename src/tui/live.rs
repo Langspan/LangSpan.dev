@@ -458,10 +458,10 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
         if active {
             paused.state = State::Waiting;
         }
-        data.tokens_per_min = data.tokens_per_min.saturating_sub(paused.tokens_per_min);
         paused.tokens_per_min = 0;
         paused.retry_after_ms = *retry_after_ms;
     }
+    data.tokens_per_min = data.workers.iter().map(|worker| worker.tokens_per_min).sum();
     true
 }
 
