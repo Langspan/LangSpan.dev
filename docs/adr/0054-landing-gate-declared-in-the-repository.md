@@ -40,6 +40,19 @@ move) and 15.0 seconds on `-p langspan-core` with the move applied to
 wire lane took 37.0 seconds in that cold run because it waited on the build
 lock held by `cargo check`.
 
+**Build-state retention (14 December 2026, #1581).** A gated landing keeps up to
+eight cached checkouts per state directory. It evicts idle entries older than
+48 hours and makes room in least-recently-used order. A gate holds its entry
+lock through the build. When every slot is busy, a new gate uses a temporary
+checkout. Full verification clears its private Cargo target above 40 GB
+(`LANGSPAN_PROOF_TARGET_CAP_BYTES`) while holding the verifier lock.
+
+Before building, both paths require 50 GB free on the state volume
+(`LANGSPAN_STATE_FLOOR_BYTES`). Under pressure they reclaim unlocked checkout
+caches, then the idle proof target, and measure free space again. A refusal
+reports the remaining free bytes and the sizes of the checkout, proof and
+journal areas. Limits use decimal bytes.
+
 ## Context
 
 Sessions in a shared checkout commit their own lines with `commit --mine`

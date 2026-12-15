@@ -279,7 +279,7 @@ pub(crate) fn plan_strict(
     )
 }
 
-fn plan(
+pub(super) fn plan(
     me: &str,
     root: &Path,
     files: Vec<FileDiff>,
@@ -1017,7 +1017,7 @@ pub fn running_session(state_dir: &Path, root: &Path) -> Result<String, crate::E
         1 => Ok(sessions.into_iter().next().unwrap_or_default()),
         0 => Err(no_running_session(state_dir, &root).into()),
         _ => Err(format!(
-            "several sessions are running `commit --mine` or `status --mine` here now ({}); pass --session ID",
+            "several sessions are running `commit --mine`, `status --mine` or `check --mine` here now ({}); pass --session ID",
             sessions.into_iter().collect::<Vec<_>>().join(", ")
         )
         .into()),
@@ -1150,7 +1150,7 @@ pub(crate) fn no_operation_under_way(git_dir: &Path) -> Result<(), crate::Error>
     Ok(())
 }
 
-fn changed_files(
+pub(super) fn changed_files(
     root: &Path,
     head: &str,
     named: &BTreeSet<String>,

@@ -940,6 +940,7 @@ fn run_focused_check(
 ) -> Result<VerifiedCandidate, crate::Error> {
     let directory = dir(ctx.state_dir);
     local::private_directory(&directory)?;
+    crate::checks::landing::retention::check_floor(ctx.state_dir, None)?;
     let log_path = directory.join(format!("verify-{}.log", short(tip)));
     let file = local::private_file(&log_path, true)?;
     file.set_len(0)?;
