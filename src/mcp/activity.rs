@@ -5,7 +5,7 @@
 //! events and the last scan), so a read changes nothing: it records no
 //! briefing delivery and acknowledges no message (issue #59).
 
-use langspan_core::{LeaseStatus, LivenessStatus, RecordedEvent, ScanSummary, State};
+use langspan_core::{Event, LeaseStatus, LivenessStatus, RecordedEvent, ScanSummary, State};
 use serde_json::{Value, json};
 
 /// The most bytes one read may take, well inside the 64 KiB frame.
@@ -52,8 +52,52 @@ fn capped(text: &str) -> String {
     text.chars().take(TEXT_CHARS).collect()
 }
 
-/// The view for `workspace_id`. `events` are the daemon's page after
-/// `after_seq`, oldest first; the view lists them newest first.
+fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(Value::as_str)
+}
+
+fn nested_text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    const HOLDERS: &[&str] = &[
+        "workspace",
+        "session",
+        "lease",
+        "intent",
+        "git",
+        "observation",
+        "liveness",
+        "message",
+        "adoption",
+        "trail",
+    ];
+    HOLDERS
+        .iter()
+        .find_map(|holder| value.get(*holder).and_then(|child| text(child, key)))
+}
+
+fn event_in_workspace(state: &State, event: &Value, workspace_id: &str) -> bool {
+    if let Some(id) = text(event, "workspace_id").or_else(|| nested_text(event, "workspace_id")) {
+        return id == workspace_id;
+    }
+    let session_id = text(event, "session_id").or_else(|| nested_text(event, "session_id"));
+    if let Some(session_id) = session_id
+        && let Some(session) = state.sessions().get(session_id)
+    {
+        return session.workspace_id == workspace_id;
+    }
+    text(event, "lease_id")
+        .or_else(|| nested_text(event, "lease_id"))
+        .and_then(|lease_id| state.leases().get(lease_id))
+        .is_some_and(|lease| lease.workspace_id == workspace_id)
+}
+
+pub(super) fn for_workspace(state: &State, event: &Event, workspace_id: &str) -> bool {
+    serde_json::to_value(event)
+        .ok()
+        .is_some_and(|value| event_in_workspace(state, &value, workspace_id))
+}
+
+/// The view for `workspace_id`. `events` are oldest first; the view lists
+/// them newest first and keeps only events for `workspace_id`.
 pub(super) fn build(
     state: &State,
     events: &[RecordedEvent],
@@ -114,17 +158,13 @@ pub(super) fn build(
         .rev()
         .filter_map(|recorded| {
             let event = serde_json::to_value(&recorded.event).ok()?;
-            event
-                .get("workspace_id")
-                .and_then(Value::as_str)
-                .is_none_or(|id| id == workspace_id)
-                .then(|| {
-                    json!({
-                        "seq": recorded.seq,
-                        "kind": event.get("type"),
-                        "session_id": event.get("session_id"),
-                    })
+            event_in_workspace(state, &event, workspace_id).then(|| {
+                json!({
+                    "seq": recorded.seq,
+                    "kind": event.get("type"),
+                    "session_id": event.get("session_id"),
                 })
+            })
         })
         .take(MAX_EVENTS as usize)
         .collect();
@@ -203,5 +243,65 @@ mod tests {
         assert_eq!(EventCursor::Latest.resolve(100, 25), 75);
         assert_eq!(EventCursor::Latest.resolve(10, 25), 0);
         assert_eq!(EventCursor::After(42).resolve(100, 25), 42);
+    }
+
+    #[test]
+    fn a_sighting_from_another_workspace_stays_out_of_recent_events() {
+        use langspan_core::{Command, Event, Outcome, RecordedEvent, apply, decide};
+
+        fn run(state: &mut State, id: &str, command: Command) {
+            let decision = decide(state, &command, id, 1_000);
+            assert!(
+                !matches!(decision.outcome, Outcome::Error { .. }),
+                "{:?}",
+                decision.outcome
+            );
+            for event in &decision.events {
+                apply(state, event).unwrap();
+            }
+        }
+
+        let mut state = State::default();
+        apply(&mut state, &Event::Booted { generation: 1 }).unwrap();
+        for workspace in ["a", "b"] {
+            run(
+                &mut state,
+                workspace,
+                Command::WorkspaceRegister {
+                    workspace_id: workspace.into(),
+                    root: format!("/{workspace}"),
+                },
+            );
+            run(
+                &mut state,
+                workspace,
+                Command::SessionRegister {
+                    session_id: format!("codex.{workspace}"),
+                    workspace_id: workspace.into(),
+                    parent: None,
+                    headless: false,
+                },
+            );
+        }
+        let seen = |seq, session: &str| RecordedEvent {
+            seq,
+            event: Event::SessionSeen {
+                session_id: session.into(),
+                at_ms: seq,
+                generation: 1,
+            },
+        };
+        let view = build(
+            &state,
+            &[seen(1, "codex.a"), seen(2, "codex.b")],
+            None,
+            "a",
+            0,
+            2_000,
+        );
+        let recent = view["recent_events"].as_array().unwrap();
+        assert_eq!(recent.len(), 1, "{recent:?}");
+        assert_eq!(recent[0]["session_id"], "codex.a");
+        assert_eq!(recent[0]["kind"], "session_seen");
     }
 }
