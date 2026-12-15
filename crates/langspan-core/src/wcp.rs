@@ -1,3 +1,11 @@
+#[cfg(test)]
+#[test]
+fn published_discovery_frame_schema_matches_wire_types() {
+    let published: serde_json::Value =
+        serde_json::from_str(include_str!("../../../spec/wcp/v0.1/schema.json")).unwrap();
+    assert_eq!(published, wire::schema());
+}
+
 #[derive(serde::Serialize)]
 struct Discovery {
     #[serde(rename = "protocolVersion")]
