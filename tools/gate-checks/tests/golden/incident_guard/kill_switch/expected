@@ -1,0 +1,9 @@
+exit 0
+@@@@ stdout
+@@@@ stderr
+@@@@ argv
+gh [issue] [view] [7] [--repo] [o/r] [--json] [body,labels]
+gh [api] [repos/o/r/issues/7/comments?per_page=100] [--paginate] [--slurp]
+gh [issue] [reopen] [7] [--repo] [o/r] [--comment] [Reopened because this incident has no recorded prevention. Add a `Prevented-by: <test path, check or PR>` line to the body or a comment before closing.]
+@@@@ body
+@@@@ summary
