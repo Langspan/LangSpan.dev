@@ -27,7 +27,7 @@ fn free(worker: &Worker, file: &str) -> bool {
     worker.wait.is_none() && !worker.state.hidden() && worker.file == file
 }
 
-pub(crate) fn semantic_conflict(app: &mut App, outcome: &Outcome) -> bool {
+pub(crate) fn semantic_conflict(app: &mut App, _requester: &str, outcome: &Outcome) -> bool {
     let Outcome::SemanticConflict {
         symbol,
         edge,

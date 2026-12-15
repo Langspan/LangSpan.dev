@@ -90,6 +90,7 @@ pub struct Proof {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Worker {
     pub name: &'static str,
+    pub(crate) session: String,
     pub harness: usize,
     pub branch: String,
     pub worktree: String,

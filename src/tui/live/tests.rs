@@ -6,6 +6,7 @@ use super::semantic_conflict;
 use crate::tui::{App, State, fixtures, shell::render};
 
 const SIZES: [(u16, u16); 3] = [(80, 24), (120, 36), (160, 48)];
+const SESSIONS: [&str; 4] = ["claude-code.a1", "codex.b2", "grok.c3", "antigravity.d4"];
 const EDGE: &str = "uses UnixMs ──✗ [◐ Codex] cli/status.rs (paused · waiting)";
 const BANNER: &str = "Breaking change prevented: Codex paused on cli/status.rs while Claude Code updates UnixMs in core";
 
@@ -36,6 +37,7 @@ fn swarm() -> App {
         .map(|(id, name)| {
             let mut worker = fixtures::worker(id, id % 3, State::Moving, 0, 1200 + id * 250);
             worker.name = name;
+            worker.session = SESSIONS[id].into();
             worker
         })
         .collect();
@@ -68,6 +70,7 @@ fn live_semantic_conflict_draws_the_map_edge_banner_and_drawer_at_three_sizes() 
     let mut app = swarm();
     assert!(semantic_conflict(
         &mut app,
+        SESSIONS[1],
         &refusal("core/clock.rs", "cli/status.rs", "UnixMs")
     ));
     let summary = app.summary();
@@ -129,11 +132,74 @@ fn unresolvable_semantic_conflict_leaves_the_map_unchanged() {
     ] {
         let mut app = swarm();
         let before = app.data().clone();
-        assert!(!semantic_conflict(&mut app, &outcome), "{outcome:?}");
+        assert!(
+            !semantic_conflict(&mut app, SESSIONS[1], &outcome),
+            "{outcome:?}"
+        );
         assert_eq!(app.data(), &before);
         app.layout = 1;
         let rows = screen(&app, 80, 24);
         assert_eq!(banner(&rows), "", "{}", rows.join("\n"));
         assert!(!rows.join("\n").contains("──✗"));
     }
+}
+
+#[test]
+fn semantic_conflict_resolves_both_endpoints_by_session() {
+    let mut app = swarm();
+    app.fixtures[0].workers[2].file = "cli/status.rs";
+    assert!(semantic_conflict(
+        &mut app,
+        SESSIONS[2],
+        &refusal("core/clock.rs", "cli/status.rs", "UnixMs")
+    ));
+    let workers = &app.data().workers;
+    assert_eq!(workers[1].wait, None);
+    assert_eq!(workers[1].state, State::Moving);
+    assert_eq!(workers[2].state, State::Waiting);
+    assert!(
+        app.data()
+            .notice
+            .as_deref()
+            .is_some_and(|text| text.starts_with("Breaking change prevented: Grok Build paused")),
+        "{:?}",
+        app.data().notice
+    );
+    for (requester, holder) in [(SESSIONS[3], SESSIONS[0]), (SESSIONS[1], "claude-code.z9")] {
+        let mut app = swarm();
+        let mut outcome = refusal("core/clock.rs", "cli/status.rs", "UnixMs");
+        if let Outcome::SemanticConflict {
+            holder_session_id, ..
+        } = &mut outcome
+        {
+            *holder_session_id = holder.into();
+        }
+        let before = app.data().clone();
+        assert!(!semantic_conflict(&mut app, requester, &outcome), "{requester} {holder}");
+        assert_eq!(app.data(), &before);
+    }
+}
+
+#[test]
+fn semantic_conflict_keeps_a_pending_approval_in_needs_you() {
+    let mut app = swarm();
+    app.fixtures[0].workers[1].state = State::Hold;
+    app.fixtures[0].summary.active -= 1;
+    app.fixtures[0].summary.needs_human += 1;
+    assert!(semantic_conflict(
+        &mut app,
+        SESSIONS[1],
+        &refusal("core/clock.rs", "cli/status.rs", "UnixMs")
+    ));
+    let summary = app.summary();
+    assert_eq!(
+        (summary.active, summary.waiting, summary.needs_human),
+        (3, 0, 1)
+    );
+    assert_eq!(app.data().workers[1].state, State::Hold);
+    assert!(app.data().workers[1].wait.is_some());
+    app.layout = 1;
+    let rows = screen(&app, 80, 24);
+    assert!(!rows[1].contains("All clear"), "{}", rows[1]);
+    assert!(rows.join("\n").contains("uses UnixMs ──✗"), "{}", rows.join("\n"));
 }
