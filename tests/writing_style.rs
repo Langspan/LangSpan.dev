@@ -71,7 +71,7 @@ const PROPER_NOUNS: &[&str] = &[
 
 const TITLE_CASE_HEADINGS: usize = 9;
 
-const BARE_URLS: usize = 24;
+const BARE_URLS: usize = 23;
 
 const PROSE_EXCLAMATIONS: usize = 0;
 

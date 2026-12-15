@@ -16,6 +16,10 @@ name: Release
 # adds them, and when it merges release-pr-refresh updates the open release
 # pull request with main.
 #
+# On train dispatch, release-please prepares the bump on a branch at the
+# soaked commit. The tag names the soaked commit and the catch-up PR records
+# the bump and fixtures on main.
+#
 # A draft first, so the assets are attached before anyone sees the release.
 # A release is immutable only when the repository setting "Enable release
 # immutability" is on; it was off when 0.3.0 was published (isImmutable is
@@ -34,6 +38,12 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        required: true
+        type: string
+        description: The soaked @next commit to release
 permissions: {}
 concurrency:
   group: release
@@ -46,14 +56,49 @@ jobs:
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 10
-    permissions: {}
+    permissions:
+      actions: read
+      contents: read
+      issues: read
     outputs:
-      release_created: ${{ steps.rp.outputs.release_created }}
-      tag: ${{ steps.rp.outputs.tag_name }}
+      release_created: ${{ steps.rp.outputs.release_created || steps.train.outputs.release_created }}
+      tag: ${{ steps.rp.outputs.tag_name || steps.train.outputs.tag }}
+      stamp: ${{ steps.train.outputs.stamp }}
+      proved: ${{ steps.train.outputs.proved }}
+      train_head: ${{ steps.train.outputs.train_head }}
+      train_pr: ${{ steps.train.outputs.train_pr }}
       prs_created: ${{ steps.rp.outputs.prs_created }}
       pr: ${{ steps.rp.outputs.pr }}
     steps:
+      - name: Require main for train releases
+        if: github.event_name == 'workflow_dispatch'
+        run: test "$GITHUB_REF" = refs/heads/main
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - id: train-gates
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LATEST_TRAIN_MODE: ${{ vars.LATEST_TRAIN_MODE }}
+        run: bash .github/latest-train/gates.sh
+      - name: Require a live train for the requested SHA
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          SHA: ${{ inputs.sha }}
+          READY: ${{ steps.train-gates.outputs.ready }}
+          SOAKED: ${{ steps.train-gates.outputs.soaked }}
+          LATEST_TRAIN_MODE: ${{ vars.LATEST_TRAIN_MODE }}
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          [ "$READY" = true ] && [ "$LATEST_TRAIN_MODE" = live ] && [ "$SOAKED" = "$SHA" ]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
         with:
           sparse-checkout: .github/release-please
           persist-credentials: false
@@ -81,9 +126,56 @@ jobs:
           permission-pull-requests: write # open and update the release pull request
           permission-issues: write # its labels (autorelease: pending / tagged)
       - id: rp
+        if: github.event_name == 'push'
         env:
           INPUT_TOKEN: ${{ steps.app-token.outputs.token }}
         run: node release-please-action/dist/index.js
+      - id: train
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          SHA: ${{ inputs.sha }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          refs="repos/$GH_REPO/git/refs"
+          branch="release-train/$SHA"
+          if ! gh api "$refs" -f ref="refs/heads/$branch" -f sha="$SHA" > /dev/null 2>"$RUNNER_TEMP/create-ref.err"; then
+            cat "$RUNNER_TEMP/create-ref.err" >&2
+            grep -qi 'reference already exists' "$RUNNER_TEMP/create-ref.err"
+            existing=$(gh api "repos/$GH_REPO/git/ref/heads/$branch" --jq .object.sha)
+            [ "$existing" = "$SHA" ]
+          fi
+
+          outputs=$(mktemp)
+          env "GITHUB_OUTPUT=$outputs" "INPUT_TOKEN=$GH_TOKEN" "INPUT_TARGET-BRANCH=release-train/$SHA" \
+            "INPUT_SKIP-GITHUB-RELEASE=true" node release-please-action/dist/index.js
+          # actions/core writes setOutput values using a unique heredoc delimiter.
+          pr=$(awk '/^pr<</ { end=substr($0,5); next } end && $0 == end { exit } end { print }' "$outputs")
+          head=$(jq -er '.headBranchName' <<< "$pr")
+          number=$(jq -er '.number' <<< "$pr")
+          [[ "$number" =~ ^[1-9][0-9]*$ ]]
+          git fetch origin "refs/heads/$head"
+          bump=$(git rev-parse FETCH_HEAD)
+          [ "$(git show -s --format=%P "$bump")" = "$SHA" ]
+          version=$(git show "$bump:.release-please-manifest.json" | jq -er '."."')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if git show-ref --verify --quiet "refs/tags/v$version"; then
+            echo "Tag v$version already exists" >&2
+            exit 1
+          fi
+          notes=$(mktemp)
+          git diff --unified=0 "$SHA" "$bump" -- CHANGELOG.md |
+            awk -v v="$version" '/^\+/ && !/^\+\+\+ / {
+              line=substr($0,2)
+              if (line ~ /^## /) section=(index(line, "## [" v "]") == 1 || line == "## " v)
+              if (section) print line
+            }' > "$notes"
+          test -s "$notes"
+          gh api "$refs" -f ref="refs/tags/v$version" -f sha="$SHA" > /dev/null
+          gh release create "v$version" --draft --verify-tag --title "v$version" --notes-file "$notes"
+          printf '%s\n' release_created=true "tag=v$version" stamp=true "proved=$SHA" \
+            "train_head=$bump" "train_pr=$number" >> "$GITHUB_OUTPUT"
 
   # ADR 0058: the release pull request carries its own golden stores and
   # frozen lists, so the commit that bumps the version holds them, and so
@@ -95,7 +187,7 @@ jobs:
   release-pr-fixtures:
     name: Golden stores and frozen list for the release pull request
     needs: release-please
-    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.prs_created == 'true'
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.prs_created == 'true' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -170,7 +262,7 @@ jobs:
   release-pr-fixtures-push:
     name: Push the fixtures to the release pull request
     needs: [release-please, release-pr-fixtures]
-    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-pr-fixtures.outputs.written == 'true'
+    if: github.repository == 'Langspan/LangSpan.dev' && needs.release-pr-fixtures.outputs.written == 'true' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 10
@@ -211,7 +303,7 @@ jobs:
               *) echo "the patch touches $path, which release-fixtures.sh does not write" >&2; exit 1 ;;
             esac
           done
-          git -c user.name="$SLUG[bot]" -c user.email="$SLUG[bot]@users.noreply.github.com" \
+          git -c user.name="${SLUG}[bot]" -c user.email="${SLUG}[bot]@users.noreply.github.com" \
             commit -q -m "test: golden stores and frozen event-type list of v$VERSION (ADR 0058)"
           remote="https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git"
           # 0.21.0 (#850): the pull request merged before its fixtures were
@@ -247,7 +339,7 @@ jobs:
   release-pr-refresh:
     name: Update the release pull request after the fixtures merge
     needs: release-please
-    if: github.repository == 'Langspan/LangSpan.dev'
+    if: github.repository == 'Langspan/LangSpan.dev' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     environment: release
     timeout-minutes: 5
@@ -310,6 +402,7 @@ jobs:
     with:
       ref: ${{ needs.release-please.outputs.tag }}
       tag: ${{ needs.release-please.outputs.tag }}
+      stamp: ${{ needs.release-please.outputs.stamp == 'true' }}
 
   # The SBOM of each target comes from Cargo's metadata for that target, not
   # from the build, so one Linux job makes all four while the builds run.
@@ -389,7 +482,7 @@ jobs:
   # it. Anything short of green fails, so publish is skipped and the draft
   # Release stays a draft.
   platforms-green:
-    name: Linux, Windows and macOS passed the release's parent
+    name: Linux, Windows and macOS passed the release candidate
     needs: release-please
     if: github.repository == 'Langspan/LangSpan.dev' && needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-24.04
@@ -398,6 +491,7 @@ jobs:
       actions: write # read the check runs, rerun a cancelled one and dispatch macos-postmerge.yml
       contents: read
     env:
+      PROVED: ${{ needs.release-please.outputs.proved }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -405,10 +499,10 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - name: Require the release commit's first parent green on every platform
+      - name: Require the release candidate green on every platform
         run: |
           set -euo pipefail
-          parent=$(git rev-parse --verify HEAD^1)
+          parent=${PROVED:-$(git rev-parse --verify HEAD^1)}
           for poll in $(seq 0 60); do
             [ "$poll" -eq 0 ] || sleep 60
             green=$(bash scripts/green-sha.sh "$parent")
@@ -428,8 +522,8 @@ jobs:
             fi
           done
           [ "$green" = true ] ||
-            { echo "the release commit's parent $parent is not green on Linux, Windows and macOS post-merge; the draft Release stays a draft" >&2; exit 1; }
-          echo "The release commit's parent $parent passed Linux, Windows and macOS post-merge." >> "$GITHUB_STEP_SUMMARY"
+            { echo "the release candidate $parent is not green on Linux, Windows and macOS post-merge; the draft Release stays a draft" >&2; exit 1; }
+          echo "The release candidate $parent passed Linux, Windows and macOS post-merge." >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Checksums, provenance and publish
@@ -508,6 +602,7 @@ jobs:
     outputs:
       patch: ${{ steps.tagged.outputs.held == 'false' }}
     env:
+      TRAIN_HEAD: ${{ needs.release-please.outputs.train_head }}
       TAG: ${{ needs.release-please.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -519,10 +614,9 @@ jobs:
         name: Whether the tag holds its fixtures
         run: |
           set -eu
-          if [ -e "tests/fixtures/store-${TAG#v}" ]; then
+          if [ -z "$TRAIN_HEAD" ] && [ -e "tests/fixtures/store-${TAG#v}" ]; then
             echo "held=true" >> "$GITHUB_OUTPUT"
           else
-            echo "$TAG holds no golden stores: the release pull request merged without them; building them from the tag."
             echo "held=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Check the tag's frozen lists against its code
@@ -536,7 +630,22 @@ jobs:
           sudo apt-get install -y --no-install-recommends sqlite3
       - name: Write the fixtures
         if: steps.tagged.outputs.held == 'false'
-        run: bash scripts/release-fixtures.sh "${TAG#v}"
+        run: |
+          set -euo pipefail
+          if [ -z "$TRAIN_HEAD" ]; then
+            bash scripts/release-fixtures.sh "${TAG#v}"
+          else
+            git fetch origin "$TRAIN_HEAD"
+            git diff --binary "$TAG" "$TRAIN_HEAD" | git apply --index
+            # The fixture generator archives HEAD and verifies the built version.
+            # Use its release-PR mode in a tagless copy of the bump commit.
+            work="$RUNNER_TEMP/train-fixtures"
+            git clone --shared --no-tags --no-checkout . "$work"
+            git -C "$work" checkout --detach "$TRAIN_HEAD"
+            (cd "$work" && bash scripts/release-fixtures.sh "${TAG#v}")
+            git -C "$work" add -A
+            git -C "$work" diff --cached --binary | git apply --index
+          fi
       - name: Keep them as a patch
         if: steps.tagged.outputs.held == 'false'
         run: |
@@ -564,6 +673,9 @@ jobs:
     timeout-minutes: 10
     permissions: {}
     env:
+      SHA: ${{ needs.release-please.outputs.proved }}
+      TRAIN_PR: ${{ needs.release-please.outputs.train_pr }}
+      TRAIN_HEAD: ${{ needs.release-please.outputs.train_head }}
       TAG: ${{ needs.release-please.outputs.tag }}
       GH_REPO: ${{ github.repository }}
     steps:
@@ -592,17 +704,33 @@ jobs:
         run: |
           set -euo pipefail
           version=${TAG#v}
+          if [ -n "$TRAIN_HEAD" ]; then
+            # The Rust releaser also bumps each workspace member's Cargo.toml.
+            members=$(python3 -I -c 'import json, tomllib
+          with open("Cargo.toml", "rb") as f:
+              print(json.dumps([p + "/Cargo.toml" for p in tomllib.load(f)["workspace"]["members"]]))')
+            extra=$(jq --argjson members "$members" -ce '[.packages["."]["extra-files"][].path] + $members' release-please-config.json)
+          fi
           git apply --index "$PATCH"
-          git diff --cached --name-only | while read -r path; do
+          git diff --cached --no-renames --name-only -z | while IFS= read -r -d '' path; do
+            if [ -n "$TRAIN_HEAD" ]; then
+              case $path in .release-please-manifest.json | Cargo.toml | Cargo.lock | CHANGELOG.md) continue ;; esac
+              if jq -e --arg path "$path" 'index($path) != null' <<< "$extra" >/dev/null; then continue; fi
+            fi
             case $path in
               "tests/fixtures/store-$version/"* | "fixtures/event-types/$version.txt" | "fixtures/wire-fields/$version.txt" | tests/protocol.rs | docs/*.md) ;;
               *) echo "the patch touches $path, which release-fixtures.sh does not write" >&2; exit 1 ;;
             esac
           done
           branch="release-fixtures/$TAG"
-          git -c user.name="$SLUG[bot]" -c user.email="$SLUG[bot]@users.noreply.github.com" \
+          git -c user.name="${SLUG}[bot]" -c user.email="${SLUG}[bot]@users.noreply.github.com" \
             commit -q -m "test: golden stores and frozen event-type list of $TAG (#566)"
           git push "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" "HEAD:refs/heads/$branch"
+          if [ -n "$TRAIN_HEAD" ]; then
+            gh pr create --base main --head "$branch" --title "chore(main): release $version" \
+              --body "Records release v$version on main with its version bump, changelog and fixtures. The tag points at the soaked @next commit $SHA."
+            exit 0
+          fi
           gh pr create --base main --head "$branch" \
             --title "test: golden stores and frozen event-type list of $TAG" --body "$(cat <<EOF
           The release workflow wrote these with \`bash scripts/release-fixtures.sh $version\` on $TAG: the golden stores from that tag's demonstration and build (\`scripts/golden-stores.sh\`), their state snapshots (\`LANGSPAN_UPDATE_GOLDEN=1\` on \`tests/golden_stores.rs\`), the frozen event-type list, the generated table naming it, and the $version row in \`RELEASES\` (\`tests/protocol.rs\`), written by \`write_the_release_row\` from the tag's protocol version and the capabilities its requests name: the newest row's capability list when they are the same, otherwise a new \`NAMED_\` list before \`RELEASES\`.
@@ -610,6 +738,25 @@ jobs:
           To finish: review the new state snapshots, and any new \`NAMED_\` list (compare it with the previous \`NAMED_\` list to see what it adds and drops; say why, with the issue), and merge this. Merging it updates the open release pull request's branch with main. The release pull request merged without these, so main fails until this lands (docs/development-process.md, Releases).
           EOF
           )"
+      - name: Close the temporary train pull request and remove its branches
+        if: env.TRAIN_PR != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          base="release-train/$SHA"
+          if ! head=$(gh pr view "$TRAIN_PR" --json baseRefName,headRefName,headRefOid,isCrossRepository |
+            jq -er --arg base "$base" --arg bump "$TRAIN_HEAD" \
+              'select(.baseRefName == $base and .headRefOid == $bump and (.isCrossRepository | not)) | .headRefName'); then
+            echo "::warning::Could not verify branches for temporary PR #$TRAIN_PR; inspect them manually"
+            exit 0
+          fi
+          gh pr close "$TRAIN_PR" --comment "Recorded $TAG in the release catch-up pull request on main." ||
+            echo "::warning::Could not close temporary PR #$TRAIN_PR"
+          for branch in "$head" "$base"; do
+            gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$branch" ||
+              echo "::warning::Could not delete $branch"
+          done
 
   # What a user gets: the published assets, downloaded on each target's own
   # runner, checked the way docs/install.md says, then run. The targets and

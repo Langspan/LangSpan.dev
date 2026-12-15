@@ -270,6 +270,7 @@ a branch of its own. To put them there without a checkout:
 
 ```sh
 langspan ship BRANCH COMMIT... [--remote NAME] [--root DIR] [--json]
+langspan ship BRANCH COMMIT... --pr --title TEXT --body-file FILE [--base BRANCH] [--remote NAME] [--root DIR] [--json]
 ```
 
 ```text
@@ -324,6 +325,13 @@ Files the branch changed again since then don't conflict, and what it
 removed stays removed. Without `gh`, or when that commit can't be found, it
 merges as Git would.
 
+With `--pr --title TEXT --body-file FILE`, `ship` also opens the GitHub pull
+request for `BRANCH` through `gh` (or updates the title and body of an already
+open one), targeting `--base` or the remote's default branch, prints the pull
+request number and URL, and never merges. If the branch already exists on the
+remote with those commits (`nothing_to_ship`), `--pr` still opens or updates
+its pull request.
+
 ### JSON
 
 | Field | Holds |
@@ -331,6 +339,7 @@ merges as Git would.
 | `result` | `pushed`, `nothing_to_ship`, `conflict` or `refused`. |
 | `branch` | The branch. |
 | `commit`, `onto`, `new_branch`, `commits`, `paths`, `said` | As they apply. |
+| `pr` | Present with `--pr` when the branch exists on the remote: `number`, `url` and `action` (`created` or `updated`). |
 
 Naming the commits is required for now; a later version is to default to the
 session's own `commit --mine` commits since its last ship.

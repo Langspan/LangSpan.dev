@@ -1,5 +1,8 @@
+mod grok;
+
 use super::{Env, codex_hooks, unix::hooked};
 use crate::tmux::{self, PaneSpec};
+use grok::GROK;
 use langspan_core::{CLAUDE_CODE_HOST, CODEX_HOST, SwarmReservation};
 use std::{
     ffi::OsString,
@@ -56,6 +59,7 @@ type Preflight =
 
 pub(super) struct Host {
     pub(super) id: &'static str,
+    pub(super) records_as: &'static str,
     pub(super) binary: &'static str,
     pub(super) member_prefix: &'static str,
     pub(super) session_prefix: &'static str,
@@ -68,6 +72,7 @@ pub(super) struct Host {
 
 pub(super) const CLAUDE: Host = Host {
     id: CLAUDE_CODE_HOST,
+    records_as: CLAUDE_CODE_HOST,
     binary: "claude",
     member_prefix: "claude-",
     session_prefix: "claude-code.",
@@ -93,6 +98,7 @@ const HOSTS: &[Host] = &[
     CLAUDE,
     Host {
         id: CODEX_HOST,
+        records_as: CODEX_HOST,
         binary: "codex",
         member_prefix: "codex-",
         session_prefix: "codex.",
@@ -120,6 +126,7 @@ const HOSTS: &[Host] = &[
     },
     Host {
         id: langspan_core::ANTIGRAVITY_HOST,
+        records_as: langspan_core::ANTIGRAVITY_HOST,
         binary: "agy",
         member_prefix: "agy-",
         session_prefix: "antigravity.",
@@ -143,11 +150,23 @@ const HOSTS: &[Host] = &[
 pub(super) fn get(id: &str) -> Result<&'static Host, crate::Error> {
     HOSTS
         .iter()
-        .find(|host| host.id == id && langspan_core::SWARM_HOSTS.contains(&id))
+        .chain([&GROK])
+        .find(|host| host.id == id && langspan_core::SWARM_HOSTS.contains(&host.records_as))
         .ok_or_else(|| {
-            format!("{id} is not offered for swarms. Choose claude-code, codex or antigravity.")
-                .into()
+            format!(
+                "{id} is not offered for swarms. Choose claude-code, codex, antigravity or grok."
+            )
+            .into()
         })
+}
+
+pub(super) fn offered(path: Option<&std::ffi::OsStr>) -> Vec<&'static str> {
+    HOSTS
+        .iter()
+        .filter(|host| get(host.id).is_ok())
+        .chain((tmux::resolve_program(GROK.binary, path).is_some()).then_some(&GROK))
+        .map(|host| host.id)
+        .collect()
 }
 
 fn agy_hooks(
@@ -325,6 +344,7 @@ impl Host {
         member: &'a SwarmReservation,
         root: &Path,
         settings: &Path,
+        home: Option<&Path>,
     ) -> Result<(&'a str, PaneSpec), crate::Error> {
         let uuid = member
             .session_id
@@ -338,13 +358,17 @@ impl Host {
         if member.lead {
             argv.extend(self.lead.argv.iter().map(OsString::from));
         }
+        let mut env = vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())];
+        if self.id == GROK.id {
+            env.extend(grok::pane_env(home)?);
+        }
         Ok((
             uuid,
             PaneSpec {
                 cwd: root.to_owned(),
                 title: member.name.clone(),
                 argv,
-                env: vec![("LANGSPAN_SWARM_MEMBER".into(), member.name.clone().into())],
+                env,
             },
         ))
     }
@@ -412,6 +436,7 @@ mod tests {
             &member,
             Path::new("."),
             Path::new("settings"),
+            Some(Path::new("/nonexistent-home")),
         )
         .unwrap()
         .1
@@ -524,6 +549,35 @@ mod tests {
                 "{id}"
             );
         }
+    }
+
+    #[test]
+    fn grok_starts_plain_grok_and_is_recorded_as_claude_code() {
+        let grok = get("grok").unwrap();
+        assert_eq!(
+            (grok.binary, grok.records_as, grok.session_prefix),
+            ("grok", CLAUDE_CODE_HOST, "claude-code.")
+        );
+        assert!(matches!(grok.joins, Joins::AtLaunch));
+        assert_eq!(pane_argv(grok), ["program"]);
+        assert_eq!(role_argv(grok, true), ["program"]);
+        assert!(grok.lead.notice.starts_with("LangSpan can't remove"));
+    }
+
+    #[test]
+    fn the_start_dialog_offers_grok_only_when_it_is_on_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ls-grok-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(offered(Some(dir.as_os_str())), langspan_core::SWARM_HOSTS);
+        let grok = dir.join("grok");
+        std::fs::write(&grok, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&grok, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut expected = langspan_core::SWARM_HOSTS.to_vec();
+        expected.push("grok");
+        assert_eq!(offered(Some(dir.as_os_str())), expected);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

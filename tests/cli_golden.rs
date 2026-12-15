@@ -106,6 +106,17 @@ fn help() -> String {
 }
 
 #[test]
+fn help_explains_the_live_alias_and_swarm_controls() {
+    let text = help();
+    let live = text.split_once("\n  live ").unwrap().1;
+    let mut lines = live.lines();
+    let summary = lines.next().unwrap();
+    assert!(summary.contains("Open Progress and Map"), "{summary}");
+    assert!(summary.contains("langspan with no command"), "{summary}");
+    assert!(lines.next().unwrap().contains("swarm view"));
+}
+
+#[test]
 fn help_reads_the_same_however_asked_and_names_every_command() {
     let text = help();
     assert!(

@@ -243,6 +243,7 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--adopt", Some("s2")),
     ("--home", Some("HOME2")),
     ("--hosts", Some("claude-code")),
+    ("--grok", Some("yes")),
     ("--listen", Some("127.0.0.1:0")),
     ("--allow-host", Some("mac.tailnet.invalid")),
     ("--token-file", Some("ROOT/dashboard.token")),
@@ -311,6 +312,10 @@ pub(crate) const OPTIONS: &[(&str, Option<&str>)] = &[
     ("--disposition", Some("addressed")),
     ("--evidence", Some("text")),
     ("--note", Some("text")),
+    ("--pr", None),
+    ("--title", Some("text")),
+    ("--body-file", Some("ROOT/body.md")),
+    ("--base", Some("main")),
 ];
 
 /// The command line for `form` with `option` added before any `--`, its

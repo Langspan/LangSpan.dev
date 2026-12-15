@@ -66,7 +66,6 @@ use super::gate;
 use crate::{
     checks::integrate::{self, Merge, Wins},
     git,
-    person::value::gh,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -753,12 +752,16 @@ fn text(
     since: Option<&str>,
     changes: &[(String, String)],
     total: usize,
+    is_breaking: bool,
     fixes: &[u64],
     batch: &Batch,
     commit_override: bool,
     lost: bool,
 ) -> (String, String) {
-    let title = format!("{}: land {total} change(s) from {onto}", kind(changes));
+    let title = format!(
+        "{}: land {total} change(s) from {onto}",
+        kind(changes, is_breaking)
+    );
     let from = match since {
         Some(head) => format!(
             "the last promotion merged {}",
@@ -800,18 +803,49 @@ fn text(
 /// is a feature, else `fix` when one is a fix, else `chore`. Release tools
 /// such as release-please read only conventional messages, so a promotion
 /// titled otherwise would release nothing (issue #877).
-fn kind(changes: &[(String, String)]) -> &'static str {
+fn kind(changes: &[(String, String)], is_breaking: bool) -> String {
     let types: Vec<&str> = changes
         .iter()
         .filter_map(|(_, message)| conventional(message.lines().next().unwrap_or_default()))
         .collect();
-    if types.contains(&"feat") {
+    let plain = if types.contains(&"feat") {
         "feat"
     } else if types.contains(&"fix") {
         "fix"
     } else {
         "chore"
+    };
+    let mut kind = plain.to_owned();
+    if is_breaking {
+        kind.push('!');
     }
+    kind
+}
+
+fn breaking(message: &str) -> bool {
+    if message
+        .lines()
+        .any(|line| line.starts_with("BREAKING CHANGE: ") || line.starts_with("BREAKING-CHANGE: "))
+    {
+        return true;
+    }
+    let Some((head, _)) = message.lines().next().and_then(|s| s.split_once("!: ")) else {
+        return false;
+    };
+    let kind = match head.split_once('(') {
+        None => head,
+        Some((kind, scope)) => {
+            let Some(scope) = scope.strip_suffix(')') else {
+                return false;
+            };
+            if scope.is_empty() || scope.contains(['(', ')']) || scope.contains(char::is_whitespace)
+            {
+                return false;
+            }
+            kind
+        }
+    };
+    !kind.is_empty() && kind.bytes().all(|b| b.is_ascii_lowercase())
 }
 
 /// The type of a conventional subject (`type(scope)!: text`), if it is one.
@@ -849,20 +883,11 @@ fn override_block(changes: &[(String, String)]) -> String {
 
 /// `gh` with `args`, its standard output, or what failed and what to do.
 fn call(gh: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, crate::Error> {
-    let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
-    match gh::run(
+    crate::git::github::call(
         gh,
         args,
         deadline.min(Instant::now() + deadline::call_limit()),
-        true,
-    )? {
-        (Some(0), out) => Ok(out),
-        (code, _) => Err(format!(
-            "gh {what} failed (exit {}); check that `gh auth status` passes and that this sign-in can write pull requests to the repository",
-            code.map_or("none".into(), |c| c.to_string())
-        )
-        .into()),
-    }
+    )
 }
 
 /// The heads of the merged pull requests that are in `head`'s history,
@@ -1193,11 +1218,9 @@ fn destination(
     }
     let url_key = format!("remote.{remote}.url");
     let url = git::output(root, &["config", "--get", &url_key], deadline, 4096).unwrap_or_default();
-    let repository = gh::repository(String::from_utf8_lossy(&url).trim()).ok_or_else(|| {
-        format!("{remote} is not a github.com remote; promote opens its pull request on GitHub through gh")
-    })?;
-    let gh = gh::find(std::env::var_os("PATH").as_deref())
-        .ok_or("promote needs the GitHub CLI, gh, on PATH and signed in (`gh auth login`); nothing was opened or merged")?;
+    let repository =
+        crate::git::github::require_repository(remote, &String::from_utf8_lossy(&url), "promote")?;
+    let gh = crate::git::github::require_cli("promote")?;
     Ok((into, repository, gh))
 }
 
@@ -1676,10 +1699,20 @@ pub(crate) mod tests {
                 .iter()
                 .map(|s| ("abc".to_owned(), (*s).to_owned()))
                 .collect();
-            kind(&changes)
+            kind(
+                &changes,
+                changes.iter().any(|(_, message)| breaking(message)),
+            )
         };
         assert_eq!(of(&["docs: a", "fix(cli): b", "test: c"]), "fix");
-        assert_eq!(of(&["fix: a", "feat(land)!: b"]), "feat");
+        assert_eq!(of(&["fix: a", "feat(land)!: b"]), format!("feat{}", '!'));
+        assert_eq!(of(&["fix: a\n\nBREAKING CHANGE: x"]), format!("fix{}", '!'));
+        assert_eq!(
+            of(&["feat: a", "docs: b\n\nBREAKING-CHANGE: x"]),
+            format!("feat{}", '!')
+        );
+        assert_eq!(of(&["other!: a"]), format!("chore{}", '!'));
+        assert_eq!(of(&["feat: a\n\nmentions BREAKING CHANGE: x"]), "feat");
         assert_eq!(
             of(&["docs: a", "Merge main into trunk", "Feat: no"]),
             "chore"
@@ -1753,6 +1786,7 @@ pub(crate) mod tests {
             Some("0123456789abcdef0123"),
             &changes,
             2,
+            false,
             &[12],
             &Batch::new(2, None, 20, 0),
             true,
@@ -1792,6 +1826,7 @@ pub(crate) mod tests {
             None,
             &many,
             many.len(),
+            false,
             &[],
             &batch,
             false,

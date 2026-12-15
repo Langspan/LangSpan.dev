@@ -95,7 +95,7 @@ fn optional(reader: &str) -> &'static [&'static str] {
             ".agents/skills",
             ".claude/skills",
         ],
-        "langspan::tool_count_in_docs" => &["src/cli/live.rs", "src/dashboard/dashboard.html"],
+        "langspan::tool_count_in_docs" => &["src/cli/live.rs"],
         _ => &[],
     }
 }
@@ -324,5 +324,17 @@ pub fn main(args: &[String]) -> i32 {
             eprintln!("doc-read-set: {error}");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_count_optional_omits_deleted_dashboard_html() {
+        let paths = optional("langspan::tool_count_in_docs");
+        assert!(!paths.contains(&"src/dashboard/dashboard.html"));
+        assert!(paths.contains(&"src/cli/live.rs"));
     }
 }

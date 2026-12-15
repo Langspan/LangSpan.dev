@@ -247,6 +247,7 @@ pub(crate) fn run(
         usage: false,
         vendor: crate::hosts::vendor::Vendor::ClaudeCode,
         user_level: false,
+        native_grok: false,
     };
     let alice = Session {
         name: "alice",

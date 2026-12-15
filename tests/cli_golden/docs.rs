@@ -116,7 +116,6 @@ const NOT_YET_CLEAN: &[(&str, &str)] = &[
     ("docs/usage/start-the-coordinator.md", "banned"),
     ("docs/usage/the-coordination-report.md", "banned"),
     ("docs/usage/the-day-so-far.md", "banned"),
-    ("docs/usage/the-live-dashboard.md", "banned"),
     ("docs/usage/tokens-per-merged-change.md", "banned"),
     (
         "docs/usage/try-the-coordination-loop-with-the-cli.md",
@@ -1161,6 +1160,7 @@ fn page_set(root: &Path) -> BTreeSet<String> {
         "docs/install.md",
         "docs/quickstart.md",
         "docs/common-tasks.md",
+        "docs/wcp.md",
         "SECURITY.md",
     ]
     .into_iter()

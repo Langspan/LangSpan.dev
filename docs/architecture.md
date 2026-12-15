@@ -65,4 +65,5 @@ namespace may depend on lower layers. [Module decisions and handoffs](plans/1297
 | | `swarm` | the swarm launcher |
 | interface | `daemon` | the daemon |
 | | `mcp` | the MCP adapter |
+| | `tui` | the terminal user interface |
 | | `cli` | the CLI, `demo`, `skill`, `task_skills` |

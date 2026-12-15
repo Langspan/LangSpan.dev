@@ -1,6 +1,6 @@
-//! Presentation of the changes approved by `setup` and the interactive guide.
+//! Presentation of the changes planned by `setup`.
 use super::brand::literal;
-use super::{FilePlan, Mode, Planned, ServicePlan, UserHome};
+use super::{FilePlan, Mode, Planned, ServicePlan};
 use crate::install::{self as hooks, Vendor};
 use std::path::Path;
 
@@ -43,66 +43,38 @@ pub(super) fn hook_file<'a>(
 
 impl Mode {
     pub(super) fn applies(self) -> bool {
-        matches!(self, Self::Apply | Self::ApplyInSetup | Self::GuideApply)
-    }
-
-    pub(super) fn guided(self) -> bool {
-        matches!(self, Self::GuidePreview | Self::GuideApply)
+        matches!(self, Self::Apply | Self::ApplyInSetup)
     }
 
     fn brief(self) -> bool {
-        matches!(self, Self::GuidePreview | Self::Brief)
+        matches!(self, Self::Brief)
     }
 }
 
-fn short_path(path: &Path, home: &UserHome) -> String {
-    if home.explicit() && std::env::var_os("HOME").as_deref() != Some(home.home.as_os_str()) {
-        return literal(path.display());
-    }
-    let path = path
-        .strip_prefix(&home.home)
-        .map(|relative| Path::new("~").join(relative))
-        .unwrap_or_else(|_| path.to_owned());
-    literal(path.display())
-}
-
-pub(super) struct FileOutput<'a> {
+pub(super) struct FileOutput {
     pub(super) mode: Mode,
-    pub(super) home: &'a UserHome,
 }
 
-impl FileOutput<'_> {
+impl FileOutput {
     fn unchanged(&self, path: &Path) {
-        if !self.mode.guided() {
-            println!(
-                "{} already matches; nothing to change.",
-                literal(path.display())
-            );
-        }
+        println!(
+            "{} already matches; nothing to change.",
+            literal(path.display())
+        );
     }
 
     fn applied(&self, path: &Path, removed: bool) {
-        if !self.mode.guided() {
-            let action = if removed { "Removed" } else { "Wrote" };
-            println!("{action} {}.", literal(path.display()));
-        }
+        let action = if removed { "Removed" } else { "Wrote" };
+        println!("{action} {}.", literal(path.display()));
     }
 
     fn file(&self, path: &Path, exists: bool, removed: bool) {
-        let (classic, action) = match (removed, exists) {
-            (true, _) => ("removed", "Remove"),
-            (false, true) => ("changed", "Update"),
-            (false, false) => ("created", "Create"),
+        let action = match (removed, exists) {
+            (true, _) => "removed",
+            (false, true) => "changed",
+            (false, false) => "created",
         };
-        if self.mode.guided() {
-            println!(
-                "  {}  {}",
-                super::brand::action(action),
-                short_path(path, self.home)
-            );
-        } else {
-            println!("{} would be {classic}.", literal(path.display()));
-        }
+        println!("{} would be {action}.", literal(path.display()));
     }
 
     pub(super) fn host_files(
@@ -216,13 +188,6 @@ impl FileOutput<'_> {
         )],
         install: bool,
     ) -> Result<usize, crate::Error> {
-        if self.mode == Mode::GuidePreview {
-            let changed = plans.iter().filter(|(_, plan)| !plan.unchanged()).count();
-            if changed > 0 {
-                println!("  Install or update {changed} Claude Code task skill files");
-            }
-            return Ok(changed);
-        }
         let mut changed = 0;
         for (skill, plan) in plans {
             if plan.unchanged() {
@@ -241,36 +206,6 @@ impl FileOutput<'_> {
             }
         }
         Ok(changed)
-    }
-}
-
-pub(super) fn guided_service(service: &ServicePlan, home: &UserHome, state: &Path, files: usize) {
-    if files == 0 {
-        println!("  No agent files need changes.");
-    }
-    println!("\n  State         {}", short_path(state, home));
-    match service {
-        ServicePlan::None(_) if crate::ipc::autostart::disabled() => {
-            println!("  Coordinator   Manual start (autostart is off)");
-        }
-        ServicePlan::None(_) => println!("  Coordinator   Start on demand (no login service)"),
-        ServicePlan::Unchanged(_) => println!("  Coordinator   Login service is running"),
-        ServicePlan::Install {
-            path,
-            text,
-            existing,
-            ..
-        } => {
-            let action = if existing.as_deref() == Some(text) {
-                "Start"
-            } else if existing.is_some() {
-                "Update and start"
-            } else {
-                "Create and start"
-            };
-            println!("  Coordinator   {action} login service");
-            println!("    {}", short_path(path, home));
-        }
     }
 }
 
@@ -318,26 +253,7 @@ pub(super) fn show_service(service: &ServicePlan, verbose: bool) {
     }
 }
 
-pub(super) fn show_start(outcome: crate::ipc::autostart::Outcome, state_dir: &Path, guided: bool) {
-    use crate::ipc::autostart::Outcome;
-    if guided {
-        match outcome {
-            Outcome::Running | Outcome::Started { ready: true, .. } => {
-                println!("Coordinator is running.")
-            }
-            Outcome::Started { ready: false, .. } => {
-                println!("Coordinator has not accepted a connection yet.");
-            }
-            Outcome::Skipped("disabled") => {
-                println!("Autostart is off. Start the coordinator with langspan daemon.")
-            }
-            Outcome::Skipped(reason) => {
-                println!("Coordinator startup skipped ({}).", literal(reason))
-            }
-            Outcome::Failed(error) => println!("Coordinator could not start: {}.", literal(error)),
-        }
-        return;
-    }
+pub(super) fn show_start(outcome: crate::ipc::autostart::Outcome, state_dir: &Path) {
     match outcome {
         crate::ipc::autostart::Outcome::Running => {
             println!("A coordinator is already running.")
