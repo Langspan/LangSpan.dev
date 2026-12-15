@@ -1181,4 +1181,59 @@ mod tests {
         assert!(handed.lines().all(|line| line == "issue-close"), "{handed}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn parallel_publishes_each_return_one_probe() {
+        let dir = std::env::temp_dir().join(format!("gh-write-hook-par-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("scripts")).unwrap();
+        let log = dir.join("handed.log");
+        std::fs::write(
+            dir.join("scripts/gate-checks.sh"),
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nprintf probe\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        let hook = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../.claude/hooks/issue-close.sh");
+        let mut threads = Vec::new();
+        for _ in 0..8 {
+            let hook = hook.clone();
+            let dir = dir.clone();
+            threads.push(std::thread::spawn(move || {
+                for _ in 0..8 {
+                    let event = serde_json::json!({
+                        "tool_input": {
+                            "command": "gh api repos/a/b/issues/1/comments -f body=ok"
+                        }
+                    })
+                    .to_string();
+                    let mut child = std::process::Command::new("bash")
+                        .arg(&hook)
+                        .env("CLAUDE_PROJECT_DIR", &dir)
+                        .env("PATH", "/usr/bin:/bin")
+                        .stdin(std::process::Stdio::piped())
+                        .stdout(std::process::Stdio::piped())
+                        .stderr(std::process::Stdio::piped())
+                        .spawn()
+                        .unwrap();
+                    std::io::Write::write_all(&mut child.stdin.take().unwrap(), event.as_bytes())
+                        .unwrap();
+                    let output = child.wait_with_output().unwrap();
+                    assert!(output.status.success(), "{output:?}");
+                    let stdout = String::from_utf8(output.stdout).unwrap();
+                    assert_eq!(stdout, "probe", "{stdout}");
+                }
+            }));
+        }
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let handed = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(handed.lines().count(), 64, "{handed}");
+        assert!(handed.lines().all(|line| line == "issue-close"), "{handed}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
