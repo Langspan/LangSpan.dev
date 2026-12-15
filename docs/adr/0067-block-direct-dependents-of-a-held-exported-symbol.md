@@ -137,8 +137,11 @@ symbol replacement claims the symbol. Signature changes, renames and
 removals qualify, and body edits do not. Imported and older symbol rows
 have unknown narrow visibility until a local parse. A daemon restart
 invalidates leases and reads the graph for the recovered registrations.
-E04b leaves enforcement behind `LANGSPAN_TEST_SEMANTIC_BLOCKING=1`
-for daemon tests. E07 owns its production default.
+Enforcement stays behind `LANGSPAN_TEST_SEMANTIC_BLOCKING=1` for daemon
+tests. E07b turns it on by default together with the live terminal feed
+for the Map edge. The `Holders` poll uses the same facts as
+the refusal, so the hook's wait sees the semantic holder and resumes on
+release or handoff.
 
 The reader shares unchanged per-file evidence between snapshots. Its budget
 for retained names and import targets is 16 MiB per root and 128 MiB across
