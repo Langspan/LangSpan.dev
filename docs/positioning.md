@@ -102,8 +102,8 @@ symbol publication is not a released capability. See
 ## Claim boundaries
 
 - The coordinator, hooks, CLI, MCP, terminal interface and SQLite run locally.
-  The terminal interface starts and controls swarms; the browser dashboard
-  is read-only. No LangSpan hosted account is required. The released
+  The terminal interface starts and controls swarms. The browser dashboard
+  is retired. No LangSpan hosted account is required. The released
   `langspan setup` command connects detected hosts, starts the coordinator
   and installs a login service where supported. The install script, the
   Homebrew tap and the npm package are published.
