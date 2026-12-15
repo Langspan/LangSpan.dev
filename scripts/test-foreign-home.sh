@@ -111,7 +111,7 @@ case $stage in
     ;;
 esac
 
-if [ "$stage" != archive ] && [ "$(uname -s)" = Darwin ]; then
+if [ "$stage" != archive ]; then
   gate_checks=$(bash "$policy_scripts/gate-checks.sh" --binary)
   LANGSPAN_GATE_CHECKS_CACHE=${gate_checks%/*/*}
   export LANGSPAN_GATE_CHECKS_CACHE
