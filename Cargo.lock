@@ -682,7 +682,7 @@ dependencies = [
 
 [[package]]
 name = "langspan"
-version = "0.61.0"
+version = "0.62.0"
 dependencies = [
  "crossterm",
  "langspan-core",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-core"
-version = "0.61.0"
+version = "0.62.0"
 dependencies = [
  "proptest",
  "serde",
@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-graph"
-version = "0.61.0"
+version = "0.62.0"
 dependencies = [
  "tree-sitter",
  "tree-sitter-c",
@@ -731,7 +731,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-models"
-version = "0.61.0"
+version = "0.62.0"
 dependencies = [
  "langspan-core",
  "serde_json",
@@ -740,7 +740,7 @@ dependencies = [
 
 [[package]]
 name = "langspan-windows"
-version = "0.61.0"
+version = "0.62.0"
 dependencies = [
  "tokio",
  "windows-sys",
