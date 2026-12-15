@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     os::unix::net::UnixStream,
     path::PathBuf,
     process::{Command, Stdio},
@@ -18,10 +18,66 @@ const API_SOURCE: &str = "pub struct Clock;\npub(crate) struct Local;\n";
 const ALICE: &str = "claude-code.alice";
 const BOB: &str = "codex.bob";
 
+fn is_external_target() -> bool {
+    std::env::var_os("WCP_CONFORMANCE_BIN").is_some()
+}
+
 fn target_bin() -> PathBuf {
     std::env::var_os("WCP_CONFORMANCE_BIN")
         .map(PathBuf::from)
         .unwrap_or_else(support::langspan_executable)
+}
+
+fn parse_ndjson_frame(raw: &[u8], max_bytes: Option<usize>) -> Result<Value, String> {
+    if raw.last() != Some(&b'\n') {
+        return Err(format!(
+            "unterminated NDJSON frame: {}",
+            String::from_utf8_lossy(raw)
+        ));
+    }
+    if let Some(limit) = max_bytes
+        && raw.len() > limit
+    {
+        return Err(format!("NDJSON frame exceeds {limit} bytes: {}", raw.len()));
+    }
+    let body = &raw[..raw.len() - 1];
+    if body.contains(&b'\n') {
+        return Err("NDJSON frame contains embedded LF".into());
+    }
+    let value: Value = serde_json::from_slice(body).map_err(|e| {
+        format!(
+            "invalid NDJSON frame ({e}): {}",
+            String::from_utf8_lossy(body)
+        )
+    })?;
+    if !value.is_object() {
+        return Err(format!("expected JSON object frame: {value}"));
+    }
+    Ok(value)
+}
+
+fn decode_ndjson(bytes: &[u8]) -> Result<Vec<Value>, String> {
+    bytes
+        .split_inclusive(|&b| b == b'\n')
+        .map(|raw| parse_ndjson_frame(raw, Some(MAX_FRAME_BYTES)))
+        .collect()
+}
+
+fn read_ndjson_frame(reader: &mut impl BufRead, max_bytes: Option<usize>) -> Result<Value, String> {
+    let mut raw = Vec::new();
+    let n = match max_bytes {
+        Some(limit) => reader
+            .take(limit as u64 + 1)
+            .read_until(b'\n', &mut raw)
+            .map_err(|e| e.to_string())?,
+        None => reader
+            .read_until(b'\n', &mut raw)
+            .map_err(|e| e.to_string())?,
+    };
+    if n == 0 {
+        return Err("unexpected EOF reading NDJSON frame".into());
+    }
+    parse_ndjson_frame(&raw, max_bytes)
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -42,12 +98,64 @@ fn assert_dual_payload(val: &Value, ctx: &str) {
     assert!(!s.is_empty() && s.len() <= 512, "{ctx}: {val}");
 }
 
+fn validate_rpc_error(reply: &Value, id: &Value, code: i64, msg: &str) -> Result<(), String> {
+    if reply.get("jsonrpc") != Some(&json!("2.0")) {
+        return Err(format!("expected jsonrpc 2.0: {reply}"));
+    }
+    if reply.get("id") != Some(id) {
+        return Err(format!("expected id {id}: {reply}"));
+    }
+    if reply.get("result").is_some() {
+        return Err(format!("error reply must omit result: {reply}"));
+    }
+    if reply["error"]["code"] != code {
+        return Err(format!("expected error code {code}: {reply}"));
+    }
+    if reply["error"]["message"] != msg {
+        return Err(format!("expected error message {msg}: {reply}"));
+    }
+    Ok(())
+}
+
 fn assert_rpc_error(reply: &Value, id: Value, code: i64, msg: &str) {
-    assert_eq!(reply["jsonrpc"], "2.0", "{reply}");
-    assert_eq!(reply["id"], id, "{reply}");
-    assert_eq!(reply["error"]["code"], code, "{reply}");
-    assert_eq!(reply["error"]["message"], msg, "{reply}");
+    validate_rpc_error(reply, &id, code, msg).unwrap();
     assert_dual_payload(&reply["error"]["data"], msg);
+}
+
+fn assert_capability_state(val: &Value, name: &str) {
+    assert!(
+        matches!(val.as_str(), Some("built" | "planned")),
+        "invalid capability state for {name}: {val}"
+    );
+}
+
+fn assert_initialize_reply<'a>(ipc: &'a Value, id: &str) -> &'a Value {
+    assert_eq!(ipc.get("jsonrpc"), Some(&json!("2.0")), "{ipc}");
+    assert_eq!(ipc.get("id"), Some(&json!(id)), "{ipc}");
+    assert!(ipc.get("error").is_none(), "{ipc}");
+    assert_dual_payload(&ipc["result"], "wcp/initialize");
+    let st = &ipc["result"]["structured"];
+    assert_eq!(st["protocolVersion"], "0.1", "{ipc}");
+    let caps = &st["capabilities"];
+    assert_eq!(caps["leases"]["file"], "built", "{caps}");
+    for kind in ["task", "build"] {
+        assert_capability_state(&caps["leases"][kind], kind);
+    }
+    for name in ["handoffs", "gates", "events", "skills"] {
+        assert_capability_state(&caps[name], name);
+    }
+    assert!(caps["conflicts"].is_object(), "{caps}");
+    if let Some(sem) = caps["conflicts"].get("semantic") {
+        assert!(
+            sem["maxHops"].as_u64().is_some_and(|n| n >= 1),
+            "invalid semantic maxHops: {sem}"
+        );
+        assert!(
+            sem["mode"].as_str().is_some_and(|m| !m.is_empty()),
+            "invalid semantic mode: {sem}"
+        );
+    }
+    caps
 }
 
 fn assert_reconciled(sum: &Value, ctx: &str) {
@@ -113,11 +221,8 @@ impl WcpHarness {
         let mut s = UnixStream::connect(sock).map_err(|e| e.to_string())?;
         let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
         writeln!(s, "{frame}").map_err(|e| e.to_string())?;
-        let mut line = String::new();
-        BufReader::new(s)
-            .read_line(&mut line)
-            .map_err(|e| e.to_string())?;
-        serde_json::from_str(&line).map_err(|e| format!("{e}: {line}"))
+        let mut reader = BufReader::new(s);
+        read_ndjson_frame(&mut reader, Some(MAX_FRAME_BYTES))
     }
 
     fn ipc(&self, frame: &Value) -> Value {
@@ -129,7 +234,10 @@ impl WcpHarness {
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         s.write_all(frame.as_bytes()).unwrap();
         let mut bytes = Vec::new();
-        BufReader::new(s).read_until(b'\n', &mut bytes).unwrap();
+        BufReader::new(s)
+            .take(MAX_FRAME_BYTES as u64 + 1)
+            .read_until(b'\n', &mut bytes)
+            .unwrap();
         bytes
     }
 
@@ -152,10 +260,7 @@ impl WcpHarness {
             "{}",
             String::from_utf8_lossy(&out.stderr)
         );
-        serde_json::Deserializer::from_slice(&out.stdout)
-            .into_iter()
-            .collect::<Result<_, _>>()
-            .unwrap()
+        decode_ndjson(&out.stdout).unwrap()
     }
 
     fn cli(&self, args: &[&str]) -> (i32, String, String) {
@@ -225,19 +330,68 @@ impl WcpHarness {
         let init = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"wcp-conformance","version":"0.1.0"}}});
         writeln!(stdin, "{init}").unwrap();
         stdin.flush().unwrap();
-        let mut line = String::new();
-        stdout.read_line(&mut line).unwrap();
-        assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["id"], 1);
+        let init_reply = read_ndjson_frame(&mut stdout, None).unwrap();
+        assert_eq!(init_reply.get("id"), Some(&json!(1)), "{init_reply}");
         let ready = json!({"jsonrpc":"2.0","method":"notifications/initialized"});
         let call = json!({"jsonrpc":"2.0","id":2,"method":method,"params":params});
         writeln!(stdin, "{ready}\n{call}").unwrap();
         stdin.flush().unwrap();
-        line.clear();
-        stdout.read_line(&mut line).unwrap();
+        let reply =
+            read_ndjson_frame(&mut stdout, None).unwrap_or_else(|e| panic!("{method}: {e}"));
         drop(stdin);
-        let reply = serde_json::from_str(&line).unwrap_or_else(|e| panic!("{method}: {e}: {line}"));
         let _ = child.wait_with_output();
         reply
+    }
+
+    fn hold_semantic_symbol(&self, req: &str, path: &str, sym: &str, kind: &str) {
+        if let Some(cmd) = std::env::var_os("WCP_CONFORMANCE_SEMANTIC_HOLDER_CMD") {
+            let out = Command::new(&cmd)
+                .args([
+                    "--state-dir",
+                    self.state().to_str().unwrap(),
+                    "--workspace",
+                    self.ws().to_str().unwrap(),
+                    "--session",
+                    ALICE,
+                    "--path",
+                    path,
+                    "--symbol",
+                    sym,
+                    "--kind",
+                    kind,
+                    "--request-id",
+                    req,
+                ])
+                .env("WCP_CONFORMANCE_STATE_DIR", self.state())
+                .env("WCP_CONFORMANCE_WORKSPACE", self.ws())
+                .env("WCP_CONFORMANCE_BIN", target_bin())
+                .output()
+                .unwrap_or_else(|e| {
+                    panic!("failed to run WCP_CONFORMANCE_SEMANTIC_HOLDER_CMD {cmd:?}: {e}")
+                });
+            assert!(
+                out.status.success(),
+                "WCP_CONFORMANCE_SEMANTIC_HOLDER_CMD failed: {}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            return;
+        }
+        assert!(
+            !is_external_target(),
+            "external server advertises conflicts.semantic blocking; set WCP_CONFORMANCE_SEMANTIC_HOLDER_CMD to an executable accepting --state-dir --workspace --session --path --symbol --kind --request-id"
+        );
+        let digest = sha256_hex(API_SOURCE.as_bytes());
+        let reply = self.ipc(&json!({
+            "version":10,"request_id":req,"capabilities":["versioned_keys","semantic_status"],
+            "command":{
+                "op":"admit_tool","session_id":ALICE,"paths":[path],"ttl_ms":60000,
+                "operation":{"operation_id":req,"source":"wcp-conformance","tool":"Edit","input_digest":digest},
+                "base":[{"path":path,"state":{"type":"present","digest":digest,"kind":"regular"}}],
+                "keys":[{"key":{"type":"symbol","path":path,"symbol":[sym]},"kind":kind,"base_version":0,"base_hash":digest,"observed_hash":digest}]
+            }
+        }));
+        assert_eq!(reply["outcome"]["type"], "admitted", "{reply}");
     }
 
     fn mcp_admit(&self, sess: &str, path: &str, req: &str) -> Value {
@@ -286,47 +440,75 @@ impl Drop for WcpHarness {
 }
 
 #[test]
+fn wcp_ndjson_framing_and_id_presence_reject_malformed_frames() {
+    assert!(decode_ndjson(b"{\"a\":1} {\"b\":2}\n").is_err());
+    assert!(decode_ndjson(b"{\"a\":1}").is_err());
+    assert!(decode_ndjson(b"[1]\n").is_err());
+    assert!(decode_ndjson(b"\n").is_err());
+    let oversized = format!("{{\"p\":\"{}\"}}\n", "a".repeat(MAX_FRAME_BYTES));
+    assert!(decode_ndjson(oversized.as_bytes()).is_err());
+    let mut boundary = b"{}".to_vec();
+    boundary.resize(MAX_FRAME_BYTES - 1, b' ');
+    boundary.push(b'\n');
+    assert_eq!(decode_ndjson(&boundary).unwrap(), vec![json!({})]);
+    boundary.insert(2, b' ');
+    assert!(decode_ndjson(&boundary).is_err());
+    assert_eq!(
+        decode_ndjson(b"{\"a\":1}\n{\"b\":2}\n").unwrap(),
+        vec![json!({"a":1}), json!({"b":2})]
+    );
+
+    let missing_id = json!({"jsonrpc":"2.0","error":{"code":-32700,"message":"PARSE_ERROR"}});
+    assert!(validate_rpc_error(&missing_id, &Value::Null, -32700, "PARSE_ERROR").is_err());
+    let explicit_null =
+        json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"PARSE_ERROR"}});
+    assert!(validate_rpc_error(&explicit_null, &Value::Null, -32700, "PARSE_ERROR").is_ok());
+}
+
+#[test]
 fn wcp_initialize_negotiates_version_capabilities_and_preserves_mcp_tools() {
-    for semantic in [false, true] {
-        let mut h = WcpHarness::new();
-        let flag = if semantic { "1" } else { "0" };
-        h.start(&[("LANGSPAN_TEST_SEMANTIC_BLOCKING", flag)]);
-        let req = init_frame(json!("init-1"), "0.1");
-        let ipc = h.ipc(&req);
-        assert_eq!(h.stdio_wcp(&[req.to_string()]), vec![ipc.clone()]);
-        assert_eq!(ipc["jsonrpc"], "2.0");
-        assert_eq!(ipc["id"], "init-1");
-        assert_dual_payload(&ipc["result"], "wcp/initialize");
-        let st = &ipc["result"]["structured"];
-        assert_eq!(st["protocolVersion"], "0.1");
-        let caps = &st["capabilities"];
-        assert_eq!(
-            caps["leases"],
-            json!({"file":"built","task":"planned","build":"planned"})
-        );
-        for name in ["handoffs", "gates", "events", "skills"] {
-            assert_eq!(caps[name], "built", "{name}");
-        }
-        let conflicts = if semantic {
-            json!({"semantic":{"maxHops":1,"mode":"block"}})
-        } else {
-            json!({})
-        };
-        assert_eq!(caps["conflicts"], conflicts);
-        if !semantic {
-            let tools = h.mcp("tools/list", json!({}));
-            let list = tools["result"]["tools"].as_array().unwrap();
-            let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
-            for tool in [
-                "langspan_admit",
-                "langspan_complete",
-                "langspan_handoff",
-                "langspan_status",
-                "langspan_events",
-                "langspan_integrate_check",
-            ] {
-                assert!(names.contains(&tool), "missing {tool}");
+    let mut base = WcpHarness::new();
+    base.start(&[]);
+    let req = init_frame(json!("init-1"), "0.1");
+    let ipc = base.ipc(&req);
+    assert_eq!(base.stdio_wcp(&[req.to_string()]), vec![ipc.clone()]);
+    assert_initialize_reply(&ipc, "init-1");
+    let tools = base.mcp("tools/list", json!({}));
+    let list = tools["result"]["tools"].as_array().unwrap();
+    let names: Vec<&str> = list.iter().filter_map(|t| t["name"].as_str()).collect();
+    for tool in [
+        "langspan_admit",
+        "langspan_complete",
+        "langspan_handoff",
+        "langspan_status",
+        "langspan_events",
+        "langspan_integrate_check",
+    ] {
+        assert!(names.contains(&tool), "missing {tool}");
+    }
+    drop(base);
+
+    if !is_external_target() {
+        for semantic in [false, true] {
+            let mut h = WcpHarness::new();
+            let flag = if semantic { "1" } else { "0" };
+            h.start(&[("LANGSPAN_TEST_SEMANTIC_BLOCKING", flag)]);
+            let ipc = h.ipc(&req);
+            assert_eq!(h.stdio_wcp(&[req.to_string()]), vec![ipc.clone()]);
+            let caps = assert_initialize_reply(&ipc, "init-1");
+            assert_eq!(
+                caps["leases"],
+                json!({"file":"built","task":"planned","build":"planned"})
+            );
+            for name in ["handoffs", "gates", "events", "skills"] {
+                assert_eq!(caps[name], "built", "{name}");
             }
+            let conflicts = if semantic {
+                json!({"semantic":{"maxHops":1,"mode":"block"}})
+            } else {
+                json!({})
+            };
+            assert_eq!(caps["conflicts"], conflicts);
         }
     }
 }
@@ -357,8 +539,7 @@ fn wcp_error_codes_cover_jsonrpc_and_protocol_failures() {
     let pad = MAX_FRAME_BYTES - big.to_string().len() - 1;
     big["id"] = json!("a".repeat(pad));
     let raw = h.ipc_raw(&format!("{big}\n"));
-    assert!(raw.len() <= MAX_FRAME_BYTES && raw.last() == Some(&b'\n'));
-    let bounded: Value = serde_json::from_slice(&raw).unwrap();
+    let bounded = parse_ndjson_frame(&raw, Some(MAX_FRAME_BYTES)).unwrap();
     assert_rpc_error(&bounded, Value::Null, -32600, "INVALID_REQUEST");
 
     let absent = WcpHarness::new();
@@ -490,7 +671,11 @@ fn wcp_sessions_register_attach_pid_list_and_show() {
 #[test]
 fn wcp_file_leases_enforce_mutual_exclusion_idempotency_and_release() {
     let mut h = WcpHarness::new();
-    h.start(&[("LANGSPAN_TEST_INDEX_FILES_PER_PASS", "0")]);
+    if is_external_target() {
+        h.start(&[]);
+    } else {
+        h.start(&[("LANGSPAN_TEST_INDEX_FILES_PER_PASS", "0")]);
+    }
     fs::write(h.ws().join("lib.rs"), "pub fn f() {}\n").unwrap();
     h.setup();
     let granted = h.claim(ALICE, &["lib.rs"], "c1", 0);
@@ -503,7 +688,11 @@ fn wcp_file_leases_enforce_mutual_exclusion_idempotency_and_release() {
 
     let conflict = h.claim(BOB, &["lib.rs", "free.rs"], "cf1", 2);
     assert_eq!(conflict["outcome"]["type"], "conflict");
-    assert_eq!(conflict["outcome"]["semantic_status"], "cold");
+    if !is_external_target() {
+        assert_eq!(conflict["outcome"]["semantic_status"], "cold");
+    } else if let Some(status) = conflict["outcome"].get("semantic_status") {
+        assert!(status.is_string(), "{conflict}");
+    }
     assert_eq!(conflict["outcome"]["holders"][0]["session_id"], ALICE);
     assert_eq!(
         conflict["outcome"]["holders"][0]["paths"],
@@ -553,38 +742,36 @@ fn wcp_semantic_conflict_blocks_1hop_importer_and_maps_to_32005() {
             "use crate::api::{Clock, Local};\nfn run(_: Clock, _: Local) {}\n",
         ),
     ]);
-    h.start(&[
-        ("LANGSPAN_TEST_SCAN_EVERY_MS", "40"),
-        ("LANGSPAN_TEST_SEMANTIC_BLOCKING", "1"),
-    ]);
+    if is_external_target() {
+        h.start(&[]);
+    } else {
+        h.start(&[
+            ("LANGSPAN_TEST_SCAN_EVERY_MS", "40"),
+            ("LANGSPAN_TEST_SEMANTIC_BLOCKING", "1"),
+        ]);
+    }
     let init = h.ipc(&init_frame(json!("cap"), "0.1"));
-    assert_eq!(
-        init["result"]["structured"]["capabilities"]["conflicts"]["semantic"],
-        json!({"maxHops":1,"mode":"block"})
-    );
+    let caps = assert_initialize_reply(&init, "cap");
+    let semantic = &caps["conflicts"]["semantic"];
+    if !is_external_target() {
+        assert_eq!(semantic, &json!({"maxHops":1,"mode":"block"}));
+    } else if semantic["mode"] != "block" {
+        return;
+    }
     h.setup();
     support::wait_until("warm semantic index", Duration::from_secs(20), || {
-        h.ok(&["status"])["outcome"]["summary"]["semantic_status"]["w"] == "warm"
+        let st = &h.ok(&["status"])["outcome"]["summary"]["semantic_status"]["w"];
+        if is_external_target() && st.is_null() {
+            return true;
+        }
+        st == "warm"
     });
-
-    let digest = sha256_hex(API_SOURCE.as_bytes());
-    let keyed = |req: &str, sym: &str, kind: &str| {
-        h.ipc(&json!({
-            "version":10,"request_id":req,"capabilities":["versioned_keys","semantic_status"],
-            "command":{
-                "op":"admit_tool","session_id":ALICE,"paths":["api.rs"],"ttl_ms":60000,
-                "operation":{"operation_id":req,"source":"wcp-conformance","tool":"Edit","input_digest":digest},
-                "base":[{"path":"api.rs","state":{"type":"present","digest":digest,"kind":"regular"}}],
-                "keys":[{"key":{"type":"symbol","path":"api.rs","symbol":[sym]},"kind":kind,"base_version":0,"base_hash":digest,"observed_hash":digest}]
-            }
-        }))
-    };
 
     for (req, sym, kind) in [
         ("priv", "Local", "signature_change"),
         ("body", "Clock", "body_edit"),
     ] {
-        assert_eq!(keyed(req, sym, kind)["outcome"]["type"], "admitted");
+        h.hold_semantic_symbol(req, "api.rs", sym, kind);
         assert_eq!(
             h.claim(BOB, &["caller.rs"], &format!("ok-{req}"), 0)["outcome"]["type"],
             "admitted"
@@ -593,10 +780,7 @@ fn wcp_semantic_conflict_blocks_1hop_importer_and_maps_to_32005() {
         h.release(ALICE, "api.rs");
     }
 
-    assert_eq!(
-        keyed("pub-sig", "Clock", "signature_change")["outcome"]["type"],
-        "admitted"
-    );
+    h.hold_semantic_symbol("pub-sig", "api.rs", "Clock", "signature_change");
     let cli = h.claim(BOB, &["caller.rs"], "sem-cli", 2);
     let out = &cli["outcome"];
     assert_eq!(out["type"], "semantic_conflict");
@@ -609,6 +793,8 @@ fn wcp_semantic_conflict_blocks_1hop_importer_and_maps_to_32005() {
     assert!((1..=2000).contains(&out["retry_after_ms"].as_u64().unwrap()));
 
     let mcp = h.mcp_admit(BOB, "caller.rs", "sem-mcp");
+    assert_eq!(mcp.get("jsonrpc"), Some(&json!("2.0")), "{mcp}");
+    assert_eq!(mcp.get("id"), Some(&json!(2)), "{mcp}");
     assert_eq!(mcp["error"]["code"], -32005, "{mcp}");
     assert_eq!(mcp["error"]["message"], "SEMANTIC_CONFLICT");
     let st = &mcp["error"]["data"]["structured"];
@@ -716,7 +902,7 @@ fn wcp_notifications_and_state_stream_reconcile_surfaces() {
         init_frame(json!("n1"), "0.1").to_string(),
     ]);
     assert_eq!(replies.len(), 1);
-    assert_eq!(replies[0]["id"], "n1");
+    assert_eq!(replies[0].get("id"), Some(&json!("n1")));
 
     let status = h.ok(&["status"]);
     assert_reconciled(&status["summary"], "status --json");
@@ -728,16 +914,16 @@ fn wcp_notifications_and_state_stream_reconcile_surfaces() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut watch = support::Owned::spawn(&mut cmd);
-    let mut lines = BufReader::new(watch.child().stdout.take().unwrap()).lines();
-    let snap: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    let mut watch_out = BufReader::new(watch.child().stdout.take().unwrap());
+    let snap = read_ndjson_frame(&mut watch_out, Some(MAX_FRAME_BYTES)).unwrap();
     assert_eq!(snap["type"], "snapshot");
     assert_eq!(snap["summary"], status["summary"]);
     assert_reconciled(&snap["summary"], "watch snapshot");
 
     h.claim(ALICE, &["src/lib.rs"], "w-lease", 0);
     h.handoff(ALICE, "Ready for review", "src/lib.rs", "w-ho");
-    let e1: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-    let e2: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    let e1 = read_ndjson_frame(&mut watch_out, Some(MAX_FRAME_BYTES)).unwrap();
+    let e2 = read_ndjson_frame(&mut watch_out, Some(MAX_FRAME_BYTES)).unwrap();
     assert_eq!(e1["type"], "event");
     assert_eq!(e2["type"], "event");
     assert_eq!(e1["event_type"], "lease_granted");
