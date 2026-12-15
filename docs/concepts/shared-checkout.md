@@ -99,13 +99,13 @@ LangSpan: a call in this write may not fit a signature that another session chan
 
 All sessions in one checkout share one Git index. A command such as
 `git add -A` would take another session's unfinished work into a commit, so
-the shell hook holds it once and names that session. The Live view draws
+the shell hook holds it once and names that session. An earlier terminal capture shows
 that hold, from a run of two real Claude Code sessions, as a red *Write held*
 card with a *Held* wire to the other session's edit:
 
-![The Live view from a real run: two Claude Code sessions, one lane each. The lower lane shows a read and an edit of src/session.rs and a sent message; the upper lane shows a read, the message it got and a red Write held card, with a Held wire to that edit, saying the commit would take another agent's changes.](../assets/dashboard/live/held-write.png)
+![Archived terminal capture: two Claude Code sessions, one lane each. The lower lane shows a read and an edit of src/session.rs and a sent message; the upper lane shows a read, the message it got and a red Write held card, with a Held wire to that edit, saying the commit would take another agent's changes.](../assets/dashboard/live/held-write.png)
 
-*The Live view after the second session's `git add -A` was held ([how it was captured](../evidence/live-view-scenes/README.md)).*
+*The capture after the second session's `git add -A` was held ([how it was captured](../evidence/live-view-scenes/README.md)).*
 
 In the same run, A's `git add -A` was held:
 
@@ -131,8 +131,8 @@ run either: the hook refuses it and names the landing command to run instead
 4. Ask each agent to run `langspan land` to put its commits on the integration
    branch. [Land and promote](land-and-promote.md) shows what happens next.
 
-To watch all sessions, run `langspan live`
-([the live dashboard](../usage/the-live-dashboard.md)).
+Run `langspan` to follow the sessions in the
+[terminal workspace](../usage/the-live-dashboard.md#watch-from-a-terminal).
 
 ## Limits
 

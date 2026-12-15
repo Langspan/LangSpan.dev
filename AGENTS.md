@@ -1,7 +1,7 @@
 # LangSpan
 
 ## Branches
-Work on `main` in the shared checkout. Commit with `langspan commit --mine`, land with `langspan land` and sync with `langspan ship main --sync`.
+In a shared checkout, commit your lines with `langspan commit --mine -m MESSAGE`. Open the bot pull request with `langspan ship BRANCH COMMIT --pr --title TEXT --body-file FILE --base main`. Reviewed changes enter the squash merge queue.
 
 ## Constraints
 - One local domain shares one daemon and state dir; each worktree is its own admission domain.
