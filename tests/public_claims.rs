@@ -343,6 +343,73 @@ fn readme_headless_sentences_have_claim_entries() {
     }
 }
 
+const STORY_SENTENCES: &[&str] = &[
+    "[One TUI](#follow-the-work-in-the-terminal); also [fully headless](#run-it-headless); also [a status bar in your own harness](#a-status-bar-in-your-harness); all powered by [WCP](docs/wcp.md).",
+    "MCP connects agents to tools; WCP connects agents to each other.",
+];
+
+fn claim_entry_for(entries: &[serde_json::Value], sentence: &str) -> bool {
+    entries.iter().any(|entry| {
+        entry.get("sentence").and_then(|value| value.as_str()) == Some(sentence)
+            && ["id", "evidence", "reproduce"]
+                .iter()
+                .all(|key| entry.get(*key).and_then(|value| value.as_str()).is_some())
+            && entry
+                .get("values")
+                .and_then(|value| value.as_object())
+                .is_some_and(|values| values.is_empty())
+    })
+}
+
+#[test]
+fn readme_opens_with_the_four_part_story() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let claims: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(root.join("docs/claims.json")).unwrap())
+            .unwrap();
+    let entries = claims.as_array().unwrap();
+    let opening = readme.split_once("\n## ").unwrap().0;
+    for sentence in STORY_SENTENCES {
+        assert!(
+            opening.contains(sentence),
+            "README opening lacks {sentence}"
+        );
+        assert!(
+            refusals("README.md", sentence).is_empty(),
+            "public claims refuse {sentence}"
+        );
+        assert!(
+            claim_entry_for(entries, sentence),
+            "docs/claims.json lacks an entry for {sentence}"
+        );
+    }
+    for anchor in [
+        "#follow-the-work-in-the-terminal",
+        "#run-it-headless",
+        "#a-status-bar-in-your-harness",
+    ] {
+        let heading = anchor.trim_start_matches('#').replace('-', " ");
+        assert!(
+            readme.lines().any(|line| line
+                .strip_prefix("## ")
+                .is_some_and(|title| title.to_lowercase() == heading)),
+            "README has no section for {anchor}"
+        );
+    }
+    let story = opening.find(STORY_SENTENCES[0]).unwrap();
+    let recording = opening.find("docs/assets/recordings/story.gif");
+    assert!(
+        recording.is_some_and(|at| story < at),
+        "the story precedes the recording in the README opening"
+    );
+    let protocol = std::fs::read_to_string(root.join("docs/wcp.md")).unwrap();
+    assert!(
+        protocol.contains("(../spec/wcp/v0.1/spec.md)"),
+        "docs/wcp.md does not point at spec/wcp/v0.1"
+    );
+}
+
 #[test]
 fn readme_wcp_link_names_the_protocol() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
