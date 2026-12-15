@@ -217,7 +217,7 @@ pub struct Fixture {
     pub cap_percent: u8,
     pub tokens_per_min: usize,
     pub summary: StateSummary,
-    pub(crate) notice: Option<String>,
+    pub notice: Option<String>,
 }
 
 impl Fixture {
