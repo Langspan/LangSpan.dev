@@ -113,10 +113,13 @@ fn membership<'a>(state: &'a State, by: &str) -> Result<(&'a Swarm, bool), CoreE
         )
     };
     let session = current_session(state, by).map_err(|_| outside())?;
-    if session.headless || state.activity.get(by).is_some_and(|a| a.ended) {
+    if state.activity.get(by).is_some_and(|a| a.ended) {
         return Err(outside());
     }
     let swarm = swarm::live_in(state, &session.workspace_id).ok_or_else(outside)?;
+    if session.headless != swarm.headless || (session.headless && sessions::finished(state, by)) {
+        return Err(outside());
+    }
     let member = swarm
         .members
         .iter()
@@ -430,23 +433,9 @@ pub(crate) fn brief_tasks(
     session: &Session,
     include_open: bool,
 ) -> (Vec<LedgerTask>, u32) {
-    if session.headless
-        || state
-            .activity
-            .get(&session.session_id)
-            .is_some_and(|a| a.ended)
-    {
-        return (Vec::new(), 0);
-    }
-    let Some(swarm) = swarm::live_in(state, &session.workspace_id) else {
+    let Ok((swarm, _)) = membership(state, &session.session_id) else {
         return (Vec::new(), 0);
     };
-    let joined = swarm.members.iter().any(|m| {
-        m.state == SwarmMemberState::Joined && m.reservation.session_id == session.session_id
-    });
-    if !joined {
-        return (Vec::new(), 0);
-    }
     let mut selected: Vec<LedgerTask> = swarm
         .ledger
         .iter()
