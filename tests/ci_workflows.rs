@@ -1746,8 +1746,7 @@ impl Repo {
             .to_owned()
     }
 
-    /// Runs scripts/ci-changes.sh for `event` and returns (code, dry_runs).
-    fn decide(&self, event: &str, base: &str, head: &str) -> (String, String) {
+    fn changes(&self, event: &str, base: &str, head: &str) -> String {
         let output = self.0.with_extension("github-output");
         let _ = fs::remove_file(&output);
         support::gate_checks();
@@ -1765,20 +1764,29 @@ impl Repo {
             .output()
             .unwrap();
         assert!(out.status.success(), "the step failed: {out:?}");
-        let written = fs::read_to_string(&output).unwrap();
-        let value = |key: &str| {
-            written
-                .lines()
-                .find_map(|line| line.strip_prefix(&format!("{key}=")))
-                .unwrap_or_else(|| panic!("no {key} in {written:?}"))
-                .to_owned()
-        };
-        (value("code"), value("dry_runs"))
+        fs::read_to_string(&output).unwrap()
+    }
+
+    /// Runs scripts/ci-changes.sh for `event` and returns (code, dry_runs).
+    fn decide(&self, event: &str, base: &str, head: &str) -> (String, String) {
+        let written = self.changes(event, base, head);
+        (
+            changes_value(&written, "code"),
+            changes_value(&written, "dry_runs"),
+        )
     }
 }
 
 fn decided(code: &str, dry_runs: &str) -> (String, String) {
     (code.to_owned(), dry_runs.to_owned())
+}
+
+fn changes_value(written: &str, key: &str) -> String {
+    written
+        .lines()
+        .find_map(|line| line.strip_prefix(&format!("{key}=")))
+        .unwrap_or_else(|| panic!("no {key} in {written:?}"))
+        .to_owned()
 }
 
 #[test]
@@ -1858,6 +1866,60 @@ fn a_pull_request_still_decides_from_head_parent() {
     assert_eq!(
         repo.decide("pull_request", "", &head),
         decided("false", "skip")
+    );
+}
+
+#[test]
+fn a_diff_touching_task_skills_selects_the_setup_binary() {
+    for path in [
+        "src/cli/task_skills.rs",
+        "src/cli/task_skills/wcp.md",
+        "src/skill.md",
+        "src/cli/skill.rs",
+        "src/cli/setup/plan.rs",
+    ] {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        repo.commit(path);
+        let written = repo.changes("pull_request", "", "");
+        let filter = changes_value(&written, "select_filter");
+        let targets = changes_value(&written, "select_targets");
+        assert_eq!(changes_value(&written, "code"), "true", "{path}: {written}");
+        assert_eq!(
+            changes_value(&written, "select_mode"),
+            "selected",
+            "{path}: {written}"
+        );
+        assert!(
+            filter.contains("binary_id(langspan::setup)"),
+            "{path}: {filter}"
+        );
+        assert!(filter.contains("kind(lib)"), "{path}: {filter}");
+        assert!(filter.contains("slow_"), "{path}: {filter}");
+        assert!(targets.contains("--test setup"), "{path}: {targets}");
+    }
+    let repo = Repo::new();
+    repo.commit("README.md");
+    fs::create_dir_all(repo.0.join("src")).unwrap();
+    fs::write(repo.0.join("src/mcp.rs"), "fn mcp() {}\n").unwrap();
+    repo.commit("src/cli/task_skills.rs");
+    let written = repo.changes("pull_request", "", "");
+    let filter = changes_value(&written, "select_filter");
+    assert_eq!(
+        changes_value(&written, "select_mode"),
+        "selected",
+        "{written}"
+    );
+    assert!(filter.contains("binary_id(langspan::setup)"), "{filter}");
+    assert!(filter.contains("kind(lib)"), "{filter}");
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/mcp.rs");
+    let written = repo.changes("pull_request", "", "");
+    assert_eq!(changes_value(&written, "select_mode"), "full", "{written}");
+    assert!(
+        !changes_value(&written, "select_filter").contains("langspan::setup"),
+        "{written}"
     );
 }
 
