@@ -1,3 +1,6 @@
+#[cfg(all(test, unix))]
+mod semantic_wait_tests;
+
 use super::*;
 
 /// How often a waiting hook asks whether the holder is gone.
@@ -34,6 +37,44 @@ struct Waited {
     waited: Duration,
     /// The holder the wait saw last.
     holder: Option<String>,
+}
+
+struct Waiting {
+    holders: Vec<Conflict>,
+    semantic_summary: Option<String>,
+}
+
+fn waiting_on(admitted: &Result<Response, Failure>) -> Option<Waiting> {
+    match admitted {
+        Ok(Response {
+            outcome: Outcome::Conflict { holders, .. },
+            replayed: false,
+            ..
+        }) => Some(Waiting {
+            holders: holders.clone(),
+            semantic_summary: None,
+        }),
+        Ok(Response {
+            outcome:
+                Outcome::SemanticConflict {
+                    holder_session_id,
+                    holder_scope,
+                    summary,
+                    ..
+                },
+            replayed: false,
+            ..
+        }) => Some(Waiting {
+            holders: vec![Conflict {
+                lease_id: holder_session_id.clone(),
+                session_id: holder_session_id.clone(),
+                paths: vec![holder_scope.clone()],
+                regions: Vec::new(),
+            }],
+            semantic_summary: Some(summary.clone()),
+        }),
+        _ => None,
+    }
 }
 
 enum WaitEnd {
@@ -102,7 +143,7 @@ impl Session<'_> {
         // first request replays the conflict that started the wait, so ask
         // again under the request the wait ended with (issue #244).
         if let Ok(Response {
-            outcome: Outcome::Conflict { .. },
+            outcome: Outcome::Conflict { .. } | Outcome::SemanticConflict { .. },
             replayed: true,
             ..
         }) = &admitted
@@ -114,13 +155,8 @@ impl Session<'_> {
             }
         }
         let mut waited: Option<Waited> = None;
-        if let Ok(Response {
-            outcome: Outcome::Conflict { holders },
-            replayed: false,
-            ..
-        }) = &admitted
-        {
-            match self.wait_for_holders(ids, operation, &keys, &base, &regions, holders) {
+        if let Some(waiting) = waiting_on(&admitted) {
+            match self.wait_for_holders(ids, operation, &keys, &base, &regions, &waiting) {
                 WaitEnd::NotWaited => {}
                 WaitEnd::Decided(reply) => return self.keep_refusal(ids, reply),
                 WaitEnd::Released(wait) => {
@@ -189,7 +225,7 @@ impl Session<'_> {
                         lease.lease_id
                     ),
                 ),
-                Outcome::Conflict { holders } if !response.replayed => match &waited {
+                Outcome::Conflict { holders, .. } if !response.replayed => match &waited {
                     Some(wait) => deny_after_wait(&holders, &regions, wait.waited),
                     None => deny(&holders, &regions),
                 },
@@ -289,7 +325,7 @@ impl Session<'_> {
         keys: &[String],
         base: &[langspan_core::ObservedFile],
         regions: &[langspan_core::PathRegions],
-        holders: &[Conflict],
+        waiting: &Waiting,
     ) -> WaitEnd {
         let started = Instant::now();
         let wait_ms = match self.call(
@@ -312,7 +348,7 @@ impl Session<'_> {
         }
         let left = self.deadline.saturating_duration_since(started);
         let until = started + conflict_wait(wait_ms).min(left / 2);
-        let mut holders = holders.to_vec();
+        let mut holders = waiting.holders.clone();
         let mut holder = holders.first().map(|holder| holder.session_id.clone());
         while !holders.is_empty() {
             let now = Instant::now();
@@ -373,7 +409,12 @@ impl Session<'_> {
             holder,
         };
         if !holders.is_empty() {
-            let reply = deny_after_wait(&holders, regions, wait.waited);
+            let reply = denial_after_wait(
+                waiting.semantic_summary.as_deref(),
+                &holders,
+                regions,
+                &wait,
+            );
             self.record_wait(
                 ids,
                 operation,
@@ -706,6 +747,26 @@ fn changed_while_waiting(
     (changed, unreadable)
 }
 
+fn denial_after_wait(
+    summary: Option<&str>,
+    holders: &[Conflict],
+    regions: &[langspan_core::PathRegions],
+    wait: &Waited,
+) -> Reply {
+    let Some(summary) = summary else {
+        return deny_after_wait(holders, regions, wait.waited);
+    };
+    let mut reply = deny_semantic(&format!(
+        "{summary} This edit waited {} ms for the holder.",
+        wait.waited.as_millis()
+    ));
+    reply.detail = format!(
+        "direct dependent of a held exported symbol after waiting {} ms",
+        wait.waited.as_millis()
+    );
+    reply
+}
+
 fn deny_sem(replayed: bool, summary: &str) -> Reply {
     if replayed {
         Reply::none(
@@ -891,8 +952,21 @@ mod tests {
                             },
                             false,
                         ),
+                        Command::Policy { workspace_id } => (
+                            Outcome::Policy {
+                                workspace_id: workspace_id.clone(),
+                                rows: vec![langspan_core::PolicyRow {
+                                    case: langspan_core::PolicyCase::Conflict,
+                                    policy: langspan_core::Policy::Refuse,
+                                    configurable: true,
+                                    wait_ms: 0,
+                                }],
+                            },
+                            false,
+                        ),
                         Command::AdmitTool { .. } => (
                             Outcome::SemanticConflict {
+                                semantic_status: None,
                                 holder_session_id: "claude-code.alice".into(),
                                 symbol: "Clock".into(),
                                 edge: langspan_core::SemanticEdge {

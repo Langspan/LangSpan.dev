@@ -50,7 +50,7 @@ CREATE TABLE files (
 -- table imports on imports
 CREATE TABLE imports (
                     workspace_id TEXT NOT NULL, path TEXT NOT NULL, target TEXT NOT NULL,
-                    line INTEGER NOT NULL);
+                    line INTEGER NOT NULL, end_line INTEGER);
 
 -- table inflight on inflight
 CREATE TABLE inflight (
@@ -92,7 +92,7 @@ CREATE TABLE symbols (
                     workspace_id TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL,
                     kind TEXT NOT NULL, line INTEGER NOT NULL, end_line INTEGER NOT NULL,
                     signature TEXT NOT NULL, exported INTEGER NOT NULL,
-                    body_digest TEXT NOT NULL);
+                    body_digest TEXT NOT NULL, public INTEGER, root_item INTEGER);
 
 -- table unread on unread
 CREATE TABLE unread (

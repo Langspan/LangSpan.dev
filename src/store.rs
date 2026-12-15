@@ -68,6 +68,8 @@ mod replay;
 mod report_reader;
 mod retention;
 mod scan;
+mod semantic;
+pub(crate) use semantic::{SemanticFacts, SemanticSource};
 #[cfg(test)]
 mod sim_tests;
 mod usage;
@@ -382,6 +384,9 @@ pub struct Execution {
 }
 
 pub struct Store {
+    pub(crate) semantic_cache: Option<Box<dyn SemanticSource>>,
+    pub(crate) semantic_blocking: bool,
+    semantic_claims: langspan_core::SemanticClaims,
     connection: Connection,
     state: Arc<State>,
     /// The newest snapshot's sequence: events at or below it are not
@@ -528,6 +533,9 @@ impl Store {
             .checked_add(1)
             .ok_or("authority generation exhausted; refusing to reuse a generation")?;
         let mut store = Self {
+            semantic_cache: Default::default(),
+            semantic_blocking: false,
+            semantic_claims: Default::default(),
             connection,
             state: Arc::new(state),
             snapshot_seq,
@@ -655,6 +663,16 @@ impl Store {
                         mut state,
                         summary: Some(mut summary),
                     } => {
+                        for id in state.workspaces().keys() {
+                            summary.semantic_status.insert(
+                                id.as_str().to_owned(),
+                                if self.semantic_snapshot(id.as_str()).is_some() {
+                                    langspan_core::SemanticStatus::Warm
+                                } else {
+                                    langspan_core::SemanticStatus::Cold
+                                },
+                            );
+                        }
                         shrink_status(&mut state, &mut summary, |state, summary| {
                             serde_json::to_vec(&(state, summary))
                                 .is_ok_and(|bytes| bytes.len() <= PAGE_BUDGET_BYTES)
@@ -712,7 +730,7 @@ impl Store {
             }
             Route::Store => self.stored(original, prepared, request_id, now_ms)?,
             Route::Decide | Route::Index | Route::Internal => {
-                let decision = decide(&self.state, prepared, request_id, now_ms);
+                let (decision, snapshot) = self.decide_admission(prepared, request_id, now_ms);
                 let quiet = matches!(
                     original,
                     Command::SessionSeen { .. }
@@ -741,6 +759,17 @@ impl Store {
                         ));
                     }
                     return Err(error);
+                }
+                if self.semantic_blocking {
+                    self.semantic_claims.record_grant(
+                        prepared,
+                        &decision.outcome,
+                        |path, name, digest| {
+                            snapshot
+                                .as_ref()
+                                .is_some_and(|index| index.public_symbol(path, name, Some(digest)))
+                        },
+                    );
                 }
                 decision.outcome
             }
@@ -940,6 +969,9 @@ impl Store {
         }
         transaction.commit()?;
         self.state = Arc::new(next_state);
+        if self.semantic_blocking {
+            self.semantic_claims.extend(events);
+        }
         if let Some(head) = head {
             self.head = chain::Head::Chained(head);
         }

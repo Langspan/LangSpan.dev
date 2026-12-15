@@ -107,9 +107,13 @@ pub enum Outcome {
         lease: Lease,
     },
     Conflict {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        semantic_status: Option<crate::SemanticStatus>,
         holders: Vec<Conflict>,
     },
     SemanticConflict {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        semantic_status: Option<crate::SemanticStatus>,
         holder_session_id: String,
         symbol: String,
         edge: SemanticEdge,

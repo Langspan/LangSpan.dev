@@ -206,6 +206,9 @@ impl Index {
         )?;
         // Columns added without a schema bump (roadmaps B10, C7, D7).
         for (table, column, kind) in [
+            ("symbols", "public", "INTEGER"),
+            ("symbols", "root_item", "INTEGER"),
+            ("imports", "end_line", "INTEGER"),
             ("baselines", "block_digest", "TEXT"),
             ("baselines", "line", "INTEGER"),
             ("baselines", "end_line", "INTEGER"),
@@ -308,7 +311,7 @@ impl Index {
                     end_line: r.get::<_, Option<u32>>(5)?.unwrap_or(0),
                     signature: r.get(2)?,
                     exported: true,
-                    public: true,
+                    public: false,
                     bytes: 0..0,
                     block: None,
                     block_digest: r.get(3)?,
@@ -927,7 +930,7 @@ fn load(
         ],
     )?;
     let mut ins_sym =
-        tx.prepare_cached("INSERT INTO symbols VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?;
+        tx.prepare_cached("INSERT INTO symbols(workspace_id,path,name,kind,line,end_line,signature,exported,body_digest) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?;
     let mut ins_base = tx.prepare_cached(
         "INSERT INTO baselines(workspace_id, path, name, kind, signature) VALUES (?1, ?2, ?3, ?4, ?5)",
     )?;
@@ -956,7 +959,9 @@ fn load(
     for r in &record.refs {
         ins_ref.execute(params![ws, path, r.name, r.line])?;
     }
-    let mut ins_imp = tx.prepare_cached("INSERT INTO imports VALUES (?1, ?2, ?3, ?4)")?;
+    let mut ins_imp = tx.prepare_cached(
+        "INSERT INTO imports(workspace_id,path,target,line) VALUES (?1, ?2, ?3, ?4)",
+    )?;
     for i in &record.imports {
         ins_imp.execute(params![ws, path, i.target, i.line])?;
     }

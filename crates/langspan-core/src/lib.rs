@@ -183,8 +183,8 @@ pub use report::{
 pub(crate) use reservations::Counter;
 pub use reservations::{MAX_RESERVATION_KEYS, Reservation};
 pub use route::Route;
-pub use semantic::SemanticEdge;
-pub(crate) use semantic::{SemanticAdmission, decide_with_semantics};
+pub(crate) use semantic::SemanticAdmission;
+pub use semantic::{SemanticClaims, SemanticEdge, SemanticStatus};
 pub(crate) use sessions::activity::*;
 pub use sessions::*;
 pub(crate) use shared::*;
@@ -309,7 +309,7 @@ pub struct Decision {
 /// The caller persists the returned events and receipt atomically before applying
 /// them. Receipt replay and request-id ownership are storage responsibilities.
 pub fn decide(state: &State, command: &Command, request_id: &str, now_ms: u64) -> Decision {
-    decide_with_semantics(state, command, request_id, now_ms, Default::default())
+    semantic::decide_with_semantics(state, command, request_id, now_ms, Default::default())
 }
 
 fn decide_checked(
@@ -914,7 +914,7 @@ fn decide_checked(
             paths,
             base,
             regions,
-        } => admission::decide_holders(state, session_id, paths, base, regions, now_ms),
+        } => admission::decide_holders(state, session_id, paths, base, regions, now_ms, semantic),
         Command::RecordWait { .. }
         | Command::RecordRefusal { .. }
         | Command::RecordUsage { .. } => records::decide(state, command, now_ms),

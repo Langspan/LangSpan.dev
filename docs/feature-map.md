@@ -34,7 +34,7 @@ A status says how far a feature has gone:
 | [Agent coordination](#agent-coordination) | 14 | 14 | 0 | 0 |
 | [Swarms](#swarms) | 7 | 2 | 2 | 3 |
 | [Live workspace](#live-workspace) | 8 | 7 | 1 | 0 |
-| [Verified delivery](#verified-delivery) | 8 | 8 | 0 | 0 |
+| [Verified delivery](#verified-delivery) | 9 | 8 | 1 | 0 |
 | [Product value](#product-value) | 7 | 5 | 0 | 2 |
 | [Integrations and records](#integrations-and-records) | 3 | 3 | 0 | 0 |
 
@@ -496,6 +496,17 @@ Commit only your own lines, check the exact tree, and land and release only what
 - **Docs:** [docs/concepts/commit-mine.md](concepts/commit-mine.md), [docs/usage/commits-in-a-shared-checkout.md](usage/commits-in-a-shared-checkout.md)
 - **Tests:** `tests/commit_guard.rs`, `tests/adopt.rs`, `tests/git_hook.rs`, `tests/worker_commit.rs`
 - **Verify:** langspan status --mine shows what commit --mine would commit; it changes nothing
+
+### Check your own lines
+
+`check-mine`: Run a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leave the shared checkout untouched.
+
+- **Status:** on trunk
+- **Where you meet it:** `langspan check --mine [--session ID] [--root DIR] -- COMMAND...`
+- **Code:** `src/ownership/check_mine.rs`
+- **Docs:** [docs/usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines](usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines), [docs/reference/cli.md](reference/cli.md)
+- **Tests:** `tests/check_mine.rs`
+- **Verify:** langspan check --mine -- cat FILE prints this session's lines and leaves the checkout unchanged
 
 ### Recorded checks
 
