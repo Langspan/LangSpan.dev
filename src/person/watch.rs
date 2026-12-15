@@ -19,7 +19,7 @@ fn summary_command(root: Option<&str>) -> Command {
 fn summary(state: &Path, root: Option<&str>) -> Result<Option<StateSummary>, crate::Error> {
     match client::call(state, &Request::new("read", summary_command(root))) {
         Ok(Response {
-            outcome: Outcome::StateSummary { summary },
+            outcome: Outcome::StateSummary { summary, .. },
             ..
         }) => Ok(Some(summary)),
         Err(ClientError::Refused(_)) => Ok(None),
