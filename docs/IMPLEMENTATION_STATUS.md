@@ -1,16 +1,9 @@
 # LangSpan implementation status
 
-## In development on trunk (unreleased)
-
-**Antigravity swarm (#1152), 6 December 2026.** The R8 candidate offers
-`agy` as a member or lead at swarm start. It launches with a fixed first
-prompt and checks the installed version against 1.5.25. Native swarm
-acceptance is pending. Its evidence belongs under `docs/evidence/swarm-antigravity/`.
-
-## Current summary: version 0.62.0, 29 November 2026 <!-- x-release-please-version -->
+## Current summary: version 0.62.0, 15 December 2026 <!-- x-release-please-version -->
 
 The crate in `Cargo.toml` is at 0.62.0, the latest release in <!-- x-release-please-version -->
-[CHANGELOG.md](../CHANGELOG.md) (29 November 2026; 0.1.0 was the first, on
+[CHANGELOG.md](../CHANGELOG.md) (15 December 2026; 0.1.0 was the first, on
 25 November). `tests/versions_in_docs.rs` fails when this heading names
 another version. This summary separates the merged implementation from
 retained host evidence. It does not certify a fresh complete test run; a
@@ -19,6 +12,10 @@ numbers and CI runs in the launch-bar records below refer to the project's
 development history before this repository was published. Every launch-bar
 track (L1 to L10 in the [roadmap](roadmap.md)) merged by 25 November, and
 PRs #57 and #58 fixed four of the five faults the launch validation found.
+
+**Antigravity swarm (#1152).** The release offers `agy` as a member or lead.
+The [native capture](evidence/swarm-host-agy/README.md) records first-prompt
+registration on agy 1.5.25. Full native swarm acceptance remains pending.
 
 **Codex mid-turn delivery.** On Codex CLI 0.172.0, a successful patch
 delivered a peer's edit during the turn. In a separate run, the receiver

@@ -3,7 +3,7 @@
 **For:** anyone who wants the mental model before using LangSpan or reading
 its reference.
 **Covers:** the parts of LangSpan, what happens on one hook call, and where the
-CLI, the MCP tools and the terminal Live view fit.
+CLI, the MCP tools and the terminal workspace fit.
 **Before you start:** no setup needed. To see the flow on your machine, run
 `langspan demo` ([quickstart](../quickstart.md)).
 
@@ -34,10 +34,10 @@ flowchart LR
     Coord -->|"briefing, refusal or notice"| Hook
     CLI["langspan CLI"] -->|"same operations"| Coord
     MCP["langspan mcp"] -->|"same operations"| Coord
-    Live["langspan live"] -->|"reads activity"| Coord
+    TUI["langspan"] -->|"reads activity"| Coord
 ```
 
-*Figure 1. Hooks, the CLI, the MCP server and the Live view all call the same
+*Figure 1. Hooks, the CLI, the MCP server and the terminal workspace all call the same
 coordinator, which is the only writer of the state.*
 
 | Part | Runs as | Does |
@@ -47,7 +47,7 @@ coordinator, which is the only writer of the state.*
 | State | A SQLite database in your state directory, by default `~/.local/state/langspan` | Records every change as an appended event. Current state is derived from the events. |
 | Git | Your own `git` | Supplies the facts about files and branches. LangSpan reads it with `--no-optional-locks` and changes your branch or index only through a command you run, such as `langspan commit --mine`. |
 | CLI and MCP | `langspan COMMAND` and `langspan mcp` | Offer the same operations to you and to agents that call tools. |
-| Live view | `langspan live` | Shows sessions, file activity and held writes in the terminal. |
+| Terminal workspace | `langspan` | Progress lists what needs attention. Map shows the files agents are editing and who is waiting. |
 
 ## One hook call
 
@@ -99,11 +99,11 @@ state directory.
 
 ## What an agent sees
 
-The Live view shows the same work as the hooks see it. Here two real Claude
+This earlier capture shows the activity reported by the hooks. Two real Claude
 Code sessions share one checkout; one has read two files, the other has read
 and edited `src/session.rs` and sent a message about `src/login.rs`:
 
-![The Live view from a real run: two agents active, one lane each. The upper lane shows one Read card for two files; the lower lane shows a Read, an Edited card for src/session.rs and a Sent a message card, not received yet. Nothing is held yet.](../assets/dashboard/live/two-sessions-working.png)
+![Archived terminal capture: two agents active, one lane each. The upper lane shows one Read card for two files; the lower lane shows a Read, an Edited card for src/session.rs and a Sent a message card, not received yet. Nothing is held yet.](../assets/dashboard/live/two-sessions-working.png)
 
 *Two sessions working in one checkout ([how it was captured](../evidence/live-view-scenes/README.md)).*
 

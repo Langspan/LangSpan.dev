@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Every LangSpan feature from the user's side, with one name that people and agents share. gate-checks gen-docs renders docs/feature-map.md from this file, and tests/tool_count_in_docs.rs fails when a command or a terminal Live section has no feature here, or when a path here doesn't exist. Status: released is in the latest release, on trunk is built on the integration branch and not released yet, proposed is an open roadmap issue.",
+  "about": "Every LangSpan feature from the user's side, with one name that people and agents share. gate-checks gen-docs renders docs/feature-map.md from this file, and tests/tool_count_in_docs.rs fails when a command or a terminal workspace view has no feature here, or when a path here doesn't exist. Status: released is in the latest release, on trunk is built on the integration branch and not released yet, proposed is an open roadmap issue.",
   "areas": [
     {
       "name": "Getting started",
@@ -9,14 +9,26 @@
         {
           "id": "wcp-cli",
           "name": "WCP sessions, leases and gate receipts",
-          "status": "on trunk",
+          "status": "released",
           "summary": "Inspect sessions, claim and release paths, and read the checks recorded for a commit tree.",
           "where": ["`langspan session list` and `langspan session show`", "`langspan claim` and `langspan release`", "`langspan gate status`"],
-          "commands": ["claim", "release", "gate", "wcp"],
-          "modules": ["src/cli/wcp.rs", "src/cli/request.rs", "src/daemon/wcp.rs", "src/daemon/wcp/dispatch.rs", "src/daemon/wcp/listen.rs", "src/protocol/wcp.rs"],
+          "commands": ["claim", "release", "gate"],
+          "modules": ["src/cli/wcp.rs", "src/cli/request.rs"],
           "docs": ["docs/reference/cli.md#wcp-commands"],
-          "tests": ["tests/cli_transcript/wcp_verbs.rs", "tests/daemon/wcp.rs", "tests/wcp_jsonrpc.rs"],
+          "tests": ["tests/cli_transcript/wcp_verbs.rs"],
           "verify": "cargo nextest run --test cli_transcript -E 'test(wcp_verbs::)'"
+        },
+        {
+          "id": "wcp-discovery",
+          "name": "WCP discovery",
+          "status": "on trunk",
+          "summary": "Negotiate the coordinator's protocol version and discover its capabilities.",
+          "where": ["`langspan wcp` on stdio", "`wcp/initialize` over local IPC"],
+          "commands": ["wcp"],
+          "modules": ["src/daemon/wcp.rs", "src/daemon/wcp/dispatch.rs", "src/daemon/wcp/listen.rs", "src/protocol/wcp.rs"],
+          "docs": ["docs/wcp.md#conformance"],
+          "tests": ["tests/daemon/wcp.rs", "tests/wcp_jsonrpc.rs"],
+          "verify": "cargo nextest run --test daemon -E 'test(/^wcp::/)'"
         },
         {
           "id": "install-a-release",
@@ -321,7 +333,7 @@
         {
           "id": "start-a-swarm",
           "name": "Start a swarm",
-          "status": "on trunk",
+          "status": "released",
           "issue": 1146,
           "summary": "Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.",
           "where": ["`n` in `langspan` opens New swarm", "Press `n` in the swarm control pane", "`langspan swarm start --lead claude-code [--with ...]`", "Return to swarm or `langspan swarm attach [SWARM]`", "Claude Code `/clear` in a member pane", "`langspan swarm stop`", "`langspan swarm view`", "Swarm control pane: `w` focuses the waiting agent"],
@@ -334,7 +346,7 @@
         {
           "id": "task-ledger",
           "name": "Task ledger",
-          "status": "on trunk",
+          "status": "released",
           "issue": 1146,
           "summary": "A swarm's tasks: add, claim, block, verify, release, mark done and reopen, with who has each one and its evidence.",
           "where": ["`langspan task add|claim|block|verify|release|done|reopen|list`", "each member's briefing lists its tasks"],
@@ -416,9 +428,9 @@
         {
           "id": "workspace",
           "name": "Workspace",
-          "status": "on trunk",
+          "status": "released",
           "summary": "One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.",
-          "where": ["`langspan` or `langspan live` in a terminal", "onboarding when nothing is set up", "1 Progress and 2 Map"],
+          "where": ["`langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0)", "onboarding when nothing is set up", "1 Progress and 2 Map"],
           "commands": ["live"],
           "workspace_views": ["Progress", "Map"],
           "modules": ["src/tui.rs", "src/tui/launch.rs", "src/tui/onboarding.rs", "src/tui/shell.rs", "src/cli/setup/front.rs", "src/cli/run.rs"],
