@@ -270,6 +270,41 @@ fn drive_inline(
 }
 
 #[test]
+fn more_actions_leaves_the_browser_closed() {
+    let home = support::scratch_dir("ls-menu");
+    fs::create_dir(home.join(".claude")).unwrap();
+    fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let receipt = home.join("opened");
+    support::write_executable(home.join(opener), "#!/bin/sh\n: > \"$HOME/opened\"\n");
+    let mut command = inline_terminal(&home, &home, env!("CARGO_BIN_EXE_langspan"), "xterm");
+    command
+        .env("PATH", &home)
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["setup", "--interactive", "--home"])
+        .arg(&home);
+    let shown = drive_inline(
+        command,
+        32,
+        &[("review", " \r"), ("Open LangSpan", "j\r"), ("policy", "q")],
+        0,
+    );
+    assert!(!receipt.exists());
+    fs::remove_dir_all(home).unwrap();
+    assert!(!shown.to_lowercase().contains("browser"), "{shown}");
+    assert!(!shown.contains("dashboard_ready"), "{shown}");
+}
+
+#[test]
 fn color_setup_shows_the_heading_and_quits_without_writing() {
     let base = Base::new();
     let before = base.snapshot();
@@ -556,125 +591,6 @@ fn inline_terminal(
         .env("NO_COLOR", "1")
         .env("LC_ALL", "C.UTF-8");
     command
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum DashboardOffer {
-    Decline,
-    ExplicitHome,
-    InheritedHome,
-}
-
-fn dashboard_offer(offer: DashboardOffer) {
-    use std::path::Path;
-
-    let base = Base::new();
-    let home = base.home();
-    let config = base.0.join("claude config");
-    fs::create_dir(&config).unwrap();
-    let explicit = offer != DashboardOffer::InheritedHome;
-    let settings = if explicit {
-        home.join(".claude")
-    } else {
-        config.clone()
-    };
-    fs::write(
-        settings.join("settings.json"),
-        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
-    )
-    .unwrap();
-
-    let opener = base.0.join(if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    });
-    support::write_executable(
-        &opener,
-        r#"#!/bin/sh
-printf '%s\n' "$PPID" "$HOME" "${CLAUDE_CONFIG_DIR-unset}" "$1" > opened
-kill -INT "$PPID"
-"#,
-    );
-
-    let decline = offer == DashboardOffer::Decline;
-    let steps = [
-        ("review", " \r"),
-        ("Open LangSpan", "j\r"),
-        ("browser", "\r"),
-        (
-            "Open the local dashboard now?",
-            if decline { "n\n" } else { "yes\n" },
-        ),
-    ];
-    let mut command = inline_terminal(&home, &base.0, "/bin/sh", "xterm-256color");
-    let binary = env!("CARGO_BIN_EXE_langspan");
-    command
-        .env("CLAUDE_CONFIG_DIR", &config)
-        .env("LANGSPAN_NO_ANIMATION", "1")
-        .env("LANGSPAN_AUTOSTART", "off")
-        .args([
-            "-c",
-            r#"echo $$ > setup.pid; PATH="$PWD" exec "$@""#,
-            "setup",
-            binary,
-            "setup",
-            "--interactive",
-        ]);
-    if explicit {
-        command
-            .env("HOME", &base.0)
-            .env("XDG_STATE_HOME", base.0.join("other state"))
-            .arg("--home")
-            .arg(&home);
-    }
-    let dashboard_port = fs::File::open(binary).unwrap();
-    dashboard_port.lock().unwrap();
-    let expected_status = if decline { 0 } else { -Signal::INT.as_raw() };
-    let shown = drive_inline(command, 32, &steps, expected_status);
-    let receipt = base.0.join("opened");
-    if decline {
-        assert!(!receipt.exists());
-        assert!(!shown.contains("dashboard_ready"));
-        return;
-    }
-    let opened = fs::read_to_string(receipt).unwrap();
-    let fields: Vec<_> = opened.lines().collect();
-    let [pid, observed_home, observed_config, redirect] = fields[..] else {
-        panic!("unexpected browser opener arguments and environment: {opened:?}");
-    };
-    assert_eq!(
-        pid,
-        fs::read_to_string(base.0.join("setup.pid")).unwrap().trim()
-    );
-    assert_eq!(Path::new(observed_home), home);
-    assert_eq!(
-        observed_config,
-        if explicit {
-            "unset"
-        } else {
-            config.to_str().unwrap()
-        }
-    );
-    assert_eq!(
-        Path::new(redirect).parent().unwrap(),
-        home.join(".local/state/langspan")
-    );
-}
-
-#[test]
-fn dashboard_handoff_decline_leaves_the_browser_closed() {
-    dashboard_offer(DashboardOffer::Decline);
-}
-
-#[test]
-fn dashboard_handoff_keeps_the_pid_and_uses_the_explicit_home_until_sigint() {
-    dashboard_offer(DashboardOffer::ExplicitHome);
-}
-
-#[test]
-fn dashboard_handoff_keeps_the_pid_and_inherited_environment_until_sigint() {
-    dashboard_offer(DashboardOffer::InheritedHome);
 }
 
 #[test]
