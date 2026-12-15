@@ -66,7 +66,7 @@ The terminal shows agents, held edits, messages and checks. **Swarm** (`9`) show
 
 Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm).
 
-The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) covers the other views and controls. For scripts, use `langspan status --json` or `langspan watch --ndjson`.
+The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) covers the browser dashboard’s replacement. Scripts can read `langspan status --json` or `langspan watch --ndjson`.
 
 ## What we've measured
 
