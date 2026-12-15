@@ -453,7 +453,7 @@ fn app_renders_canonical_state_summary_directly_from_core() {
         earlier: false,
         retained_from_ms: None,
     };
-    let core_summary = state_summary(&core_state, None, &query);
+    let core_summary = state_summary(&core_state, None, &query, &Default::default());
     assert_eq!(core_summary.settled, 1);
     assert_eq!(core_summary.shipped_today, 0);
     assert_eq!(core_summary.total, 0);

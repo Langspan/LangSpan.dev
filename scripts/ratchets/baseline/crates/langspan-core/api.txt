@@ -455,6 +455,7 @@ ScanFailure
 ScanRow
 ScanSummary
 SemanticClaims
+SemanticDenial
 SemanticEdge
 SemanticStatus
 SentPublication
