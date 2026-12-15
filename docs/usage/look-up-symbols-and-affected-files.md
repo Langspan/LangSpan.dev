@@ -560,15 +560,19 @@ flowchart LR
     A -->|"write goes through"| R["Write result"]
 ```
 
-*Figure 5. The hook alerts the writing agent; it never refuses or changes the
-write.*
+*Figure 5. The hook checks calls after admission.*
+
+With a warm index, the daemon refuses a write to a direct importer while
+another session holds a claim or signature change on an exported symbol the
+importer uses. The refusal names the symbol and its holder. A cold index
+falls back to literal locks. See [coordination policies](coordination-policies.md).
 
 If a call's argument count does not fit a function signature that another live
 session changed in the last 30 minutes, the write's reply carries an alert in
 the model's context. The alert names the call's file and line, the function,
 the count it now takes, the new and old signatures, and the session that
-changed it. The write itself is not refused or changed, and the host's
-permission prompt is unaffected. Claude Code shows the alert to the model with
+changed it. The alert leaves the host's permission prompt unchanged.
+Claude Code shows the alert to the model with
 the write's result.
 
 | Case | What the session gets |
