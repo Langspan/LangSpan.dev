@@ -432,3 +432,176 @@ fn note_for(
         Some(parts.join(" "))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crossterm::event::{KeyCode, KeyModifiers};
+    use ratatui::{Terminal, backend::TestBackend};
+
+    fn press_enter() -> KeyEvent {
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::empty())
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let path = std::env::temp_dir().join(format!("ls-c10b-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(path.join("home/.grok")).unwrap();
+        path
+    }
+
+    fn card(session: &Session) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| session.render(frame)).unwrap();
+        let buffer = terminal.backend().buffer();
+        (0..24)
+            .map(|y| {
+                let row: String = (0..80).map(|x| buffer[(x, y)].symbol()).collect();
+                row.trim_end().to_owned()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn status(name: &str, connected: bool, ready: bool) -> String {
+        format!(
+            "{name:<15}{} Connected  {} Ready",
+            if connected { "✓" } else { "○" },
+            if ready { "✓" } else { "○" }
+        )
+    }
+
+    fn write_grok_hooks(home: &std::path::Path) {
+        let hooks = home.join(".grok/hooks/langspan.json");
+        std::fs::create_dir_all(hooks.parent().unwrap()).unwrap();
+        std::fs::write(
+            hooks,
+            "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"command\":\"langspan --caller grok # langspan-managed:grok:v1\"}]}]}}\n",
+        )
+        .unwrap();
+    }
+
+    fn write_claude_plugin(home: &std::path::Path) {
+        let settings = home.join(".claude/settings.json");
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        std::fs::write(
+            settings,
+            "{\"enabledPlugins\":{\"langspan@langspan\":true}}\n",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn grok_only_approval_stays_unconnected_until_its_hooks_are_written() {
+        let base = scratch("only");
+        let home = UserHome::new(Some(base.join("home"))).unwrap();
+        let state = base.join("state");
+        let mut session = Session::open(None, [false, false, true, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let missing = evidence(&home, &state, &[2], true, None);
+        assert_eq!(missing, vec![(2, 0)]);
+        session.installed(&missing, note_for(&missing, &[2], None, &home, None));
+        let shown = card(&session);
+        assert!(
+            shown.contains(&status("Grok Build", false, false)),
+            "{shown}"
+        );
+        assert!(!shown.contains("✓ Connected"), "{shown}");
+        assert!(shown.contains("Grok Build was not saved."), "{shown}");
+
+        write_grok_hooks(&home.home);
+        let saved = evidence(&home, &state, &[2], false, None);
+        assert_eq!(saved, vec![(2, 1)]);
+        session.installed(
+            &saved,
+            note_for(
+                &saved,
+                &[2],
+                Some("Background sync is turned off, so these tools are not ready."),
+                &home,
+                None,
+            ),
+        );
+        let shown = card(&session);
+        assert!(
+            shown.contains(&status("Grok Build", true, false)),
+            "{shown}"
+        );
+        assert!(
+            !shown.contains(&status("Grok Build", true, true)),
+            "{shown}"
+        );
+        assert!(!shown.contains("✓ 1 tool connected"), "{shown}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn mixed_approval_marks_only_hosts_whose_install_was_saved() {
+        let base = scratch("mixed");
+        let home = UserHome::new(Some(base.join("home"))).unwrap();
+        let state = base.join("state");
+        let chosen = [0usize, 2];
+        let mut session = Session::open(None, [true, false, true, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let missing = evidence(&home, &state, &chosen, true, None);
+        assert_eq!(missing, vec![(0, 0), (2, 0)]);
+        session.installed(&missing, note_for(&missing, &chosen, None, &home, None));
+        let shown = card(&session);
+        assert!(
+            shown.contains(&status("Claude Code", false, false)),
+            "{shown}"
+        );
+        assert!(
+            shown.contains(&status("Grok Build", false, false)),
+            "{shown}"
+        );
+        assert!(!shown.contains("✓ Connected"), "{shown}");
+        assert!(shown.contains("Claude Code was not saved."), "{shown}");
+        assert!(shown.contains("Grok Build was not saved."), "{shown}");
+
+        write_grok_hooks(&home.home);
+        let grok_only = evidence(&home, &state, &chosen, true, None);
+        assert_eq!(grok_only, vec![(0, 0), (2, 2)]);
+        session.installed(&grok_only, note_for(&grok_only, &chosen, None, &home, None));
+        let shown = card(&session);
+        assert!(
+            shown.contains(&status("Claude Code", false, false)),
+            "{shown}"
+        );
+        assert!(shown.contains(&status("Grok Build", true, true)), "{shown}");
+        assert!(!shown.contains("✓ 2 tools connected"), "{shown}");
+        assert!(shown.contains("Claude Code was not saved."), "{shown}");
+        assert!(!shown.contains("Grok Build was not saved."), "{shown}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn mixed_approval_keeps_grok_unconnected_when_only_claude_is_saved() {
+        let base = scratch("claude-saved");
+        let home = UserHome::new(Some(base.join("home"))).unwrap();
+        let state = base.join("state");
+        let chosen = [0usize, 2];
+        write_claude_plugin(&home.home);
+        assert!(!home.home.join(".grok/hooks/langspan.json").is_file());
+        let mut session = Session::open(None, [true, false, true, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let claude_saved = evidence(&home, &state, &chosen, true, None);
+        session.installed(
+            &claude_saved,
+            note_for(&claude_saved, &chosen, None, &home, None),
+        );
+        let shown = card(&session);
+        assert!(
+            shown.contains(&status("Claude Code", true, true)),
+            "{shown}"
+        );
+        assert!(
+            shown.contains(&status("Grok Build", false, false)),
+            "{shown}"
+        );
+        assert_eq!(claude_saved, vec![(0, 2), (2, 0)]);
+        assert!(!shown.contains("Claude Code was not saved."), "{shown}");
+        assert!(shown.contains("Grok Build was not saved."), "{shown}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

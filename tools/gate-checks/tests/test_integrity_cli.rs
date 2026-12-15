@@ -490,7 +490,7 @@ fn merge_group_pr_parses_queue_head_ref() {
 }
 
 #[test]
-fn merge_group_pr_rejects_multi_pr_group() {
+fn merge_group_pr_names_the_last_pull_request_of_a_batched_group() {
     let fx = Fixture::new();
     fx.repo.write("src/pr1.rs", "pub fn one() {}\n");
     let one_pr = fx.repo.commit("pr 42");
@@ -517,9 +517,8 @@ fn merge_group_pr_rejects_multi_pr_group() {
         "--head",
         &two_prs,
     ]);
-    assert_eq!(multi.code, Some(1), "{}", multi.all());
-    assert!(multi.stderr.contains('2'), "{}", multi.all());
-    assert!(multi.stderr.contains("single-PR"), "{}", multi.all());
+    assert_eq!(multi.code, Some(0), "{}", multi.all());
+    assert_eq!(multi.stdout.trim(), "43");
 
     let empty = fx.run(&[
         "merge-group-pr",
