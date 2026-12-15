@@ -175,7 +175,10 @@ fn semantic_conflict_resolves_both_endpoints_by_session() {
             *holder_session_id = holder.into();
         }
         let before = app.data().clone();
-        assert!(!semantic_conflict(&mut app, requester, &outcome), "{requester} {holder}");
+        assert!(
+            !semantic_conflict(&mut app, requester, &outcome),
+            "{requester} {holder}"
+        );
         assert_eq!(app.data(), &before);
     }
 }
@@ -201,5 +204,9 @@ fn semantic_conflict_keeps_a_pending_approval_in_needs_you() {
     app.layout = 1;
     let rows = screen(&app, 80, 24);
     assert!(!rows[1].contains("All clear"), "{}", rows[1]);
-    assert!(rows.join("\n").contains("uses UnixMs ──✗"), "{}", rows.join("\n"));
+    assert!(
+        rows.join("\n").contains("uses UnixMs ──✗"),
+        "{}",
+        rows.join("\n")
+    );
 }
