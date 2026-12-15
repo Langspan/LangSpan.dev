@@ -10,7 +10,6 @@
 | `src/ownership/commit_mine.rs` | 1 short | Migrated. Ownership selects the older-Git hook and interprets its result. `process::bounded::run_hook_executable` runs it in the repository with the supplied arguments, private-index environment and timeout. Both output streams go to stderr. |
 | `src/checks/integrate.rs` | 1 short | The process adapter runs the owner's check to its deadline. Preserve live combined output or the landing log, the capture limit and cleanup of remaining group members on exit. |
 | `src/checks/landing/quarantine.rs` | 1 short | The landing owner already sends the `gh issue view` probe through `bounded`. Move construction behind that operation. |
-| `src/dashboard.rs` | 1 short | The dashboard launches the OS URL opener asynchronously through the process adapter. Bound the launcher while preserving the browser's independent lifetime. |
 | `src/auto_check.rs` | 1 lifecycle | The automatic-check worker owns its registered group, cancellation on later work or shutdown, output reader and run deadline. |
 | `src/cli/conformance.rs` | 1 lifecycle | The replay adapter owns one protocol child across requests. Retain per-reply deadlines, stdin closure, cancellation and reaping. |
 | `src/ipc/autostart.rs` | 1 lifecycle | Daemon startup hands ownership to the detached coordinator. Stop the identified daemon and observe release of its lock. |
@@ -20,11 +19,10 @@
 | `src/checks/landing/follow.rs` | 1 lifecycle | The promotion follower owns its detached run, lock, stop and log after the submitting process exits. Coordinate with the delivery owner. |
 | `src/checks/landing/submission.rs` | 1 lifecycle | The landing supervisor owns the detached resume child, cancellation and recovery under the receipt and owner lock. Coordinate with the delivery owner. |
 | `src/cli/live.rs` | 1 interactive | The terminal adapter transfers the restored Live terminal to start, setup or dashboard and preserves the destination's exit status. |
-| `src/cli/setup/dashboard_offer.rs` | 1 interactive | Migrated. After confirmation, setup passes the state directory and optional explicit home to `process::terminal::open_dashboard`. This standard-library adapter hands the terminal and Ctrl-C to the dashboard on Unix and waits for its exit on other platforms. |
 | `src/tmux.rs` | 4 named exceptions | Name the tmux adapter for the session probe, version probe, private server creation and socket-targeted command builder. These control clients already run through bounded `run_tmux`. Keep the server and panes alive after the client exits. |
 | `src/tmux/handoff.rs` | 1 interactive | Done in 9de69b2a: the tmux adapter owns interactive attach as its own operation, keeping the owner's terminal, environment cleanup and `exec` semantics without a deadline. Name it as a process exception. |
 
-Process totals are 12 short commands, 9 lifecycle sites, 3 terminal handoffs and 4 proposed exception sites. Defer the last two modules to the Return to swarm owner (#1151), including any CLI wiring.
+Process totals are 11 short commands, 9 lifecycle sites, 2 terminal handoffs and 4 proposed exception sites. Defer the last two modules to the Return to swarm owner (#1151), including any CLI wiring.
 
 ## Waiting and pacing
 
