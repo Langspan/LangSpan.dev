@@ -7,8 +7,7 @@ use crate::tui::{App, State, fixtures, shell::render};
 
 const SIZES: [(u16, u16); 3] = [(80, 24), (120, 36), (160, 48)];
 const EDGE: &str = "uses UnixMs ──✗ [◐ Codex] cli/status.rs (paused · waiting)";
-const BANNER: &str =
-    "Breaking change prevented: Codex paused on cli/status.rs while Claude Code updates UnixMs in core";
+const BANNER: &str = "Breaking change prevented: Codex paused on cli/status.rs while Claude Code updates UnixMs in core";
 
 fn screen(app: &App, width: u16, height: u16) -> Vec<String> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
@@ -72,10 +71,7 @@ fn live_semantic_conflict_draws_the_map_edge_banner_and_drawer_at_three_sizes() 
         &refusal("core/clock.rs", "cli/status.rs", "UnixMs")
     ));
     let summary = app.summary();
-    assert_eq!(
-        (summary.active, summary.waiting, summary.total),
-        (3, 1, 4)
-    );
+    assert_eq!((summary.active, summary.waiting, summary.total), (3, 1, 4));
     assert_eq!(summary.collisions_avoided_today, 1);
     app.layout = 1;
     for (width, height) in SIZES {
@@ -91,7 +87,11 @@ fn live_semantic_conflict_draws_the_map_edge_banner_and_drawer_at_three_sizes() 
         assert!(text.contains("[● Claude Code] core/clock.rs"), "{text}");
         assert_eq!(banner(&rows), BANNER, "{width}x{height}\n{text}");
         let mut open = app.clone();
-        open.selection = open.visible().iter().position(|&id| id == 1).expect("codex");
+        open.selection = open
+            .visible()
+            .iter()
+            .position(|&id| id == 1)
+            .expect("codex");
         open.handle_key(KeyCode::Enter);
         let drawer = screen(&open, width, height).join("\n");
         for field in [
