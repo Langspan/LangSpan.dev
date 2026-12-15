@@ -142,10 +142,10 @@ fn ask_for_output(
         root: Some(root.clone()),
         from_ms,
     }) {
-        Ok(Outcome::StateSummary { summary }) if !legacy_counts => {
+        Ok(Outcome::StateSummary { summary, .. }) if !legacy_counts => {
             return Answer::Summary(summary, None);
         }
-        Ok(Outcome::StateSummary { summary }) => Some(summary),
+        Ok(Outcome::StateSummary { summary, .. }) => Some(summary),
         Err(crate::ipc::client::ClientError::Refused(_)) => None,
         Ok(Outcome::Error { code, .. })
             if code == "invalid_request" || code == "unsupported_version" =>

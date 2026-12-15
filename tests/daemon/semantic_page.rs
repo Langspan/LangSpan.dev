@@ -82,7 +82,7 @@ fn the_daemon_summary_counts_a_paused_requester_as_waiting_until_release() {
         )
         .outcome
     {
-        Outcome::StateSummary { summary } => summary,
+        Outcome::StateSummary { summary, .. } => summary,
         other => panic!("expected the summary, got {other:?}"),
     };
     assert!(matches!(
@@ -139,7 +139,7 @@ fn the_daemon_counts_every_paused_requester_past_the_map_page() {
         )
         .outcome
     {
-        Outcome::StateSummary { summary } => {
+        Outcome::StateSummary { summary, .. } => {
             assert_eq!(
                 summary.waiting,
                 u32::try_from(blocked).unwrap(),
