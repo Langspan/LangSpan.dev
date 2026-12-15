@@ -34,10 +34,10 @@ curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/ins
 If setup didn't open, follow any PATH instructions the installer printed, then run:
 
 ```shell
-langspan setup --interactive
+langspan
 ```
 
-In **Choose agents**, use Space to select your host and Enter to review its hooks and configuration. Apply the changes. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open LangSpan** when setup finishes.
+In **Found your AI tools**, review the selected tools and approve setup. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open workspace**.
 
 In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding when nothing is set up; without a terminal, it prints help. Release targets, Homebrew, npm and other ways to install are in the [install guide](docs/install.md).
 

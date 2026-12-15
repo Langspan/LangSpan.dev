@@ -24,67 +24,11 @@ pub(super) fn glyph(unicode_form: &'static str, ascii_form: &'static str) -> &'s
     if unicode() { unicode_form } else { ascii_form }
 }
 
-/// Secondary text: hints, paths and counts. Plain on a monochrome terminal.
-pub(super) fn dim(text: &str) -> String {
-    painted(text, "2")
-}
-
-/// The one-line mark for a returning run or a short terminal.
-pub(super) fn mark_line(subtitle: &str) {
-    let mark = glyph("◆", "*");
-    if colors() {
-        println!(
-            "\n{}\x1b[1mLangSpan\x1b[0m  {}",
-            primary(&format!("{mark} ")),
-            dim(subtitle)
-        );
-    } else {
-        println!("\n{mark} LangSpan  {subtitle}");
-    }
-}
-
 pub(super) fn heading(text: &str) {
     if colors() {
         println!("\n\x1b[1m{text}\x1b[0m");
     } else {
         println!("\n{text}");
-    }
-}
-
-/// Whether the terminal is tall enough to show the mark and still keep the
-/// guide's first step on screen.
-pub(super) fn room_for_mark() -> bool {
-    crossterm::terminal::size().is_ok_and(|(_, rows)| rows >= 30)
-}
-
-pub(super) fn primary(label: &str) -> String {
-    painted(label, "36")
-}
-
-pub(super) fn status(label: &str) -> String {
-    let code = match label {
-        "Configured" | "Detected" | "Saved" | "Observed" | "Verified" => "32",
-        "Needs setup" | "Needs update" | "Waiting" | "Could not read settings" => "33",
-        _ => return label.to_owned(),
-    };
-    painted(label, code)
-}
-
-pub(super) fn action(label: &str) -> String {
-    let code = match label {
-        "Create" => "32",
-        "Update" => "33",
-        "Remove" => "31",
-        _ => return label.to_owned(),
-    };
-    painted(label, code)
-}
-
-fn painted(text: &str, code: &str) -> String {
-    if colors() {
-        format!("\x1b[{code}m{text}\x1b[0m")
-    } else {
-        text.to_owned()
     }
 }
 

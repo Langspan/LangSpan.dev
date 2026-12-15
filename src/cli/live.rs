@@ -108,9 +108,7 @@ impl Destination {
         match self {
             Self::Start(choice) => start::command(command, state, &choice),
             Self::Setup => {
-                command
-                    .env("LANGSPAN_STATE_DIR", state)
-                    .args(["setup", "--interactive"]);
+                command.env("LANGSPAN_STATE_DIR", state);
             }
             Self::Web => {
                 command
@@ -879,10 +877,6 @@ impl Drop for Screen {
 
 pub fn run(state: &Path) -> Result<u8, crate::Error> {
     super::setup::open_live(state)
-}
-
-pub(crate) fn dashboard(state: &Path) -> Result<u8, crate::Error> {
-    run_section(state, 0, None)
 }
 
 pub fn swarm(state: &Path, id: Option<&str>) -> Result<u8, crate::Error> {
