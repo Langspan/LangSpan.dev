@@ -719,9 +719,13 @@ fn wcp_batches_reject_malformed_frames_and_deliver_stdio_notifications() {
             }
         }
     });
-    let parse = serde_json::from_str::<Value>(rx.recv_timeout(Duration::from_secs(8)).unwrap().trim()).unwrap();
+    let parse =
+        serde_json::from_str::<Value>(rx.recv_timeout(Duration::from_secs(8)).unwrap().trim())
+            .unwrap();
     assert_eq!(parse["error"]["code"], json!(-32700));
-    let ack = serde_json::from_str::<Value>(rx.recv_timeout(Duration::from_secs(8)).unwrap().trim()).unwrap();
+    let ack =
+        serde_json::from_str::<Value>(rx.recv_timeout(Duration::from_secs(8)).unwrap().trim())
+            .unwrap();
     assert_eq!(ack["id"], json!("sub"));
     assert_eq!(ack["result"]["structured"]["subscribed"], json!(true));
     let registered = ipc_rpc(
@@ -737,7 +741,9 @@ fn wcp_batches_reject_malformed_frames_and_deliver_stdio_notifications() {
         registered["result"]["structured"]["session"]["session_id"],
         json!("grok.c")
     );
-    let notif = serde_json::from_str::<Value>(rx.recv_timeout(Duration::from_secs(8)).unwrap().trim()).unwrap();
+    let notif =
+        serde_json::from_str::<Value>(rx.recv_timeout(Duration::from_secs(8)).unwrap().trim())
+            .unwrap();
     assert!(notif.get("id").is_none(), "{notif}");
     assert_eq!(notif["method"], json!("notifications/event"));
     assert!(notif["params"]["structured"]["seq"].as_u64().unwrap() > after);

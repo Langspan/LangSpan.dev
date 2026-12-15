@@ -1,10 +1,11 @@
+mod dispatch;
+mod listen;
+
 use crate::protocol::encode;
 use serde_json::{Value, json};
-use std::{
-    io::{BufRead, Read, Write},
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::path::Path;
+
+pub(super) use listen::serve_socket;
 
 const VERSION: &str = "0.1";
 
@@ -98,62 +99,10 @@ pub(super) fn answer(frame: &Value, semantic_blocking: bool) -> Vec<u8> {
     encode(&response).unwrap_or_else(|_| invalid_request())
 }
 
-fn forward(state: &Path, mut frame: Value) -> Result<Vec<u8>, crate::Error> {
-    if valid(&frame)
-        && frame.get("id").is_some()
-        && let Some(object) = frame.as_object_mut()
-    {
-        object.retain(|key, _| matches!(key.as_str(), "jsonrpc" | "method" | "params" | "id"));
-    } else {
-        return Ok(answer(&frame, false));
-    }
-    let request = encode(&frame)?;
-    let deadline = Instant::now() + Duration::from_secs(5);
-    if let Ok(bytes) = crate::ipc::client::exchange_frame(state, &request, deadline)
-        && let Ok(reply) = serde_json::from_slice::<Value>(&bytes)
-        && reply.get("jsonrpc").and_then(Value::as_str) == Some("2.0")
-        && reply.get("id") == frame.get("id")
-        && (reply.get("result").is_some() ^ reply.get("error").is_some())
-    {
-        return Ok(bytes);
-    }
-    encode(&error(
-        frame.get("id").unwrap_or(&Value::Null),
-        -32603,
-        "INTERNAL_ERROR",
-        payload(json!({}), "The coordinator did not return a WCP reply."),
-    ))
-}
-
-pub fn serve_stdio(
+pub async fn serve_stdio(
     state: &Path,
-    mut input: impl BufRead,
-    mut output: impl Write,
+    input: impl tokio::io::AsyncBufRead + Unpin + Send + 'static,
+    output: impl tokio::io::AsyncWrite + Unpin + Send + 'static,
 ) -> Result<(), crate::Error> {
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        let limit = crate::protocol::MAX_FRAME_BYTES;
-        if (&mut input)
-            .take(limit as u64 + 1)
-            .read_until(b'\n', &mut line)?
-            == 0
-        {
-            return Ok(());
-        }
-        if line.len() > limit || line.last() != Some(&b'\n') {
-            return Err("expected a newline-terminated WCP frame of at most 64 KiB".into());
-        }
-        let reply = match serde_json::from_slice(&line) {
-            Ok(frame) => forward(state, frame)?,
-            Err(_) => encode(&error(
-                &Value::Null,
-                -32700,
-                "PARSE_ERROR",
-                payload(json!({}), "Expected a JSON request."),
-            ))?,
-        };
-        output.write_all(&reply)?;
-        output.flush()?;
-    }
+    listen::stdio(state, input, output).await
 }
