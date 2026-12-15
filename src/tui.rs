@@ -2,8 +2,6 @@ pub mod fixtures;
 #[cfg(test)]
 pub(crate) mod harness;
 mod header;
-#[cfg(test)]
-mod live;
 pub mod model;
 pub mod motion;
 mod progress;
@@ -17,9 +15,13 @@ mod map;
 
 pub use model::{App, Bucket, Fixture, LAYOUTS, Proof, Relation, STAGES, State, Wait, Worker};
 pub use motion::{Motion, Palette};
+pub use new_swarm::NewSwarm;
+pub use onboarding::Onboarding;
 pub use view::render;
 
-#[cfg(test)]
+pub(crate) mod launch;
+pub(crate) mod live;
 mod new_swarm;
-#[cfg(test)]
 mod onboarding;
+#[cfg(test)]
+mod wiring_tests;

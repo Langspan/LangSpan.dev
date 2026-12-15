@@ -33,6 +33,10 @@ allow() {
 
 input=$(cat) || refuse "could not read the hook input."
 root=${CLAUDE_PROJECT_DIR:-.}
+if [ -f "$root/scripts/content-blocklist.txt" ]; then
+  LANGSPAN_CONTENT_BLOCKLIST="$root/scripts/content-blocklist.txt"
+  export LANGSPAN_CONTENT_BLOCKLIST
+fi
 limit=${ISSUE_CLOSE_HOOK_WAIT_S:-25}
 edge='(^|[^A-Za-z0-9_]|\\[nrtbf])'
 tail='([^A-Za-z0-9_]|$)'
@@ -48,7 +52,7 @@ seen() {
 
 if ! seen '[^ -~[:space:]]' && ! seen -F -e '\u' -e '\\\n'; then
   seen -iE "${edge}gh${tail}" || allow
-  seen -iE "close|${edge}api${tail}" || allow
+  seen -iE "close|${edge}api${tail}|${edge}comment${tail}|${edge}review${tail}|${edge}create${tail}|${edge}edit${tail}|body-file|--body" || allow
 fi
 
 out=$(mktemp "${TMPDIR:-/tmp}/issue-close.XXXXXX") || refuse "no temporary file for the guard's answer."

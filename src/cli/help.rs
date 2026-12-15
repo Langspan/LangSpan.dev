@@ -29,8 +29,8 @@ Usage: langspan --help
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
   setup --interactive              Open the keyboard-driven setup guide
-  live                             Watch agent activity in this terminal; the same
-                                 as langspan with no command once an agent is set up
+  live                           Open Progress and Map, as with langspan with no command.
+                                 Use swarm view for the swarm control pane.
   swarm start --lead HOST [--with HOST,...]
                                  Start up to four agents in tmux panes in this
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
@@ -59,27 +59,8 @@ Usage: langspan --help
                                  Return a task to open as the lead
   task list --session SESSION [--after TASK]
                                  List the swarm's tasks with their state and owner
-  dashboard [--listen 127.0.0.1:7311] [--open] [--allow-network] [--demo]
-            [--allow-host HOST]... [--token-file FILE]
-            [--root DIR] [--onto BRANCH] [--replay DIR]
-                                 Serve a live, read-only page of every agent on this
-                                 machine and every teammate heard from, on loopback.
-                                 Prints the URL with this run's access token; --open
-                                 also opens it in the browser. A non-loopback address
-                                 is refused without --allow-network; from a phone, use
-                                 an SSH tunnel or a VPN to this machine instead.
-                                 --allow-host HOST accepts that exact Host header
-                                 behind a private reverse proxy while keeping the
-                                 listener on loopback (repeatable). --token-file FILE
-                                 reads or creates an owner-only (0600) token file so a
-                                 saved home-screen shortcut survives restarts.
-                                 --demo serves the same page with fictional, labeled
-                                 simulated data and reads nothing from the coordinator.
-                                 The Value figures read the history of --onto (default:
-                                 origin/HEAD) in the repository at --root (default: here)
-                                 --replay DIR adds a Replay view of two benchmark run
-                                 records, one per arm, read from DIR (a benchmark
-                                 output directory, or a directory of such runs)
+  dashboard                      Prints the retirement notice for the browser dashboard.
+                                 Run `langspan live` for the terminal view.
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records,
@@ -729,13 +710,17 @@ Usage: langspan --help
                                  project rule .cursor/rules/langspan.mdc or
                                  .agents/rules/langspan.md, which hooks remove removes
   install [--home DIR] [--hosts claude-code,codex,cursor,antigravity]
+          [--grok yes|no]
           [--prompt-summary off] [--presence off] [--presence-minutes N]
           [--outline-reads on] [--usage on] [--skill] [--statusline on|off]
           [--mcp-tools all|hooked] [--accept-push on] [--apply]
                                  Install the hooks once for every repository, in each
                                  host's user configuration, and register `langspan mcp`
                                  as the MCP server `langspan`. Hosts default to agents
-                                 detected for this coordinator. Dry run unless --apply.
+                                 detected for this coordinator. --grok yes writes Grok
+                                 Build hooks on its own; no never writes them. Without
+                                 --grok, installing Claude Code still writes them when
+                                 a Grok home exists. Dry run unless --apply.
                                  --home DIR ignores PATH, HOME, CLAUDE_CONFIG_DIR,
                                  CODEX_HOME, LANGSPAN_STATE_DIR and
                                  XDG_STATE_HOME. --skill (off by default) also writes

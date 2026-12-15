@@ -19,9 +19,9 @@ const HOSTS: [(&str, &str); 5] = [
     ("Cursor", "cursor"),
 ];
 
-pub(super) fn host(worker: &Worker, narrow: bool) -> &'static str {
-    HOSTS.get(worker.harness).map_or(
-        worker.name,
+pub(super) fn host(worker: &Worker, narrow: bool) -> &str {
+    HOSTS.get(worker.harness).map_or_else(
+        || worker.display_name(),
         |(full, short)| if narrow { short } else { full },
     )
 }
@@ -31,7 +31,7 @@ pub(super) fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
     if data.workers.is_empty() {
         let s = app.summary();
         let nobody = [s.active, s.waiting, s.needs_human, s.total] == [0; 4];
-        empty(frame, body, nobody);
+        empty(frame, body, app, nobody);
         return;
     }
     let ids = app.visible();
@@ -58,7 +58,7 @@ pub(super) fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
         let info = format!(
             "▸ {} · {} · {}",
             host(worker, false),
-            worker.file,
+            worker.display_file(),
             worker.safety()
         );
         let area = column(content, 2, inner.width);
@@ -116,8 +116,10 @@ pub(super) fn needs_you(frame: &mut Frame, body: Rect, app: &App, needs: u32) ->
     height
 }
 
-fn empty(frame: &mut Frame, body: Rect, nobody: bool) {
-    let text = if nobody {
+fn empty(frame: &mut Frame, body: Rect, app: &App, nobody: bool) {
+    let text = if app.unavailable {
+        "Workspace state is unavailable"
+    } else if nobody {
         "No agents are working here yet"
     } else {
         "Agent details are not available yet"
@@ -242,7 +244,7 @@ fn board(frame: &mut Frame, area: Rect, app: &App, ids: &[usize], selected: Opti
                 put(frame, lane, y + 1, line);
             }
             if step >= 3 {
-                let file = truncate_middle(worker.file, lane.width.into());
+                let file = truncate_middle(worker.display_file(), lane.width.into());
                 put(frame, lane, y + 2, Line::from(file).dim());
             }
         }

@@ -39,13 +39,13 @@ langspan setup --interactive
 
 In **Choose agents**, use Space to select your host and Enter to review its hooks and configuration. Apply the changes. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open LangSpan** when setup finishes.
 
-In a terminal, `langspan` opens the setup guide on a computer with no agent set up and the terminal interface once one is; without a terminal, it prints the command help. Release targets, Homebrew, npm and other ways to install are in the [install guide](docs/install.md).
+In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding when nothing is set up; without a terminal, it prints help. Release targets, Homebrew, npm and other ways to install are in the [install guide](docs/install.md).
 
 ## Start a swarm
 
 A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work; hooks refuse [its edits](docs/usage/start-a-swarm.md#the-leads-tools) to files the repository keeps.
 
-1. In LangSpan, press `n` for **Start a swarm**. To return here later, run `langspan` in your checkout.
+1. Run `langspan swarm view` in your checkout and press `n` for **Start a swarm**.
 2. Start with a lead and one member. Use up and down to select each role and Space to pick the host you configured. Press Enter to open their panes.
 3. Give the lead a task with a check you can review. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.” In the control pane, watch who claimed each task. Press `w` when an agent needs your input.
 4. To land the result, ask the lead to have each agent commit its own lines with `langspan commit --mine` and run `langspan land`. It pushes only if the check your landing policy names passes; `langspan setup repository` creates that policy.
@@ -66,7 +66,7 @@ The terminal shows agents, held edits, messages and checks. **Swarm** (`9`) show
 
 Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm).
 
-The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) covers the other views and controls. A [browser dashboard](docs/usage/the-live-dashboard.md) is also available with `langspan dashboard --open`.
+The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) covers the browser dashboard’s replacement. Scripts can read `langspan status --json` or `langspan watch --ndjson`.
 
 ## What we've measured
 
@@ -91,7 +91,7 @@ On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task
 
 ## How it works
 
-- **Checks on the combined code.** Choose the command that must pass for your repository. Landing requires a passing check for the exact tree the agents' commits produce together. A change to that tree needs fresh evidence. [Checks and landing](docs/usage/checks-and-landing.md)
+- **Checks and landing.** Your check must pass on the exact combined tree. The repository’s GitHub hook checks bot issue, pull request, comment and review bodies before publication. [Checks and landing](docs/usage/checks-and-landing.md)
 - **Protection against conflicting edits.** Supported hooks hold a stale or overlapping write and tell the agent what to reread.
 - **Notices about dependent code.** A local source index alerts related sessions when function signatures, names or references change. It matches names, not resolved types.
 - **Session-owned commits and pull requests.** `langspan commit --mine` commits only the lines attributable to that session, and `langspan ship BRANCH COMMIT... --pr` pushes those commits to a pull-request branch and opens or updates its GitHub pull request without touching the shared checkout.

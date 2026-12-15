@@ -1,11 +1,14 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
 mod brand;
-mod dashboard_offer;
+mod front;
+pub(crate) use front::open_live;
+mod grok_flag;
 pub mod guide;
 mod hermes_guide;
 mod inline;
-use dashboard_offer::{offer_dashboard, offer_live};
+mod live_offer;
+use live_offer::offer_live;
 mod plan;
 
 use super::doctor::doctor;
@@ -513,8 +516,11 @@ pub fn user_install(
         }
     };
     let accept_push = accept_push_option(options, install)?;
+    let grok_choice = grok_flag::take(options)?;
     no_unused_options(options)?;
+    let grok_only = install && grok_flag::allows_empty(grok_choice);
     let vendors: Vec<Vendor> = match hosts {
+        Some(list) if list.trim().is_empty() && grok_only => Vec::new(),
         Some(list) => list
             .split(',')
             .map(|name| {
@@ -528,10 +534,10 @@ pub fn user_install(
             .collect::<Result<_, _>>()?,
         None => found_hosts(&home, &state_dir)?,
     };
-    if vendors.is_empty() && install {
+    if vendors.is_empty() && install && !grok_only {
         return Err(no_host(&home));
     }
-    if vendors.is_empty() {
+    if vendors.is_empty() && !grok_only {
         println!(
             "No supported coding agent found in {}. No agent files change.",
             home.home.display()
@@ -598,6 +604,7 @@ pub fn user_install(
         }
     }
     let grok = hooks::grok::home(&home.home, home.env_path("GROK_HOME"));
+    grok_flag::require_home(grok_choice, grok.as_deref())?;
     let registration = registration.as_ref();
     let hooks_remove = |vendor: Vendor| {
         if install {
@@ -616,7 +623,9 @@ pub fn user_install(
             plans.push(hermes_plan(&files, registration)?);
             continue;
         }
-        let native = grok.as_ref().filter(|_| vendor == Vendor::ClaudeCode);
+        let native = grok
+            .as_ref()
+            .filter(|_| vendor == Vendor::ClaudeCode && grok_flag::beside_claude(grok_choice));
         for (hook_path, is_grok) in std::iter::once((files.hooks.clone(), false))
             .chain(native.map(|dir| (hooks::grok::hooks_path(dir), true)))
         {
@@ -755,6 +764,16 @@ pub fn user_install(
             Vendor::Hermes => return Err("the Hermes agent has no installer yet (ADR 0053)".into()),
         }
     }
+    if let Some((file, note)) = grok_flag::standalone(
+        install,
+        grok_choice,
+        &vendors,
+        grok.as_deref(),
+        registration,
+    )? {
+        plans.push(file);
+        notes.extend(note);
+    }
     let mut skills: Vec<crate::cli::skill::FilePlan> = Vec::new();
     let mut task_skills = Vec::new();
     for &vendor in &vendors {
@@ -851,6 +870,83 @@ pub fn start_coordinator(state_dir: &std::path::Path, until: std::time::Instant)
     };
     if let Some(line) = outcome.log_line(&state_dir) {
         crate::text::log_line::log_json(&line);
+    }
+}
+
+struct Sync {
+    ready: bool,
+    detail: Option<String>,
+}
+
+fn background_sync(home: &UserHome, state_dir: &std::path::Path) -> Result<Sync, crate::Error> {
+    let executable = crate::install::installed_executable(&std::env::current_exe()?)?;
+    crate::ipc::autostart::prepare_state_dir(state_dir)?;
+    let outcome = match plan_service(home, &executable, state_dir)? {
+        ServicePlan::Install {
+            manager,
+            path,
+            text,
+            existing,
+        } => {
+            install_service(manager, &path, existing.as_deref(), &text, state_dir, true)?;
+            return Ok(sync_ready(
+                crate::ipc::client::accepts(
+                    state_dir,
+                    std::time::Instant::now() + std::time::Duration::from_secs(5),
+                ),
+                "Background sync has not started yet, so these tools are not ready.",
+            ));
+        }
+        ServicePlan::Unchanged(_) => {
+            return Ok(sync_ready(
+                crate::ipc::client::accepts(
+                    state_dir,
+                    std::time::Instant::now() + std::time::Duration::from_millis(200),
+                ),
+                "Background sync has not started yet, so these tools are not ready.",
+            ));
+        }
+        ServicePlan::None(_) => crate::ipc::autostart::ensure(
+            state_dir,
+            &executable,
+            home.explicit().then_some(home.home.as_path()),
+            false,
+            std::time::Instant::now() + std::time::Duration::from_secs(5),
+        ),
+    };
+    Ok(sync_from(outcome))
+}
+
+fn sync_ready(ready: bool, waiting: &str) -> Sync {
+    Sync {
+        ready,
+        detail: (!ready).then(|| waiting.to_owned()),
+    }
+}
+
+fn sync_from(outcome: crate::ipc::autostart::Outcome) -> Sync {
+    use crate::ipc::autostart::Outcome;
+    match outcome {
+        Outcome::Running | Outcome::Started { ready: true, .. } => Sync {
+            ready: true,
+            detail: None,
+        },
+        Outcome::Started { ready: false, .. } => sync_ready(
+            false,
+            "Background sync has not started yet, so these tools are not ready.",
+        ),
+        Outcome::Skipped("disabled") => sync_ready(
+            false,
+            "Background sync is turned off, so these tools are not ready.",
+        ),
+        Outcome::Skipped(_) => sync_ready(
+            false,
+            "Background sync did not start, so these tools are not ready.",
+        ),
+        Outcome::Failed(error) => Sync {
+            ready: false,
+            detail: Some(error),
+        },
     }
 }
 

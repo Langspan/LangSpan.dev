@@ -34,10 +34,14 @@ pub(super) fn display_name(host: Vendor) -> &'static str {
     host.display_name()
 }
 
+pub(crate) fn claude_plugin(home: &UserHome) -> bool {
+    ClaudeSetup::inspect(home).is_ok_and(|config| config.plugin)
+}
+
 /// Whether LangSpan is set up for this agent on this computer: through the
 /// Claude Code plugin, or through user settings for this coordinator. Saved
 /// settings count before the connection is verified.
-fn connected(host: Vendor, report: &detect::HostReport, claude_plugin: bool) -> bool {
+pub(crate) fn connected(host: Vendor, report: &detect::HostReport, claude_plugin: bool) -> bool {
     host == Vendor::ClaudeCode && claude_plugin
         || report.user_install == detect::UserInstall::Current
 }

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Every LangSpan feature from the user's side, with one name that people and agents share. gate-checks gen-docs renders docs/feature-map.md from this file, and tests/tool_count_in_docs.rs fails when a command, a terminal Live section or a dashboard view has no feature here, or when a path here doesn't exist. Status: released is in the latest release, on trunk is built on the integration branch and not released yet, proposed is an open roadmap issue.",
+  "about": "Every LangSpan feature from the user's side, with one name that people and agents share. gate-checks gen-docs renders docs/feature-map.md from this file, and tests/tool_count_in_docs.rs fails when a command or a terminal Live section has no feature here, or when a path here doesn't exist. Status: released is in the latest release, on trunk is built on the integration branch and not released yet, proposed is an open roadmap issue.",
   "areas": [
     {
       "name": "Getting started",
@@ -258,7 +258,7 @@
           "name": "Teammates on other machines",
           "status": "released",
           "summary": "Publish this workspace's work summary to teammates through the Git remote and receive theirs, without pushing source.",
-          "where": ["`langspan remote enable|disable|outbox|sent WORKSPACE`", "teammates in briefings and on the dashboard"],
+          "where": ["`langspan remote enable|disable|outbox|sent WORKSPACE`", "teammates in briefings"],
           "commands": ["remote"],
           "modules": ["src/git/remote.rs", "crates/langspan-core/src/remote.rs"],
           "docs": ["docs/usage/share-context-through-a-git-remote.md"],
@@ -416,30 +416,42 @@
       "summary": "See what every agent is doing now, what needs you, and inspect any of it.",
       "features": [
         {
+          "id": "workspace",
+          "name": "Workspace",
+          "status": "on trunk",
+          "summary": "One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.",
+          "where": ["`langspan` or `langspan live` in a terminal", "onboarding when nothing is set up", "1 Progress and 2 Map"],
+          "commands": ["live"],
+          "modules": ["src/tui.rs", "src/tui/launch.rs", "src/tui/onboarding.rs", "src/tui/shell.rs", "src/cli/setup/front.rs", "src/cli/run.rs"],
+          "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
+          "tests": ["tests/live_terminal.rs"],
+          "verify": "cargo nextest run -p langspan --test live_terminal -E 'test(bare_langspan_opens_onboarding)'"
+        },
+        {
           "id": "live-terminal",
           "name": "Live terminal",
           "status": "released",
           "summary": "The terminal dashboard: what needs you first, then each agent, workspace and event, refreshed every two seconds.",
-          "where": ["`langspan live`", "`langspan` with no command once an agent is set up (on trunk)", "Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`)", "`p` pauses, `/` filters, `?` shows every key"],
-          "commands": ["live"],
+          "where": ["`langspan swarm view`", "Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`)", "`p` pauses, `/` filters, `?` shows every key"],
+          "commands": ["swarm"],
           "live_sections": ["Overview", "Agents", "Workspaces", "Activity"],
           "modules": ["src/cli/live.rs", "src/cli/live/draw.rs", "src/cli/live/term.rs", "src/cli/live/theme.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
           "tests": ["src/cli/live/tests.rs", "tests/live_terminal.rs"],
-          "verify": "tmux new-session -d -s map -x 100 -y 30 'langspan live'; tmux capture-pane -p -t map shows the section tabs; tmux send-keys -t map q"
+          "verify": "tmux new-session -d -s map -x 100 -y 30 'langspan swarm view'; tmux capture-pane -p -t map shows the section tabs; tmux send-keys -t map q"
         },
         {
           "id": "lanes",
           "name": "Lanes",
           "status": "released",
           "summary": "Each session's recent work on one row of time: edits, reads, commands, held writes and messages.",
-          "where": ["Live terminal: Lanes (`5`)", "the dashboard's Live view canvas"],
+          "where": ["Live terminal: Lanes (`5`)"],
           "commands": [],
           "live_sections": ["Lanes"],
-          "modules": ["src/cli/live/lanes.rs", "src/dashboard/dashboard-live-view.js"],
-          "docs": ["docs/usage/the-live-dashboard.md#live"],
-          "tests": ["src/cli/live/tests.rs", "tests/live-view-render.test.mjs"],
-          "verify": "in langspan live press 5; each session has one row"
+          "modules": ["src/cli/live/lanes.rs"],
+          "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
+          "tests": ["src/cli/live/tests.rs"],
+          "verify": "in langspan swarm view press 5; each session has one row"
         },
         {
           "id": "inspector",
@@ -451,7 +463,7 @@
           "modules": ["src/cli/live.rs", "src/cli/live/draw.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
           "tests": ["src/cli/live/tests.rs"],
-          "verify": "in langspan live select a row and press Enter; Esc closes the inspector"
+          "verify": "in langspan swarm view select a row and press Enter; Esc closes the inspector"
         },
         {
           "id": "command-palette",
@@ -463,20 +475,19 @@
           "modules": ["src/cli/live/palette.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
           "tests": ["src/cli/live/tests.rs"],
-          "verify": "in langspan live press : and type lanes; Enter opens the Lanes section"
+          "verify": "in langspan swarm view press : and type lanes; Enter opens the Lanes section"
         },
         {
           "id": "web-dashboard",
           "name": "Web dashboard",
           "status": "released",
-          "summary": "A read-only page of every agent on this machine and every teammate heard from, served on loopback with an access token.",
-          "where": ["`langspan dashboard --open`", "dashboard: Live view", "`W` in the Live terminal's key help", "`GET /api/events`"],
+          "summary": "The retired dashboard command points to the terminal. Scripts read snapshots with `langspan status --json` and events with `langspan watch --ndjson` or MCP `langspan_events`.",
+          "where": ["`langspan dashboard`"],
           "commands": ["dashboard"],
-          "dashboard_views": ["Live"],
-          "modules": ["src/dashboard.rs", "src/dashboard", "src/dashboard/dashboard.html", "src/dashboard/dashboard-live.js", "src/dashboard/dashboard-live-view.js"],
+          "modules": ["src/cli/run.rs"],
           "docs": ["docs/usage/the-live-dashboard.md"],
-          "tests": ["tests/dashboard.rs", "tests/dashboard_page.rs", "tests/live_view.rs", "tests/live-view-model.test.mjs"],
-          "verify": "node scripts/dashboard-browser-check.mjs --browser PATH checks the page at five widths in both themes"
+          "tests": ["tests/cli.rs", "tests/status_line.rs", "tests/mcp.rs"],
+          "verify": "langspan dashboard prints a pointer to langspan and rejects --listen"
         },
         {
           "id": "status",
@@ -611,45 +622,6 @@
       "name": "Product value",
       "summary": "Measure throughput, rework and cost, and keep the delivery evidence.",
       "features": [
-        {
-          "id": "value-view",
-          "name": "Value view",
-          "status": "released",
-          "summary": "What each release delivered, DORA's four keys, the work mix, the backlog, what LangSpan did between agents and the landing queue.",
-          "where": ["dashboard: Value view", "`GET /api/value`"],
-          "commands": [],
-          "dashboard_views": ["Value"],
-          "modules": ["src/person/value/mod.rs", "src/person/value", "src/dashboard/dashboard-value.js", "src/dashboard/dashboard-value-view.js"],
-          "docs": ["docs/concepts/value-view.md", "docs/usage/the-live-dashboard.md#value", "docs/usage/value-first-delivery.md"],
-          "tests": ["tests/dashboard_value.rs", "tests/value-view.test.mjs"],
-          "verify": "curl -H \"X-LangSpan-Token: TOKEN\" http://127.0.0.1:7311/api/value returns version 1 figures"
-        },
-        {
-          "id": "moments",
-          "name": "Moments and scoreboard",
-          "status": "released",
-          "summary": "Scenes of what coordination did, and a scoreboard whose counts name where they came from.",
-          "where": ["dashboard: Moments view"],
-          "commands": [],
-          "dashboard_views": ["Moments"],
-          "modules": ["src/dashboard/dashboard-moments.js", "src/dashboard/dashboard-moments-view.js"],
-          "docs": ["docs/usage/the-live-dashboard.md#moments"],
-          "tests": ["tests/moments.test.mjs", "tests/moments_landed.rs"],
-          "verify": "langspan dashboard --open, then the Moments button; Left and Right move between scenes"
-        },
-        {
-          "id": "benchmark-replay",
-          "name": "Benchmark replay",
-          "status": "released",
-          "summary": "Two recorded benchmark runs of one task, worktrees only against LangSpan, side by side.",
-          "where": ["`langspan dashboard --replay DIR`", "dashboard: Replay view"],
-          "commands": [],
-          "dashboard_views": ["Replay"],
-          "modules": ["src/dashboard/replay.rs", "src/dashboard/dashboard-replay.js", "src/dashboard/dashboard-replay-view.js"],
-          "docs": ["docs/usage/the-live-dashboard.md#replay", "benchmarks/coordination/README.md"],
-          "tests": ["tests/dashboard_replay.rs", "tests/replay.test.mjs", "tests/replay-view.test.mjs"],
-          "verify": "langspan dashboard --replay DIR --open shows the Replay button"
-        },
         {
           "id": "coordination-report",
           "name": "Coordination report",

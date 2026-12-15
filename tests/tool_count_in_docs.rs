@@ -339,18 +339,6 @@ fn string_array(source: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
-/// The names of the dashboard's view buttons, `id="view-..."` in
-/// `src/dashboard/dashboard.html`.
-fn dashboard_views(page: &str) -> Vec<String> {
-    page.lines()
-        .filter(|line| line.contains("<button") && line.contains("id=\"view-"))
-        .filter_map(|line| {
-            let label = line.split('>').nth(1)?;
-            Some(label.split('<').next()?.trim().to_owned())
-        })
-        .collect()
-}
-
 #[test]
 fn the_feature_map_readers_find_sections_and_views() {
     let source = "const SECTIONS: [&str; 2] = [\n    \"Overview\",\n    \"Active holds\",\n];";
@@ -358,8 +346,6 @@ fn the_feature_map_readers_find_sections_and_views() {
         string_array(source, "SECTIONS"),
         ["Overview", "Active holds"]
     );
-    let page = "<div class=\"views\">\n    <button class=\"button\" type=\"button\" id=\"view-live\" aria-pressed=\"true\">Live</button>\n    <button type=\"button\" id=\"token-save\">Connect</button>\n    <button class=\"button\" type=\"button\" id=\"view-replay\" hidden>Replay</button>\n</div>";
-    assert_eq!(dashboard_views(page), ["Live", "Replay"]);
 }
 
 const FEATURE_MAP: &str = "docs/feature-map.json";
@@ -429,18 +415,11 @@ fn the_feature_map_names_every_command_and_view() {
         .collect();
     let live = fs::read_to_string(root.join("src/cli/live.rs")).unwrap();
     let sections: BTreeSet<String> = string_array(&live, "SECTIONS").into_iter().collect();
-    let page = fs::read_to_string(root.join("src/dashboard/dashboard.html")).unwrap();
-    let views: BTreeSet<String> = dashboard_views(&page).into_iter().collect();
     assert!(commands.len() > 50, "read only {} commands", commands.len());
     assert!(
         sections.len() >= 9,
         "read only {} Live sections",
         sections.len()
-    );
-    assert!(
-        views.len() >= 4,
-        "read only {} dashboard views",
-        views.len()
     );
 
     let mut problems = Vec::new();
@@ -456,12 +435,6 @@ fn the_feature_map_names_every_command_and_view() {
             "terminal Live section",
             &sections,
             "src/cli/live.rs SECTIONS",
-        ),
-        (
-            "dashboard_views",
-            "dashboard view",
-            &views,
-            "src/dashboard/dashboard.html",
         ),
     ] {
         let (missing, unknown) = held_to(&map, field, product);
