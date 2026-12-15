@@ -297,6 +297,12 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         ["swarm", rest @ ..] => swarm::run(&state_dir, rest, &mut options, json),
         ["dashboard"] => retired_dashboard(options, json),
         ["daemon"] => daemon(state_dir, &options).await,
+        ["wcp"] => {
+            no_unused_options(&options)?;
+            tokio::task::spawn_blocking(move || langspan::daemon::serve_wcp_stdio(&state_dir))
+                .await??;
+            Ok(0)
+        }
         ["mcp"] => mcp(state_dir, options).await,
         ["review", rest @ ..] if command.is_empty() => {
             langspan::cli::review(&state_dir, rest, &mut options, json)

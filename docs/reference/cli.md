@@ -117,6 +117,8 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 ## WCP commands
 
+`langspan wcp [--state-dir DIR]` reads JSON-RPC discovery requests on stdin and writes one reply per request on stdout. Start the coordinator first. See the [handshake and capabilities](../wcp.md#conformance).
+
 Each command accepts `--json`.
 
 | Command | What it does |

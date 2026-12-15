@@ -34,6 +34,7 @@ pub(crate) const COMMANDS: &[&str] = &[
     "demo",
     "daemon",
     "mcp",
+    "wcp",
     "dashboard --json",
     "workspace add w ROOT --request-id r1",
     "workspace list",

@@ -48,9 +48,9 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** on trunk
 - **Where you meet it:** `langspan session list` and `langspan session show`, `langspan claim` and `langspan release`, `langspan gate status`
-- **Code:** `src/cli/wcp.rs`, `src/cli/request.rs`
+- **Code:** `src/cli/wcp.rs`, `src/cli/request.rs`, `src/daemon/wcp.rs`
 - **Docs:** [docs/reference/cli.md#wcp-commands](reference/cli.md#wcp-commands)
-- **Tests:** `tests/cli_transcript/wcp_verbs.rs`
+- **Tests:** `tests/cli_transcript/wcp_verbs.rs`, `tests/daemon/wcp.rs`
 - **Verify:** cargo nextest run --test cli_transcript -E 'test(wcp_verbs::)'
 
 ### Install a release
