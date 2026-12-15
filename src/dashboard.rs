@@ -8,12 +8,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const DEFAULT_PORT: u16 = 7311;
-
-pub fn retired_notice() -> &'static str {
-    "The browser dashboard was retired; run `langspan` for the terminal view."
-}
-
 fn ask_coordinator(state_dir: &Path, command: Command) -> Result<Outcome, crate::Error> {
     match client::call(state_dir, &Request::new("read", command))?.outcome {
         Outcome::Error { code, message } => Err(format!("{code}: {message}").into()),

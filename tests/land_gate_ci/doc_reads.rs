@@ -172,7 +172,7 @@ fn prunable_agent_docs_are_optional_inputs_and_required_inputs_stay_required() {
 #[test]
 fn tool_count_reads_whichever_terminal_ui_exists_and_nothing_undeclared() {
     let root = super::support::scratch_dir("ls-ui-reads");
-    let old_ui = ["src/cli/live.rs", "src/dashboard/dashboard.html"];
+    let old_ui = ["src/cli/live.rs"];
     let listed = doc_read_set()
         .args(["--required", "langspan::tool_count_in_docs"])
         .output()
@@ -212,6 +212,12 @@ fn tool_count_reads_whichever_terminal_ui_exists_and_nothing_undeclared() {
     let refused = run("src/undeclared.rs");
     assert!(!refused.status.success(), "{refused:?}");
     assert!(String::from_utf8_lossy(&refused.stderr).contains("Operation not permitted"));
+    let retired = root.join("src/dashboard/dashboard.html");
+    fs::create_dir_all(retired.parent().unwrap()).unwrap();
+    fs::write(&retired, "src/dashboard/dashboard.html").unwrap();
+    let refused_dashboard = run("src/dashboard/dashboard.html");
+    assert!(!refused_dashboard.status.success(), "{refused_dashboard:?}");
+    assert!(String::from_utf8_lossy(&refused_dashboard.stderr).contains("Operation not permitted"));
     for source in old_ui {
         let path = root.join(source);
         fs::create_dir_all(path.parent().unwrap()).unwrap();

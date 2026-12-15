@@ -31,7 +31,7 @@ Press `n` to pick hosts for a new swarm, `?` for keys or `q` to quit.
 
 The loopback HTTP server and browser dashboard (`/` and `/api/state`,
 `/api/events`, `/api/value`, `/api/replay`) are retired. `langspan dashboard`
-prints a pointer to `langspan` and exits 0 without opening a listener.
+prints a pointer to `langspan` and exits 0. Setup opens the terminal view. The old HTTP server options have been removed.
 
 Use these surfaces instead:
 
