@@ -1,51 +1,8 @@
-//! `langspan dashboard`, `daemon` and `mcp`: the long-running servers.
+//! `langspan daemon` and `mcp`: the long-running servers.
 
 use langspan::cli::options::no_unused_options;
 use langspan::cli::setup::start_coordinator;
 use std::{collections::BTreeMap, path::PathBuf};
-
-pub(crate) async fn dashboard(
-    _state_dir: PathBuf,
-    mut options: BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    if let Some(value) = options.remove("--listen") {
-        value.parse::<std::net::SocketAddr>().map_err(|_| {
-            format!(
-                "--listen must be an IP address and port, such as 127.0.0.1:{}",
-                langspan::dashboard::DEFAULT_PORT
-            )
-        })?;
-    }
-    if let Some(joined) = options.remove("--allow-host") {
-        for raw in joined.split('\n') {
-            if raw.is_empty() || raw.contains("://") || raw.bytes().any(|b| b <= b' ' || b >= 0x7f)
-            {
-                return Err(format!(
-                    "--allow-host {raw:?} must be a host name or host:port without http:// or https://"
-                )
-                .into());
-            }
-        }
-    }
-    for flag in [
-        "--open",
-        "--allow-network",
-        "--demo",
-        "--token-file",
-        "--root",
-        "--onto",
-        "--replay",
-    ] {
-        options.remove(flag);
-    }
-    no_unused_options(&options)?;
-    if json {
-        return Err("--json is not valid for `dashboard`; use `langspan status --json` or `langspan watch --ndjson`".into());
-    }
-    println!("{}", langspan::dashboard::retired_notice());
-    Ok(0)
-}
 
 /// `daemon`: the local coordinator, in the foreground.
 pub(crate) async fn daemon(
