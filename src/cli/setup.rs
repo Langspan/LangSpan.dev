@@ -2,6 +2,7 @@
 
 mod brand;
 mod front;
+pub(crate) use front::open_live;
 mod grok_flag;
 pub mod guide;
 mod hermes_guide;

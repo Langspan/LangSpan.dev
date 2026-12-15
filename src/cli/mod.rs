@@ -18,6 +18,8 @@ mod review;
 pub mod setup;
 pub mod skill;
 pub mod task_skills;
+#[cfg(unix)]
+pub(crate) mod terminal;
 mod touches;
 
 pub use dispatch_attempts::{dispatch_attempt, dispatch_status};

@@ -114,6 +114,11 @@ pub fn render(frame: &mut Frame, app: &App) {
             MIN_SIZE.0, MIN_SIZE.1
         );
         let y = screen.height.saturating_sub(1) / 2;
+        let note = if width(&note) > usize::from(screen.width) {
+            format!("Resize to {}×{}", MIN_SIZE.0, MIN_SIZE.1)
+        } else {
+            note
+        };
         put(frame, screen, y, Line::from(note).centered().dim());
         return;
     }
