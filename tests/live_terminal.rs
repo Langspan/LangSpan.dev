@@ -300,6 +300,59 @@ fn scripted_size(command: &Command, rows: u16, cols: u16, steps: &[(&str, &str)]
     support::terminal::plain(&session.out)
 }
 
+fn scripted_size_either(
+    command: &Command,
+    rows: u16,
+    cols: u16,
+    first: (&str, &str),
+    later: &[(&str, &str)],
+) -> String {
+    let mut session = support::terminal::Session::lead(command, rows, cols);
+    let mut shown = String::new();
+    let mut cursor = 0usize;
+    let mut answered = 0usize;
+    let stages = [std::slice::from_ref(&first), later];
+    for choices in stages {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            while let Some(rel) = session.out[answered..]
+                .windows(4)
+                .position(|w| w == b"\x1b[6n")
+            {
+                answered += rel + 4;
+                session.send(b"\x1b[1;1R");
+            }
+            if let Some((_, keys)) = choices
+                .iter()
+                .find(|choice| shown[cursor..].contains(choice.0))
+            {
+                cursor = shown.len();
+                if !keys.is_empty() {
+                    session.send(keys.as_bytes());
+                }
+                break;
+            }
+            if Instant::now() > deadline {
+                panic!("did not see {choices:?} after offset {cursor}\n{shown}");
+            }
+            let alive = session.pump(Duration::from_millis(200));
+            shown = support::terminal::plain(&session.out);
+            if !alive
+                && choices
+                    .iter()
+                    .all(|choice| !shown[cursor..].contains(choice.0))
+            {
+                panic!("process exited before seeing {choices:?} after offset {cursor}\n{shown}");
+            }
+        }
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !session.exited() && Instant::now() < deadline {
+        session.pump(Duration::from_millis(100));
+    }
+    support::terminal::plain(&session.out)
+}
+
 fn spawn_daemon(home: &std::path::Path, state: &std::path::Path) -> support::Owned {
     let mut daemon_cmd = Command::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut daemon_cmd, home);
@@ -409,6 +462,58 @@ fn bare_langspan_reopens_a_grok_only_home_without_onboarding() {
     let reopened = scripted_size(&command, 24, 80, &[("1 Progress", "q")]);
     assert!(!reopened.contains("Found your AI tools"), "{reopened}");
     let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn bare_langspan_grok_only_marks_connected_only_after_its_hooks_are_written() {
+    let base = support::scratch_dir("ls-grok-card");
+    let home = base.join("home");
+    std::fs::create_dir_all(home.join(".grok")).unwrap();
+    std::fs::write(home.join(".grok/hooks"), b"not-a-directory").unwrap();
+    let mut blocked = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut blocked, &home)
+        .current_dir(&base)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    let blocked_screen = scripted_size_either(
+        &blocked,
+        24,
+        80,
+        ("Found your AI tools", "\r"),
+        &[("Found your AI tools", "q"), ("✓ Connected", "q")],
+    );
+    assert!(!home.join(".grok/hooks/langspan.json").is_file());
+    assert!(!blocked_screen.contains("✓ Connected"), "{blocked_screen}");
+
+    std::fs::remove_file(home.join(".grok/hooks")).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .current_dir(&base)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    let shown = scripted_size(
+        &command,
+        24,
+        80,
+        &[("Found your AI tools", "\r"), ("Open workspace", "q")],
+    );
+    let hooks = std::fs::read_to_string(home.join(".grok/hooks/langspan.json")).unwrap_or_default();
+    assert!(
+        hooks.contains("langspan-managed:grok:v1"),
+        "grok hooks were not written\n{shown}"
+    );
+    assert!(shown.contains("✓ Connected"), "{shown}");
+    assert!(shown.contains("○ Ready"), "{shown}");
+    assert!(!shown.contains("✓ Ready"), "{shown}");
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 #[test]
