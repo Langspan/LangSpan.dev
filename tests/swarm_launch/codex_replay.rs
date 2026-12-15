@@ -283,7 +283,9 @@ fn version_warning_keeps_both_hosts_in_the_picker() {
     }
     let _kill = Kill(&replay, pane.clone());
     let screen = || replay.capture(&pane);
-    support::wait_until("the Live overview", LIMIT, || screen().contains("Overview"));
+    support::wait_until("the swarm control pane", LIMIT, || {
+        screen().contains("Swarm control")
+    });
     replay.tmux(&["send-keys", "-t", &pane, "n"]);
     let lead = || {
         screen()

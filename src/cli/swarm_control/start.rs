@@ -1,4 +1,4 @@
-use super::{Destination, Live, Mode, Row, View, theme::focused};
+use super::{Mode, View, theme::focused};
 use crate::swarm::Choice;
 use crossterm::event::KeyCode;
 use langspan_core::MAX_SWARM;
@@ -16,14 +16,7 @@ use std::{
     },
 };
 
-pub(super) const LABEL: &str = "Start a swarm";
-pub(super) const GROUP: usize = super::SECTIONS.len();
-pub(super) static ROW: LazyLock<Row> = LazyLock::new(|| Row::new("start".into(), LABEL.into()));
 static SWARM_HOSTS: LazyLock<Vec<&str>> = LazyLock::new(crate::swarm::start_hosts);
-
-pub(super) fn overview_selection(data: &Live) -> usize {
-    usize::from(cfg!(unix) && (!data.attention.is_empty() || !data.blocked_writes.is_empty()))
-}
 
 pub(super) fn remembered(state: &Path) -> Choice {
     crate::swarm::load_choice(state)
@@ -81,17 +74,6 @@ impl View {
         }
     }
 
-    pub(super) fn start_selected(&self) -> bool {
-        cfg!(unix)
-            && self.section == 0
-            && self.filter.is_empty()
-            && (self.quiet()
-                || self
-                    .rows()
-                    .get(self.selection)
-                    .is_some_and(|(group, _)| *group == GROUP))
-    }
-
     pub(super) fn start_key(&mut self, code: KeyCode) -> bool {
         let Mode::Start(choice, selected) = &mut self.mode else {
             return false;
@@ -123,7 +105,7 @@ impl View {
                 }
             }
             KeyCode::Enter if self.tmux_error.is_none() => {
-                self.destination = Some(Destination::Start(choice.clone()));
+                self.destination = Some(choice.clone());
                 return true;
             }
             _ => {}
@@ -161,12 +143,11 @@ impl View {
                 let cursor = if i == selected { "›" } else { " " };
                 rows.push(format!("{cursor} {role}: {name}"));
             }
+            rows.push(String::from("How far: until checks pass"));
+            rows.push(String::from("Mode: Your settings"));
             notices.extend(crate::swarm::lead_notice(&choice.lead));
             rows.extend(notices.into_iter().map(str::to_owned));
-            format!(
-                "{}\n\nHow far: until checks pass\nMode: Your settings",
-                rows.join("\n")
-            )
+            rows.join("\n")
         });
         frame.render_widget(Clear, body);
         frame.render_widget(
