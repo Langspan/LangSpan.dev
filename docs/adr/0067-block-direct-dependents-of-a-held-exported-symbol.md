@@ -5,7 +5,8 @@
 never refused for a break, for the one case below. ADR 0029's write-time
 alerts, argument counts and every other clause stand. Extends the interface
 hold of [ADR 0008](0008-derived-source-index.md) (issue #881) and works
-beside the rename hold (issue #213).
+beside the rename hold (issue #213). Not built yet: this record fixes the
+rule that the implementation slices follow.
 
 ## Context
 
@@ -144,8 +145,9 @@ symbol replacement claims the symbol. Signature changes, renames and
 removals qualify, and body edits do not. Imported and older symbol rows
 have unknown narrow visibility until a local parse. A daemon restart
 invalidates leases and reads the graph for the recovered registrations.
-The production daemon enforces this rule by default and advertises
-`conflicts.semantic` at initialization. The `Holders` poll uses the same facts as
+Enforcement stays behind `LANGSPAN_TEST_SEMANTIC_BLOCKING=1` for daemon
+tests. E07b turns it on by default together with the live terminal feed
+for the Map edge. The `Holders` poll uses the same facts as
 the refusal, so the hook's wait sees the semantic holder and resumes on
 release or handoff.
 

@@ -40,7 +40,6 @@ impl Fixture {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env_remove("LANGSPAN_TEST_SCAN_EVERY_MS")
-                .env_remove("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF")
                 .envs(env.iter().copied())
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.state_dir()))
