@@ -1733,6 +1733,34 @@ fn docs_anchor_links_resolve_punctuation_in_headings() {
 }
 
 #[test]
+fn docs_live_dashboard_url_is_a_stub_for_the_one_tui() {
+    let root = Path::new(ROOT);
+    let page = "docs/usage/the-live-dashboard.md";
+    let text = read(root, page);
+    let map = read(root, "docs/feature-map.json");
+    for gone in [
+        "src/cli/setup/guide.rs",
+        "src/cli/setup/hermes_guide.rs",
+        "src/cli/setup/live_offer.rs",
+    ] {
+        assert!(!map.contains(gone), "{gone} is deleted");
+        assert!(!root.join(gone).exists(), "{gone} still exists");
+    }
+    let nonempty = text.lines().filter(|line| !line.trim().is_empty()).count();
+    assert!(
+        nonempty <= 24,
+        "{page} has {nonempty} nonempty lines; the website URL should be a short stub"
+    );
+    assert!(
+        text.contains("1 Progress") && text.contains("2 Map"),
+        "{page} must name the one TUI"
+    );
+    let anchors = slugs(&text);
+    assert!(anchors.contains("watch-from-a-terminal"), "{anchors:?}");
+    assert!(anchors.contains("replay"), "{anchors:?}");
+}
+
+#[test]
 fn docs_stub_keeps_its_pinned_heading() {
     let scratch = Scratch::new("stub-page");
     let root = &scratch.0;
