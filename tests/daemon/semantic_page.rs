@@ -140,12 +140,19 @@ fn the_daemon_counts_every_paused_requester_past_the_map_page() {
         .outcome
     {
         Outcome::StateSummary { summary } => {
-            assert_eq!(summary.waiting, u32::try_from(blocked).unwrap(), "{summary:?}");
+            assert_eq!(
+                summary.waiting,
+                u32::try_from(blocked).unwrap(),
+                "{summary:?}"
+            );
         }
         other => panic!("expected the summary, got {other:?}"),
     }
     let rows = semantic_rows(&f, "page");
-    assert!(rows.len() <= langspan_core::DASHBOARD_ITEMS / 2, "{rows:#?}");
+    assert!(
+        rows.len() <= langspan_core::DASHBOARD_ITEMS / 2,
+        "{rows:#?}"
+    );
 }
 
 #[test]

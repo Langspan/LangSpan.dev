@@ -1193,8 +1193,8 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
     }
 }
 
-/// Bound the denials a store recovered, newest first, for a dashboard.
-/// `more_*` says the store found more than a page holds.
+/// Bound the denials a store recovered, newest first, for a dashboard, with
+/// every requester a live semantic refusal pauses, unbounded; `more_*` flags.
 pub fn dashboard_denials(
     state: &State,
     claims: &crate::SemanticClaims,
@@ -1203,7 +1203,7 @@ pub fn dashboard_denials(
     stale_refusals: Vec<DenialRecord>,
     mut semantic_conflicts: Vec<DenialRecord>,
     grants: &BTreeMap<String, u64>,
-) -> Denials {
+) -> (Denials, BTreeSet<String>) {
     let mut paused = BTreeSet::new();
     semantic_conflicts.retain(|record| {
         let seen = |lease: &str| {
@@ -1252,14 +1252,15 @@ pub fn dashboard_denials(
     };
     let (conflicts, more_conflicts) = rows(conflicts);
     let (stale_refusals, more_stale_refusals) = rows(stale_refusals);
-    Denials {
+    let denials = Denials {
         conflicts,
         more_conflicts,
         stale_refusals,
         more_stale_refusals,
         window: DENIAL_WINDOW,
         semantic_conflicts: rows(semantic_conflicts).0,
-    }
+    };
+    (denials, paused)
 }
 
 /// The version of the `/api/events` page; a breaking change bumps it.

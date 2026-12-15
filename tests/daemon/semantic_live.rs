@@ -172,7 +172,10 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
         "{summary:?}"
     );
     let bar = status_bar(&f, &root, &home);
-    assert!(bar.starts_with("◆ langspan  1 working · all clear"), "{bar}");
+    assert!(
+        bar.starts_with("◆ langspan  1 working · all clear"),
+        "{bar}"
+    );
     for size in SIZES {
         let shown = workspace(
             &f,
@@ -211,7 +214,10 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
         Outcome::Admitted { .. }
     ));
     let bar = status_bar(&f, &root, &home);
-    assert!(bar.starts_with("◆ langspan  2 working · all clear"), "{bar}");
+    assert!(
+        bar.starts_with("◆ langspan  2 working · all clear"),
+        "{bar}"
+    );
     for size in SIZES {
         let shown = workspace(
             &f,
