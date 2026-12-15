@@ -147,6 +147,12 @@ async fn serve_socket(
         Err(_) => Err(ReadFailure::Timeout),
     };
     if let Ok(bytes) = &read
+        && crate::protocol::wcp::is_frame(bytes)
+    {
+        super::wcp::serve_socket(reader, writer, permit, bytes.clone(), context).await;
+        return;
+    }
+    if let Ok(bytes) = &read
         && is_subscribe(bytes)
     {
         drop(permit);
@@ -173,7 +179,7 @@ async fn serve_socket(
         super::subscriptions::relay::listen(reader, writer, held, relay).await;
         return;
     }
-    let bytes = answer(read, context, true).await;
+    let bytes = answer(read, context).await;
     let _ = timeout(io_timeout, writer.write_all(&bytes)).await;
 }
 
@@ -267,7 +273,11 @@ fn take_owner_confirmation(directory: &Path, request_id: &str, command: &Command
 /// (issue #1267) nor allowed by `config.json` now (issue #335, ADR 0039).
 /// The file is read again for each one, so the owner turns the setting
 /// on and off without a restart; a file that can't be read refuses.
-fn owner_grant_refusal(directory: &Path, request_id: &str, command: &Command) -> Option<String> {
+pub(super) fn owner_grant_refusal(
+    directory: &Path,
+    request_id: &str,
+    command: &Command,
+) -> Option<String> {
     let effect = langspan_core::owner_grant_effect(command)?;
     if take_owner_confirmation(directory, request_id, command) {
         crate::text::log_line::log_json(
@@ -316,7 +326,7 @@ fn owner_grant_refusal(directory: &Path, request_id: &str, command: &Command) ->
 }
 
 /// The answer frame to one request frame, from the state owner.
-async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context, local: bool) -> Vec<u8> {
+async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context) -> Vec<u8> {
     let (sender, config, directory) = (&context.sender, &context.config, &context.directory);
     // Answered in the version the client asked in, and in that
     // version's shape; a request that does not parse, in the version it
@@ -391,12 +401,6 @@ async fn answer(read: Result<Vec<u8>, ReadFailure>, context: &Context, local: bo
             }
             Err(_) => {
                 let request = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
-                if local
-                    && let Some(frame) = &request
-                    && frame.get("jsonrpc").is_some()
-                {
-                    return super::wcp::answer(frame, context.semantic_blocking);
-                }
                 let field = |key| request.as_ref().and_then(|request| request.get(key));
                 if let Some(version) = field("version")
                     .and_then(serde_json::Value::as_u64)
@@ -566,7 +570,7 @@ pub(super) async fn hold(
                     }
                     Ok(Incoming::Closed) => break,
                     Err(e) => {
-                        let line = answer(Err(ReadFailure::Frame(e)), context, false).await;
+                        let line = answer(Err(ReadFailure::Frame(e)), context).await;
                         let _ = answers.send(Outgoing::Text(line)).await;
                         break;
                     }
@@ -576,7 +580,7 @@ pub(super) async fn hold(
             let line = if is_subscribe(&bytes) {
                 subscribe(&bytes, &mut stream, context).await
             } else {
-                Some(answer(Ok(bytes), context, false).await)
+                Some(answer(Ok(bytes), context).await)
             };
             if let Some(line) = line
                 && answers.send(Outgoing::Text(line)).await.is_err()

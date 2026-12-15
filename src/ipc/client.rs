@@ -890,7 +890,6 @@ mod ipc {
     }
 }
 
-pub(crate) use ipc::exchange_frame;
 pub use ipc::{accepts, call, call_until};
 
 /// Pages `full_state` reads before it gives up: far more than any real
