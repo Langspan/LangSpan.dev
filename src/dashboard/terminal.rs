@@ -351,3 +351,57 @@ fn tasks(state_dir: &Path, swarm: &SwarmLive) -> Option<Tasks> {
     }
     Some(counts)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use langspan_core::{ClockAnchor, Command, Outcome, State, decide};
+    use serde_json::json;
+
+    #[test]
+    fn project_counts_recent_sessions_individual_holds_and_attention_rows() {
+        let Outcome::Dashboard { mut dashboard } =
+            decide(&State::default(), &Command::Dashboard, "read", 0).outcome
+        else {
+            panic!("expected dashboard");
+        };
+        dashboard.clock_anchor = Some(ClockAnchor {
+            generation: 1,
+            wall_ms: 1000,
+            clock_ms: 100,
+        });
+        dashboard.uninstalled_hosts.push("codex".into());
+        dashboard.refused_roots = serde_json::from_value(json!([{
+            "workspace_id": "w", "root": "/other", "registered_root": "/work",
+            "refusals": 7, "age_ms": 5
+        }]))
+        .unwrap();
+        dashboard.workspaces = serde_json::from_value(json!([
+            {"workspace_id":"healthy","root":"/a","sessions":0,"teammates":0},
+            {"workspace_id":"failed","root":"/b","sessions":0,"teammates":0,
+             "scan_failure":{"detail":"unavailable"}}
+        ]))
+        .unwrap();
+        let event = |seq, kind, who, at| {
+            DashboardEvent::new(seq, kind, Some(who), Some("w"), Some(at), vec![])
+        };
+        let mut read = event(4, "source_observed", "reader", 104);
+        read.origin = Some(langspan_core::SourceOrigin::Read);
+        read.paths.push("lib.rs".into());
+        let mut edit = event(5, "operation_observed", "empty edit", 105);
+        edit.tool = Some("Edit".into());
+        edit.result = Some(langspan_core::ToolResult::Succeeded);
+        let events = [
+            event(1, "write_refused", "expired", 100),
+            event(2, "write_refused", "writer", 101),
+            event(3, "write_refused", "writer", 102),
+            read,
+            edit,
+            event(6, "message_sent", "missing id", 106),
+        ];
+        let live = project(&dashboard, &events, |tool| tool == "Edit", 601_000, None);
+        assert_eq!(live.working, 2);
+        assert_eq!(live.held_recent, 2);
+        assert_eq!(live.problems, 3);
+    }
+}
