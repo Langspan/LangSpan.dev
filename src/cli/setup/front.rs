@@ -1,0 +1,384 @@
+use std::io::{self, Write};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
+use crossterm::terminal::{
+    Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+};
+use crossterm::{
+    cursor::{Hide, Show},
+    execute,
+};
+use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
+
+use crate::install::Vendor;
+use crate::install::user_install::detect::{self, UserHome};
+use crate::tui::Worker;
+use crate::tui::launch::{Effect, Session};
+use crate::tui::live::{Freshness, snapshot};
+
+use super::guide::{claude_plugin, connected};
+use super::{Mode, user_install};
+
+const STALE_AFTER: Duration = Duration::from_secs(2);
+
+struct Screen;
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        let _ = disable_raw_mode();
+        let mut out = io::stdout();
+        let _ = execute!(out, Show, LeaveAlternateScreen);
+        let _ = out.flush();
+    }
+}
+
+pub(crate) fn open(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
+    let initial = first_workspace(state);
+    let mut freshness = Freshness::new(initial.is_some(), Instant::now(), STALE_AFTER);
+    let mut session = Session::open(initial, detected(home, state), agents_ready(home, state));
+    let (_screen, mut terminal) = open_screen()?;
+    let interval = Duration::from_millis(if session.app.motion.animate { 80 } else { 200 });
+    let mut next_refresh = Instant::now() + interval;
+    loop {
+        terminal.draw(|frame| session.render(frame))?;
+        let polled = match event::poll(next_refresh.saturating_duration_since(Instant::now())) {
+            Ok(ready) => ready,
+            Err(_) => return Ok(0),
+        };
+        if Instant::now() >= next_refresh {
+            session.tick();
+            match read_workspace(state, Duration::from_millis(200)) {
+                Some(live) => {
+                    freshness.record(true, Instant::now());
+                    session.app.set_live(Some(live));
+                }
+                None if !freshness.record(false, Instant::now()) => {
+                    session.app.set_live(None);
+                }
+                None => {}
+            }
+            next_refresh = Instant::now() + interval;
+        }
+        if !polled {
+            continue;
+        }
+        let event = match event::read() {
+            Ok(event) => event,
+            Err(_) => return Ok(0),
+        };
+        let Event::Key(key) = event else {
+            continue;
+        };
+        if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
+            continue;
+        }
+        if drive(&mut terminal, home, state, &mut session, key)? {
+            return Ok(0);
+        }
+    }
+}
+
+fn drive(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    home: &UserHome,
+    state: &Path,
+    session: &mut Session,
+    key: KeyEvent,
+) -> Result<bool, crate::Error> {
+    match session.key(key) {
+        Effect::Quit => Ok(true),
+        Effect::Stay => Ok(false),
+        Effect::Install => {
+            let chosen = session.chosen_tools();
+            suspend()?;
+            let result = apply_install(home, state, &chosen);
+            resume(terminal)?;
+            match result {
+                Ok(report) => session.installed(&report.steps, report.note),
+                Err(error) => session.install_failed(error.to_string()),
+            }
+            Ok(false)
+        }
+    }
+}
+
+fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {
+    enable_raw_mode()?;
+    let screen = Screen;
+    #[cfg(unix)]
+    crate::cli::allow_partial_terminal_input()?;
+    execute!(
+        io::stdout(),
+        EnterAlternateScreen,
+        Hide,
+        Clear(ClearType::All)
+    )?;
+    Ok((screen, Terminal::new(CrosstermBackend::new(io::stdout()))?))
+}
+
+fn suspend() -> Result<(), crate::Error> {
+    disable_raw_mode()?;
+    execute!(io::stdout(), Show, LeaveAlternateScreen)?;
+    io::stdout().flush()?;
+    Ok(())
+}
+
+fn resume(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> Result<(), crate::Error> {
+    enable_raw_mode()?;
+    #[cfg(unix)]
+    crate::cli::allow_partial_terminal_input()?;
+    execute!(
+        io::stdout(),
+        EnterAlternateScreen,
+        Hide,
+        Clear(ClearType::All)
+    )?;
+    terminal.clear()?;
+    Ok(())
+}
+
+fn first_workspace(state: &Path) -> Option<(langspan_core::StateSummary, Vec<Worker>)> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        if let Some(live) = read_workspace(state, Duration::from_millis(400)) {
+            return Some(live);
+        }
+        if cfg!(unix) && !state.join("daemon.sock").exists() {
+            return None;
+        }
+        let next = Instant::now() + Duration::from_millis(50);
+        if next >= deadline {
+            return None;
+        }
+        crate::process::bounded::wait_for_deadline(next);
+    }
+    None
+}
+
+fn read_workspace(
+    state: &Path,
+    budget: Duration,
+) -> Option<(langspan_core::StateSummary, Vec<Worker>)> {
+    if cfg!(unix) && !state.join("daemon.sock").exists() {
+        return None;
+    }
+    let dir = std::env::current_dir().ok()?;
+    let now = crate::store::wall_now_ms();
+    let from_ms = crate::time::midnight_now_ms(now);
+    let root = crate::person::status_line::resolved_root(&dir.to_string_lossy());
+    let deadline = Instant::now() + budget;
+    let summary_request = crate::protocol::Request::new(
+        "read",
+        langspan_core::Command::StateSummary {
+            root: Some(root.clone()),
+            from_ms,
+        },
+    );
+    let response = crate::ipc::client::call_until(state, &summary_request, deadline).ok()?;
+    let langspan_core::Outcome::StateSummary { summary } = response.outcome else {
+        return None;
+    };
+    let dashboard_request =
+        crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
+    let reply = crate::ipc::client::call_until(state, &dashboard_request, deadline).ok()?;
+    match reply.outcome {
+        langspan_core::Outcome::Dashboard { dashboard } => {
+            Some(snapshot(&root, summary, &dashboard))
+        }
+        _ => None,
+    }
+}
+
+fn agents_ready(home: &UserHome, state: &Path) -> bool {
+    let plugin = claude_plugin(home);
+    Vendor::ALL
+        .into_iter()
+        .any(|host| connected(host, &detect::inspect(host, home, state), plugin))
+        || grok_connected(home)
+}
+
+fn detected(home: &UserHome, state: &Path) -> [bool; 5] {
+    let seen = |vendor: Vendor| detect::inspect(vendor, home, state).present == Some(true);
+    let grok = crate::install::grok::home(&home.home, home.env_path("GROK_HOME")).is_some();
+    std::array::from_fn(|slot| match slot {
+        0 => seen(Vendor::ClaudeCode),
+        1 => seen(Vendor::Codex),
+        2 => grok,
+        3 => seen(Vendor::Antigravity),
+        _ => seen(Vendor::Cursor),
+    })
+}
+
+struct InstallReport {
+    steps: Vec<(usize, u8)>,
+    note: Option<String>,
+}
+
+fn apply_install(
+    home: &UserHome,
+    state: &Path,
+    chosen: &[usize],
+) -> Result<InstallReport, crate::Error> {
+    let hosts = host_list(chosen);
+    let grok_on = chosen.contains(&2);
+    if hosts.is_empty() && !grok_on {
+        return Err("Pick at least one tool to connect.".into());
+    }
+    let mut options = std::collections::BTreeMap::new();
+    if home.explicit() {
+        options.insert("--home".to_owned(), home.home.display().to_string());
+    }
+    options.insert("--state-dir".to_owned(), state.display().to_string());
+    options.insert("--hosts".to_owned(), hosts);
+    options.insert(
+        "--grok".to_owned(),
+        if grok_on { "yes" } else { "no" }.to_owned(),
+    );
+    user_install(true, &mut options, Mode::Apply)?;
+    let sync = super::background_sync(home, state)?;
+    let root = std::env::current_dir().ok();
+    let steps = evidence(home, state, chosen, sync.ready, root.as_deref());
+    let note = note_for(
+        &steps,
+        chosen,
+        sync.detail.as_deref(),
+        home,
+        root.as_deref(),
+    );
+    Ok(InstallReport { steps, note })
+}
+
+fn host_list(chosen: &[usize]) -> String {
+    let mut hosts = String::new();
+    for tool in chosen {
+        let Some(vendor) = vendor_of(*tool) else {
+            continue;
+        };
+        if !hosts.is_empty() {
+            hosts.push(',');
+        }
+        hosts.push_str(vendor.name());
+    }
+    hosts
+}
+
+fn vendor_of(tool: usize) -> Option<Vendor> {
+    match tool {
+        0 => Some(Vendor::ClaudeCode),
+        1 => Some(Vendor::Codex),
+        3 => Some(Vendor::Antigravity),
+        4 => Some(Vendor::Cursor),
+        _ => None,
+    }
+}
+
+fn tool_name(tool: usize) -> Option<&'static str> {
+    match tool {
+        0 => Some("Claude Code"),
+        1 => Some("Codex"),
+        2 => Some("Grok Build"),
+        3 => Some("Antigravity"),
+        4 => Some("Cursor"),
+        _ => None,
+    }
+}
+
+fn evidence(
+    home: &UserHome,
+    state: &Path,
+    chosen: &[usize],
+    ready: bool,
+    root: Option<&Path>,
+) -> Vec<(usize, u8)> {
+    let plugin = claude_plugin(home);
+    chosen
+        .iter()
+        .map(|tool| (*tool, step(*tool, home, state, plugin, ready, root)))
+        .collect()
+}
+
+fn step(
+    tool: usize,
+    home: &UserHome,
+    state: &Path,
+    plugin: bool,
+    ready: bool,
+    root: Option<&Path>,
+) -> u8 {
+    if tool == 2 {
+        return grok_step(home, ready);
+    }
+    let Some(vendor) = vendor_of(tool) else {
+        return 0;
+    };
+    let report = detect::inspect(vendor, home, state);
+    if !connected(vendor, &report, plugin) {
+        return 0;
+    }
+    if !ready {
+        return 1;
+    }
+    if vendor == Vendor::Codex && crate::cli::doctor::codex_trust_problem(home, root).is_some() {
+        return 1;
+    }
+    2
+}
+
+fn grok_connected(home: &UserHome) -> bool {
+    let Some(dir) = crate::install::grok::home(&home.home, home.env_path("GROK_HOME")) else {
+        return false;
+    };
+    crate::install::read(&crate::install::grok::hooks_path(&dir))
+        .ok()
+        .flatten()
+        .and_then(|value| serde_json::to_string(&value).ok())
+        .is_some_and(|text| text.contains("langspan-managed:grok:v1"))
+}
+
+fn grok_step(home: &UserHome, ready: bool) -> u8 {
+    if !grok_connected(home) {
+        0
+    } else if ready {
+        2
+    } else {
+        1
+    }
+}
+
+fn note_for(
+    steps: &[(usize, u8)],
+    chosen: &[usize],
+    detail: Option<&str>,
+    home: &UserHome,
+    root: Option<&Path>,
+) -> Option<String> {
+    if steps.iter().all(|(_, step)| *step == 2) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    if let Some(detail) = detail {
+        parts.push(detail.to_owned());
+    }
+    for tool in chosen {
+        let saved = steps
+            .iter()
+            .find(|(id, _)| id == tool)
+            .is_some_and(|(_, step)| *step > 0);
+        if !saved && let Some(name) = tool_name(*tool) {
+            parts.push(format!("{name} was not saved."));
+        }
+    }
+    if chosen.contains(&1)
+        && let Some(problem) = crate::cli::doctor::codex_trust_problem(home, root)
+    {
+        parts.push(problem);
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" "))
+    }
+}

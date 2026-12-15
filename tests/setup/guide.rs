@@ -683,7 +683,11 @@ fn bare_langspan_lands_in_the_interface_after_the_guide() {
         &base.home(),
         &base.0,
         &[],
-        &[("review", "\r"), ("continue", "\r"), (INTERFACE, "q")],
+        &[
+            ("Found your AI tools", "\r"),
+            ("Open workspace", "\r"),
+            ("1 Progress", "q"),
+        ],
     );
     assert!(
         base.home().join(".claude/settings.json").is_file(),
@@ -692,6 +696,8 @@ fn bare_langspan_lands_in_the_interface_after_the_guide() {
     let (guide, interface) = shown.split_once(INTERFACE).expect(&shown);
     assert!(!guide.contains("More actions"), "{shown}");
     assert!(interface.contains("LangSpan"), "{shown}");
+    assert!(interface.contains("1 Progress"), "{shown}");
+    assert!(interface.contains("2 Map"), "{shown}");
 }
 
 #[test]
@@ -708,9 +714,10 @@ fn bare_langspan_opens_the_interface_once_an_agent_is_set_up() {
     };
     let before = setup();
     let shown = inline_run(&base.home(), &base.0, &[], &[(INTERFACE, "q")]);
-    let (guide, _) = shown.split_once(INTERFACE).expect(&shown);
+    let (guide, interface) = shown.split_once(INTERFACE).expect(&shown);
     assert!(!guide.contains("Choose agents"), "{shown}");
     assert!(!guide.contains("Review changes"), "{shown}");
+    assert!(interface.contains("1 Progress"), "{shown}");
     assert_eq!(setup(), before);
     let setup = native_guide(&base, &[("Choose agents", "q")]);
     assert!(!setup.contains(INTERFACE), "{setup}");
@@ -725,8 +732,9 @@ fn bare_langspan_opens_the_interface_when_the_claude_plugin_is_enabled() {
     )
     .unwrap();
     let shown = inline_run(&base.home(), &base.0, &[], &[(INTERFACE, "q")]);
-    let (guide, _) = shown.split_once(INTERFACE).expect(&shown);
+    let (guide, interface) = shown.split_once(INTERFACE).expect(&shown);
     assert!(!guide.contains("Choose agents"), "{shown}");
+    assert!(interface.contains("1 Progress"), "{shown}");
     assert_eq!(
         fs::read_to_string(base.home().join(".claude/settings.json")).unwrap(),
         r#"{"enabledPlugins":{"langspan@langspan":true}}"#
@@ -741,8 +749,17 @@ fn bare_langspan_runs_the_guide_when_the_claude_plugin_is_turned_off() {
         r#"{"enabledPlugins":{"langspan@langspan":false}}"#,
     )
     .unwrap();
-    let shown = inline_run(&base.home(), &base.0, &[], &[("Choose agents", "q")]);
+    let shown = terminal_output(&base, &[], "q\n", true, false);
+    assert!(shown.contains("Choose agents"), "{shown}");
     assert!(!shown.contains(INTERFACE), "{shown}");
+    let bare = inline_run(&base.home(), &base.0, &[], &[("Found your AI tools", "q")]);
+    assert!(bare.contains("Found your AI tools"), "{bare}");
+    assert!(bare.contains(INTERFACE), "{bare}");
+    assert!(!bare.contains("Choose agents"), "{bare}");
+    assert_eq!(
+        fs::read_to_string(base.home().join(".claude/settings.json")).unwrap(),
+        r#"{"enabledPlugins":{"langspan@langspan":false}}"#
+    );
 }
 
 #[test]
@@ -762,8 +779,17 @@ fn bare_langspan_runs_the_guide_when_the_saved_settings_name_a_missing_langspan(
         fs::write(&path, text.replace(exe, "/nonexistent/langspan")).unwrap();
     }
     assert!(moved > 0, "the settings do not name {exe}");
+    let bare = inline_run(&base.home(), &base.0, &[], &[("Found your AI tools", "q")]);
+    assert!(bare.contains("Found your AI tools"), "{bare}");
+    assert!(bare.contains(INTERFACE), "{bare}");
+    assert!(!bare.contains("Choose agents"), "{bare}");
+    assert!(
+        fs::read_to_string(base.home().join(".claude/settings.json"))
+            .unwrap()
+            .contains("/nonexistent/langspan")
+    );
     // The menu places each word on its own, so wait for the label's last: "Needs update".
-    let shown = inline_run(&base.home(), &base.0, &[], &[("update", "q")]);
+    let shown = native_guide(&base, &[("update", "q")]);
     assert!(shown.contains("Choose agents"), "{shown}");
     assert!(!shown.contains(INTERFACE), "{shown}");
 }
@@ -786,13 +812,12 @@ fn bare_langspan_runs_the_guide_when_the_settings_are_another_coordinators() {
         None,
     );
     assert!(installed.status.success(), "{}", text(&installed));
-    let shown = inline_run(
-        &base.home(),
-        &base.0,
-        &[],
-        // The last word of "Uses another coordinator".
-        &[("coordinator", "q")],
-    );
+    let bare = inline_run(&base.home(), &base.0, &[], &[("Found your AI tools", "q")]);
+    assert!(bare.contains("Found your AI tools"), "{bare}");
+    assert!(bare.contains(INTERFACE), "{bare}");
+    assert!(!bare.contains("Choose agents"), "{bare}");
+    // The last word of "Uses another coordinator".
+    let shown = native_guide(&base, &[("coordinator", "q")]);
     assert!(shown.contains("Choose agents"), "{shown}");
     assert!(!shown.contains(INTERFACE), "{shown}");
 }
