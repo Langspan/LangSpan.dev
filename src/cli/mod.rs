@@ -10,7 +10,13 @@ pub mod doctor;
 #[cfg(unix)]
 pub(crate) mod exit_signals;
 mod ledger;
-pub mod live;
+mod swarm_control;
+pub mod live {
+    pub use super::swarm_control::swarm;
+    pub fn run(state: &std::path::Path) -> Result<u8, crate::Error> {
+        super::setup::open_live(state)
+    }
+}
 pub mod options;
 pub mod render;
 pub mod replay;

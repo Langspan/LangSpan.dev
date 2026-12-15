@@ -688,7 +688,7 @@ impl Workspace {
         if [
             "src/cli/swarm.rs",
             "src/cli/setup/native.rs",
-            "src/cli/live/swarm.rs",
+            "src/cli/swarm_control/swarm.rs",
         ]
         .contains(&path)
             && named_paths(&text, Some(&module), &[], &["crate", "langspan"], 2)
