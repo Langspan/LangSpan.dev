@@ -24,7 +24,7 @@ pub struct TaskSkill {
     pub body: &'static str,
 }
 
-pub const SKILLS: [TaskSkill; 3] = [
+pub const SKILLS: [TaskSkill; 4] = [
     TaskSkill {
         name: "langspan-land",
         description: "Use when asked to land commits on the configured integration branch, land named branches on an explicit target, inspect the push queue, or cancel a waiting landing in a LangSpan workspace.",
@@ -39,6 +39,11 @@ pub const SKILLS: [TaskSkill; 3] = [
         name: "langspan-shared-commit",
         description: "Use when a commit is held by LangSpan or other sessions have uncommitted changes in the same checkout: commit only your own lines and never unstage others' work.",
         body: include_str!("task_skills/shared-commit.md"),
+    },
+    TaskSkill {
+        name: "langspan-wcp",
+        description: "Coordinate a shared workspace through the WCP profile of the LangSpan MCP server.",
+        body: include_str!("task_skills/wcp.md"),
     },
 ];
 

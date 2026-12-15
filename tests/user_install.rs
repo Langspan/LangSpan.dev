@@ -1057,7 +1057,7 @@ fn the_skill_is_written_only_when_asked_reported_by_doctor_and_removed_exactly()
         );
     }
     let again = home.ok(&["install", "--skill", "--hosts", SKILL_HOSTS, "--apply"]);
-    assert_eq!(again.matches("already matches").count(), 9, "{again}");
+    assert_eq!(again.matches("already matches").count(), 10, "{again}");
 
     let installed = fs::read_to_string(&skill_md).unwrap();
     fs::write(&skill_md, installed.replace("Never edit", "Do not edit")).unwrap();

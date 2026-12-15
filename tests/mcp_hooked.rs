@@ -255,6 +255,7 @@ const HOOKED_CODEX: &[&str] = &["--tools", "hooked", "--host", "codex"];
 async fn wcp_profile_lists_coordination_tools_and_routes_the_pre_wcp_names() {
     let fixture = Fixture::new();
     let client = fixture.connect(&["--tools", "wcp"], None).await;
+    assert!(client.instructions().contains("Coordinate through WCP"));
     assert_eq!(
         client.names().await,
         [
@@ -269,7 +270,10 @@ async fn wcp_profile_lists_coordination_tools_and_routes_the_pre_wcp_names() {
     for suffix in include_str!("fixtures/pre-wcp-tool-names.txt").split_whitespace() {
         let name = format!("langspan_{suffix}");
         let request = CallToolRequestParams::new(name.clone()).with_arguments(
-            json!({"unknown_probe_field": true}).as_object().unwrap().clone(),
+            json!({"unknown_probe_field": true})
+                .as_object()
+                .unwrap()
+                .clone(),
         );
         let answer = timeout(DEADLINE, client.service.call_tool(request))
             .await
@@ -277,8 +281,50 @@ async fn wcp_profile_lists_coordination_tools_and_routes_the_pre_wcp_names() {
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let content = serde_json::to_value(answer).unwrap();
         let diagnostic = content["content"][0]["text"].as_str().unwrap();
-        assert!(diagnostic.contains("unknown_probe_field"), "{name}: {diagnostic}");
+        assert!(
+            diagnostic.contains("unknown field") && diagnostic.contains("unknown_probe_field"),
+            "{name}: {diagnostic}"
+        );
     }
+}
+
+#[tokio::test]
+async fn wcp_profile_returns_sessions_for_the_requested_workspace() {
+    let mut fixture = Fixture::new();
+    fixture.start_daemon().await;
+    let client = fixture.connect(&["--tools", "wcp"], None).await;
+    let second = fixture.base.join("second");
+    fs::create_dir(&second).unwrap();
+    for (workspace, root) in [("first", fixture.root()), ("second", second)] {
+        let registered = client
+            .call(
+                "langspan_workspace_register",
+                json!({"workspace_id": workspace, "root": root, "request_id": workspace}),
+            )
+            .await;
+        assert_eq!(registered.is_error, Some(false), "{registered:?}");
+        let session = format!("codex.{workspace}");
+        let registered = client
+            .call(
+                "langspan_session_register",
+                json!({"session_id": session, "workspace_id": workspace, "request_id": session}),
+            )
+            .await;
+        assert_eq!(registered.is_error, Some(false), "{registered:?}");
+    }
+    let result = client
+        .call(
+            "langspan_activity",
+            json!({"workspace_id":"first","after_seq":0,"limit":1}),
+        )
+        .await;
+    assert_eq!(result.is_error, Some(false), "{result:?}");
+    assert!(langspan::mcp::fits_one_frame(&result));
+    let view = result.structured_content.unwrap();
+    let sessions = view["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0]["session_id"], "codex.first");
+    assert!(view["recent_events"].as_array().unwrap().len() <= 1);
 }
 
 #[tokio::test]
