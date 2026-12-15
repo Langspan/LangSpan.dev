@@ -74,7 +74,7 @@ A harness becomes WCP-compliant through any of three thin bindings—no core mod
 
 ## 6. Conformance & evolution
 
-WCP follows semantic versioning (`wcp/0.1`). Implementations MUST validate the protocol version on read and reject unsupported breaking versions. LangSpan's [coordination wire protocol](protocol/README.md) uses numeric versions. The `wcp/0.1` wire identifier is Planned.
+WCP follows semantic versioning (`wcp/0.1`). Implementations MUST validate the protocol version on read and reject unsupported breaking versions. LangSpan's JSON-RPC discovery method `wcp/initialize` negotiates `protocolVersion` `"0.1"`. Its [coordination wire protocol](protocol/README.md) uses numeric versions 3 through 10.
 
 LangSpan's implemented invariants are checked by deterministic simulation (DST) and property tests. The [property tests](../crates/langspan-core/tests/properties.rs) cover file exclusivity, lease termination, replay and repeated requests. The [store simulations](../src/store/sim_tests.rs) run seeded scenarios. A [bounded TLA+ lease ownership model](evidence/models/lease-ownership/README.md) provides additional evidence. A stateright model of lease exclusivity and handoff replay is Planned.
 
