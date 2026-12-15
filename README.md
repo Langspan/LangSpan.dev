@@ -8,11 +8,9 @@
 
 LangSpan helps developers take a task from parallel edits in one checkout to a combined change ready for review. Give a lead agent the task. LangSpan tells agents when a peer changes code they use, shows you which pane needs a decision, and checks their work together before it lands. You keep your agents, Git, CI, and release process.
 
-**Recorded terminal output** · [Two Claude Code sessions on macOS](docs/evidence/swarm-claude-code/README.md)
+<img alt="LangSpan's terminal screen: four agents work, one waits for a file and one pauses on a breaking change until the edit is ready" src="docs/assets/recordings/story.gif" width="640">
 
-```text
-⚑ claude-2 is waiting on you: permission prompt  w goes there
-```
+Recorded terminal, scripted session: one agent waits for a file; another pauses on a breaking change, then both resume.
 
 [![Latest stable release](https://img.shields.io/github/v/release/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&display_name=tag&sort=date&color=A34A34)](https://github.com/Langspan/LangSpan.dev/releases/latest) [![Rust checks on main](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml/badge.svg?branch=main&event=push)](https://github.com/Langspan/LangSpan.dev/actions/workflows/check.yml) [![Core license](https://img.shields.io/github/license/Langspan/LangSpan.dev?style=flat-square&labelColor=151513&color=3F3E44)](https://github.com/Langspan/LangSpan.dev/blob/main/LICENSE) [![Supported release platforms: macOS and Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-3F3E44?style=flat-square&labelColor=151513)](https://langspan.dev/#start) [![Project website](https://img.shields.io/badge/website-langspan.dev-3F3E44?style=flat-square&labelColor=151513)](https://langspan.dev/)
 

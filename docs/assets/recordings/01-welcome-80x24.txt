@@ -1,0 +1,24 @@
+ ◆ LangSpan                                                   1 Progress  2 Map
+ ✓ All clear · 0 working · 0 waiting    0 tok/min  0% usage
+ Today: 0 shipped · 0 conflicts prevented · 0 broken builds
+
+
+
+
+
+
+
+                      ╭ Workspace ───────────────────────╮
+                      │                                  │
+                      │  No agents are working here yet  │
+                      │                                  │
+                      ╰──────────────────────────────────╯
+
+
+
+
+
+
+
+
+Set up your workspace

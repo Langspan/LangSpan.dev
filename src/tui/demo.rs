@@ -140,21 +140,34 @@ pub(super) fn snapshot(terminal: &mut Terminal<TestBackend>, app: &App) -> io::R
     Ok(text)
 }
 
+fn frame(beat: usize, width: u16, height: u16) -> io::Result<String> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).map_err(io::Error::other)?;
+    let screen = snapshot(&mut terminal, &scene(beat))?;
+    let mut lines: Vec<_> = screen.lines().collect();
+    if let Some(last) = lines.last_mut() {
+        *last = STORY[beat].2;
+    }
+    Ok(lines.join("\n"))
+}
+
 pub(super) fn dump(dir: &Path) -> io::Result<()> {
+    record(dir)?;
+    for (beat, (name, _, _)) in STORY.iter().enumerate() {
+        fs::write(
+            dir.join(format!("{name}-120x36.txt")),
+            frame(beat, 120, 36)?,
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn record(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let mut playback =
-        String::from("set -eu\nprintf '\\033[?25l'\ntrap \"printf '\\033[?25h'\" EXIT\n");
-    for (beat, (name, millis, caption)) in STORY.iter().enumerate() {
-        let app = scene(beat);
-        for (w, h) in [(80, 24), (120, 36)] {
-            let mut terminal = Terminal::new(TestBackend::new(w, h)).map_err(io::Error::other)?;
-            let screen = snapshot(&mut terminal, &app)?;
-            let mut lines: Vec<_> = screen.lines().collect();
-            if let Some(last) = lines.last_mut() {
-                *last = caption;
-            }
-            fs::write(dir.join(format!("{name}-{w}x{h}.txt")), lines.join("\n"))?;
-        }
+    let mut playback = String::from(
+        "set -eu\ncd \"$(dirname \"$0\")\"\nsleep() { [ \"${LANGSPAN_NO_ANIMATION:-}\" = 1 ] || command sleep \"$1\"; }\nprintf '\\033[?25l'\ntrap \"printf '\\033[?25h'\" EXIT\n",
+    );
+    for (beat, (name, millis, _)) in STORY.iter().enumerate() {
+        fs::write(dir.join(format!("{name}-80x24.txt")), frame(beat, 80, 24)?)?;
         playback.push_str(&format!(
             "printf '\\033[H\\033[2J'\ncat {name}-80x24.txt\nsleep {}.{:03}\n",
             millis / 1000,
@@ -163,7 +176,7 @@ pub(super) fn dump(dir: &Path) -> io::Result<()> {
     }
     fs::write(dir.join("playback.sh"), playback)?;
     fs::write(
-        dir.join("demo.tape"),
-        "Output demo.gif\nSet Shell bash\nSet Columns 80\nSet Rows 24\nSet FontSize 17\nHide\nType \"exec bash playback.sh\"\nEnter\nShow\nSleep 15s\n",
+        dir.join("story.tape"),
+        "Output docs/assets/recordings/story.gif\nSet Shell bash\nSet Columns 80\nSet Rows 24\nSet FontSize 17\nHide\nType \"exec bash docs/assets/recordings/playback.sh\"\nEnter\nShow\nSleep 16s\n",
     )
 }
