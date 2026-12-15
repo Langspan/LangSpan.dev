@@ -31,6 +31,7 @@ fn gate(w: &World, root: &Path, commit: &str, floor: u64) -> std::process::Outpu
 #[test]
 fn twenty_worktree_gates_keep_eight_checkouts() {
     let w = gated_world();
+    let mut checkouts = Vec::new();
     for i in 0..20 {
         let name = format!("worker-{i}");
         let root = w.base.join(&name);
@@ -59,7 +60,11 @@ fn twenty_worktree_gates_keep_eight_checkouts() {
         git(&root, &["commit", "-qm", &name]);
         let out = gate(&w, &root, &git(&root, &["rev-parse", "HEAD"]), 0);
         assert!(out.status.success(), "{out:?}");
-        assert!(w.base.join(format!("state/land-gate-{name}.log")).is_file());
+        let log = w.base.join(format!("state/land-gate-{name}.log"));
+        assert!(log.is_file());
+        let checkout = PathBuf::from(fs::read_to_string(log).unwrap().trim());
+        assert!(checkout.is_dir());
+        checkouts.push(checkout);
     }
     assert_eq!(
         fs::read_dir(w.base.join("state/gate-checkouts"))
@@ -67,6 +72,9 @@ fn twenty_worktree_gates_keep_eight_checkouts() {
             .count(),
         8
     );
+    for (index, path) in checkouts.iter().enumerate() {
+        assert_eq!(path.exists(), index >= 12, "{}", path.display());
+    }
 }
 
 fn stale_cache(w: &World, id: u32) -> PathBuf {
@@ -105,6 +113,16 @@ fn disk_floor_prunes_idle_state_and_refuses_before_building() {
     let idle = stale_cache(&w, 2);
     let lock = fs::File::open(held.join("lock")).unwrap();
     lock.lock().unwrap();
+    let proof = w.base.join("state/promotion-proof");
+    support::private_dir(&proof);
+    let target = proof.join("cargo-target.noindex");
+    support::private_dir(&target);
+    fs::write(target.join("active"), b"building").unwrap();
+    let verifier = fs::File::create(proof.join("lock")).unwrap();
+    verifier
+        .set_permissions(fs::Permissions::from_mode(0o600))
+        .unwrap();
+    verifier.lock().unwrap();
     let out = gate(&w, &w.work(), "feature-a", u64::MAX);
     assert!(!out.status.success(), "gate built below its disk floor");
     let reason = format!(
@@ -117,5 +135,6 @@ fn disk_floor_prunes_idle_state_and_refuses_before_building() {
     }
     assert!(!idle.exists());
     assert!(held.join("lock").exists());
+    assert_eq!(fs::read(target.join("active")).unwrap(), b"building");
     assert!(!w.base.join("state/land-gate-app.log").exists());
 }

@@ -59,7 +59,7 @@ mod zone;
 #[cfg(windows)]
 pub use clock::interrupt_time_ms;
 #[cfg(windows)]
-pub use file_id::{FileId, file_id, file_id_at};
+pub use file_id::{FileId, available_bytes, file_id, file_id_at};
 #[cfg(windows)]
 pub use job::Job;
 #[cfg(windows)]

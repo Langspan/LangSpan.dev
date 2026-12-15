@@ -1,7 +1,10 @@
 use super::{deadline, postsubmit::Github};
 use crate::{
     Error,
-    checks::{integrate, landing::checkout},
+    checks::{
+        integrate,
+        landing::{checkout, retention},
+    },
     fs::local,
     git,
 };
@@ -273,7 +276,9 @@ impl Admission<'_> {
         if let Some(record) = local::read_private(&dir.join(&key), 65536)? {
             return saved(&dir.join(&key), &record, &identity);
         }
-        let target = proof_target(&dir, 40_000_000_000)?;
+        retention::check_floor(self.state, Some(&lock))?;
+        let cap = retention::limit("LANGSPAN_PROOF_TARGET_CAP_BYTES", 40_000_000_000)?;
+        let target = proof_target(&dir, cap)?;
         let log_path = dir.join(format!("{key}.log"));
         let log = local::private_file(&log_path, true)?;
         log.set_len(0)?;
@@ -406,9 +411,9 @@ impl Admission<'_> {
     }
 }
 
-fn proof_target(dir: &Path, _cap: u64) -> Result<std::path::PathBuf, Error> {
+fn proof_target(dir: &Path, cap: u64) -> Result<std::path::PathBuf, Error> {
     let target = std::fs::canonicalize(dir)?.join("cargo-target.noindex");
-    local::private_directory(&target)?;
+    retention::clean_target(&target, cap)?;
     Ok(target)
 }
 
