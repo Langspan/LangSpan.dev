@@ -4,6 +4,9 @@ use langspan_core::{
 };
 use sha2::{Digest, Sha256};
 
+#[path = "semantic_live.rs"]
+mod live;
+
 const SOURCE: &str = "pub struct Clock;\npub(crate) struct Local;\n";
 const OPTIONS: &[(&str, &str)] = &[
     ("LANGSPAN_TEST_SCAN_EVERY_MS", "40"),
@@ -368,6 +371,88 @@ fn dashboard_carries_the_semantic_refusal_for_the_live_map() {
                     "retry_after_ms": retry_after_ms,
                 })),
         "{denials:#}"
+    );
+}
+
+fn denials_of(f: &Fixture, id: &str) -> serde_json::Value {
+    let Outcome::Dashboard { dashboard } = f.call(id, Command::Dashboard).outcome else {
+        panic!("expected the dashboard");
+    };
+    serde_json::to_value(&dashboard.denials).unwrap()
+}
+
+#[test]
+fn dashboard_semantic_rows_keep_the_requested_path_and_spare_literal_conflicts() {
+    let f = indexed_fixture(OPTIONS);
+    let admit = |id: &str, session: &str, paths: &[&str]| {
+        f.call(
+            id,
+            Command::Admit {
+                session_id: session.into(),
+                paths: paths.iter().map(|p| (*p).into()).collect(),
+                ttl_ms: 60_000,
+            },
+        )
+        .outcome
+    };
+    assert!(matches!(
+        admit("lib", "alice", &["lib.rs"]),
+        Outcome::Admitted { .. }
+    ));
+    assert!(matches!(
+        admit("literal", "bob", &["lib.rs"]),
+        Outcome::Conflict { .. }
+    ));
+    assert!(matches!(
+        f.call("holder", holder("Clock", ChangeKind::SignatureChange))
+            .outcome,
+        Outcome::Admitted { .. }
+    ));
+    for n in 0..=langspan_core::DASHBOARD_ITEMS / 2 {
+        let outcome = admit(&format!("caller-{n}"), "bob", &["free.rs", "caller.rs"]);
+        assert!(
+            matches!(&outcome, Outcome::SemanticConflict { requested_scope, .. } if requested_scope == "caller.rs"),
+            "{outcome:?}"
+        );
+    }
+    let denials = denials_of(&f, "held");
+    let literal = denials["conflicts"].as_array().cloned().unwrap_or_default();
+    assert!(
+        literal
+            .iter()
+            .any(|row| row["paths"] == serde_json::json!(["lib.rs"])
+                && row["holders"] == serde_json::json!(["alice"])),
+        "{denials:#}"
+    );
+    assert!(
+        literal.iter().all(|row| row.get("semantic").is_none()),
+        "{denials:#}"
+    );
+    let semantic = denials["semantic_conflicts"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert!(!semantic.is_empty(), "{denials:#}");
+    for row in &semantic {
+        assert_eq!(
+            row["paths"],
+            serde_json::json!(["free.rs", "caller.rs"]),
+            "{row:#}"
+        );
+        assert_eq!(row["semantic"]["requestedScope"], "caller.rs", "{row:#}");
+        assert_eq!(row["semantic"]["holderScope"], "api.rs", "{row:#}");
+    }
+    release(&f, "alice", "holder");
+    assert!(matches!(
+        admit("unrelated", "alice", &["api.rs"]),
+        Outcome::Admitted { .. }
+    ));
+    let after = denials_of(&f, "reacquired");
+    assert!(
+        after["semantic_conflicts"]
+            .as_array()
+            .is_none_or(Vec::is_empty),
+        "{after:#}"
     );
 }
 

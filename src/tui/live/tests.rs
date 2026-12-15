@@ -310,6 +310,189 @@ fn live_refresh_draws_a_daemon_semantic_refusal_and_clears_it_on_release() {
     }
 }
 
+fn occupied(editing: &[(&str, &str)], semantic: serde_json::Value) -> langspan_core::Dashboard {
+    let wire = include_bytes!("../../../fixtures/dashboard-outcome-v10.json");
+    let Outcome::Dashboard { dashboard } =
+        serde_json::from_slice::<crate::protocol::Response>(wire)
+            .expect("dashboard fixture")
+            .outcome
+    else {
+        panic!("dashboard fixture");
+    };
+    let mut wire = serde_json::to_value(dashboard).expect("dashboard");
+    let agent = |(host, sid): (&str, &str)| {
+        serde_json::json!({
+            "id": null, "group": null, "local": true, "machine": null, "host": host,
+            "session": sid.rsplit('.').next(), "session_id": sid, "workspace_id": "w1",
+            "branch_ref": "main", "task": null, "intent": null, "editing": [], "recent": [],
+            "more_files": 0, "state": if host == "claude-code" { "editing" } else { "active" },
+            "liveness": null, "active_age_ms": 60_000, "heard_age_ms": null,
+            "adopted_by": null, "adopted": []
+        })
+    };
+    for key in ["swarms", "push_turns", "checks", "interface_changes"] {
+        wire[key] = serde_json::json!([]);
+    }
+    wire["collisions"] = serde_json::to_value(langspan_core::CollisionList::default()).unwrap();
+    wire["workspaces"] = serde_json::json!([{
+        "workspace_id": "w1", "group": null, "root": "/tmp/repo", "branch_ref": "main",
+        "sessions": 3, "scan_failure": null, "publishing": null, "teammates": 0, "coverage": null
+    }]);
+    wire["agents"] = ["claude-code", "codex", "grok"]
+        .into_iter()
+        .zip(SESSIONS)
+        .map(agent)
+        .collect();
+    wire["editing"] = editing
+        .iter()
+        .map(|(sid, path)| {
+            serde_json::json!({"workspace_id": "w1", "path": path, "session_id": sid,
+                "expires_in_ms": 30_000, "base_unknown": false})
+        })
+        .collect();
+    wire["denials"] = serde_json::json!({
+        "conflicts": [], "semantic_conflicts": semantic, "more_conflicts": false,
+        "stale_refusals": [], "more_stale_refusals": false, "window": 5000
+    });
+    serde_json::from_value(wire).expect("occupied dashboard")
+}
+
+fn refused(
+    requester: &str,
+    paths: &[&str],
+    requested: &str,
+    symbol: &str,
+    holder: &str,
+) -> serde_json::Value {
+    serde_json::json!({
+        "session_id": requester, "paths": paths, "more_paths": 0, "holders": [SESSIONS[0]],
+        "age_ms": null,
+        "semantic": {
+            "symbol": symbol, "holderScope": holder, "requestedScope": requested,
+            "retry_after_ms": 950, "edge": {"relation": "uses", "symbol": symbol, "hops": 1}
+        }
+    })
+}
+
+fn refreshed(
+    dash: &langspan_core::Dashboard,
+    daily: u32,
+) -> Option<(langspan_core::StateSummary, Vec<crate::tui::Worker>)> {
+    let daemon = langspan_core::StateSummary {
+        active: 3,
+        total: 3,
+        collisions_avoided_today: daily,
+        ..langspan_core::StateSummary::default()
+    };
+    Some(super::snapshot("/tmp/repo", daemon, dash))
+}
+
+#[test]
+fn live_refusal_names_the_requested_path_not_the_first_one() {
+    let dash = occupied(
+        &[(SESSIONS[0], "core/clock.rs")],
+        serde_json::json!([refused(
+            SESSIONS[1],
+            &["cli/args.rs", "cli/status.rs"],
+            "cli/status.rs",
+            "UnixMs",
+            "core/clock.rs"
+        )]),
+    );
+    let mut app = App::workspace_live(refreshed(&dash, 0));
+    app.layout = 1;
+    for (width, height) in SIZES {
+        let rows = screen(&app, width, height);
+        let text = rows.join("\n");
+        assert!(text.contains(EDGE), "{width}x{height}\n{text}");
+        assert_eq!(banner(&rows), BANNER, "{width}x{height}\n{text}");
+    }
+}
+
+#[test]
+fn one_holder_blocking_two_modules_keeps_both_live_edges() {
+    let dash = occupied(
+        &[
+            (SESSIONS[0], "core/clock.rs"),
+            (SESSIONS[0], "core/time.rs"),
+        ],
+        serde_json::json!([
+            refused(
+                SESSIONS[2],
+                &["cli/print.rs"],
+                "cli/print.rs",
+                "Instant",
+                "core/time.rs"
+            ),
+            refused(
+                SESSIONS[1],
+                &["cli/status.rs"],
+                "cli/status.rs",
+                "UnixMs",
+                "core/clock.rs"
+            ),
+        ]),
+    );
+    let mut app = App::workspace_live(refreshed(&dash, 0));
+    let workers = &app.data().workers;
+    assert_eq!(workers[1].wait.map(|w| w.owner), Some(0));
+    assert_eq!(workers[2].wait.map(|w| w.owner), Some(0));
+    assert_eq!(workers[1].wait_label().as_deref(), Some("uses UnixMs"));
+    assert_eq!(workers[2].wait_label().as_deref(), Some("uses Instant"));
+    app.layout = 1;
+    let rows = screen(&app, 160, 48);
+    let text = rows.join("\n");
+    assert!(rows[1].contains("1 working · 2 waiting"), "{}", rows[1]);
+    assert!(text.contains(EDGE), "{text}");
+    assert!(
+        text.contains("uses Instant ──✗ [◐ Grok Build] cli/print.rs (paused · waiting)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn daily_total_stays_canonical_and_the_drawer_clears_after_release() {
+    let held = occupied(
+        &[(SESSIONS[0], "core/clock.rs")],
+        serde_json::json!([refused(
+            SESSIONS[1],
+            &["cli/status.rs"],
+            "cli/status.rs",
+            "UnixMs",
+            "core/clock.rs"
+        )]),
+    );
+    let released = occupied(&[(SESSIONS[0], "core/clock.rs")], serde_json::json!([]));
+    let mut app = App::workspace_live(refreshed(&held, 4));
+    assert_eq!(app.summary().collisions_avoided_today, 4);
+    let progress = screen(&app, 120, 36).join("\n");
+    assert!(progress.contains("4 conflicts prevented"), "{progress}");
+    app.layout = 1;
+    let map = screen(&app, 120, 36).join("\n");
+    assert!(map.contains(EDGE), "{map}");
+    assert!(map.contains("4 conflicts prevented"), "{map}");
+    app.layout = 0;
+    app.set_live(refreshed(&released, 4));
+    assert_eq!(app.summary().collisions_avoided_today, 4);
+    for (width, height) in SIZES {
+        let mut open = app.clone();
+        open.layout = 1;
+        let rows = screen(&open, width, height);
+        assert_eq!(banner(&rows), "", "{width}x{height}\n{}", rows.join("\n"));
+        open.selection = open
+            .visible()
+            .iter()
+            .position(|&id| id == 1)
+            .expect("codex");
+        open.handle_key(KeyCode::Enter);
+        let drawer = screen(&open, width, height).join("\n");
+        assert!(drawer.contains("Codex"), "{width}x{height}\n{drawer}");
+        for gone in ["SEMANTIC_CONFLICT", "retry_after_ms", "uses UnixMs", "──✗"] {
+            assert!(!drawer.contains(gone), "{width}x{height} {gone}\n{drawer}");
+        }
+    }
+}
+
 #[test]
 fn semantic_conflict_keeps_a_pending_approval_in_needs_you() {
     let mut app = swarm();
