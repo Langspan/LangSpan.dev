@@ -296,6 +296,49 @@ fn semantic_same_path_new_registration_has_no_old_public_evidence() {
     ));
 }
 
+fn holders(f: &Fixture, id: &str) -> Vec<langspan_core::Conflict> {
+    match f
+        .call(
+            id,
+            Command::Holders {
+                session_id: "bob".into(),
+                paths: vec!["caller.rs".into()],
+                base: vec![],
+                regions: vec![],
+            },
+        )
+        .outcome
+    {
+        Outcome::Holders { holders } => holders,
+        other => panic!("expected holders, got {other:?}"),
+    }
+}
+
+#[test]
+fn semantic_holders_poll_follows_the_claim() {
+    let f = indexed_fixture(OPTIONS);
+    assert!(matches!(
+        f.call("holder", holder("Clock", ChangeKind::SignatureChange))
+            .outcome,
+        Outcome::Admitted { .. }
+    ));
+    let outcome = f.call("caller", requester()).outcome;
+    assert!(
+        matches!(outcome, Outcome::SemanticConflict { ref symbol, .. } if symbol == "Clock"),
+        "{outcome:?}"
+    );
+    let held = holders(&f, "poll-held");
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!(held[0].session_id, "alice");
+    assert_eq!(held[0].paths, ["api.rs"]);
+    release(&f, "alice", "holder");
+    assert!(holders(&f, "poll-free").is_empty());
+    assert!(matches!(
+        f.call("resumed", requester()).outcome,
+        Outcome::Admitted { .. }
+    ));
+}
+
 #[test]
 fn semantic_blocking_is_disabled_by_default_on_a_warm_graph() {
     let f = indexed_fixture(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "40")]);
