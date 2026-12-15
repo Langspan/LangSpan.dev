@@ -40,7 +40,7 @@ static PR_NUMBER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\(#(\d+)\)\s*\z").expect("PR_NUMBER"));
 
 const REVERT_TAIL: &str = concat!(
-    "Nothing is reverted automatically. Until this issue closes, `langspan land` refuses every ",
+    "Nothing is reverted automatically. While this issue has the `main-red` label, `langspan land` refuses every ",
     "landing on main but an exact `git revert` of the breaking commit with a `Fixes-main-red: #N` ",
     "line naming this issue."
 );
@@ -587,7 +587,8 @@ pub fn red_report(ctx: &Ctx, run: &Value) -> Result<(String, Infra), Fail> {
         REVERT_TAIL.to_string()
     };
     sections.push(format!(
-        "{tail} This issue closes when {platform} is green on main again."
+        "{tail} When {platform} is green again, landing resumes. Closing the incident requires a {} line.", super::FORMAT
+
     ));
     Ok((format!("{}\n", sections.join("\n\n")), infra))
 }

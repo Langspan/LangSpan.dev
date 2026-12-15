@@ -180,7 +180,7 @@ jobs:
           body="$RUNNER_TEMP/paused.md"
           {
             printf 'Installing langspan@%s from npm into an empty HOME and running it failed: %s\n\n' "${VERSION:-latest}" "$RUN_URL"
-            printf 'The @latest train is stopped until this issue is closed.\n\n'
+            printf "The @latest train is stopped until this issue is closed. Add a \`Prevented-by: <test path, check or PR>\` line to the body or a comment before closing, or the incident guard reopens it.\n\n"
             printf 'To restore the previous @latest, run with an npm account that may publish langspan:\n\n'
             printf '    npm dist-tag add langspan@%s latest\n' "${PREVIOUS:-<previous version>}"
           } > "$body"

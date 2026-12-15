@@ -1,0 +1,12 @@
+exit 0
+@@@@ stdout
+Main is green. #9 remains open for prevention.
+@@@@ stderr
+@@@@ argv
+gh [api] [repos/o/r/actions/runs/200]
+gh [issue] [list] [--repo] [o/r] [--state] [open] [--search] ["main-red: Linux checks failing on main" in:title] [--json] [number,title] [--limit] [20]
+gh [issue] [view] [9] [--repo] [o/r] [--json] [body,labels]
+gh [api] [repos/o/r/issues/9/comments?per_page=100] [--paginate] [--slurp]
+@@@@ body
+@@@@ summary
+Main is green. #9 remains open for prevention.
