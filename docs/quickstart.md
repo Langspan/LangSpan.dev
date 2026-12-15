@@ -42,13 +42,12 @@ In **Found your AI tools**, review the tool selection and approve setup. Choose 
 `features.hooks` and use `/hooks` to review and trust the LangSpan hooks.
 
 To land work later, the repository needs a landing policy: the branch agents
-land on and the command that must pass before a push. Choose
-**More actions**, then **Review repository policy**, or run
+land on and the command that must pass before a push. Run
 `langspan setup repository` from the checkout. The release branch comes from
 the chosen remote's default branch.
 
-Choose **Open LangSpan** when setup finishes. From then on, `langspan` in a
-terminal opens the terminal interface. For a still welcome screen, set
+From then on, `langspan` in a terminal opens the terminal interface. For a
+still welcome screen, set
 `LANGSPAN_NO_ANIMATION=1`. For plain text without color or animation, set
 `NO_COLOR=1`.
 
@@ -68,18 +67,19 @@ explains each problem.
 A swarm is a group of agents working on one task in `tmux` panes. The lead
 plans the work and hands parts to the other members.
 
-1. In LangSpan, press `n` for **Start a swarm**.
-2. Pick a lead and one member. Use up and down to select each role and Space
-   to pick the host you connected. Press Enter to open their panes.
-3. In the lead's pane, give it a task with a check you can review. For
-   example: "Fix the failing parser test. Ask the other agent to check the
-   callers, then run the parser suite and show me the result."
+1. In `langspan`, press `n` for **New swarm**.
+2. Type a goal you can check. For example: "Fix the failing parser test. Ask
+   the other agent to check the callers, then run the parser suite and show
+   me the result." Up and down select a tool. Left and right set that tool's
+   count. Space types into the goal. Enter opens the panes only with a goal
+   and one to four agents.
+3. **1 Progress** shows who is working. Answer an agent in its own pane.
 
-The control pane shows each member and the task it claimed. Press `w` to go
-to an agent that is waiting for you, and answer permission prompts in that
-agent's own pane. Closing the outer terminal leaves the swarm running; run
-`langspan swarm attach` to return. [Start a swarm](usage/start-a-swarm.md)
-covers layouts, each host's limits as a lead, and recovery.
+`langspan swarm view` is the older control pane. There, `w` jumps to an
+agent that is waiting for you. Closing the outer terminal leaves the swarm
+running; run `langspan swarm attach` to return.
+[Start a swarm](usage/start-a-swarm.md) covers layouts, each host's limits
+as a lead, and recovery.
 
 ## 4. See a refused edit
 

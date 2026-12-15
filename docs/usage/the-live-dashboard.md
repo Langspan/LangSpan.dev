@@ -6,7 +6,11 @@ This page moved. LangSpan has one terminal interface. Run `langspan` or `langspa
 
 ## Watch from a terminal
 
-Open the one TUI with `langspan`. Progress lists what needs you. Map shows the files agents are editing and who is waiting.
+Open the one TUI with `langspan`. Progress lists what needs you. Map shows the files agents are editing and who is waiting. Press `n` for **New swarm**, type a goal, and set one to four agents before Enter.
+
+## Compatibility pane
+
+`langspan swarm view` opens the older control pane. It is not the one TUI. Overview is `0`, Agents `4`, Lanes `5`, Workspaces `6`, Activity `7`, and Swarm `9`. `p` pauses, `/` filters, and `?` lists keys. Enter inspects the selected row. `:` or Ctrl-P opens the command palette.
 
 ## Replay
 
