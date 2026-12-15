@@ -535,12 +535,29 @@ fn wcp_error_codes_cover_jsonrpc_and_protocol_failures() {
         "0.1"
     );
 
-    let mut big = init_frame(json!(""), "0.1");
-    let pad = MAX_FRAME_BYTES - big.to_string().len() - 1;
-    big["id"] = json!("a".repeat(pad));
-    let raw = h.ipc_raw(&format!("{big}\n"));
+    let small = init_frame(json!("frame-limit"), "0.1");
+    let mut legal = small.to_string().into_bytes();
+    legal.resize(MAX_FRAME_BYTES - 1, b' ');
+    legal.push(b'\n');
+    assert_eq!(legal.len(), MAX_FRAME_BYTES);
+    let raw = h.ipc_raw(std::str::from_utf8(&legal).unwrap());
     let bounded = parse_ndjson_frame(&raw, Some(MAX_FRAME_BYTES)).unwrap();
-    assert_rpc_error(&bounded, Value::Null, -32600, "INVALID_REQUEST");
+    assert_initialize_reply(&bounded, "frame-limit");
+
+    let mut over = small.to_string().into_bytes();
+    over.resize(MAX_FRAME_BYTES, b' ');
+    over.push(b'\n');
+    assert_eq!(over.len(), MAX_FRAME_BYTES + 1);
+    let raw = h.ipc_raw(std::str::from_utf8(&over).unwrap());
+    let bounded = parse_ndjson_frame(&raw, Some(MAX_FRAME_BYTES)).unwrap();
+    assert_eq!(bounded["outcome"]["type"], "error", "{bounded}");
+    assert_eq!(bounded["outcome"]["code"], "invalid_frame", "{bounded}");
+    assert_eq!(
+        bounded["outcome"]["message"], "expected newline-terminated JSON <=64 KiB",
+        "{bounded}"
+    );
+    assert_eq!(bounded["request_id"], "", "{bounded}");
+    assert!(bounded.get("jsonrpc").is_none(), "{bounded}");
 
     let absent = WcpHarness::new();
     let down = absent.stdio_wcp(&[init_frame(json!("down"), "0.1").to_string()]);
