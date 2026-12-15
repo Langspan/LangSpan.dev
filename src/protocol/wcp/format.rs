@@ -87,6 +87,34 @@ pub(crate) fn coordinator_lost(id: &Value) -> Value {
     )
 }
 
+pub(crate) fn unavailable(id: &Value, summary: &str) -> Value {
+    failure(
+        id,
+        -32603,
+        "INTERNAL_ERROR",
+        summary,
+        "two-way",
+        json!({}),
+        None,
+    )
+}
+
+pub(crate) fn lost_line(ids: &[Value], batch: bool) -> Vec<u8> {
+    framed(ids, batch, coordinator_lost)
+}
+
+pub(crate) fn unavailable_line(ids: &[Value], summary: &str, batch: bool) -> Vec<u8> {
+    framed(ids, batch, |id| unavailable(id, summary))
+}
+
+fn framed(ids: &[Value], batch: bool, one: impl Fn(&Value) -> Value) -> Vec<u8> {
+    if batch || ids.len() != 1 {
+        encode_line(&Value::Array(ids.iter().map(one).collect()))
+    } else {
+        encode_line(&one(&ids[0]))
+    }
+}
+
 pub(crate) fn subscribed(id: &Value, after: u64) -> Value {
     local_ok(
         id,

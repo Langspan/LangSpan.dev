@@ -790,9 +790,14 @@ impl Store {
         now_ms: u64,
     ) -> StoreResult<Outcome> {
         if let Command::StateSummary { root, from_ms } = prepared {
+            let head: Option<i64> =
+                self.connection
+                    .query_row("SELECT max(seq) FROM events", [], |row| row.get(0))?;
+            let head_seq = head.map_or(0, |seq| u64::try_from(seq).unwrap_or(0));
             return self.daily(None, *from_ms, self.anchored_now_ms(), now_ms, |query| {
                 Outcome::StateSummary {
                     summary: langspan_core::state_summary(&self.state, root.as_deref(), query),
+                    head_seq,
                 }
             });
         }

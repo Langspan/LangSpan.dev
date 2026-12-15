@@ -1,6 +1,14 @@
 use super::format::{invalid_params, invalid_request_id, method_not_found};
 use langspan_core::{Command, validate_request_id};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+enum Key {
+    Durable,
+    Read,
+}
+
+static READ_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) struct Call {
     pub id: Value,
@@ -113,7 +121,6 @@ fn plan_method(
         "sessions/list" => Ok(read_call(
             id,
             notify,
-            "sessions/list",
             params,
             Command::Status,
             Shape::SessionList,
@@ -160,11 +167,11 @@ fn plan_register(id: &Value, notify: bool, params: &Value) -> Result<Action, &'s
     Ok(make_call(
         id,
         notify,
-        "sessions/register",
         params,
         command,
         Shape::Register,
         "two-way",
+        Key::Durable,
     ))
 }
 
@@ -173,7 +180,6 @@ fn plan_show(id: &Value, notify: bool, params: &Value) -> Result<Action, &'stati
     Ok(read_call(
         id,
         notify,
-        "sessions/show",
         params,
         Command::Status,
         Shape::SessionShow { session_id },
@@ -189,11 +195,11 @@ fn plan_end(id: &Value, notify: bool, params: &Value) -> Result<Action, &'static
     Ok(make_call(
         id,
         notify,
-        "sessions/end",
         params,
         command,
         Shape::SessionEnd,
         "two-way",
+        Key::Durable,
     ))
 }
 
@@ -210,11 +216,11 @@ fn plan_acquire(id: &Value, notify: bool, params: &Value) -> Result<Action, &'st
     Ok(make_call(
         id,
         notify,
-        "leases/acquire",
         params,
         command,
         Shape::Acquire,
         "two-way",
+        Key::Durable,
     ))
 }
 
@@ -228,11 +234,11 @@ fn plan_release(id: &Value, notify: bool, params: &Value) -> Result<Action, &'st
     Ok(make_call(
         id,
         notify,
-        "leases/release",
         params,
         command,
         Shape::Release,
         "two-way",
+        Key::Durable,
     ))
 }
 
@@ -241,7 +247,6 @@ fn plan_lease_list(id: &Value, notify: bool, params: &Value) -> Result<Action, &
     Ok(read_call(
         id,
         notify,
-        "leases/list",
         params,
         Command::Status,
         Shape::LeaseList { session_id },
@@ -260,11 +265,11 @@ fn plan_handoff(id: &Value, notify: bool, params: &Value) -> Result<Action, &'st
     Ok(make_call(
         id,
         notify,
-        "handoffs/create",
         params,
         command,
         Shape::HandoffCreate,
         "two-way",
+        Key::Durable,
     ))
 }
 
@@ -273,7 +278,6 @@ fn plan_handoff_list(id: &Value, notify: bool, params: &Value) -> Result<Action,
     Ok(read_call(
         id,
         notify,
-        "handoffs/list",
         params,
         Command::Status,
         Shape::HandoffList { workspace_id },
@@ -293,11 +297,11 @@ fn plan_verify(id: &Value, notify: bool, params: &Value) -> Result<Action, &'sta
     Ok(make_call(
         id,
         notify,
-        "gates/verify",
         params,
         command,
         Shape::Verify,
         door,
+        Key::Read,
     ))
 }
 
@@ -312,11 +316,11 @@ fn plan_gate_status(id: &Value, notify: bool, params: &Value) -> Result<Action, 
     Ok(make_call(
         id,
         notify,
-        "gates/status",
         params,
         command,
         Shape::GateStatus { tree_oid },
         door,
+        Key::Read,
     ))
 }
 
@@ -327,11 +331,11 @@ fn plan_snapshot(id: &Value, notify: bool, params: &Value) -> Result<Action, &'s
     Ok(make_call(
         id,
         notify,
-        "state/snapshot",
         params,
         command,
         Shape::Snapshot,
         "two-way",
+        Key::Read,
     ))
 }
 
@@ -342,11 +346,11 @@ fn plan_poll(id: &Value, notify: bool, params: &Value) -> Result<Action, &'stati
     Ok(make_call(
         id,
         notify,
-        "notifications/poll",
         params,
         command,
         Shape::Poll { after },
         "two-way",
+        Key::Read,
     ))
 }
 
@@ -359,27 +363,20 @@ fn plan_subscribe(id: &Value, notify: bool, params: &Value) -> Result<Action, &'
     }))
 }
 
-fn read_call(
-    id: &Value,
-    notify: bool,
-    method: &str,
-    params: &Value,
-    command: Command,
-    shape: Shape,
-) -> Action {
-    make_call(id, notify, method, params, command, shape, "two-way")
+fn read_call(id: &Value, notify: bool, params: &Value, command: Command, shape: Shape) -> Action {
+    make_call(id, notify, params, command, shape, "two-way", Key::Read)
 }
 
 fn make_call(
     id: &Value,
     notify: bool,
-    method: &str,
     params: &Value,
     command: Command,
     shape: Shape,
     door: &str,
+    key: Key,
 ) -> Action {
-    let request_id = match request_key(method, id, params) {
+    let request_id = match request_key(params, key) {
         Ok(request_id) => request_id,
         Err(_) if notify => return Action::Silent,
         Err(summary) => return Action::Reply(invalid_params(id, summary)),
@@ -394,7 +391,7 @@ fn make_call(
     })
 }
 
-fn request_key(method: &str, id: &Value, params: &Value) -> Result<String, &'static str> {
+fn request_key(params: &Value, key: Key) -> Result<String, &'static str> {
     if let Some(raw) = params.get("request_id") {
         let Some(text) = raw.as_str() else {
             return Err("request_id must be a string.");
@@ -406,40 +403,15 @@ fn request_key(method: &str, id: &Value, params: &Value) -> Result<String, &'sta
         }
         return Ok(text.to_string());
     }
-    derive(method, id).map_err(|()| "The request id cannot be used as a coordinator request id.")
+    if matches!(key, Key::Durable) {
+        return Err("A mutation requires request_id so a retry is the same operation.");
+    }
+    Ok(read_identity())
 }
 
-fn derive(method: &str, id: &Value) -> Result<String, ()> {
-    let rendered = match id {
-        Value::Null => "null".to_string(),
-        Value::String(text) => text.clone(),
-        Value::Number(number) => number.to_string(),
-        _ => return Err(()),
-    };
-    let mut built = String::from("wcp");
-    for part in [method, rendered.as_str()] {
-        built.push('-');
-        push_token(&mut built, part);
-    }
-    let mut trimmed = String::new();
-    for ch in built.chars() {
-        if trimmed.len() + ch.len_utf8() > 128 {
-            break;
-        }
-        trimmed.push(ch);
-    }
-    validate_request_id(&trimmed).map_err(|_| ())?;
-    Ok(trimmed)
-}
-
-fn push_token(out: &mut String, text: &str) {
-    for ch in text.chars() {
-        if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-') {
-            out.push(ch);
-        } else {
-            out.push('-');
-        }
-    }
+fn read_identity() -> String {
+    let next = READ_SEQ.fetch_add(1, Ordering::Relaxed);
+    format!("wcp.read.{}.{}", std::process::id(), next)
 }
 
 fn rpc2(frame: &Value) -> bool {
@@ -565,10 +537,12 @@ fn limit_of(params: &Value, default: u64) -> Result<u64, &'static str> {
 }
 
 fn door_of(params: &Value) -> Result<&'static str, &'static str> {
-    match params.get("door").and_then(Value::as_str) {
-        None | Some("two-way") => Ok("two-way"),
-        Some("one-way") => Ok("one-way"),
-        Some(_) => Err("door must be two-way or one-way."),
+    match params.get("door") {
+        None => Ok("two-way"),
+        Some(Value::String(text)) if text == "two-way" => Ok("two-way"),
+        Some(Value::String(text)) if text == "one-way" => Ok("one-way"),
+        Some(Value::String(_)) => Err("door must be two-way or one-way."),
+        Some(_) => Err("door must be a string."),
     }
 }
 

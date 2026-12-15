@@ -2,8 +2,8 @@ mod format;
 mod plan;
 
 pub(crate) use format::{
-    budget_exceeded, coordinator_lost, encode_line, event_notification, failure, invalid_request,
-    parse_error, subscribed, success,
+    budget_exceeded, encode_line, event_notification, failure, invalid_request, lost_line,
+    parse_error, subscribed, success, unavailable_line,
 };
 pub(crate) use plan::{Action, Call, Planned, Shape, plan_bytes};
 
@@ -28,6 +28,25 @@ pub(crate) fn expects_reply(bytes: &[u8]) -> bool {
     serde_json::from_slice::<Value>(bytes)
         .ok()
         .is_some_and(|value| expects_value(&value))
+}
+
+pub(crate) fn reply_ids(value: &Value) -> Vec<Value> {
+    match value {
+        Value::Array(items) => items
+            .iter()
+            .filter(|item| expects_item(item))
+            .map(frame_id)
+            .collect(),
+        other if expects_value(other) => vec![frame_id(other)],
+        _ => Vec::new(),
+    }
+}
+
+fn frame_id(value: &Value) -> Value {
+    match value.get("id") {
+        Some(id @ (Value::Null | Value::String(_) | Value::Number(_))) => id.clone(),
+        _ => Value::Null,
+    }
 }
 
 fn expects_value(value: &Value) -> bool {

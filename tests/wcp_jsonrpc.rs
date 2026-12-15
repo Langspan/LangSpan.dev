@@ -16,8 +16,9 @@ use std::{
     path::{Path, PathBuf},
     process::{Command as Process, Stdio},
     sync::{
+        Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc,
     },
     time::Duration,
 };
@@ -833,7 +834,13 @@ fn a_wrong_typed_door_is_rejected_before_the_gate() {
     daemon.start(&[]);
     let tree_oid = "c".repeat(40);
     register_workspace(&daemon);
-    record_check(&daemon, "check-pass", &tree_oid, "ci", CheckResult::Passed {});
+    record_check(
+        &daemon,
+        "check-pass",
+        &tree_oid,
+        "ci",
+        CheckResult::Passed {},
+    );
     let malformed = ipc_rpc(
         &daemon.state_dir(),
         &json!({
@@ -908,7 +915,11 @@ fn an_exact_tree_failure_keeps_its_verdict_and_a_stale_receipt_cannot_pass() {
             "params": {"workspace_id": "w", "name": "ci-hold", "tree_oid": tree_oid, "door": "one-way"}
         }),
     );
-    assert_eq!(held["result"]["structured"]["verdict"], json!("hold"), "{held}");
+    assert_eq!(
+        held["result"]["structured"]["verdict"],
+        json!("hold"),
+        "{held}"
+    );
     assert_eq!(held["result"]["door"], json!("one-way"));
     record_check(
         &daemon,
@@ -1011,7 +1022,10 @@ fn stdio_reconnects_after_idle_and_loss_without_resending() {
     stdin.flush().unwrap();
     let late = next_value(&lines);
     assert_eq!(late["id"], json!("late"), "{late}");
-    assert_eq!(late["result"]["structured"]["protocolVersion"], json!("0.1"));
+    assert_eq!(
+        late["result"]["structured"]["protocolVersion"],
+        json!("0.1")
+    );
     daemon.child.take().unwrap().stop();
     writeln!(
         stdin,
@@ -1038,7 +1052,9 @@ fn stdio_reconnects_after_idle_and_loss_without_resending() {
     stdin.flush().unwrap();
     let again = next_value(&lines);
     assert!(again.get("result").is_some(), "{again}");
-    let rows = again["result"]["structured"]["sessions"].as_array().unwrap();
+    let rows = again["result"]["structured"]["sessions"]
+        .as_array()
+        .unwrap();
     assert!(
         rows.iter().all(|row| row["session_id"] != "solo"),
         "{again}"
@@ -1131,27 +1147,38 @@ fn a_full_subscription_pool_keeps_sibling_replies_quiet() {
             .read_line(&mut line)
             .unwrap();
         let ack: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(ack["result"]["structured"]["subscribed"], json!(true), "{ack}");
+        assert_eq!(
+            ack["result"]["structured"]["subscribed"],
+            json!(true),
+            "{ack}"
+        );
         held.push(stream);
     }
-    let batch = ipc_rpc(
-        &daemon.state_dir(),
-        &json!([
-            {
-                "jsonrpc": "2.0",
-                "id": "reg",
-                "method": "sessions/register",
-                "params": {"session_id": "pooled", "workspace_id": "w", "request_id": "pool-reg"}
-            },
-            {
-                "jsonrpc": "2.0",
-                "id": "sub",
-                "method": "notifications/subscribe",
-                "params": {}
-            }
-        ]),
-    );
-    let replies = batch.as_array().expect(&batch.to_string());
+    let mut batch_sock = UnixStream::connect(daemon.state_dir().join("daemon.sock")).unwrap();
+    batch_sock
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let batch_body = json!([
+        {
+            "jsonrpc": "2.0",
+            "id": "reg",
+            "method": "sessions/register",
+            "params": {"session_id": "pooled", "workspace_id": "w", "request_id": "pool-reg"}
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": "sub",
+            "method": "notifications/subscribe",
+            "params": {}
+        }
+    ]);
+    writeln!(batch_sock, "{batch_body}").unwrap();
+    let mut batch_line = String::new();
+    BufReader::new(batch_sock.try_clone().unwrap())
+        .read_line(&mut batch_line)
+        .unwrap();
+    let batch: Value = serde_json::from_str(&batch_line).unwrap();
+    let replies = batch.as_array().unwrap_or_else(|| panic!("{batch}"));
     assert_eq!(replies.len(), 2, "{batch}");
     let registered = replies.iter().find(|reply| reply["id"] == "reg").unwrap();
     assert_eq!(
@@ -1162,10 +1189,7 @@ fn a_full_subscription_pool_keeps_sibling_replies_quiet() {
     assert_eq!(registered["result"]["replayed"], json!(false));
     let refused = replies.iter().find(|reply| reply["id"] == "sub").unwrap();
     assert_eq!(refused["error"]["code"], json!(-32002), "{refused}");
-    let quiet = held.pop().unwrap();
-    quiet
-        .set_read_timeout(Some(Duration::from_millis(300)))
-        .unwrap();
+    let _ = batch_sock.set_read_timeout(Some(Duration::from_millis(300)));
     ipc_rpc(
         &daemon.state_dir(),
         &json!({
@@ -1176,13 +1200,12 @@ fn a_full_subscription_pool_keeps_sibling_replies_quiet() {
         }),
     );
     let mut line = String::new();
-    let read = BufReader::new(quiet.try_clone().unwrap())
-        .read_line(&mut line)
-        .unwrap_or(0);
-    assert!(
-        read == 0 || !line.contains("notifications/event"),
-        "{line}"
-    );
+    let read = match batch_sock.try_clone() {
+        Ok(sock) => BufReader::new(sock).read_line(&mut line).unwrap_or(0),
+        Err(_) => 0,
+    };
+    assert!(read == 0 || !line.contains("notifications/event"), "{line}");
+    drop(held);
 }
 
 #[test]
@@ -1225,9 +1248,7 @@ fn a_snapshot_cursor_matches_the_summary_revision() {
             &daemon.state_dir(),
             &json!({"jsonrpc":"2.0","id":"poll","method":"notifications/poll","params":{"after_seq":0,"limit":200}}),
         );
-        let events = polled["result"]["structured"]["events"]
-            .as_array()
-            .unwrap();
+        let events = polled["result"]["structured"]["events"].as_array().unwrap();
         if events.len() == 200 {
             let last = events.last().unwrap()["seq"].as_u64().unwrap();
             assert!(last >= head, "poll page stopped before the snapshot cursor");

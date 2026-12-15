@@ -1,5 +1,6 @@
 use super::super::connection::{self, Context};
 use super::super::endpoint::{EndpointReader, EndpointWriter};
+use super::super::subscriptions::QUEUE_FRAMES;
 use super::dispatch::{self, Body};
 use crate::protocol::{MAX_FRAME_BYTES, wcp};
 use serde_json::Value;
@@ -9,9 +10,14 @@ use tokio::{
         AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt,
         BufReader,
     },
-    sync::{OwnedSemaphorePermit, mpsc::UnboundedReceiver, mpsc::unbounded_channel},
+    sync::{OwnedSemaphorePermit, mpsc},
+    task::JoinHandle,
     time::timeout,
 };
+
+fn frame_queue<T>() -> (mpsc::Sender<T>, mpsc::Receiver<T>) {
+    mpsc::channel(QUEUE_FRAMES)
+}
 
 pub(in crate::daemon) async fn serve_socket(
     reader: BufReader<EndpointReader>,
@@ -20,8 +26,8 @@ pub(in crate::daemon) async fn serve_socket(
     first: Vec<u8>,
     context: &Context,
 ) {
-    let (tx, mut rx) = unbounded_channel();
-    tokio::spawn(async move {
+    let (tx, mut rx) = frame_queue::<Vec<u8>>();
+    let reader = tokio::spawn(async move {
         let mut reader = reader;
         let mut pending = Some(first);
         loop {
@@ -33,7 +39,7 @@ pub(in crate::daemon) async fn serve_socket(
             let Ok(Some(line)) = read else {
                 break;
             };
-            if tx.send(line).is_err() {
+            if tx.send(line).await.is_err() {
                 break;
             }
         }
@@ -64,6 +70,8 @@ pub(in crate::daemon) async fn serve_socket(
             }
         }
     }
+    reader.abort();
+    let _ = reader.await;
     drop(conn.held);
     drop(conn.request_permit);
 }
@@ -82,23 +90,21 @@ impl Socket {
         line: &[u8],
         context: &Context,
     ) -> bool {
-        let framed = dispatch::run_frame(context, line).await;
+        let mut framed = dispatch::run_frame(context, line).await;
         if self.request_permit.is_some()
-            && let Some(follow) = framed.follow.as_ref()
+            && let Some(follow) = framed.follow.clone()
         {
-            let id = follow.id.clone();
             match context.held.clone().try_acquire_owned() {
                 Ok(permit) => {
                     self.held = Some(permit);
                     self.request_permit.take();
                 }
                 Err(_) => {
-                    let err = wcp::budget_exceeded(
-                        &id,
-                        "the coordinator holds 64 open connections already; close one, or read events with notifications/poll",
-                    );
-                    let _ = write_bytes(writer, &wcp::encode_line(&err), self.io_ms).await;
-                    return false;
+                    if follow.answered {
+                        let body = std::mem::replace(&mut framed.body, Body::Silent);
+                        framed.body = refuse_follow(body, &follow.id);
+                    }
+                    framed.follow = None;
                 }
             }
         }
@@ -130,6 +136,24 @@ impl Socket {
             }
             Err(_) => false,
         }
+    }
+}
+
+fn refuse_follow(body: Body, id: &Value) -> Body {
+    let err = wcp::budget_exceeded(
+        id,
+        "the coordinator holds 64 open connections already; close one, or read events with notifications/poll",
+    );
+    match body {
+        Body::Silent => Body::Value(err),
+        Body::Value(Value::Array(mut items)) => {
+            if let Some(slot) = items.iter_mut().find(|item| item.get("id") == Some(id)) {
+                *slot = err;
+            }
+            Body::Value(Value::Array(items))
+        }
+        Body::Value(value) if value.get("id") == Some(id) => Body::Value(err),
+        Body::Value(value) => Body::Value(value),
     }
 }
 
@@ -171,38 +195,63 @@ type Stream = tokio::net::UnixStream;
 #[cfg(windows)]
 type Stream = tokio::net::windows::named_pipe::NamedPipeClient;
 
+enum ConnectFail {
+    OwnerOnly,
+    Down,
+}
+
+impl ConnectFail {
+    fn summary(self) -> &'static str {
+        match self {
+            ConnectFail::OwnerOnly => "The coordinator endpoint is not an owner-only socket.",
+            ConnectFail::Down => "The coordinator is not accepting connections.",
+        }
+    }
+}
+
 pub(super) async fn stdio<R, W>(state: &Path, input: R, output: W) -> Result<(), crate::Error>
 where
     R: AsyncBufRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    let stream = connect(state).await.ok();
-    proxy(input, output, stream).await
+    proxy(state, input, output).await
 }
 
-async fn connect(state: &Path) -> Result<Stream, ()> {
+async fn connect(state: &Path) -> Result<Stream, ConnectFail> {
+    if let Err(error) = crate::fs::local::check_endpoint(state) {
+        return Err(if error.to_string().contains("owner-only") {
+            ConnectFail::OwnerOnly
+        } else {
+            ConnectFail::Down
+        });
+    }
     #[cfg(unix)]
     {
-        tokio::net::UnixStream::connect(state.join("daemon.sock"))
-            .await
-            .map_err(|_| ())
+        match tokio::net::UnixStream::connect(state.join("daemon.sock")).await {
+            Ok(stream) => Ok(stream),
+            Err(_) => Err(ConnectFail::Down),
+        }
     }
     #[cfg(windows)]
     {
-        let name = crate::fs::local::pipe_name(state).map_err(|_| ())?;
+        let name = match crate::fs::local::pipe_name(state) {
+            Ok(name) => name,
+            Err(_) => return Err(ConnectFail::Down),
+        };
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        langspan_windows::connect_pipe_async(&name, deadline)
-            .await
-            .map_err(|_| ())
+        match langspan_windows::connect_pipe_async(&name, deadline).await {
+            Ok(stream) => Ok(stream),
+            Err(_) => Err(ConnectFail::Down),
+        }
     }
 }
 
-async fn proxy<R, W>(input: R, mut output: W, stream: Option<Stream>) -> Result<(), crate::Error>
+async fn proxy<R, W>(state: &Path, input: R, mut output: W) -> Result<(), crate::Error>
 where
     R: AsyncBufRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    let (out_tx, mut out_rx) = unbounded_channel::<Vec<u8>>();
+    let (out_tx, mut out_rx) = frame_queue::<Vec<u8>>();
     let writer = tokio::spawn(async move {
         while let Some(frame) = out_rx.recv().await {
             output.write_all(&frame).await?;
@@ -210,46 +259,49 @@ where
         }
         Ok::<(), crate::Error>(())
     });
-    let mut stdin = spawn_stdin(input);
-    let mut link = open_link(stream);
+    let (stdin_task, mut stdin) = spawn_stdin(input);
+    let mut link = None;
     let mut seq = Sequencer {
         queue: VecDeque::new(),
-        output: out_tx.clone(),
+        output: out_tx,
     };
     let mut stdin_open = true;
-    let mut daemon_open = link.is_some();
-    let mut failed: Option<crate::Error> = None;
-    while failed.is_none() && (stdin_open || daemon_open) {
+    let mut failed = None;
+    while failed.is_none() && (stdin_open || link.is_some()) {
         tokio::select! {
             biased;
             incoming = stdin.recv(), if stdin_open => {
                 match incoming {
                     None => {
                         stdin_open = false;
-                        shutdown_link(&mut link).await;
+                        on_stdin_end(&mut link, &mut seq).await;
                     }
                     Some(Err(error)) => failed = Some(error),
                     Some(Ok(line)) => {
-                        if on_line(&mut link, &mut seq, &line).await.is_err() {
-                            daemon_open = false;
-                        }
+                        let _ = on_line(state, &mut link, &mut seq, &line).await;
                     }
                 }
             }
-            incoming = recv_link(&mut link), if daemon_open => {
+            incoming = recv_link(&mut link), if link.is_some() => {
                 match incoming {
-                    Some(line) => seq.on_daemon(line),
+                    Some(line) => {
+                        seq.on_daemon(line).await;
+                        if !stdin_open && !seq.has_need() {
+                            close_link(&mut link).await;
+                        }
+                    }
                     None => {
-                        daemon_open = false;
-                        seq.finish_pending();
+                        seq.finish_pending().await;
+                        close_link(&mut link).await;
                     }
                 }
             }
         }
     }
+    stdin_task.abort();
+    let _ = stdin_task.await;
+    close_link(&mut link).await;
     drop(seq);
-    drop(out_tx);
-    drop(link);
     match failed {
         Some(error) => finish(writer, Err(error)).await,
         None => finish(writer, Ok(())).await,
@@ -257,7 +309,7 @@ where
 }
 
 async fn finish(
-    writer: tokio::task::JoinHandle<Result<(), crate::Error>>,
+    writer: JoinHandle<Result<(), crate::Error>>,
     result: Result<(), crate::Error>,
 ) -> Result<(), crate::Error> {
     result?;
@@ -267,18 +319,16 @@ async fn finish(
     }
 }
 
-fn open_link(stream: Option<Stream>) -> Option<Link> {
-    let stream = stream?;
+fn open_link(stream: Stream) -> Link {
     let (read, write) = tokio::io::split(stream);
-    Some(Link {
-        write,
-        rx: spawn_reader(read),
-    })
+    let (reader, rx) = spawn_reader(read);
+    Link { write, reader, rx }
 }
 
 struct Link {
     write: tokio::io::WriteHalf<Stream>,
-    rx: UnboundedReceiver<Vec<u8>>,
+    reader: JoinHandle<()>,
+    rx: mpsc::Receiver<Vec<u8>>,
 }
 
 async fn recv_link(link: &mut Option<Link>) -> Option<Vec<u8>> {
@@ -288,145 +338,208 @@ async fn recv_link(link: &mut Option<Link>) -> Option<Vec<u8>> {
     }
 }
 
-async fn shutdown_link(link: &mut Option<Link>) {
-    if let Some(link) = link {
-        let _ = link.write.shutdown().await;
+async fn close_link(link: &mut Option<Link>) {
+    if let Some(link) = link.take() {
+        link.reader.abort();
+        let _ = link.reader.await;
     }
 }
 
-async fn on_line(link: &mut Option<Link>, seq: &mut Sequencer, line: &[u8]) -> Result<(), ()> {
+async fn settle_link(link: &mut Option<Link>, seq: &mut Sequencer) {
+    if let Some(mut link) = link.take() {
+        while let Ok(frame) = link.rx.try_recv() {
+            seq.on_daemon(frame).await;
+        }
+        link.reader.abort();
+        let _ = link.reader.await;
+        while let Ok(frame) = link.rx.try_recv() {
+            seq.on_daemon(frame).await;
+        }
+    }
+    seq.finish_pending().await;
+}
+
+async fn on_stdin_end(link: &mut Option<Link>, seq: &mut Sequencer) {
+    if !seq.has_need() {
+        close_link(link).await;
+        return;
+    }
+    #[cfg(unix)]
+    if let Some(link) = link.as_mut() {
+        let _ = link.write.shutdown().await;
+    }
+    #[cfg(windows)]
+    settle_link(link, seq).await;
+}
+
+async fn on_line(
+    state: &Path,
+    link: &mut Option<Link>,
+    seq: &mut Sequencer,
+    line: &[u8],
+) -> Result<(), ()> {
     if line.iter().all(u8::is_ascii_whitespace) {
         return Ok(());
     }
     let Ok(value) = serde_json::from_slice::<Value>(line) else {
-        seq.push_local(wcp::encode_line(&wcp::parse_error()));
+        seq.push_local(wcp::encode_line(&wcp::parse_error())).await;
         return Ok(());
     };
-    if link.is_none() {
-        seq.push_local(wcp::encode_line(&wcp::coordinator_lost(&usable_id(&value))));
-        return Ok(());
-    }
     if !wcp::is_wcp_value(&value) {
-        seq.push_local(wcp::encode_line(&wcp::invalid_request()));
+        seq.push_local(wcp::encode_line(&wcp::invalid_request()))
+            .await;
         return Ok(());
     }
-    let Some(link) = link.as_mut() else {
-        return Ok(());
+    let ids = tracked_ids(line, &value);
+    let batch = value.as_array().is_some_and(|items| !items.is_empty());
+    if link.is_none() {
+        match connect(state).await {
+            Ok(stream) => *link = Some(open_link(stream)),
+            Err(reason) => {
+                if !ids.is_empty() {
+                    seq.push_local(wcp::unavailable_line(&ids, reason.summary(), batch))
+                        .await;
+                }
+                return Ok(());
+            }
+        }
+    }
+    let failed = {
+        let Some(open) = link.as_mut() else {
+            return Ok(());
+        };
+        open.write.write_all(line).await.is_err() || open.write.flush().await.is_err()
     };
-    if link.write.write_all(line).await.is_err() || link.write.flush().await.is_err() {
-        seq.push_local(wcp::encode_line(&wcp::coordinator_lost(&usable_id(&value))));
+    if failed {
+        seq.push_need(ids, batch);
+        settle_link(link, seq).await;
         return Err(());
     }
-    if wcp::expects_reply(line) {
-        seq.push_need();
-    }
+    seq.push_need(ids, batch);
     Ok(())
 }
 
-fn usable_id(value: &Value) -> Value {
-    match value.get("id") {
-        Some(id @ (Value::Null | Value::String(_) | Value::Number(_))) => id.clone(),
-        _ => Value::Null,
+fn tracked_ids(line: &[u8], value: &Value) -> Vec<Value> {
+    let ids = wcp::reply_ids(value);
+    if !ids.is_empty() {
+        ids
+    } else if wcp::expects_reply(line) {
+        vec![Value::Null]
+    } else {
+        Vec::new()
     }
 }
 
 struct Sequencer {
     queue: VecDeque<Slot>,
-    output: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+    output: mpsc::Sender<Vec<u8>>,
 }
 
 enum Slot {
     Local(Vec<u8>),
-    Need,
+    Need { ids: Vec<Value>, batch: bool },
 }
 
 impl Sequencer {
-    fn emit(&self, bytes: Vec<u8>) {
-        let _ = self.output.send(bytes);
+    async fn emit(&self, bytes: Vec<u8>) {
+        let _ = self.output.send(bytes).await;
     }
 
-    fn flush_locals(&mut self) {
+    async fn flush_locals(&mut self) {
         while matches!(self.queue.front(), Some(Slot::Local(_))) {
             if let Some(Slot::Local(bytes)) = self.queue.pop_front() {
-                self.emit(bytes);
+                self.emit(bytes).await;
             }
         }
     }
 
-    fn push_local(&mut self, bytes: Vec<u8>) {
+    async fn push_local(&mut self, bytes: Vec<u8>) {
         self.queue.push_back(Slot::Local(bytes));
-        self.flush_locals();
+        self.flush_locals().await;
     }
 
-    fn push_need(&mut self) {
-        self.queue.push_back(Slot::Need);
+    fn push_need(&mut self, ids: Vec<Value>, batch: bool) {
+        if !ids.is_empty() {
+            self.queue.push_back(Slot::Need { ids, batch });
+        }
     }
 
-    fn on_daemon(&mut self, bytes: Vec<u8>) {
+    fn has_need(&self) -> bool {
+        self.queue
+            .iter()
+            .any(|slot| matches!(slot, Slot::Need { .. }))
+    }
+
+    async fn on_daemon(&mut self, bytes: Vec<u8>) {
         if wcp::is_server_notification(&bytes) {
-            self.flush_locals();
-            self.emit(bytes);
+            self.flush_locals().await;
+            self.emit(bytes).await;
             return;
         }
-        self.flush_locals();
-        if matches!(self.queue.front(), Some(Slot::Need)) {
+        self.flush_locals().await;
+        if matches!(self.queue.front(), Some(Slot::Need { .. })) {
             self.queue.pop_front();
-            self.emit(bytes);
-            self.flush_locals();
+            self.emit(bytes).await;
+            self.flush_locals().await;
         } else {
-            self.emit(bytes);
+            self.emit(bytes).await;
         }
     }
 
-    fn finish_pending(&mut self) {
+    async fn finish_pending(&mut self) {
         while let Some(slot) = self.queue.pop_front() {
             match slot {
-                Slot::Local(bytes) => self.emit(bytes),
-                Slot::Need => self.emit(wcp::encode_line(&wcp::coordinator_lost(&Value::Null))),
+                Slot::Local(bytes) => self.emit(bytes).await,
+                Slot::Need { ids, batch } => self.emit(wcp::lost_line(&ids, batch)).await,
             }
         }
     }
 }
 
-fn spawn_stdin<R>(input: R) -> UnboundedReceiver<Result<Vec<u8>, crate::Error>>
+fn spawn_stdin<R>(
+    input: R,
+) -> (
+    JoinHandle<()>,
+    mpsc::Receiver<Result<Vec<u8>, crate::Error>>,
+)
 where
     R: AsyncBufRead + Unpin + Send + 'static,
 {
-    let (tx, rx) = unbounded_channel();
-    tokio::spawn(async move {
+    let (tx, rx) = frame_queue();
+    let task = tokio::spawn(async move {
         let mut input = input;
         loop {
             match read_chunk(&mut input).await {
                 Ok(None) => break,
                 Ok(Some(line)) => {
-                    if tx.send(Ok(line)).is_err() {
+                    if tx.send(Ok(line)).await.is_err() {
                         break;
                     }
                 }
                 Err(error) => {
-                    let _ = tx.send(Err(error));
+                    let _ = tx.send(Err(error)).await;
                     break;
                 }
             }
         }
     });
-    rx
+    (task, rx)
 }
 
-fn spawn_reader<R>(read: R) -> UnboundedReceiver<Vec<u8>>
+fn spawn_reader<R>(read: R) -> (JoinHandle<()>, mpsc::Receiver<Vec<u8>>)
 where
     R: AsyncRead + Unpin + Send + 'static,
 {
-    let (tx, rx) = unbounded_channel();
-    tokio::spawn(async move {
+    let (tx, rx) = frame_queue();
+    let reader = tokio::spawn(async move {
         let mut reader = BufReader::new(read);
         while let Ok(Some(line)) = read_chunk(&mut reader).await {
-            if tx.send(line).is_err() {
+            if tx.send(line).await.is_err() {
                 break;
             }
         }
     });
-    rx
+    (reader, rx)
 }
 
 async fn read_chunk<R>(input: &mut R) -> Result<Option<Vec<u8>>, crate::Error>
@@ -445,4 +558,18 @@ where
         return Err("expected a newline-terminated WCP frame of at most 64 KiB".into());
     }
     Ok(Some(line))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::QUEUE_FRAMES;
+
+    #[test]
+    fn a_full_frame_queue_refuses_another_frame() {
+        let (tx, _rx) = super::frame_queue::<Vec<u8>>();
+        for _ in 0..QUEUE_FRAMES {
+            assert!(tx.try_send(Vec::new()).is_ok());
+        }
+        assert!(tx.try_send(Vec::new()).is_err());
+    }
 }

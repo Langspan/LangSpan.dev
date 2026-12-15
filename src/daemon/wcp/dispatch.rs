@@ -3,8 +3,8 @@ use super::super::unix::{self, Job};
 use crate::protocol::wcp::{self, Action, Call, Planned, Shape};
 use crate::protocol::{Request, Response};
 use langspan_core::{
-    CheckResult, CheckView, Command, DEFAULT_WAIT_MS, ErrorCode, LeaseStatus, Outcome, Recipient,
-    State,
+    Applicability, CheckResult, CheckView, Command, DEFAULT_WAIT_MS, ErrorCode, LeaseStatus,
+    Outcome, Recipient, State,
 };
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -20,9 +20,11 @@ pub(super) enum Body {
     Value(Value),
 }
 
+#[derive(Clone)]
 pub(super) struct Follow {
     pub id: Value,
     pub after: u64,
+    pub answered: bool,
 }
 
 pub(super) async fn run_frame(context: &Context, bytes: &[u8]) -> FrameOut {
@@ -39,12 +41,14 @@ pub(super) async fn run_frame(context: &Context, bytes: &[u8]) -> FrameOut {
             Step::None => {}
             Step::Reply(value) => replies.push(value),
             Step::Follow(next) => {
+                let answered = next.reply.is_some();
                 if let Some(value) = next.reply {
                     replies.push(value);
                 }
                 follow = Some(Follow {
                     id: next.id,
                     after: next.after,
+                    answered,
                 });
             }
         }
@@ -126,15 +130,10 @@ async fn perform_call(context: &Context, call: Call) -> Step {
         notify,
     } = call;
     let response = ask(context, request_id, *command).await;
-    let head = if matches!(shape, Shape::Snapshot) {
-        Some(head_seq(&context.directory).await)
-    } else {
-        None
-    };
     if notify {
         return Step::None;
     }
-    Step::Reply(render(&id, &shape, &door, &response, head))
+    Step::Reply(render(&id, &shape, &door, &response))
 }
 
 async fn ask(context: &Context, request_id: String, mut command: Command) -> Response {
@@ -189,7 +188,7 @@ async fn ask(context: &Context, request_id: String, mut command: Command) -> Res
     }
 }
 
-fn render(id: &Value, shape: &Shape, door: &str, response: &Response, head: Option<u64>) -> Value {
+fn render(id: &Value, shape: &Shape, door: &str, response: &Response) -> Value {
     let now_ms = unix::now_ms();
     match &response.outcome {
         Outcome::Error { code, message } => mapped_error(id, shape, door, response, code, message),
@@ -224,9 +223,14 @@ fn render(id: &Value, shape: &Shape, door: &str, response: &Response, head: Opti
         Outcome::Readiness {
             ready: false,
             reason,
+            check: Some(record),
+        } if matches!(shape, Shape::Verify) => exact_receipt(id, door, reason, record, response),
+        Outcome::Readiness {
+            ready: false,
+            reason,
             ..
         } => stale_error(id, shape, door, response, reason),
-        other => match shaped(shape, other, door, now_ms, head) {
+        other => match shaped(shape, other, door, now_ms) {
             Some(structured_summary) => wcp::success(
                 id,
                 structured_summary.0,
@@ -247,13 +251,7 @@ fn render(id: &Value, shape: &Shape, door: &str, response: &Response, head: Opti
     }
 }
 
-fn shaped(
-    shape: &Shape,
-    outcome: &Outcome,
-    door: &str,
-    now_ms: u64,
-    head: Option<u64>,
-) -> Option<(Value, String)> {
+fn shaped(shape: &Shape, outcome: &Outcome, door: &str, now_ms: u64) -> Option<(Value, String)> {
     match (shape, outcome) {
         (Shape::Register, Outcome::Session { session }) => Some((
             json!({"session": session, "live_lease_count": 0}),
@@ -294,8 +292,8 @@ fn shaped(
         (Shape::GateStatus { tree_oid }, Outcome::Checks { checks }) => {
             Some(gate_status(door, checks, tree_oid.as_deref()))
         }
-        (Shape::Snapshot, Outcome::StateSummary { summary }) => Some((
-            json!({"summary": summary, "head_seq": head.unwrap_or(0)}),
+        (Shape::Snapshot, Outcome::StateSummary { summary, head_seq }) => Some((
+            json!({"summary": summary, "head_seq": head_seq}),
             "State snapshot.".into(),
         )),
         (Shape::Poll { after }, Outcome::Events { events }) => Some(poll_result(*after, events)),
@@ -395,6 +393,28 @@ fn handoff_list(state: &State, workspace_id: Option<&str>) -> (Value, String) {
     )
 }
 
+fn exact_receipt(
+    id: &Value,
+    door: &str,
+    reason: &str,
+    record: &langspan_core::CheckRecord,
+    response: &Response,
+) -> Value {
+    let verdict = match record.result {
+        CheckResult::Failed { .. } => "fail",
+        CheckResult::Inconclusive {} => "hold",
+        CheckResult::Passed {} if door == "one-way" => "hold",
+        CheckResult::Passed {} => "pass",
+    };
+    wcp::success(
+        id,
+        json!({"verdict": verdict, "ready": false, "reason": reason, "check": record}),
+        reason,
+        door,
+        response,
+    )
+}
+
 fn verify_result(
     door: &str,
     ready: bool,
@@ -416,6 +436,9 @@ fn gate_status(door: &str, checks: &[CheckView], tree_oid: Option<&str>) -> (Val
     let mut saw_fail = false;
     for view in checks {
         if tree_oid.is_some_and(|oid| view.record.tree_oid != oid) {
+            continue;
+        }
+        if matches!(view.applicability, Applicability::Stale) {
             continue;
         }
         match view.record.result {
