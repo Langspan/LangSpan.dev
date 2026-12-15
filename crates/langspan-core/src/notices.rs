@@ -458,10 +458,10 @@ pub const MAX_CALL_SITES: usize = 64;
 /// Breaks one answer carries at most.
 pub const MAX_CALL_BREAKS: usize = 8;
 /// Notices remembered as alerted per session.
-pub const MAX_ALERTED: usize = 64;
+const MAX_ALERTED: usize = 64;
 /// Notices remembered as told per session, by a briefing or between steps
 /// (issue #214). A briefing tells at most `BRIEF_INTERFACE_NOTICES` at once.
-pub const MAX_TOLD_NOTICES: usize = 64;
+const MAX_TOLD_NOTICES: usize = 64;
 /// Interface notices one briefing or one between-step delivery tells.
 pub const BRIEF_INTERFACE_NOTICES: usize = 4;
 /// Prompts remembered per session as finished, for between-step watchers
@@ -648,7 +648,7 @@ pub fn inflight_notice(state: &State, item: &InflightSymbol) -> Option<InflightN
     })
 }
 
-pub const MAX_NOTICES: usize = 32;
+const MAX_NOTICES: usize = 32;
 pub const NOTICE_CHANGES: usize = 16;
 pub const NOTICE_DEPENDENTS: usize = 32;
 

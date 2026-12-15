@@ -596,8 +596,10 @@ async fn stdio_operations_share_daemon_state_and_preserve_retry_and_conflict_res
         )
         .await,
     );
-    assert!(matches!(conflict.outcome, Outcome::Conflict { ref holders }
-        if holders.len() == 1 && holders[0].session_id == "agent-a"));
+    assert!(
+        matches!(conflict.outcome, Outcome::Conflict { ref holders, semantic_status: Some(_) }
+        if holders.len() == 1 && holders[0].session_id == "agent-a")
+    );
 
     let independent_dir = state_dir.clone();
     let observed = tokio::task::spawn_blocking(move || {

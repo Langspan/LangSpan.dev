@@ -4,12 +4,7 @@
 //! request, and again after a promotion merged.
 
 use serde_json::{Value, json};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    path::PathBuf,
-    process::{Command, Output},
-};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Output};
 
 mod support;
 use support::{Owned, git};
@@ -125,7 +120,7 @@ impl World {
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
-        Command::new(support::langspan_executable())
+        support::gate_command()
             .arg("--state-dir")
             .arg(self.base.join("state"))
             .args(args)

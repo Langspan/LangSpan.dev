@@ -649,7 +649,7 @@ pub(crate) fn request(
         let output = if words == ["status"] && matches!(request.command, Command::Status) {
             langspan::person::watch::status_json(&state_dir, &response)?
         } else {
-            serde_json::to_string(&response)?
+            response_json(&response)?
         };
         println!("{output}");
     } else if let Outcome::Today { today } = &response.outcome {
@@ -675,12 +675,26 @@ pub(crate) fn request(
     }
     Ok(match response.outcome {
         Outcome::Error { .. } => 1,
-        Outcome::Conflict { .. } => 2,
+        Outcome::Conflict { .. } | Outcome::SemanticConflict { .. } => 2,
         Outcome::StaleBase { .. } | Outcome::UnreadLines { .. } => 4,
         Outcome::InterfaceHeld { .. } | Outcome::LeadWrite { .. } => 4,
         Outcome::Admitted { .. } if response.lease_valid != Some(true) => 3,
         _ => 0,
     })
+}
+
+fn response_json(response: &langspan::protocol::Response) -> Result<String, langspan::Error> {
+    let mut value = serde_json::to_value(response)?;
+    if matches!(&response.outcome, Outcome::Conflict { .. })
+        && let Some(outcome) = value
+            .get_mut("outcome")
+            .and_then(serde_json::Value::as_object_mut)
+    {
+        outcome
+            .entry("retry_after_ms")
+            .or_insert_with(|| serde_json::json!(langspan_core::DEFAULT_WAIT_MS));
+    }
+    Ok(serde_json::to_string(&value)?)
 }
 
 fn call(

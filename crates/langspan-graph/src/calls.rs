@@ -134,6 +134,7 @@ pub(crate) fn enclosing_hidden(
 
 pub(crate) fn push_import(graph: &mut FileGraph, target: &str, node: Node) {
     graph.imports.push(Reference {
+        end_line: end_line(node),
         name: one_line(target, SIGNATURE_BYTES),
         line: line(node),
     });
