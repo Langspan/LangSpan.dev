@@ -326,3 +326,15 @@ pub fn main(args: &[String]) -> i32 {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_count_optional_omits_deleted_dashboard_html() {
+        let paths = optional("langspan::tool_count_in_docs");
+        assert!(!paths.contains(&"src/dashboard/dashboard.html"));
+        assert!(paths.contains(&"src/cli/live.rs"));
+    }
+}
