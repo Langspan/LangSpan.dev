@@ -1928,141 +1928,157 @@ fn a_diff_touching_task_skills_selects_the_setup_binary() {
     );
 }
 
-fn scrub(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
-        .lines()
-        .filter(|line| !line.contains("/Users/") && !line.contains("/home/"))
+fn ci_fast_default_filter() -> String {
+    let fast = profile(&read(".config/nextest.toml"), "ci-fast");
+    let marker = "default-filter = \"\"\"\n";
+    let start = fast
+        .find(marker)
+        .expect("ci-fast profile lacks multiline default-filter")
+        + marker.len();
+    let end = fast[start..]
+        .find("\n\"\"\"")
+        .expect("ci-fast default-filter lacks closing quotes")
+        + start;
+    fast[start..end]
+        .split_whitespace()
         .collect::<Vec<_>>()
-        .join("\n")
+        .join(" ")
 }
 
-fn pr_ignores_default_filter(filter: &str) -> bool {
-    let arm = "*'kind(lib)'*'binary_id(langspan::setup)'*) ignore=--ignore-default-filter";
-    if !read("scripts/check.sh").contains(arm) {
-        return false;
-    }
-    match (
-        filter.find("kind(lib)"),
-        filter.find("binary_id(langspan::setup)"),
-    ) {
-        (Some(kind), Some(setup)) => kind < setup,
-        _ => false,
-    }
-}
-
-fn listed_cases(
-    extra: &[&str],
-    filter: Option<&str>,
-) -> BTreeMap<String, (String, BTreeMap<String, bool>)> {
-    let mut cmd = Command::new(env!("CARGO"));
-    cmd.args([
-        "nextest",
-        "list",
-        "--locked",
-        "--profile",
-        "ci-fast",
-        "--message-format",
-        "json",
-    ]);
-    cmd.args(extra);
-    if let Some(filter) = filter {
-        cmd.arg("-E").arg(filter);
-    }
-    cmd.current_dir(root());
-    let out = cmd.output().expect("cargo nextest list");
+fn check_sh_fast_args(name: &str, env: &[(&str, &str)]) -> Vec<String> {
+    let dir = temp_dir(name);
+    let policy = dir.join("policy");
+    let policy_scripts = policy.join("scripts");
+    fs::create_dir_all(&policy_scripts).unwrap();
+    let log = dir.join("args.log");
+    support::write_executable(
+        policy_scripts.join("test-foreign-home.sh"),
+        format!(
+            "#!/bin/sh\nprintf 'NEXTEST_PROFILE=%s\\n' \"${{NEXTEST_PROFILE:-}}\" > '{}'\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> '{}'; done\n",
+            log.display(),
+            log.display(),
+        ),
+    );
+    support::write_executable(
+        policy_scripts.join("ci-fast-targets.sh"),
+        format!(
+            "#!/bin/sh\nexec sh '{}'\n",
+            root().join("scripts/ci-fast-targets.sh").display(),
+        ),
+    );
+    let out = Command::new("sh")
+        .arg(root().join("scripts/check.sh"))
+        .current_dir(root())
+        .env("CARGO_TARGET_DIR", dir.join("no-target"))
+        .env("LANGSPAN_GATE_POLICY", &policy)
+        .env("LANGSPAN_CHECK_LANE", "fast")
+        .env("LANGSPAN_CHECK_PORTABLE", "false")
+        .env("LANGSPAN_CHECK_LINT", "false")
+        .env_remove("NEXTEST_PROFILE")
+        .env_remove("LANGSPAN_SELECT_MODE")
+        .env_remove("LANGSPAN_SELECT_TARGETS")
+        .env_remove("LANGSPAN_SELECT_FILTER")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    let recorded = fs::read_to_string(&log).unwrap_or_default();
+    let _ = fs::remove_dir_all(&dir);
     assert!(
         out.status.success(),
-        "cargo nextest list failed\n{}",
-        scrub(&out.stderr)
+        "check.sh fast lane failed with status {:?}",
+        out.status.code()
     );
-    let value: serde_json::Value =
-        serde_json::from_slice(&out.stdout).expect("nextest list did not return json");
-    let mut suites = BTreeMap::new();
-    for suite in value["rust-suites"]
-        .as_object()
-        .expect("rust-suites")
-        .values()
-    {
-        let id = suite["binary-id"].as_str().expect("binary-id").to_string();
-        let status = suite["status"].as_str().expect("suite status").to_string();
-        let mut cases = BTreeMap::new();
-        if let Some(tests) = suite["testcases"].as_object() {
-            for (name, case) in tests {
-                cases.insert(
-                    name.clone(),
-                    case["filter-match"]["status"].as_str() == Some("matches"),
-                );
-            }
-        }
-        suites.insert(id, (status, cases));
-    }
-    suites
-}
-
-fn suite<'a>(
-    suites: &'a BTreeMap<String, (String, BTreeMap<String, bool>)>,
-    id: &str,
-) -> &'a (String, BTreeMap<String, bool>) {
-    suites.get(id).unwrap_or_else(|| {
-        panic!(
-            "no suite {id}; listed {}",
-            suites.keys().cloned().collect::<Vec<_>>().join(", ")
-        )
-    })
+    recorded.lines().map(str::to_owned).collect()
 }
 
 #[test]
-fn a_task_skills_diff_selects_setup_verbose_under_the_pr_profile() {
-    let plain = listed_cases(&["--test", "setup"], None);
-    let (plain_status, _) = suite(&plain, "langspan::setup");
-    assert_eq!(plain_status, "skipped-default-filter", "{plain_status}");
+fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
+    let default_filter = ci_fast_default_filter();
+    assert!(
+        !default_filter.contains("binary_id(langspan::setup)"),
+        "{default_filter}"
+    );
+    assert!(
+        read("tests/setup.rs").contains("fn setup_verbose_shows_each_file_once_in_full("),
+        "tests/setup.rs no longer defines setup_verbose_shows_each_file_once_in_full"
+    );
+
+    let fast_targets_out = Command::new("sh")
+        .arg("scripts/ci-fast-targets.sh")
+        .current_dir(root())
+        .output()
+        .unwrap();
+    assert!(fast_targets_out.status.success(), "{fast_targets_out:?}");
+    let fast_targets: Vec<String> = String::from_utf8(fast_targets_out.stdout)
+        .unwrap()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    assert!(!fast_targets.iter().any(|arg| arg == "setup"));
 
     let repo = Repo::new();
     repo.commit("README.md");
     repo.commit("src/cli/task_skills.rs");
     let written = pull_request_output(&repo);
-    let filter = changes_value(&written, "select_filter");
+    let mode = changes_value(&written, "select_mode");
     let targets = changes_value(&written, "select_targets");
+    let filter = changes_value(&written, "select_filter");
+    assert_eq!(mode, "selected", "{written}");
+
+    let expected_targets: Vec<String> = fast_targets
+        .iter()
+        .cloned()
+        .chain(["--test".to_owned(), "setup".to_owned()])
+        .collect();
+    let actual_targets: Vec<String> = targets.split_whitespace().map(str::to_owned).collect();
+    assert_eq!(actual_targets, expected_targets);
+
+    let expected_filter =
+        default_filter.replacen(") - test(", " | binary_id(langspan::setup)) - test(", 1);
+    let normalized_filter = filter.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(normalized_filter, expected_filter);
+    assert!(normalized_filter.contains("- test(/(^|::)slow_/)"));
+
+    let widened = check_sh_fast_args(
+        "check-fast-setup",
+        &[
+            ("LANGSPAN_SELECT_MODE", &mode),
+            ("LANGSPAN_SELECT_TARGETS", &targets),
+            ("LANGSPAN_SELECT_FILTER", &filter),
+        ],
+    );
+    let mut expected_widened = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected_widened.extend(expected_targets);
+    expected_widened.extend([
+        "--ignore-default-filter".to_owned(),
+        "-E".to_owned(),
+        filter.clone(),
+    ]);
+    assert_eq!(widened, expected_widened);
+
+    let narrow = check_sh_fast_args(
+        "check-fast-narrow",
+        &[
+            ("LANGSPAN_SELECT_MODE", "selected"),
+            ("LANGSPAN_SELECT_TARGETS", "--test claims"),
+            ("LANGSPAN_SELECT_FILTER", "binary_id(langspan::claims)"),
+        ],
+    );
     assert_eq!(
-        changes_value(&written, "select_mode"),
-        "selected",
-        "{written}"
+        narrow,
+        vec![
+            "NEXTEST_PROFILE=ci-fast",
+            "--test",
+            "claims",
+            "-E",
+            "binary_id(langspan::claims)",
+        ]
     );
-    assert!(targets.contains("--test setup"), "{targets}");
-    assert!(
-        pr_ignores_default_filter(&filter),
-        "check.sh intersects the widened filter with the ci-fast default, which drops setup"
-    );
-    let selected = listed_cases(
-        &["--lib", "--test", "setup", "--ignore-default-filter"],
-        Some(&filter),
-    );
-    let (setup_status, setup_cases) = suite(&selected, "langspan::setup");
-    assert_eq!(setup_status, "listed", "{setup_status}");
-    assert_eq!(
-        setup_cases.get("setup_verbose_shows_each_file_once_in_full"),
-        Some(&true),
-        "setup_verbose_shows_each_file_once_in_full was not selected"
-    );
-    let (lib_status, lib_cases) = suite(&selected, "langspan");
-    assert_eq!(lib_status, "listed", "{lib_status}");
-    let mut slow = 0;
-    let mut fast_matches = 0;
-    for (name, matches) in lib_cases {
-        if name.contains("slow_") {
-            slow += 1;
-            assert!(!*matches, "{name} is selected");
-        } else if *matches {
-            fast_matches += 1;
-        }
-    }
-    assert!(slow > 0, "the lib list had no slow_ test");
-    assert!(fast_matches > 0, "the lib list selected no fast test");
-    for (name, matches) in setup_cases {
-        if name.contains("slow_") {
-            assert!(!*matches, "{name} is selected");
-        }
-    }
+
+    let full = check_sh_fast_args("check-fast-full", &[("LANGSPAN_SELECT_MODE", "full")]);
+    let mut expected_full = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected_full.extend(fast_targets);
+    assert_eq!(full, expected_full);
 }
 
 #[test]
