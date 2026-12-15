@@ -1928,6 +1928,143 @@ fn a_diff_touching_task_skills_selects_the_setup_binary() {
     );
 }
 
+fn scrub(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .filter(|line| !line.contains("/Users/") && !line.contains("/home/"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn pr_ignores_default_filter(filter: &str) -> bool {
+    let arm = "*'kind(lib)'*'binary_id(langspan::setup)'*) ignore=--ignore-default-filter";
+    if !read("scripts/check.sh").contains(arm) {
+        return false;
+    }
+    match (
+        filter.find("kind(lib)"),
+        filter.find("binary_id(langspan::setup)"),
+    ) {
+        (Some(kind), Some(setup)) => kind < setup,
+        _ => false,
+    }
+}
+
+fn listed_cases(
+    extra: &[&str],
+    filter: Option<&str>,
+) -> BTreeMap<String, (String, BTreeMap<String, bool>)> {
+    let mut cmd = Command::new(env!("CARGO"));
+    cmd.args([
+        "nextest",
+        "list",
+        "--locked",
+        "--profile",
+        "ci-fast",
+        "--message-format",
+        "json",
+    ]);
+    cmd.args(extra);
+    if let Some(filter) = filter {
+        cmd.arg("-E").arg(filter);
+    }
+    cmd.current_dir(root());
+    let out = cmd.output().expect("cargo nextest list");
+    assert!(
+        out.status.success(),
+        "cargo nextest list failed\n{}",
+        scrub(&out.stderr)
+    );
+    let value: serde_json::Value =
+        serde_json::from_slice(&out.stdout).expect("nextest list did not return json");
+    let mut suites = BTreeMap::new();
+    for suite in value["rust-suites"]
+        .as_object()
+        .expect("rust-suites")
+        .values()
+    {
+        let id = suite["binary-id"].as_str().expect("binary-id").to_string();
+        let status = suite["status"].as_str().expect("suite status").to_string();
+        let mut cases = BTreeMap::new();
+        if let Some(tests) = suite["testcases"].as_object() {
+            for (name, case) in tests {
+                cases.insert(
+                    name.clone(),
+                    case["filter-match"]["status"].as_str() == Some("matches"),
+                );
+            }
+        }
+        suites.insert(id, (status, cases));
+    }
+    suites
+}
+
+fn suite<'a>(
+    suites: &'a BTreeMap<String, (String, BTreeMap<String, bool>)>,
+    id: &str,
+) -> &'a (String, BTreeMap<String, bool>) {
+    suites.get(id).unwrap_or_else(|| {
+        panic!(
+            "no suite {id}; listed {}",
+            suites.keys().cloned().collect::<Vec<_>>().join(", ")
+        )
+    })
+}
+
+#[test]
+fn a_task_skills_diff_selects_setup_verbose_under_the_pr_profile() {
+    let plain = listed_cases(&["--test", "setup"], None);
+    let (plain_status, _) = suite(&plain, "langspan::setup");
+    assert_eq!(plain_status, "skipped-default-filter", "{plain_status}");
+
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/cli/task_skills.rs");
+    let written = pull_request_output(&repo);
+    let filter = changes_value(&written, "select_filter");
+    let targets = changes_value(&written, "select_targets");
+    assert_eq!(
+        changes_value(&written, "select_mode"),
+        "selected",
+        "{written}"
+    );
+    assert!(targets.contains("--test setup"), "{targets}");
+    assert!(
+        pr_ignores_default_filter(&filter),
+        "check.sh intersects the widened filter with the ci-fast default, which drops setup"
+    );
+    let selected = listed_cases(
+        &["--lib", "--test", "setup", "--ignore-default-filter"],
+        Some(&filter),
+    );
+    let (setup_status, setup_cases) = suite(&selected, "langspan::setup");
+    assert_eq!(setup_status, "listed", "{setup_status}");
+    assert_eq!(
+        setup_cases.get("setup_verbose_shows_each_file_once_in_full"),
+        Some(&true),
+        "setup_verbose_shows_each_file_once_in_full was not selected"
+    );
+    let (lib_status, lib_cases) = suite(&selected, "langspan");
+    assert_eq!(lib_status, "listed", "{lib_status}");
+    let mut slow = 0;
+    let mut fast_matches = 0;
+    for (name, matches) in lib_cases {
+        if name.contains("slow_") {
+            slow += 1;
+            assert!(!*matches, "{name} is selected");
+        } else if *matches {
+            fast_matches += 1;
+        }
+    }
+    assert!(slow > 0, "the lib list had no slow_ test");
+    assert!(fast_matches > 0, "the lib list selected no fast test");
+    for (name, matches) in setup_cases {
+        if name.contains("slow_") {
+            assert!(!*matches, "{name} is selected");
+        }
+    }
+}
+
 #[test]
 fn docs_only_pushes_and_promotion_snapshots_run_the_full_suite() {
     let repo = Repo::new();
