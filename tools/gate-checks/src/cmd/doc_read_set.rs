@@ -95,7 +95,7 @@ fn optional(reader: &str) -> &'static [&'static str] {
             ".agents/skills",
             ".claude/skills",
         ],
-        "langspan::tool_count_in_docs" => &["src/cli/live.rs", "src/dashboard/dashboard.html"],
+        "langspan::tool_count_in_docs" => &["src/cli/live.rs"],
         _ => &[],
     }
 }
