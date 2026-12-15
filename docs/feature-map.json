@@ -532,6 +532,18 @@
           "verify": "langspan status --mine shows what commit --mine would commit; it changes nothing"
         },
         {
+          "id": "check-mine",
+          "name": "Check your own lines",
+          "status": "on trunk",
+          "summary": "Run a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leave the shared checkout untouched.",
+          "where": ["`langspan check --mine [--session ID] [--root DIR] -- COMMAND...`"],
+          "commands": ["check"],
+          "modules": ["src/ownership/check_mine.rs"],
+          "docs": ["docs/usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines", "docs/reference/cli.md"],
+          "tests": ["tests/check_mine.rs"],
+          "verify": "langspan check --mine -- cat FILE prints this session's lines and leaves the checkout unchanged"
+        },
+        {
           "id": "checks",
           "name": "Recorded checks",
           "status": "released",
