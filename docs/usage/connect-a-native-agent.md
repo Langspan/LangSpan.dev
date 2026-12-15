@@ -142,8 +142,9 @@ message:
 ◆ langspan  3 working · 1 needs you · 1 conflict prevented · checks ✓
 ```
 
-The working count includes active sessions, sessions waiting for a landing
-turn, and swarm members waiting for permission or an answer. The line covers
+The working count includes only active sessions. Sessions waiting for a landing
+turn or paused by a breaking-change refusal are left out of it, and swarm
+members waiting for permission or an answer count under "needs you". The line covers
 this repository and its linked worktrees. Conflicts prevented and failed checks
 count from local midnight. Set `--width N` or `COLUMNS` to drop the conflict
 count and then the check result as space runs out. Requests for input stay visible.

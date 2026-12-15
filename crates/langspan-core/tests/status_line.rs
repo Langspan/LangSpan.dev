@@ -668,6 +668,7 @@ fn summary_scopes_sessions_and_daily_collisions_to_linked_worktrees() {
                 retained_from_ms: None,
                 now_ms: 10,
             },
+            &Default::default(),
         );
         assert_eq!(
             (summary.total, summary.collisions_avoided_today),

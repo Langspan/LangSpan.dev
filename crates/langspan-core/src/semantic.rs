@@ -135,6 +135,28 @@ impl SemanticClaims {
         )
     }
 
+    pub(crate) fn holds(
+        &self,
+        state: &State,
+        session: &str,
+        module: &str,
+        symbol: &str,
+        now_ms: u64,
+        seen: impl Fn(&str) -> bool,
+    ) -> bool {
+        self.by_lease.iter().any(|(id, claim)| {
+            seen(id)
+                && claim.session == session
+                && claim
+                    .paths
+                    .get(module)
+                    .is_some_and(|names| names.contains_key(symbol))
+                && state.leases.get(id).is_some_and(|lease| {
+                    lease.session_id == session && live_lease(state, lease, now_ms)
+                })
+        })
+    }
+
     fn observe_edit(&mut self, edit: &SymbolEdit<'_>) {
         self.record_edit(edit, None);
     }

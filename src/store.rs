@@ -790,9 +790,15 @@ impl Store {
         now_ms: u64,
     ) -> StoreResult<Outcome> {
         if let Command::StateSummary { root, from_ms } = prepared {
+            let paused = self.paused(now_ms)?;
             return self.daily(None, *from_ms, self.anchored_now_ms(), now_ms, |query| {
                 Outcome::StateSummary {
-                    summary: langspan_core::state_summary(&self.state, root.as_deref(), query),
+                    summary: langspan_core::state_summary(
+                        &self.state,
+                        root.as_deref(),
+                        query,
+                        &paused,
+                    ),
                 }
             });
         }
