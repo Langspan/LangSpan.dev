@@ -706,6 +706,7 @@ name = "langspan-core"
 version = "0.62.0"
 dependencies = [
  "proptest",
+ "schemars",
  "serde",
  "serde_json",
 ]

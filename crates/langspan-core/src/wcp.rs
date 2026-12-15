@@ -1,3 +1,6 @@
+mod wire;
+pub use wire::{ErrorKind, Frame, Id, failure, success};
+
 #[cfg(test)]
 #[test]
 fn published_discovery_frame_schema_matches_wire_types() {
@@ -7,19 +10,22 @@ fn published_discovery_frame_schema_matches_wire_types() {
 }
 
 #[derive(serde::Serialize)]
-struct Discovery {
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(rename = "discovery"))]
+pub struct Discovery {
     #[serde(rename = "protocolVersion")]
     protocol_version: Version,
     capabilities: Capabilities,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
 enum Version {
     #[serde(rename = "0.1")]
     V01,
 }
 
 #[derive(serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
 #[serde(rename_all = "lowercase")]
 enum Support {
     Built,
@@ -27,6 +33,7 @@ enum Support {
 }
 
 #[derive(serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
 struct Capabilities {
     leases: Leases,
     handoffs: Support,
@@ -37,6 +44,7 @@ struct Capabilities {
 }
 
 #[derive(serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
 struct Leases {
     file: Support,
     task: Planned,
@@ -44,20 +52,25 @@ struct Leases {
 }
 
 #[derive(serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
 #[serde(rename_all = "lowercase")]
 enum Planned {
     Planned,
 }
 
 #[derive(serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
 struct Conflicts {
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "Semantic"))]
     semantic: Option<Semantic>,
 }
 
 #[derive(serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
 struct Semantic {
     #[serde(rename = "maxHops")]
+    #[cfg_attr(test, schemars(range(min = 1, max = 1), transform = strip_format))]
     max_hops: u8,
     mode: Mode,
 }
@@ -72,16 +85,13 @@ impl Semantic {
 }
 
 #[derive(serde::Serialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema), schemars(inline))]
 #[serde(rename_all = "lowercase")]
 enum Mode {
     Block,
 }
 
-pub fn wcp_discovery(
-    tools: &[&str],
-    skills: bool,
-    semantic_blocking: bool,
-) -> impl serde::Serialize {
+pub fn wcp_discovery(tools: &[&str], skills: bool, semantic_blocking: bool) -> Discovery {
     let support = |available| {
         if available {
             Support::Built
@@ -108,4 +118,9 @@ pub fn wcp_discovery(
             },
         },
     }
+}
+
+#[cfg(test)]
+fn strip_format(schema: &mut schemars::Schema) {
+    schema.remove("format");
 }

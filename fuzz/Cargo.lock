@@ -615,6 +615,7 @@ name = "langspan-core"
 version = "0.62.0"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
