@@ -1496,6 +1496,38 @@ fn an_oversized_mutation_batch_executes_nothing() {
 }
 
 #[test]
+fn standalone_snapshot_reserves_an_addressable_reply_before_dispatch() {
+    let mut daemon = WcpDaemon::new("ls-wcp-standalone-budget");
+    let state = daemon.state_dir();
+    support::private_dir(&state);
+    let snapshot =
+        |len| json!({"jsonrpc": "2.0", "method": "state/snapshot", "id": "x".repeat(len)});
+    let stopped = |request: &Value| -> Value {
+        let mut child = spawn_wcp(&state);
+        writeln!(child.child().stdin.take().unwrap(), "{request}").unwrap();
+        let out = child.wait_with_output();
+        assert!(out.status.success());
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    // The snapshot reservation needs 261 bytes besides the string ID, including LF.
+    let fits = snapshot(65_275);
+    let reply = stopped(&fits);
+    assert_eq!(reply["error"]["code"], -32603);
+    assert!(reply["id"] == fits["id"]);
+    let first_over = snapshot(65_276);
+    let reported = snapshot(65_400);
+    for request in [&reported, &first_over] {
+        let refusal = stopped(request);
+        assert_eq!(refusal["error"]["code"], -32002);
+        assert_eq!(refusal.get("id"), Some(&Value::Null));
+    }
+    daemon.start(&[]);
+    let refusal = ipc_rpc(&state, &first_over);
+    assert_eq!(refusal["error"]["code"], -32002);
+    assert_eq!(refusal.get("id"), Some(&Value::Null));
+}
+
+#[test]
 fn stdio_batch_transport_errors_keep_every_accepted_id_and_budget_oversized_batches() {
     let root = support::scratch_dir("ls-wcp-stdio-batch");
     let state = root.join("state");

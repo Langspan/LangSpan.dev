@@ -2,9 +2,9 @@ mod format;
 mod plan;
 
 pub(crate) use format::{
-    OWNER_ONLY_SUMMARY, SUBSCRIPTIONS_FULL_SUMMARY, batch_budget_exceeded, batch_fits, bound_reply,
-    budget_exceeded, encode_line, event_notification, failure, invalid_request, lost_line,
-    parse_error, subscribed, success, unavailable_line,
+    OWNER_ONLY_SUMMARY, SUBSCRIPTIONS_FULL_SUMMARY, bound_reply, budget_exceeded, encode_line,
+    event_notification, failure, invalid_request, lost_line, parse_error, reply_budget_refusal,
+    subscribed, success, unavailable_line,
 };
 pub(crate) use plan::{Action, Call, Planned, Shape, plan_bytes, plan_frame, planned_reply_ids};
 

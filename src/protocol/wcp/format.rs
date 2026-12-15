@@ -39,11 +39,20 @@ pub(crate) fn batch_fits(actions: &[Action]) -> bool {
     slots.is_empty() || encode(&Value::Array(slots)).is_ok()
 }
 
-pub(crate) fn batch_budget_exceeded() -> Value {
-    budget_exceeded(
-        &Value::Null,
-        "Batch reply budget exceeds 64 KiB; send fewer requests per batch.",
-    )
+pub(crate) fn reply_budget_refusal(batch: bool, actions: &[Action]) -> Option<Value> {
+    let summary = if batch {
+        if batch_fits(actions) {
+            return None;
+        }
+        "Batch reply budget exceeds 64 KiB; send fewer requests per batch."
+    } else {
+        let slot = reserve_slot(actions.first()?)?;
+        if encode(&slot).is_ok() {
+            return None;
+        }
+        "Reply budget exceeds 64 KiB; shorten the request identifiers."
+    };
+    Some(budget_exceeded(&Value::Null, summary))
 }
 
 fn reserve_slot(action: &Action) -> Option<Value> {

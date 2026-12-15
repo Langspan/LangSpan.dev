@@ -34,9 +34,9 @@ pub(super) async fn run_frame(context: &Context, bytes: &[u8]) -> FrameOut {
             follow: None,
         };
     };
-    if batch && !wcp::batch_fits(&actions) {
+    if let Some(refusal) = wcp::reply_budget_refusal(batch, &actions) {
         return FrameOut {
-            body: Body::Value(wcp::batch_budget_exceeded()),
+            body: Body::Value(refusal),
             follow: None,
         };
     }

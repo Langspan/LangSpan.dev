@@ -390,9 +390,8 @@ async fn on_line(
         return Ok(());
     }
     let (batch, actions) = wcp::plan_frame(&value);
-    if batch && !wcp::batch_fits(&actions) {
-        seq.push_local(wcp::encode_line(&wcp::batch_budget_exceeded()))
-            .await;
+    if let Some(refusal) = wcp::reply_budget_refusal(batch, &actions) {
+        seq.push_local(wcp::encode_line(&refusal)).await;
         return Ok(());
     }
     let ids = wcp::planned_reply_ids(&actions);
