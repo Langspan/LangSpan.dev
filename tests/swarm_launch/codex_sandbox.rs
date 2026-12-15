@@ -75,8 +75,8 @@ fn sandbox_notice_reaches_the_picker_and_allows_the_original_pane_command() {
         ]);
         let pane = pane.trim();
         let screen = || f.tmux_text(&["capture-pane", "-pt", pane]);
-        support::wait_until("overview", Duration::from_secs(8), || {
-            screen().contains("Overview")
+        support::wait_until("swarm control pane", Duration::from_secs(8), || {
+            screen().contains("Swarm control")
         });
         f.tmux_text(&["send-keys", "-t", pane, "n"]);
         support::wait_until(

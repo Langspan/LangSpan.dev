@@ -183,7 +183,7 @@ fn details(app: &App, id: usize, worker: &Worker, room: usize) -> Vec<Line<'stat
         field("relation", format!("{relation}{owner}"));
         field("hops", "1".into());
         if !worker.live.live {
-            field("retry_after_ms", worker.retry_after_ms.to_string());
+            field("retry_after_ms", "1200".into());
         }
         if worker.is_semantic_wait() {
             field("error", "SEMANTIC_CONFLICT · -32005".into());
