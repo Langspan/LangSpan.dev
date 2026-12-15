@@ -914,7 +914,7 @@ fn decide_checked(
             paths,
             base,
             regions,
-        } => admission::decide_holders(state, session_id, paths, base, regions, now_ms),
+        } => admission::decide_holders(state, session_id, paths, base, regions, now_ms, semantic),
         Command::RecordWait { .. }
         | Command::RecordRefusal { .. }
         | Command::RecordUsage { .. } => records::decide(state, command, now_ms),

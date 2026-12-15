@@ -1,14 +1,15 @@
 //! Evidence for a guided connection, scoped to the selected checkout and host.
 //! The baseline excludes sessions that already existed when setup finished.
 
-use crate::{Error, fs::local, ids::wire_id, ipc::client};
-use serde::{Deserialize, Serialize};
+use crate::{fs::local, ids::wire_id};
+use serde::Deserialize;
 use std::{
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Serialize, Deserialize)]
+#[cfg_attr(test, derive(serde::Serialize))]
+#[derive(Deserialize)]
 struct Attempt {
     number: u128,
     existing: Vec<String>,
@@ -22,48 +23,8 @@ fn directory(state: &Path, root: &Path, host: &str) -> PathBuf {
         .join(wire_id("guide", &[&root.to_string_lossy(), host]))
 }
 
-pub(crate) fn begin(state: &Path, root: &Path, host: &str) -> Result<(), Error> {
-    let dir = directory(state, root, host);
-    if local::read_private(&dir.join("before"), MAX_BASELINE)?.is_some() {
-        return Ok(());
-    }
-    restart(state, root, host)
-}
-
-/// A changed configuration begins its own observation period.
-pub(crate) fn restart(state: &Path, root: &Path, host: &str) -> Result<(), Error> {
-    let dir = directory(state, root, host);
-    match std::fs::remove_file(dir.join("before")) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
-    }
-    let view = client::full_state(state)?;
-    let old: Vec<_> = view
-        .sessions()
-        .values()
-        .filter(|s| {
-            s.session_id
-                .split_once('.')
-                .is_some_and(|(source, _)| source == host)
-                && view
-                    .workspaces()
-                    .get(&s.workspace_id)
-                    .is_some_and(|w| Path::new(&w.root) == root)
-        })
-        .map(|s| s.session_id.clone())
-        .collect();
-    let bytes = serde_json::to_vec(&Attempt {
-        number: SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos(),
-        existing: old,
-    })?;
-    if bytes.len() as u64 > MAX_BASELINE {
-        return Err("too many existing sessions to start connection verification".into());
-    }
-    local::replace_private(&dir, "before", &bytes)
-}
-
-pub(crate) fn progress(state: &Path, root: &Path, host: &str) -> Option<(bool, bool)> {
+#[cfg(test)]
+fn progress(state: &Path, root: &Path, host: &str) -> Option<(bool, bool)> {
     let dir = directory(state, root, host);
     let attempt = attempt(&dir)?;
     let hook = receipt(&dir, "hook", attempt.number).is_some();

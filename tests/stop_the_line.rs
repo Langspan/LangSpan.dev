@@ -10,8 +10,6 @@
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{BufRead, BufReader, Read, Write},
-    net::TcpStream,
     path::PathBuf,
     process::{Child, Command, Output, Stdio},
     time::Duration,
@@ -41,15 +39,10 @@ esac
 struct World {
     base: PathBuf,
     daemon: Owned,
-    dashboard: Option<(Child, u16, String)>,
 }
 
 impl Drop for World {
     fn drop(&mut self) {
-        if let Some((mut child, ..)) = self.dashboard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
         self.daemon.stop();
         let _ = fs::remove_dir_all(&self.base);
     }
@@ -82,11 +75,7 @@ impl World {
         let state = base.join("state");
         support::private_dir(&state);
         let daemon = support::coordinator(&state);
-        let world = Self {
-            base,
-            daemon,
-            dashboard: None,
-        };
+        let world = Self { base, daemon };
         world.commit("a.txt", "chore: start");
         git(&work, &["push", "-q", "origin", "main"]);
         git(&work, &["checkout", "-q", "-b", "trunk"]);
@@ -121,7 +110,7 @@ impl World {
             self.base.join("bin").display(),
             std::env::var("PATH").unwrap()
         );
-        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+        let mut command = support::gate_command();
         command
             .arg("--state-dir")
             .arg(self.base.join("state"))
@@ -187,46 +176,36 @@ impl World {
     fn land(&self, commit: &str) -> (i32, Value) {
         self.json(&["land", commit, "--session", "s1"])
     }
-    /// `target` from the Live dashboard, started on a loopback port the
-    /// first time, in `work` with an empty Claude Code folder, so
-    /// `/api/value` reads this world alone.
-    fn live(&mut self, target: &str) -> Value {
-        if self.dashboard.is_none() {
-            let mut child = Command::new(env!("CARGO_BIN_EXE_langspan"))
-                .current_dir(self.work())
-                .env("CLAUDE_CONFIG_DIR", self.base.join("claude"))
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
-                .env("LANGSPAN_AUTOSTART", "off")
-                .args(["dashboard", "--listen", "127.0.0.1:0", "--state-dir"])
-                .arg(self.base.join("state"))
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap();
-            let mut url = String::new();
-            BufReader::new(child.stdout.take().unwrap())
-                .read_line(&mut url)
-                .unwrap();
-            let rest = url.trim().strip_prefix("http://127.0.0.1:").unwrap();
-            let (port, query) = rest.split_once('/').unwrap();
-            let token = query.strip_prefix("?t=").unwrap().to_owned();
-            self.dashboard = Some((child, port.parse().unwrap(), token));
-        }
-        let (_, port, token) = self.dashboard.as_ref().unwrap();
-        let mut stream = TcpStream::connect(("127.0.0.1", *port)).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        let request = format!(
-            "GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-LangSpan-Token: {token}\r\n\r\n"
-        );
-        stream.write_all(request.as_bytes()).unwrap();
-        let mut reply = String::new();
-        stream.read_to_string(&mut reply).unwrap();
-        let (_, body) = reply.split_once("\r\n\r\n").unwrap();
-        serde_json::from_str(body).unwrap()
+    fn events(&self) -> Vec<Value> {
+        let (code, body) = self.json(&["events", "--after", "0", "--limit", "1000"]);
+        assert_eq!(code, 0, "{body}");
+        body["outcome"]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["event"].clone())
+            .collect()
     }
+    fn dashboard_snapshot(&self) -> Value {
+        self.request("read", json!({"op": "dashboard"}))["outcome"]["dashboard"].clone()
+    }
+    fn queue_records(&self, subdir: &str) -> Vec<Value> {
+        let dir = self.base.join("state/land-queue").join(subdir);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+            Err(err) => panic!("cannot read {dir:?}: {err}"),
+        };
+        entries
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .map(|path| serde_json::from_slice(&fs::read(path).unwrap()).unwrap())
+            .collect()
+    }
+}
+
+fn waited_ms(record: &Value) -> u64 {
+    record["ran_ms"].as_u64().unwrap() - record["queued_ms"].as_u64().unwrap()
 }
 
 fn text(output: &Output) -> String {
@@ -305,7 +284,7 @@ fn supervised_red_submission_resumes_its_receipt_after_the_declared_repair_passe
 
 #[test]
 fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
-    let mut w = World::new();
+    let w = World::new();
     let red = w.hub_trunk();
     let fix_line = format!("Fixes-promotion: {red}");
     let (code, said) = w.promotion(&red, "FAILURE");
@@ -361,18 +340,15 @@ fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
     );
     assert_ne!(w.hub_trunk(), fixed, "the queued landing ran");
 
-    let events = w.live("/api/events?limit=1000");
-    let holds: Vec<_> = events["events"]
-        .as_array()
-        .unwrap()
+    let events = w.events();
+    let holds: Vec<_> = events
         .iter()
         .filter(|row| row["type"] == "write_refused")
-        .map(|row| (&row["session_id"], &row["refusal"], &row["paths"]))
+        .map(|row| (&row["session_id"], &row["kind"], &row["paths"]))
         .collect();
     let hold = (&json!("s1"), &json!("landing_held"), &json!(["c.txt"]));
-    assert_eq!(holds, [hold; 3], "{events}");
-    let state = w.live("/api/state");
-    let dashboard = &state["dashboard"];
+    assert_eq!(holds, [hold; 3], "{events:?}");
+    let dashboard = w.dashboard_snapshot();
     let mut verdicts: Vec<_> = dashboard["checks"]
         .as_array()
         .unwrap()
@@ -381,17 +357,17 @@ fn a_red_promotion_holds_landings_but_its_fix_until_a_promotion_passes() {
         .map(|check| check["result"]["type"].as_str().unwrap())
         .collect();
     verdicts.sort();
-    assert_eq!(verdicts, ["failed", "passed"], "{state}");
+    assert_eq!(verdicts, ["failed", "passed"], "{dashboard}");
     assert_eq!(
         dashboard["landings"].as_array().unwrap().len(),
         2,
-        "{state}"
+        "{dashboard}"
     );
 }
 
 #[test]
 fn a_busy_push_turn_keeps_deferred_landings_in_order_for_the_next_promotion() {
-    let mut w = World::new();
+    let w = World::new();
     let head = w.hub_trunk();
     assert_eq!(w.promotion(&head, "FAILURE").0, 0);
     for file in ["first", "second"] {
@@ -405,9 +381,8 @@ fn a_busy_push_turn_keeps_deferred_landings_in_order_for_the_next_promotion() {
     );
     assert_eq!(held["outcome"]["turn"]["turn_id"], "holder", "{held}");
     assert_eq!(w.promotion(&head, "SUCCESS").0, 0);
-    let queue = &w.live("/api/value")["queue"];
-    assert_eq!(queue["waiting"].as_array().unwrap().len(), 2, "{queue}");
-    assert_eq!(queue["last_24h"]["ran"], 0, "{queue}");
+    assert_eq!(w.queue_records("").len(), 2);
+    assert!(w.queue_records("ran").is_empty());
     assert_eq!(w.hub_trunk(), head);
 
     let released = w.request(
@@ -425,9 +400,12 @@ fn a_busy_push_turn_keeps_deferred_landings_in_order_for_the_next_promotion() {
         log.lines().collect::<Vec<_>>(),
         ["feat: second", "feat: first"]
     );
-    let queue = &w.live("/api/value")["queue"];
-    assert_eq!(queue["waiting"], json!([]), "{queue}");
-    assert_eq!(queue["last_24h"]["landed"], 2, "{queue}");
+    assert!(w.queue_records("").is_empty());
+    let ran = w.queue_records("ran");
+    assert_eq!(
+        ran.iter().filter(|row| row["result"] == "landed").count(),
+        2
+    );
 }
 
 /// The line stops while ordinary landings wait in line for the push turn,
@@ -499,15 +477,10 @@ fn a_fix_gets_the_next_push_turn_ahead_of_ordinary_landings_waiting_when_the_lin
     let since_queued = queued.elapsed().as_millis() as u64;
     assert_eq!(w.promotion(&fixed, "SUCCESS").0, 0);
     assert_eq!(log("-3"), ["feat: second", "feat: first", "fix: it"]);
-    let mut w = w;
-    let queue = &w.live("/api/value")["queue"];
-    let ran = queue["ran"].as_array().unwrap();
-    assert_eq!(ran.len(), 2, "{queue}");
-    for row in ran {
-        assert!(
-            row["waited_ms"].as_u64().unwrap() + 2000 >= since_queued,
-            "{row}"
-        );
+    let ran = w.queue_records("ran");
+    assert_eq!(ran.len(), 2, "{ran:?}");
+    for row in &ran {
+        assert!(waited_ms(row) + 2000 >= since_queued, "{row}");
     }
 }
 
@@ -517,7 +490,7 @@ fn a_fix_gets_the_next_push_turn_ahead_of_ordinary_landings_waiting_when_the_lin
 /// included. Real coordinator, repository, remote and CLI.
 #[test]
 fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
-    let mut w = World::new();
+    let w = World::new();
     w.request(
         "s2",
         json!({"op": "session_register", "session_id": "s2", "workspace_id": "app"}),
@@ -547,16 +520,24 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
         "{words}"
     );
     assert_eq!(w.hub_trunk(), red, "nothing was pushed while red");
-    let queue = &w.live("/api/value")["queue"];
-    let waited: Vec<u64> = (queue["waiting"].as_array().unwrap().iter())
-        .map(|row| row["waited_ms"].as_u64().unwrap())
-        .collect();
-    assert_eq!(waited.len(), 3, "{queue}");
+    let waiting = w.queue_records("");
+    assert_eq!(waiting.len(), 3);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let waited = [&c2, &c1, &d].map(|commit| {
+        let row = waiting
+            .iter()
+            .find(|row| row["commits"][0].as_str() == Some(commit.as_str()))
+            .unwrap();
+        now - row["queued_ms"].as_u64().unwrap()
+    });
     assert!(
-        waited.windows(2).all(|pair| pair[0] >= pair[1]),
-        "oldest first: {queue}"
+        waited.windows(2).all(|p| p[0] >= p[1]),
+        "oldest first: {waited:?}"
     );
-    assert_eq!(queue["last_24h"]["ran"], 0, "{queue}");
+    assert!(w.queue_records("ran").is_empty());
 
     assert_eq!(w.promotion(&red, "FAILURE").0, 0);
     assert_eq!(w.hub_trunk(), red);
@@ -576,17 +557,15 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
     );
     assert!(!log.contains("feat: c two"), "{log}");
 
-    let events = w.live("/api/events?limit=1000");
-    let recipients: Vec<Value> = events["events"]
-        .as_array()
-        .unwrap()
+    let events = w.events();
+    let recipients: Vec<Value> = events
         .iter()
         .filter(|row| row["type"] == "message_sent")
         .map(|row| {
             let shown = w.request(
                 "show",
                 json!({"op": "show_message", "workspace_id": "app",
-                    "message_id": row["message_id"]}),
+                    "message_id": row["message"]["message_id"]}),
             );
             shown["outcome"]["message"]["to"].clone()
         })
@@ -600,24 +579,22 @@ fn held_landings_queue_and_run_in_order_when_a_promotion_passes() {
         (2, 1, 3),
         "{recipients:?}"
     );
+    assert_eq!(
+        recipients,
+        ["s2", "s1", "s1"].map(|session| json!({"kind": "session", "session_id": session})),
+        "oldest first: c two, c one, d"
+    );
     let briefed = text(&w.run(&["brief", "s2", "--request-id", "told-s2"]));
     assert!(
         briefed.contains("queued landing") && briefed.contains("conflict"),
         "{briefed}"
     );
-    let queue = &w.live("/api/value")["queue"];
-    assert_eq!(queue["waiting"], json!([]), "{queue}");
-    let day = &queue["last_24h"];
-    assert_eq!(
-        (&day["ran"], &day["landed"]),
-        (&json!(3), &json!(2)),
-        "{queue}"
-    );
-    let ran = queue["ran"].as_array().unwrap();
-    assert_eq!(ran.len(), 3, "{queue}");
+    assert!(w.queue_records("").is_empty());
+    let ran = w.queue_records("ran");
+    assert_eq!(ran.len(), 3, "{ran:?}");
     let most = started.elapsed().as_millis() as u64;
-    for row in ran {
-        let waited = row["waited_ms"].as_u64().unwrap();
+    for row in &ran {
+        let waited = waited_ms(row);
         assert!(waited > 0 && waited <= most, "{row}");
     }
     let results: Vec<&str> = ran

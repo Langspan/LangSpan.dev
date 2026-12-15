@@ -57,8 +57,7 @@ impl Verifier {
             deadline,
             4096,
         )?;
-        let Some(repo) = crate::person::value::gh::repository(std::str::from_utf8(&url)?.trim())
-        else {
+        let Some(repo) = git::github::repository(std::str::from_utf8(&url)?.trim()) else {
             return Ok(None);
         };
         let mut latest = None;

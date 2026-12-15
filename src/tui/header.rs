@@ -21,6 +21,15 @@ pub(super) fn lead(needs_human: u32) -> String {
 }
 
 pub(super) fn render(frame: &mut Frame, area: Rect, app: &App) {
+    if app.unavailable {
+        put(
+            frame,
+            area,
+            0,
+            Line::from("Workspace state is unavailable").style(app.palette.attention()),
+        );
+        return;
+    }
     let summary = app.summary();
     headline(frame, area, app, &summary);
     today(frame, rows(area, 1, 1), &summary);

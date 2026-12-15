@@ -12,8 +12,9 @@ Each task gives the common path. The linked guide has every option.
 
 ## Start a swarm from the command line
 
-In LangSpan, press `n` for **Start a swarm**. To start one from a shell in
-your checkout instead, name the lead's host and the other members' hosts:
+In `langspan`, press `n` for **New swarm** and type the goal before Enter.
+To start one from a shell in your checkout instead, name the lead's host and
+the other members' hosts:
 
 ```sh
 langspan swarm start --lead claude-code --with codex
@@ -21,7 +22,7 @@ langspan swarm start --lead claude-code --with codex
 
 Each pane runs `claude-code`, `codex` or `antigravity`, up to four in all.
 Give the task to the lead in its pane. The lead splits the work into tasks,
-and the terminal interface's Swarm section lists them. From a shell, run
+and the Swarm section of `langspan swarm view` lists them. From a shell, run
 `langspan task list --session SESSION` with a member's session ID, which
 `langspan status` lists.
 [Start a swarm](usage/start-a-swarm.md) covers the requirements, layouts and
@@ -105,7 +106,8 @@ minutes. To see who received it, run
 | Every workspace, session and open hold | `langspan status` |
 | What a session would be told now | `langspan brief SESSION --request-id ID` |
 | What happened since your last session | `langspan recap WORKSPACE` |
-| Every session live, in a browser | `langspan dashboard --open` |
+| Watch sessions in the terminal | `langspan live` |
+| Read a status snapshot in a script | `langspan status --json` |
 
 `brief` and `recap` are peeks: they deliver no message.
 

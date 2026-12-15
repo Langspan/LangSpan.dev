@@ -4,7 +4,7 @@
 #   ceiling	N                       shrink-only ceiling on direct entries under scripts/
 #   scripts/NAME	OWNER	CONSUMER    file that invokes or reads scripts/NAME (must mention NAME)
 #   scripts/NAME	OWNER	manual	DOC manual script with the doc that tells a person to run it
-ceiling	32
+ceiling	31
 scripts/capture-codex.sh	hook	tests/capture_codex.rs
 scripts/capture-cursor.sh	hook	manual	docs/adr/0032-cursor-adapter.md
 scripts/capture-swarm-host.sh	swarm	tests/support/capture_swarm_host.rs
@@ -20,7 +20,6 @@ scripts/ci-test-times.tsv	checks	tools/gate-checks/src/hosted/ci_shards.rs
 scripts/content-blocklist.txt	checks	.github/workflows/content.yml
 scripts/coverage-baseline.tsv	checks	tools/gate-checks/src/cmd/coverage_report.rs
 scripts/coverage.sh	checks	.github/workflows/coverage.yml
-scripts/dashboard-browser-check.mjs	dashboard	tests/live/claude_live_view_scenes.rs
 scripts/demo-two-developers.sh	cli	scripts/check.sh
 scripts/fixed-sleeps.tsv	checks	tools/gate-checks/src/cmd/fixed_sleeps.rs
 scripts/frozen-decision-oracle.sh	checks	.github/workflows/decision-oracle.yml

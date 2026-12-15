@@ -115,10 +115,7 @@ impl Repo {
             .current_dir(&self.0)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env(
-                "LANGSPAN_GATE_CHECKS_CACHE",
-                Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks"),
-            )
+            .env("LANGSPAN_GATE_CHECKS_CACHE", support::gate_checks_cache())
             .env_remove("RELEASE_REF");
         if let Some(release_ref) = release_ref {
             command.env("RELEASE_REF", release_ref);

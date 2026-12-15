@@ -6,9 +6,9 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use child::gh;
+use super::incident_guard::{ACTIVE as LABEL, FOLLOWUP, FORMAT, Issue, MARKER};
+pub(super) use child::gh;
 
-const LABEL: &str = "main-red";
 const RERUN_WORKFLOW: &str = "rerun-failed.yml";
 
 pub enum Fail {
@@ -194,6 +194,69 @@ impl Ctx {
         Ok(None)
     }
 
+    fn ensure_label(&self, label: &str) -> Result<(), Fail> {
+        let (color, description) = if label == FOLLOWUP {
+            ("FBCA04", "Main is green and prevention is pending")
+        } else {
+            ("B60205", "A check is failing on main")
+        };
+        gh(
+            &[
+                "label",
+                "create",
+                label,
+                "--repo",
+                &self.repo,
+                "--force",
+                "--color",
+                color,
+                "--description",
+                description,
+            ],
+            None,
+        )?;
+        Ok(())
+    }
+
+    fn relabel(&self, issue: &Issue, number: &str, add: &str, remove: &str) -> Result<(), Fail> {
+        if issue.has(add) && !issue.has(remove) {
+            return Ok(());
+        }
+        let mut args = vec!["issue", "edit", number, "--repo", &self.repo];
+        if !issue.has(add) {
+            self.ensure_label(add)?;
+            args.extend(["--add-label", add]);
+        }
+        if issue.has(remove) {
+            args.extend(["--remove-label", remove]);
+        }
+        gh(&args, None)?;
+        Ok(())
+    }
+
+    fn followup(&self, issue: &Issue, number: &str, notified: bool) -> Result<(), Fail> {
+        if self.dry_run {
+            return self.say(&format!(
+                "Dry run: would keep #{number} open for prevention with the {FOLLOWUP} label."
+            ));
+        }
+        self.relabel(issue, number, FOLLOWUP, LABEL)?;
+        if !notified {
+            let body = format!(
+                "Main is green again. This issue stays open until someone adds a {FORMAT} line naming what now stops this class of failure. Closing it without that line reopens it. {MARKER}"
+            );
+            gh(
+                &[
+                    "issue", "comment", number, "--repo", &self.repo, "--body", &body,
+                ],
+                None,
+            )?;
+        }
+        self.say(&format!(
+            "Main is green. #{number} remains open for prevention."
+        ))
+    }
+
     fn run(&self) -> Result<(), Fail> {
         let platform = &self.platform;
         let title = format!("main-red: {platform} checks failing on main");
@@ -212,6 +275,11 @@ impl Ctx {
                     "{platform} is green and no main-red issue is open."
                 ));
             };
+            let issue = Issue::read(&self.repo, &number.to_string())?;
+            let evidence = issue.evidence(&self.repo, &number.to_string())?;
+            if !evidence.prevented {
+                return self.followup(&issue, &number.to_string(), evidence.notified);
+            }
             let comment = format!(
                 "{platform} is green on main again at {}: {}. Closing.",
                 self.tested(&run)?,
@@ -234,8 +302,18 @@ impl Ctx {
             )?;
             return self.say(&format!("Closed #{number}."));
         }
+        let mut recurrence = false;
+        if let Some(number) = number {
+            let number = number.to_string();
+            let issue = Issue::read(&self.repo, &number)?;
+            recurrence = !issue.has(LABEL);
+            if !self.dry_run {
+                self.relabel(&issue, &number, LABEL, FOLLOWUP)?;
+            }
+        }
         let (mut body, infra) = report::red_report(self, &run)?;
-        if let Some((job, line)) = infra
+        if !recurrence
+            && let Some((job, line)) = infra
             && report::attempt(&run)? == 1
             && self.workflow == "check.yml"
         {
@@ -255,21 +333,7 @@ impl Ctx {
         }
         match number {
             None => {
-                gh(
-                    &[
-                        "label",
-                        "create",
-                        LABEL,
-                        "--repo",
-                        &self.repo,
-                        "--force",
-                        "--color",
-                        "B60205",
-                        "--description",
-                        "A check is failing on main",
-                    ],
-                    None,
-                )?;
+                self.ensure_label(LABEL)?;
                 let url = gh(
                     &[
                         "issue",

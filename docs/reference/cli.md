@@ -84,7 +84,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan setup --interactive` | Opens the keyboard-driven setup guide. | [Interactive setup](../usage/set-up-in-one-command.md#use-the-keyboard-driven-guide) |
+| `langspan setup --interactive` | Prints how to open TUI onboarding. | [Interactive setup](../usage/set-up-in-one-command.md#use-tui-onboarding) |
 | `langspan setup` | Shows one plan (hosts, files, login service, state directory), asks once, applies it, starts the coordinator and runs `doctor`. `langspan setup repository` sets up landing alone: it shows the remote's default branch and any landing policy, and can create `.langspan/land.json`. | [Set up in one command](../usage/set-up-in-one-command.md) |
 | `langspan install` | Installs the hooks and the MCP server in each host's user configuration. Dry run unless `--apply`; `--skill` adds the skill. | [Connect a native agent](../usage/connect-a-native-agent.md) |
 | `langspan uninstall` | Removes only what `install` and `setup` wrote, and stops the coordinator. `--purge` also deletes the state directory. | [Quickstart](../quickstart.md#remove-langspan) |
@@ -148,6 +148,7 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 | Command | What it does | Guide |
 | --- | --- | --- |
 | `langspan commit --mine -m MESSAGE [-m MESSAGE]...` | Commits only this session's lines. Repeat `-m` or `--message` for each paragraph, in order. | [Commit your own lines](../concepts/commit-mine.md) |
+| `langspan check --mine -- COMMAND...` | Runs a command against HEAD plus only this session's uncommitted lines, in a temporary tree, and leaves the checkout untouched. | [Check only this session's lines](../usage/commits-in-a-shared-checkout.md#check-only-this-sessions-lines) |
 | `langspan land` | Lands your commits on the integration branch behind the repository's gate; with `--onto`, lands named branches behind a recorded check. | [Land and promote](../concepts/land-and-promote.md) |
 | `langspan land-queue WORKSPACE --onto BRANCH` | Shows the landings waiting for the push turn. | [Checks and landing](../usage/checks-and-landing.md) |
 | `langspan land-cancel WORKSPACE --onto BRANCH` | Cancels a waiting landing. | [Checks and landing](../usage/checks-and-landing.md) |
@@ -212,8 +213,8 @@ Door classifications (`ONE-WAY` and `TWO-WAY`), the `hold` verdict and `gate run
 
 | Command | What it does | Guide |
 | --- | --- | --- |
-| `langspan` (or `langspan live`) | Shows local agents, coordination activity and the landing queue in the terminal. With no agent set up, `langspan` runs the setup guide first. | [Terminal dashboard](../usage/the-live-dashboard.md#watch-from-a-terminal) |
-| `langspan dashboard` | Serves the live, read-only page on loopback; `--open` opens it. | [The live dashboard](../usage/the-live-dashboard.md) |
+| `langspan` (or `langspan live`) | Opens Progress and Map for this checkout. When no agent is set up, onboarding opens first. | [Terminal workspace](../usage/the-live-dashboard.md#watch-from-a-terminal) |
+| `langspan dashboard` | Prints a pointer to `langspan` (the terminal view). The HTTP server options are retired. | [The live dashboard](../usage/the-live-dashboard.md) |
 | `langspan today` | What each session did since local midnight, refusals, checks, landings, and what is still open. | [The day so far](../usage/the-day-so-far.md) |
 | `langspan report WORKSPACE` | What coordination did, and what each session did after a refusal. | [The coordination report](../usage/the-coordination-report.md) |
 | `langspan report ledger --since TIME` | Over a window of the integration branch: landings, reverts and `Fixes-landed` fix-ups within 7 days, retried tests, CI reruns, and main-red and trunk-red issues, from files `gh` saved. The nightly ledger workflow runs it. | [Nightly ledger workflow](../../.github/workflows/ledger-nightly.yml) |

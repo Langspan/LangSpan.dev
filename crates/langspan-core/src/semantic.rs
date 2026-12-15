@@ -1,4 +1,6 @@
 #[cfg(test)]
+mod sim_tests;
+#[cfg(test)]
 mod tests;
 
 use crate::*;
@@ -203,12 +205,36 @@ impl SemanticClaims {
             Event::SessionEnded { session_id } => {
                 self.by_lease.retain(|_, held| &held.session != session_id)
             }
+            Event::SessionResumed { liveness, .. } => {
+                self.by_lease
+                    .retain(|_, held| held.session != liveness.session_id);
+            }
             _ => {}
         }
     }
 }
 
 type DependencyLookup<'a> = &'a dyn Fn(&str, &str, &str, Option<&str>) -> bool;
+
+fn session_open(state: &State, session: &SessionId) -> bool {
+    state
+        .sessions
+        .get(session)
+        .is_some_and(|found| found.generation == state.generation)
+        && state
+            .activity
+            .get(session.as_str())
+            .is_none_or(|activity| !activity.ended)
+}
+
+struct Block {
+    lease_id: String,
+    session_id: String,
+    module: String,
+    symbol: String,
+    path: String,
+    expires_at_ms: u64,
+}
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct SemanticAdmission<'a> {
@@ -241,14 +267,11 @@ pub(super) fn decide_with_semantics(
 }
 
 impl SemanticAdmission<'_> {
-    pub(crate) fn hold(
-        self,
-        state: &State,
-        me: &Session,
-        paths: &[String],
-        now_ms: u64,
-    ) -> Option<Decision> {
-        let claims = self.claims?;
+    fn blocks(self, state: &State, me: &Session, paths: &[String], now_ms: u64) -> Vec<Block> {
+        let Some(claims) = self.claims else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
         for (id, symbols) in &claims.by_lease {
             let Some(lease) = state.leases.get(id) else {
                 continue;
@@ -258,11 +281,11 @@ impl SemanticAdmission<'_> {
                 || symbols.session != lease.session_id
                 || symbols.workspace != lease.workspace_id
                 || !live_lease(state, lease, now_ms)
-                || !live_session(state, &lease.session_id)
+                || !session_open(state, &SessionId::from(lease.session_id.as_str()))
             {
                 continue;
             }
-            for (module, names) in &symbols.paths {
+            'modules: for (module, names) in &symbols.paths {
                 for (reference, base) in names {
                     let requester = paths.iter().find(|path| {
                         if let Some(lookup) = self.lookup {
@@ -278,31 +301,68 @@ impl SemanticAdmission<'_> {
                         }
                     });
                     let Some(path) = requester else { continue };
-                    let retry_after_ms = refusal_retry_after_ms(lease.expires_at_ms, now_ms);
-                    let summary = format!(
-                        "{} holds exported symbol {} in {}, which {} uses; retry after {} ms or wait for release.",
-                        lease.session_id, reference, module, path, retry_after_ms
-                    );
-                    return Some(Decision {
-                        events: Vec::new(),
-                        outcome: Outcome::SemanticConflict {
-                            semantic_status: None,
-                            holder_session_id: lease.session_id.clone(),
-                            symbol: reference.clone(),
-                            edge: SemanticEdge {
-                                relation: "uses".into(),
-                                symbol: reference.clone(),
-                                hops: 1,
-                            },
-                            requested_scope: path.clone(),
-                            holder_scope: module.clone(),
-                            retry_after_ms,
-                            summary,
-                        },
+                    found.push(Block {
+                        lease_id: id.clone(),
+                        session_id: lease.session_id.clone(),
+                        module: module.clone(),
+                        symbol: reference.clone(),
+                        path: path.clone(),
+                        expires_at_ms: lease.expires_at_ms,
                     });
+                    break 'modules;
                 }
             }
         }
-        None
+        found
+    }
+
+    pub(crate) fn conflicts(
+        self,
+        state: &State,
+        me: &Session,
+        paths: &[String],
+        now_ms: u64,
+    ) -> Vec<Conflict> {
+        self.blocks(state, me, paths, now_ms)
+            .into_iter()
+            .map(|hit| Conflict {
+                lease_id: hit.lease_id,
+                session_id: hit.session_id,
+                paths: vec![hit.module],
+                regions: Vec::new(),
+            })
+            .collect()
+    }
+
+    pub(crate) fn hold(
+        self,
+        state: &State,
+        me: &Session,
+        paths: &[String],
+        now_ms: u64,
+    ) -> Option<Decision> {
+        let hit = self.blocks(state, me, paths, now_ms).into_iter().next()?;
+        let retry_after_ms = refusal_retry_after_ms(hit.expires_at_ms, now_ms);
+        let summary = format!(
+            "{} holds exported symbol {} in {}, which {} uses; retry after {} ms or wait for release.",
+            hit.session_id, hit.symbol, hit.module, hit.path, retry_after_ms
+        );
+        Some(Decision {
+            events: Vec::new(),
+            outcome: Outcome::SemanticConflict {
+                semantic_status: None,
+                holder_session_id: hit.session_id,
+                symbol: hit.symbol.clone(),
+                edge: SemanticEdge {
+                    relation: "uses".into(),
+                    symbol: hit.symbol,
+                    hops: 1,
+                },
+                requested_scope: hit.path,
+                holder_scope: hit.module,
+                retry_after_ms,
+                summary,
+            },
+        })
     }
 }

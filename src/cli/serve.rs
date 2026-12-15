@@ -1,60 +1,8 @@
-//! `langspan dashboard`, `daemon` and `mcp`: the long-running servers.
+//! `langspan daemon` and `mcp`: the long-running servers.
 
 use langspan::cli::options::no_unused_options;
 use langspan::cli::setup::start_coordinator;
 use std::{collections::BTreeMap, path::PathBuf};
-
-/// `dashboard`: the live, read-only page of every agent, on loopback.
-pub(crate) async fn dashboard(
-    state_dir: PathBuf,
-    mut options: BTreeMap<String, String>,
-    json: bool,
-) -> Result<u8, langspan::Error> {
-    let listen = match options.remove("--listen") {
-        None => langspan::dashboard::default_listen(),
-        Some(value) => value.parse().map_err(|_| {
-            format!(
-                "--listen must be an IP address and port, such as 127.0.0.1:{}",
-                langspan::dashboard::DEFAULT_PORT
-            )
-        })?,
-    };
-    let open = options.remove("--open").is_some();
-    let allow_network = options.remove("--allow-network").is_some();
-    let demo = options.remove("--demo").is_some();
-    let allowed_hosts = options
-        .remove("--allow-host")
-        .map(|joined| joined.split('\n').map(str::to_owned).collect())
-        .unwrap_or_default();
-    let token_file = options.remove("--token-file").map(PathBuf::from);
-    let root = match options.remove("--root") {
-        Some(root) => PathBuf::from(root),
-        None => std::env::current_dir()?,
-    };
-    let onto = options.remove("--onto");
-    let replay = options.remove("--replay").map(PathBuf::from);
-    no_unused_options(&options)?;
-    let claude_dir = langspan::install::user_install::detect::UserHome::new(None)
-        .map(|home| home.files(langspan::install::Vendor::ClaudeCode).config_dir)
-        .map_err(|error| error.to_string());
-    let options = langspan::dashboard::Options {
-        listen,
-        open,
-        allow_network,
-        demo,
-        root,
-        onto,
-        claude_dir,
-        replay,
-        allowed_hosts,
-        token_file,
-    };
-    if json {
-        return Err("--json is not valid for `dashboard`; its JSON is served at /api/state".into());
-    }
-    tokio::task::spawn_blocking(move || langspan::dashboard::serve(state_dir, options)).await??;
-    Ok(0)
-}
 
 /// `daemon`: the local coordinator, in the foreground.
 pub(crate) async fn daemon(

@@ -24,9 +24,8 @@ mod hold;
 mod line;
 pub mod promote;
 mod quarantine;
+mod retention;
 mod submission;
-
-pub(crate) use deferred::queued as queued_landings;
 
 use crate::{
     checks::{
