@@ -32,14 +32,16 @@ hand stay coordinated as before.
 
 ## Start from your checkout
 
-In the terminal interface, select the **Start a swarm** row on the home screen
-(or press `n`) to pick the lead and other agents.
-Use the left and right arrows to choose zero to three other agents. Use
-the up and down arrows to select a role and Space to switch its host.
-Press Enter to start or Esc to cancel. The next start remembers your last
-successful choice. **How far: until checks pass** tells the lead when to stop
-working. **Mode: Your settings** keeps each host's permission prompts in
-each agent's pane.
+In `langspan`, press `n` for **New swarm**. Type the goal before Enter.
+Space inserts text into the goal. Up and down select a tool. Left and right
+set that tool's count. Enter starts only with a goal and one to four agents.
+Esc cancels.
+
+`langspan swarm view` still opens the swarm control pane. Press `n` to pick hosts. Up and down select a role, Space
+switches its host, and left and right add or remove members. That screen
+shows **How far: until checks pass** and **Mode: Your settings**. The next
+start remembers your last successful choice. It does not take the goal; give
+the task to the lead in its pane.
 
 From the command line, run:
 

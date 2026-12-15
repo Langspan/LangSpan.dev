@@ -47,7 +47,6 @@ pub fn worker(id: usize, stage: usize, state: State, minutes: usize, burn: usize
     let file = FILES.get(id).copied().unwrap_or("src/lib.rs");
     Worker {
         name,
-        session: format!("{name}.{id}"),
         harness: id % 5,
         branch: branch.into(),
         worktree: format!("/private/var/tmp/lsd/{name}-{}", 1505 + id),
@@ -62,7 +61,6 @@ pub fn worker(id: usize, stage: usize, state: State, minutes: usize, burn: usize
             _ => None,
         },
         wait: None,
-        retry_after_ms: 1200,
         switching_owner: false,
         door: if state == Hold { "ONE-WAY" } else { "TWO-WAY" },
         blast_radius: if state == Hold {
@@ -112,7 +110,6 @@ pub fn fixture_with_summary(
         workers,
         tokens_per_min,
         summary,
-        notice: None,
     }
 }
 

@@ -139,7 +139,7 @@ Review the rendered behavior, not the code.
 | --- | --- | --- |
 | Codified taste | Turn a judgment into a decision and its reason. | Convention: taste needs a person. |
 | Frequency-based motion | The more often an action happens, the less it animates. | Convention: no tool counts use. |
-| Instant keyboard response | Escape and other keys act on the next frame, during any effect. | `src/cli/live/tests.rs`. |
+| Instant keyboard response | Escape and other keys act on the next frame, during any effect. | `src/cli/swarm_control/tests.rs`, `tests/live_terminal.rs`. |
 | Perceptual responsiveness | Enter and exit on `cubic-bezier(0.23, 1, 0.32, 1)`; never ease-in. | Convention: inspect a recording's first frames. |
 | Duration discipline | Keep motion short; a rare moment may take longer with a reason. | Convention: record each duration's reason. |
 | Spatial continuity | Motion goes from origin to destination. | Convention: compare in a recording. |
@@ -152,7 +152,7 @@ Review the rendered behavior, not the code.
 | Comparative prototyping | Compare materially different alternatives live. | Convention: record the decision. |
 | Representative performance | Measure on slow terminals and phones too. | Convention: no rendering performance test. |
 | Mobile interaction integrity | Hover only where it exists; never disable zoom. | Convention: the website's own repository checks it. |
-| Adversarial UI testing | Feed empty, huge, Unicode, 100-agent, resize and disconnected cases. | `src/cli/live/tests.rs`. |
+| Adversarial UI testing | Feed empty, huge, Unicode, 100-agent, resize and disconnected cases. | `src/cli/swarm_control/tests.rs`, `tests/tui_matrix.rs`, `tests/tui_fuzz.rs`. |
 | Independent design review | Someone who didn't build it performs the task. | Convention: record what they saw. |
 | Human creative judgment | Agents produce alternatives; a person decides taste. | Convention: record the decision. |
 | Before, after and why | A design finding states all three. | Convention: a finding lacking one goes back. |
