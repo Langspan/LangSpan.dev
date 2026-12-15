@@ -3,7 +3,11 @@ use langspan_core::{Outcome, SemanticEdge, SemanticStatus};
 use ratatui::{Terminal, backend::TestBackend};
 
 use super::semantic_conflict;
-use crate::tui::{App, State, fixtures, shell::render};
+use crate::tui::{
+    App, State, fixtures,
+    model::{Relation, Wait},
+    shell::render,
+};
 
 const SIZES: [(u16, u16); 3] = [(80, 24), (120, 36), (160, 48)];
 const SESSIONS: [&str; 4] = ["claude-code.a1", "codex.b2", "grok.c3", "antigravity.d4"];
@@ -31,7 +35,11 @@ fn banner(rows: &[String]) -> String {
 }
 
 fn swarm() -> App {
-    let workers = ["Claude Code", "Codex", "Grok Build", "Antigravity"]
+    swarm_with(|_| {})
+}
+
+fn swarm_with(edit: impl FnOnce(&mut Vec<crate::tui::model::Worker>)) -> App {
+    let mut workers: Vec<_> = ["Claude Code", "Codex", "Grok Build", "Antigravity"]
         .into_iter()
         .enumerate()
         .map(|(id, name)| {
@@ -41,6 +49,7 @@ fn swarm() -> App {
             worker
         })
         .collect();
+    edit(&mut workers);
     App {
         fixtures: vec![fixtures::fixture("live", 18, 0, 0, workers)],
         fixture: 0,
@@ -497,6 +506,74 @@ fn daily_total_stays_canonical_and_the_drawer_clears_after_release() {
             assert!(!drawer.contains(gone), "{width}x{height} {gone}\n{drawer}");
         }
     }
+}
+
+#[test]
+fn semantic_conflict_keeps_the_header_rate_equal_to_the_worker_sum() {
+    let mut app = swarm();
+    assert!(semantic_conflict(
+        &mut app,
+        SESSIONS[1],
+        &refusal("core/clock.rs", "cli/status.rs", "UnixMs")
+    ));
+    let data = app.data();
+    let sum: usize = data.workers.iter().map(|w| w.tokens_per_min).sum();
+    assert_eq!((data.tokens_per_min, sum), (4850, 4850));
+    app.layout = 1;
+    for (width, height) in SIZES {
+        let rows = screen(&app, width, height);
+        assert!(rows[1].contains("4.8k"), "{width}x{height} {}", rows[1]);
+        assert!(!rows[1].contains("6.3k"), "{width}x{height} {}", rows[1]);
+    }
+}
+
+#[test]
+fn semantic_conflict_never_hides_a_worker_already_waiting_on_the_requester() {
+    let mut app = swarm_with(|workers| {
+        let grok = &mut workers[2];
+        grok.file = "cli/status.rs";
+        grok.state = State::Waiting;
+        grok.tokens_per_min = 0;
+        grok.wait = Some(Wait {
+            owner: 1,
+            relation: Relation::SameFile,
+        });
+    });
+    let before = app.data().clone();
+    assert!(!semantic_conflict(
+        &mut app,
+        SESSIONS[1],
+        &refusal("core/clock.rs", "cli/status.rs", "UnixMs"),
+    ));
+    let data = app.data();
+    let order = data.map_order();
+    for (id, worker) in data.workers.iter().enumerate() {
+        assert!(
+            order.contains(&id),
+            "{} missing from {order:?}",
+            worker.name
+        );
+    }
+    assert_eq!(data, &before);
+    app.layout = 1;
+    let rows = screen(&app, 80, 24);
+    let text = rows.join("\n");
+    assert!(text.contains("same file ──✗ [◐ Grok Build]"), "{text}");
+    assert!(!text.contains("──✗ [◐ Codex]"), "{text}");
+    assert_eq!(banner(&rows), "", "{text}");
+    let mut open = app.clone();
+    open.selection = open
+        .visible()
+        .iter()
+        .position(|&id| id == 2)
+        .expect("grok selectable");
+    open.handle_key(KeyCode::Enter);
+    let drawer = screen(&open, 80, 24).join("\n");
+    assert!(
+        drawer.contains("Grok Build is waiting for Codex"),
+        "{drawer}"
+    );
+    assert!(drawer.contains("relation        same file"), "{drawer}");
 }
 
 #[test]

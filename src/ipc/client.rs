@@ -134,29 +134,7 @@ mod ipc {
         deadline: Instant,
     ) -> Result<(Response, Option<Vec<String>>), ClientError> {
         let bytes = encode(request).map_err(|e| ClientError::Refused(e.to_string()))?;
-        crate::fs::local::check_endpoint(state_dir).map_err(|error| {
-            ClientError::Unavailable(format!(
-                "coordination unavailable: {error}; start `langspan daemon --state-dir <dir>`"
-            ))
-        })?;
-        let (endpoint, stream) = connect_endpoint(state_dir, deadline);
-        let stream = stream.map_err(|error| {
-            let message = format!(
-                "coordination unavailable at {endpoint}: {error}; start `langspan daemon --state-dir <dir>`"
-            );
-            lost(&error, message)
-        })?;
-        let frame = with_deadline(stream, deadline)
-            .and_then(|mut stream| {
-                stream.write_all(&bytes)?;
-                read_frame(stream)
-            })
-            .map_err(|error| {
-                let message = format!(
-                    "coordination unavailable at {endpoint}: {error}; once `langspan daemon --state-dir <dir>` is running, retry with the same request_id"
-                );
-                lost(&error, message)
-            })?;
+        let frame = exchange_frame(state_dir, &bytes, deadline)?;
         let mut value: serde_json::Value = serde_json::from_slice(&frame).map_err(corrupt)?;
         // A response's fields this build does not know, such as how many
         // events a later daemon left out (`withheld`), are ignored as it is
@@ -181,6 +159,36 @@ mod ipc {
         }
         remaining(deadline).map_err(|e| lost(&e, e.to_string()))?;
         Ok((response, granted))
+    }
+
+    pub(crate) fn exchange_frame(
+        state_dir: &Path,
+        bytes: &[u8],
+        deadline: Instant,
+    ) -> Result<Vec<u8>, ClientError> {
+        crate::fs::local::check_endpoint(state_dir).map_err(|error| {
+            ClientError::Unavailable(format!(
+                "coordination unavailable: {error}; start `langspan daemon --state-dir <dir>`"
+            ))
+        })?;
+        let (endpoint, stream) = connect_endpoint(state_dir, deadline);
+        let stream = stream.map_err(|error| {
+            let message = format!(
+                "coordination unavailable at {endpoint}: {error}; start `langspan daemon --state-dir <dir>`"
+            );
+            lost(&error, message)
+        })?;
+        with_deadline(stream, deadline)
+            .and_then(|mut stream| {
+                stream.write_all(bytes)?;
+                read_frame(stream)
+            })
+            .map_err(|error| {
+                let message = format!(
+                    "coordination unavailable at {endpoint}: {error}; once `langspan daemon --state-dir <dir>` is running, retry with the same request_id"
+                );
+                lost(&error, message)
+            })
     }
 
     fn timed_out() -> io::Error {
@@ -882,6 +890,7 @@ mod ipc {
     }
 }
 
+pub(crate) use ipc::exchange_frame;
 pub use ipc::{accepts, call, call_until};
 
 /// Pages `full_state` reads before it gives up: far more than any real

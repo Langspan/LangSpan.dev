@@ -15,7 +15,7 @@ use std::{
 };
 
 /// The text every host's form carries unchanged.
-pub const SOURCE: &str = include_str!("../skill.md");
+pub const SOURCE: &str = crate::hosts::SKILL_SOURCE;
 /// The skill's name, which is also its folder name for Claude Code.
 const NAME: &str = "langspan";
 /// When a host should use it. No double quote or backslash: it is written

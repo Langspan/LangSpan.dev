@@ -22,8 +22,10 @@ mod subscriptions;
 mod symbol_message;
 mod typed_mentions;
 mod wake_worker;
+mod wcp;
 mod websocket;
 mod workspace_reader;
+pub use wcp::serve_stdio as serve_wcp_stdio;
 pub use websocket::tokens::{issue_token, revoke_token};
 
 /// The state owner and its workers. (Named before the coordinator ran on
@@ -647,6 +649,7 @@ mod unix {
             _lock: lock,
             _index_ready: index_ready,
         };
+        let semantic_blocking = store.semantic_blocking;
         let parts = owner::Parts {
             store,
             graph_path,
@@ -724,7 +727,8 @@ mod unix {
                 .spawn(move || host_worker(sender, directory, generation, every))?;
         }
         let websocket = super::websocket::bind(config.websocket.clone()).await?;
-        let context = Context::new(sender, config, directory, hub, (slots, held), activity);
+        let mut context = Context::new(sender, config, directory, hub, (slots, held), activity);
+        context.semantic_blocking = semantic_blocking;
         if let Some(websocket) = websocket {
             websocket.serve(&context);
         }

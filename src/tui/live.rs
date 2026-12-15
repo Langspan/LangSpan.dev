@@ -463,7 +463,12 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
     });
     let requester = workers
         .iter()
-        .position(|w| w.session == requester && free(w, requested_scope));
+        .position(|w| w.session == requester && free(w, requested_scope))
+        .filter(|&id| {
+            !workers
+                .iter()
+                .any(|w| w.wait.is_some_and(|e| e.owner == id))
+        });
     let (Some(owner), Some(requester)) = (owner, requester) else {
         return false;
     };
@@ -504,6 +509,11 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
     {
         held.live.symbol = Some(symbol.clone());
     }
+    data.tokens_per_min = data
+        .workers
+        .iter()
+        .map(|worker| worker.tokens_per_min)
+        .sum();
     true
 }
 

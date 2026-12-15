@@ -319,6 +319,7 @@ fn covering_line(event: &Event) -> Option<usize> {
         Event::CheckRecorded { .. } => 65,
         Event::AutoCheckEnabled { .. } => 67,
         Event::AutoCheckDisabled { .. } => 75,
+        Event::HeadlessMemberJoined { .. } => 171,
         Event::SwarmStarted { .. } => 143,
         Event::SwarmMemberRequested { .. } => 164,
         Event::SwarmMemberUnstarted { .. } => 165,

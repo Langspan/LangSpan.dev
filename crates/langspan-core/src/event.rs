@@ -418,6 +418,12 @@ pub enum Event {
         by: String,
         at_ms: u64,
     },
+    HeadlessMemberJoined {
+        swarm_id: String,
+        session_id: String,
+        lead: bool,
+        at: Stamp,
+    },
     SwarmStarted {
         swarm_id: String,
         workspace_id: String,
