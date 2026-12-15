@@ -9,7 +9,7 @@ use crate::local::{
     status_line, status_mine, tokens, websocket,
 };
 use crate::request::request;
-use crate::serve::{daemon, dashboard, mcp};
+use crate::serve::{daemon, mcp};
 use langspan::cli::doctor::{doctor, restore as doctor_restore};
 use langspan::cli::options::no_unused_options;
 use langspan::cli::setup::{Mode, guidance, hooks, hosts_report, setup, user_install};
@@ -29,6 +29,19 @@ fn run_live(
         return Err("Use langspan in a terminal or langspan status --json for a snapshot.".into());
     }
     langspan::cli::live::run(state_dir)
+}
+
+fn retired_dashboard(
+    mut options: std::collections::BTreeMap<String, String>,
+    json: bool,
+) -> Result<u8, langspan::Error> {
+    options.remove("--open");
+    no_unused_options(&options)?;
+    if json {
+        return Err("--json is not valid for `dashboard`; use `langspan status --json` or `langspan watch --ndjson`".into());
+    }
+    println!("The browser dashboard was retired; run `langspan` for the terminal view.");
+    Ok(0)
 }
 
 fn run_doctor(
@@ -282,7 +295,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         }
         ["live"] => run_live(&state_dir, &options, json),
         ["swarm", rest @ ..] => swarm::run(&state_dir, rest, &mut options, json),
-        ["dashboard"] => dashboard(state_dir, options, json).await,
+        ["dashboard"] => retired_dashboard(options, json),
         ["daemon"] => daemon(state_dir, &options).await,
         ["mcp"] => mcp(state_dir, options).await,
         ["review", rest @ ..] if command.is_empty() => {

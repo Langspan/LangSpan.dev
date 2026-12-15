@@ -451,14 +451,14 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 ### Web dashboard
 
-`web-dashboard`: The HTTP server and browser dashboard are retired; `langspan dashboard` points to `langspan` in the terminal, and scripts use `langspan status --json`, `langspan watch --ndjson`, or MCP `langspan_events`.
+`web-dashboard`: The retired dashboard command points to the terminal. Scripts read snapshots with `langspan status --json` and events with `langspan watch --ndjson` or MCP `langspan_events`.
 
 - **Status:** released
 - **Where you meet it:** `langspan dashboard`
-- **Code:** `src/dashboard.rs`, `src/cli/serve.rs`
+- **Code:** `src/cli/run.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md](usage/the-live-dashboard.md)
-- **Tests:** `tests/cli_golden.rs`, `tests/status_line.rs`
-- **Verify:** langspan dashboard prints a pointer to langspan and exits 0
+- **Tests:** `tests/cli.rs`, `tests/status_line.rs`, `tests/mcp.rs`
+- **Verify:** langspan dashboard prints a pointer to langspan and rejects --listen
 
 ### Status and workspaces
 
