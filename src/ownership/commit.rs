@@ -42,6 +42,7 @@ use crate::regions::line_keys::line_keys;
 pub mod git_hook {
     pub use crate::ownership::git_hook::{HOLD_EXIT, Verdict, install, pre_commit, remove};
 }
+pub use super::check_mine::check_mine;
 use super::commit_mine::git_in;
 pub use super::commit_mine::{Left, MineReport, Refusal, commit_mine, running_session};
 pub(crate) use super::commit_mine::{mine_reflog, mine_session_from_reflog};

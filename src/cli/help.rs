@@ -29,7 +29,7 @@ Usage: langspan --help
                                  each still answers when called. --accept-push on lets
                                  a message sent with --now reach the Claude Code
                                  session at once, through its channel
-  setup --interactive              Open the keyboard-driven setup guide
+  setup --interactive              Print how to open onboarding in the TUI
   wcp                            Negotiate WCP over stdio with the running coordinator
   live                           Open Progress and Map, as with langspan with no command.
                                  Use swarm view for the swarm control pane.
@@ -120,6 +120,11 @@ Usage: langspan --help
                                  Run a command and record its result for the exact
                                  working tree it ran on
   check status WORKSPACE         Which recorded results apply to the tree as it is now
+  check --mine [--session ID] [--root DIR] -- COMMAND...
+                                 Run COMMAND against HEAD plus only this session's
+                                 uncommitted lines, in a temporary tree, and leave
+                                 this checkout as it is. Its exit code is COMMAND's.
+                                 CARGO_TARGET_DIR is the one this process was given
   review [--since REV] [--to REV] [--root DIR] [--workspace ID]
                                  Read-only local comparison between a reviewed revision
                                  (default: the last review handoff) and the current

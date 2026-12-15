@@ -175,3 +175,5 @@ in the feature map and setup guide. `langspan live` remains a command alias. The
 browser dashboard keeps its own entry point. Revisit when a real terminal opens a
 different screen or the supported alias changes.
 [ADR 0063](0063-start-a-crew-from-langspan.md)
+
+**Amended 14 December 2026.** Bare `langspan` opens the TUI with onboarding on first run. For at least one release train, `langspan setup --interactive` prints that entry point and exits successfully. Plain `langspan setup` continues to preview and apply its plan.

@@ -20,13 +20,15 @@ Usage: gate-checks github-drift [--settings FILE] [--observed FILE] [--dump]
 Exit status: 0 no drift, 1 drift, 2 the state couldn't be read.
 ";
 
-const REPO_FIELDS: [&str; 12] = [
+const REPO_FIELDS: [&str; 14] = [
     "visibility",
     "default_branch",
     "allow_squash_merge",
     "allow_merge_commit",
     "allow_rebase_merge",
     "allow_auto_merge",
+    "squash_merge_commit_title",
+    "squash_merge_commit_message",
     "delete_branch_on_merge",
     "web_commit_signoff_required",
     "has_issues",
