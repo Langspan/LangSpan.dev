@@ -143,12 +143,11 @@ impl View {
                 let cursor = if i == selected { "›" } else { " " };
                 rows.push(format!("{cursor} {role}: {name}"));
             }
+            rows.push(String::from("How far: until checks pass"));
+            rows.push(String::from("Mode: Your settings"));
             notices.extend(crate::swarm::lead_notice(&choice.lead));
             rows.extend(notices.into_iter().map(str::to_owned));
-            format!(
-                "{}\n\nHow far: until checks pass\nMode: Your settings",
-                rows.join("\n")
-            )
+            rows.join("\n")
         });
         frame.render_widget(Clear, body);
         frame.render_widget(
