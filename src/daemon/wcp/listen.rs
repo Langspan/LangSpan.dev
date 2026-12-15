@@ -583,4 +583,109 @@ mod tests {
         assert!(super::keep_reading_after_stdin_eof(true));
         assert!(!super::keep_reading_after_stdin_eof(false));
     }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn proxy_backpressures_stdin_and_drains_daemon_replies_when_sequencer_is_full() {
+        use std::os::unix::fs::PermissionsExt;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let state = std::path::PathBuf::from(format!("/tmp/ls-wcp-bp-{}-{stamp}", std::process::id()));
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let sock_path = state.join("daemon.sock");
+        let listener = tokio::net::UnixListener::bind(&sock_path).unwrap();
+        std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+
+        let (saw_req_tx, saw_req_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let daemon = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let (read, mut write) = stream.split();
+            let mut reader = BufReader::new(read);
+            let mut line = String::new();
+            reader.read_line(&mut line).await.unwrap();
+            let _ = saw_req_tx.send(());
+            let _ = release_rx.await;
+            let reply = r#"{"jsonrpc":"2.0","id":1,"result":{"structured":{},"summary":"ok","door":"two-way"}}"#;
+            write.write_all(format!("{reply}\n").as_bytes()).await.unwrap();
+            write.flush().await.unwrap();
+        });
+
+        let (mut stdin_writer, stdin_reader) = tokio::io::duplex(256);
+        let (stdout_writer, stdout_reader) = tokio::io::duplex(65_536);
+        let proxy_state = state.clone();
+        let proxy_task = tokio::spawn(async move {
+            super::proxy(&proxy_state, BufReader::new(stdin_reader), stdout_writer).await
+        });
+
+        let stdout_task = tokio::spawn(async move {
+            let mut reader = BufReader::new(stdout_reader);
+            let mut lines = Vec::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).await.unwrap() == 0 {
+                    break;
+                }
+                lines.push(line);
+            }
+            lines
+        });
+
+        stdin_writer
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"sessions/list\",\"params\":{}}\n")
+            .await
+            .unwrap();
+        stdin_writer.flush().await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), saw_req_rx)
+            .await
+            .unwrap()
+            .unwrap();
+
+        let local_count = QUEUE_FRAMES * 2 + 128;
+        let bad_line = format!("{{bad-{}\n", "x".repeat(48));
+        let mut feeder = tokio::spawn(async move {
+            for _ in 0..local_count {
+                stdin_writer.write_all(bad_line.as_bytes()).await.unwrap();
+            }
+            stdin_writer.flush().await.unwrap();
+            drop(stdin_writer);
+        });
+
+        let stalled = tokio::time::timeout(std::time::Duration::from_millis(200), &mut feeder)
+            .await
+            .is_err();
+        assert!(
+            stalled,
+            "stdin was not backpressured while sequencer was full behind a pending daemon reply"
+        );
+
+        let _ = release_tx.send(());
+        tokio::time::timeout(std::time::Duration::from_secs(5), feeder)
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), proxy_task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        daemon.await.unwrap();
+        let lines = tokio::time::timeout(std::time::Duration::from_secs(5), stdout_task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(lines.len(), local_count + 1);
+        let first: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
+        assert_eq!(first["id"], serde_json::json!(1));
+        for line in &lines[1..] {
+            let parsed: serde_json::Value = serde_json::from_str(line).unwrap();
+            assert_eq!(parsed["error"]["code"], serde_json::json!(-32700));
+        }
+        let _ = std::fs::remove_dir_all(&state);
+    }
 }

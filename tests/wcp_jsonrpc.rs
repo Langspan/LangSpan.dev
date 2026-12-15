@@ -1218,6 +1218,24 @@ fn a_full_subscription_pool_keeps_sibling_replies_quiet() {
         Err(_) => 0,
     };
     assert!(read == 0 || !line.contains("notifications/event"), "{line}");
+    let admitted = held.last().unwrap();
+    let mut admitted_reader = BufReader::new(admitted.try_clone().unwrap());
+    let mut saw_later = false;
+    for _ in 0..8 {
+        let mut event_line = String::new();
+        let bytes = admitted_reader.read_line(&mut event_line).unwrap();
+        assert!(bytes > 0, "admitted subscriber closed before later event");
+        let notif: Value = serde_json::from_str(&event_line).unwrap();
+        assert_eq!(notif["method"], json!("notifications/event"), "{notif}");
+        assert!(notif.get("id").is_none(), "{notif}");
+        if notif["params"]["structured"]["event"]["type"] == "session_registered"
+            && notif["params"]["structured"]["event"]["session"]["session_id"] == "later"
+        {
+            saw_later = true;
+            break;
+        }
+    }
+    assert!(saw_later, "admitted subscriber missed later event");
     drop(held);
 }
 
@@ -1363,6 +1381,229 @@ fn a_batch_over_64kib_keeps_each_call_id_and_replay_meta() {
         }),
     );
     assert_eq!(again["result"]["replayed"], json!(true), "{again}");
+}
+
+#[test]
+fn an_oversized_initialize_batch_is_refused_before_partial_execution() {
+    let mut daemon = WcpDaemon::new("ls-wcp-init-batch");
+    daemon.start(&[]);
+    let make_batch = |count: usize| -> Value {
+        Value::Array(
+            (0..count)
+                .map(|index| {
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": index,
+                        "method": "wcp/initialize",
+                        "params": {"protocolVersion": "0.1"}
+                    })
+                })
+                .collect(),
+        )
+    };
+    let fitting = ipc_batch(&daemon.state_dir(), &make_batch(352));
+    let items = fitting
+        .as_array()
+        .unwrap_or_else(|| panic!("expected array for 352 initialize calls: {fitting}"));
+    assert_eq!(items.len(), 352, "{fitting}");
+    for (index, item) in items.iter().enumerate() {
+        assert_eq!(item["id"], json!(index), "{item}");
+        assert!(
+            item.get("result").is_some() || item["error"]["code"] == -32002,
+            "{item}"
+        );
+    }
+
+    let first_over = ipc_batch(&daemon.state_dir(), &make_batch(353));
+    assert_eq!(first_over["id"], Value::Null, "{first_over}");
+    assert_eq!(first_over["error"]["code"], json!(-32002), "{first_over}");
+    assert_eq!(
+        first_over["error"]["message"],
+        json!("BUDGET_EXCEEDED"),
+        "{first_over}"
+    );
+
+    let mut child = spawn_wcp(&daemon.state_dir());
+    let batch_400 = make_batch(400);
+    let line = format!("{batch_400}\n");
+    assert!(line.len() <= langspan::protocol::MAX_FRAME_BYTES);
+    {
+        let mut stdin = child.child().stdin.take().unwrap();
+        stdin.write_all(line.as_bytes()).unwrap();
+        stdin.flush().unwrap();
+    }
+    let output = child.wait_with_output();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 1, "{stdout}");
+    let reply: Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(reply["id"], Value::Null, "{reply}");
+    assert_eq!(reply["error"]["code"], json!(-32002), "{reply}");
+    assert_eq!(reply["error"]["message"], json!("BUDGET_EXCEEDED"), "{reply}");
+}
+
+#[test]
+fn an_oversized_mutation_batch_executes_nothing() {
+    let mut daemon = WcpDaemon::new("ls-wcp-mut-batch");
+    daemon.start(&[]);
+    register_workspace(&daemon);
+    for (count, prefix) in [(291usize, "a"), (320usize, "b")] {
+        let requests = Value::Array(
+            (0..count)
+                .map(|index| {
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": index,
+                        "method": "sessions/register",
+                        "params": {
+                            "session_id": format!("{prefix}{index:03}"),
+                            "workspace_id": "w",
+                            "request_id": format!("{prefix}{index:03}")
+                        }
+                    })
+                })
+                .collect(),
+        );
+        let reply = ipc_batch(&daemon.state_dir(), &requests);
+        assert_eq!(reply["id"], Value::Null, "{reply}");
+        assert_eq!(reply["error"]["code"], json!(-32002), "{reply}");
+        assert_eq!(reply["error"]["message"], json!("BUDGET_EXCEEDED"), "{reply}");
+    }
+    let listed = ipc_rpc(
+        &daemon.state_dir(),
+        &json!({"jsonrpc":"2.0","id":"list","method":"sessions/list","params":{}}),
+    );
+    let sessions = listed["result"]["structured"]["sessions"]
+        .as_array()
+        .unwrap();
+    assert!(sessions.is_empty(), "oversized batch mutated state: {listed}");
+}
+
+#[test]
+fn stdio_batch_transport_errors_keep_every_accepted_id_and_budget_oversized_batches() {
+    let root = support::scratch_dir("ls-wcp-stdio-batch");
+    let state = root.join("state");
+    support::private_dir(&state);
+    let make_snapshots = |count: usize| -> Value {
+        Value::Array(
+            (0..count)
+                .map(|index| {
+                    json!({
+                        "jsonrpc": "2.0",
+                        "id": index,
+                        "method": "state/snapshot",
+                        "params": {}
+                    })
+                })
+                .collect(),
+        )
+    };
+
+    let mut stopped_over = spawn_wcp(&state);
+    let batch_400 = make_snapshots(400);
+    {
+        let mut stdin = stopped_over.child().stdin.take().unwrap();
+        writeln!(stdin, "{batch_400}").unwrap();
+        stdin.flush().unwrap();
+    }
+    let out_over = stopped_over.wait_with_output();
+    assert!(out_over.status.success());
+    let over_reply: Value =
+        serde_json::from_str(String::from_utf8(out_over.stdout).unwrap().trim()).unwrap();
+    assert_eq!(over_reply["id"], Value::Null, "{over_reply}");
+    assert_eq!(over_reply["error"]["code"], json!(-32002), "{over_reply}");
+    assert_eq!(
+        over_reply["error"]["message"],
+        json!("BUDGET_EXCEEDED"),
+        "{over_reply}"
+    );
+
+    let mut stopped_fit = spawn_wcp(&state);
+    let batch_250 = make_snapshots(250);
+    {
+        let mut stdin = stopped_fit.child().stdin.take().unwrap();
+        writeln!(stdin, "{batch_250}").unwrap();
+        stdin.flush().unwrap();
+    }
+    let out_fit = stopped_fit.wait_with_output();
+    assert!(out_fit.status.success());
+    assert!(out_fit.stdout.len() <= langspan::protocol::MAX_FRAME_BYTES);
+    let fit_reply: Value =
+        serde_json::from_str(String::from_utf8(out_fit.stdout).unwrap().trim()).unwrap();
+    let fit_items = fit_reply
+        .as_array()
+        .unwrap_or_else(|| panic!("expected array: {fit_reply}"));
+    assert_eq!(fit_items.len(), 250, "{fit_reply}");
+    for (index, item) in fit_items.iter().enumerate() {
+        assert_eq!(item["id"], json!(index), "{item}");
+        assert_eq!(item["error"]["code"], json!(-32603), "{item}");
+    }
+
+    let listener = UnixListener::bind(state.join("daemon.sock")).unwrap();
+    fs::set_permissions(state.join("daemon.sock"), fs::Permissions::from_mode(0o600)).unwrap();
+    let server = std::thread::spawn(move || {
+        let (sock, _) = listener.accept().unwrap();
+        sock.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut line = String::new();
+        let _ = BufReader::new(sock).read_line(&mut line);
+        line
+    });
+    let mut lost_child = spawn_wcp(&state);
+    {
+        let mut stdin = lost_child.child().stdin.take().unwrap();
+        writeln!(stdin, "{batch_250}").unwrap();
+        stdin.flush().unwrap();
+    }
+    let out_lost = lost_child.wait_with_output();
+    assert!(out_lost.status.success());
+    assert!(out_lost.stdout.len() <= langspan::protocol::MAX_FRAME_BYTES);
+    let lost_reply: Value =
+        serde_json::from_str(String::from_utf8(out_lost.stdout).unwrap().trim()).unwrap();
+    let lost_items = lost_reply
+        .as_array()
+        .unwrap_or_else(|| panic!("expected array: {lost_reply}"));
+    assert_eq!(lost_items.len(), 250, "{lost_reply}");
+    for (index, item) in lost_items.iter().enumerate() {
+        assert_eq!(item["id"], json!(index), "{item}");
+        assert_eq!(item["error"]["code"], json!(-32603), "{item}");
+    }
+    assert!(!server.join().unwrap().is_empty());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn piped_stdio_replies_invalid_request_to_idless_invalid_object() {
+    let mut daemon = WcpDaemon::new("ls-wcp-idless");
+    daemon.start(&[]);
+    for bad in [
+        r#"{"jsonrpc":"2.0"}"#,
+        r#"{"jsonrpc":"1.0","method":"sessions/list"}"#,
+    ] {
+        let mut child = spawn_wcp(&daemon.state_dir());
+        {
+            let mut stdin = child.child().stdin.take().unwrap();
+            writeln!(stdin, "{bad}").unwrap();
+            stdin.flush().unwrap();
+        }
+        let output = child.wait_with_output();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let lines: Vec<&str> = stdout.lines().collect();
+        assert_eq!(lines.len(), 1, "input {bad} gave stdout `{stdout}`");
+        let reply: Value = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(reply["id"], Value::Null, "{reply}");
+        assert_eq!(reply["error"]["code"], json!(-32600), "{reply}");
+        assert_eq!(reply["error"]["message"], json!("INVALID_REQUEST"), "{reply}");
+    }
 }
 
 fn ipc_batch(state_dir: &Path, request: &Value) -> Value {
