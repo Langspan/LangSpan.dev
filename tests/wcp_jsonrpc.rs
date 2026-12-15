@@ -1509,7 +1509,6 @@ fn standalone_snapshot_reserves_an_addressable_reply_before_dispatch() {
         assert!(out.status.success());
         serde_json::from_slice(&out.stdout).unwrap()
     };
-    // The snapshot reservation needs 261 bytes besides the string ID, including LF.
     let fits = snapshot(65_275);
     let reply = stopped(&fits);
     assert_eq!(reply["error"]["code"], -32603);
