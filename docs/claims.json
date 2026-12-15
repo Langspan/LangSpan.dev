@@ -87,5 +87,13 @@
     "reproduce": "cargo nextest run -p langspan --test public_claims -E 'test(readme_wcp_link_names_the_protocol)'",
     "values": {},
     "note": "Isolated test that docs/wcp.md names the Workspace Coordination Protocol. Empty values add no figure. Evidence stays on the 29 November record, which did not measure this sentence, because that is the results file the claims check can read. The reproduce command is in that record's README."
+  },
+  {
+    "id": "readme-story-recording",
+    "sentence": "Recorded terminal, scripted session: one agent waits for a file; another pauses on a breaking change, then both resume.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "cargo nextest run -p langspan --test tui_matrix -E 'test(the_committed_recording_matches_the_story) | test(record_demo) | test(story_conflict_beats_show_their_banner_on_the_map)'",
+    "values": {},
+    "note": "The recording replays frames drawn by the terminal screen's own renderer (tui::shell::render) from the scripted story in src/tui/demo.rs; vhs renders docs/assets/recordings/story.tape. It is a scripted session, not a live run. The breaking-change beat relies on semantic blocking being on by default (task E07c), so this entry ships only after E07c's test proves it. Empty values add no figure. Evidence stays on the 29 November record because that is the results file the claims check can read."
   }
 ]
