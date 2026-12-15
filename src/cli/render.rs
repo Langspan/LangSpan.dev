@@ -635,7 +635,7 @@ pub fn print_human(response: &Response, state_dir: &std::path::Path) -> Result<(
             utc(count.to_ms)
         ),
         o @ (Outcome::Usage { .. } | Outcome::UsageRecorded { .. }) => usage::print(o, state_dir)?,
-        Outcome::StateSummary { summary } => {
+        Outcome::StateSummary { summary, .. } => {
             writeln!(std::io::stdout().lock(), "{} working", summary.total)?
         }
         Outcome::StatusLine { line } => println!("{}", line.text()),

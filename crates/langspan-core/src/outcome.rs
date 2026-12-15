@@ -16,7 +16,7 @@ use crate::{
     SemanticEdge, SentPublication, Session, SessionLiveness, ShownMessage, StaleFile, StaleKey,
     State, StatusLine, StatusRecord, StatusSummary, SymbolPath, SymbolRef, Today, TrailView, Turn,
     Workspace, WorkspaceEnding, WorkspaceGit, WorkspaceKept, WorkspaceSummary, WriteCheck,
-    WrittenLines, is_false, is_zero,
+    WrittenLines, is_false, is_zero, is_zero_u64,
 };
 use crate::{LedgerTask, Swarm, SwarmReservation, SwarmWaitingMember, WakeWorkspace};
 
@@ -504,6 +504,8 @@ pub enum Outcome {
     },
     StateSummary {
         summary: crate::StateSummary,
+        #[serde(default, skip_serializing_if = "is_zero_u64")]
+        head_seq: u64,
     },
     Today {
         today: Today,
