@@ -16,6 +16,8 @@ use std::{
 mod semantic;
 #[path = "daemon/slow_reads.rs"]
 mod slow_reads;
+#[path = "daemon/wcp.rs"]
+mod wcp;
 
 struct Fixture {
     root: PathBuf,

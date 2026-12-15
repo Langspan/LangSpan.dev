@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 #[path = "swarms/add.rs"]
 mod add_tests;
 
+#[path = "swarms/headless.rs"]
+mod headless;
+
 #[path = "swarms/join_observation.rs"]
 mod join_observation;
 

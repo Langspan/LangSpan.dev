@@ -12,10 +12,10 @@
           "status": "on trunk",
           "summary": "Inspect sessions, claim and release paths, and read the checks recorded for a commit tree.",
           "where": ["`langspan session list` and `langspan session show`", "`langspan claim` and `langspan release`", "`langspan gate status`"],
-          "commands": ["claim", "release", "gate"],
-          "modules": ["src/cli/wcp.rs", "src/cli/request.rs"],
+          "commands": ["claim", "release", "gate", "wcp"],
+          "modules": ["src/cli/wcp.rs", "src/cli/request.rs", "src/daemon/wcp.rs"],
           "docs": ["docs/reference/cli.md#wcp-commands"],
-          "tests": ["tests/cli_transcript/wcp_verbs.rs"],
+          "tests": ["tests/cli_transcript/wcp_verbs.rs", "tests/daemon/wcp.rs"],
           "verify": "cargo nextest run --test cli_transcript -E 'test(wcp_verbs::)'"
         },
         {
