@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workspace Coordination Protocol 0.1",
+  "oneOf": [
+    {"$ref":"#/$defs/request"},
+    {"$ref":"#/$defs/notification"},
+    {"$ref":"#/$defs/success"},
+    {"$ref":"#/$defs/failure"}
+  ],
+  "$defs": {
+    "id": {"type":["string","number","null"]},
+    "discovery": {
+      "type": "object",
+      "properties": {
+        "protocolVersion": {"type":"string","enum":["0.1"]},
+        "capabilities": {
+          "type": "object",
+          "properties": {
+            "leases": {
+              "type": "object",
+              "properties": {
+                "file": {"type":"string","enum":["built","planned"]},
+                "task": {"type":"string","enum":["planned"]},
+                "build": {"type":"string","enum":["planned"]}
+              },
+              "required": ["file","task","build"]
+            },
+            "handoffs": {"type":"string","enum":["built","planned"]},
+            "gates": {"type":"string","enum":["built","planned"]},
+            "events": {"type":"string","enum":["built","planned"]},
+            "skills": {"type":"string","enum":["built","planned"]},
+            "conflicts": {
+              "type": "object",
+              "properties": {
+                "semantic": {
+                  "type": "object",
+                  "properties": {
+                    "maxHops": {"type":"integer","minimum":1,"maximum":1},
+                    "mode": {"type":"string","enum":["block"]}
+                  },
+                  "required": ["maxHops","mode"]
+                }
+              }
+            }
+          },
+          "required": ["leases","handoffs","gates","events","skills","conflicts"]
+        }
+      },
+      "required": ["protocolVersion","capabilities"]
+    },
+    "request": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {"const":"2.0"},
+        "id": {"$ref":"#/$defs/id"},
+        "method": {"const":"wcp/initialize"},
+        "params": {
+          "type": "object",
+          "properties": {"protocolVersion":{"type":"string"}},
+          "required": ["protocolVersion"]
+        }
+      },
+      "required": ["jsonrpc","id","method","params"]
+    },
+    "notification": {
+      "type": "object",
+      "properties": {"jsonrpc":{"const":"2.0"},"method":{"type":"string"}},
+      "required": ["jsonrpc","method"],
+      "not": {"required":["id"]}
+    },
+    "success": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {"const":"2.0"},
+        "id": {"$ref":"#/$defs/id"},
+        "result": {
+          "type": "object",
+          "properties": {
+            "structured": {"$ref":"#/$defs/discovery"},
+            "summary": {"type":"string","minLength":1,"maxLength":512},
+            "door": {"const":"two-way"}
+          },
+          "required": ["structured","summary","door"]
+        }
+      },
+      "required": ["jsonrpc","id","result"],
+      "not": {"required":["error"]}
+    },
+    "errorData": {
+      "type": "object",
+      "properties": {
+        "summary": {"type":"string","minLength":1,"maxLength":512},
+        "door": {"const":"two-way"},
+        "structured": {"type":"object"}
+      },
+      "required": ["structured","summary","door"]
+    },
+    "failure": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {"const":"2.0"},
+        "id": {"$ref":"#/$defs/id"},
+        "error": {
+          "type": "object",
+          "required": ["code","message","data"],
+          "properties": {"data":{"$ref":"#/$defs/errorData"}},
+          "oneOf": [
+            {"properties":{"code":{"const":-32700},"message":{"const":"PARSE_ERROR"}}},
+            {"properties":{"code":{"const":-32600},"message":{"const":"INVALID_REQUEST"}}},
+            {"properties":{"code":{"const":-32601},"message":{"const":"METHOD_NOT_FOUND"}}},
+            {"properties":{"code":{"const":-32602},"message":{"const":"INVALID_PARAMS"}}},
+            {"properties":{"code":{"const":-32603},"message":{"const":"INTERNAL_ERROR"}}},
+            {"properties":{"code":{"const":-32004},"message":{"const":"UNSUPPORTED_VERSION"}}}
+          ],
+          "if": {"properties":{"code":{"const":-32004}}},
+          "then": {
+            "properties": {"data":{"properties":{"structured":{
+              "required":["protocolVersion"],"properties":{"protocolVersion":{"const":"0.1"}}
+            }}}}
+          },
+          "else": {"properties":{"data":{"properties":{"structured":{"maxProperties":0}}}}}
+        }
+      },
+      "required": ["jsonrpc","id","error"],
+      "not": {"required":["result"]}
+    }
+  }
+}

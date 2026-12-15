@@ -31,6 +31,8 @@ impl Swarm {
         if reason == Some(SwarmExitReason::ServerGone) && self.terminal.is_none() {
             return Err(invalid("Server loss requires a recorded terminal."));
         }
+        let release_tasks =
+            self.headless && self.running() && reason == Some(SwarmExitReason::SessionEnded);
         let member = self.member(name)?;
         if reason == Some(SwarmExitReason::SessionEnded)
             && (member.state == SwarmMemberState::Exited
@@ -49,6 +51,10 @@ impl Swarm {
         member.state = SwarmMemberState::Exited;
         member.exit_reason = reason;
         member.waiting = None;
+        if release_tasks {
+            let owner = member.reservation.session_id.clone();
+            self.release_tasks(&owner);
+        }
         if notify_lead && self.running() {
             let key = self.notice(format!("{name} left the swarm: its session ended."));
             self.session_exit_notices.insert(name.into(), key);
@@ -90,13 +96,7 @@ impl Swarm {
         if !self.running() {
             return Ok(());
         }
-        let mut released = 0;
-        for task in &mut self.ledger {
-            if task.owner.as_deref() == Some(&owner) && task.release("owner left the swarm") {
-                released += 1;
-            }
-        }
-        let tasks = match released {
+        let tasks = match self.release_tasks(&owner) {
             0 => String::new(),
             1 => " Its claimed task is open again.".into(),
             n => format!(" Its {n} claimed tasks are open again."),
@@ -110,6 +110,16 @@ impl Swarm {
             self.notice(text);
         }
         Ok(())
+    }
+
+    fn release_tasks(&mut self, owner: &str) -> usize {
+        let mut released = 0;
+        for task in &mut self.ledger {
+            if task.owner.as_deref() == Some(owner) && task.release("owner left the swarm") {
+                released += 1;
+            }
+        }
+        released
     }
 
     pub(super) fn notice(&mut self, text: String) -> u64 {
