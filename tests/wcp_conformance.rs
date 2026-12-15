@@ -526,7 +526,7 @@ fn wcp_error_codes_cover_jsonrpc_and_protocol_failures() {
     ]);
     assert_eq!(replies.len(), 5, "{replies:?}");
     assert_rpc_error(&replies[0], Value::Null, -32700, "PARSE_ERROR");
-    assert_rpc_error(&replies[1], Value::Null, -32600, "INVALID_REQUEST");
+    assert_rpc_error(&replies[1], json!(1), -32600, "INVALID_REQUEST");
     assert_rpc_error(&replies[2], json!(2), -32601, "METHOD_NOT_FOUND");
     assert_rpc_error(&replies[3], json!(3), -32602, "INVALID_PARAMS");
     assert_rpc_error(&replies[4], json!(4), -32004, "UNSUPPORTED_VERSION");
