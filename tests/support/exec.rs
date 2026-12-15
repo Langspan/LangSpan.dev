@@ -166,10 +166,7 @@ pub fn gate_checks() -> &'static std::path::Path {
         let output = std::process::Command::new("bash")
             .arg(root.join("scripts/gate-checks.sh"))
             .arg("--binary")
-            .env(
-                "LANGSPAN_GATE_CHECKS_CACHE",
-                std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks"),
-            )
+            .env("LANGSPAN_GATE_CHECKS_CACHE", gate_checks_cache())
             .current_dir(root)
             .output()
             .expect("run scripts/gate-checks.sh");
@@ -180,6 +177,15 @@ pub fn gate_checks() -> &'static std::path::Path {
         );
         std::path::PathBuf::from(String::from_utf8_lossy(&output.stdout).trim())
     })
+}
+
+pub fn gate_checks_cache() -> std::path::PathBuf {
+    std::env::var_os("LANGSPAN_GATE_CHECKS_CACHE")
+        .filter(|cache| !cache.is_empty())
+        .map_or_else(
+            || std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("gate-checks"),
+            std::path::PathBuf::from,
+        )
 }
 
 pub fn gate_checks_command(subcommand: &str) -> std::process::Command {
