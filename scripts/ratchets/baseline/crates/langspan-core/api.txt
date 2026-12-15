@@ -671,6 +671,7 @@ validate_standing_decision
 validate_tag
 validate_tags
 was_outlined
+wcp_discovery
 write_check
 write_check_noticed
 write_check_request

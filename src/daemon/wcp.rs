@@ -8,28 +8,6 @@ use std::{
 
 const VERSION: &str = "0.1";
 
-fn support(available: bool) -> &'static str {
-    if available { "built" } else { "planned" }
-}
-
-fn capabilities(semantic_blocking: bool) -> Value {
-    let tools = crate::hosts::tool_names::TOOL_NAMES;
-    let files = tools.contains(&"langspan_admit") && tools.contains(&"langspan_complete");
-    let conflicts = if semantic_blocking {
-        json!({"semantic":{"maxHops":1,"mode":"block"}})
-    } else {
-        json!({})
-    };
-    json!({
-        "leases":{"file":support(files),"task":"planned","build":"planned"},
-        "handoffs":support(tools.contains(&"langspan_handoff")),
-        "gates":support(tools.contains(&"langspan_integrate_check")),
-        "events":support(tools.contains(&"langspan_events")),
-        "skills":support(!crate::hosts::SKILL_SOURCE.trim().is_empty()),
-        "conflicts":conflicts
-    })
-}
-
 fn payload(structured: Value, summary: &'static str) -> Value {
     json!({"structured":structured,"summary":summary,"door":"two-way"})
 }
@@ -82,7 +60,11 @@ pub(super) fn answer(frame: &Value, semantic_blocking: bool) -> Vec<u8> {
                 payload(json!({}), "Supply protocolVersion as a string."),
             ),
             Some(VERSION) => json!({"jsonrpc":"2.0","id":id,"result":payload(
-                json!({"protocolVersion":VERSION,"capabilities":capabilities(semantic_blocking)}),
+                json!(langspan_core::wcp_discovery(
+                    crate::hosts::tool_names::TOOL_NAMES,
+                    !crate::hosts::SKILL_SOURCE.trim().is_empty(),
+                    semantic_blocking,
+                )),
                 "The coordinator supports WCP 0.1.")}),
             Some(_) => error(
                 id,
