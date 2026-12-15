@@ -1,14 +1,14 @@
 //! `langspan install`, `uninstall`, `hooks`, `guidance`, `hosts` and `setup`: the user-level and project installs, and the coordinator's login service.
 
 mod brand;
-mod dashboard_offer;
 mod front;
 pub(crate) use front::open_live;
 mod grok_flag;
 pub mod guide;
 mod hermes_guide;
 mod inline;
-use dashboard_offer::{offer_dashboard, offer_live};
+mod live_offer;
+use live_offer::offer_live;
 mod plan;
 
 use super::doctor::doctor;

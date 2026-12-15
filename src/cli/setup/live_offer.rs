@@ -1,5 +1,4 @@
-//! Hand an approved interactive session to the existing local dashboard.
-use super::{UserHome, brand};
+use super::brand;
 use std::io::{BufRead, IsTerminal, Read, Write};
 use std::path::Path;
 
@@ -26,17 +25,4 @@ pub(super) fn offer_live(state: &Path) -> Result<(), crate::Error> {
         crate::cli::live::dashboard(state)?;
     }
     Ok(())
-}
-
-pub(super) fn offer_dashboard(home: &UserHome, state: &Path) -> Result<(), crate::Error> {
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        return Ok(());
-    }
-    brand::heading("Live dashboard");
-    println!("Watch agent sessions and file edits in your browser.");
-    println!("Keep this terminal open while watching. Ctrl-C stops the dashboard.");
-    if !confirm("Open the local dashboard now? [y/N] ")? {
-        return Ok(());
-    }
-    crate::process::terminal::open_dashboard(state, home.explicit().then_some(home.home.as_path()))
 }

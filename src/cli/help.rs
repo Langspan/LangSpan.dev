@@ -59,27 +59,8 @@ Usage: langspan --help
                                  Return a task to open as the lead
   task list --session SESSION [--after TASK]
                                  List the swarm's tasks with their state and owner
-  dashboard [--listen 127.0.0.1:7311] [--open] [--allow-network] [--demo]
-            [--allow-host HOST]... [--token-file FILE]
-            [--root DIR] [--onto BRANCH] [--replay DIR]
-                                 Serve a live, read-only page of every agent on this
-                                 machine and every teammate heard from, on loopback.
-                                 Prints the URL with this run's access token; --open
-                                 also opens it in the browser. A non-loopback address
-                                 is refused without --allow-network; from a phone, use
-                                 an SSH tunnel or a VPN to this machine instead.
-                                 --allow-host HOST accepts that exact Host header
-                                 behind a private reverse proxy while keeping the
-                                 listener on loopback (repeatable). --token-file FILE
-                                 reads or creates an owner-only (0600) token file so a
-                                 saved home-screen shortcut survives restarts.
-                                 --demo serves the same page with fictional, labeled
-                                 simulated data and reads nothing from the coordinator.
-                                 The Value figures read the history of --onto (default:
-                                 origin/HEAD) in the repository at --root (default: here)
-                                 --replay DIR adds a Replay view of two benchmark run
-                                 records, one per arm, read from DIR (a benchmark
-                                 output directory, or a directory of such runs)
+  dashboard                      Prints the retirement notice for the browser dashboard.
+                                 Run `langspan live` for the terminal view.
   workspace add ID ROOT          Register a physical workspace
   workspace list [--after ID]    Every workspace: root and whether it exists, current
                                  sessions, notes, pending messages, check records,

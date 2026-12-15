@@ -14,7 +14,6 @@ use support::git;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
     path::{Path, PathBuf},
     process::{Child, Command as Process, Stdio},
     time::{Duration, Instant},
@@ -122,37 +121,10 @@ impl World {
             String::from_utf8(output.stdout).unwrap(),
         )
     }
-    /// `/api/events` from the page's own server, as parsed JSON.
     fn feed(&self) -> Value {
-        use std::io::{BufRead, BufReader, Read};
-        let mut child = Process::new(env!("CARGO_BIN_EXE_langspan"))
-            .env("LANGSPAN_AUTOSTART", "off")
-            .args(["dashboard", "--listen", "127.0.0.1:0", "--state-dir"])
-            .arg(self.base.join("state"))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        let rest = line.trim().strip_prefix("http://127.0.0.1:").expect(&line);
-        let (port, query) = rest.split_once("/?t=").unwrap();
-        let mut stream = std::net::TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
-        stream.set_read_timeout(Some(WAIT)).unwrap();
-        write!(
-            stream,
-            "GET /api/events?after=0&limit=1000 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-LangSpan-Token: {query}\r\nConnection: close\r\n\r\n"
-        )
-        .unwrap();
-        let mut reply = String::new();
-        stream.read_to_string(&mut reply).unwrap();
-        let _ = child.kill();
-        let _ = child.wait();
-        let (head, body) = reply.split_once("\r\n\r\n").unwrap();
-        assert!(head.starts_with("HTTP/1.1 200"), "{reply}");
-        serde_json::from_str(body).unwrap()
+        let (code, text) = self.cli(&["events", "--after", "0", "--limit", "1000", "--json"]);
+        assert_eq!(code, 0, "{text}");
+        serde_json::from_str(&text).unwrap()
     }
     fn hook(&self, vendor: &str, workspace: &str, event: Value) -> Run {
         self.hook_in(vendor, workspace, &self.root(workspace), event)
@@ -550,10 +522,15 @@ fn the_event_feed_serves_a_held_renames_names() {
     assert_eq!(removal.coverage, "held_rename", "{}", removal.detail);
 
     let feed = w.feed();
-    let rows: Vec<&Value> = feed["events"].as_array().unwrap().iter().collect();
+    let rows: Vec<&Value> = feed["outcome"]["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row["event"])
+        .collect();
     let held: Vec<Value> = rows
         .iter()
-        .filter(|row| row["refusal"] == "rename_held")
+        .filter(|row| row["type"] == "write_refused" && row["kind"] == "rename_held")
         .map(|row| json!([row["session_id"], row["peer_session_id"], row["renamed"]]))
         .collect();
     let file = "src/config.rs";
@@ -561,14 +538,14 @@ fn the_event_feed_serves_a_held_renames_names() {
         held,
         [
             json!(["claude-code.alice", "claude-code.bob",
-                [{"file": file, "name": "parse_config", "to": "load_config"}]]),
-            json!(["codex.carol", "claude-code.bob", [{"file": file, "name": "parse_config"}]]),
+                [{"path": file, "name": "parse_config", "to": "load_config"}]]),
+            json!(["codex.carol", "claude-code.bob", [{"path": file, "name": "parse_config"}]]),
         ],
         "{feed}"
     );
     assert!(
         rows.iter()
-            .filter(|row| row["refusal"] != "rename_held")
+            .filter(|row| !(row["type"] == "write_refused" && row["kind"] == "rename_held"))
             .all(|row| row.get("renamed").is_none())
     );
 }

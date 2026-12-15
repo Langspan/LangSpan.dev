@@ -1307,59 +1307,73 @@ impl App {
         self.poll_launch();
     }
 
-    pub fn handle_key(&mut self, key: KeyCode) -> bool {
-        if let Some(setup) = self.onboarding.as_mut() {
-            let was_approve = setup.phase == onboarding::Phase::Approve;
-            let outcome = setup.key(key);
-            let start_connecting = was_approve && setup.phase == onboarding::Phase::Connecting;
-            let chosen = if start_connecting {
-                setup.chosen_ids()
-            } else {
-                Vec::new()
-            };
-            match outcome {
-                onboarding::Outcome::Skip | onboarding::Outcome::Open => {
-                    self.onboarding = None;
-                    self.cancel_setup();
-                    self.setup_error = None;
-                    self.layout = 0;
-                }
-                onboarding::Outcome::Stay => {
-                    if start_connecting {
-                        self.start_onboarding_connect(&chosen);
-                    }
+    fn handle_onboarding_key(&mut self, key: KeyCode) {
+        let Some(setup) = self.onboarding.as_mut() else {
+            return;
+        };
+        let was_approve = setup.phase == onboarding::Phase::Approve;
+        let outcome = setup.key(key);
+        let start_connecting = was_approve && setup.phase == onboarding::Phase::Connecting;
+        let chosen = if start_connecting {
+            setup.chosen_ids()
+        } else {
+            Vec::new()
+        };
+        match outcome {
+            onboarding::Outcome::Skip | onboarding::Outcome::Open => {
+                self.onboarding = None;
+                self.cancel_setup();
+                self.setup_error = None;
+                self.layout = 0;
+            }
+            onboarding::Outcome::Stay => {
+                if start_connecting {
+                    self.start_onboarding_connect(&chosen);
                 }
             }
+        }
+    }
+
+    fn handle_new_swarm_key(&mut self, key: KeyCode) {
+        let Some(dialog) = self.new_swarm.as_mut() else {
+            return;
+        };
+        match dialog.key(key) {
+            new_swarm::Choice::Stay => {
+                if !matches!(key, KeyCode::Enter) {
+                    self.wiring.launch_error = None;
+                }
+            }
+            new_swarm::Choice::Cancel => {
+                self.new_swarm = None;
+                self.wiring.launch_error = None;
+            }
+            new_swarm::Choice::Launch => {
+                let goal = dialog.goal.trim().to_owned();
+                let agents: Vec<(usize, u8)> = dialog
+                    .agents
+                    .iter()
+                    .copied()
+                    .filter(|(_, count)| *count > 0)
+                    .collect();
+                if let Err(error) = validate_launch(&agents) {
+                    self.wiring.launch_error = Some(first_line(&error.to_string()));
+                    return;
+                }
+                self.wiring.launch_error = None;
+                self.new_swarm = None;
+                self.submit_launch(SwarmLaunch { goal, agents });
+            }
+        }
+    }
+
+    pub fn handle_key(&mut self, key: KeyCode) -> bool {
+        if self.onboarding.is_some() {
+            self.handle_onboarding_key(key);
             return false;
         }
-        if let Some(dialog) = self.new_swarm.as_mut() {
-            match dialog.key(key) {
-                new_swarm::Choice::Stay => {
-                    if !matches!(key, KeyCode::Enter) {
-                        self.wiring.launch_error = None;
-                    }
-                }
-                new_swarm::Choice::Cancel => {
-                    self.new_swarm = None;
-                    self.wiring.launch_error = None;
-                }
-                new_swarm::Choice::Launch => {
-                    let goal = dialog.goal.trim().to_owned();
-                    let agents: Vec<(usize, u8)> = dialog
-                        .agents
-                        .iter()
-                        .copied()
-                        .filter(|(_, count)| *count > 0)
-                        .collect();
-                    if let Err(error) = validate_launch(&agents) {
-                        self.wiring.launch_error = Some(first_line(&error.to_string()));
-                        return false;
-                    }
-                    self.wiring.launch_error = None;
-                    self.new_swarm = None;
-                    self.submit_launch(SwarmLaunch { goal, agents });
-                }
-            }
+        if self.new_swarm.is_some() {
+            self.handle_new_swarm_key(key);
             return false;
         }
         if self.preview {
