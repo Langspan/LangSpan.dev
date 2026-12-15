@@ -35,7 +35,7 @@
                 "semantic": {
                   "type": "object",
                   "properties": {
-                    "maxHops": {"type":"integer","format":"uint8","minimum":1,"maximum":1},
+                    "maxHops": {"type":"integer","minimum":1,"maximum":1},
                     "mode": {"type":"string","enum":["block"]}
                   },
                   "required": ["maxHops","mode"]
