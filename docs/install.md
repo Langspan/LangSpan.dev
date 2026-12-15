@@ -19,7 +19,7 @@ Close Claude Code. To install the latest release, run:
 curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh
 ```
 
-To install a particular release, give its version: `curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- v0.59.2`.
+To install a particular release, give its version: `curl -fsSL https://github.com/Langspan/LangSpan.dev/releases/latest/download/install.sh | sh -s -- v0.62.0`.
 
 The script does the following:
 

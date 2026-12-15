@@ -150,7 +150,7 @@ symbol publication is not a released capability. See
 - [How it works](https://langspan.dev/#how-it-works) — coordinated edits, messages, integration gates and releases, with each example attributed to its evidence type.
 - [Recorded evidence](https://langspan.dev/#proof) — supported local behavior and the token costs observed in the November 2026 trials.
 - [First-run setup](https://langspan.dev/#onboarding) — native onboarding preview, distinct from live agent handshakes.
-- [Live dashboard](https://langspan.dev/#dashboard) — agent activity and the Value view.
+- [Terminal workspace](usage/the-live-dashboard.md#watch-from-a-terminal) for agent progress, file activity and waits.
 - [Latest stable release](https://github.com/Langspan/LangSpan.dev/releases/latest) — installation and release notes, separate from planned work on `trunk`.
 
 Keep release tags and branch names in screenshots, docs and tests where they are actual data. Avoid representing archived demos or prototype metrics as current performance.

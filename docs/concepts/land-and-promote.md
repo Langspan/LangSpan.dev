@@ -139,9 +139,9 @@ digits:
 Fixes-promotion: 3f9c2a1
 ```
 
-The hold lifts when `promote` finds every check passed on a later head. The
-[live dashboard](../usage/the-live-dashboard.md) shows a held landing in its
-session's lane. For options, exit codes and examples, see
+The hold lifts when `promote` finds every check passed on a later head. Open the
+[terminal workspace](../usage/the-live-dashboard.md#watch-from-a-terminal) with
+`langspan` to see what needs your attention. For options, exit codes and examples, see
 [checks and landing](../usage/checks-and-landing.md#promote-the-integration-branch-with-one-pull-request).
 
 With `.langspan/promotion.json`, GitHub’s trunk postsubmit and independent
