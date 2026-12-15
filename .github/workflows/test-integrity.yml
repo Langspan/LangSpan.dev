@@ -74,14 +74,36 @@ jobs:
       # --require-parse: a parse engine that
       # times out or fails flags the diff (parse_engine_incomplete), never
       # a silent pass. The local Tier 1 gate never passes it.
+      # Scan the whole merge group from its base. Separately count findings
+      # through the first parent so a promotion cannot clear earlier entries.
       - id: diff
         name: Check test integrity diff
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          MERGE_GROUP_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
           ROOT: ${{ steps.checker.outputs.root }}
         run: |
           set -euo pipefail
           [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected base sha: $BASE_SHA" >&2; exit 1; }
+          ahead=0
+          if [ "$EVENT_NAME" = "merge_group" ]; then
+            [[ "$MERGE_GROUP_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected merge_group head sha: $MERGE_GROUP_HEAD_SHA" >&2; exit 1; }
+            [ "$(git rev-parse HEAD)" = "$MERGE_GROUP_HEAD_SHA" ] || { echo "the checkout is not the merge_group head $MERGE_GROUP_HEAD_SHA" >&2; exit 1; }
+            parent=$(git rev-parse --verify "$MERGE_GROUP_HEAD_SHA^1")
+            git merge-base --is-ancestor "$BASE_SHA" "$parent" || { echo "the merge_group head's first parent $parent does not descend from the base $BASE_SHA" >&2; exit 1; }
+            if [ "$parent" != "$BASE_SHA" ]; then
+              ahead_tree="$RUNNER_TEMP/test-integrity-ahead"
+              git worktree add --detach "$ahead_tree" "$parent"
+              (
+                trap 'git worktree remove --force "$ahead_tree"' EXIT
+                rc=0
+                (cd "$ahead_tree" && bash "$ROOT/scripts/gate-checks.sh" test-integrity diff --base "$BASE_SHA" --require-parse --json "$RUNNER_TEMP/ahead.json") || rc=$?
+                if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+              )
+              ahead=$(jq -er '.findings | arrays | length' "$RUNNER_TEMP/ahead.json")
+            fi
+          fi
           out="$RUNNER_TEMP/test-integrity-findings.json"
           text="$RUNNER_TEMP/test-integrity-findings.txt"
           set +e
@@ -95,6 +117,7 @@ jobs:
           count=$(jq '.findings | length' "$out")
           flagged=$([ "$count" -gt 0 ] && echo true || echo false)
           {
+            echo "ahead=$ahead"
             echo "flagged=$flagged"
             echo "count=$count"
           } >> "$GITHUB_OUTPUT"
@@ -127,6 +150,7 @@ jobs:
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          AHEAD: ${{ steps.diff.outputs.ahead }}
           COUNT: ${{ steps.diff.outputs.count }}
           ROOT: ${{ steps.checker.outputs.root }}
         # A promotion (this repository's `promote/<sha>` branch into the
@@ -135,7 +159,9 @@ jobs:
         # without a second approval: only `langspan land` writes trunk, after
         # the land gate's test-integrity check and its sign-off. The branch
         # name only scopes the rule; the compare call is the proof. In a
-        # merge group the merged-in parent must be that head too.
+        # merge group, earlier entries must have no findings. The queued
+        # commit must include the promoted head as its second parent or
+        # match the tree produced by squashing it onto the first parent.
         run: |
           set -euo pipefail
           text="$RUNNER_TEMP/test-integrity-findings.txt"
@@ -149,8 +175,16 @@ jobs:
             [ "$PR_HEAD_REPO" = "$GH_REPO" ] || return 1
             [ -n "$DEFAULT_BRANCH" ] && [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ] || return 1
             if [ "$EVENT_NAME" = "merge_group" ]; then
-              [ "$(git rev-parse -q --verify "$MERGE_GROUP_HEAD_SHA^1")" = "$MERGE_GROUP_BASE_SHA" ] || return 1
-              [ "$(git rev-parse -q --verify "$MERGE_GROUP_HEAD_SHA^2")" = "$PR_HEAD_SHA" ] || return 1
+              local parent tree
+              parent=$(git rev-parse --verify "$MERGE_GROUP_HEAD_SHA^1") || return 1
+              git merge-base --is-ancestor "$MERGE_GROUP_BASE_SHA" "$parent" || return 1
+              [ "$parent" = "$MERGE_GROUP_BASE_SHA" ] || [ "$AHEAD" = 0 ] || return 1
+              if ! git rev-parse -q --verify "$MERGE_GROUP_HEAD_SHA^2" > /dev/null; then
+                tree=$(git merge-tree --write-tree --no-messages "$parent" "$PR_HEAD_SHA") || return 1
+                [ "$tree" = "$(git rev-parse "$MERGE_GROUP_HEAD_SHA^{tree}")" ] || return 1
+              else
+                [ "$(git rev-parse -q --verify "$MERGE_GROUP_HEAD_SHA^2")" = "$PR_HEAD_SHA" ] || return 1
+              fi
             fi
             [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || return 1
             trunk=$(git show "$BASE_SHA:.langspan/land.json" | jq -r '.onto // ""') || return 1
@@ -162,6 +196,14 @@ jobs:
             [ "$status" = "identical" ] || [ "$status" = "behind" ]
           }
           if [ "$EVENT_NAME" = "merge_group" ]; then
+            [[ "$AHEAD" =~ ^[0-9]+$ ]] || { echo "invalid queued finding count: $AHEAD" >&2; exit 1; }
+            if [[ "$AHEAD" != 0 ]]; then
+              {
+                echo "### Test integrity"
+                echo "$AHEAD finding(s) belong to pull requests queued ahead; each is cleared only in its own run."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
             [[ "$MERGE_GROUP_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected merge_group base sha: $MERGE_GROUP_BASE_SHA" >&2; exit 1; }
             [[ "$MERGE_GROUP_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "unexpected merge_group head sha: $MERGE_GROUP_HEAD_SHA" >&2; exit 1; }
             mg_err="$RUNNER_TEMP/merge-group-err.txt"

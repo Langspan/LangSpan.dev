@@ -694,7 +694,7 @@ fn proposed_queue_requires_linux_workflows_and_content_without_the_trunk_hold() 
         assert!(checks.iter().any(|check| check["context"] == required));
     }
     assert_eq!(checks.len(), 3, "{checks:?}");
-    assert_eq!(params("merge_queue")["merge_method"], "MERGE");
+    assert_eq!(params("merge_queue")["merge_method"], "SQUASH");
     assert_eq!(params("merge_queue")["grouping_strategy"], "ALLGREEN");
     assert_eq!(ruleset["bypass_actors"], serde_json::json!([]));
     let ci = include_str!("../.github/workflows/check.yml");
