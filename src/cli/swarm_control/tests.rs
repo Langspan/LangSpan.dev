@@ -171,6 +171,106 @@ mod control_pane {
         view
     }
 
+    #[test]
+    fn pause_holds_updates_and_space_resumes_at_the_latest_snapshot() {
+        let mut view = control(Core::swarm(1, 1).live(5));
+        press(&mut view, KeyCode::Char('p'));
+        view.update(Ok(Core::swarm(2, 2).live(5)));
+        view.update(Ok(Core::swarm(3, 3).live(5)));
+        assert_eq!(view.status(Instant::now()), "Paused · 2 updates waiting");
+        assert_eq!(view.picks().len(), 1);
+
+        press(&mut view, KeyCode::Char(' '));
+        assert_eq!(view.status(Instant::now()), "Up to date");
+        assert_eq!(view.picks().len(), 3);
+        press(&mut view, KeyCode::Char(' '));
+        assert_eq!(view.status(Instant::now()), "Paused · 0 updates waiting");
+    }
+
+    #[test]
+    fn selection_follows_the_member_and_survives_a_failed_refresh() {
+        let mut live = Core::swarm(3, 3).live(5);
+        let mut view = control(live.clone());
+        press(&mut view, KeyCode::Down);
+        live.swarms[0].members.swap(1, 2);
+        view.update(Ok(live));
+        assert_eq!(view.selection, 2);
+        view.update(Err("connection lost".into()));
+        assert_eq!(
+            view.pick_session(view.selection).as_deref(),
+            Some("claude-code.agent2")
+        );
+        assert_eq!(
+            view.status(view.updated.unwrap()),
+            "Stale · last updated 0s ago · connection lost"
+        );
+    }
+
+    #[test]
+    fn copy_keys_choose_session_or_details_and_mouse_capture_toggles() {
+        let mut view = View::new(Tones::default(), false);
+        view.update(Ok(Core::swarm(1, 1).live(5)));
+        for key in ['y', 'Y', 'm', 'm'] {
+            press(&mut view, KeyCode::Char(key));
+        }
+        assert_eq!(
+            view.effects,
+            [
+                Effect::Copy("claude-code.agent1".into()),
+                Effect::Copy(
+                    "claude-1\nlead · working\nSession claude-code.agent1\nSwarm s1".into()
+                ),
+                Effect::Mouse(false),
+                Effect::Mouse(true),
+            ]
+        );
+    }
+
+    #[test]
+    fn mouse_selects_visible_rows_opens_them_and_scrolls() {
+        use crate::dashboard::terminal::Outside;
+        let mut live = Core::swarm(2, 2).live(5);
+        live.swarms[0].outside.push(Outside {
+            session_id: "codex.other".into(),
+            label: "outside worker".into(),
+        });
+        let mut view = control(live);
+        let text = screen(&mut view, 120, 24);
+        let row = |label: &str| {
+            text.chars()
+                .collect::<Vec<_>>()
+                .chunks(120)
+                .position(|line| line.iter().collect::<String>().contains(label))
+                .unwrap() as u16
+        };
+        let mouse = |kind, row| MouseEvent {
+            kind,
+            column: 5,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        let click = |row| mouse(MouseEventKind::Down(MouseButton::Left), row);
+        let member = row("claude-2");
+        view.mouse_event(click(member));
+        assert_eq!(view.selection, 1);
+        assert!(view.effects.is_empty());
+        view.mouse_event(click(member));
+        assert!(matches!(&jobs(&mut view)[..], [Job::Focus { pane_id, .. }] if pane_id == "%2"));
+
+        let outside = row("outside worker");
+        view.mouse_event(click(outside));
+        assert_eq!(view.selection, 2);
+        assert!(matches!(view.mode, Mode::Browse));
+        view.mouse_event(click(outside));
+        assert!(matches!(&view.mode, Mode::Details(_, Some(id)) if id == "codex.other"));
+        view.mouse_event(click(0));
+        assert!(matches!(view.mode, Mode::Browse));
+        view.mouse_event(mouse(MouseEventKind::ScrollUp, outside));
+        assert_eq!(view.selection, 1);
+        view.mouse_event(mouse(MouseEventKind::ScrollDown, outside));
+        assert_eq!(view.selection, 2);
+    }
+
     fn jobs(view: &mut View) -> Vec<Job> {
         std::mem::take(&mut view.effects)
             .into_iter()
