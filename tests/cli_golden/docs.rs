@@ -1760,6 +1760,131 @@ fn docs_live_dashboard_url_is_a_stub_for_the_one_tui() {
     assert!(anchors.contains("replay"), "{anchors:?}");
 }
 
+fn slice_between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
+    let at = text
+        .find(start)
+        .unwrap_or_else(|| panic!("missing {start}"));
+    let rest = &text[at..];
+    match rest.find(end) {
+        Some(stop) if stop > 0 => &rest[..stop],
+        _ => rest,
+    }
+}
+
+fn feature_slice<'a>(map: &'a str, id: &str) -> &'a str {
+    let key = format!("\"id\": \"{id}\"");
+    let at = map.find(&key).unwrap_or_else(|| panic!("missing {id}"));
+    let rest = &map[at + key.len()..];
+    let end = rest.find("\n          \"id\":").unwrap_or(rest.len());
+    &map[at..at + key.len() + end]
+}
+
+#[test]
+fn docs_new_swarm_types_the_goal_before_enter() {
+    let root = Path::new(ROOT);
+    for page in [
+        "README.md",
+        "docs/quickstart.md",
+        "docs/usage/start-a-swarm.md",
+        "docs/common-tasks.md",
+    ] {
+        let text = read(root, page);
+        assert!(
+            !text.contains("Space to pick") && !text.contains("Space to switch"),
+            "{page} still teaches the retired host key"
+        );
+    }
+    let readme_page = read(root, "README.md");
+    let readme = slice_between(&readme_page, "## Start a swarm", "## Follow the work");
+    let example = readme
+        .find("Fix the failing parser test")
+        .expect("README example goal");
+    assert!(
+        readme[example..].contains("Enter opens the panes only with a goal"),
+        "README presses Enter before the goal"
+    );
+    assert!(readme.contains("Space types into the goal"));
+    assert!(readme.contains("one to four agents"));
+    assert!(readme.contains("**New swarm**"));
+
+    let quick = read(root, "docs/quickstart.md");
+    let connect = slice_between(&quick, "## 2. Connect your agent", "## 3. Start a swarm");
+    assert!(connect.contains("**Open workspace**"));
+    assert!(connect.contains("langspan setup repository"));
+    for gone in ["More actions", "Review repository policy", "Open LangSpan"] {
+        assert!(!connect.contains(gone), "quickstart still says {gone}");
+    }
+    let start = slice_between(&quick, "## 3. Start a swarm", "## 4. See a refused edit");
+    let example = start
+        .find("Fix the failing parser test")
+        .expect("quickstart example goal");
+    assert!(start[example..].contains("Enter opens the panes only with a goal"));
+    assert!(start.contains("Space types into the goal"));
+    assert!(start.contains("**New swarm**"));
+
+    let swarm_page = read(root, "docs/usage/start-a-swarm.md");
+    let swarm = slice_between(
+        &swarm_page,
+        "## Start from your checkout",
+        "### Grok Build members",
+    );
+    let typed = swarm
+        .find("Type the goal before Enter")
+        .expect("goal first");
+    assert!(swarm[typed..].contains("Enter starts only with a goal"));
+    assert!(swarm.contains("Space inserts text into the goal"));
+    let flat = swarm.split_whitespace().collect::<Vec<_>>().join(" ");
+    let older = flat
+        .find("`langspan swarm view` still opens")
+        .expect("compatibility scope");
+    assert!(flat[older..].contains("Space switches its host"));
+}
+
+#[test]
+fn docs_old_live_keys_point_at_the_compatibility_pane() {
+    let root = Path::new(ROOT);
+    let page = read(root, "docs/usage/the-live-dashboard.md");
+    let watch = slice_between(&page, "## Watch from a terminal", "## Compatibility pane");
+    let compat = slice_between(&page, "## Compatibility pane", "## Replay");
+    assert!(watch.contains("one TUI"), "{watch}");
+    assert!(
+        !watch.contains("Overview"),
+        "the one TUI section still lists old keys"
+    );
+    assert!(compat.contains("`langspan swarm view`"));
+    assert!(compat.contains("not the one TUI"));
+    for key in [
+        "Overview is `0`",
+        "Agents `4`",
+        "Workspaces `6`",
+        "Activity `7`",
+    ] {
+        assert!(compat.contains(key), "compatibility pane missing {key}");
+    }
+    let map = read(root, "docs/feature-map.json");
+    let workspace = feature_slice(&map, "workspace");
+    assert!(workspace.contains("docs/usage/the-live-dashboard.md#watch-from-a-terminal"));
+    assert!(!workspace.contains("#compatibility-pane"));
+    for id in ["live-terminal", "lanes", "inspector", "command-palette"] {
+        let feature = feature_slice(&map, id);
+        assert!(
+            feature.contains("docs/usage/the-live-dashboard.md#compatibility-pane"),
+            "{id} still points at the one-TUI stub"
+        );
+        assert!(
+            !feature.contains("#watch-from-a-terminal"),
+            "{id} still points at the one TUI"
+        );
+    }
+    let live = feature_slice(&map, "live-terminal");
+    assert!(live.contains("not the one TUI"));
+    assert!(live.contains("`langspan swarm view`, not `langspan`"));
+    let guide = read(root, "docs/feature-map.md");
+    let rendered = slice_between(&guide, "### Live terminal", "### Lanes");
+    assert!(rendered.contains("#compatibility-pane"));
+    assert!(!rendered.contains("#watch-from-a-terminal"));
+}
+
 #[test]
 fn docs_stub_keeps_its_pinned_heading() {
     let scratch = Scratch::new("stub-page");
