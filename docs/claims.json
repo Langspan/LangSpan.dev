@@ -95,5 +95,21 @@
     "reproduce": "cargo nextest run -p langspan --test tui_matrix -E 'test(the_committed_recording_matches_the_story) | test(record_demo) | test(story_conflict_beats_show_their_banner_on_the_map)'",
     "values": {},
     "note": "The recording replays frames drawn by the terminal screen's own renderer (tui::shell::render) from the scripted story in src/tui/demo.rs; vhs renders docs/assets/recordings/story.tape. It is a scripted session, not a live run. The breaking-change beat relies on semantic blocking being on by default (task E07c), so this entry ships only after E07c's test proves it. Empty values add no figure. Evidence stays on the 29 November record because that is the results file the claims check can read."
+  },
+  {
+    "id": "readme-four-part-story",
+    "sentence": "[One TUI](#follow-the-work-in-the-terminal); also [fully headless](#run-it-headless); also [a status bar in your own harness](#a-status-bar-in-your-harness); all powered by [WCP](docs/wcp.md).",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "cargo nextest run -p langspan --test public_claims -E 'test(readme_opens_with_the_four_part_story) | test(readme_headless_sentences_have_claim_entries)'",
+    "values": {},
+    "note": "Owner-approved positioning line (decision D8). Each part links a README section whose own sentences carry claim entries: readme-story-recording for the TUI, readme-watch-ndjson, readme-status-summary and readme-session-verbs for headless use, readme-claude-code-statusline and readme-shell-statusline for the status bar, and readme-powered-by-wcp for WCP. The reproduce command checks that those sections and entries exist. Empty values add no figure. Evidence stays on the 29 November record because that is the results file the claims check can read."
+  },
+  {
+    "id": "readme-mcp-and-wcp",
+    "sentence": "MCP connects agents to tools; WCP connects agents to each other.",
+    "evidence": "docs/evidence/k1-private-decision/results.md",
+    "reproduce": "cargo nextest run -p langspan --test wcp_jsonrpc -E 'test(wcp_initialize_negotiates_version_and_live_capabilities_over_ipc_and_stdio) | test(wcp_namespaces_errors_and_notifications_work_over_ipc)'",
+    "values": {},
+    "note": "Owner-approved positioning line (decision D8). The tests negotiate wcp/initialize and drive sessions, leases, handoffs and notifications between sessions over local IPC and stdio. The wcp entry point is unreleased until a release tag contains it. Empty values add no figure. Evidence stays on the 29 November record because that is the results file the claims check can read."
   }
 ]

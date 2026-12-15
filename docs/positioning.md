@@ -1,6 +1,6 @@
 # Product positioning
 
-The public messaging contract for LangSpan, updated 6 December 2026.
+The public messaging contract for LangSpan, updated 15 December 2026.
 Use it for the website, GitHub About descriptions, READMEs, organization profile,
 and public project references. The [mission](mission.md) owns the product hypothesis.
 [Implementation status](IMPLEMENTATION_STATUS.md), the published release, and
@@ -16,6 +16,9 @@ retained evidence determine which capabilities and outcomes can be claimed.
 - **Developer explanation:** Keep your existing coding agents, Git and CI. LangSpan links their work as they edit, checks the combined tree, and helps move accepted changes toward release.
 - **Investor analogy:** Air traffic control for AI coding agents. The analogy describes coordination, not production deployment.
 - **Short tagline:** The shipping layer for AI coding agents.
+- **Four-part story (owner-approved, decision D8):** One TUI; also fully headless; also a status bar in your own harness; all powered by WCP. MCP connects agents to tools; WCP connects agents to each other.
+
+The README opens with the four-part story, then the recorded terminal of the scripted story, including the beat where an agent pauses on a breaking change. Each README sentence of the story has an entry in [`claims.json`](claims.json) with a reproduce command (`readme-four-part-story`, `readme-mcp-and-wcp`, `readme-story-recording` and the headless and status-bar entries). Where copy describes the status bar, name the setups that ship: Claude Code's status line and a shell prompt. WCP terms stay off the terminal screens; the README, docs and website may say "powered by WCP". The [protocol page](wcp.md) points at the [v0.1 specification](../spec/wcp/v0.1/spec.md).
 
 **Shipping** means getting agent-produced changes integrated, checked, and ready to release. LangSpan is not a deployment provider, CI replacement, production runtime, or a guarantee that customers receive a feature sooner. Existing release automation and deployment systems finish delivery.
 
