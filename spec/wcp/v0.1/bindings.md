@@ -3,19 +3,20 @@
 Send `wcp/initialize` directly over local IPC or via `langspan wcp` on
 stdio. Native hooks and MCP tools have no discovery entry point.
 The table maps coordinator operations to their existing adapters.
-IPC command names below belong to LangSpan's versioned command protocol.
+Discovery uses a JSON-RPC method. For every other IPC row, use the listed
+value in the versioned command protocol's `command.op` field.
 A dash means the surface has no direct binding for that operation.
 
 | Operation | IPC | Native hook | CLI (after `langspan`) | MCP tool |
 | --- | --- | --- | --- | --- |
 | Discover | `wcp/initialize` (JSON-RPC) | — | `wcp` | — |
-| Register session | `SessionRegister` | Session startup | `session start` | `langspan_session_register` |
-| Claim files | `Admit` | Before a supported write | `claim` / `admit` | `langspan_admit` |
-| Complete file lease | `Complete` | After the admitted write | `release` / `complete` | `langspan_complete` |
-| Leave handoff note | `Handoff` | — | `handoff` | `langspan_handoff` |
-| Look up check receipt | `CheckStatus` | — | `gate status` | — |
-| Read events | `Events` | — | `events` | `langspan_events` |
-| Read state | `Status` | — | `status --json` (composite view) | `langspan_status` |
+| Register session | `session_register` | Session startup | `session start` | `langspan_session_register` |
+| Claim files | `admit` | Before a supported write | `claim` / `admit` | `langspan_admit` |
+| Complete file lease | `complete` | After the admitted write | `release` / `complete` | `langspan_complete` |
+| Leave handoff note | `handoff` | — | `handoff` | `langspan_handoff` |
+| Look up check receipt | `check_status` | — | `gate status` | — |
+| Read events | `events` | — | `events` | `langspan_events` |
+| Read state | `status` | — | `status --json` (composite view) | `langspan_status` |
 
 `gates` refers to check receipts. The CLI `integrate check` and MCP tool
 `langspan_integrate_check` run the check on a combined tree. The `skills`
