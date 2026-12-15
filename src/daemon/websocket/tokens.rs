@@ -1,7 +1,7 @@
 //! WebSocket client tokens (issue #653): stored as SHA-256 digests in
 //! owner-only `websocket-clients.json` and re-read on each handshake.
 
-use crate::dashboard::{random_token, same};
+use super::http::{random_token, same};
 use crate::fs::local;
 use crate::ids::sha256;
 use serde::{Deserialize, Serialize};

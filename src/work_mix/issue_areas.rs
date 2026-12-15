@@ -1,16 +1,10 @@
-//! The `area:` label of each issue the dashboard last read from GitHub, and
-//! the work-mix policy's limit per area (issue #760), kept in the state
-//! directory so a hook can tell a session its issue's area is at the limit
-//! without calling `gh`, the network or the policy's parser itself. The
-//! dashboard is the only writer; a hook only reads. The file holds issue
-//! numbers, label names and one number, never titles or bodies. It is
-//! GitHub's text: a reader bounds it and treats every name as data.
+//! Read cached issue areas for the work-in-progress hook.
 
 use std::{collections::BTreeMap, path::Path};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, fs::local};
+use crate::fs::local;
 
 /// Where a repository declares its work-mix policy.
 pub(crate) const POLICY_PATH: &str = ".langspan/work-mix.json";
@@ -28,27 +22,6 @@ pub(crate) struct Areas {
     pub(crate) per_area: Option<u64>,
     /// Issue number to its first `area: NAME` label.
     pub(crate) areas: BTreeMap<u64, String>,
-}
-
-impl Areas {
-    pub(crate) fn new(per_area: Option<u64>, areas: BTreeMap<u64, String>) -> Self {
-        Self {
-            version: VERSION,
-            per_area,
-            areas,
-        }
-    }
-}
-
-/// Replace the file with `areas`, owner-only, through a rename so a reader
-/// never sees half of it; nothing is written when the file already says so.
-pub(crate) fn write(state_dir: &Path, areas: &Areas) -> Result<(), Error> {
-    if read(state_dir).as_ref() == Some(areas) {
-        return Ok(());
-    }
-    let bytes =
-        serde_json::to_vec(areas).map_err(|error| format!("cannot write {FILE}: {error}"))?;
-    local::replace_private(state_dir, FILE, &bytes)
 }
 
 /// The areas last written; none when there is no file, or it is too large,
@@ -79,6 +52,24 @@ pub(crate) fn issue_named(text: &str) -> Option<u64> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_prompt_names_the_first_issue_number_outside_words() {
+        for (text, want) in [
+            ("Resolve issue #741 in Langspan/LangSpan.dev", Some(741)),
+            ("#22 and #34", Some(22)),
+            ("(#5)", Some(5)),
+            ("Fixes #12.", Some(12)),
+            ("a#3 then #4", Some(4)),
+            ("&#39; then #8", Some(8)),
+            ("#4x then #9", Some(9)),
+            ("#1234567890 is too long", None),
+            ("# heading and #", None),
+            ("no number", None),
+        ] {
+            assert_eq!(issue_named(text), want, "{text}");
+        }
+    }
+
     fn temporary(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("ls-areas-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -89,13 +80,28 @@ mod tests {
     #[test]
     fn what_the_dashboard_wrote_is_what_a_hook_reads() {
         let dir = temporary("round");
-        let areas = BTreeMap::from([(7, "area: B".to_owned()), (9, "area: C".to_owned())]);
-        let first = Areas::new(Some(2), areas);
-        write(&dir, &first).unwrap();
-        assert_eq!(read(&dir), Some(first));
-        let none = Areas::new(None, BTreeMap::new());
-        write(&dir, &none).unwrap();
-        assert_eq!(read(&dir), Some(none));
+        for (bytes, per_area, areas) in [
+            (
+                r#"{"version":1,"per_area":2,"areas":{"7":"area: B","9":"area: C"}}"#,
+                Some(2),
+                BTreeMap::from([(7, "area: B".to_owned()), (9, "area: C".to_owned())]),
+            ),
+            (
+                r#"{"version":1,"per_area":null,"areas":{}}"#,
+                None,
+                BTreeMap::new(),
+            ),
+        ] {
+            local::replace_private(&dir, FILE, bytes.as_bytes()).unwrap();
+            assert_eq!(
+                read(&dir),
+                Some(Areas {
+                    version: VERSION,
+                    per_area,
+                    areas
+                })
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
