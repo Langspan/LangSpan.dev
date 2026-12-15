@@ -236,6 +236,8 @@ impl SemanticClaims {
     }
 }
 
+type DependencyLookup<'a> = &'a dyn Fn(&str, &str, &str, Option<&str>) -> bool;
+
 fn session_open(state: &State, session: &SessionId) -> bool {
     state
         .sessions
@@ -255,8 +257,6 @@ struct Block {
     path: String,
     expires_at_ms: u64,
 }
-
-type DependencyLookup<'a> = &'a dyn Fn(&str, &str, &str, Option<&str>) -> bool;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct SemanticAdmission<'a> {
@@ -307,7 +307,7 @@ impl SemanticAdmission<'_> {
             {
                 continue;
             }
-            'lease: for (module, names) in &symbols.paths {
+            'modules: for (module, names) in &symbols.paths {
                 for (reference, base) in names {
                     let requester = paths.iter().find(|path| {
                         if let Some(lookup) = self.lookup {
@@ -331,7 +331,7 @@ impl SemanticAdmission<'_> {
                         path: path.clone(),
                         expires_at_ms: lease.expires_at_ms,
                     });
-                    break 'lease;
+                    break 'modules;
                 }
             }
         }

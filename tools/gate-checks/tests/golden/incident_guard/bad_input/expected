@@ -1,0 +1,7 @@
+exit 2
+@@@@ stdout
+@@@@ stderr
+incident-guard: invalid event input
+@@@@ argv
+@@@@ body
+@@@@ summary

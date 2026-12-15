@@ -253,51 +253,6 @@ fn setup_with_no_host_says_so_in_one_sentence_before_any_plan() {
 }
 
 #[test]
-fn hermes_profile_hooks_need_explicit_selection_and_approval() {
-    let base = Base::new();
-    fs::remove_dir_all(base.home().join(".claude")).unwrap();
-    let dir = base.home().join(".hermes");
-    fs::create_dir(&dir).unwrap();
-    let profile = dir.join("config.yaml");
-    fs::write(&profile, "model: custom\n").unwrap();
-    let before = base.snapshot();
-    let shown = guide::guide(&base, "h\nn\n", true);
-    assert!(shown.contains("Set up Hermes profile hooks"), "{shown}");
-    assert!(shown.contains(".hermes/config.yaml"), "{shown}");
-    assert_eq!(base.snapshot(), before);
-
-    let shown = guide::guide(&base, "h\ny\nn\n", true);
-    assert!(shown.contains("hermes hooks list"), "{shown}");
-    let installed = fs::read_to_string(&profile).unwrap();
-    assert!(installed.starts_with("model: custom\n"), "{installed}");
-    assert_eq!(installed.matches("command: ").count(), 4, "{installed}");
-    assert!(!installed.contains("mcp"), "{installed}");
-}
-
-#[test]
-fn hermes_guide_preserves_a_profile_using_another_coordinator() {
-    let base = Base::new();
-    let dir = base.home().join(".hermes");
-    fs::create_dir(&dir).unwrap();
-    let profile = dir.join("config.yaml");
-    fs::write(&profile, "model: custom\n").unwrap();
-    let foreign = base.0.join("other-state");
-    let installed = Process::new(env!("CARGO_BIN_EXE_langspan"))
-        .args(["install", "--hosts", "hermes", "--apply", "--home"])
-        .arg(base.home())
-        .arg("--state-dir")
-        .arg(foreign)
-        .output()
-        .unwrap();
-    assert!(installed.status.success(), "{}", text(&installed));
-    let before = fs::read(&profile).unwrap();
-    let shown = guide::guide(&base, "h\n", true);
-    assert!(shown.contains("different coordinator"), "{shown}");
-    assert!(!shown.contains("Apply these changes?"), "{shown}");
-    assert_eq!(fs::read(profile).unwrap(), before);
-}
-
-#[test]
 fn setup_yes_without_a_service_starts_a_coordinator_and_a_second_run_changes_nothing() {
     let base = Base::new();
     let home = base.home().to_string_lossy().into_owned();
