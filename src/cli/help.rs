@@ -21,8 +21,9 @@ Usage: langspan --help
                                  with a coordinator of the demo's own. Removes
                                  everything it made
   daemon                         Run the local coordinator in the foreground
-  mcp [--tools all|hooked --host claude-code|codex] [--accept-push on]
+  mcp [--tools all|wcp|hooked] [--host claude-code|codex] [--accept-push on]
                                  Serve MCP over stdin/stdout using the coordinator.
+                                 --tools wcp lists the workspace coordination tools.
                                  --tools hooked leaves the four tools the hooks call
                                  out of the list while that host's hooks report here;
                                  each still answers when called. --accept-push on lets

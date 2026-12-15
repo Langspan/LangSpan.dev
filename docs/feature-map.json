@@ -719,7 +719,7 @@
           "name": "MCP server",
           "status": "released",
           "summary": "LangSpan's tools over MCP on stdin and stdout, for any agent that speaks it.",
-          "where": ["`langspan mcp`", "the MCP server `langspan` that `install` registers"],
+          "where": ["`langspan mcp`", "`langspan mcp --tools wcp`", "the MCP server `langspan` that `install` registers"],
           "commands": ["mcp"],
           "modules": ["src/mcp.rs", "src/mcp"],
           "docs": ["docs/usage/mcp.md"],
