@@ -330,9 +330,9 @@ Start agents together on one task, track their tasks and keep work moving while 
 `start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.
 
 - **Status:** on trunk ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
-- **Where you meet it:** Press `n` in the swarm control pane, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm control pane: `w` focuses the waiting agent
+- **Where you meet it:** `n` in `langspan` opens New swarm, Press `n` in the swarm control pane, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm control pane: `w` focuses the waiting agent
 - **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/swarm_control/swarm.rs`, `crates/langspan-core/src/swarm.rs`
-- **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
+- **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/usage/the-live-dashboard.md#swarm-control-pane](usage/the-live-dashboard.md#swarm-control-pane), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
 - **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `src/cli/swarm_control/tests.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`
 - **Verify:** langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop
 
