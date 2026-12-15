@@ -25,9 +25,9 @@
           "summary": "Negotiate the coordinator's protocol version and discover its capabilities.",
           "where": ["`langspan wcp` on stdio", "`wcp/initialize` over local IPC"],
           "commands": ["wcp"],
-          "modules": ["src/daemon/wcp.rs"],
+          "modules": ["src/daemon/wcp.rs", "src/daemon/wcp/dispatch.rs", "src/daemon/wcp/listen.rs", "src/protocol/wcp.rs"],
           "docs": ["docs/wcp.md#conformance"],
-          "tests": ["tests/daemon/wcp.rs"],
+          "tests": ["tests/daemon/wcp.rs", "tests/wcp_jsonrpc.rs"],
           "verify": "cargo nextest run --test daemon -E 'test(/^wcp::/)'"
         },
         {

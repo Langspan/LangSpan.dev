@@ -59,9 +59,9 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 
 - **Status:** on trunk
 - **Where you meet it:** `langspan wcp` on stdio, `wcp/initialize` over local IPC
-- **Code:** `src/daemon/wcp.rs`
+- **Code:** `src/daemon/wcp.rs`, `src/daemon/wcp/dispatch.rs`, `src/daemon/wcp/listen.rs`, `src/protocol/wcp.rs`
 - **Docs:** [docs/wcp.md#conformance](wcp.md#conformance)
-- **Tests:** `tests/daemon/wcp.rs`
+- **Tests:** `tests/daemon/wcp.rs`, `tests/wcp_jsonrpc.rs`
 - **Verify:** cargo nextest run --test daemon -E 'test(/^wcp::/)'
 
 ### Install a release
