@@ -1442,10 +1442,7 @@ inside the daemon, and names and signatures from it reach a model's context.
 
 ## Dashboard
 
-`langspan dashboard` ([ADR 0013](../adr/0013-dashboard.md)) is LangSpan's first
-TCP listener. It serves one page and one read-only JSON view of every local
-session and every teammate's published session, with task lines, file paths,
-messages, notes and workspace roots.
+The HTTP listener has been retired. `langspan dashboard` prints a pointer to the terminal. The table records the threat model for the former browser transport. [ADR 0013](../adr/0013-dashboard.md)
 
 | Concern | Behavior and remaining boundary |
 | --- | --- |

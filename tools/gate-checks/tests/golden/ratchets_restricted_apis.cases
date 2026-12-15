@@ -141,9 +141,10 @@ mod pace;
 blob 37 raw 50
 fn hold_frame() { std::thread::sleep(duration); }
 
-blob 38 raw 225
+blob 38 raw 410
 FAILED: src/cli/setup/brand.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
-ratchets: 1 failed, 0 can be tightened
+FAILED: src/cli/setup/pace.rs:1: sleep count 1 exceeds baseline 0. Wait on an observed event or a caller-owned deadline, or hold a setup animation frame with pace::hold_frame (ORG-003)
+ratchets: 2 failed, 0 can be tightened
 
 blob 39 raw 36
 [package]

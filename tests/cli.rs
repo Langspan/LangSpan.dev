@@ -3,6 +3,28 @@ mod support;
 use std::process::Command;
 
 #[test]
+fn retired_dashboard_points_to_the_terminal_and_refuses_listener_options() {
+    let dashboard = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .arg("dashboard")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for args in [&[][..], &["--open"][..]] {
+        let output = dashboard(args);
+        assert!(output.status.success(), "{output:?}");
+        let notice = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(notice.lines().count(), 1);
+        assert!(notice.contains("run `langspan`"), "{notice}");
+    }
+    let output = dashboard(&["--listen", "127.0.0.1:0"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--listen"));
+}
+
+#[test]
 fn help_explains_the_usable_coordination_commands() {
     let output = Command::new(env!("CARGO_BIN_EXE_langspan"))
         .env("LANGSPAN_AUTOSTART", "off")

@@ -43,7 +43,6 @@ fn exceptions(api: &str) -> &'static [&'static str] {
         _ => &[
             "src/process/bounded.rs",
             "crates/langspan-windows/src/pipe_client/deadline.rs",
-            "src/cli/setup/pace.rs",
         ],
     }
 }
@@ -274,5 +273,13 @@ mod tests {
             extra,
             "scripts/ratchets/restricted-apis.tsv:1: expected `API\\tPATH\\tN`, tab-separated (use tabs, not spaces) with API in (git, process, sql, sleep); got 'sleep\\tsrc/b.rs\\t1\\textra'"
         );
+    }
+
+    #[test]
+    fn sleep_exceptions_omit_deleted_setup_pace() {
+        let paths = exceptions("sleep");
+        assert!(!paths.contains(&"src/cli/setup/pace.rs"));
+        assert!(paths.contains(&"src/process/bounded.rs"));
+        assert!(paths.contains(&"crates/langspan-windows/src/pipe_client/deadline.rs"));
     }
 }
