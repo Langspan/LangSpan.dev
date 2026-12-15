@@ -63,7 +63,7 @@ fn exercise_terminal_with_daemon(mode: &str) {
     );
     let mut live = Command::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut live, &home)
-        .args(["--state-dir", state.to_str().unwrap(), "live"])
+        .args(["--state-dir", state.to_str().unwrap(), "swarm", "view"])
         .env("LANGSPAN_AUTOSTART", "off");
     hangup::drive(mode, live, &state);
     daemon.stop();
@@ -72,6 +72,8 @@ fn exercise_terminal_with_daemon(mode: &str) {
 
 fn exercise_terminal(mode: &str) {
     let state = support::scratch_dir("ls-live-hangup");
+    let home = state.join("home");
+    configure_agent(&home);
     if mode == "picker-quit" {
         for host in ["claude", "codex"] {
             support::write_prewarmed_executable(
@@ -81,10 +83,26 @@ fn exercise_terminal(mode: &str) {
         }
     }
     let mut live = Command::new(env!("CARGO_BIN_EXE_langspan"));
-    live.args(["--state-dir", state.to_str().unwrap(), "live"])
+    support::in_home(&mut live, &home)
+        .arg("--state-dir")
+        .arg(&state)
         .env("LANGSPAN_AUTOSTART", "off");
+    if mode == "picker-quit" {
+        live.args(["swarm", "view"]);
+    } else {
+        live.arg("live");
+    }
     hangup::drive(mode, live, &state);
     let _ = std::fs::remove_dir_all(&state);
+}
+
+fn configure_agent(home: &std::path::Path) {
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -185,8 +203,8 @@ fn bare_langspan_shows_the_coordinator_summary_when_it_answers() {
 }
 
 #[test]
-fn langspan_live_keeps_the_old_section_tabs() {
-    let home = support::scratch_dir("ls-live-stays");
+fn langspan_live_opens_onboarding_then_the_workspace() {
+    let home = support::scratch_dir("ls-live-alias");
     let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
     support::in_home(&mut command, &home)
         .env("LANGSPAN_AUTOSTART", "off")
@@ -195,9 +213,12 @@ fn langspan_live_keeps_the_old_section_tabs() {
         .env("TERM", "xterm-256color")
         .args(["live", "--state-dir"])
         .arg(&home);
-    let shown = scripted(&mut command, &[("Overview", "q")]);
-    assert!(shown.contains("Overview"), "{shown}");
-    assert!(!shown.contains("No AI coding tools found"), "{shown}");
+    let shown = scripted(
+        &mut command,
+        &[("No AI coding tools found", "\r"), ("1 Progress", "q")],
+    );
+    assert!(shown.contains("2 Map"), "{shown}");
+    assert!(!shown.contains("Overview"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }
 

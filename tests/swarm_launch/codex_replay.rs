@@ -269,7 +269,8 @@ fn version_warning_keeps_both_hosts_in_the_picker() {
         "-c",
         &root,
         BINARY,
-        "live",
+        "swarm",
+        "view",
     ]);
     struct Kill<'a>(&'a Replay, String);
     impl Drop for Kill<'_> {
