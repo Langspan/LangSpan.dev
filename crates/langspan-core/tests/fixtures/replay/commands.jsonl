@@ -185,3 +185,5 @@
 {"at_ms":60417,"command":{"op":"observe_swarm","swarm_id":"s3","step":{"step":"unstarted","member":"claude-2","reason":"split_failed"}}}
 {"at_ms":60418,"command":{"op":"session_end","session_id":"claude-code.restart"}}
 {"at_ms":60419,"command":{"op":"observe_swarm","swarm_id":"s3","step":{"step":"pane_closed","member":"claude-1"}}}
+{"at_ms":60420,"command":{"op":"session_register","session_id":"codex.worker","workspace_id":"work","headless":true}}
+{"at_ms":60421,"command":{"op":"swarm_headless","session_id":"codex.worker","start":"h1"}}

@@ -23,6 +23,12 @@ export interface TaskListCommand {
   after?: string;
 }
 
+export interface SwarmHeadlessCommand {
+  op: "swarm_headless";
+  session_id: string;
+  start?: string;
+}
+
 export interface SwarmStartCommand {
   op: "swarm_start";
   swarm_id: string;

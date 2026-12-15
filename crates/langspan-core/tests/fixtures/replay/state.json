@@ -747,6 +747,12 @@
         "session_id": "codex.0198c0de-0000-7000-8000-000000000001",
         "workspace_id": "work"
       },
+      "codex.worker": {
+        "generation": 2,
+        "headless": true,
+        "session_id": "codex.worker",
+        "workspace_id": "work"
+      },
       "dana": {
         "generation": 1,
         "session_id": "dana",
@@ -765,6 +771,25 @@
       }
     },
     "swarms": {
+      "h1": {
+        "headless": true,
+        "members": [
+          {
+            "host": "codex",
+            "lead": true,
+            "name": "codex.worker",
+            "session_id": "codex.worker",
+            "state": "joined"
+          }
+        ],
+        "started": {
+          "at_ms": 60421,
+          "generation": 2
+        },
+        "stopped": false,
+        "swarm_id": "h1",
+        "workspace_id": "work"
+      },
       "s1": {
         "claim_history_by_task": {
           "t1": {

@@ -537,6 +537,7 @@ fn decide_checked(
         }
         Command::SwarmEnd { .. }
         | Command::SwarmAdd { .. }
+        | Command::SwarmHeadless { .. }
         | Command::SwarmStart { .. }
         | Command::SwarmGet { .. }
         | Command::ObserveSwarm { .. }
@@ -1081,6 +1082,7 @@ pub fn apply(state: &mut State, event: &Event) -> Result<(), CoreError> {
         Event::TaskAdded { .. } | Event::TaskChanged { .. } => ledger::apply_task(state, event)?,
         Event::SwarmMemberRequested { .. }
         | Event::SwarmMemberUnstarted { .. }
+        | Event::HeadlessMemberJoined { .. }
         | Event::SwarmStarted { .. }
         | Event::SwarmMemberStarted { .. }
         | Event::SwarmJoinObserved { .. }
