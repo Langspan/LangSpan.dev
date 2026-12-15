@@ -59,6 +59,10 @@ and release notes and version numbers are made from those commits. Use a
 A breaking change adds `!` after the type, as in `feat!:`. Before 1.0 it
 raises the minor version.
 
+The required `Content` check enforces this (`gate-checks pr-title`): it fails
+a title of another form, and a title without `!` when a commit in the pull
+request marks a breaking change, since the squash keeps only the title.
+
 ## What a pull request needs
 
 - The commands you ran and their results. A failing test is quoted as it
