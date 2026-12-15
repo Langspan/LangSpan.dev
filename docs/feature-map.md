@@ -330,7 +330,7 @@ Start agents together on one task, track their tasks and keep work moving while 
 `start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.
 
 - **Status:** on trunk ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
-- **Where you meet it:** Start a swarm on the Overview or press `n`, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm (`9`): `w` focuses the waiting agent
+- **Where you meet it:** `n` in `langspan` opens New swarm, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`: Start a swarm on Overview, Swarm (`9`): `w` focuses the waiting agent
 - **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/live/swarm.rs`, `crates/langspan-core/src/swarm.rs`
 - **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
 - **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`
@@ -407,23 +407,23 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 ### Live terminal
 
-`live-terminal`: The terminal dashboard: what needs you first, then each agent, workspace and event, refreshed every two seconds.
+`live-terminal`: Compatibility control pane from `langspan swarm view`, not the one TUI: what needs you, then each agent, workspace and event.
 
 - **Status:** released
-- **Where you meet it:** `langspan swarm view`, Live terminal: Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`), `p` pauses, `/` filters, `?` shows every key
+- **Where you meet it:** `langspan swarm view`, not `langspan`, Overview (`0`), Agents (`4`), Workspaces (`6`), Activity (`7`), `p` pauses, `/` filters, `?` shows every key
 - **Code:** `src/cli/live.rs`, `src/cli/live/draw.rs`, `src/cli/live/term.rs`, `src/cli/live/theme.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
+- **Docs:** [docs/usage/the-live-dashboard.md#compatibility-pane](usage/the-live-dashboard.md#compatibility-pane)
 - **Tests:** `src/cli/live/tests.rs`, `tests/live_terminal.rs`
 - **Verify:** tmux new-session -d -s map -x 100 -y 30 'langspan swarm view'; tmux capture-pane -p -t map shows the section tabs; tmux send-keys -t map q
 
 ### Lanes
 
-`lanes`: Each session's recent work on one row of time: edits, reads, commands, held writes and messages.
+`lanes`: Each session's recent work on one row of time in `langspan swarm view`: edits, reads, commands, held writes and messages.
 
 - **Status:** released
-- **Where you meet it:** Live terminal: Lanes (`5`)
+- **Where you meet it:** `langspan swarm view`: Lanes (`5`)
 - **Code:** `src/cli/live/lanes.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
+- **Docs:** [docs/usage/the-live-dashboard.md#compatibility-pane](usage/the-live-dashboard.md#compatibility-pane)
 - **Tests:** `src/cli/live/tests.rs`
 - **Verify:** in langspan swarm view press 5; each session has one row
 
@@ -432,9 +432,9 @@ See what every agent is doing now, what needs you, and inspect any of it.
 `inspector`: Everything the coordinator knows about the selected row's file: holds, who touched it, notices, refused edits, messages and notes; `y` copies it.
 
 - **Status:** released
-- **Where you meet it:** `Enter` on a row in the Live terminal, `y` and `Y` copy
+- **Where you meet it:** `Enter` on a row in `langspan swarm view`, `y` and `Y` copy
 - **Code:** `src/cli/live.rs`, `src/cli/live/draw.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
+- **Docs:** [docs/usage/the-live-dashboard.md#compatibility-pane](usage/the-live-dashboard.md#compatibility-pane)
 - **Tests:** `src/cli/live/tests.rs`
 - **Verify:** in langspan swarm view select a row and press Enter; Esc closes the inspector
 
@@ -443,9 +443,9 @@ See what every agent is doing now, what needs you, and inspect any of it.
 `command-palette`: Find any section, row, lane or action by typing a few of its letters.
 
 - **Status:** released
-- **Where you meet it:** `:` or `Ctrl-P` in the Live terminal
+- **Where you meet it:** `:` or `Ctrl-P` in `langspan swarm view`
 - **Code:** `src/cli/live/palette.rs`
-- **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
+- **Docs:** [docs/usage/the-live-dashboard.md#compatibility-pane](usage/the-live-dashboard.md#compatibility-pane)
 - **Tests:** `src/cli/live/tests.rs`
 - **Verify:** in langspan swarm view press : and type lanes; Enter opens the Lanes section
 

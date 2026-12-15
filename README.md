@@ -45,28 +45,20 @@ In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding 
 
 A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work; hooks refuse [its edits](docs/usage/start-a-swarm.md#the-leads-tools) to files the repository keeps.
 
-1. Run `langspan swarm view` in your checkout and press `n` for **Start a swarm**.
-2. Start with a lead and one member. Use up and down to select each role and Space to pick the host you configured. Press Enter to open their panes.
-3. Give the lead a task with a check you can review. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.” In the control pane, watch who claimed each task. Press `w` when an agent needs your input.
+1. In `langspan`, press `n` for **New swarm**.
+2. Type a goal you can check. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.” Up and down select a tool, left and right set its count, and Space types into the goal. Enter opens the panes only with a goal and one to four agents.
+3. **1 Progress** shows who is working. Answer an agent in its own pane.
 4. To land the result, ask the lead to have each agent commit its own lines with `langspan commit --mine` and run `langspan land`. It pushes only if the check your landing policy names passes; `langspan setup repository` creates that policy.
 
 A swarm holds a lead and up to three other agents. If setup needs attention, `langspan doctor` names the fix. [Starting a swarm](docs/usage/start-a-swarm.md) covers layouts, adding members and recovery.
 
 ## Follow the work in the terminal
 
-The terminal shows agents, held edits, messages and checks. **Swarm** (`9`) shows members and their tasks.
-
-| Key | Action |
-| --- | --- |
-| `Enter` | Inspect an item; in Swarm, focus the selected agent |
-| `w` | Focus the agent waiting for your input |
-| `M` in Swarm | Compose a message to swarm members |
-| `?` | Show keyboard help |
-| `X`, then `y`, in Swarm | Stop the swarm and its agent panes |
+`langspan` is the one terminal interface: **1 Progress** and **2 Map**. Progress shows who is working and what needs you. Map shows the files they share.
 
 Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm).
 
-The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) covers the browser dashboard’s replacement. Scripts can read `langspan status --json` or `langspan watch --ndjson`.
+The [terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal) names that screen. For scripts, use `langspan status --json` or `langspan watch --ndjson`.
 
 ## What we've measured
 
