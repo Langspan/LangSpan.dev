@@ -7,6 +7,8 @@ pub(crate) mod tool_names;
 pub(crate) mod vendor;
 pub(crate) mod wake;
 
+pub(crate) const SKILL_SOURCE: &str = include_str!("skill.md");
+
 use std::time::Duration;
 
 pub(crate) const CLAUDE_CODE_SOURCE: &str = langspan_core::CLAUDE_CODE_HOST;
