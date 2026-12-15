@@ -958,7 +958,10 @@ pub(crate) fn decide_admit(
                 })
                 .into_iter()
                 .collect(),
-            outcome: Outcome::Conflict { holders },
+            outcome: Outcome::Conflict {
+                holders,
+                semantic_status: None,
+            },
         });
     }
     let (base_unknown, check) = match check_admit_base(

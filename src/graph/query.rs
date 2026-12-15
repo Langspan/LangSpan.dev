@@ -12,8 +12,20 @@ use std::{
     time::Instant,
 };
 
-#[cfg(test)]
 impl Index {
+    pub(super) fn public_root_symbols(
+        &self,
+        ws: &str,
+        path: &str,
+    ) -> Result<std::collections::HashSet<String>, Failure> {
+        self.query_all(
+            "SELECT name FROM symbols WHERE workspace_id = ?1 AND path = ?2
+             GROUP BY name HAVING COUNT(*) = 1 AND MAX(public) = 1 AND MAX(root_item) = 1",
+            params![ws, path],
+            |row| row.get(0),
+        )
+    }
+
     pub(super) fn semantic_built(&self, ws: &str) -> Result<bool, Failure> {
         self.query_one(
             "SELECT EXISTS (SELECT 1 FROM files WHERE workspace_id = ?1 AND digest IS NOT NULL)
@@ -54,10 +66,8 @@ impl Index {
         let names = self.query_all(
             "SELECT callee FROM calls WHERE workspace_id = ?1 AND path = ?2
              UNION SELECT r.name FROM refs r WHERE r.workspace_id = ?1 AND r.path = ?2
-             AND EXISTS (SELECT 1 FROM symbols s WHERE s.workspace_id = ?1 AND s.path = ?2
-                 AND r.line BETWEEN s.line AND s.end_line AND NOT EXISTS (
-                     SELECT 1 FROM imports i WHERE i.workspace_id = ?1 AND i.path = ?2
-                     AND i.line BETWEEN s.line AND r.line))",
+             AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.workspace_id = ?1 AND i.path = ?2
+                 AND r.line BETWEEN i.line AND COALESCE(i.end_line, 2147483647))",
             params![ws, path],
             |r| r.get(0),
         )?;

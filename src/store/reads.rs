@@ -87,7 +87,7 @@ impl Store {
             else {
                 continue;
             };
-            let Outcome::Conflict { holders } = outcome else {
+            let Outcome::Conflict { holders, .. } = outcome else {
                 continue;
             };
             conflicts.push(DenialRecord {

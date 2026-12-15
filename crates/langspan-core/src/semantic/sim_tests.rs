@@ -175,6 +175,7 @@ impl Harness {
                 "poll",
                 now,
                 SemanticAdmission {
+                    lookup: None,
                     claims: Some(&self.claims),
                     uses: &uses,
                 },
@@ -201,6 +202,7 @@ impl Harness {
             "writer-edit",
             now,
             SemanticAdmission {
+                lookup: None,
                 claims: Some(&self.claims),
                 uses: &uses,
             },

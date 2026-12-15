@@ -121,7 +121,7 @@ pub struct AgentRow {
 }
 
 /// Adopted sessions one agent row names, at most.
-pub const ADOPTED_SHOWN: usize = 4;
+const ADOPTED_SHOWN: usize = 4;
 
 /// A file a local session holds a current admission for.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
