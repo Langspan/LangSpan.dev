@@ -51,7 +51,8 @@ fn node(app: &App, area: Rect, ids: &[usize], pos: usize) -> Option<Line<'static
     let name = host(worker, false);
     let glyph = app.palette.state_glyph(&app.motion, id, worker.state);
     let badge = width(&format!("[{} {name}] ", glyph.content));
-    let fixed = 6 + width(connector) + badge + width(tail) + width(worker.file).min(8);
+    let file = worker.display_file();
+    let fixed = 6 + width(connector) + badge + width(tail) + width(file).min(8);
     let prefix = worker.wait.map_or_else(String::new, |edge| {
         let sibling = ids.get(pos + 1).is_some_and(|&next| {
             data.workers
@@ -61,13 +62,14 @@ fn node(app: &App, area: Rect, ids: &[usize], pos: usize) -> Option<Line<'static
         });
         let branch = if sibling { "├─" } else { "└─" };
         let room = usize::from(area.width).saturating_sub(fixed);
-        format!("  {branch} {} ", truncate_end(&edge.relation.label(), room))
+        let label = worker.wait_label().unwrap_or_default();
+        format!("  {branch} {} ", truncate_end(&label, room))
     });
     let used = width(&prefix) + width(connector) + badge + width(tail);
-    let path = truncate_middle(worker.file, usize::from(area.width).saturating_sub(used));
+    let path = truncate_middle(file, usize::from(area.width).saturating_sub(used));
     let name = match is_root(data, id) {
-        true => Span::raw(name).bold(),
-        false => Span::raw(name),
+        true => Span::raw(name.to_owned()).bold(),
+        false => Span::raw(name.to_owned()),
     };
     let line = Line::from(vec![
         prefix.dim(),

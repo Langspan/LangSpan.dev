@@ -40,6 +40,8 @@ pub struct Onboarding {
     pub(crate) reached: [u8; 5],
     pub(crate) frame: usize,
     pub(crate) phase: Phase,
+    pub(crate) fault: Option<String>,
+    pub(crate) settled: bool,
 }
 
 const SPIN: [char; 4] = ['◐', '◓', '◑', '◒'];
@@ -55,6 +57,8 @@ impl Onboarding {
             reached: [0; 5],
             frame: 0,
             phase: Phase::Approve,
+            fault: None,
+            settled: false,
         }
     }
 
@@ -77,6 +81,7 @@ impl Onboarding {
         let last = self.tools.len().saturating_sub(1);
         match (self.phase, key) {
             (Phase::Done, KeyCode::Enter | KeyCode::Esc) => return Outcome::Open,
+            (Phase::Connecting, KeyCode::Enter) if self.settled => return Outcome::Open,
             (_, KeyCode::Esc) => return Outcome::Skip,
             (Phase::Approve, KeyCode::Enter) if self.tools.is_empty() => return Outcome::Open,
             (Phase::Approve, KeyCode::Enter) if !self.chosen().is_empty() => {
@@ -96,6 +101,29 @@ impl Onboarding {
             _ => {}
         }
         Outcome::Stay
+    }
+
+    pub(crate) fn finish(&mut self, steps: &[(usize, u8)], note: Option<String>) {
+        self.fault = note;
+        self.settled = true;
+        for (tool, step) in steps {
+            if let Some(slot) = self.reached.get_mut(*tool) {
+                *slot = (*step).min(2);
+            }
+        }
+        if self
+            .chosen_ids()
+            .iter()
+            .all(|i| self.reached.get(*i).is_some_and(|s| *s == 2))
+        {
+            self.phase = Phase::Done;
+        }
+    }
+
+    pub(crate) fn fail(&mut self, message: String) {
+        self.phase = Phase::Approve;
+        self.fault = Some(message);
+        self.settled = false;
     }
 
     pub(crate) fn confirm(&mut self, tool: usize) {
@@ -206,6 +234,10 @@ fn approve(setup: &Onboarding, palette: Palette, room: usize) -> Vec<Line<'stati
         .into_iter()
         .map(|row| Line::from(row).bold())
         .collect();
+    if let Some(fault) = &setup.fault {
+        lines.push(Line::default());
+        lines.extend(wrap(fault, room).into_iter().map(Line::from));
+    }
     lines.push(Line::default());
     if setup.tools.is_empty() {
         lines.push(Line::from("No AI coding tools found.").bold());
@@ -271,9 +303,14 @@ fn connecting(setup: &Onboarding, palette: Palette) -> Vec<Line<'static>> {
         }
         lines.push(line);
     }
+    if let Some(fault) = &setup.fault {
+        lines.push(Line::default());
+        lines.extend(wrap(fault, 72).into_iter().map(Line::from));
+    }
     lines.push(Line::default());
     lines.push(match setup.phase {
         Phase::Done => action(palette, "Open workspace", ""),
+        _ if setup.settled => action(palette, "Open workspace", ""),
         _ => Line::from(format!(
             "{} Starting background sync",
             SPIN.get(setup.frame % SPIN.len()).unwrap_or(&' ')

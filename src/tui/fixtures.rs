@@ -88,6 +88,7 @@ pub fn worker(id: usize, stage: usize, state: State, minutes: usize, burn: usize
         },
         pr_title: None,
         pr: Some(1505 + id as u32),
+        live: Default::default(),
     }
 }
 

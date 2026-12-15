@@ -244,3 +244,24 @@ fn selectable_rows_offer_details_then_drawer_keys() {
         assert_eq!(after, " ↑↓ select  PgUp/PgDn scroll  Esc close  q quit");
     }
 }
+
+#[test]
+fn workspace_renders_at_58x14_and_rejects_smaller_sizes() {
+    for (width, height) in [(58, 14), (59, 15)] {
+        let text = screen(&fixture("steady-swarm"), width, height).join("\n");
+        assert!(text.contains("1 Progress"), "{width}x{height}:\n{text}");
+        assert!(text.contains("2 Map"), "{width}x{height}:\n{text}");
+        assert!(
+            !text.contains("Terminal too small"),
+            "{width}x{height}:\n{text}"
+        );
+    }
+    for (width, height) in [(57, 14), (58, 13)] {
+        let text = screen(&fixture("steady-swarm"), width, height).join("\n");
+        assert!(
+            text.contains("Terminal too small · make it at least 58×14"),
+            "{width}x{height}:\n{text}"
+        );
+        assert!(!text.contains("1 Progress"), "{width}x{height}:\n{text}");
+    }
+}

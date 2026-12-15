@@ -521,3 +521,28 @@ fn long_rows_survive_at_80_columns_without_truncation() {
     }
     assert!(checked_overflow_file);
 }
+
+#[test]
+fn workspace_shows_a_pending_approval_and_an_unavailable_state() {
+    let pending = StateSummary {
+        needs_human: 1,
+        total: 1,
+        ..StateSummary::default()
+    };
+    let app = App::workspace(Some(pending.clone()));
+    let text = render_text(&app, 80, 24);
+    assert!(text.contains("! 1 needs you"), "{text}");
+    assert!(!text.contains("All clear"), "{text}");
+    let mut kept = App::workspace(Some(pending));
+    kept.handle_key(KeyCode::Char('f'));
+    assert!(
+        kept.summary
+            .as_ref()
+            .is_some_and(|summary| summary.needs_human == 1)
+    );
+    assert!(!kept.unavailable);
+    let down = App::workspace(None);
+    let text = render_text(&down, 80, 24);
+    assert!(text.contains("Workspace state is unavailable"), "{text}");
+    assert!(!text.contains("All clear"), "{text}");
+}

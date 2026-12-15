@@ -61,6 +61,7 @@ const EVERY_COMMAND: &[&str] = &["--state-dir", "--request-id"];
 const INSTALL_VALUES: &[&str] = &[
     "--home",
     "--hosts",
+    "--grok",
     "--prompt-summary",
     "--presence",
     "--presence-minutes",

@@ -14,7 +14,7 @@ use super::{
     new_swarm, onboarding, progress,
 };
 
-const MIN_SIZE: (u16, u16) = (60, 16);
+pub(crate) const MIN_SIZE: (u16, u16) = (58, 14);
 const HINTS: &str = "↑↓ select  1 Progress  2 Map  n new swarm  q quit";
 
 pub(super) fn pluralize(count: u32, singular: &str, plural: &str) -> String {

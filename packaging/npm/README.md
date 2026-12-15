@@ -14,7 +14,7 @@ To install LangSpan and choose which agents to connect:
 npm install -g langspan && langspan
 ```
 
-In a terminal, `langspan` opens the setup guide on a computer with no agent set up and the terminal interface once one is; without a terminal, it prints the command help. `langspan setup --interactive` opens the guide again.
+In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding when nothing is set up; without a terminal, it prints help. `langspan setup --interactive` opens the guide again.
 
 ## What the package does
 
