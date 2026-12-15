@@ -250,11 +250,13 @@ fn live_refresh_draws_a_daemon_semantic_refusal_and_clears_it_on_release() {
         base_unknown: false,
     }];
     dash.denials = serde_json::from_value(serde_json::json!({
-        "conflicts": [{
+        "conflicts": [],
+        "semantic_conflicts": [{
             "session_id": SESSIONS[1], "paths": ["cli/status.rs"], "more_paths": 0,
             "holders": [SESSIONS[0]], "age_ms": null,
             "semantic": {
                 "symbol": "UnixMs", "holderScope": "core/clock.rs", "retry_after_ms": 950,
+                "requestedScope": "cli/status.rs",
                 "edge": {"relation": "uses", "symbol": "UnixMs", "hops": 1}
             }
         }],
@@ -270,7 +272,7 @@ fn live_refresh_draws_a_daemon_semantic_refusal_and_clears_it_on_release() {
         |dash: &langspan_core::Dashboard| Some(super::snapshot("/tmp/repo", daemon.clone(), dash));
     let mut app = App::workspace_live(refresh(&dash));
     app.layout = 1;
-    assert_eq!(app.summary().collisions_avoided_today, 1);
+    assert_eq!(app.summary().collisions_avoided_today, 0);
     for (width, height) in SIZES {
         let rows = screen(&app, width, height);
         let text = rows.join("\n");

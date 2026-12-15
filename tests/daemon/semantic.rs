@@ -358,7 +358,10 @@ fn dashboard_carries_the_semantic_refusal_for_the_live_map() {
         panic!("expected the dashboard");
     };
     let denials = serde_json::to_value(&dashboard.denials).unwrap();
-    let rows = denials["conflicts"].as_array().cloned().unwrap_or_default();
+    let rows = denials["semantic_conflicts"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     assert!(
         rows.iter().any(|row| row["session_id"] == "bob"
             && row["holders"] == serde_json::json!(["alice"])
@@ -368,6 +371,7 @@ fn dashboard_carries_the_semantic_refusal_for_the_live_map() {
                     "symbol": "Clock",
                     "edge": {"relation": "uses", "symbol": "Clock", "hops": 1},
                     "holderScope": "api.rs",
+                    "requestedScope": "caller.rs",
                     "retry_after_ms": retry_after_ms,
                 })),
         "{denials:#}"

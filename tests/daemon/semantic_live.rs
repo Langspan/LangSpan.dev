@@ -101,7 +101,16 @@ fn workspace(
         }
         support::terminal::send(&mut master, keys.as_bytes());
     }
-    let _ = child.wait();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("{size:?} did not quit\n{shown}");
+        }
+        if support::terminal::readable(&master, Duration::from_millis(100)) {
+            let _ = support::terminal::read_chunk(&mut master);
+        }
+    }
     squeezed(&shown)
 }
 
@@ -142,9 +151,8 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
             size,
             &[
                 ("⏎ details", "2"),
-                (EDGE, "k\r"),
-                ("SEMANTIC_CONFLICT · -32005", "\x1b"),
-                ("2 Map", "q"),
+                (EDGE, "j\r"),
+                ("SEMANTIC_CONFLICT · -32005", "q"),
             ],
         );
         for text in [
@@ -179,9 +187,8 @@ fn live_binary_maps_a_daemon_semantic_refusal_and_clears_it_after_release() {
             size,
             &[
                 ("⏎ details", "2"),
-                ("2 Map", "k\r"),
-                ("Codex", "\x1b"),
-                ("2 Map", "q"),
+                ("2 Map", "j\r"),
+                ("Codex · bbbbbbbb", "q"),
             ],
         );
         for gone in [

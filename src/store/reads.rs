@@ -48,13 +48,59 @@ impl Store {
     pub(super) fn denials(&self, now_ms: u64) -> StoreResult<Denials> {
         let page = i64::try_from(DASHBOARD_ITEMS / 2 + 1)?;
         let window = i64::from(DENIAL_WINDOW);
+        let conflicts = self.refused_receipts("conflict", window, page)?;
+        let semantic = self.refused_receipts("semantic_conflict", window, page)?;
+        let mut statement = self.connection.prepare(
+            "SELECT event_json FROM events
+             WHERE seq > (SELECT coalesce(max(seq), 0) FROM events) - ?1
+               AND json_extract(event_json, '$.type') = 'source_observed'
+               AND json_extract(event_json, '$.origin') = 'refused'
+             ORDER BY seq DESC LIMIT ?2",
+        )?;
+        let mut rows = statement.query(params![window, page])?;
+        let mut refusals = Vec::new();
+        while let Some(row) = rows.next()? {
+            if let Event::SourceObserved {
+                session_id,
+                files,
+                at_ms,
+                generation,
+                ..
+            } = serde_json::from_str(&row.get::<_, String>(0)?)?
+            {
+                refusals.push(DenialRecord {
+                    session_id,
+                    paths: files.into_iter().map(|file| file.path).collect(),
+                    holders: Vec::new(),
+                    at_ms: Some(at_ms),
+                    generation: Some(generation),
+                    semantic: None,
+                });
+            }
+        }
+        Ok(dashboard_denials(
+            &self.state,
+            &self.semantic_claims,
+            now_ms,
+            conflicts,
+            refusals,
+            semantic,
+        ))
+    }
+
+    fn refused_receipts(
+        &self,
+        kind: &str,
+        window: i64,
+        page: i64,
+    ) -> StoreResult<Vec<DenialRecord>> {
         let mut statement = self.connection.prepare(
             "SELECT command_json, outcome_json, request_id FROM receipts
              WHERE rowid > (SELECT coalesce(max(rowid), 0) FROM receipts) - ?1
-               AND json_extract(outcome_json, '$.type') IN ('conflict', 'semantic_conflict')
+               AND json_extract(outcome_json, '$.type') = ?3
              ORDER BY rowid DESC LIMIT ?2",
         )?;
-        let mut rows = statement.query(params![window, page])?;
+        let mut rows = statement.query(params![window, page, kind])?;
         let mut conflicts = Vec::new();
         while let Some(row) = rows.next()? {
             let first = row.get::<_, String>(2)?;
@@ -102,6 +148,7 @@ impl Store {
                     symbol,
                     edge,
                     holder_scope,
+                    requested_scope,
                     retry_after_ms,
                     ..
                 } => (
@@ -110,6 +157,7 @@ impl Store {
                         symbol,
                         edge,
                         holder_scope,
+                        requested_scope,
                         retry_after_ms,
                     }),
                 ),
@@ -124,50 +172,7 @@ impl Store {
                 semantic,
             });
         }
-        let mut statement = self.connection.prepare(
-            "SELECT event_json FROM events
-             WHERE seq > (SELECT coalesce(max(seq), 0) FROM events) - ?1
-               AND json_extract(event_json, '$.type') = 'source_observed'
-               AND json_extract(event_json, '$.origin') = 'refused'
-             ORDER BY seq DESC LIMIT ?2",
-        )?;
-        let mut rows = statement.query(params![window, page])?;
-        let mut refusals = Vec::new();
-        while let Some(row) = rows.next()? {
-            if let Event::SourceObserved {
-                session_id,
-                files,
-                at_ms,
-                generation,
-                ..
-            } = serde_json::from_str(&row.get::<_, String>(0)?)?
-            {
-                refusals.push(DenialRecord {
-                    session_id,
-                    paths: files.into_iter().map(|file| file.path).collect(),
-                    holders: Vec::new(),
-                    at_ms: Some(at_ms),
-                    generation: Some(generation),
-                    semantic: None,
-                });
-            }
-        }
-        let limit = DASHBOARD_ITEMS / 2;
-        let more = |records: &mut Vec<DenialRecord>| {
-            let more = records.len() > limit;
-            records.truncate(limit);
-            more
-        };
-        let more_conflicts = more(&mut conflicts);
-        let more_refusals = more(&mut refusals);
-        Ok(dashboard_denials(
-            &self.state,
-            now_ms,
-            conflicts,
-            more_conflicts,
-            refusals,
-            more_refusals,
-        ))
+        Ok(conflicts)
     }
 
     /// The daily account: the newest `TODAY_EVENTS` events at most, placed

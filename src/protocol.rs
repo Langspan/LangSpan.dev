@@ -96,26 +96,7 @@ pub(crate) fn encode_chained(
     }
     let mut earlier = response.clone();
     if !granted.has("semantic_status") {
-        match &mut earlier.outcome {
-            Outcome::Status {
-                summary: Some(summary),
-                ..
-            } => summary.semantic_status.clear(),
-            Outcome::Conflict {
-                semantic_status, ..
-            }
-            | Outcome::SemanticConflict {
-                semantic_status, ..
-            } => *semantic_status = None,
-            Outcome::Dashboard { dashboard } => {
-                if let Some(denials) = &mut dashboard.denials {
-                    for row in &mut denials.conflicts {
-                        row.semantic = None;
-                    }
-                }
-            }
-            _ => {}
-        }
+        without_semantic_status(&mut earlier.outcome);
     }
     if !granted.has("observed_unadmitted") {
         if let Outcome::Report { report } = &mut earlier.outcome {
@@ -239,6 +220,30 @@ pub(crate) fn encode_chained(
         with_links(&mut value, links);
     }
     encode(&value)
+}
+
+fn without_semantic_status(outcome: &mut Outcome) {
+    match outcome {
+        Outcome::Status {
+            summary: Some(summary),
+            ..
+        } => summary.semantic_status.clear(),
+        Outcome::Conflict {
+            semantic_status, ..
+        }
+        | Outcome::SemanticConflict {
+            semantic_status, ..
+        } => *semantic_status = None,
+        Outcome::Dashboard { dashboard } => {
+            if let Some(denials) = &mut dashboard.denials {
+                denials.semantic_conflicts.clear();
+                for row in &mut denials.conflicts {
+                    row.semantic = None;
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn without_swarm_end(outcome: &mut Outcome) {

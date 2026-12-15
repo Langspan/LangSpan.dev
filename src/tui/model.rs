@@ -108,6 +108,7 @@ pub(crate) struct LiveText {
     pub(crate) receipt: Option<String>,
     pub(crate) live: bool,
     pub(crate) refusal: Option<langspan_core::Outcome>,
+    pub(crate) leases: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -1044,6 +1045,7 @@ impl App {
             Some((summary, workers)) => {
                 self.unavailable = false;
                 self.summary = Some(summary.clone());
+                let daily = summary.collisions_avoided_today;
                 let refusals: Vec<_> = workers
                     .iter()
                     .filter_map(|w| Some((w.session.clone(), w.live.refusal.clone()?)))
@@ -1057,7 +1059,10 @@ impl App {
                 for (requester, outcome) in &refusals {
                     super::live::semantic_conflict(self, requester, outcome);
                 }
-                self.summary = Some(self.data().summary.clone());
+                if let Some(data) = self.fixtures.first_mut() {
+                    data.summary.collisions_avoided_today = daily;
+                    self.summary = Some(data.summary.clone());
+                }
                 let visible = self.visible();
                 self.selection = selected_key
                     .as_deref()

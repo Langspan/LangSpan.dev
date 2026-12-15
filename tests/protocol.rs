@@ -59,7 +59,7 @@ fn dashboard_semantic_refusal_reaches_only_semantic_status_readers() {
     let mut wire = serde_json::to_value(&original).unwrap();
     wire["outcome"]["dashboard"]["denials"]["conflicts"][0]["semantic"] = serde_json::json!({
         "symbol": "Clock", "holderScope": "api.rs", "retry_after_ms": 80,
-        "edge": {"relation": "uses", "symbol": "Clock", "hops": 1}
+        "requestedScope": "caller.rs", "edge": {"relation": "uses", "symbol": "Clock", "hops": 1}
     });
     let page: Response = serde_json::from_value(wire.clone()).unwrap();
     let current = Capabilities::negotiate(PROTOCOL_VERSION, Some(&["semantic_status".into()]));

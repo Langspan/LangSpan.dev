@@ -198,6 +198,8 @@ pub struct SemanticDenial {
     pub edge: crate::SemanticEdge,
     #[serde(rename = "holderScope")]
     pub holder_scope: String,
+    #[serde(rename = "requestedScope")]
+    pub requested_scope: String,
     pub retry_after_ms: u64,
 }
 
@@ -221,6 +223,8 @@ pub struct Denials {
     pub stale_refusals: Vec<DenialRow>,
     pub more_stale_refusals: bool,
     pub window: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub semantic_conflicts: Vec<DenialRow>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1189,15 +1193,23 @@ pub(crate) fn dashboard(state: &State, now_ms: u64) -> Dashboard {
 }
 
 /// Bound the denials a store recovered, newest first, for a dashboard.
-/// `more_*` says the store found more than it passed.
+/// `more_*` says the store found more than a page holds.
 pub fn dashboard_denials(
     state: &State,
+    claims: &crate::SemanticClaims,
     now_ms: u64,
     conflicts: Vec<DenialRecord>,
-    more_conflicts: bool,
     stale_refusals: Vec<DenialRecord>,
-    more_stale_refusals: bool,
+    mut semantic_conflicts: Vec<DenialRecord>,
 ) -> Denials {
+    semantic_conflicts.retain(|record| {
+        record.semantic.as_ref().is_some_and(|s| {
+            record
+                .holders
+                .iter()
+                .any(|holder| claims.holds(state, holder, &s.holder_scope, &s.symbol, now_ms))
+        })
+    });
     let rows = |records: Vec<DenialRecord>| -> (Vec<DenialRow>, bool) {
         let (rows, omitted) = bounded(
             records.into_iter().map(|record| {
@@ -1221,20 +1233,23 @@ pub fn dashboard_denials(
                     + encoded_all(&row.paths)
                     + encoded_all(&row.holders)
                     + row.semantic.as_ref().map_or(0, |s| {
-                        100 + 2 * encoded(&s.symbol) + encoded(&s.holder_scope)
+                        100 + 2 * encoded(&s.symbol)
+                            + encoded(&s.holder_scope)
+                            + encoded(&s.requested_scope)
                     })
             },
         );
         (rows, omitted > 0)
     };
-    let (conflicts, cut_conflicts) = rows(conflicts);
-    let (stale_refusals, cut_refusals) = rows(stale_refusals);
+    let (conflicts, more_conflicts) = rows(conflicts);
+    let (stale_refusals, more_stale_refusals) = rows(stale_refusals);
     Denials {
         conflicts,
-        more_conflicts: more_conflicts || cut_conflicts,
+        more_conflicts,
         stale_refusals,
-        more_stale_refusals: more_stale_refusals || cut_refusals,
+        more_stale_refusals,
         window: DENIAL_WINDOW,
+        semantic_conflicts: rows(semantic_conflicts).0,
     }
 }
 
