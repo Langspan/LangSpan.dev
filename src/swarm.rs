@@ -259,7 +259,7 @@ pub(crate) fn claude_ready(_state_dir: &Path, _cwd: Option<&Path>, _home: Option
 
 #[cfg(not(unix))]
 pub(crate) fn supports_host(id: &str) -> bool {
-    langspan_core::SWARM_HOSTS.contains(&id) || id == "grok"
+    langspan_core::SWARM_HOSTS.contains(&id) || id == crate::hosts::vendor::GROK_BUILD
 }
 
 #[cfg(unix)]

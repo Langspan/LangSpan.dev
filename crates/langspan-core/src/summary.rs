@@ -17,6 +17,50 @@ pub struct StateSummary {
     pub usage_pct: Option<u8>,
 }
 
+pub(crate) fn conflict_waiters(
+    state: &State,
+    now_ms: u64,
+    conflicts: &[crate::DenialRecord],
+) -> BTreeSet<String> {
+    if conflicts.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut held = BTreeSet::new();
+    for lease in state
+        .leases
+        .values()
+        .filter(|lease| live_lease(state, lease, now_ms))
+    {
+        let Some(owner) = state.sessions.get(lease.session_id.as_str()) else {
+            continue;
+        };
+        if crate::dashboard::local_agent_state(state, owner, now_ms, true) == AgentState::Editing {
+            for path in &lease.paths {
+                held.insert((
+                    lease.workspace_id.as_str(),
+                    lease.session_id.as_str(),
+                    path.as_str(),
+                ));
+            }
+        }
+    }
+    let mut waiting = BTreeSet::new();
+    for denial in conflicts {
+        let Some(session) = state.sessions.get(denial.session_id.as_str()) else {
+            continue;
+        };
+        if denial.holders.iter().any(|owner| {
+            owner != &denial.session_id
+                && denial.paths.iter().any(|path| {
+                    held.contains(&(session.workspace_id.as_str(), owner.as_str(), path.as_str()))
+                })
+        }) {
+            waiting.insert(denial.session_id.clone());
+        }
+    }
+    waiting
+}
+
 pub fn state_summary(
     state: &State,
     root: Option<&str>,
