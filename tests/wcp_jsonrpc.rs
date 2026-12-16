@@ -44,6 +44,7 @@ impl WcpDaemon {
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
                 .env_remove("LANGSPAN_TEST_SCAN_EVERY_MS")
+                .env_remove("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF")
                 .envs(env.iter().copied())
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.state_dir()))
@@ -116,10 +117,9 @@ fn wcp_initialize_negotiates_version_and_live_capabilities_over_ipc_and_stdio() 
     assert_eq!(structured["capabilities"]["gates"], json!("built"));
     assert_eq!(structured["capabilities"]["events"], json!("built"));
     assert_eq!(structured["capabilities"]["skills"], json!("built"));
-    assert!(
-        structured["capabilities"]["conflicts"]
-            .get("semantic")
-            .is_none()
+    assert_eq!(
+        structured["capabilities"]["conflicts"]["semantic"],
+        json!({"maxHops": 1, "mode": "block"})
     );
 
     let bad_ver = ipc_rpc(
@@ -502,10 +502,7 @@ fn wcp_advertises_and_enforces_semantic_conflict_32005() {
     }
     support::git(&root, &["add", "api.rs", "lib.rs", "caller.rs"]);
     support::git(&root, &["commit", "-qm", "fixture"]);
-    daemon.start(&[
-        ("LANGSPAN_TEST_SCAN_EVERY_MS", "40"),
-        ("LANGSPAN_TEST_SEMANTIC_BLOCKING", "1"),
-    ]);
+    daemon.start(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "40")]);
 
     let init = ipc_rpc(
         &daemon.state_dir(),
