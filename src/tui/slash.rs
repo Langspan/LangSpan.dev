@@ -7,9 +7,7 @@ use langspan_core::{DashboardEvent, Outcome, RefusalKind};
 use super::live::host_name;
 use super::model::{Relation, State, Worker};
 use super::motion::Palette;
-use super::shell::{
-    FREE_TEXT, Item, Tone, item_lines, labels, truncate_end, truncate_start, width,
-};
+use super::shell::{FREE_TEXT, Item, Tone, item_lines, labels, truncate_end, truncate_start};
 use crate::process::bounded::{BoundedOutput, Capture, run_configured};
 
 const SHOWN: usize = 12;
@@ -37,14 +35,9 @@ fn find(name: &str, workers: &[Worker]) -> Option<usize> {
         .position(|(label, worker)| label.to_lowercase() == wanted || worker.session == name.trim())
 }
 
-pub(crate) type Waiting = Vec<(String, String, String, Option<(String, String)>)>;
+pub(crate) type Waiting = Vec<(String, String, Option<RefusalKind>, Option<String>)>;
 
-pub(crate) fn parse(
-    input: &str,
-    workers: &[Worker],
-    waiting: &Waiting,
-    columns: u16,
-) -> Option<Slash> {
+pub(crate) fn parse(input: &str, workers: &[Worker], columns: u16) -> Option<Slash> {
     let input = input.trim();
     if input.is_empty() {
         return None;
@@ -65,35 +58,23 @@ pub(crate) fn parse(
         "swarm" => Slash::Swarm(rest.to_owned()),
         "why" if rest.is_empty() => usage("Usage: /why <agent>"),
         "why" => match find(rest, workers) {
-            Some(at) => Slash::Say(why(at, workers, waiting, columns)),
+            Some(at) => Slash::Say(why(at, workers, columns)),
             None => usage(&format!("No agent named {rest}")),
         },
         _ => usage(&format!("Unknown command /{name} · {FREE_TEXT}")),
     })
 }
 
-pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16) -> Item {
+pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
     let names = labels(workers);
     let (Some(worker), Some(name)) = (workers.get(at), names.get(at)) else {
         return Item::new(Tone::Hint, "That agent has left");
     };
-    let pending = (waiting.iter()).find(|(s, ..)| *s == worker.session);
-    let refused = pending.map(|(_, _, head, _)| head);
-    let refused_paths: Vec<&str> = (waiting.iter())
-        .filter(|(s, _, head, _)| *s == worker.session && Some(head) == refused)
-        .map(|(_, path, ..)| path.as_str())
-        .collect();
-    let released = pending
-        .and_then(|(.., holder)| holder.as_ref())
-        .filter(|(peer, _)| {
-            (workers.iter()).any(|w| {
-                w.session == *peer
-                    && w.live.live
-                    && !(refused_paths.iter()).any(|path| w.live.leases.iter().any(|l| l == path))
-            })
-        })
-        .map(|(peer, files)| (who(peer, workers), files));
-    let file = worker.display_file();
+    let collision = worker.live.collision.as_ref();
+    let file = match (worker.wait, collision) {
+        (None, Some((_, path))) => path,
+        _ => worker.display_file(),
+    };
     let owner = worker.wait.and_then(|wait| names.get(wait.owner));
     let semantic = match &worker.live.refusal {
         Some(Outcome::SemanticConflict {
@@ -104,7 +85,6 @@ pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16
         }) => Some((who(holder_session_id, workers), symbol, holder_scope)),
         _ => None,
     };
-    let label = name.as_str();
     let answer = |keep: usize| {
         let file = &truncate_start(file, keep);
         let name = &truncate_end(name, keep);
@@ -138,33 +118,33 @@ pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16
                 format!("{name} is waiting for your OK."),
                 "Answer it in its own window.",
             ),
+            _ if worker.state == State::Waiting && worker.live.deferred_landing => (
+                format!("{name}'s landing is waiting for the integration checks to pass."),
+                "",
+            ),
             _ if worker.state == State::Waiting => (
                 format!("{name} is waiting for its turn to land."),
                 "It lands when the landings ahead of it finish.",
             ),
-            _ if let Some((peer, files)) = &released => (
-                format!(
-                    "{name} is not waiting any more: {} finished editing {}.",
-                    truncate_end(peer, keep),
-                    truncate_start(files, keep)
+            _ => match collision.map(|(kind, _)| *kind) {
+                Some(langspan_core::CollisionKind::Stale) => (
+                    format!("{name} must reread {file}: it changed since its last read."),
+                    "",
                 ),
-                "It resumes on its next try.",
-            ),
-            _ if let Some(head) = refused => {
-                let mut head = match head.strip_prefix(label) {
-                    Some(rest) => format!("{name}{rest}"),
-                    None => head.clone(),
-                };
-                for path in &refused_paths {
-                    head = head.replace(path, &truncate_start(path, keep));
-                }
-                (format!("{head}."), "")
-            }
-            _ if !file.is_empty() => (
-                format!("{name} is not waiting; it is working on {file}."),
-                "",
-            ),
-            _ => (format!("{name} is not waiting."), ""),
+                Some(langspan_core::CollisionKind::UnreadLines) => (
+                    format!("{name} must reread {file}: it contains changed lines."),
+                    "",
+                ),
+                Some(langspan_core::CollisionKind::Landing) => (
+                    format!("{name}'s landing is held: changes to {file} could not be combined."),
+                    "",
+                ),
+                Some(langspan_core::CollisionKind::Commit) => (
+                    format!("{name}'s commit is held: it would take another agent's changes."),
+                    "",
+                ),
+                _ => (format!("{name} isn't waiting."), ""),
+            },
         };
         let item = Item::new(Tone::Plain, head);
         match then.is_empty() {
@@ -172,21 +152,12 @@ pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16
             false => item.detail(then),
         }
     };
-    let mut parts = vec![name.as_str(), file, owner.map_or("", String::as_str)];
-    parts.extend(&refused_paths);
-    if let Some((peer, files)) = &released {
-        parts.extend([peer.as_str(), files.as_str()]);
-    }
-    if let Some((holder, symbol, scope)) = &semantic {
-        parts.extend([holder.as_str(), symbol.as_str(), scope.as_str()]);
-    }
-    let longest = parts.into_iter().map(width).max().unwrap_or(0);
     let rows = |item: &Item| item_lines(item, columns, Palette::no_color()).len();
-    (1..=longest)
+    (1..=usize::from(columns) * 3)
         .rev()
         .map(answer)
         .find(|item| rows(item) <= 3)
-        .unwrap_or_else(|| answer(longest))
+        .unwrap_or_else(|| answer(1))
 }
 
 pub(crate) fn child(state_dir: PathBuf) -> Run {
@@ -336,9 +307,8 @@ pub(crate) fn story_item(
             .then(|| Item::new(Tone::Plain, format!("{} joined", who(session, workers))));
     }
     let name = who(session, workers);
-    let held = |(who, path, ..): &(String, String, String, _)| {
-        who == session && event.paths.contains(path)
-    };
+    let held =
+        |(who, path, ..): &(String, String, _, _)| who == session && event.paths.contains(path);
     let waited = waiting.iter().position(held);
     match event.kind.as_str() {
         "session_registered" => Some(Item::new(Tone::Plain, format!("{name} joined"))),
@@ -346,7 +316,6 @@ pub(crate) fn story_item(
             let files = paths(event);
             let peer = event.peer_session_id.as_deref().map(|p| who(p, workers));
             let other = peer.as_deref().unwrap_or("another agent");
-            let mut holder = None;
             let (tone, head, resumes) = match (event.refusal, &peer) {
                 (Some(RefusalKind::StaleBase), _) => (
                     Tone::Plain,
@@ -377,7 +346,6 @@ pub(crate) fn story_item(
                     let sid = event.peer_session_id.clone().unwrap_or_default();
                     let files = editing(event, &sid, workers);
                     let head = format!("{name} is waiting: {peer} is editing {files}");
-                    holder = Some((sid, files));
                     (Tone::Warn, head, true)
                 }
                 _ => (
@@ -388,18 +356,25 @@ pub(crate) fn story_item(
             };
             if resumes {
                 let same = |path: &String| {
-                    waiting
-                        .iter()
-                        .any(|(s, p, h, _)| s == session && p == path && *h == head)
+                    waiting.iter().any(|(s, p, kind, peer)| {
+                        s == session
+                            && p == path
+                            && *kind == event.refusal
+                            && *peer == event.peer_session_id
+                    })
                 };
                 if event.paths.iter().all(same) && !event.paths.is_empty() {
                     return None;
                 }
                 waiting.retain(|entry| !held(entry));
-                waiting.extend(
-                    (event.paths.iter())
-                        .map(|p| (session.to_owned(), p.clone(), head.clone(), holder.clone())),
-                );
+                waiting.extend((event.paths.iter()).map(|p| {
+                    (
+                        session.to_owned(),
+                        p.clone(),
+                        event.refusal,
+                        event.peer_session_id.clone(),
+                    )
+                }));
             }
             Some(Item::new(tone, head))
         }

@@ -100,6 +100,8 @@ pub(crate) struct LiveText {
     pub(crate) receipt: Option<String>,
     pub(crate) live: bool,
     pub(crate) refusal: Option<langspan_core::Outcome>,
+    pub(crate) deferred_landing: bool,
+    pub(crate) collision: Option<(langspan_core::CollisionKind, String)>,
     pub(crate) leases: Vec<String>,
     pub(crate) pane: Option<(String, String)>,
 }

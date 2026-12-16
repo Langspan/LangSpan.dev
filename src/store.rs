@@ -689,7 +689,16 @@ impl Store {
                         }
                     }
                     Outcome::Dashboard { mut dashboard } => {
-                        dashboard.denials = Some(self.denials(now_ms)?);
+                        let mut denials = self.denials(now_ms)?;
+                        let deferred = self.deferred_landings();
+                        denials.deferred_landings = dashboard
+                            .agents
+                            .iter()
+                            .filter_map(|agent| agent.session_id.as_ref())
+                            .filter(|session| deferred.contains(*session))
+                            .cloned()
+                            .collect();
+                        dashboard.denials = Some(denials);
                         dashboard.collisions = self.all_collisions(true)?;
                         Outcome::Dashboard { dashboard }
                     }

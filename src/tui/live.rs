@@ -99,16 +99,27 @@ pub(crate) fn snapshot(
             .get(sid)
             .map(Vec::as_slice)
             .unwrap_or_default();
+        let collision = dashboard.collisions.items.iter().find(|item| {
+            item.workspace_id == agent.workspace_id
+                && item.state == CollisionState::Open
+                && item.sessions.first().is_some_and(|id| id == sid)
+                && item.kind != CollisionKind::Conflict
+                && !matches!(agent.state, AgentState::Ended | AgentState::Exited)
+        });
         let file = leased
             .first()
             .copied()
             .or_else(|| agent.editing.first().map(String::as_str))
             .or_else(|| agent.recent.first().map(|r| r.path.as_str()))
             .unwrap_or("");
+        let deferred_landing = dashboard
+            .denials
+            .as_ref()
+            .is_some_and(|d| d.deferred_landings.contains(sid));
         let (state, stage) = worker_state(
             agent.state,
             human.contains(sid),
-            queued.contains(sid),
+            queued.contains(sid) || deferred_landing,
             holding_turn.contains(sid),
             !file.is_empty(),
         );
@@ -173,6 +184,8 @@ pub(crate) fn snapshot(
                 receipt,
                 live: true,
                 refusal: None,
+                deferred_landing,
+                collision: collision.and_then(|c| Some((c.kind, c.paths.first()?.clone()))),
                 leases: leased.iter().map(|path| (*path).to_owned()).collect(),
                 pane: session_pane(dashboard, sid),
             },
@@ -286,17 +299,10 @@ fn attach_conflict_waits(
         {
             continue;
         }
-        for path in &item.paths {
-            let Some(holder) = item
-                .sessions
-                .iter()
-                .find(|sid| holds_path(active_leases, sid.as_str(), path.as_str()))
-            else {
-                continue;
-            };
-            for waiter in &item.sessions {
-                if waiter != holder {
-                    candidates.push((waiter.as_str(), holder.as_str(), path.as_str()));
+        if let Some((waiter, holders)) = item.sessions.split_first() {
+            for holder in holders {
+                for path in &item.paths {
+                    candidates.push((waiter, holder, path));
                 }
             }
         }
@@ -669,6 +675,7 @@ mod tests {
             base_unknown: false,
         }];
         dash.denials = Some(Denials {
+            deferred_landings: Default::default(),
             conflicts: vec![DenialRow {
                 session_id: "codex.bbbbbbbb".into(),
                 paths: vec!["src/lib.rs".into()],

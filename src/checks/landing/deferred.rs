@@ -140,6 +140,23 @@ fn waiting(state_dir: &Path) -> Vec<(PathBuf, Waiting)> {
     found
 }
 
+pub(crate) fn deferred_sessions(
+    state_dir: &Path,
+    state: &langspan_core::State,
+) -> std::collections::BTreeSet<String> {
+    waiting(state_dir)
+        .into_iter()
+        .filter_map(|(_, entry)| {
+            let session = state.sessions().get(entry.session.as_str())?;
+            entry
+                .submitted_workspace
+                .as_ref()
+                .is_none_or(|id| *id == session.workspace_id)
+                .then_some(entry.session)
+        })
+        .collect()
+}
+
 /// The landing's result tag, such as `landed`, or `not_run`.
 fn result_tag(outcome: &Result<gate::GatedLanding, crate::Error>) -> String {
     let Ok(result) = outcome else {

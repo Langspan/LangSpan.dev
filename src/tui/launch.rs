@@ -455,7 +455,7 @@ impl Session {
             _ => {
                 self.items
                     .push(Item::new(Tone::Echo, format!("/why {label}")));
-                (self.items).push(slash::why(at, workers, &self.waiting, self.columns));
+                (self.items).push(slash::why(at, workers, self.columns));
             }
         }
     }
@@ -469,7 +469,7 @@ impl Session {
             return;
         }
         let workers = &self.app.data().workers;
-        let Some(slash) = slash::parse(&input, workers, &self.waiting, self.columns) else {
+        let Some(slash) = slash::parse(&input, workers, self.columns) else {
             return;
         };
         if input.trim().starts_with('/') {

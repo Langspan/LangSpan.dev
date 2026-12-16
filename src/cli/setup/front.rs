@@ -210,17 +210,16 @@ fn watch(state: PathBuf) -> Receiver<(Option<Counted>, Vec<DashboardEvent>)> {
             let mut after = None;
             loop {
                 let next = Instant::now() + Duration::from_millis(200);
+                let page =
+                    after.and_then(|seq| crate::dashboard::read_events(&state, seq, 50).ok());
                 let read = read_workspace(&state, Duration::from_millis(400));
                 let mut events = Vec::new();
                 if let Some((root, _, dashboard)) = &read {
-                    match after {
-                        Some(seq) => {
-                            if let Ok(page) = crate::dashboard::read_events(&state, seq, 50) {
-                                after = Some(page.next);
-                                events = scoped_events(root, dashboard, page.events);
-                            }
-                        }
-                        None => after = crate::person::watch::head_seq(&state).ok(),
+                    if let Some(page) = page {
+                        after = Some(page.next);
+                        events = scoped_events(root, dashboard, page.events);
+                    } else if after.is_none() {
+                        after = crate::person::watch::head_seq(&state).ok();
                     }
                 }
                 let live = read.map(|(root, (summary, passed), dashboard)| {

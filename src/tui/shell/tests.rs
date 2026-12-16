@@ -730,6 +730,8 @@ fn a_held_landing_or_rename_is_not_a_file_wait() {
 #[test]
 fn slash_why_says_a_refused_edit_must_reread_until_its_grant() {
     let (mut session, _) = recording_with(dupes());
+    let stale = |path: &str| Some((langspan_core::CollisionKind::Stale, path.to_owned()));
+    session.app.fixtures[0].workers[1].live.collision = stale("src/theme.css");
     session.feed(&[refusal_event(
         1,
         "src/theme.css",
@@ -746,18 +748,16 @@ fn slash_why_says_a_refused_edit_must_reread_until_its_grant() {
             "⏺ Codex must reread src/theme.css: it changed since its last read."
         ]
     );
+    session.app.fixtures[0].workers[1].live.collision = None;
     session.feed(&[grant(2, "src/theme.css")]);
     printed(&mut session);
     submit(&mut session, "/why Codex");
     assert_eq!(
         printed(&mut session),
-        [
-            "",
-            "> /why Codex",
-            "⏺ Codex is not waiting; it is working on cli/status.rs."
-        ]
+        ["", "> /why Codex", "⏺ Codex isn't waiting."]
     );
     let long = format!("src/{}.css", "a".repeat(200));
+    session.app.fixtures[0].workers[1].live.collision = stale(&long);
     session.feed(&[refusal_event(
         3,
         &long,
@@ -783,6 +783,12 @@ fn holding(paths: &[&str]) -> App {
     let holder = &mut app.fixtures[0].workers[0];
     holder.live.live = true;
     holder.live.leases = paths.iter().map(|path| (*path).to_owned()).collect();
+    let waiter = &mut app.fixtures[0].workers[1];
+    waiter.wait = Some(crate::tui::Wait {
+        owner: 0,
+        relation: crate::tui::Relation::SameFile,
+    });
+    waiter.live.file = paths.first().map(|path| (*path).to_owned());
     app
 }
 
@@ -802,16 +808,10 @@ fn slash_why_stops_naming_a_holder_that_released_and_the_grant_still_resumes() {
         "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css."
     );
     session.app.fixtures[0].workers[0].live.leases.clear();
+    session.app.fixtures[0].workers[1].wait = None;
     submit(&mut session, "/why Codex");
     let shown = printed(&mut session);
-    assert_eq!(
-        shown[2..],
-        [
-            "⏺ Codex is not waiting any more: Claude Code 1 finished editing src/theme.css.",
-            "  ⎿  It resumes on its next try."
-        ],
-        "{shown:#?}"
-    );
+    assert_eq!(shown[2..], ["⏺ Codex isn't waiting."], "{shown:#?}");
     session.feed(&[grant(2, "src/theme.css")]);
     assert_eq!(printed(&mut session), ["⏺ Codex resumed on src/theme.css"]);
 }
@@ -841,7 +841,10 @@ fn a_refusal_names_only_the_files_its_holder_holds() {
     submit(&mut session, "/why Codex");
     assert_eq!(
         printed(&mut session)[2..],
-        ["⏺ Codex is waiting: Claude Code 1 is editing src/theme.css."]
+        [
+            "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css.",
+            "  ⎿  It resumes when that edit finishes."
+        ]
     );
     let (mut unknown, _) = recording_with(dupes());
     printed(&mut unknown);
@@ -1024,9 +1027,9 @@ fn asked(session: &Session, calls: &Calls, shown: &[String]) -> String {
     let workers = &session.app.data().workers;
     let head = (shown.iter())
         .find_map(|row| {
-            row.strip_prefix("⏺ ")?
-                .split_once(" is ")
-                .map(|(name, _)| name)
+            let head = row.strip_prefix("⏺ ")?;
+            head.strip_suffix(" isn't waiting.")
+                .or_else(|| head.split_once(" is ").map(|(name, _)| name))
         })
         .unwrap_or_else(|| panic!("no /why answer in {shown:#?}"));
     let at = (labels(workers).iter().position(|label| label == head)).expect("a named agent");
