@@ -1415,6 +1415,29 @@ fn solo_multiline_insertion_preserves_crlf_in_the_committed_blob() {
 }
 
 #[test]
+fn solo_edit_commits_the_formatted_bytes_observed_by_the_post_hook() {
+    let f = Fixture::new();
+    let path = f.work().join("a.txt");
+    fs::write(&path, "x=1\n").unwrap();
+    git(&f.work(), &["commit", "-qam", "formatter fixture"]);
+    let hook = |phase| {
+        f.hook(json!({
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+            "tool_name": "Edit", "tool_use_id": "a",
+            "tool_input": {"file_path": path, "old_string": "x=1", "new_string": "x=2"},
+        }))
+    };
+    assert_eq!(hook("PreToolUse").coverage, "admitted");
+    fs::write(&path, "x=2\n").unwrap();
+    fs::write(&path, "x = 2\n").unwrap();
+    assert_eq!(hook("PostToolUse").coverage, "observed");
+    let output = f.commit_mine(ALICE, "formatted replacement");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "x = 2\n");
+    assert_eq!(f.status(), "");
+}
+
+#[test]
 fn overlapping_admitted_edits_each_commit_only_their_replacement() {
     let f = Fixture::new();
     let path = f.work().join("shared.txt");
