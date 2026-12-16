@@ -66,10 +66,12 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | Command | What it does |
 | --- | --- |
 | `langspan swarm start --lead HOST [--with HOST,...]` | Starts a lead and up to three other agents in tmux. Choose `claude-code`, `codex`, `antigravity` or `grok` independently for each pane. With `--json`, prints the pane details and leaves the swarm running. |
+| `langspan swarm start --headless --lead SESSION [--request-id ID]` | Starts a headless swarm for a live headless session in its registered workspace, without tmux. Retries safely with the same `--request-id` or without one while that lead is running. |
+| `langspan swarm join --session SESSION --request-id ID` | Joins a live headless session to the running headless swarm in its registered workspace. |
 | `langspan swarm attach [SWARM]` | Returns to the running swarm in this checkout. |
-| `langspan swarm end --session LEAD [--summary TEXT] --request-id ID` | Ends the run and keeps the panes open for review. |
+| `langspan swarm end --session LEAD [--summary TEXT] --request-id ID` | Ends the run (keeps tmux panes open for review; works without `LANGSPAN_SWARM` for headless swarms). |
 | `langspan swarm add --session SESSION --host claude-code --request-id ID` | Requests another Claude Code pane from the joined lead. The control pane must be open. |
-| `langspan swarm stop [SWARM]` | Stops the running swarm in this workspace. Give the ID to stop a running or ended swarm. Reports panes left open. |
+| `langspan swarm stop [SWARM]` | Stops the running swarm in this workspace (headless swarms stop without tmux). Give the ID to stop a running or ended swarm. Reports panes left open. |
 | `langspan swarm view [SWARM]` | Opens the terminal interface on Swarm. Give a swarm ID to see its members. |
 | `langspan task add TITLE` | Adds an open task and returns its ID. Quote a title that contains spaces. |
 | `langspan task claim TASK` | Claims an open task or resumes a blocked one. |
@@ -111,7 +113,7 @@ See the [swarm guide](../usage/start-a-swarm.md) for the release status.
 | `langspan workspace list` | Every workspace, its root, sessions, notes and messages. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
 | `langspan workspace move ID NEW_ROOT` | Rebinds a workspace to a checkout you moved, keeping its history. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
 | `langspan workspace remove ID` | Takes a workspace out of status, briefings and the dashboard. Dry run unless `--apply`. | [Move, switch and remove a workspace](../usage/move-switch-and-remove-a-workspace.md) |
-| `langspan session start ID WORKSPACE` | Registers or reattaches a session. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
+| `langspan session start ID WORKSPACE [--headless]` | Registers or reattaches a session. `--headless` marks it headless for headless swarms and handoffs. | [Try the loop with the CLI](../usage/try-the-coordination-loop-with-the-cli.md) |
 | `langspan session attach-pid SESSION PID` | Observes a session's process (Linux, macOS). | [Retries and recovery](../usage/retries-and-recovery.md) |
 | `langspan adopt SESSION` | Takes over an ended session's uncommitted lines as this session's. | [Take over an ended session's work](../usage/commits-in-a-shared-checkout.md#take-over-an-ended-sessions-uncommitted-work) |
 

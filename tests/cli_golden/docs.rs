@@ -2016,3 +2016,60 @@ fn headless_reference_documents_the_stream_and_its_bounded_form() {
         assert!(reference.contains(term), "CLI reference lacks {term}");
     }
 }
+
+#[test]
+fn docs_headless_swarm_commands_and_host_registration() {
+    let root = Path::new(ROOT);
+    let guide = read(root, "docs/usage/start-a-swarm.md");
+    let section = slice_between(&guide, "## Headless swarms", "## Related documents");
+    for term in [
+        "langspan swarm start --headless --lead",
+        "langspan swarm join --session",
+        "CLAUDE_CODE_SESSION_ATTENDED=0",
+        "langspan session start",
+        "--headless",
+        "Claude Code",
+        "Codex",
+        "Cursor",
+        "Antigravity",
+        "Grok Build",
+        "Hermes",
+    ] {
+        assert!(
+            section.contains(term),
+            "docs/usage/start-a-swarm.md Headless swarms section lacks {term}"
+        );
+    }
+    let reference = read(root, "docs/reference/cli.md");
+    for term in [
+        "langspan swarm start --headless --lead SESSION",
+        "langspan swarm join --session SESSION --request-id ID",
+        "langspan session start ID WORKSPACE [--headless]",
+    ] {
+        assert!(
+            reference.contains(term),
+            "docs/reference/cli.md lacks {term}"
+        );
+    }
+    let map = read(root, "docs/feature-map.json");
+    let swarm = feature_slice(&map, "start-a-swarm");
+    for term in [
+        "langspan swarm start --headless --lead SESSION",
+        "langspan swarm join --session SESSION --request-id ID",
+        "docs/usage/start-a-swarm.md#headless-swarms",
+        "tests/cli_transcript/headless_swarm.rs",
+    ] {
+        assert!(
+            swarm.contains(term),
+            "docs/feature-map.json start-a-swarm lacks {term}"
+        );
+    }
+    let help = super::help();
+    for term in [
+        "swarm start --headless --lead SESSION",
+        "swarm join --session SESSION --request-id ID",
+        "session start ID WORKSPACE [--headless]",
+    ] {
+        assert!(help.contains(term), "langspan --help lacks {term}");
+    }
+}

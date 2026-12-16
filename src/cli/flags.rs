@@ -87,8 +87,19 @@ const COMMANDS: &[Flags] = &[
         ..Flags::NONE
     },
     Flags {
+        form: |words, _| words == ["swarm", "join"],
+        values: &["--session"],
+        ..Flags::NONE
+    },
+    Flags {
         form: |words, _| words == ["swarm", "start"],
+        switches: &["--headless"],
         values: &["--lead", "--with"],
+        ..Flags::NONE
+    },
+    Flags {
+        form: |words, _| matches!(words, ["session", "start", _, _]),
+        switches: &["--headless"],
         ..Flags::NONE
     },
     Flags {

@@ -336,11 +336,11 @@
           "status": "released",
           "issue": 1146,
           "summary": "Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.",
-          "where": ["`n` in `langspan` opens New swarm", "Press `n` in the swarm control pane", "`langspan swarm start --lead claude-code [--with ...]`", "Return to swarm or `langspan swarm attach [SWARM]`", "Claude Code `/clear` in a member pane", "`langspan swarm stop`", "`langspan swarm view`", "Swarm control pane: `w` focuses the waiting agent"],
+          "where": ["`n` in `langspan` opens New swarm", "Press `n` in the swarm control pane", "`langspan swarm start --lead claude-code [--with ...]`", "`langspan swarm start --headless --lead SESSION`", "`langspan swarm join --session SESSION --request-id ID`", "Return to swarm or `langspan swarm attach [SWARM]`", "Claude Code `/clear` in a member pane", "`langspan swarm stop`", "`langspan swarm view`", "Swarm control pane: `w` focuses the waiting agent"],
           "commands": ["swarm"],
-          "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/swarm_control/swarm.rs", "crates/langspan-core/src/swarm.rs"],
-          "docs": ["docs/usage/start-a-swarm.md", "docs/usage/the-live-dashboard.md#swarm-control-pane", "docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": ["crates/langspan-core/tests/swarms/rebind.rs", "tests/swarm_launch.rs", "tests/swarm_control.rs", "src/cli/swarm_control/tests.rs", "tests/tmux.rs", "tests/live/claude_swarm.rs"],
+          "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/swarm_control/swarm.rs", "crates/langspan-core/src/swarm.rs", "crates/langspan-core/src/swarm/headless.rs"],
+          "docs": ["docs/usage/start-a-swarm.md", "docs/usage/start-a-swarm.md#headless-swarms", "docs/usage/the-live-dashboard.md#swarm-control-pane", "docs/adr/0063-start-a-crew-from-langspan.md"],
+          "tests": ["crates/langspan-core/tests/swarms/rebind.rs", "crates/langspan-core/tests/swarms/headless.rs", "tests/cli_transcript/headless_swarm.rs", "tests/swarm_launch.rs", "tests/swarm_control.rs", "src/cli/swarm_control/tests.rs", "tests/tmux.rs", "tests/live/claude_swarm.rs"],
           "verify": "langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop"
         },
         {

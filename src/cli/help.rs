@@ -38,8 +38,14 @@ Usage: langspan --help
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
                                  Give the task to the lead in its pane. With
                                  --json, print the pane details and stay in the shell
+  swarm start --headless --lead SESSION [--request-id ID]
+                                 Start a headless swarm for a live headless session
+                                 in its registered workspace, without tmux
+  swarm join --session SESSION --request-id ID
+                                 Join a running headless swarm as a live headless
+                                 session in its registered workspace
   swarm end --session LEAD [--summary TEXT] --request-id ID
-                                 End the run and keep its panes for review
+                                 End the run (keeps tmux panes open for review)
   swarm add --session SESSION --host claude-code --request-id ID
                                  Ask the control pane to open another member as the joined lead
   swarm attach [SWARM]           Return to the recorded swarm in this workspace
@@ -86,7 +92,9 @@ Usage: langspan --help
                                  Request an exclusive lease. Shared claims are refused.
   release PATH... --session ID   Complete each matching lease, including its other paths
   gate status [OID] [--root DIR] Read check receipts for a commit tree (default HEAD)
-  session start ID WORKSPACE      Register or reattach a logical session
+  session start ID WORKSPACE [--headless]
+                                 Register or reattach a logical session; --headless
+                                 marks it headless for headless swarms and handoffs
   session attach-pid SESSION PID  Observe an owned process incarnation (Linux, macOS)
   intent set SESSION PATH...     Declare work; optional --summary TEXT, --changes/--reads KEYS,
                                  --kind rename|change_signature|remove|move --symbol NAME [--to NAME]
