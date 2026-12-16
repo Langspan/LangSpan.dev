@@ -78,6 +78,10 @@ pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16
         return Item::new(Tone::Hint, "That agent has left");
     };
     let refused = (waiting.iter()).find_map(|(s, _, head)| (*s == worker.session).then_some(head));
+    let refused_paths: Vec<&str> = (waiting.iter())
+        .filter(|(s, _, head)| *s == worker.session && Some(head) == refused)
+        .map(|(_, path, _)| path.as_str())
+        .collect();
     let file = worker.display_file();
     let owner = worker.wait.and_then(|wait| names.get(wait.owner));
     let semantic = match &worker.live.refusal {
@@ -89,6 +93,7 @@ pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16
         }) => Some((who(holder_session_id, workers), symbol, holder_scope)),
         _ => None,
     };
+    let label = name.as_str();
     let answer = |keep: usize| {
         let file = &truncate_start(file, keep);
         let name = &truncate_end(name, keep);
@@ -126,7 +131,16 @@ pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16
                 format!("{name} is waiting for its turn to land."),
                 "It lands when the landings ahead of it finish.",
             ),
-            _ if let Some(head) = refused => (format!("{head}."), ""),
+            _ if let Some(head) = refused => {
+                let mut head = match head.strip_prefix(label) {
+                    Some(rest) => format!("{name}{rest}"),
+                    None => head.clone(),
+                };
+                for path in &refused_paths {
+                    head = head.replace(path, &truncate_start(path, keep));
+                }
+                (format!("{head}."), "")
+            }
             _ if !file.is_empty() => (
                 format!("{name} is not waiting; it is working on {file}."),
                 "",
@@ -140,6 +154,7 @@ pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16
         }
     };
     let mut parts = vec![name.as_str(), file, owner.map_or("", String::as_str)];
+    parts.extend(&refused_paths);
     if let Some((holder, symbol, scope)) = &semantic {
         parts.extend([holder.as_str(), symbol.as_str(), scope.as_str()]);
     }
