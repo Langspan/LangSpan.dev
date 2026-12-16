@@ -1752,7 +1752,7 @@ fn docs_live_dashboard_url_is_a_stub_for_the_one_tui() {
         "{page} has {nonempty} nonempty lines; the website URL should be a short stub"
     );
     assert!(
-        text.contains("1 Progress") && text.contains("2 Map"),
+        text.contains("1 Agents") && text.contains("2 Map"),
         "{page} must name the one TUI"
     );
     let anchors = slugs(&text);
@@ -1800,12 +1800,12 @@ fn docs_new_swarm_types_the_goal_before_enter() {
         .find("Fix the failing parser test")
         .expect("README example goal");
     assert!(
-        readme[example..].contains("Enter opens the panes only with a goal"),
-        "README presses Enter before the goal"
+        readme[..example].contains("Give the task to the lead in its pane"),
+        "README asks for the goal before the panes open"
     );
-    assert!(readme.contains("Space types into the goal"));
-    assert!(readme.contains("one to four agents"));
-    assert!(readme.contains("**New swarm**"));
+    assert!(readme.contains("How far: until checks pass"));
+    assert!(readme.contains("Mode: Your settings"));
+    assert!(readme.contains("**Start a swarm**"));
 
     let quick = read(root, "docs/quickstart.md");
     let connect = slice_between(&quick, "## 2. Connect your agent", "## 3. Start a swarm");
@@ -1818,9 +1818,9 @@ fn docs_new_swarm_types_the_goal_before_enter() {
     let example = start
         .find("Fix the failing parser test")
         .expect("quickstart example goal");
-    assert!(start[example..].contains("Enter opens the panes only with a goal"));
-    assert!(start.contains("Space types into the goal"));
-    assert!(start.contains("**New swarm**"));
+    assert!(start[..example].contains("Give the task to the lead in its pane"));
+    assert!(start.contains("How far: until checks pass"));
+    assert!(start.contains("**Start a swarm**"));
 
     let swarm_page = read(root, "docs/usage/start-a-swarm.md");
     let swarm = slice_between(
@@ -1829,10 +1829,11 @@ fn docs_new_swarm_types_the_goal_before_enter() {
         "### Grok Build members",
     );
     let typed = swarm
-        .find("Type the goal before Enter")
-        .expect("goal first");
-    assert!(swarm[typed..].contains("Enter starts only with a goal"));
-    assert!(swarm.contains("Space inserts text into the goal"));
+        .find("Give the task to the lead")
+        .expect("task goes to the lead");
+    assert!(swarm[..typed].contains("Enter"));
+    assert!(swarm.contains("How far: until checks pass"));
+    assert!(swarm.contains("Mode: Your settings"));
     let flat = swarm.split_whitespace().collect::<Vec<_>>().join(" ");
     let older = flat
         .find("`langspan swarm view` still opens")

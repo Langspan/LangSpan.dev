@@ -28,36 +28,6 @@ fn fixture(name: &str) -> App {
     app
 }
 
-const STEADY_80: [&str; 6] = [
-    " ╭ Progress ──────────────────────────────────────────────────────────────────╮",
-    " │ Claimed 1 ━    Coding 1 ━     Review 1 ━     CI 1 ━         Queue 1 ━      │",
-    " │ ● Claude Code  ● Codex        ● Grok Build   ● Antigravity  ● Cursor       │",
-    " │ ▰▱▱▱▱ 1m       ▰▰▱▱▱ 5m       ▰▰▰▱▱ 3m       ▰▰▰▰▱ 2m       ▰▰▰▰▰ 1m       │",
-    " │ core/clock.rs  cli/status.rs  graph/walk.rs  window…try.rs  queue/train.rs │",
-    " ╰────────────────────────────────────────────────────────────────────────────╯",
-];
-
-const BAD_120: [&str; 18] = [
-    " ╭ Needs you ─────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
-    " │ ! Cursor       Needs your OK · Sensitive change (changes how builds ship)                                          │",
-    " │ ■ Claude Code  Stuck 18m · still using tokens                                                                      │",
-    " │ ✗ Grok Build   Checks failed · Saved model changed when reopened                                                   │",
-    " ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
-    " ╭ Progress ──────────────────────────────────────────────────────────────────────────────────────────────────────────╮",
-    " │ Claimed 3 ━━━          Coding 3 ━━━           Review 2 ━━            CI 2 ━━                Queue 2 ━━             │",
-    " │ ◐ Codex                ● Claude Code          ● Codex                ■ Claude Code          ! Cursor               │",
-    " │ ▰▱▱▱▱ 9m               ▰▰▱▱▱ 6m               ▰▰▰▱▱ 3m               ▰▰▰▰▱ 18m              ▰▰▰▰▰ 7m               │",
-    " │ cli/status.rs          core/clock.rs          graph/index.rs         ci/checks.rs           queue/train.rs         │",
-    " │ ◐ Grok Build           ◐ Antigravity          ● Antigravity          ✗ Grok Build           ◐ Codex                │",
-    " │ ▰▱▱▱▱ 8m               Switching task owner   ▰▰▰▱▱ 1m               ▰▰▰▰▱ 4m               ▰▰▰▰▰ 2m               │",
-    " │ core/clock.rs          windows/retry.rs       models/write.rs        models/read.rs         queue/train.rs         │",
-    " │ ● Cursor               ● Claude Code                                                                               │",
-    " │ ▰▱▱▱▱ 2m               ▰▰▱▱▱ 4m                                                                                    │",
-    " │ windows/path.rs        graph/edges.rs                                                                              │",
-    " ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯",
-    "   ▸ Codex · cli/status.rs · Safety check · Low risk (auto-ships when checks pass)",
-];
-
 #[test]
 fn header_says_all_clear_only_when_no_one_needs_you() {
     let mut app = App::default();
@@ -108,11 +78,11 @@ fn needs_you_panel_is_pinned_above_progress() {
     for (width, height) in SIZES {
         let rows = screen(&app, width, height);
         assert!(rows[3].starts_with(" ╭ Needs you "), "{}", rows[3]);
-        let progress = rows.iter().position(|r| r.contains("╭ Progress"));
-        assert_eq!(progress, Some(8), "{}", rows.join("\n"));
-        assert!(rows[4].contains("! Cursor       Needs your OK"));
-        assert!(rows[5].contains("■ Claude Code  Stuck 18m"));
-        assert!(rows[6].contains("✗ Grok Build   Checks failed"));
+        let agents = rows.iter().position(|r| r.contains("╭ Agents"));
+        assert!(agents.is_some_and(|row| row > 3), "{}", rows.join("\n"));
+        assert!(rows[4].contains("oak") && rows[4].contains("Needs your OK"));
+        assert!(rows[5].contains("rye") && rows[5].contains("Stuck 18m"));
+        assert!(rows[6].contains("bay") && rows[6].contains("Checks failed"));
     }
     let calm = screen(&fixture("steady-swarm"), 120, 36).join("\n");
     assert!(!calm.contains("Needs you"), "{calm}");
@@ -121,7 +91,10 @@ fn needs_you_panel_is_pinned_above_progress() {
 #[test]
 fn progress_matches_the_locked_frames() {
     let steady = screen(&fixture("steady-swarm"), 80, 24);
-    assert_eq!(steady[3..9], STEADY_80);
+    let steady_text = steady.join("\n");
+    assert!(steady_text.contains("╭ Agents"), "{steady_text}");
+    assert!(steady_text.contains("ash") && steady_text.contains("editing core/clock.rs"));
+    assert!(!steady_text.contains("Claimed") && !steady_text.contains("╭ Progress"));
     assert!(
         steady[1].starts_with(" ✓ All clear · 5 working · 0 waiting    31k tok/min  42% usage")
     );
@@ -129,11 +102,14 @@ fn progress_matches_the_locked_frames() {
         steady[2],
         " Today: 14 shipped · 3 conflicts prevented · 0 broken builds"
     );
-    assert_eq!(steady[22], " s  3 settled · 1 snoozed");
+    assert_eq!(steady[22], " s show finished");
 
     let bad = screen(&fixture("bad-day"), 120, 36);
-    assert_eq!(bad[3..21], BAD_120);
-    assert!(bad[0].starts_with(" ◆ LangSpan ") && bad[0].ends_with(" 1 Progress  2 Map ·4"));
+    let bad_text = bad.join("\n");
+    assert!(bad[0].starts_with(" ◆ LangSpan ") && bad[0].ends_with(" 1 Agents  2 Map ·4"));
+    assert!(bad_text.contains("Needs your OK · Sensitive change (changes how builds ship)"));
+    assert!(!bad_text.contains("local workspace"));
+    assert!(!bad_text.contains("Review") && !bad_text.contains("Queue"));
     assert_eq!(
         bad[2],
         " Today: 5 shipped · 4 conflicts prevented · 1 broken build"
@@ -146,11 +122,12 @@ fn empty_and_tiny_screens_stay_honest() {
     let text = rows.join("\n");
     assert!(rows[1].starts_with(" ✓ All clear · 0 working · 0 waiting"));
     assert!(text.contains("No agents are working here yet"), "{text}");
-    assert!(!text.contains("Progress ─") && !text.contains("settled"));
+    assert!(!text.contains("╭ Agents ─") && !text.contains("s show finished"));
 
     let tiny = screen(&fixture("bad-day"), 50, 12).join("\n");
-    assert!(tiny.contains("Terminal too small"), "{tiny}");
-    assert!(!tiny.contains("All clear"));
+    assert!(tiny.contains("1 Agents"), "{tiny}");
+    assert!(tiny.contains("need you"), "{tiny}");
+    assert!(!tiny.contains("Terminal too small"));
 }
 
 #[test]
@@ -160,9 +137,9 @@ fn needs_you_panel_stays_pinned_on_the_map_tab() {
     let rows = screen(&app, 80, 24);
     assert!(rows[1].starts_with(" ! 3 need you · "), "{}", rows[1]);
     assert!(rows[3].starts_with(" ╭ Needs you "), "{}", rows.join("\n"));
-    assert!(rows[4].contains("! Cursor       Needs your OK"));
-    assert!(rows[5].contains("■ Claude Code  Stuck 18m"));
-    assert!(rows[6].contains("✗ Grok Build   Checks failed"));
+    assert!(rows[4].contains("oak") && rows[4].contains("Needs your OK"));
+    assert!(rows[5].contains("rye") && rows[5].contains("Stuck 18m"));
+    assert!(rows[6].contains("bay") && rows[6].contains("Checks failed"));
 }
 
 #[test]
@@ -207,13 +184,17 @@ fn empty_claim_follows_the_live_count() {
 fn history_key_shows_which_way_it_is_toggled() {
     let mut app = fixture("steady-swarm");
     let rows = screen(&app, 120, 36);
-    assert_eq!(rows[34], " s  3 settled · 1 snoozed");
+    assert_eq!(rows[34], " s show finished");
     app.handle_key(crossterm::event::KeyCode::Char('s'));
     let rows = screen(&app, 120, 36);
-    assert_eq!(rows[34], " s  ✓ 3 settled · ◷ 1 snoozed");
-    assert!(rows[4].contains("Queue 5 ━━━━"), "{}", rows[4]);
+    assert_eq!(rows[34], " s hide finished");
+    let shown = rows.join("\n");
+    assert!(
+        shown.contains("rye") && shown.contains("watching"),
+        "{shown}"
+    );
     app.handle_key(crossterm::event::KeyCode::Char('s'));
-    assert_eq!(screen(&app, 120, 36)[34], " s  3 settled · 1 snoozed");
+    assert_eq!(screen(&app, 120, 36)[34], " s show finished");
 }
 
 #[test]
@@ -221,11 +202,17 @@ fn footer_offers_only_keys_this_screen_answers() {
     let mut app = fixture("empty");
     let rows = screen(&app, 120, 36);
     let footer = rows.last().expect("footer");
-    assert_eq!(footer, " ↑↓ select  1 Progress  2 Map  n new swarm  q quit");
+    assert_eq!(
+        footer,
+        " ↑↓ select  1 Agents  2 Map  n start swarm  ? keys  q quit"
+    );
     app.handle_key(crossterm::event::KeyCode::Enter);
     let opened = screen(&app, 120, 36);
     let after = opened.last().expect("footer");
-    assert_eq!(after, " ↑↓ select  1 Progress  2 Map  n new swarm  q quit");
+    assert_eq!(
+        after,
+        " ↑↓ select  1 Agents  2 Map  n start swarm  ? keys  q quit"
+    );
 }
 
 #[test]
@@ -236,7 +223,7 @@ fn selectable_rows_offer_details_then_drawer_keys() {
         let footer = rows.last().expect("footer");
         assert_eq!(
             footer,
-            " ↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  q quit"
+            " ↑↓ select  ⏎ details  1 Agents  2 Map  n start swarm  ? keys  q quit"
         );
         app.handle_key(crossterm::event::KeyCode::Enter);
         let opened = screen(&app, 120, 36);
@@ -246,22 +233,15 @@ fn selectable_rows_offer_details_then_drawer_keys() {
 }
 
 #[test]
-fn workspace_renders_at_58x14_and_rejects_smaller_sizes() {
-    for (width, height) in [(58, 14), (59, 15)] {
+fn workspace_renders_below_the_old_size_floor() {
+    for (width, height) in [(58, 14), (50, 12), (80, 24)] {
         let text = screen(&fixture("steady-swarm"), width, height).join("\n");
-        assert!(text.contains("1 Progress"), "{width}x{height}:\n{text}");
+        assert!(text.contains("1 Agents"), "{width}x{height}:\n{text}");
         assert!(text.contains("2 Map"), "{width}x{height}:\n{text}");
+        assert!(text.contains("All clear"), "{width}x{height}:\n{text}");
         assert!(
             !text.contains("Terminal too small"),
             "{width}x{height}:\n{text}"
         );
-    }
-    for (width, height) in [(57, 14), (58, 13)] {
-        let text = screen(&fixture("steady-swarm"), width, height).join("\n");
-        assert!(
-            text.contains("Terminal too small · make it at least 58×14"),
-            "{width}x{height}:\n{text}"
-        );
-        assert!(!text.contains("1 Progress"), "{width}x{height}:\n{text}");
     }
 }

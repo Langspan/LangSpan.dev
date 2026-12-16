@@ -341,7 +341,7 @@ Start agents together on one task, track their tasks and keep work moving while 
 `start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.
 
 - **Status:** released ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
-- **Where you meet it:** `n` in `langspan` opens New swarm, Press `n` in the swarm control pane, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm control pane: `w` focuses the waiting agent
+- **Where you meet it:** `n` in `langspan` opens Start a swarm, Press `n` in the swarm control pane, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm control pane: `w` focuses the waiting agent
 - **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/swarm_control/swarm.rs`, `crates/langspan-core/src/swarm.rs`
 - **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/usage/the-live-dashboard.md#swarm-control-pane](usage/the-live-dashboard.md#swarm-control-pane), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
 - **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `src/cli/swarm_control/tests.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`
@@ -407,10 +407,10 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 ### Workspace
 
-`workspace`: One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.
+`workspace`: One screen for this checkout: 1 Agents and 2 Map, with onboarding when nothing is set up.
 
 - **Status:** released
-- **Where you meet it:** `langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0), onboarding when nothing is set up, 1 Progress and 2 Map
+- **Where you meet it:** `langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0), onboarding when nothing is set up, 1 Agents and 2 Map
 - **Code:** `src/tui.rs`, `src/tui/launch.rs`, `src/tui/onboarding.rs`, `src/tui/shell.rs`, `src/cli/setup/front.rs`, `src/cli/run.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
 - **Tests:** `tests/live_terminal.rs`

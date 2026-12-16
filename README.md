@@ -37,22 +37,22 @@ langspan
 
 In **Found your AI tools**, review the selected tools and approve setup. For Codex, enable `features.hooks` and trust the LangSpan hooks in `/hooks` from this checkout. Choose **Open workspace**.
 
-In a terminal, `langspan` opens one screen (1 Progress, 2 Map), with onboarding when nothing is set up; without a terminal, it prints help. Release targets, Homebrew, npm and other ways to install are in the [install guide](docs/install.md).
+In a terminal, `langspan` opens one screen (1 Agents, 2 Map), with onboarding when nothing is set up; without a terminal, it prints help. Release targets, Homebrew, npm and other ways to install are in the [install guide](docs/install.md).
 
 ## Start a swarm
 
 A **swarm** is a group of agents working on one task. The **lead** plans and delegates the work; hooks refuse [its edits](docs/usage/start-a-swarm.md#the-leads-tools) to files the repository keeps.
 
-1. In `langspan`, press `n` for **New swarm**.
-2. Type a goal you can check. For example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.” Up and down select a tool, left and right set its count, and Space types into the goal. Enter opens the panes only with a goal and one to four agents.
-3. **1 Progress** shows who is working. Answer an agent in its own pane.
+1. In `langspan`, press `n` for **Start a swarm**.
+2. Up and down select the lead or a member. Space changes that role's harness. Left and right add or remove members, up to four. The screen shows **How far: until checks pass** and **Mode: Your settings**. Enter opens the panes. Give the task to the lead in its pane, for example, “Fix the failing parser test. Ask the other agent to check the callers, then run the parser suite and show me the result.”
+3. **1 Agents** names who is working and what needs you. Enter opens the reason, or that agent's pane when it has one. Answer an agent in its own pane.
 4. To land the result, ask the lead to have each agent commit its own lines with `langspan commit --mine` and run `langspan land`. It pushes only if the check your landing policy names passes; `langspan setup repository` creates that policy.
 
 A swarm holds a lead and up to three other agents. If setup needs attention, `langspan doctor` names the fix. [Starting a swarm](docs/usage/start-a-swarm.md) covers layouts, adding members and recovery.
 
 ## Follow the work in the terminal
 
-`langspan` is the one terminal interface: **1 Progress** and **2 Map**. Progress shows who is working and what needs you. Map shows the files they share.
+`langspan` is the one terminal interface: **1 Agents** and **2 Map**. Agents names each session and what needs you. Map shows the files they share.
 
 Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm).
 

@@ -70,7 +70,7 @@ fn first_run_from_real_host_detection_opens_onboarding_and_esc_skips_to_progress
     assert_eq!(app.layout, 0);
 
     let progress = screen(&app, 80, 24);
-    assert!(progress.contains("╭ Progress"), "{progress}");
+    assert!(progress.contains("╭ Agents"), "{progress}");
     assert_plain(&progress);
 }
 
@@ -89,11 +89,11 @@ fn connected_host_opens_main_screen_and_populates_new_swarm() {
     assert_eq!(app.connected, [false, true, false, false, false]);
 
     let main_screen = screen(&app, 80, 24);
-    assert!(main_screen.contains("╭ Progress"), "{main_screen}");
+    assert!(main_screen.contains("╭ Agents"), "{main_screen}");
 
     assert!(!app.handle_key(KeyCode::Char('n')));
     let dialog = app.new_swarm.as_ref().expect("new swarm dialog open");
-    assert_eq!(dialog.agents, vec![(1, 1)]);
+    assert_eq!(dialog.roster, vec![1]);
 }
 
 #[test]
@@ -104,14 +104,14 @@ fn n_opens_new_swarm_over_progress_and_map_and_footer_shows_hint() {
         assert_eq!(app.layout, expected_layout);
 
         let before = screen(&app, 80, 24);
-        assert!(before.contains("n new swarm"), "{before}");
+        assert!(before.contains("n start swarm"), "{before}");
         assert_plain(&before);
 
         assert!(!app.handle_key(KeyCode::Char('n')));
         assert!(app.new_swarm.is_some());
 
         let overlay = screen(&app, 80, 24);
-        assert!(overlay.contains("╭ New swarm"), "{overlay}");
+        assert!(overlay.contains("╭ Start a swarm"), "{overlay}");
         assert!(overlay.contains("All clear"), "{overlay}");
         assert_plain(&overlay);
 
@@ -127,11 +127,12 @@ fn typing_q_and_nav_keys_in_new_swarm_goal_does_not_quit_or_switch() {
     let initial_fixture = app.fixture;
     assert!(!app.handle_key(KeyCode::Char('n')));
     assert!(app.new_swarm.is_some());
+    let roster = app.new_swarm.as_ref().expect("dialog open").roster.clone();
 
     for ch in ['q', '1', '2', 's', 'f', 'b', '?', 'n'] {
         assert!(
             !app.handle_key(KeyCode::Char(ch)),
-            "key {ch:?} unexpectedly quit while typing in goal"
+            "key {ch:?} unexpectedly quit inside start swarm"
         );
     }
 
@@ -140,10 +141,7 @@ fn typing_q_and_nav_keys_in_new_swarm_goal_does_not_quit_or_switch() {
     assert!(!app.preview);
     assert!(!app.help);
     assert_eq!(app.fixture, initial_fixture);
-    assert_eq!(
-        app.new_swarm.as_ref().expect("dialog open").goal,
-        "q12sfb?n"
-    );
+    assert_eq!(app.new_swarm.as_ref().expect("dialog open").roster, roster);
 }
 
 #[test]
@@ -155,26 +153,16 @@ fn launch_closes_dialog_and_hands_goal_and_counts_to_swarm_launcher() {
     assert!(app.onboarding.is_none());
 
     assert!(!app.handle_key(KeyCode::Char('n')));
-    for ch in "Fix flaky tests".chars() {
-        assert!(!app.handle_key(KeyCode::Char(ch)));
-    }
-    assert!(!app.handle_key(KeyCode::Down));
     assert!(!app.handle_key(KeyCode::Right));
+    assert!(!app.handle_key(KeyCode::Char(' ')));
     assert!(!app.handle_key(KeyCode::Enter));
 
     assert!(app.new_swarm.is_none());
     let launch = app.take_launch().expect("launch recorded");
-    assert_eq!(
-        launch,
-        SwarmLaunch {
-            goal: "Fix flaky tests".into(),
-            agents: vec![(0, 1), (1, 2)],
-        }
-    );
-    assert_eq!(launch.host_counts(), vec![("claude-code", 1), ("codex", 2)]);
+    assert_eq!(launch, SwarmLaunch { roster: vec![0, 1] });
     let choice = launch.to_swarm_choice().expect("swarm choice");
     assert_eq!(choice.lead, "claude-code");
-    assert_eq!(choice.with, vec!["codex", "codex"]);
+    assert_eq!(choice.with, vec!["codex".to_string()]);
 
     let after = screen(&app, 80, 24);
     assert!(!after.contains("╭ New swarm"), "{after}");
@@ -351,52 +339,20 @@ fn enter_in_new_swarm_delivers_goal_and_counts_to_launcher_exactly_once() {
         }));
 
     assert!(!app.handle_key(KeyCode::Char('n')));
-    for ch in "Ship faster checks".chars() {
-        assert!(!app.handle_key(KeyCode::Char(ch)));
-    }
-    assert!(!app.handle_key(KeyCode::Down));
     assert!(!app.handle_key(KeyCode::Right));
+    assert!(!app.handle_key(KeyCode::Char(' ')));
     assert!(!app.handle_key(KeyCode::Enter));
 
     assert!(app.new_swarm.is_none());
     let recorded = launched.lock().expect("lock").clone();
-    assert_eq!(
-        recorded,
-        vec![SwarmLaunch {
-            goal: "Ship faster checks".into(),
-            agents: vec![(0, 1), (1, 2)],
-        }]
-    );
+    assert_eq!(recorded, vec![SwarmLaunch { roster: vec![0, 1] }]);
 
     app.on_tick();
     app.on_tick();
     assert_eq!(launched.lock().expect("lock").len(), 1);
-
-    let req = recorded[0]
-        .goal_message_request("ws-1", "s1234")
-        .expect("goal message request");
-    let mut state = langspan_core::State::default();
-    let reg = langspan_core::Command::WorkspaceRegister {
-        workspace_id: "ws-1".into(),
-        root: "/repo".into(),
-    };
-    let decision = langspan_core::decide(&state, &reg, "r-ws", 100);
-    for event in &decision.events {
-        langspan_core::apply(&mut state, event).expect("apply register");
-    }
-    let decision = langspan_core::decide(&state, &req.command, &req.request_id, 200);
-    assert!(
-        !matches!(decision.outcome, langspan_core::Outcome::Error { .. }),
-        "{:?}",
-        decision.outcome
-    );
-    for event in &decision.events {
-        langspan_core::apply(&mut state, event).expect("apply goal");
-    }
-    let messages = state.messages().get("ws-1").expect("workspace messages");
-    assert_eq!(messages.len(), 1);
-    assert_eq!(messages[0].text, "Ship faster checks");
-    assert_eq!(messages[0].from, None);
+    let choice = recorded[0].to_swarm_choice().expect("choice");
+    assert_eq!(choice.lead, "claude-code");
+    assert_eq!(choice.with, vec!["codex".to_string()]);
 }
 
 #[test]
@@ -413,8 +369,8 @@ fn new_swarm_validates_launch_capability_and_max_four_agents_without_losing_goal
         .with_launcher(Arc::clone(&sink).into_launcher());
     assert!(!with_cursor.handle_key(KeyCode::Char('n')));
     assert_eq!(
-        with_cursor.new_swarm.as_ref().expect("dialog").agents,
-        vec![(0, 1)],
+        with_cursor.new_swarm.as_ref().expect("dialog").roster,
+        vec![0],
         "Cursor must not be given a default count of 1"
     );
 
@@ -422,15 +378,12 @@ fn new_swarm_validates_launch_capability_and_max_four_agents_without_losing_goal
     direct_cursor.new_swarm = Some(super::new_swarm::NewSwarm::new([
         false, false, false, false, true,
     ]));
-    for ch in "Keep this goal".chars() {
-        assert!(!direct_cursor.handle_key(KeyCode::Char(ch)));
-    }
     assert!(!direct_cursor.handle_key(KeyCode::Enter));
     let dialog = direct_cursor
         .new_swarm
         .as_ref()
         .expect("dialog stays open for unsupported host");
-    assert_eq!(dialog.goal, "Keep this goal");
+    assert!(dialog.roster.is_empty());
     assert!(direct_cursor.launch_error().is_some());
     assert!(launched.lock().expect("lock").is_empty());
     assert_plain(&screen(&direct_cursor, 80, 24));
@@ -442,35 +395,24 @@ fn new_swarm_validates_launch_capability_and_max_four_agents_without_losing_goal
         })
         .with_launcher(sink.into_launcher());
     assert!(!over_limit.handle_key(KeyCode::Char('n')));
-    for ch in "Fix flaky tests".chars() {
-        assert!(!over_limit.handle_key(KeyCode::Char(ch)));
+    for _ in 0..6 {
+        assert!(!over_limit.handle_key(KeyCode::Right));
     }
-    assert!(!over_limit.handle_key(KeyCode::Right));
-    assert!(!over_limit.handle_key(KeyCode::Right));
-    assert!(!over_limit.handle_key(KeyCode::Down));
-    assert!(!over_limit.handle_key(KeyCode::Right));
-    assert!(!over_limit.handle_key(KeyCode::Enter));
-
-    let dialog = over_limit
-        .new_swarm
-        .as_ref()
-        .expect("dialog stays open when total exceeds 4");
-    assert_eq!(dialog.goal, "Fix flaky tests");
-    assert!(over_limit.launch_error().is_some());
-    assert!(launched.lock().expect("lock").is_empty());
-    let err_screen = screen(&over_limit, 80, 24);
-    assert!(err_screen.contains('4'), "{err_screen}");
-    assert_plain(&err_screen);
-
-    assert!(!over_limit.handle_key(KeyCode::Left));
+    assert_eq!(
+        over_limit
+            .new_swarm
+            .as_ref()
+            .expect("dialog open")
+            .roster
+            .len(),
+        4
+    );
     assert!(!over_limit.handle_key(KeyCode::Enter));
     assert!(over_limit.new_swarm.is_none());
-    assert!(over_limit.launch_error().is_none());
     assert_eq!(
         *launched.lock().expect("lock"),
         vec![SwarmLaunch {
-            goal: "Fix flaky tests".into(),
-            agents: vec![(0, 3), (1, 1)],
+            roster: vec![0, 0, 0, 0],
         }]
     );
 }
@@ -691,7 +633,7 @@ fn public_tui_render_shows_new_swarm_footer_on_progress_and_map() {
         for (width, height) in [(80, 24), (120, 36)] {
             let text = public_screen(&app, width, height);
             assert!(
-                text.contains("n new swarm"),
+                text.contains("n start swarm"),
                 "public tui::render missing footer hint on layout {expected_layout} at {width}x{height}:\n{text}"
             );
             assert_plain(&text);
@@ -725,7 +667,7 @@ fn home_resolution_failure_surfaces_error_and_keeps_tools_unavailable() {
         app.new_swarm
             .as_ref()
             .expect("dialog open")
-            .agents
+            .roster
             .is_empty(),
         "unverified tools must stay unavailable"
     );
@@ -883,9 +825,6 @@ fn real_swarm_launch_succeeds_in_repo_with_claude_project_hook() {
     assert!(app.onboarding.is_none());
 
     assert!(!app.handle_key(KeyCode::Char('n')));
-    for ch in "Launch with project hook".chars() {
-        assert!(!app.handle_key(KeyCode::Char(ch)));
-    }
     assert!(!app.handle_key(KeyCode::Enter));
     assert!(app.new_swarm.is_none());
 
@@ -905,10 +844,7 @@ fn real_swarm_launch_succeeds_in_repo_with_claude_project_hook() {
     assert_eq!(
         launches,
         vec![(
-            SwarmLaunch {
-                goal: "Launch with project hook".into(),
-                agents: vec![(1, 1)],
-            },
+            SwarmLaunch { roster: vec![1] },
             "proj-ws-1".into(),
             canonical_repo,
         )]
@@ -929,9 +865,6 @@ fn real_swarm_launch_succeeds_in_repo_with_claude_project_hook() {
             Ok(())
         }));
     assert!(!fallback_app.handle_key(KeyCode::Char('n')));
-    for ch in "Launch with user hook".chars() {
-        assert!(!fallback_app.handle_key(KeyCode::Char(ch)));
-    }
     assert!(!fallback_app.handle_key(KeyCode::Enter));
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline && fallback_app.launch_in_flight() {
@@ -946,10 +879,7 @@ fn real_swarm_launch_succeeds_in_repo_with_claude_project_hook() {
     assert_eq!(
         fallback_recorded.lock().expect("lock").clone(),
         vec![(
-            SwarmLaunch {
-                goal: "Launch with user hook".into(),
-                agents: vec![(1, 1)],
-            },
+            SwarmLaunch { roster: vec![1] },
             crate::ids::user_workspace_id(&canonical_fallback),
             canonical_fallback,
         )]

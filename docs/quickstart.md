@@ -67,13 +67,14 @@ explains each problem.
 A swarm is a group of agents working on one task in `tmux` panes. The lead
 plans the work and hands parts to the other members.
 
-1. In `langspan`, press `n` for **New swarm**.
-2. Type a goal you can check. For example: "Fix the failing parser test. Ask
-   the other agent to check the callers, then run the parser suite and show
-   me the result." Up and down select a tool. Left and right set that tool's
-   count. Space types into the goal. Enter opens the panes only with a goal
-   and one to four agents.
-3. **1 Progress** shows who is working. Answer an agent in its own pane.
+1. In `langspan`, press `n` for **Start a swarm**.
+2. Up and down select the lead or a member. Space changes that role's
+   harness. Left and right add or remove members, up to four. The screen
+   shows **How far: until checks pass** and **Mode: Your settings**. Enter
+   opens the panes. Give the task to the lead in its pane. For example:
+   "Fix the failing parser test. Ask the other agent to check the callers,
+   then run the parser suite and show me the result."
+3. **1 Agents** names who is working. Answer an agent in its own pane.
 
 `langspan swarm view` is the older control pane. There, `w` jumps to an
 agent that is waiting for you. Closing the outer terminal leaves the swarm
@@ -107,7 +108,7 @@ landing prints a line that starts with `LANDED`.
 
 1. Run `langspan status`. It lists the workspace and the swarm's sessions.
 2. Run `git log --stat`. Each agent's commit holds only its own lines.
-3. In `langspan`, **1 Progress** shows the members and what needs you, and
+3. In `langspan`, **1 Agents** shows the members and what needs you, and
    **2 Map** shows the files they are editing.
 
 ## Two sessions you open yourself
@@ -124,7 +125,7 @@ repository.
 4. Ask each session to commit with `langspan commit --mine`. Each commit takes
    only that session's lines.
 
-Run `langspan` to watch both sessions in the terminal. **1 Progress** shows
+Run `langspan` to watch both sessions in the terminal. **1 Agents** shows
 which file was held and which session held it.
 
 ## Optional example without an agent

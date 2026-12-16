@@ -13,6 +13,9 @@ const SIZES: [(u16, u16); 3] = [(80, 24), (120, 36), (160, 48)];
 const SESSIONS: [&str; 4] = ["claude-code.a1", "codex.b2", "grok.c3", "antigravity.d4"];
 const EDGE: &str = "uses UnixMs ──✗ [◐ Codex] cli/status.rs (paused · waiting)";
 const BANNER: &str = "Breaking change prevented: Codex paused on cli/status.rs while Claude Code updates UnixMs in core";
+const LIVE_EDGE: &str = "uses UnixMs ──✗ [◐ b2] cli/status.rs (paused · waiting)";
+const LIVE_BANNER: &str =
+    "Breaking change prevented: b2 paused on cli/status.rs while a1 updates UnixMs in core";
 
 fn screen(app: &App, width: u16, height: u16) -> Vec<String> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
@@ -109,20 +112,18 @@ fn live_semantic_conflict_draws_the_map_edge_banner_and_drawer_at_three_sizes() 
         for field in [
             "╭ uses UnixMs",
             "Codex uses UnixMs, which Claude Code",
-            "relation        uses UnixMs · ● Claude Code",
-            "hops            1",
-            "retry_after_ms  950",
-            "error           SEMANTIC_CONFLICT · -32005",
+            "with         Claude Code",
+            "symbol       UnixMs",
         ] {
             assert!(drawer.contains(field), "{width}x{height} {field}\n{drawer}");
+        }
+        for gone in ["hops", "retry_after_ms", "SEMANTIC_CONFLICT", "-32005"] {
+            assert!(!drawer.contains(gone), "{width}x{height} {gone}\n{drawer}");
         }
         open.handle_key(KeyCode::PageDown);
         open.handle_key(KeyCode::PageDown);
         let scrolled = screen(&open, width, height).join("\n");
-        assert!(
-            scrolled.contains("symbol          UnixMs"),
-            "{width}x{height}\n{scrolled}"
-        );
+        assert!(scrolled.contains("UnixMs"), "{width}x{height}\n{scrolled}");
     }
     app.layout = 0;
     assert_eq!(banner(&screen(&app, 120, 36)), BANNER);
@@ -288,9 +289,9 @@ fn live_refresh_draws_a_daemon_semantic_refusal_and_clears_it_on_release() {
         let rows = screen(&app, width, height);
         let text = rows.join("\n");
         assert!(rows[1].contains("1 working · 1 waiting"), "{}", rows[1]);
-        assert!(text.contains(EDGE), "{width}x{height}\n{text}");
-        assert!(text.contains("[● Claude Code] core/clock.rs"), "{text}");
-        assert_eq!(banner(&rows), BANNER, "{width}x{height}\n{text}");
+        assert!(text.contains(LIVE_EDGE), "{width}x{height}\n{text}");
+        assert!(text.contains("[● a1] core/clock.rs"), "{text}");
+        assert_eq!(banner(&rows), LIVE_BANNER, "{width}x{height}\n{text}");
         let mut open = app.clone();
         open.selection = open
             .visible()
@@ -299,18 +300,19 @@ fn live_refresh_draws_a_daemon_semantic_refusal_and_clears_it_on_release() {
             .expect("codex");
         open.handle_key(KeyCode::Enter);
         let drawer = screen(&open, width, height).join("\n");
-        for field in [
-            "relation        uses UnixMs · ● Claude Code",
-            "hops            1",
-            "retry_after_ms  950",
-            "error           SEMANTIC_CONFLICT · -32005",
-        ] {
+        for field in ["b2 uses UnixMs, which a1", "UnixMs"] {
             assert!(drawer.contains(field), "{width}x{height} {field}\n{drawer}");
+        }
+        for gone in ["hops", "retry_after_ms", "SEMANTIC_CONFLICT", "-32005"] {
+            assert!(!drawer.contains(gone), "{width}x{height} {gone}\n{drawer}");
         }
         open.handle_key(KeyCode::PageDown);
         open.handle_key(KeyCode::PageDown);
         let scrolled = screen(&open, width, height).join("\n");
-        assert!(scrolled.contains("symbol          UnixMs"), "{scrolled}");
+        assert!(
+            scrolled.contains("symbol") && scrolled.contains("UnixMs"),
+            "{scrolled}"
+        );
     }
     dash.editing.clear();
     app.set_live(refresh(&dash, 0));
@@ -419,8 +421,8 @@ fn live_refusal_names_the_requested_path_not_the_first_one() {
     for (width, height) in SIZES {
         let rows = screen(&app, width, height);
         let text = rows.join("\n");
-        assert!(text.contains(EDGE), "{width}x{height}\n{text}");
-        assert_eq!(banner(&rows), BANNER, "{width}x{height}\n{text}");
+        assert!(text.contains(LIVE_EDGE), "{width}x{height}\n{text}");
+        assert_eq!(banner(&rows), LIVE_BANNER, "{width}x{height}\n{text}");
     }
 }
 
@@ -458,9 +460,9 @@ fn one_holder_blocking_two_modules_keeps_both_live_edges() {
     let rows = screen(&app, 160, 48);
     let text = rows.join("\n");
     assert!(rows[1].contains("1 working · 2 waiting"), "{}", rows[1]);
-    assert!(text.contains(EDGE), "{text}");
+    assert!(text.contains(LIVE_EDGE), "{text}");
     assert!(
-        text.contains("uses Instant ──✗ [◐ Grok Build] cli/print.rs (paused · waiting)"),
+        text.contains("uses Instant ──✗ [◐ c3] cli/print.rs (paused · waiting)"),
         "{text}"
     );
 }
@@ -484,7 +486,7 @@ fn daily_total_stays_canonical_and_the_drawer_clears_after_release() {
     assert!(progress.contains("4 conflicts prevented"), "{progress}");
     app.layout = 1;
     let map = screen(&app, 120, 36).join("\n");
-    assert!(map.contains(EDGE), "{map}");
+    assert!(map.contains(LIVE_EDGE), "{map}");
     assert!(map.contains("4 conflicts prevented"), "{map}");
     app.layout = 0;
     app.set_live(refreshed(&released, 4, 0));
@@ -501,7 +503,7 @@ fn daily_total_stays_canonical_and_the_drawer_clears_after_release() {
             .expect("codex");
         open.handle_key(KeyCode::Enter);
         let drawer = screen(&open, width, height).join("\n");
-        assert!(drawer.contains("Codex"), "{width}x{height}\n{drawer}");
+        assert!(drawer.contains("b2"), "{width}x{height}\n{drawer}");
         for gone in ["SEMANTIC_CONFLICT", "retry_after_ms", "uses UnixMs", "──✗"] {
             assert!(!drawer.contains(gone), "{width}x{height} {gone}\n{drawer}");
         }
@@ -573,7 +575,7 @@ fn semantic_conflict_never_hides_a_worker_already_waiting_on_the_requester() {
         drawer.contains("Grok Build is waiting for Codex"),
         "{drawer}"
     );
-    assert!(drawer.contains("relation        same file"), "{drawer}");
+    assert!(drawer.contains("with         Codex"), "{drawer}");
 }
 
 #[test]

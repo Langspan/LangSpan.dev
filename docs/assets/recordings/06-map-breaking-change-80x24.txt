@@ -1,4 +1,4 @@
- ◆ LangSpan                                                1 Progress  2 Map ·2
+ ◆ LangSpan                                                  1 Agents  2 Map ·2
  ✓ All clear · 2 working · 2 waiting    3.1k tok/min  18% usage  ▄▅▅▅▆▆▆▆▆▇▇▇▇█
  Today: 0 shipped · 2 conflicts prevented · 0 broken builds
  ▌ Breaking change prevented: Codex paused on cli/status.rs while Claude Code

@@ -13,6 +13,7 @@ pub(crate) enum Effect {
     Quit,
     Stay,
     Install,
+    Focus(super::model::FocusTarget),
 }
 
 impl Session {
@@ -68,11 +69,11 @@ impl Session {
             return Effect::Quit;
         }
         let Some(card) = self.card.as_mut() else {
-            return if self.app.handle_key(key.code) {
-                Effect::Quit
-            } else {
-                Effect::Stay
-            };
+            let quit = self.app.handle_key(key.code);
+            if let Some(target) = self.app.take_focus() {
+                return Effect::Focus(target);
+            }
+            return if quit { Effect::Quit } else { Effect::Stay };
         };
         let was_approve = card.phase == Phase::Approve;
         let outcome = card.key(key.code);

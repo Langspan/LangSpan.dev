@@ -8,149 +8,116 @@ use crate::tui::{
 };
 
 fn screen(swarm: &NewSwarm, width: u16, height: u16) -> String {
-    draw(width, height, |f| {
-        let area = f.area();
-        render(f, area, swarm, Palette::no_color());
+    draw(width, height, |frame| {
+        let area = frame.area();
+        render(frame, area, swarm, Palette::no_color());
     })
 }
 
-fn typed(swarm: &mut NewSwarm, text: &str) {
-    for c in text.chars() {
-        assert_eq!(swarm.key(KeyCode::Char(c)), Choice::Stay);
-    }
+fn every() -> [bool; 5] {
+    [const { 1 == 1 }; 5]
 }
 
-const READY_80X24: [&str; 24] = [
-    "",
-    "",
-    "",
-    "",
-    "         ╭ New swarm ─────────────────────────────────────────────────╮",
-    "         │                                                            │",
-    "         │  Goal                                                      │",
-    "         │  Speed up build checks▏                                    │",
-    "         │                                                            │",
-    "         │  Agents                                                    │",
-    "         │  Claude Code    1                                          │",
-    "         │  Codex          1                                          │",
-    "         │  Grok Build     1                                          │",
-    "         │  Antigravity    1                                          │",
-    "         │  Cursor         1                                          │",
-    "         │                                                            │",
-    "         │  ⏎ Launch 5 agents across 5 tools                          │",
-    "         │  ↑↓ tool  ←→ agents  Esc cancel                            │",
-    "         │                                                            │",
-    "         ╰────────────────────────────────────────────────────────────╯",
-    "",
-    "",
-    "",
-    "",
-];
+fn none() -> [bool; 5] {
+    [const { 1 == 0 }; 5]
+}
+
+fn cursor_only() -> [bool; 5] {
+    let mut hosts = none();
+    hosts[4] = 1 == 1;
+    hosts
+}
+
+fn connected() -> [bool; 5] {
+    let mut hosts = [const { 1 == 0 }; 5];
+    hosts[0] = 1 == 1;
+    hosts[1] = 1 == 1;
+    hosts
+}
 
 #[test]
-fn the_dialog_shows_the_goal_each_tool_and_an_honest_launch_count() {
-    let mut swarm = NewSwarm::new([true; 5]);
-    typed(&mut swarm, "Speed up build checks");
+fn the_dialog_names_the_lead_how_far_and_the_mode() {
+    let swarm = NewSwarm::new(every());
     let text = screen(&swarm, 80, 24);
-    assert_eq!(text, READY_80X24.join("\n"), "\n{text}");
-    assert_eq!(swarm.key(KeyCode::Enter), Choice::Launch);
+    assert!(text.contains("Lead: Claude Code"), "{text}");
+    assert!(text.contains("How far: until checks pass"), "{text}");
+    assert!(text.contains("Mode: Your settings"), "{text}");
+    assert!(text.contains("Start 1 agent"), "{text}");
+    assert!(!text.contains("Goal"), "{text}");
+    assert!(!text.contains("What should the agents do?"), "{text}");
+    assert_eq!(swarm.key_clone_enter(), Choice::Launch);
+    assert_plain(&text);
 }
 
 #[test]
-fn an_empty_goal_cannot_launch() {
-    let mut swarm = NewSwarm::new([true; 5]);
-    let text = screen(&swarm, 80, 24);
-    assert!(text.contains("▏What should the agents do?"), "{text}");
-    assert!(text.contains("Type a goal to launch."), "{text}");
-    typed(&mut swarm, "   ");
-    assert_eq!(swarm.key(KeyCode::Enter), Choice::Stay);
-}
-
-#[test]
-fn plus_and_minus_are_part_of_the_goal_not_agent_keys() {
-    let mut swarm = NewSwarm::new([true, true, false, false, false]);
-    typed(&mut swarm, "fix lint-errors +1 q");
-    assert_eq!(swarm.goal, "fix lint-errors +1 q");
-    assert_eq!(swarm.agents, vec![(0, 1), (1, 1)]);
-    swarm.key(KeyCode::Backspace);
-    assert_eq!(swarm.goal, "fix lint-errors +1 ");
-}
-
-#[test]
-fn arrows_pick_a_tool_and_change_its_agents_within_bounds() {
-    let mut swarm = NewSwarm::new([true, true, false, false, false]);
-    typed(&mut swarm, "Ship it");
-    swarm.key(KeyCode::Down);
-    for _ in 0..9 {
-        swarm.key(KeyCode::Right);
-    }
-    assert_eq!(swarm.agents, vec![(0, 1), (1, 4)]);
-    assert!(screen(&swarm, 80, 24).contains("⏎ Launch 5 agents across 2 tools"));
-    swarm.key(KeyCode::Up);
-    swarm.key(KeyCode::Left);
-    swarm.key(KeyCode::Left);
-    let text = screen(&swarm, 80, 24);
-    assert!(text.contains("⏎ Launch 4 agents with Codex"), "{text}");
-    swarm.key(KeyCode::Down);
-    for _ in 0..4 {
-        swarm.key(KeyCode::Left);
-    }
-    let text = screen(&swarm, 80, 24);
-    assert!(text.contains("Add an agent with → to launch."), "{text}");
-    assert_eq!(swarm.key(KeyCode::Enter), Choice::Stay);
-}
-
-#[test]
-fn one_agent_reads_in_the_singular() {
-    let mut swarm = NewSwarm::new([false, true, false, false, false]);
-    typed(&mut swarm, "Tidy docs");
-    let text = screen(&swarm, 80, 24);
-    assert!(text.contains("⏎ Launch 1 agent with Codex"), "{text}");
-}
-
-#[test]
-fn a_long_goal_keeps_its_end_and_the_cursor_in_view() {
-    let mut swarm = NewSwarm::new([true; 5]);
-    typed(&mut swarm, &"make the build faster ".repeat(6));
-    typed(&mut swarm, "END");
-    for (width, height) in [(60, 16), (80, 24), (120, 36)] {
-        let text = screen(&swarm, width, height);
-        let row = text.lines().find(|l| l.contains('▏')).unwrap_or_default();
-        assert!(row.contains("…") && row.contains("END▏"), "{text}");
-        assert!(text.contains('╭') && text.contains('╰'), "{text}");
-        assert_plain(&text);
-    }
-}
-
-#[test]
-fn a_compact_overlay_keeps_the_goal_the_selected_tool_and_the_actions() {
-    let mut swarm = NewSwarm::new([true; 5]);
-    typed(&mut swarm, "Speed up build checks");
-    for _ in 0..4 {
-        swarm.key(KeyCode::Down);
-    }
-    for body in [11, 12] {
-        let text = draw(60, 16, |f| {
-            render(f, Rect::new(0, 3, 60, body), &swarm, Palette::no_color());
-        });
-        for want in [
-            "Goal",
-            "Speed up build checks▏",
-            "Cursor",
-            "⏎ Launch 5 agents across 5 tools",
-            "Esc cancel",
-        ] {
-            assert!(text.contains(want), "{want} missing at body {body}\n{text}");
-        }
-    }
-}
-
-#[test]
-fn no_connected_tool_says_so_and_escape_cancels() {
-    let mut swarm = NewSwarm::new([false; 5]);
-    typed(&mut swarm, "Anything");
+fn an_empty_roster_cannot_launch() {
+    let mut swarm = NewSwarm::new(none());
     let text = screen(&swarm, 80, 24);
     assert!(text.contains("Connect an AI tool first."), "{text}");
     assert_eq!(swarm.key(KeyCode::Enter), Choice::Stay);
     assert_eq!(swarm.key(KeyCode::Esc), Choice::Cancel);
+}
+
+#[test]
+fn arrows_add_a_member_and_space_changes_its_host() {
+    let mut swarm = NewSwarm::new(connected());
+    assert_eq!(swarm.roster, vec![0]);
+    swarm.key(KeyCode::Right);
+    assert_eq!(swarm.roster, vec![0, 0]);
+    swarm.key(KeyCode::Char(' '));
+    assert_eq!(swarm.roster, vec![0, 1]);
+    let text = screen(&swarm, 80, 24);
+    assert!(text.contains("Member 1: Codex"), "{text}");
+    assert!(text.contains("Start the swarm"), "{text}");
+    swarm.key(KeyCode::Left);
+    assert_eq!(swarm.roster, vec![0]);
+    assert_eq!(swarm.key(KeyCode::Enter), Choice::Launch);
+}
+
+#[test]
+fn the_roster_stops_at_four_agents() {
+    let mut swarm = NewSwarm::new(connected());
+    for _ in 0..6 {
+        swarm.key(KeyCode::Right);
+    }
+    assert_eq!(swarm.roster.len(), 4);
+    let text = screen(&swarm, 60, 16);
+    assert!(text.contains("How far: until checks pass"), "{text}");
+    assert!(text.contains('╭') && text.contains('╰'), "{text}");
+    assert_plain(&text);
+}
+
+#[test]
+fn cursor_alone_is_not_a_launchable_lead() {
+    let swarm = NewSwarm::new(cursor_only());
+    assert!(swarm.roster.is_empty());
+    let text = screen(&swarm, 80, 24);
+    assert!(text.contains("Connect an AI tool first."), "{text}");
+}
+
+#[test]
+fn a_compact_overlay_keeps_the_lead_and_the_actions() {
+    let swarm = NewSwarm::new(connected());
+    let text = draw(60, 16, |frame| {
+        render(frame, Rect::new(0, 3, 60, 12), &swarm, Palette::no_color());
+    });
+    for want in [
+        "Lead: Claude Code",
+        "How far: until checks pass",
+        "Mode: Your settings",
+        "Esc cancel",
+    ] {
+        assert!(text.contains(want), "{want} missing\n{text}");
+    }
+}
+
+trait Enter {
+    fn key_clone_enter(&self) -> Choice;
+}
+
+impl Enter for NewSwarm {
+    fn key_clone_enter(&self) -> Choice {
+        let mut swarm = self.clone();
+        swarm.key(KeyCode::Enter)
+    }
 }

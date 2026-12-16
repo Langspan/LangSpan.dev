@@ -2,7 +2,7 @@ use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
 use crossterm::terminal::{
     Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
@@ -67,7 +67,7 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         if signals.requested() || crate::cli::terminal::terminal_closed()? {
             return Ok(0);
         }
-        let area = terminal.draw(|frame| session.render(frame))?.area;
+        terminal.draw(|frame| session.render(frame))?;
         let polled = match event::poll(next_refresh.saturating_duration_since(Instant::now())) {
             Ok(ready) => ready,
             Err(_) => return Ok(0),
@@ -99,15 +99,6 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             continue;
         }
-        let (width, height) = crate::tui::shell::MIN_SIZE;
-        if area.width < width || area.height < height {
-            if key.code == KeyCode::Char('q')
-                || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
-            {
-                return Ok(0);
-            }
-            continue;
-        }
         if drive(&mut terminal, home, state, &mut session, key)? {
             return Ok(0);
         }
@@ -124,6 +115,20 @@ fn drive(
     match session.key(key) {
         Effect::Quit => Ok(true),
         Effect::Stay => Ok(false),
+        Effect::Focus(target) => {
+            let focused = crate::swarm::control(state, &target.swarm_id)
+                .and_then(|control| control.focus(&target.pane_id));
+            let note = match focused {
+                Ok(moved) => (!moved).then(|| {
+                    format!("{}'s pane is not tagged for this swarm", target.name)
+                }),
+                Err(error) => Some(format!("Could not focus {}: {error}", target.name)),
+            };
+            if let Some(note) = note {
+                session.app.wiring.launch_error = Some(note);
+            }
+            Ok(matches!(0, 1))
+        }
         Effect::Install => {
             let chosen = session.chosen_tools();
             suspend()?;

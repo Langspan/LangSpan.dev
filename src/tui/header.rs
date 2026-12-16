@@ -51,7 +51,11 @@ fn headline(frame: &mut Frame, area: Rect, app: &App, summary: &StateSummary) {
         used += 4 + number.to_string().len() + label.len();
     }
     put(frame, area, 0, Line::from(spans));
-    let rate = rate(app.data().tokens_per_min);
+    let measured = app.data().tokens_per_min;
+    if measured == 0 {
+        return;
+    }
+    let rate = rate(measured);
     let usage = summary.usage_pct;
     let mut burn = format!(
         "{rate} tok/min{}",

@@ -7,7 +7,6 @@ use ratatui::{
 
 use super::{
     model::{App, Fixture, State, Worker},
-    progress::host,
     shell::{column, panel, put, rows, truncate_end, truncate_middle, width},
 };
 
@@ -34,11 +33,18 @@ fn suffix(worker: &Worker, narrow: bool) -> &'static str {
         _ if worker.switching_owner && narrow => " Switching task owner",
         _ if worker.switching_owner => " · Switching task owner",
         _ if worker.wait.is_some() => " (paused · waiting)",
+        _ if worker.live.wait_kind == Some(langspan_core::WaitKind::Permission) => {
+            " · permission prompt"
+        }
+        _ if worker.live.wait_kind == Some(langspan_core::WaitKind::Question) => " · question",
         State::Moving => " · editing",
         State::Hold => " · needs your OK",
         State::Stalled => " · stuck",
         State::Failed => " · checks failed",
-        _ => " · waiting",
+        State::Idle => " · idle",
+        State::Settled => " · finished",
+        State::Soaking => " · watching",
+        State::Waiting => " · waiting",
     }
 }
 
@@ -48,7 +54,7 @@ fn node(app: &App, area: Rect, ids: &[usize], pos: usize) -> Option<Line<'static
     let worker = data.workers.get(id)?;
     let connector = worker.wait.map_or("", |_| "──✗ ");
     let tail = suffix(worker, area.width < 60);
-    let name = host(worker, false);
+    let name = worker.display_name();
     let glyph = app.palette.state_glyph(&app.motion, id, worker.state);
     let badge = width(&format!("[{} {name}] ", glyph.content));
     let file = worker.display_file();

@@ -1,5 +1,5 @@
- ◆ LangSpan                                                   1 Progress  2 Map
- ✓ All clear · 0 working · 0 waiting    0 tok/min  0% usage
+ ◆ LangSpan                                                     1 Agents  2 Map
+ ✓ All clear · 0 working · 0 waiting
  Today: 0 shipped · 0 conflicts prevented · 0 broken builds
 
 

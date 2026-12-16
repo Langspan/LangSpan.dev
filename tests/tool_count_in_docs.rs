@@ -393,7 +393,7 @@ fn the_feature_map_names_every_command_and_view() {
         .map(str::to_owned)
         .collect();
     assert!(commands.len() > 50, "read only {} commands", commands.len());
-    assert_eq!(langspan::tui::LAYOUTS, ["Progress", "Map"]);
+    assert_eq!(langspan::tui::LAYOUTS, ["Agents", "Map"]);
 
     let mut problems = Vec::new();
     for (field, what, product, source) in [

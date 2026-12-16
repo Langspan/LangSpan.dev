@@ -448,17 +448,14 @@ impl View {
                     {
                         use langspan_core::SwarmExitReason::*;
                         let reason = match end.reason {
-                            AllLeft => "all_left",
-                            LeadEnded => "lead_ended",
-                            OwnerEnded => "owner_ended",
-                            ServerGone => "server_gone",
-                            PaneClosed => "pane_closed",
-                            SessionEnded => "session_ended",
+                            AllLeft => "Everyone left",
+                            LeadEnded => "The lead ended the run",
+                            OwnerEnded => "You ended the run",
+                            ServerGone => "The terminal server is gone",
+                            PaneClosed => "A pane closed",
+                            SessionEnded => "The session ended",
                         };
-                        lines.push(Line::styled(
-                            format!("Run ended: {reason}"),
-                            t.accent.bold(),
-                        ));
+                        lines.push(Line::styled(reason, t.accent.bold()));
                         if let Some(summary) = &end.summary {
                             lines.push(Line::styled(format!("Lead summary: {summary}"), t.muted));
                         }

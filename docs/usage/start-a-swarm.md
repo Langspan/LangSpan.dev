@@ -32,10 +32,11 @@ hand stay coordinated as before.
 
 ## Start from your checkout
 
-In `langspan`, press `n` for **New swarm**. Type the goal before Enter.
-Space inserts text into the goal. Up and down select a tool. Left and right
-set that tool's count. Enter starts only with a goal and one to four agents.
-Esc cancels.
+In `langspan`, press `n` for **Start a swarm**. Up and down select a role.
+Space changes its harness. Left and right add or remove members. The screen
+shows **How far: until checks pass** and **Mode: Your settings**. Enter
+starts with one to four agents. Esc cancels. Give the task to the lead in
+its pane.
 
 `langspan swarm view` still opens the swarm control pane. Press `n` to pick hosts. Up and down select a role, Space
 switches its host, and left and right add or remove members. That screen

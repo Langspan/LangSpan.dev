@@ -286,7 +286,7 @@ fn bare_langspan_lands_in_the_interface_after_the_guide() {
         &[
             ("Found your AI tools", "\r"),
             ("Open workspace", "\r"),
-            ("1 Progress", "q"),
+            ("1 Agents", "q"),
         ],
     );
     assert!(
@@ -296,7 +296,7 @@ fn bare_langspan_lands_in_the_interface_after_the_guide() {
     let (guide, interface) = shown.split_once(INTERFACE).expect(&shown);
     assert!(!guide.contains("More actions"), "{shown}");
     assert!(interface.contains("LangSpan"), "{shown}");
-    assert!(interface.contains("1 Progress"), "{shown}");
+    assert!(interface.contains("1 Agents"), "{shown}");
     assert!(interface.contains("2 Map"), "{shown}");
 }
 
@@ -325,7 +325,7 @@ fn bare_langspan_opens_the_interface_once_an_agent_is_set_up() {
     let (guide, interface) = shown.split_once(INTERFACE).expect(&shown);
     assert!(!guide.contains("Choose agents"), "{shown}");
     assert!(!guide.contains("Review changes"), "{shown}");
-    assert!(interface.contains("1 Progress"), "{shown}");
+    assert!(interface.contains("1 Agents"), "{shown}");
     assert_eq!(setup(), before);
 }
 
@@ -340,7 +340,7 @@ fn bare_langspan_opens_the_interface_when_the_claude_plugin_is_enabled() {
     let shown = inline_run(&base.home(), &base.0, &[], &[(INTERFACE, "q")]);
     let (guide, interface) = shown.split_once(INTERFACE).expect(&shown);
     assert!(!guide.contains("Choose agents"), "{shown}");
-    assert!(interface.contains("1 Progress"), "{shown}");
+    assert!(interface.contains("1 Agents"), "{shown}");
     assert_eq!(
         fs::read_to_string(base.home().join(".claude/settings.json")).unwrap(),
         r#"{"enabledPlugins":{"langspan@langspan":true}}"#

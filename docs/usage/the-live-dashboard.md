@@ -1,12 +1,12 @@
 # The live dashboard
 
-This page moved. LangSpan has one terminal interface. Run `langspan` or `langspan live`. The screen is **1 Progress** and **2 Map**. When nothing is set up, that screen asks which tools to connect.
+This page moved. LangSpan has one terminal interface. Run `langspan` or `langspan live`. The screen is **1 Agents** and **2 Map**. When nothing is set up, that screen asks which tools to connect.
 
 `langspan dashboard` prints a pointer to `langspan` and exits 0. `langspan setup --interactive` prints how to open onboarding and exits 0. Scripts use `langspan status --json` or `langspan watch --ndjson`.
 
 ## Watch from a terminal
 
-Open the one TUI with `langspan`. Progress lists what needs you. Map shows the files agents are editing and who is waiting. Press `n` for **New swarm**, type a goal, and set one to four agents before Enter.
+Open the one TUI with `langspan`. Agents lists who needs you, then each named session. Map shows the files agents are editing and who is waiting. Press `n` for **Start a swarm**, pick the lead and members, and press Enter. Give the task to the lead in its pane.
 
 ## Swarm control pane
 

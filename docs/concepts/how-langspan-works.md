@@ -47,7 +47,7 @@ coordinator, which is the only writer of the state.*
 | State | A SQLite database in your state directory, by default `~/.local/state/langspan` | Records every change as an appended event. Current state is derived from the events. |
 | Git | Your own `git` | Supplies the facts about files and branches. LangSpan reads it with `--no-optional-locks` and changes your branch or index only through a command you run, such as `langspan commit --mine`. |
 | CLI and MCP | `langspan COMMAND` and `langspan mcp` | Offer the same operations to you and to agents that call tools. |
-| Terminal workspace | `langspan` | Progress lists what needs attention. Map shows the files agents are editing and who is waiting. |
+| Terminal workspace | `langspan` | Agents lists who needs attention and what each session is doing. Map shows the files they are editing and who is waiting. |
 
 ## One hook call
 

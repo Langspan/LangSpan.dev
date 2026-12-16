@@ -111,7 +111,7 @@ fn help_explains_the_live_alias_and_swarm_controls() {
     let live = text.split_once("\n  live ").unwrap().1;
     let mut lines = live.lines();
     let summary = lines.next().unwrap();
-    assert!(summary.contains("Open Progress and Map"), "{summary}");
+    assert!(summary.contains("Open Agents and Map"), "{summary}");
     assert!(summary.contains("langspan with no command"), "{summary}");
     assert!(lines.next().unwrap().contains("swarm view"));
 }

@@ -37,6 +37,7 @@ pub enum State {
     Failed,
     Settled,
     Stalled,
+    Idle,
 }
 
 impl State {
@@ -49,12 +50,13 @@ impl State {
             Self::Failed => ('✗', "failed", Some(Color::Red)),
             Self::Settled => ('✓', "settled", None),
             Self::Stalled => ('■', "stalled", Some(Color::Red)),
+            Self::Idle => ('◇', "idle", None),
         }
     }
 
     pub(crate) fn bucket(self) -> Bucket {
         match self {
-            Self::Moving => Bucket::Active,
+            Self::Moving | Self::Idle => Bucket::Active,
             Self::Waiting => Bucket::Waiting,
             Self::Settled => Bucket::Settled,
             Self::Soaking => Bucket::Snoozed,
@@ -68,7 +70,7 @@ impl State {
 }
 
 pub const STAGES: [&str; 5] = ["Claimed", "Coding", "Review", "CI", "Queue"];
-pub const LAYOUTS: [&str; 2] = ["Progress", "Map"];
+pub const LAYOUTS: [&str; 2] = ["Agents", "Map"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Relation {
@@ -109,6 +111,10 @@ pub(crate) struct LiveText {
     pub(crate) live: bool,
     pub(crate) refusal: Option<langspan_core::Outcome>,
     pub(crate) leases: Vec<String>,
+    pub(crate) lead: Option<bool>,
+    pub(crate) pane_id: Option<String>,
+    pub(crate) swarm_id: Option<String>,
+    pub(crate) wait_kind: Option<langspan_core::WaitKind>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -176,35 +182,112 @@ impl Worker {
             State::Stalled => 1,
             State::Failed => 2,
             State::Waiting => 3,
-            _ => 4,
+            State::Moving => 4,
+            State::Idle => 5,
+            State::Soaking | State::Settled => 6,
         }
     }
 
-    pub(crate) fn safety(&self) -> &'static str {
-        if self.door == "ONE-WAY" {
-            "Safety check · Needs your OK (sensitive change)"
+    /// A sensitive change the coordinator actually recorded. The live snapshot
+    /// does not invent one for a permission prompt.
+    pub(crate) fn sensitive_change(&self) -> Option<&str> {
+        let blast = self.blast_radius.trim();
+        if self.door == "ONE-WAY" && !blast.is_empty() && blast != "local workspace" {
+            Some(blast)
         } else {
-            "Safety check · Low risk (auto-ships when checks pass)"
+            None
+        }
+    }
+
+    pub(crate) fn role(&self) -> Option<&'static str> {
+        self.live.lead.map(|lead| if lead { "lead" } else { "agent" })
+    }
+
+    pub(crate) fn focus_target(&self) -> Option<FocusTarget> {
+        Some(FocusTarget {
+            swarm_id: self.live.swarm_id.clone()?,
+            pane_id: self.live.pane_id.clone()?,
+            name: self.display_name().to_owned(),
+        })
+    }
+
+    pub(crate) fn clause(&self, owner: Option<&str>) -> String {
+        if self.switching_owner {
+            return "switching task owner".into();
+        }
+        if let Some(kind) = self.live.wait_kind {
+            return match kind {
+                langspan_core::WaitKind::Permission => "permission prompt".into(),
+                langspan_core::WaitKind::Question => "question".into(),
+                langspan_core::WaitKind::NotJoined => "hasn't joined".into(),
+                langspan_core::WaitKind::Idle => "idle at its input".into(),
+            };
+        }
+        match self.state {
+            State::Idle => "idle".into(),
+            State::Moving => {
+                let file = self.display_file();
+                if file.is_empty() {
+                    "working".into()
+                } else {
+                    format!("editing {file}")
+                }
+            }
+            State::Waiting => match owner {
+                Some(name) if self.display_file().is_empty() => format!("waiting for {name}"),
+                Some(name) => format!("waiting for {name} · {}", self.display_file()),
+                None => "waiting".into(),
+            },
+            State::Hold => match self.sensitive_change() {
+                Some(blast) => format!("needs your OK · {blast}"),
+                None => "needs your OK".into(),
+            },
+            State::Failed => "checks failed".into(),
+            State::Stalled => format!("stuck {}m", self.minutes_in_stage),
+            State::Settled => "finished".into(),
+            State::Soaking => "watching".into(),
         }
     }
 
     pub fn explanation(&self) -> String {
+        if let Some(kind) = self.live.wait_kind {
+            return match kind {
+                langspan_core::WaitKind::Permission => "permission prompt".into(),
+                langspan_core::WaitKind::Question => "question".into(),
+                langspan_core::WaitKind::NotJoined => "hasn't joined".into(),
+                langspan_core::WaitKind::Idle => "idle at its input".into(),
+            };
+        }
         match self.state {
-            State::Hold => format!("Needs your OK · Sensitive change ({})", self.blast_radius),
-            State::Stalled => format!("Stuck {}m · still using tokens", self.minutes_in_stage),
+            State::Hold => match self.sensitive_change() {
+                Some(blast) => format!("Needs your OK · Sensitive change ({blast})"),
+                None => "needs your OK".into(),
+            },
+            State::Stalled if self.tokens_per_min > 0 => {
+                format!("Stuck {}m · still using tokens", self.minutes_in_stage)
+            }
+            State::Stalled => format!("Stuck {}m", self.minutes_in_stage),
             State::Failed => format!(
                 "Checks failed · {}",
                 self.error
                     .as_deref()
-                    .unwrap_or("test failed")
+                    .unwrap_or("a test failed")
                     .split(" in ")
                     .next()
-                    .unwrap_or("test failed")
+                    .unwrap_or("a test failed")
             ),
-            State::Waiting if self.switching_owner => "Switching task owner".into(),
-            _ => self.state.mark().1.into(),
+            State::Waiting if self.switching_owner => "switching task owner".into(),
+            _ => self.clause(None),
         }
     }
+}
+
+/// A swarm pane the home screen can focus, the same claim swarm control uses.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct FocusTarget {
+    pub(crate) swarm_id: String,
+    pub(crate) pane_id: String,
+    pub(crate) name: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -377,8 +460,8 @@ impl SetupTarget {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct SwarmLaunch {
-    pub(crate) goal: String,
-    pub(crate) agents: Vec<(usize, u8)>,
+    /// Tool indexes, lead first. The task is typed in the lead's pane.
+    pub(crate) roster: Vec<usize>,
 }
 
 pub(crate) fn tool_can_launch(tool: usize) -> bool {
@@ -393,79 +476,39 @@ fn launchable_connected(connected: [bool; 5]) -> [bool; 5] {
     })
 }
 
-fn validate_launch(agents: &[(usize, u8)]) -> Result<(), crate::Error> {
-    let mut total: usize = 0;
-    for &(tool, count) in agents {
-        if count == 0 {
-            continue;
-        }
-        if !tool_can_launch(tool) {
-            let name = onboarding::TOOLS.get(tool).map_or("This tool", |t| t.0);
-            return Err(format!(
-                "{name} cannot launch in a swarm yet. Lower its count to 0 or pick another tool."
-            )
-            .into());
-        }
-        total += usize::from(count);
-    }
-    if total == 0 {
+fn validate_launch(roster: &[usize]) -> Result<(), crate::Error> {
+    if roster.is_empty() {
         return Err("Pick at least one agent to launch a swarm.".into());
     }
-    if total > langspan_core::MAX_SWARM {
+    if roster.len() > langspan_core::MAX_SWARM {
         return Err(format!(
-            "Pick at most {} agents total to launch a swarm (currently {total}).",
-            langspan_core::MAX_SWARM
+            "Pick at most {} agents to launch a swarm (currently {}).",
+            langspan_core::MAX_SWARM,
+            roster.len()
         )
         .into());
+    }
+    for &tool in roster {
+        if !tool_can_launch(tool) {
+            let name = onboarding::TOOLS.get(tool).map_or("This tool", |t| t.0);
+            return Err(format!("{name} cannot launch in a swarm yet. Pick another tool.").into());
+        }
     }
     Ok(())
 }
 
 impl SwarmLaunch {
-    pub(crate) fn host_counts(&self) -> Vec<(&'static str, u8)> {
-        self.agents
-            .iter()
-            .filter(|(_, count)| *count > 0)
-            .filter_map(|(tool, count)| SWARM_HOST_IDS.get(*tool).map(|host| (*host, *count)))
-            .collect()
-    }
-
     pub(crate) fn to_swarm_choice(&self) -> Option<crate::swarm::Choice> {
-        validate_launch(&self.agents).ok()?;
-        let mut expanded = self
-            .host_counts()
-            .into_iter()
-            .flat_map(|(host, count)| std::iter::repeat_n(host.to_owned(), usize::from(count)));
-        let lead = expanded.next()?;
+        validate_launch(&self.roster).ok()?;
+        let mut hosts = self
+            .roster
+            .iter()
+            .filter_map(|tool| SWARM_HOST_IDS.get(*tool).map(|host| (*host).to_owned()));
+        let lead = hosts.next()?;
         Some(crate::swarm::Choice {
             lead,
-            with: expanded.collect(),
+            with: hosts.collect(),
         })
-    }
-
-    pub(crate) fn goal_message_request(
-        &self,
-        workspace_id: &str,
-        swarm_id: &str,
-    ) -> Option<crate::protocol::Request> {
-        let goal = self.goal.trim();
-        if goal.is_empty() {
-            return None;
-        }
-        let id = crate::ids::wire_id("swarm-goal", &[swarm_id, goal]);
-        let command = langspan_core::Command::SendMessage {
-            workspace_id: workspace_id.to_owned(),
-            from: None,
-            to: None,
-            text: goal.to_owned(),
-            paths: Vec::new(),
-            to_paths: Vec::new(),
-            to_symbol: None,
-            remote: false,
-            sender_source: None,
-            now: false,
-        };
-        Some(crate::protocol::Request::new(id, command))
     }
 
     pub(crate) fn launch(
@@ -476,7 +519,7 @@ impl SwarmLaunch {
         exe: &Path,
         size: (u16, u16),
     ) -> Result<crate::swarm::Launched, crate::Error> {
-        validate_launch(&self.agents)?;
+        validate_launch(&self.roster)?;
         let choice = self
             .to_swarm_choice()
             .ok_or("pick at least one agent to launch a swarm")?;
@@ -490,13 +533,6 @@ impl SwarmLaunch {
             size,
         })?;
         let _ = crate::swarm::save_choice(state_dir, &choice);
-        if let Some(request) = self.goal_message_request(&launched.workspace_id, &launched.swarm_id)
-        {
-            let response = crate::ipc::client::call(state_dir, &request)?;
-            if let langspan_core::Outcome::Error { message, .. } = response.outcome {
-                return Err(format!("could not deliver swarm goal: {message}").into());
-            }
-        }
         Ok(launched)
     }
 }
@@ -912,6 +948,7 @@ pub struct Wiring {
     launcher: Option<SwarmLaunchFn>,
     pub(crate) launch_error: Option<String>,
     pub(crate) last_launch: Option<SwarmLaunch>,
+    pub(crate) focus: Option<FocusTarget>,
 }
 
 impl std::fmt::Debug for Wiring {
@@ -1199,8 +1236,12 @@ impl App {
             .enumerate()
             .filter_map(|(i, w)| (self.show_hidden || !w.state.hidden()).then_some(i))
             .collect();
-        ids.sort_by_key(|i| workers.get(*i).map_or(usize::MAX, |w| w.stage));
+        ids.sort_by_key(|&i| (workers.get(i).map_or(u8::MAX, |w| w.priority()), i));
         ids
+    }
+
+    pub(crate) fn take_focus(&mut self) -> Option<FocusTarget> {
+        self.wiring.focus.take()
     }
 
     fn cancel_setup(&mut self) {
@@ -1356,7 +1397,13 @@ impl App {
         };
         match dialog.key(key) {
             new_swarm::Choice::Stay => {
-                if !matches!(key, KeyCode::Enter) {
+                let empty = self
+                    .new_swarm
+                    .as_ref()
+                    .is_some_and(|dialog| dialog.roster.is_empty());
+                if key == KeyCode::Enter && empty {
+                    self.wiring.launch_error = Some("Connect an AI tool first.".into());
+                } else if !matches!(key, KeyCode::Enter) {
                     self.wiring.launch_error = None;
                 }
             }
@@ -1365,22 +1412,24 @@ impl App {
                 self.wiring.launch_error = None;
             }
             new_swarm::Choice::Launch => {
-                let goal = dialog.goal.trim().to_owned();
-                let agents: Vec<(usize, u8)> = dialog
-                    .agents
-                    .iter()
-                    .copied()
-                    .filter(|(_, count)| *count > 0)
-                    .collect();
-                if let Err(error) = validate_launch(&agents) {
+                let roster = dialog.roster.clone();
+                if let Err(error) = validate_launch(&roster) {
                     self.wiring.launch_error = Some(first_line(&error.to_string()));
                     return;
                 }
                 self.wiring.launch_error = None;
                 self.new_swarm = None;
-                self.submit_launch(SwarmLaunch { goal, agents });
+                self.submit_launch(SwarmLaunch { roster });
             }
         }
+    }
+
+    pub(crate) fn focus_waiting(&self) -> Option<FocusTarget> {
+        let workers = &self.data().workers;
+        workers
+            .iter()
+            .filter(|worker| worker.state.bucket() == Bucket::NeedsYou)
+            .find_map(Worker::focus_target)
     }
 
     pub fn handle_key(&mut self, key: KeyCode) -> bool {
@@ -1392,39 +1441,15 @@ impl App {
             self.handle_new_swarm_key(key);
             return false;
         }
-        if self.preview {
-            if matches!(key, KeyCode::Esc | KeyCode::Char('b')) {
-                self.preview = false;
-            }
-            return key == KeyCode::Char('q');
-        }
-        if key == KeyCode::Char('b') {
-            self.preview = true;
-            return false;
-        }
         if key == KeyCode::Char('?') {
             self.help = !self.help;
             return false;
         }
         if self.help {
-            if key == KeyCode::Esc {
+            if matches!(key, KeyCode::Esc | KeyCode::Char('?')) {
                 self.help = false;
             }
             return key == KeyCode::Char('q');
-        }
-        if key == KeyCode::Char('f') {
-            if !self.fixtures.is_empty() {
-                self.fixture = (self.fixture + 1) % self.fixtures.len();
-            }
-            self.selection = 0;
-            self.detail_scroll = 0;
-            self.expanded = false;
-            self.motion.recent_change = None;
-            if self.fixtures.len() > 1 {
-                self.summary = None;
-                self.unavailable = false;
-            }
-            return false;
         }
         if self.expanded {
             match key {
@@ -1459,12 +1484,36 @@ impl App {
                 self.new_swarm = Some(new_swarm::NewSwarm::new(launchable));
                 return false;
             }
+            KeyCode::Char('w') => {
+                if let Some(target) = self.focus_waiting() {
+                    self.wiring.focus = Some(target);
+                } else if let Some(pos) = self
+                    .data()
+                    .workers
+                    .iter()
+                    .position(|worker| worker.state.bucket() == Bucket::NeedsYou)
+                {
+                    if let Some(index) = old.iter().position(|id| *id == pos) {
+                        self.selection = index;
+                    }
+                    self.expanded = matches!(1, 1);
+                }
+                return matches!(0, 1);
+            }
             KeyCode::Char(digit @ '1'..='2') => {
                 self.layout = digit as usize - '1' as usize;
                 self.expanded = false;
             }
             KeyCode::Char('s') => self.show_hidden = !self.show_hidden,
-            KeyCode::Enter => self.expanded = selected.is_some() && !self.expanded,
+            KeyCode::Enter => {
+                if let Some(worker) = selected.and_then(|id| self.data().workers.get(id))
+                    && let Some(target) = worker.focus_target()
+                {
+                    self.wiring.focus = Some(target);
+                    return matches!(0, 1);
+                }
+                self.expanded = selected.is_some() && !self.expanded;
+            }
             KeyCode::Esc => {
                 self.expanded = false;
                 self.wiring.launch_error = None;

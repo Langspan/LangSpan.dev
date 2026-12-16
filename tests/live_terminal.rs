@@ -126,7 +126,7 @@ fn bare_langspan_opens_onboarding_then_the_workspace() {
         &mut command,
         &[
             ("No AI coding tools found", "\r"),
-            ("1 Progress", "q"),
+            ("1 Agents", "q"),
             ("2 Map", ""),
         ],
     );
@@ -152,7 +152,7 @@ fn bare_langspan_says_when_workspace_state_is_unavailable() {
         .env("TERM", "xterm-256color")
         .arg("--home")
         .arg(&home);
-    let shown = scripted(&mut command, &[("1 Progress", "q")]);
+    let shown = scripted(&mut command, &[("1 Agents", "q")]);
     assert!(shown.contains("Workspace state is unavailable"), "{shown}");
     assert!(!shown.contains("All clear"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
@@ -195,7 +195,7 @@ fn bare_langspan_shows_the_coordinator_summary_when_it_answers() {
         .env("TERM", "xterm-256color")
         .arg("--home")
         .arg(&home);
-    let shown = scripted(&mut command, &[("1 Progress", "q")]);
+    let shown = scripted(&mut command, &[("1 Agents", "q")]);
     daemon.stop();
     assert!(shown.contains("All clear"), "{shown}");
     assert!(!shown.contains("Workspace state is unavailable"), "{shown}");
@@ -215,7 +215,7 @@ fn langspan_live_opens_onboarding_then_the_workspace() {
         .arg(&home);
     let shown = scripted(
         &mut command,
-        &[("No AI coding tools found", "\r"), ("1 Progress", "q")],
+        &[("No AI coding tools found", "\r"), ("1 Agents", "q")],
     );
     assert!(shown.contains("2 Map"), "{shown}");
     assert!(!shown.contains("Overview"), "{shown}");
@@ -410,10 +410,10 @@ fn bare_langspan_grok_only_install_leaves_unchecked_claude_unchanged_and_reopens
         &[
             ("Found your AI tools", " \r"),
             ("Open workspace", "\r"),
-            ("1 Progress", "q"),
+            ("1 Agents", "q"),
         ],
     );
-    assert!(shown.contains("1 Progress"), "{shown}");
+    assert!(shown.contains("1 Agents"), "{shown}");
     assert!(
         home.join(".grok/hooks/langspan.json").is_file(),
         "grok hooks were not written"
@@ -429,8 +429,8 @@ fn bare_langspan_grok_only_install_leaves_unchecked_claude_unchanged_and_reopens
         .env("TERM", "xterm-256color")
         .arg("--home")
         .arg(&home);
-    let reopened = scripted_size(&reopen, 24, 80, &[("1 Progress", "q")]);
-    assert!(reopened.contains("1 Progress"), "{reopened}");
+    let reopened = scripted_size(&reopen, 24, 80, &[("1 Agents", "q")]);
+    assert!(reopened.contains("1 Agents"), "{reopened}");
     assert!(!reopened.contains("Found your AI tools"), "{reopened}");
     assert_eq!(std::fs::read(&claude_path).unwrap(), claude_bytes);
     let _ = std::fs::remove_dir_all(&base);
@@ -455,11 +455,11 @@ fn bare_langspan_reopens_a_grok_only_home_without_onboarding() {
         &[
             ("Found your AI tools", "\r"),
             ("Open workspace", "\r"),
-            ("1 Progress", "q"),
+            ("1 Agents", "q"),
         ],
     );
     assert!(home.join(".grok/hooks/langspan.json").is_file());
-    let reopened = scripted_size(&command, 24, 80, &[("1 Progress", "q")]);
+    let reopened = scripted_size(&command, 24, 80, &[("1 Agents", "q")]);
     assert!(!reopened.contains("Found your AI tools"), "{reopened}");
     let _ = std::fs::remove_dir_all(base);
 }
@@ -765,8 +765,8 @@ fn bare_langspan_threshold_renders_workspace_at_58x14_and_59x15_and_falls_back_b
             .env("TERM", "xterm-256color")
             .arg("--home")
             .arg(&home);
-        let shown = scripted_size(&command, rows, cols, &[("1 Progress", "q")]);
-        assert!(shown.contains("1 Progress"), "{cols}x{rows}:\n{shown}");
+        let shown = scripted_size(&command, rows, cols, &[("1 Agents", "q")]);
+        assert!(shown.contains("1 Agents"), "{cols}x{rows}:\n{shown}");
         assert!(
             !shown.contains("Terminal too small"),
             "{cols}x{rows}:\n{shown}"
@@ -780,8 +780,8 @@ fn bare_langspan_threshold_renders_workspace_at_58x14_and_59x15_and_falls_back_b
         .env("TERM", "xterm-256color")
         .arg("--home")
         .arg(&home);
-    let shown = scripted_size(&small, 14, 57, &[("Terminal too small", "q")]);
-    assert!(shown.contains("Terminal too small"), "{shown}");
-    assert!(!shown.contains("Choose agents"), "{shown}");
+    let shown = scripted_size(&small, 14, 57, &[("1 Agents", "q")]);
+    assert!(shown.contains("1 Agents"), "{shown}");
+    assert!(!shown.contains("Terminal too small"), "{shown}");
     let _ = std::fs::remove_dir_all(&home);
 }

@@ -31,7 +31,7 @@ Usage: langspan --help
                                  session at once, through its channel
   setup --interactive              Print how to open onboarding in the TUI
   wcp                            Negotiate WCP over stdio with the running coordinator
-  live                           Open Progress and Map, as with langspan with no command.
+  live                           Open Agents and Map, as with langspan with no command.
                                  Use swarm view for the swarm control pane.
   swarm start --lead HOST [--with HOST,...]
                                  Start up to four agents in tmux panes in this

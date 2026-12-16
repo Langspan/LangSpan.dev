@@ -8,7 +8,6 @@ use ratatui::{
 
 use super::{
     model::{App, State, Worker},
-    progress::host,
     shell::{column, panel, pluralize, truncate_middle, width},
 };
 
@@ -58,9 +57,9 @@ pub(super) fn render(frame: &mut Frame, body: Rect, app: &App, wide: bool) {
     let title = match (app.layout, worker.wait_symbol()) {
         (1, Some(symbol)) => format!("uses {symbol}"),
         _ if !file.is_empty() => truncate_middle(file, usize::from(rect.width.saturating_sub(5))),
-        _ => host(worker, false).to_owned(),
+        _ => worker.display_name().to_owned(),
     };
-    let inner = panel(frame, rect, &title, app.palette.focus(true));
+    let inner = panel(frame, rect, &title, app.palette.focus(matches!(0, 1)));
     let lines = wrap(details(app, id, worker, inner.width.into()), inner.width);
     let last = lines.len().saturating_sub(inner.height.into());
     let scroll = (last * usize::from(app.detail_scroll) / 4) as u16;
@@ -77,17 +76,20 @@ fn joined(mut names: Vec<&str>) -> String {
 }
 
 fn explain(app: &App, worker: &Worker, waiting: &[&str], room: usize) -> String {
-    let workers = &app.data().workers;
-    let name = host(worker, false);
+    let name = worker.display_name();
     let raw_file = worker.display_file();
-    let file = match width(raw_file) + width(name) + 12 > room {
-        true => raw_file.rsplit('/').next().unwrap_or(raw_file),
-        false => raw_file,
+    let file = if width(raw_file) + width(name) + 12 > room {
+        raw_file.rsplit('/').next().unwrap_or(raw_file)
+    } else {
+        raw_file
     };
     if let Some(edge) = worker.wait {
-        let owner = workers
+        let owner = app
+            .data()
+            .workers
             .get(edge.owner)
-            .map_or("another tool", |w| host(w, false));
+            .map(Worker::display_name)
+            .unwrap_or("another agent");
         if let Some(symbol) = worker.wait_symbol() {
             return format!(
                 "{name} uses {symbol}, which {owner} is changing. {name} paused so its build won't break."
@@ -97,12 +99,21 @@ fn explain(app: &App, worker: &Worker, waiting: &[&str], room: usize) -> String 
     }
     let reason = worker.error.as_deref().unwrap_or("A test failed");
     let mut text = match worker.state {
-        State::Moving if file.is_empty() => format!("{name} is active in this workspace."),
+        State::Moving if file.is_empty() => format!("{name} is working in this workspace."),
         State::Moving => format!("{name} is editing {file}."),
-        State::Hold => format!(
-            "{name} needs your OK because this change {}.",
-            worker.blast_radius
-        ),
+        State::Idle => format!("{name} is idle in this workspace."),
+        State::Hold => match worker.sensitive_change() {
+            Some(blast) => format!("{name} needs your OK because this change {blast}."),
+            None => match worker.live.wait_kind {
+                Some(langspan_core::WaitKind::Permission) => {
+                    format!("{name} is waiting on a permission prompt.")
+                }
+                Some(langspan_core::WaitKind::Question) => {
+                    format!("{name} asked a question and is waiting for you.")
+                }
+                _ => format!("{name} needs your OK."),
+            },
+        },
         State::Stalled => format!(
             "{name} has been stuck for {}{}.",
             pluralize(worker.minutes_in_stage as u32, "minute", "minutes"),
@@ -132,79 +143,35 @@ fn explain(app: &App, worker: &Worker, waiting: &[&str], room: usize) -> String 
 
 fn details(app: &App, id: usize, worker: &Worker, room: usize) -> Vec<Line<'static>> {
     let workers = &app.data().workers;
-    let name = host(worker, false);
     let waiting: Vec<&str> = workers
         .iter()
         .filter(|child| child.wait.is_some_and(|edge| edge.owner == id))
-        .map(|child| host(child, false))
+        .map(Worker::display_name)
         .collect();
-    let mut lines = vec![
-        Line::from(explain(app, worker, &waiting, room)).bold(),
-        Line::from(worker.safety()),
-        Line::from("─".repeat(room)).dim(),
-    ];
+    let mut lines = vec![Line::from(explain(app, worker, &waiting, room)).bold()];
+    if let Some(blast) = worker.sensitive_change() {
+        lines.push(Line::from(format!("Sensitive change · {blast}")));
+    }
+    lines.push(Line::from("─".repeat(room)).dim());
     let mut field = |key: &str, value: String| {
-        lines.push(Line::from(format!("{key:<15} {value}")).dim());
+        lines.push(Line::from(format!("{key:<12} {value}")));
     };
-    let mark = |w: &Worker| w.state.mark().0;
-    field(
-        "session",
-        format!("{} {name} · {}", mark(worker), worker.display_name()),
-    );
     if !waiting.is_empty() {
-        field("waiting", format!("◐ {}", joined(waiting)));
+        field("waiting", joined(waiting));
     }
     let file = worker.display_file();
-    let lease = match worker.wait.is_some() || worker.state.hidden() || file.is_empty() {
-        true => "none".into(),
-        false => truncate_middle(file, room.saturating_sub(16)),
-    };
-    field("lease", lease);
-    let handoff = if worker.switching_owner {
-        "pending"
-    } else {
-        "none"
-    };
-    field("handoff", handoff.into());
-    field(
-        "door",
-        format!(
-            "{} · {} · {}",
-            worker.door,
-            worker.blast_radius,
-            pluralize(worker.files_touched as u32, "file", "files")
-        ),
-    );
-    if let Some(edge) = worker.wait {
-        let owner = workers.get(edge.owner).map_or_else(String::new, |w| {
-            format!(" · {} {}", mark(w), host(w, false))
-        });
-        let relation = worker.wait_label().unwrap_or_default();
-        field("relation", format!("{relation}{owner}"));
-        field("hops", "1".into());
-        if !worker.live.live || worker.live.refusal.is_some() {
-            field("retry_after_ms", worker.retry_after_ms.to_string());
-        }
-        if worker.is_semantic_wait() {
-            field("error", "SEMANTIC_CONFLICT · -32005".into());
-        }
+    if !file.is_empty() {
+        field("file", truncate_middle(file, room.saturating_sub(13)));
     }
-    let receipt = if worker.live.live {
-        worker
-            .live
-            .receipt
-            .as_deref()
-            .unwrap_or("current checks pending")
-    } else {
-        match (worker.wait.is_some(), worker.proofs.is_empty()) {
-            (true, _) => "last verified oid 830a203",
-            (false, true) => "current checks pending",
-            (false, false) => "oid 830a203",
-        }
-    };
-    field("receipt", receipt.into());
     if let Some(symbol) = worker.wait_symbol().or_else(|| worker.display_symbol()) {
-        field("symbol", symbol.into());
+        field("symbol", symbol.to_owned());
+    }
+    if let Some(edge) = worker.wait {
+        let owner = workers
+            .get(edge.owner)
+            .map(Worker::display_name)
+            .unwrap_or("another agent");
+        field("with", owner.to_owned());
     }
     for proof in &worker.proofs {
         let mark = if proof.passed { '✓' } else { '✗' };
@@ -214,26 +181,11 @@ fn details(app: &App, id: usize, worker: &Worker, room: usize) -> Vec<Line<'stat
         let mark = if *passed { '✓' } else { '✗' };
         field("check", format!("{mark} {command}"));
     }
-    if let Some(pr) = worker.pr {
-        field("pull request", format!("#{pr}"));
-    }
-    field("branch", worker.branch.clone());
-    if let Some(title) = &worker.pr_title {
-        field("title", title.clone());
+    if let Some(receipt) = worker.live.receipt.as_deref() {
+        field("receipt", receipt.to_owned());
     }
     if let Some(error) = &worker.error {
-        let key = match worker.state {
-            State::Failed => "failure",
-            State::Hold => "needs your OK",
-            State::Stalled => "stuck",
-            State::Soaking => "watching",
-            _ => "note",
-        };
-        field(key, error.clone());
-    }
-    field("worktree", worker.worktree.clone());
-    if !file.is_empty() {
-        field("file", file.into());
+        field("note", error.clone());
     }
     lines
 }

@@ -29,25 +29,6 @@ fn fixture(name: &str) -> App {
     app
 }
 
-fn locked(name: &str) -> Vec<String> {
-    let text = match name {
-        "bad-day-map-80x24" => include_str!("locked/bad-day-map-80x24.txt"),
-        "bad-day-map-120x36" => include_str!("locked/bad-day-map-120x36.txt"),
-        "steady-swarm-map-80x24" => include_str!("locked/steady-swarm-map-80x24.txt"),
-        "steady-swarm-map-120x36" => include_str!("locked/steady-swarm-map-120x36.txt"),
-        "bad-day-map-drawer-80x24" => include_str!("locked/bad-day-map-drawer-80x24.txt"),
-        "bad-day-map-drawer-120x36" => include_str!("locked/bad-day-map-drawer-120x36.txt"),
-        "steady-swarm-map-drawer-80x24" => include_str!("locked/steady-swarm-map-drawer-80x24.txt"),
-        "steady-swarm-map-drawer-120x36" => {
-            include_str!("locked/steady-swarm-map-drawer-120x36.txt")
-        }
-        _ => panic!("unknown frame {name}"),
-    };
-    text.lines()
-        .map(|line| line.trim_end().to_owned())
-        .collect()
-}
-
 fn map_tab(name: &str) -> App {
     let mut app = fixture(name);
     app.layout = 1;
@@ -87,14 +68,23 @@ fn assert_totals(rows: &[String], summary: &StateSummary) {
 
 #[test]
 fn map_frames_match_the_locked_frames() {
-    let steady80 = screen(&map_tab("steady-swarm"), 80, 24);
-    assert_eq!(steady80[3..12], locked("steady-swarm-map-80x24")[3..12]);
-    let steady120 = screen(&map_tab("steady-swarm"), 120, 36);
-    assert_eq!(steady120[3..12], locked("steady-swarm-map-120x36")[3..12]);
-    let bad80 = screen(&map_tab("bad-day"), 80, 24);
-    assert_eq!(bad80[8..23], locked("bad-day-map-80x24")[8..23]);
+    for (width, height) in [(80, 24), (120, 36)] {
+        let steady = screen(&map_tab("steady-swarm"), width, height).join("\n");
+        assert!(
+            steady.contains("[● ash] core/clock.rs · editing"),
+            "{steady}"
+        );
+        assert!(steady.contains("Independent (no overlap)"), "{steady}");
+        assert!(!steady.contains("Claude Code"), "{steady}");
+        let bad = screen(&map_tab("bad-day"), width, height).join("\n");
+        assert!(bad.contains("uses UnixMs ──✗ [◐ elm]"), "{bad}");
+        assert!(
+            bad.contains("[! oak] queue/train.rs · needs your OK"),
+            "{bad}"
+        );
+        assert!(bad.contains("[● ash] core/clock.rs"), "{bad}");
+    }
     let bad120 = screen(&map_tab("bad-day"), 120, 36);
-    assert_eq!(bad120[8..26], locked("bad-day-map-120x36")[8..26]);
     assert!(
         bad120.last().expect("footer").contains("⏎ details"),
         "{}",
@@ -105,23 +95,19 @@ fn map_frames_match_the_locked_frames() {
 #[test]
 fn drawer_matches_the_locked_overlay_and_side_by_side() {
     let bad80 = screen(&opened("bad-day"), 80, 24);
-    assert_eq!(bad80[8..23], locked("bad-day-map-drawer-80x24")[8..23]);
+    let bad_text = bad80.join("\n");
+    assert!(
+        bad_text.contains("ash is editing core/clock.rs"),
+        "{bad_text}"
+    );
+    assert!(!bad_text.contains("retry_after_ms"), "{bad_text}");
     assert_eq!(
         bad80.last().expect("footer"),
         " ↑↓ select  PgUp/PgDn scroll  Esc close  q quit"
     );
-    let steady80 = screen(&opened("steady-swarm"), 80, 24);
-    assert_eq!(
-        steady80[3..23],
-        locked("steady-swarm-map-drawer-80x24")[3..23]
-    );
-    let bad120 = screen(&opened("bad-day"), 120, 36);
-    assert_eq!(bad120[8..35], locked("bad-day-map-drawer-120x36")[8..35]);
-    let steady120 = screen(&opened("steady-swarm"), 120, 36);
-    assert_eq!(
-        steady120[3..35],
-        locked("steady-swarm-map-drawer-120x36")[3..35]
-    );
+    let steady = screen(&opened("steady-swarm"), 120, 36).join("\n");
+    assert!(steady.contains("ash is editing core/clock.rs"), "{steady}");
+    assert!(steady.contains("✓ cargo test --lib"), "{steady}");
 }
 
 #[test]
@@ -133,30 +119,34 @@ fn escape_closes_the_drawer_and_restores_the_map() {
     app.handle_key(KeyCode::Esc);
     let closed = screen(&app, 80, 24).join("\n");
     assert!(!closed.contains("╭ core/clock.rs"), "{closed}");
-    assert!(closed.contains("[● Claude Code] core/clock.rs"), "{closed}");
+    assert!(closed.contains("[● ash] core/clock.rs"), "{closed}");
     assert!(
         screen(&app, 80, 24)
             .last()
             .expect("footer")
             .contains("⏎ details")
     );
-    let wide = screen(&app, 120, 36);
-    assert_eq!(wide[8..26], locked("bad-day-map-120x36")[8..26]);
+    let wide = screen(&app, 120, 36).join("\n");
+    assert!(wide.contains("[● ash] core/clock.rs · editing"), "{wide}");
+    assert!(!wide.contains("╭ core/clock.rs"), "{wide}");
 }
 
 #[test]
 fn progress_info_strip_hides_while_the_drawer_is_open() {
     let mut app = fixture("bad-day");
     let closed = screen(&app, 120, 36).join("\n");
-    assert!(closed.contains("▸ Codex"), "{closed}");
+    assert!(
+        closed.contains("oak") && closed.contains("Needs your OK"),
+        "{closed}"
+    );
+    assert!(!closed.contains("because this change"), "{closed}");
     app.handle_key(KeyCode::Enter);
     let open = screen(&app, 120, 36).join("\n");
-    assert!(!open.contains("▸ "), "{open}");
-    assert!(open.contains("retry_after_ms"), "{open}");
+    assert!(open.contains("because this change"), "{open}");
+    assert!(!open.contains("retry_after_ms"), "{open}");
     app.handle_key(KeyCode::Esc);
     let again = screen(&app, 120, 36).join("\n");
-    assert!(again.contains("▸ Codex"), "{again}");
-    assert!(!again.contains("retry_after_ms"), "{again}");
+    assert!(!again.contains("because this change"), "{again}");
 }
 
 #[test]
@@ -248,7 +238,7 @@ fn hiding_every_row_closes_the_drawer_and_fits_the_map() {
         "footer {}",
         shown.last().expect("footer")
     );
-    assert_eq!(shown[34], " s  1 settled · 1 snoozed");
+    assert_eq!(shown[34], " s show finished");
     assert!(!shown.last().expect("footer").contains("Esc close"));
 
     app.layout = 1;

@@ -1,15 +1,15 @@
- ◆ LangSpan                                                   1 Progress  2 Map
+ ◆ LangSpan                                                     1 Agents  2 Map
  ✓ All clear · 4 working · 0 waiting    6.3k tok/min  18% usage  ▄▅▅▅▆▆▆▆▆▇▇▇▇█
  Today: 0 shipped · 2 conflicts prevented · 0 broken builds
- ╭ Progress ──────────────────────────────────────────────────────────────────╮
- │ Claimed 1 ━    Coding 1 ━     Review 2 ━━    CI 0           Queue 0        │
- │ ● Antigravity  ● Codex        ● Claude Code                                │
- │ ▰▱▱▱▱ now      ▰▰▱▱▱ now      ▰▰▰▱▱ now                                    │
- │ window…try.rs  cli/status.rs  core/r…iew.rs                                │
- │                               ● Grok Build                                 │
- │                               ▰▰▰▱▱ now                                    │
- │                               core/clock.rs                                │
+ ╭ Agents ────────────────────────────────────────────────────────────────────╮
+ │ ● Claude Code  editing core/review.rs                                      │
+ │ ● Codex  editing cli/status.rs                                             │
+ │ ● Grok Build  editing core/clock.rs                                        │
+ │ ● Antigravity  editing windows/retry.rs                                    │
  ╰────────────────────────────────────────────────────────────────────────────╯
+
+
+
 
 
 

@@ -553,7 +553,7 @@ mod control_pane {
 
         let text = screen(&mut view, 40, 24);
         for fact in [
-            "Run ended: lead_ended",
+            "The lead ended the run",
             "Lead summary: Review the parser",
             "claude-1",
             "claude-2",

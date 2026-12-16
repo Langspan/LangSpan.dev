@@ -6,10 +6,7 @@ use langspan_core::{
     SwarmMemberState, WaitKind,
 };
 
-use super::{
-    model::{App, Bucket, LiveText, Relation, State, Wait, Worker},
-    progress::host,
-};
+use super::model::{App, Bucket, LiveText, Relation, State, Wait, Worker};
 
 pub(crate) struct Freshness {
     last_ok: Option<Instant>,
@@ -145,14 +142,10 @@ pub(crate) fn snapshot(
             file: "",
             symbol: None,
             wait: None,
-            retry_after_ms: 1200,
+            retry_after_ms: 0,
             switching_owner: false,
-            door: if state == State::Hold {
-                "ONE-WAY"
-            } else {
-                "TWO-WAY"
-            },
-            blast_radius: "local workspace",
+            door: "TWO-WAY",
+            blast_radius: "",
             files_touched,
             proofs: Vec::new(),
             error: None,
@@ -169,10 +162,12 @@ pub(crate) fn snapshot(
                 live: true,
                 refusal: None,
                 leases: leased.iter().map(|path| (*path).to_owned()).collect(),
+                ..LiveText::default()
             },
         });
     }
 
+    attach_swarm(dashboard, &index_by_session, &mut workers);
     attach_semantic_refusals(dashboard, &active_leases, &index_by_session, &mut workers);
     attach_conflict_waits(
         dashboard,
@@ -182,6 +177,34 @@ pub(crate) fn snapshot(
         &mut workers,
     );
     (summary, workers)
+}
+
+fn attach_swarm(
+    dashboard: &Dashboard,
+    index_by_session: &HashMap<&str, usize>,
+    workers: &mut [Worker],
+) {
+    for view in &dashboard.swarms {
+        for member in &view.swarm.members {
+            let Some(&idx) = index_by_session.get(member.reservation.session_id.as_str()) else {
+                continue;
+            };
+            let Some(worker) = workers.get_mut(idx) else {
+                continue;
+            };
+            worker.live.lead = Some(member.reservation.lead);
+            worker.live.swarm_id = Some(view.swarm.swarm_id.clone());
+            if let Some(pane) = &member.pane {
+                worker.live.pane_id = Some(pane.pane_id.clone());
+            }
+            if !member.reservation.name.is_empty() {
+                worker.live.name = Some(member.reservation.name.clone());
+            }
+            if let Some(wait) = member.waiting {
+                worker.live.wait_kind = Some(wait.kind);
+            }
+        }
+    }
 }
 
 fn workspace_leases<'a>(
@@ -227,7 +250,8 @@ fn worker_state(
         AgentState::Editing => (State::Moving, stage),
         AgentState::Active if holds_turn || has_file => (State::Moving, stage),
         AgentState::Active => (State::Moving, 0),
-        _ => (State::Soaking, 0),
+        AgentState::Idle | AgentState::Published | AgentState::Unheard => (State::Idle, 0),
+        AgentState::EarlierRun => (State::Idle, 0),
     }
 }
 
@@ -481,9 +505,9 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
     let relation = held.symbol.map_or(Relation::SameFile, Relation::Uses);
     let notice = format!(
         "Breaking change prevented: {} paused on {} while {} updates {symbol} in {}",
-        host(paused, false),
+        paused.display_name(),
         paused.display_file(),
-        host(held, false),
+        held.display_name(),
         area(holder_scope)
     );
     let active = paused.state.bucket() == Bucket::Active;
@@ -652,6 +676,21 @@ mod tests {
         dash.editing.clear();
         let (_, released) = snapshot("/tmp/repo", StateSummary::default(), &dash);
         assert!(released.iter().all(|w| w.wait.is_none()));
+    }
+
+    #[test]
+    fn an_idle_agent_stays_on_the_list_without_an_invented_hold() {
+        let mut dash = empty_dashboard();
+        dash.agents = vec![agent("claude-code", "quiet", AgentState::Idle, Vec::new())];
+        let (_, workers) = snapshot("/tmp/repo", StateSummary::default(), &dash);
+        assert_eq!(workers.len(), 1);
+        let worker = &workers[0];
+        assert_eq!(worker.state, State::Idle);
+        assert!(!worker.state.hidden());
+        assert_eq!(worker.display_name(), "quiet");
+        assert_eq!(worker.clause(None), "idle");
+        assert!(worker.sensitive_change().is_none());
+        assert!(worker.focus_target().is_none());
     }
 
     #[test]

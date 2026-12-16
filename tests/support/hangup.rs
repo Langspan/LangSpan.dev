@@ -216,7 +216,7 @@ fn hangup(run: &mut Run, mode: &str) {
         );
         terminal::resize(slave, 30, 100);
         kill_process(Pid::from_child(&run.child), Signal::WINCH).unwrap();
-        run.frame(b"Progress");
+        run.frame(b"Agents");
         run.send(&[0xA9]);
     }
     assert!(run.running(), "Live exited before the terminal closed");

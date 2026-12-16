@@ -1,4 +1,4 @@
- ◆ LangSpan                                                1 Progress  2 Map ·1
+ ◆ LangSpan                                                  1 Agents  2 Map ·1
  ✓ All clear · 3 working · 1 waiting    4.6k tok/min  18% usage  ▄▅▅▅▆▆▆▆▆▇▇▇▇█
  Today: 0 shipped · 1 conflict prevented · 0 broken builds
  ▌ Conflict prevented: Grok Build waited for Claude Code to finish editing

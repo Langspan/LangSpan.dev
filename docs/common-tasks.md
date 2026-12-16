@@ -12,7 +12,7 @@ Each task gives the common path. The linked guide has every option.
 
 ## Start a swarm from the command line
 
-In `langspan`, press `n` for **New swarm** and type the goal before Enter.
+In `langspan`, press `n` for **Start a swarm**, pick the lead and members, and press Enter. Give the task to the lead in its pane.
 To start one from a shell in your checkout instead, name the lead's host and
 the other members' hosts:
 

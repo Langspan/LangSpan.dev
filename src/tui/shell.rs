@@ -14,8 +14,8 @@ use super::{
     new_swarm, onboarding, progress,
 };
 
-pub(crate) const MIN_SIZE: (u16, u16) = (58, 14);
-const HINTS: &str = "↑↓ select  1 Progress  2 Map  n new swarm  q quit";
+pub(crate) const MIN_SIZE: (u16, u16) = (40, 10);
+const HINTS: &str = "↑↓ select  1 Agents  2 Map  n start swarm  ? keys  q quit";
 
 pub(super) fn pluralize(count: u32, singular: &str, plural: &str) -> String {
     format!("{count} {}", if count == 1 { singular } else { plural })
@@ -79,10 +79,16 @@ fn drawer_open(app: &App) -> bool {
 }
 
 pub(super) fn hints(app: &App) -> &'static str {
-    if drawer_open(app) {
+    if app.help {
+        "Esc close  q quit"
+    } else if drawer_open(app) {
         "↑↓ select  PgUp/PgDn scroll  Esc close  q quit"
     } else if app.visible().get(app.selection).is_some() {
-        "↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  q quit"
+        if app.focus_waiting().is_some() {
+            "↑↓ select  ⏎ details  w focus  1 Agents  2 Map  n start swarm  ? keys  q quit"
+        } else {
+            "↑↓ select  ⏎ details  1 Agents  2 Map  n start swarm  ? keys  q quit"
+        }
     } else {
         HINTS
     }
@@ -108,21 +114,10 @@ pub fn render(frame: &mut Frame, app: &App) {
         return;
     }
     let screen = frame.area();
-    if screen.width < MIN_SIZE.0 || screen.height < MIN_SIZE.1 {
-        let note = format!(
-            "Terminal too small · make it at least {}×{}",
-            MIN_SIZE.0, MIN_SIZE.1
-        );
-        let y = screen.height.saturating_sub(1) / 2;
-        let note = if width(&note) > usize::from(screen.width) {
-            format!("Resize to {}×{}", MIN_SIZE.0, MIN_SIZE.1)
-        } else {
-            note
-        };
-        put(frame, screen, y, Line::from(note).centered().dim());
+    if screen.width < 2 || screen.height < 2 {
         return;
     }
-    let area = column(screen, 1, screen.width - 2);
+    let area = column(screen, 1, screen.width.saturating_sub(2));
     tabs(frame, area, app);
     header::render(frame, rows(area, 1, 2), app);
     put(
@@ -134,15 +129,11 @@ pub fn render(frame: &mut Frame, app: &App) {
     let summary = app.summary();
     let tucked = app.layout == 0 && !drawer_open(app) && summary.settled + summary.snoozed > 0;
     if tucked {
-        let (done, later) = if app.show_hidden {
-            ("✓ ", "◷ ")
+        let note = if app.show_hidden {
+            "s hide finished"
         } else {
-            ("", "")
+            "s show finished"
         };
-        let note = format!(
-            "s  {done}{} settled · {later}{} snoozed",
-            summary.settled, summary.snoozed
-        );
         put(frame, area, area.height - 2, Line::from(note).dim());
     }
     let body_area = rows(area, 3, area.height - 4 - u16::from(tucked));
@@ -175,6 +166,24 @@ pub fn render(frame: &mut Frame, app: &App) {
     if let Some(error) = app.launch_error() {
         render_setup_error(frame, error, app.palette);
     }
+    if app.help {
+        onboarding::card(frame, body_area, app.palette, "Keys", help_lines());
+    }
+}
+
+fn help_lines() -> Vec<Line<'static>> {
+    [
+        "↑↓  select an agent",
+        "Enter  the reason, or that agent's pane",
+        "w  go to who needs you",
+        "1  Agents    2  Map",
+        "n  start a swarm",
+        "s  show finished",
+        "Esc  close    q  quit",
+    ]
+    .into_iter()
+    .map(Line::from)
+    .collect()
 }
 
 fn render_setup_error(frame: &mut Frame, error: &str, palette: Palette) {
