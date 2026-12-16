@@ -1,7 +1,6 @@
 use std::{fs, path::PathBuf, process::Command};
 
-#[path = "support/scratch.rs"]
-mod scratch;
+mod support;
 
 use langspan::tui::{App, fixtures, frame};
 
@@ -124,7 +123,7 @@ fn the_coordinator_down_frame_says_how_to_check_it() {
 
 #[test]
 fn every_slash_command_names_a_real_subcommand() {
-    let temp = scratch::scratch_dir("slash-argv");
+    let temp = support::scratch_dir("slash-argv");
     let home = temp.join("home");
     let state = temp.join("state");
     fs::create_dir_all(&home).unwrap();
@@ -166,9 +165,6 @@ fn every_slash_command_names_a_real_subcommand() {
 }
 
 #[cfg(unix)]
-mod support;
-
-#[cfg(unix)]
 #[test]
 #[ignore = "leads a terminal session for the tests here"]
 fn stand_in() {
@@ -177,7 +173,7 @@ fn stand_in() {
 
 #[cfg(unix)]
 mod story {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::time::{Duration, Instant};
 
@@ -269,19 +265,50 @@ mod story {
         command
     }
 
-    fn cli(home: &Path, state: &Path, args: &[&str]) -> String {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
-        support::in_home(&mut command, home)
-            .env("LANGSPAN_AUTOSTART", "off")
-            .arg("--state-dir")
-            .arg(state)
-            .args(args);
-        let out = command.output().unwrap();
-        format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        )
+    struct Story {
+        state: PathBuf,
+        repo: PathBuf,
+    }
+
+    impl Story {
+        fn run(&self, vendor: &str, event: &serde_json::Value) -> String {
+            let output = support::hook_call(&self.state, vendor, "w1", &self.repo, &[], event);
+            let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+            let last = stderr.lines().last().unwrap_or_default();
+            let diagnostic: serde_json::Value = serde_json::from_str(last)
+                .unwrap_or_else(|_| panic!("{vendor} hook said\n{stderr}"));
+            diagnostic["coverage"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()
+        }
+
+        fn claude(&self, phase: &str, tool: &str, call: &str) -> String {
+            let file = self.repo.join("src/theme.css");
+            self.run(
+                "claude-code",
+                &serde_json::json!({
+                    "session_id": "f1e66ebf-1c2d-4e5f-8a9b-0c1d2e3f4a5b",
+                    "cwd": self.repo, "hook_event_name": phase,
+                    "tool_name": tool, "tool_use_id": call,
+                    "tool_input": {"file_path": file, "content": "body { color: blue }\n"},
+                }),
+            )
+        }
+
+        fn codex(&self, phase: &str, call: &str) -> String {
+            let mut event = serde_json::json!({
+                "session_id": "b2c3d4e5-6f70-4182-93a4-b5c6d7e8f901", "turn_id": "turn",
+                "cwd": self.repo, "hook_event_name": phase,
+                "tool_name": "apply_patch", "tool_use_id": call,
+                "tool_input": {"command": "*** Begin Patch\n*** Update File: src/theme.css\n@@\n-body {}\n+body { color: red }\n*** End Patch"},
+            });
+            if phase == "PostToolUse" {
+                event["tool_response"] =
+                    serde_json::json!("Success. Updated the following files:\nM src/theme.css\n");
+            }
+            self.run("codex", &event)
+        }
     }
 
     fn daemon(home: &Path, state: &Path) -> support::Owned {
@@ -305,13 +332,6 @@ mod story {
             }
         });
         daemon
-    }
-
-    fn lease_id(admitted: &str) -> String {
-        let (_, rest) = admitted
-            .split_once("\"lease_id\":\"")
-            .unwrap_or_else(|| panic!("no lease in {admitted}"));
-        rest.split('"').next().unwrap_or_default().to_owned()
     }
 
     fn hex_run(text: &str) -> Option<String> {
@@ -342,81 +362,24 @@ mod story {
         let repo = std::fs::canonicalize(&repo).unwrap();
         let state = home.join(".local/state/langspan");
         let mut daemon = daemon(&home, &state);
-        let (claude, codex) = (
-            "claude-code.f1e66ebf-1c2d-4e5f-8a9b-0c1d2e3f4a5b",
-            "codex.b2c3d4e5-6f70-4182-93a4-b5c6d7e8f901",
-        );
-        cli(
-            &home,
-            &state,
-            &[
-                "workspace",
-                "add",
-                "w1",
-                repo.to_str().unwrap(),
-                "--request-id",
-                "r-ws",
-            ],
-        );
+        let story = Story {
+            state: state.clone(),
+            repo: repo.clone(),
+        };
+        story.claude("UserPromptSubmit", "", "a-0");
         let mut tui_session = Tui::open(&tui(&home, &repo));
         tui_session.until(READY);
-        cli(
-            &home,
-            &state,
-            &["session", "start", claude, "w1", "--request-id", "r-s1"],
-        );
-        cli(
-            &home,
-            &state,
-            &["session", "start", codex, "w1", "--request-id", "r-s2"],
-        );
-        let admitted = cli(
-            &home,
-            &state,
-            &[
-                "admit",
-                claude,
-                "src/theme.css",
-                "--ttl-ms",
-                "60000",
-                "--request-id",
-                "r-a1",
-            ],
-        );
-        tui_session.until("Claude Code working on src/theme.css");
-        cli(
-            &home,
-            &state,
-            &["admit", codex, "src/theme.css", "--request-id", "r-a2"],
-        );
-        tui_session.until("Codex is waiting");
-        tui_session.session.send(b"/why Codex\r");
+        assert_eq!(story.codex("PreToolUse", "bob-1"), "admitted");
+        tui_session.until("Codex working on src/theme.css");
+        assert_eq!(story.claude("PreToolUse", "Write", "a-1"), "denied");
+        tui_session.until("Claude Code is waiting: Codex is editing src/theme.css");
+        tui_session.session.send(b"/why Claude Code\r");
         let why = tui_session.until("It resumes when that edit finishes");
-        cli(
-            &home,
-            &state,
-            &[
-                "complete",
-                claude,
-                &lease_id(&admitted),
-                "--request-id",
-                "r-c1",
-            ],
-        );
-        cli(
-            &home,
-            &state,
-            &[
-                "admit",
-                codex,
-                "src/theme.css",
-                "--ttl-ms",
-                "60000",
-                "--request-id",
-                "r-a3",
-            ],
-        );
-        tui_session.until("Codex resumed");
+        std::fs::write(repo.join("src/theme.css"), "body { color: red }\n").unwrap();
+        assert_eq!(story.codex("PostToolUse", "bob-1"), "observed");
+        assert_eq!(story.claude("PostToolUse", "Read", "a-2"), "read_recorded");
+        assert_eq!(story.claude("PreToolUse", "Write", "a-3"), "admitted");
+        tui_session.until("Claude Code resumed");
         let shown = tui_session.quit();
         daemon.stop();
 
@@ -426,7 +389,7 @@ mod story {
         assert_eq!(hex_run(&shown), None, "a hex id without a name\n{shown}");
         let answer = after(
             &why,
-            "Codex is waiting: Claude Code is editing src/theme.css",
+            "Claude Code is waiting: Codex is editing src/theme.css",
         );
         assert!(answer.matches('⎿').count() < 3, "{answer}");
         assert!(answer.chars().count() <= 3 * 90, "{answer}");
