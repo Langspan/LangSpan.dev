@@ -574,6 +574,41 @@ mod tests {
     }
 
     #[test]
+    fn retry_after_a_sync_error_stays_connecting_until_the_retry_finishes() {
+        use crate::tui::launch::Progress;
+        let mut session = Session::open(None, [false, true, false, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        session.begin_install(|progress| {
+            let _ = progress.send(Progress::Saved(vec![1]));
+            let _ = progress.send(Progress::Failed("Background sync did not start.".into()));
+        });
+        let shown = tick_until(&mut session, "Background sync did not start.");
+        assert!(shown.contains("Found your AI tools"), "{shown}");
+        assert!(matches!(session.key(press_enter()), Effect::Install));
+        let (gate, wait) = std::sync::mpsc::channel::<()>();
+        let (sent, saved) = std::sync::mpsc::channel::<()>();
+        session.begin_install(move |progress| {
+            let _ = progress.send(Progress::Saved(vec![1]));
+            let _ = sent.send(());
+            let _ = wait.recv_timeout(Duration::from_secs(3));
+            let _ = progress.send(Progress::Failed("Background sync stopped.".into()));
+        });
+        let shown = card(&session);
+        assert!(shown.contains(&status("Codex", false, false)), "{shown}");
+        saved.recv_timeout(Duration::from_secs(2)).unwrap();
+        session.tick();
+        let shown = card(&session);
+        assert!(shown.contains(&status("Codex", true, false)), "{shown}");
+        assert!(!shown.contains("Setup complete"), "{shown}");
+        assert!(matches!(session.key(press_enter()), Effect::Stay));
+        let shown = card(&session);
+        assert!(shown.contains("Starting background sync"), "{shown}");
+        gate.send(()).unwrap();
+        let shown = tick_until(&mut session, "Background sync stopped.");
+        assert!(shown.contains("Background sync stopped."), "{shown}");
+    }
+
+    #[test]
     fn closing_the_session_waits_for_the_install_worker() {
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut session = Session::open(None, [false, true, false, false, false], false);
