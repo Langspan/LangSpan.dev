@@ -2884,5 +2884,25 @@ class DryRun(Temporary):
         self.assertEqual(json.loads((output / "plan.json").read_text())["ignored_options"], ["--langspan"])
 
 
+class StandinEditRetry(unittest.TestCase):
+    def test_an_edit_retried_after_a_refusal_keeps_the_peers_change(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.py"
+            path.write_text("date_format = '%Y-%m-%d'\nretries = 3\n", encoding="utf-8")
+
+            class Refused:
+                def read(self, path):
+                    pass
+
+                def edit(self, path, tool, tool_input, apply):
+                    path.write_text("date_format = '%Y%m%d'\nretries = 3\n", encoding="utf-8")
+                    apply()
+                    return True
+
+            standin_agent.apply_edits(Refused(), [{"op": "edit", "path": str(path),
+                                                   "old": "retries = 3", "new": "retries = 0"}])
+            self.assertEqual(path.read_text(encoding="utf-8"), "date_format = '%Y%m%d'\nretries = 0\n")
+
+
 if __name__ == "__main__":
     unittest.main()
