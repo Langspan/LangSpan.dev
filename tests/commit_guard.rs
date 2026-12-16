@@ -3217,6 +3217,9 @@ fn edits_admitted_together_to_nearby_label_returns_each_commit_with_their_own_ne
             "    return \"%.2f each\" % price\n",
         ),
     ];
+    let line = |old: &str| start.lines().position(|l| format!("{l}\n") == old);
+    let apart = line(edits[1].2).unwrap() - line(edits[0].2).unwrap();
+    assert!((1..=3).contains(&apart), "{apart} lines apart");
     let hook = |phase, (session, call, old, new): (&str, &str, &str, &str)| {
         f.hook(json!({
             "session_id": session, "cwd": f.work(), "hook_event_name": phase,

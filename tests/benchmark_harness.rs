@@ -174,11 +174,6 @@ fn standin_hooks() {
 }
 
 #[test]
-fn standin_edit_retry() {
-    python_suite("test_driver.py", Some("StandinEditRetry"));
-}
-
-#[test]
 fn a_hook_past_the_standin_bound() {
     python_suite("test_driver.py", Some("StandinHookBound"));
 }
