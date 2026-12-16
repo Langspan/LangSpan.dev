@@ -483,6 +483,18 @@ mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyModifiers};
 
+    #[test]
+    fn native_windows_paths_under_home_take_a_tilde() {
+        let shown = tilde(
+            Path::new(r"C:\Users\me"),
+            vec![
+                r"Wrote C:\Users\me\.claude\settings.json".into(),
+                r"Wrote C:\Users\me2\x".into(),
+            ],
+        );
+        assert_eq!(shown, [r"Wrote ~\.claude\settings.json", r"Wrote C:\Users\me2\x"]);
+    }
+
     fn press_enter() -> KeyEvent {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::empty())
     }

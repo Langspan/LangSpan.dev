@@ -163,6 +163,73 @@ fn slash_why_names_the_holder_and_the_file_of_a_waiting_agent() {
 }
 
 #[test]
+fn slash_why_keeps_a_long_path_answer_within_three_rows_at_60_columns() {
+    let mut app = dupes();
+    app.fixtures[0].workers[1].live.file =
+        Some("src/components/settings/appearance/theme/palette/dark-mode-variables.css".into());
+    app.fixtures[0].workers[1].wait = Some(crate::tui::Wait {
+        owner: 0,
+        relation: crate::tui::Relation::SameFile,
+    });
+    let (mut session, _) = recording_with(app);
+    session.scrollback(60);
+    submit(&mut session, "/why Codex");
+    let rows = text(&session.scrollback(60), 60);
+    let answer = &rows[2..];
+    assert!(answer.len() <= 3, "{rows:#?}");
+    assert!(answer[0].contains("Claude Code 1"), "{rows:#?}");
+    assert!(answer.concat().contains("dark-mode-variables.css"), "{rows:#?}");
+    assert!(answer.concat().contains("It resumes"), "{rows:#?}");
+}
+
+#[test]
+fn slash_why_names_the_symbol_and_scope_of_a_live_semantic_wait() {
+    let held = occupied(
+        &[(SESSIONS[0], "core/clock.rs")],
+        serde_json::json!([refused(
+            SESSIONS[1],
+            "cli/status.rs",
+            "UnixMs",
+            "core/clock.rs"
+        )]),
+    );
+    let mut session = Session::with_app(App::workspace_live(refreshed(&held, 0, 1)));
+    printed(&mut session);
+    submit(&mut session, "/why Codex");
+    let shown = printed(&mut session);
+    assert!(
+        shown.contains(&"⏺ Codex is waiting: Claude Code is changing UnixMs in core/clock.rs.".to_owned()),
+        "{shown:#?}"
+    );
+}
+
+#[test]
+fn slash_why_says_an_agent_queued_to_land_is_waiting_its_turn() {
+    let mut dash = occupied(&[], serde_json::json!([]));
+    dash.push_turns = serde_json::from_value(serde_json::json!([{
+        "workspace_id": "w1", "onto": "main", "holder": "t0", "holder_session": SESSIONS[0],
+        "held_ms": 100, "more_waiting": 0,
+        "waiting": [{"ticket": "t1", "session_id": SESSIONS[1], "position": 1,
+            "waited_ms": 10, "wait_left_ms": 1000}]
+    }]))
+    .expect("push turns");
+    let mut session = Session::with_app(App::workspace_live(refreshed(&dash, 0, 1)));
+    let row = live(&session, 120)
+        .into_iter()
+        .find(|row| row.contains("Codex"))
+        .expect("agents row");
+    assert!(row.contains("◐ Codex waiting"), "{row}");
+    printed(&mut session);
+    submit(&mut session, "/why Codex");
+    let shown = printed(&mut session);
+    assert!(
+        shown.contains(&"⏺ Codex is waiting for its turn to land.".to_owned()),
+        "{shown:#?}"
+    );
+    assert!(!shown.iter().any(|row| row.contains("not waiting")), "{shown:#?}");
+}
+
+#[test]
 fn slash_stop_runs_swarm_stop() {
     assert_eq!(ran("/stop").0, [["swarm", "stop"]]);
 }
@@ -436,6 +503,92 @@ fn the_feed_tells_the_story_in_words_and_keeps_the_rest_in_the_log() {
         "{log:#?}"
     );
     assert_eq!(log.iter().filter(|row| row.contains("⏺ ")).count(), 8);
+}
+
+fn refusal_event(
+    seq: u64,
+    path: &str,
+    peer: Option<&str>,
+    kind: langspan_core::RefusalKind,
+) -> DashboardEvent {
+    let mut row = DashboardEvent::new(
+        seq,
+        "write_refused",
+        Some("codex.two"),
+        Some("w"),
+        Some(5),
+        vec![path.into()],
+    );
+    row.peer_session_id = peer.map(str::to_owned);
+    row.refusal = Some(kind);
+    row
+}
+
+fn grant(seq: u64, path: &str) -> DashboardEvent {
+    DashboardEvent::new(
+        seq,
+        "lease_granted",
+        Some("codex.two"),
+        Some("w"),
+        Some(5),
+        vec![path.into()],
+    )
+}
+
+#[test]
+fn a_stale_read_says_reread_and_a_held_file_says_who_holds_it() {
+    use langspan_core::RefusalKind::{Conflict, StaleBase};
+    let (mut session, _) = recording_with(dupes());
+    printed(&mut session);
+    session.feed(&[
+        refusal_event(1, "src/theme.css", None, StaleBase),
+        grant(2, "src/theme.css"),
+        refusal_event(3, "src/app.css", Some("claude-code.one"), Conflict),
+    ]);
+    assert_eq!(
+        printed(&mut session),
+        [
+            "⏺ Codex must reread src/theme.css: it changed since its last read",
+            "⏺ Codex resumed on src/theme.css",
+            "⏺ Codex is waiting: Claude Code 1 is editing src/app.css",
+        ]
+    );
+}
+
+#[test]
+fn a_grant_on_another_file_does_not_resume_the_refused_edit() {
+    let (mut session, _) = recording_with(dupes());
+    printed(&mut session);
+    session.feed(&[
+        refusal_event(
+            1,
+            "src/a.css",
+            Some("claude-code.one"),
+            langspan_core::RefusalKind::Conflict,
+        ),
+        grant(2, "src/b.css"),
+        grant(3, "src/a.css"),
+    ]);
+    assert_eq!(
+        printed(&mut session),
+        [
+            "⏺ Codex is waiting: Claude Code 1 is editing src/a.css",
+            "⏺ Codex working on src/b.css",
+            "⏺ Codex resumed on src/a.css",
+        ]
+    );
+}
+
+#[test]
+fn a_recorded_landing_without_a_session_reaches_the_feed() {
+    let line = r#"{"type":"landed","landing":{"landing_id":"land","workspace_id":"work","onto":"main","commit_oid":"3333333333333333333333333333333333333333","tree_oid":"1111111111111111111111111111111111111111","inputs":[],"check_id":"check-1"}}"#;
+    let event = serde_json::from_str(line).expect("landed event");
+    let page = crate::dashboard::feed_page(0, &[langspan_core::RecordedEvent { seq: 80, event }]);
+    assert_eq!(page.events[0].session_id, None);
+    let (mut session, _) = recording_with(dupes());
+    printed(&mut session);
+    session.feed(&page.events);
+    assert_eq!(printed(&mut session), ["⏺ Landed on main"]);
 }
 
 #[test]
