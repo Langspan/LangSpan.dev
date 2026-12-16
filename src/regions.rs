@@ -44,6 +44,32 @@ pub struct Replacement {
     pub replace_all: bool,
 }
 
+pub(crate) fn replaced(content: &str, replacements: &[Replacement]) -> Option<String> {
+    if replacements.is_empty() || replacements.len() > MAX_REGIONS {
+        return None;
+    }
+    let mut current = content.to_owned();
+    for replacement in replacements {
+        let old = replacement.old.as_str();
+        if old.is_empty() {
+            return None;
+        }
+        let count = current.matches(old).count();
+        if count == 0 || (count > 1 && !replacement.replace_all) {
+            return None;
+        }
+        replaced_size(current.len(), count, old.len(), replacement.new.len())?;
+        current = current.replace(old, &replacement.new);
+    }
+    Some(current)
+}
+
+pub(crate) fn replaced_size(len: usize, count: usize, old: usize, new: usize) -> Option<usize> {
+    len.checked_sub(count.checked_mul(old)?)?
+        .checked_add(count.checked_mul(new)?)
+        .filter(|size| *size <= MAX_LOCATED_BYTES)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HunkLine {
     Context,

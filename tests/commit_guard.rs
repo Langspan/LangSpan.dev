@@ -1372,12 +1372,17 @@ fn long_file(f: &Fixture) -> String {
 fn overlapping_admitted_edits_each_commit_only_their_replacement() {
     let f = Fixture::new();
     let path = f.work().join("shared.txt");
-    let edits = [(ALICE, "a", "line 2\n", "alice\n"), (BOB, "b", "line 18\n", "bob\n")];
-    let hook = |phase, (session, call, old, new)| f.hook(json!({
-        "session_id": session, "cwd": f.work(), "hook_event_name": phase,
-        "tool_name": "Edit", "tool_use_id": call,
-        "tool_input": {"file_path": path, "old_string": old, "new_string": new},
-    }));
+    let edits = [
+        (ALICE, "a", "line 2\n", "alice\n"),
+        (BOB, "b", "line 18\n", "bob\n"),
+    ];
+    let hook = |phase, (session, call, old, new)| {
+        f.hook(json!({
+            "session_id": session, "cwd": f.work(), "hook_event_name": phase,
+            "tool_name": "Edit", "tool_use_id": call,
+            "tool_input": {"file_path": path, "old_string": old, "new_string": new},
+        }))
+    };
     for edit in edits {
         let pre = hook("PreToolUse", edit);
         assert_eq!(pre.coverage, "admitted", "{pre:?}");

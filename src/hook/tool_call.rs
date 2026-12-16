@@ -118,7 +118,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             &operation.paths,
         ),
         Phase::Post(ToolResult::Succeeded) => {
-            journaled = Some(worktree::record(
+            journaled = Some(worktree::record_with_edits(
                 &config.state_dir,
                 &config.root,
                 &ids.session_id,
@@ -126,6 +126,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
                 worktree::Origin::Edit {
                     operation_id: &ids.operation_id,
                 },
+                &operation.edits,
             ));
         }
         _ => {}
