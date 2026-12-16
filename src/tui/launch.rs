@@ -30,7 +30,7 @@ pub(crate) struct Session {
     promised: Option<String>,
     noticed: Option<String>,
     log: Vec<Item>,
-    waiting: Vec<(String, String)>,
+    waiting: Vec<(String, String, String)>,
     columns: u16,
 }
 

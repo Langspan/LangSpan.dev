@@ -740,7 +740,11 @@ fn slash_why_keeps_a_long_member_name_answer_within_three_rows_at_60_columns() {
     session.scrollback(60);
     submit(&mut session, "/why Codex");
     let rows = text(&session.scrollback(60), 60);
-    let answer = rows[2..].join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+    let answer = rows[2..]
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     assert!(rows.len() - 2 <= 3, "{rows:#?}");
     for words in ["dark-mode-", "is editing src/theme.css", "It resumes"] {
         assert!(answer.contains(words), "{rows:#?}");

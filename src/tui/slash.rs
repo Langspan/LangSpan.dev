@@ -7,7 +7,9 @@ use langspan_core::{DashboardEvent, Outcome, RefusalKind};
 use super::live::host_name;
 use super::model::{Relation, State, Worker};
 use super::motion::Palette;
-use super::shell::{FREE_TEXT, Item, Tone, item_lines, labels, truncate_start, width};
+use super::shell::{
+    FREE_TEXT, Item, Tone, item_lines, labels, truncate_end, truncate_start, width,
+};
 use crate::process::bounded::{BoundedOutput, Capture, run_configured};
 
 const SHOWN: usize = 12;
@@ -69,29 +71,31 @@ pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
         return Item::new(Tone::Hint, "That agent has left");
     };
     let file = worker.display_file();
+    let owner = worker.wait.and_then(|wait| names.get(wait.owner));
+    let semantic = match &worker.live.refusal {
+        Some(Outcome::SemanticConflict {
+            holder_session_id,
+            symbol,
+            holder_scope,
+            ..
+        }) => Some((who(holder_session_id, workers), symbol, holder_scope)),
+        _ => None,
+    };
     let answer = |keep: usize| {
         let file = &truncate_start(file, keep);
-        let (head, then) = match (&worker.live.refusal, worker.wait) {
-            (
-                Some(Outcome::SemanticConflict {
-                    holder_session_id,
-                    symbol,
-                    holder_scope,
-                    ..
-                }),
-                _,
-            ) => (
+        let name = &truncate_end(name, keep);
+        let (head, then) = match (&semantic, worker.wait) {
+            (Some((holder, symbol, scope)), _) => (
                 format!(
-                    "{name} is waiting: {} is changing {symbol} in {}.",
-                    who(holder_session_id, workers),
-                    truncate_start(holder_scope, keep)
+                    "{name} is waiting: {} is changing {} in {}.",
+                    truncate_end(holder, keep),
+                    truncate_end(symbol, keep),
+                    truncate_start(scope, keep)
                 ),
                 "It resumes when that change finishes.",
             ),
             (_, Some(wait)) => {
-                let owner = names
-                    .get(wait.owner)
-                    .map_or("another agent", String::as_str);
+                let owner = &truncate_end(owner.map_or("another agent", String::as_str), keep);
                 match wait.relation {
                     Relation::SameFile => (
                         format!("{name} is waiting: {owner} is editing {file}."),
@@ -99,7 +103,8 @@ pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
                     ),
                     Relation::Uses(symbol) => (
                         format!(
-                            "{name} is waiting: {owner} is changing {symbol}, which {file} uses."
+                            "{name} is waiting: {owner} is changing {}, which {file} uses.",
+                            truncate_end(symbol, keep)
                         ),
                         "It resumes when that change finishes.",
                     ),
@@ -125,11 +130,11 @@ pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
             false => item.detail(then),
         }
     };
-    let longest = match &worker.live.refusal {
-        Some(Outcome::SemanticConflict { holder_scope, .. }) => width(holder_scope),
-        _ => 0,
+    let mut parts = vec![name.as_str(), file, owner.map_or("", String::as_str)];
+    if let Some((holder, symbol, scope)) = &semantic {
+        parts.extend([holder.as_str(), symbol.as_str(), scope.as_str()]);
     }
-    .max(width(file));
+    let longest = parts.into_iter().map(width).max().unwrap_or(0);
     let rows = |item: &Item| item_lines(item, columns, Palette::no_color()).len();
     (1..=longest)
         .rev()
@@ -248,36 +253,73 @@ pub(crate) fn event_item(event: &DashboardEvent, workers: &[Worker]) -> Option<I
 pub(crate) fn story_item(
     event: &DashboardEvent,
     workers: &[Worker],
-    waiting: &mut Vec<(String, String)>,
+    waiting: &mut Vec<(String, String, String)>,
 ) -> Option<Item> {
     if let Some(landing) = &event.landing {
         return Some(Item::new(Tone::Good, format!("Landed on {}", landing.onto)));
     }
     let session = event.session_id.as_deref()?;
     let name = who(session, workers);
-    let held = |(who, path): &(String, String)| who == session && event.paths.contains(path);
+    let held =
+        |(who, path, _): &(String, String, String)| who == session && event.paths.contains(path);
     let waited = waiting.iter().position(held);
     match event.kind.as_str() {
         "session_registered" => Some(Item::new(Tone::Plain, format!("{name} joined"))),
-        "write_refused" if waited.is_none() => {
+        "write_refused" => {
             let files = paths(event);
-            waiting.extend(event.paths.iter().map(|p| (session.to_owned(), p.clone())));
             let peer = event.peer_session_id.as_deref().map(|p| who(p, workers));
-            let (tone, head) = match (event.refusal, peer) {
+            let other = peer.as_deref().unwrap_or("another agent");
+            let (tone, head, resumes) = match (event.refusal, &peer) {
                 (Some(RefusalKind::StaleBase), _) => (
                     Tone::Plain,
                     format!("{name} must reread {files}: it changed since its last read"),
+                    true,
                 ),
-                (Some(RefusalKind::UnreadLines), Some(peer)) => (
+                (Some(RefusalKind::UnreadLines), _) => (
                     Tone::Plain,
-                    format!("{name} must reread {files}: {peer} changed lines it has not read"),
+                    format!("{name} must reread {files}: {other} changed lines it has not read"),
+                    true,
+                ),
+                (Some(RefusalKind::LandingHeld), _) => (
+                    Tone::Warn,
+                    format!("{name}'s landing is held: the integration branch is red"),
+                    false,
+                ),
+                (Some(RefusalKind::RenameHeld), _) => (
+                    Tone::Warn,
+                    format!("{name}'s rename in {files} is held: {other} still uses that name"),
+                    false,
+                ),
+                (Some(RefusalKind::CommitHeld), _) => (
+                    Tone::Warn,
+                    format!("{name}'s commit is held: it would take {other}'s changes"),
+                    false,
                 ),
                 (_, Some(peer)) => (
                     Tone::Warn,
                     format!("{name} is waiting: {peer} is editing {files}"),
+                    true,
                 ),
-                _ => (Tone::Warn, format!("{name} is waiting: {files} is held")),
+                _ => (
+                    Tone::Warn,
+                    format!("{name} is waiting: another agent is editing {files}"),
+                    true,
+                ),
             };
+            if resumes {
+                let same = |path: &String| {
+                    waiting
+                        .iter()
+                        .any(|(s, p, h)| s == session && p == path && *h == head)
+                };
+                if event.paths.iter().all(same) && !event.paths.is_empty() {
+                    return None;
+                }
+                waiting.retain(|entry| !held(entry));
+                waiting.extend(
+                    (event.paths.iter()).map(|p| (session.to_owned(), p.clone(), head.clone())),
+                );
+            }
             Some(Item::new(tone, head))
         }
         "lease_granted" => Some(match waited {
