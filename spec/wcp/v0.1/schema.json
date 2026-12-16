@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workspace Coordination Protocol 0.1",
+  "oneOf": [
+    {"$ref":"#/$defs/request"},
+    {"$ref":"#/$defs/notification"},
+    {"$ref":"#/$defs/success"},
+    {"$ref":"#/$defs/failure"}
+  ],
+  "$defs": {
+    "id": {"anyOf":[{"type":"string"},{"type":"number"},{"type":"null"}]},
+    "discovery": {
+      "type": "object",
+      "properties": {
+        "protocolVersion": {"type":"string","enum":["0.1"]},
+        "capabilities": {
+          "type": "object",
+          "properties": {
+            "leases": {
+              "type": "object",
+              "properties": {
+                "file": {"type":"string","enum":["built","planned"]},
+                "task": {"type":"string","enum":["planned"]},
+                "build": {"type":"string","enum":["planned"]}
+              },
+              "required": ["file","task","build"]
+            },
+            "handoffs": {"type":"string","enum":["built","planned"]},
+            "gates": {"type":"string","enum":["built","planned"]},
+            "events": {"type":"string","enum":["built","planned"]},
+            "skills": {"type":"string","enum":["built","planned"]},
+            "conflicts": {
+              "type": "object",
+              "properties": {
+                "semantic": {
+                  "type": "object",
+                  "properties": {
+                    "maxHops": {"type":"integer","minimum":1,"maximum":1},
+                    "mode": {"type":"string","enum":["block"]}
+                  },
+                  "required": ["maxHops","mode"]
+                }
+              }
+            }
+          },
+          "required": ["leases","handoffs","gates","events","skills","conflicts"]
+        }
+      },
+      "required": ["protocolVersion","capabilities"]
+    },
+    "request": {
+      "properties": {
+        "id": {"$ref":"#/$defs/id"},
+        "jsonrpc": {"enum":["2.0"],"type":"string"},
+        "method": {"enum":["wcp/initialize"],"type":"string"},
+        "params": {"properties":{"protocolVersion":{"type":"string"}},"required":["protocolVersion"],"type":"object"}
+      },
+      "required": ["jsonrpc","id","method","params"],
+      "type": "object"
+    },
+    "notification": {
+      "not": {"required":["id"]},
+      "properties": {"jsonrpc":{"enum":["2.0"],"type":"string"},"method":{"type":"string"}},
+      "required": ["jsonrpc","method"],
+      "type": "object"
+    },
+    "success": {
+      "not": {"required":["error"]},
+      "properties": {
+        "id": {"$ref":"#/$defs/id"},
+        "jsonrpc": {"enum":["2.0"],"type":"string"},
+        "result": {
+          "properties": {
+            "door": {"enum":["two-way"],"type":"string"},
+            "structured": {"$ref":"#/$defs/discovery"},
+            "summary": {"maxLength":512,"minLength":1,"type":"string"}
+          },
+          "required": ["structured","summary","door"],
+          "type": "object"
+        }
+      },
+      "required": ["jsonrpc","id","result"],
+      "type": "object"
+    },
+    "errorData": {
+      "properties": {
+        "door": {"enum":["two-way"],"type":"string"},
+        "structured": {"type":"object"},
+        "summary": {"maxLength":512,"minLength":1,"type":"string"}
+      },
+      "required": ["structured","summary","door"],
+      "type": "object"
+    },
+    "failure": {
+      "not": {"required":["result"]},
+      "properties": {
+        "error": {
+          "oneOf": [
+            {
+              "properties": {
+                "code": {"maximum":-32700,"minimum":-32700,"type":"integer"},
+                "data": {
+                  "properties": {
+                    "door": {"enum":["two-way"],"type":"string"},
+                    "structured": {"maxProperties":0,"type":"object"},
+                    "summary": {"maxLength":512,"minLength":1,"type":"string"}
+                  },
+                  "required": ["structured","summary","door"],
+                  "type": "object"
+                },
+                "message": {"const":"PARSE_ERROR"}
+              },
+              "required": ["code","data","message"],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "code": {"maximum":-32600,"minimum":-32600,"type":"integer"},
+                "data": {
+                  "properties": {
+                    "door": {"enum":["two-way"],"type":"string"},
+                    "structured": {"maxProperties":0,"type":"object"},
+                    "summary": {"maxLength":512,"minLength":1,"type":"string"}
+                  },
+                  "required": ["structured","summary","door"],
+                  "type": "object"
+                },
+                "message": {"const":"INVALID_REQUEST"}
+              },
+              "required": ["code","data","message"],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "code": {"maximum":-32601,"minimum":-32601,"type":"integer"},
+                "data": {
+                  "properties": {
+                    "door": {"enum":["two-way"],"type":"string"},
+                    "structured": {"maxProperties":0,"type":"object"},
+                    "summary": {"maxLength":512,"minLength":1,"type":"string"}
+                  },
+                  "required": ["structured","summary","door"],
+                  "type": "object"
+                },
+                "message": {"const":"METHOD_NOT_FOUND"}
+              },
+              "required": ["code","data","message"],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "code": {"maximum":-32602,"minimum":-32602,"type":"integer"},
+                "data": {
+                  "properties": {
+                    "door": {"enum":["two-way"],"type":"string"},
+                    "structured": {"maxProperties":0,"type":"object"},
+                    "summary": {"maxLength":512,"minLength":1,"type":"string"}
+                  },
+                  "required": ["structured","summary","door"],
+                  "type": "object"
+                },
+                "message": {"const":"INVALID_PARAMS"}
+              },
+              "required": ["code","data","message"],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "code": {"maximum":-32603,"minimum":-32603,"type":"integer"},
+                "data": {
+                  "properties": {
+                    "door": {"enum":["two-way"],"type":"string"},
+                    "structured": {"maxProperties":0,"type":"object"},
+                    "summary": {"maxLength":512,"minLength":1,"type":"string"}
+                  },
+                  "required": ["structured","summary","door"],
+                  "type": "object"
+                },
+                "message": {"const":"INTERNAL_ERROR"}
+              },
+              "required": ["code","data","message"],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "code": {"maximum":-32004,"minimum":-32004,"type":"integer"},
+                "data": {
+                  "properties": {
+                    "door": {"enum":["two-way"],"type":"string"},
+                    "structured": {
+                      "properties": {"protocolVersion":{"enum":["0.1"],"type":"string"}},
+                      "required": ["protocolVersion"],
+                      "type": "object"
+                    },
+                    "summary": {"maxLength":512,"minLength":1,"type":"string"}
+                  },
+                  "required": ["structured","summary","door"],
+                  "type": "object"
+                },
+                "message": {"const":"UNSUPPORTED_VERSION"}
+              },
+              "required": ["code","data","message"],
+              "type": "object"
+            }
+          ]
+        },
+        "id": {"$ref":"#/$defs/id"},
+        "jsonrpc": {"enum":["2.0"],"type":"string"}
+      },
+      "required": ["jsonrpc","id","error"],
+      "type": "object"
+    }
+  }
+}
