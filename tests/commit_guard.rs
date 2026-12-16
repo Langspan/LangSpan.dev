@@ -1369,6 +1369,29 @@ fn long_file(f: &Fixture) -> String {
 }
 
 #[test]
+fn solo_edit_with_normalized_line_endings_commits_the_hosts_bytes() {
+    let f = Fixture::new();
+    let path = f.work().join("a.txt");
+    fs::write(&path, "first\r\nsecond\r\n").unwrap();
+    git(&f.work(), &["commit", "-qam", "CRLF fixture"]);
+    let hook = |phase| {
+        f.hook(json!({
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+            "tool_name": "Edit", "tool_use_id": "a",
+            "tool_input": {"file_path": path, "old_string": "first\nsecond", "new_string": "updated"},
+        }))
+    };
+    assert_eq!(hook("PreToolUse").coverage, "admitted");
+    let after = "updated\r\n";
+    fs::write(&path, after).unwrap();
+    assert_eq!(hook("PostToolUse").coverage, "observed");
+    let output = f.commit_mine(ALICE, "normalized replacement");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), after);
+    assert_eq!(f.status(), "");
+}
+
+#[test]
 fn overlapping_admitted_edits_each_commit_only_their_replacement() {
     let f = Fixture::new();
     let path = f.work().join("shared.txt");
