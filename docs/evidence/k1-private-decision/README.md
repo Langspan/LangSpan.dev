@@ -151,15 +151,18 @@ Coordination Protocol and that the README links to it.
 cargo nextest run -p langspan --test public_claims -E 'test(readme_wcp_link_names_the_protocol)'
 ```
 
-`readme-story-recording` reads the committed recording's tape, GIF and frames
-and checks that one agent waits, another pauses on a breaking change, and both
-resume, in playback order. The recording predates the inline screen.
+`readme-story-recording` reads the committed recording's tape, scripts and GIF
+and checks, in order, that the tape runs the real binary through connect,
+`/swarm`, a refused write, `/why`, a recorded check and a landing, that no
+hand-built frames remain and that the GIF is under 3 MB. The recording is the
+inline screen with stand-in Claude Code sessions; it shows a refused edit, not
+a breaking-change pause.
 
 ```text
-cargo nextest run -p langspan --test tui_matrix -E 'test(the_committed_recording_shows_one_wait_one_pause_then_both_resume)'
+cargo nextest run -p langspan --test tui_matrix -E 'test(the_committed_recording_drives_the_real_binary_through_the_story)'
 ```
 
-On 14 December 2026 each command exited 0. The watch, status-summary and shell-statusline tests start the coordinator from the `langspan` binary that run built. The verb tests do the same. The install test writes a spare home and does not start a coordinator. The protocol-link test reads `docs/wcp.md`. On 15 December 2026 the recording command also exited 0; it draws frames in memory and starts no coordinator.
+On 14 December 2026 each command exited 0. The watch, status-summary and shell-statusline tests start the coordinator from the `langspan` binary that run built. The verb tests do the same. The install test writes a spare home and does not start a coordinator. The protocol-link test reads `docs/wcp.md`. On 16 December 2026 the recording command also exited 0; it reads the committed files and starts no coordinator.
 
 | Sentence | Nextest run | Result |
 | --- | --- | --- |
