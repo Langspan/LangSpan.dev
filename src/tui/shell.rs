@@ -7,17 +7,18 @@ use super::model::{App, State, Worker};
 use super::motion::Palette;
 use super::onboarding::{Onboarding, Phase, TOOLS, joined};
 
-pub(crate) const LIVE_HEIGHT: u16 = 12;
+pub(crate) const LIVE_HEIGHT: u16 = 13;
 pub(crate) const FREE_TEXT: &str = "Type / for commands";
 const SHORTCUTS: &str = "? for shortcuts";
 const KEYS: &str = "Enter run · Tab complete · Esc clear · Ctrl+C quit";
-pub(crate) const COMMANDS: [(&str, &str); 6] = [
+pub(crate) const COMMANDS: [(&str, &str); 7] = [
     ("/why", "why an agent is waiting, with the evidence"),
     ("/swarm", "start agents on a goal: /swarm add dark mode"),
     ("/status", "every agent, one line each"),
     ("/stop", "stop the running swarm"),
     ("/connect", "connect another AI tool in this folder"),
     ("/doctor", "check hooks and the background service"),
+    ("/quit", "exit LangSpan"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

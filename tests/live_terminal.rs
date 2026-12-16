@@ -311,13 +311,20 @@ fn quit_prompt(steps: &[(&str, &str)]) {
         .env("LANGSPAN_AUTOSTART", "off")
         .env("LANGSPAN_NO_ANIMATION", "1")
         .env("TERM", "xterm-256color")
-        .args(["-c", r#"
+        .args([
+            "-c",
+            r#"
             before=$(stty -g) || exit 1
-            "$1" --home "$2" || exit 1
-            test "$(stty -g)" = "$before" || exit 1
+            "$1" --home "$2" || { echo "exit status $?" >&2; exit 1; }
             echo shell-ready >&2
-            read -r word && echo "received-$word" >&2
-        "#, "shell", env!("CARGO_BIN_EXE_langspan")])
+            read -r word || exit 1
+            after=$(stty -g) || exit 1
+            test "$after" = "$before" || { echo "before $before after $after" >&2; exit 1; }
+            echo "received-$word" >&2
+        "#,
+            "shell",
+            env!("CARGO_BIN_EXE_langspan"),
+        ])
         .arg(&home);
     let mut steps = steps.to_vec();
     steps.extend([("shell-ready", "usable\r"), ("received-usable", "")]);

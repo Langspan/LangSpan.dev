@@ -345,11 +345,14 @@ impl Session {
     }
 
     pub(crate) fn key(&mut self, key: KeyEvent) -> Effect {
-        let quit_prompt = key.code == KeyCode::Char('q')
-            && key.modifiers.is_empty()
-            && self.card.is_none()
+        let quit_prompt = self.card.is_none()
             && self.install.is_none()
-            && self.input.is_empty();
+            && self.input.is_empty()
+            && matches!(
+                (key.code, key.modifiers),
+                (KeyCode::Char('q'), KeyModifiers::NONE)
+                    | (KeyCode::Char('d'), KeyModifiers::CONTROL)
+            );
         if quit_prompt
             || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
         {
@@ -366,7 +369,11 @@ impl Session {
             return self.setup_key(key.code);
         }
         self.prompt_key(key.code);
-        Effect::Stay
+        if self.quit_ready() {
+            Effect::Quit
+        } else {
+            Effect::Stay
+        }
     }
 
     fn setup_key(&mut self, code: KeyCode) -> Effect {
@@ -488,10 +495,21 @@ impl Session {
     fn submit(&mut self) {
         let input = std::mem::take(&mut self.input);
         self.help = false;
-        if input.trim() == "/log" {
-            self.items.push(Item::new(Tone::Echo, "/log"));
-            self.items.extend(self.log.iter().cloned());
-            return;
+        match input.trim() {
+            "/quit" | "/exit" => {
+                self.quit();
+                return;
+            }
+            "/help" => {
+                self.help = true;
+                return;
+            }
+            "/log" => {
+                self.items.push(Item::new(Tone::Echo, "/log"));
+                self.items.extend(self.log.iter().cloned());
+                return;
+            }
+            _ => {}
         }
         let workers = &self.app.data().workers;
         let Some(slash) = slash::parse(&input, workers, self.columns) else {
