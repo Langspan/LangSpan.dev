@@ -49,7 +49,10 @@ pub fn serve(args: Vec<String>) -> i32 {
         .append(true)
         .open(gh.dir.join("requests"))
         .unwrap();
-    writeln!(log, "{}", json!(gh.args)).unwrap();
+    // One write per line: the test reads this file while gh runs, and a
+    // line written in pieces can be read half done.
+    log.write_all(format!("{}\n", json!(gh.args)).as_bytes())
+        .unwrap();
     drop(log);
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gh.github())) {
         Ok(Value::Null) => 0,
