@@ -154,11 +154,24 @@ fn drive(home: &UserHome, state: &Path, session: &mut Session, key: KeyEvent) ->
 
 fn connect(home: &UserHome, state: &Path, chosen: &[usize], progress: &Sender<Progress>) {
     let (result, output) = super::say::captured(|| apply_install(home, state, chosen, progress));
-    let _ = progress.send(Progress::Output(output));
+    let _ = progress.send(Progress::Output(tilde(&home.home, output)));
     let _ = progress.send(match result {
         Ok(report) => Progress::Finished(report.steps, report.note),
         Err(error) => Progress::Failed(error.to_string()),
     });
+}
+
+fn tilde(home: &Path, lines: Vec<String>) -> Vec<String> {
+    let mut homes = vec![home.to_path_buf()];
+    homes.extend(std::fs::canonicalize(home).ok());
+    homes.sort_by_key(|home| std::cmp::Reverse(home.as_os_str().len()));
+    let homes: Vec<String> = (homes.iter())
+        .map(|home| format!("{}/", home.display().to_string().trim_end_matches('/')))
+        .filter(|home| home.len() > 2)
+        .collect();
+    (lines.into_iter())
+        .map(|line| (homes.iter()).fold(line, |line, home| line.replace(home, "~/")))
+        .collect()
 }
 
 fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), crate::Error> {

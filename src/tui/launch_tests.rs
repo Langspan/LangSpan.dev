@@ -581,6 +581,10 @@ fn the_transcript_prints_only_this_workspaces_events_and_hides_ignored_paths() {
     ))));
     printed(&mut session);
     session.feed(&kept);
+    assert_eq!(printed(&mut session), "");
+    for key in "/log".chars().map(KeyCode::Char).chain([KeyCode::Enter]) {
+        press(&mut session, key);
+    }
     let transcript = printed(&mut session);
     for hidden in ["target/", "elsewhere", "src/b.rs", "nowhere"] {
         assert!(!transcript.contains(hidden), "{hidden}\n{transcript}");

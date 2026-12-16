@@ -131,10 +131,9 @@ pub(crate) fn snapshot(
             .cloned()
             .unwrap_or_default();
         let receipt = ws_receipt.get(agent.workspace_id.as_str()).cloned();
-        let name = if agent.session.is_empty() {
-            sid.to_owned()
-        } else {
-            agent.session.clone()
+        let name = match member_name(dashboard, sid) {
+            Some(member) => format!("{} · {member}", host_name(&agent.host)),
+            None => host_name(&agent.host).to_owned(),
         };
         let idx = workers.len();
         index_by_session.insert(sid, idx);
@@ -189,6 +188,17 @@ pub(crate) fn snapshot(
         &mut workers,
     );
     (summary, workers)
+}
+
+fn member_name<'a>(dashboard: &'a Dashboard, sid: &str) -> Option<&'a str> {
+    (dashboard.swarms.iter())
+        .flat_map(|view| &view.swarm.members)
+        .find(|m| m.reservation.session_id == sid)
+        .map(|m| m.reservation.name.as_str())
+}
+
+pub(crate) fn host_name(host: &str) -> &str {
+    TOOLS.get(harness_of(host)).map_or(host, |tool| tool.0)
 }
 
 fn session_pane(dashboard: &Dashboard, sid: &str) -> Option<(String, String)> {

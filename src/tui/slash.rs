@@ -1,18 +1,17 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use langspan_core::DashboardEvent;
+use langspan_core::{DashboardEvent, Outcome};
 
-use super::model::Worker;
+use super::live::host_name;
+use super::model::{Relation, State, Worker};
 use super::shell::{FREE_TEXT, Item, Tone, labels};
 use crate::process::bounded::{BoundedOutput, Capture, run_configured};
 
 const SHOWN: usize = 12;
 const DEADLINE: Duration = Duration::from_secs(60);
 const KEPT: usize = 64 * 1024;
-static ASKED: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) type Run = Arc<dyn Fn(&[String]) -> Item + Send + Sync>;
 
@@ -27,13 +26,12 @@ fn args(words: &[&str]) -> Slash {
     Slash::Run(words.iter().map(|word| (*word).to_owned()).collect())
 }
 
-fn find(name: &str, workers: &[Worker]) -> Option<String> {
+fn find(name: &str, workers: &[Worker]) -> Option<usize> {
     let wanted = name.trim().to_lowercase();
     labels(workers)
         .into_iter()
         .zip(workers)
-        .find(|(label, worker)| label.to_lowercase() == wanted || worker.session == name.trim())
-        .map(|(_, worker)| worker.session.clone())
+        .position(|(label, worker)| label.to_lowercase() == wanted || worker.session == name.trim())
 }
 
 pub(crate) fn parse(input: &str, workers: &[Worker]) -> Option<Slash> {
@@ -57,25 +55,65 @@ pub(crate) fn parse(input: &str, workers: &[Worker]) -> Option<Slash> {
         "swarm" => Slash::Swarm(rest.to_owned()),
         "why" if rest.is_empty() => usage("Usage: /why <agent>"),
         "why" => match find(rest, workers) {
-            Some(session) => why(session),
+            Some(at) => Slash::Say(why(at, workers)),
             None => usage(&format!("No agent named {rest}")),
         },
         _ => usage(&format!("Unknown command /{name} · {FREE_TEXT}")),
     })
 }
 
-pub(crate) fn why(session: String) -> Slash {
-    Slash::Run(vec![
-        "brief".to_owned(),
-        session,
-        "--request-id".to_owned(),
-        format!(
-            "tui-why-{}-{}-{}",
-            std::process::id(),
-            crate::time::clock::now_ms(),
-            ASKED.fetch_add(1, Ordering::Relaxed)
+pub(crate) fn why(at: usize, workers: &[Worker]) -> Item {
+    let names = labels(workers);
+    let (Some(worker), Some(name)) = (workers.get(at), names.get(at)) else {
+        return Item::new(Tone::Hint, "That agent has left");
+    };
+    let file = worker.display_file();
+    let (head, then) = match (worker.wait, &worker.live.refusal) {
+        (Some(wait), _) => {
+            let owner = names
+                .get(wait.owner)
+                .map_or("another agent", String::as_str);
+            match wait.relation {
+                Relation::SameFile => (
+                    format!("{name} is waiting: {owner} is editing {file}."),
+                    "It resumes when that edit finishes.",
+                ),
+                Relation::Uses(symbol) => (
+                    format!("{name} is waiting: {owner} is changing {symbol}, which {file} uses."),
+                    "It resumes when that change finishes.",
+                ),
+            }
+        }
+        (
+            None,
+            Some(Outcome::SemanticConflict {
+                holder_session_id,
+                symbol,
+                holder_scope,
+                ..
+            }),
+        ) => (
+            format!(
+                "{name} is waiting: {} is changing {symbol} in {holder_scope}.",
+                who(holder_session_id, workers)
+            ),
+            "It resumes when that change finishes.",
         ),
-    ])
+        _ if worker.state == State::Hold => (
+            format!("{name} is waiting for your OK."),
+            "Answer it in its own window.",
+        ),
+        _ if !file.is_empty() => (
+            format!("{name} is not waiting; it is working on {file}."),
+            "",
+        ),
+        _ => (format!("{name} is not waiting."), ""),
+    };
+    let item = Item::new(Tone::Plain, head);
+    match then.is_empty() {
+        true => item,
+        false => item.detail(then),
+    }
 }
 
 pub(crate) fn child(state_dir: PathBuf) -> Run {
@@ -144,11 +182,25 @@ pub(crate) fn answer(shown: &str, ok: bool, output: &str) -> Item {
 }
 
 fn who(session: &str, workers: &[Worker]) -> String {
+    let host = session.split_once('.').map_or(session, |(host, _)| host);
     labels(workers)
         .into_iter()
         .zip(workers)
         .find(|(_, worker)| worker.session == session)
-        .map_or_else(|| session.to_owned(), |(label, _)| label)
+        .map_or_else(|| host_name(host).to_owned(), |(label, _)| label)
+}
+
+fn paths(event: &DashboardEvent) -> String {
+    let mut shown: Vec<&str> = Vec::new();
+    for path in &event.paths {
+        if !shown.contains(&path.as_str()) {
+            shown.push(path);
+        }
+    }
+    match event.more_paths {
+        0 => shown.join(", "),
+        n => format!("{} +{n} more", shown.join(", ")),
+    }
 }
 
 pub(crate) fn event_item(event: &DashboardEvent, workers: &[Worker]) -> Option<Item> {
@@ -167,15 +219,46 @@ pub(crate) fn event_item(event: &DashboardEvent, workers: &[Worker]) -> Option<I
         "write_refused" => Tone::Warn,
         _ => Tone::Plain,
     };
-    let mut item = Item::new(tone, head);
-    if !event.paths.is_empty() {
-        let more = match event.more_paths {
-            0 => String::new(),
-            n => format!(" +{n} more"),
-        };
-        item = item.detail(format!("{}{more}", event.paths.join(", ")));
+    let item = Item::new(tone, head);
+    Some(match event.paths.is_empty() {
+        true => item,
+        false => item.detail(paths(event)),
+    })
+}
+
+pub(crate) fn story_item(
+    event: &DashboardEvent,
+    workers: &[Worker],
+    waiting: &mut Vec<String>,
+) -> Option<Item> {
+    let session = event.session_id.as_deref()?;
+    let name = who(session, workers);
+    let waited = waiting.iter().position(|held| held == session);
+    match event.kind.as_str() {
+        "session_registered" | "swarm_member_joined" | "headless_member_joined" => {
+            Some(Item::new(Tone::Plain, format!("{name} joined")))
+        }
+        "write_refused" if waited.is_none() => {
+            waiting.push(session.to_owned());
+            let reason = match event.peer_session_id.as_deref() {
+                Some(peer) => format!("{} is editing {}", who(peer, workers), paths(event)),
+                None => format!("{} is in use", paths(event)),
+            };
+            Some(Item::new(
+                Tone::Warn,
+                format!("{name} is waiting: {reason}"),
+            ))
+        }
+        "lease_granted" => Some(match waited {
+            Some(at) => {
+                waiting.swap_remove(at);
+                Item::new(Tone::Good, format!("{name} resumed on {}", paths(event)))
+            }
+            None => Item::new(Tone::Plain, format!("{name} working on {}", paths(event))),
+        }),
+        "landed" => Some(Item::new(Tone::Good, format!("{name} landed"))),
+        _ => None,
     }
-    Some(item)
 }
 
 pub(crate) type Open = Arc<dyn Fn(&str, &str) -> Item + Send + Sync>;

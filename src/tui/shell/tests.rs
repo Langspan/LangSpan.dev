@@ -119,49 +119,47 @@ fn slash_status_runs_the_status_subcommand() {
 }
 
 #[test]
-fn slash_why_runs_brief_for_that_agents_session() {
+fn slash_why_answers_in_words_for_that_agent() {
     let (mut session, calls) = recording();
+    printed(&mut session);
     let workers = session.app.data().workers.clone();
     let target = workers.get(1).expect("a second agent");
     let name = labels(&workers).get(1).cloned().expect("label");
     submit(&mut session, &format!("/why {}", name.to_uppercase()));
-    let first = calls
-        .lock()
-        .expect("calls")
-        .first()
-        .cloned()
-        .expect("a call");
-    assert_eq!(
-        first.get(..3),
-        Some(
-            &[
-                "brief".to_owned(),
-                target.session.clone(),
-                "--request-id".to_owned()
-            ][..]
-        )
-    );
-    assert!(
-        first.get(3).is_some_and(|id| id.starts_with("tui-why-")),
-        "{first:?}"
-    );
-    assert_eq!(first.len(), 4, "{first:?}");
-    submit(&mut session, &format!("/why {name}"));
-    let again = calls
-        .lock()
-        .expect("calls")
-        .get(1)
-        .cloned()
-        .expect("a second call");
-    assert_ne!(
-        again.get(3),
-        first.get(3),
-        "each /why is a new brief request"
-    );
-    calls.lock().expect("calls").truncate(1);
+    let shown = printed(&mut session);
+    assert_eq!(asked(&session, &calls, &shown), target.session);
+    assert!((2..=4).contains(&shown.len()), "{shown:#?}");
+    for row in &shown {
+        assert!(
+            !row.contains("brief") && !row.contains(&target.session),
+            "{shown:#?}"
+        );
+    }
     submit(&mut session, "/why nobody-here");
-    assert_eq!(calls.lock().expect("calls").len(), 1);
+    assert!(calls.lock().expect("calls").is_empty());
     assert!(printed(&mut session).contains(&"No agent named nobody-here".to_owned()));
+}
+
+#[test]
+fn slash_why_names_the_holder_and_the_file_of_a_waiting_agent() {
+    let mut app = dupes();
+    app.fixtures[0].workers[1].live.file = Some("src/theme.css".into());
+    app.fixtures[0].workers[1].wait = Some(crate::tui::Wait {
+        owner: 0,
+        relation: crate::tui::Relation::SameFile,
+    });
+    let (mut session, _) = recording_with(app);
+    printed(&mut session);
+    submit(&mut session, "/why Codex");
+    assert_eq!(
+        printed(&mut session),
+        [
+            "",
+            "> /why Codex",
+            "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css.",
+            "  ⎿  It resumes when that edit finishes.",
+        ]
+    );
 }
 
 #[test]
@@ -366,7 +364,7 @@ fn not_now_closes_the_setup_question() {
 }
 
 #[test]
-fn the_event_feed_prints_each_event_with_its_paths() {
+fn the_event_log_prints_each_event_with_its_paths() {
     let (mut session, _) = recording();
     printed(&mut session);
     let workers = session.app.data().workers.clone();
@@ -382,13 +380,62 @@ fn the_event_feed_prints_each_event_with_its_paths() {
     refused.more_paths = 2;
     let quiet = DashboardEvent::new(8, "session_liveness_observed", None, None, None, Vec::new());
     session.feed(&[refused, quiet]);
+    printed(&mut session);
+    submit(&mut session, "/log");
     assert_eq!(
         printed(&mut session),
         [
+            "".to_owned(),
+            "> /log".to_owned(),
             format!("⏺ {name} write refused"),
             "  ⎿  src/lib.rs +2 more".to_owned()
         ]
     );
+}
+
+#[test]
+fn the_feed_tells_the_story_in_words_and_keeps_the_rest_in_the_log() {
+    let (mut session, _) = recording_with(dupes());
+    printed(&mut session);
+    let event = |seq, kind, session: &str, peer: Option<&str>| {
+        let mut row = DashboardEvent::new(
+            seq,
+            kind,
+            Some(session),
+            Some("w"),
+            Some(5),
+            vec!["src/theme.css".into(), "src/theme.css".into()],
+        );
+        row.peer_session_id = peer.map(str::to_owned);
+        row
+    };
+    session.feed(&[
+        event(1, "session_registered", "codex.two", None),
+        event(2, "briefing_delivered", "codex.two", None),
+        event(3, "lease_granted", "claude-code.one", None),
+        event(4, "write_refused", "codex.two", Some("claude-code.one")),
+        event(5, "write_refused", "codex.two", Some("claude-code.one")),
+        event(6, "context_added", "codex.two", None),
+        event(7, "lease_granted", "codex.two", None),
+        event(8, "landed", "codex.two", None),
+    ]);
+    assert_eq!(
+        printed(&mut session),
+        [
+            "⏺ Codex joined",
+            "⏺ Claude Code 1 working on src/theme.css",
+            "⏺ Codex is waiting: Claude Code 1 is editing src/theme.css",
+            "⏺ Codex resumed on src/theme.css",
+            "⏺ Codex landed",
+        ]
+    );
+    submit(&mut session, "/log");
+    let log = printed(&mut session);
+    assert!(
+        log.contains(&"⏺ Codex context added".to_owned()),
+        "{log:#?}"
+    );
+    assert_eq!(log.iter().filter(|row| row.contains("⏺ ")).count(), 8);
 }
 
 #[test]
@@ -495,10 +542,18 @@ fn dupes() -> App {
     ])
 }
 
-fn briefed(calls: &Calls) -> Vec<String> {
-    let calls = calls.lock().expect("calls");
-    assert_eq!(calls.len(), 1, "{calls:?}");
-    calls[0].iter().take(2).cloned().collect()
+fn asked(session: &Session, calls: &Calls, shown: &[String]) -> String {
+    assert!(calls.lock().expect("calls").is_empty(), "{shown:#?}");
+    let workers = &session.app.data().workers;
+    let head = (shown.iter())
+        .find_map(|row| {
+            row.strip_prefix("⏺ ")?
+                .split_once(" is ")
+                .map(|(name, _)| name)
+        })
+        .unwrap_or_else(|| panic!("no /why answer in {shown:#?}"));
+    let at = (labels(workers).iter().position(|label| label == head)).expect("a named agent");
+    workers[at].session.clone()
 }
 
 #[test]
@@ -509,8 +564,9 @@ fn up_into_the_agents_row_then_enter_asks_why_for_the_second_duplicate() {
     }
     press(&mut session, KeyCode::Enter);
     session.settle();
-    assert_eq!(briefed(&calls), ["brief", "claude-code.three"]);
-    assert!(printed(&mut session).contains(&"> /why Claude Code 2".to_owned()));
+    let shown = printed(&mut session);
+    assert_eq!(asked(&session, &calls, &shown), "claude-code.three");
+    assert!(shown.contains(&"> /why Claude Code 2".to_owned()));
 }
 
 #[test]
@@ -534,7 +590,8 @@ fn arrows_pick_an_agent_after_slash_why_and_enter_runs_its_brief() {
     assert_eq!(session.input, "/why Claude Code 2");
     press(&mut session, KeyCode::Enter);
     session.settle();
-    assert_eq!(briefed(&calls), ["brief", "claude-code.three"]);
+    let shown = printed(&mut session);
+    assert_eq!(asked(&session, &calls, &shown), "claude-code.three");
 }
 
 #[test]
@@ -576,7 +633,8 @@ fn enter_on_an_agent_that_needs_you_opens_that_agents_pane() {
     }
     session.settle();
     assert_eq!(opened.lock().expect("opened").len(), 1);
-    assert_eq!(briefed(&calls), ["brief", "claude-code.one"]);
+    let shown = printed(&mut session);
+    assert_eq!(asked(&session, &calls, &shown), "claude-code.one");
 }
 
 fn waiting_second() -> App {
@@ -644,14 +702,16 @@ fn a_refresh_between_picking_an_agent_and_enter_keeps_the_picked_agent() {
     session.set_live(refreshed);
     press(&mut session, KeyCode::Enter);
     session.settle();
-    assert_eq!(briefed(&calls), ["brief", "codex.two"]);
+    let shown = printed(&mut session);
+    assert_eq!(asked(&session, &calls, &shown), "codex.two");
     press(&mut session, KeyCode::Up);
     press(&mut session, KeyCode::Right);
     let refreshed = without(&session, "grok.three");
     session.set_live(refreshed);
     press(&mut session, KeyCode::Enter);
     session.settle();
-    assert_eq!(briefed(&calls), ["brief", "codex.two"]);
+    assert!(printed(&mut session).is_empty());
+    assert!(calls.lock().expect("calls").is_empty());
 }
 
 fn without(
@@ -853,7 +913,8 @@ fn a_picked_agent_with_a_long_path_keeps_its_highlighted_name_at_sixty_columns()
     );
     press(&mut session, KeyCode::Enter);
     session.settle();
-    assert_eq!(briefed(&calls), ["brief", "grok.three"]);
+    let shown = printed(&mut session);
+    assert_eq!(asked(&session, &calls, &shown), "grok.three");
 }
 
 #[test]
@@ -877,7 +938,8 @@ fn a_refresh_keeps_the_highlighted_why_choice_on_its_agent() {
     session.set_live(refreshed);
     press(&mut session, KeyCode::Enter);
     session.settle();
-    assert_eq!(briefed(&calls), ["brief", "codex.two"]);
+    let shown = printed(&mut session);
+    assert_eq!(asked(&session, &calls, &shown), "codex.two");
 }
 
 #[test]
@@ -905,7 +967,8 @@ fn a_picked_agent_past_the_row_edge_stays_on_screen_at_sixty_columns() {
     );
     press(&mut session, KeyCode::Enter);
     session.settle();
-    assert_eq!(briefed(&calls), ["brief".to_owned(), wanted]);
+    let shown = printed(&mut session);
+    assert_eq!(asked(&session, &calls, &shown), wanted);
 }
 
 #[test]
@@ -1240,7 +1303,7 @@ fn one_holder_blocking_two_agents_keeps_both_waiting_on_it() {
     assert_eq!(waiter(SESSIONS[2]), (Some(0), Some("Instant")));
     assert_eq!(session.app.summary().waiting, 2);
     let screen = live(&session, 120);
-    for agent in ["◐ codex.b2 waiting", "◐ grok.c3 waiting"] {
+    for agent in ["◐ Codex waiting", "◐ Grok Build waiting"] {
         assert!(
             screen.iter().any(|row| row.contains(agent)),
             "{agent}\n{screen:#?}"
@@ -1309,7 +1372,7 @@ fn live_refresh_shows_a_daemon_semantic_refusal_and_clears_it_on_release() {
     for columns in [100, 120] {
         let screen = live(&session, columns);
         assert!(
-            screen.iter().any(|row| row.contains("◐ codex.b2 waiting")),
+            screen.iter().any(|row| row.contains("◐ Codex waiting")),
             "{columns}\n{screen:#?}"
         );
     }
