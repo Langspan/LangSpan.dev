@@ -530,6 +530,7 @@ impl StoreHarness {
                         keys: Vec::new(),
                         called: Vec::new(),
                         exclusive_files: false,
+                        revalidated_from: Vec::new(),
                         git_ignored: None,
                     }
                 } else {
@@ -1064,6 +1065,7 @@ fn gen_command() -> impl Strategy<Value = Command> {
                 keys: Vec::new(),
                 called: Vec::new(),
                 exclusive_files: false,
+                revalidated_from: Vec::new(),
                 git_ignored: None,
             }
         ),

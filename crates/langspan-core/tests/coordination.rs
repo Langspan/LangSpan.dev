@@ -843,6 +843,7 @@ fn a_sessions_tool_call_is_never_denied_by_its_own_earlier_tool_call() {
                 keys: Vec::new(),
                 called: Vec::new(),
                 exclusive_files: false,
+                revalidated_from: Vec::new(),
                 git_ignored: None,
             },
             id,
