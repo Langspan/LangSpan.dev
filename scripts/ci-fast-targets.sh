@@ -5,14 +5,14 @@
 # filter, so without these the fast lane compiled all of the suite's test
 # binaries and ran 67 of 148.
 #
-# What runs stays the `ci-fast` profile's filter in .config/nextest.toml; this
-# only stops the build of what it leaves out. A TUI diff appends live TUI
-# binaries in scripts/ci-changes.sh, so this list stays the profile's targets.
-# It prints `--lib` and `--bins`, a `--test` for each integration test of
-# langspan-core and langspan-graph (the filter takes every test of those two
-# crates), and a `--test` for each `binary_id(langspan::NAME)`. A `--test` name
-# applies to every package, so a langspan test sharing a name (tests/briefing.rs
-# and crates/langspan-core/tests/briefing.rs) is built, then left out by the
+# What runs stays the `ci-fast` profile's filter in .config/nextest.toml;
+# this only stops the build of what it leaves out. It prints `--lib` and
+# `--bins`, a `--test` for each integration test of langspan-core and
+# langspan-graph (the filter takes every test of those two crates), and a
+# `--test` for each `binary_id(langspan::NAME)` the filter names. A `--test`
+# name applies to every package in the workspace, so a langspan test that
+# shares a name with one of the two crates' (tests/briefing.rs and
+# crates/langspan-core/tests/briefing.rs) is built and then left out by the
 # filter. Run from the repository root.
 set -eu
 printf '%s\n' --lib --bins

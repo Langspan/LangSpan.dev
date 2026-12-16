@@ -2,6 +2,7 @@
 # Decides what a CI run's change touches, and writes `code` and `dry_runs`
 # to $GITHUB_OUTPUT. Each job runs it for itself, so the Linux and macOS
 # jobs start together. check.yml reads `code`; bench.yml reads `dry_runs`.
+#
 # A pull request that changes only Markdown builds
 # nothing, except the Markdown in KNOWLEDGE_PATHS: the agent instructions,
 # the engineering knowledge and the skills, which tests read
@@ -10,6 +11,7 @@
 # docs/evidence/. The jobs still run and pass, so a required check is never
 # left waiting, as it would be with a workflow-level paths filter. Pushes to
 # main, manual runs and the nightly run always check.
+#
 # The benchmark harness's dry runs (tests/benchmark_harness.rs) took about
 # 11 minutes of macOS's 18 (issue #286), so they run in bench.yml, outside
 # the merge queue, and only when the change
@@ -22,12 +24,10 @@
 # requests queued ahead count too. A push to main is HEAD^1..HEAD when it
 # adds one commit (a squash merge), and otherwise runs them. Manual and
 # nightly runs always run them. Every merge group runs the full code lane.
-# A diff matching TUI_SOURCES keeps ci-fast and also runs daemon's
-# semantic::live, live_terminal, swarm_launch's menu test and tui_matrix.
-# Left out: swarm_launch end, codex_replay, codex_sandbox (tmux Swarm control,
-# not this screen); tui_fuzz, install_script, tmux, capture_swarm_host, claude_*.
+#
 # Environment: EVENT (github.event_name), BEFORE (github.event.before),
 # BASE_SHA and HEAD_SHA (the merge group's), GITHUB_OUTPUT.
+#
 # A failed git command stops the script (set -e) instead of reading as
 # "nothing changed".
 set -eu
@@ -45,8 +45,6 @@ BENCH_PATHS='^benchmarks/
 KNOWLEDGE_PATHS='^(AGENTS|CLAUDE)\.md$|^docs/engineering(-standard)?\.md$|^docs/engineering/|^\.agents/skills/'
 
 SETUP_SOURCES='^src/cli/task_skills\.rs$|^src/cli/task_skills/|^src/skill\.md$|^src/cli/skill\.rs$|^src/cli/setup/plan\.rs$'
-
-TUI_SOURCES='^src/tui\.rs$|^src/tui/|^src/dashboard\.rs$|^src/person/watch\.rs$'
 
 code=true
 dry_runs=run
@@ -115,36 +113,16 @@ if [ "$select_mode" != selected ] && [ "$select_mode" != full ]; then
   select_filter=
   select_reason="full: unrecognized selector mode; conservative fallback to full suite"
 fi
-ci_fast_default_filter() {
-  awk '
+if [ "$EVENT" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
+  fast_list=$(cd "$here/.." && sh "$here/ci-fast-targets.sh")
+  select_targets=$(printf '%s\n--test\nsetup' "$fast_list" | tr '\n' ' ')
+  raw=$(awk '
     /^\[profile\.ci-fast\]$/ { in_profile = 1; next }
     /^\[/ { in_profile = 0 }
     in_profile && /default-filter *= *"""/ { grab = 1; next }
     grab && /^"""/ { exit }
     grab { printf "%s ", $0 }
-  ' "$here/../.config/nextest.toml"
-}
-
-insert_before_slow_exclusion() {
-  fragment=$1
-  filter=$2
-  needle=') - test('
-  case "$filter" in
-    *"$needle"*) ;;
-    *)
-      echo "ci-changes.sh: the ci-fast filter has no slow-test exclusion to extend" >&2
-      exit 1
-      ;;
-  esac
-  prefix=${filter%%"$needle"*}
-  suffix=${filter#*"$needle"}
-  printf '%s' "${prefix}${fragment}${needle}${suffix}"
-}
-
-if [ "$EVENT" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
-  fast_list=$(cd "$here/.." && sh "$here/ci-fast-targets.sh")
-  select_targets=$(printf '%s\n--test\nsetup' "$fast_list" | tr '\n' ' ')
-  raw=$(ci_fast_default_filter)
+  ' "$here/../.config/nextest.toml")
   select_filter=$(printf '%s' "$raw" | sed 's/)[[:space:]]*-[[:space:]]*test(/ | binary_id(langspan::setup)) - test(/')
   case "$select_filter" in
     *'binary_id(langspan::setup)'*) ;;
@@ -155,32 +133,6 @@ if [ "$EVENT" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$chang
   esac
   select_mode=selected
   select_reason="selected ci-fast plus langspan::setup: the diff touches a setup skill source"
-fi
-if [ "$EVENT" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$changed" | grep -Eq "$TUI_SOURCES"; then
-  tui_fragment=' | binary_id(langspan::daemon) & test(/semantic::live::/) | binary_id(langspan::live_terminal) | binary_id(langspan::swarm_launch) & test(/(^|::)menu::/) | binary_id(langspan::tui_matrix)'
-  case "$select_filter" in
-    *'binary_id(langspan::setup)'*)
-      select_filter=$(insert_before_slow_exclusion "$tui_fragment" "$select_filter")
-      select_reason="selected ci-fast plus langspan::setup and the live TUI tests: the diff touches a setup skill source and the TUI"
-      ;;
-    *)
-      fast_list=$(cd "$here/.." && sh "$here/ci-fast-targets.sh")
-      select_targets=$(printf '%s\n' "$fast_list" | tr '\n' ' ')
-      select_filter=$(insert_before_slow_exclusion "$tui_fragment" "$(ci_fast_default_filter)")
-      select_mode=selected
-      select_reason="selected ci-fast plus the live TUI tests: the diff touches the TUI"
-      ;;
-  esac
-  for name in daemon live_terminal swarm_launch tui_matrix; do
-    select_targets="$select_targets --test $name"
-  done
-  case "$select_filter" in
-    *'binary_id(langspan::daemon)'*'test(/semantic::live::/)'*'binary_id(langspan::live_terminal)'*'binary_id(langspan::swarm_launch)'*'test(/(^|::)menu::/)'*'binary_id(langspan::tui_matrix)'*) ;;
-    *)
-      echo "ci-changes.sh: could not add the live TUI tests to the ci-fast filter" >&2
-      exit 1
-      ;;
-  esac
 fi
 
 echo "code=$code" >> "$GITHUB_OUTPUT"

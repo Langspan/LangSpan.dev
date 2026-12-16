@@ -3,10 +3,10 @@
 # as early as it can.
 #
 # LANGSPAN_CHECK_LANE picks the lane (docs/development-process.md#which-tests-run-when):
-# `full`, the default, runs everything; `fast`, a pull request's lane, runs format,
-# dependency policy, lint and the fast tests (profile ci-fast, or NEXTEST_PROFILE)
-# and leaves the other tests and the demonstration to the merge queue. A TUI diff
-# widens that filter; --ignore-default-filter replaces the profile instead of intersecting it.
+# `full`, the default, runs everything; `fast`, a pull request's lane, runs
+# format, dependency policy, lint and the fast tests (nextest profile
+# ci-fast unless NEXTEST_PROFILE says otherwise), and leaves the other
+# tests and the demonstration to the merge queue.
 #
 # CI splits the full lane in two, so the suite is built once per platform
 # and its tests run in parallel shards (.github/workflows/check.yml), and
@@ -209,9 +209,7 @@ tests=0
 if [ "$lane" = fast ] && [ "${LANGSPAN_SELECT_MODE:-full}" = selected ] && [ -n "${LANGSPAN_SELECT_TARGETS:-}" ] && [ -n "${LANGSPAN_SELECT_FILTER:-}" ]; then
   ignore=
   case "$LANGSPAN_SELECT_FILTER" in
-    *'kind(lib)'*'binary_id(langspan::setup)'* | *'kind(lib)'*'binary_id(langspan::live_terminal)'*)
-      ignore=--ignore-default-filter
-      ;;
+    *'kind(lib)'*'binary_id(langspan::setup)'*) ignore=--ignore-default-filter ;;
   esac
   # shellcheck disable=SC2086 # space-separated cargo target flags from gate-checks ci-shards select
   sh "$policy_scripts/test-foreign-home.sh" $LANGSPAN_SELECT_TARGETS $ignore -E "$LANGSPAN_SELECT_FILTER" || tests=$?

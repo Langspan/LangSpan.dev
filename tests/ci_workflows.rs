@@ -2081,48 +2081,62 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
     assert_eq!(full, expected_full);
 }
 
-#[test]
-fn a_tui_diff_selects_the_live_tui_binaries_and_a_docs_diff_does_not() {
-    let default_filter = ci_fast_default_filter();
-    let names = ["daemon", "live_terminal", "swarm_launch", "tui_matrix"];
-    for name in names {
-        assert!(
-            !default_filter.contains(&format!("binary_id(langspan::{name})")),
-            "{default_filter}"
-        );
-    }
-    let fast_targets_out = Command::new("sh")
+fn fast_targets_for(event: Option<&str>, repo: &Repo) -> Vec<String> {
+    let mut command = Command::new("sh");
+    command
         .arg("scripts/ci-fast-targets.sh")
         .current_dir(root())
-        .output()
-        .unwrap();
-    assert!(fast_targets_out.status.success(), "{fast_targets_out:?}");
-    let fast_targets: Vec<String> = String::from_utf8(fast_targets_out.stdout)
-        .unwrap()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-    for name in names {
-        assert!(!fast_targets.iter().any(|arg| arg == name), "{name}");
+        .env("GIT_DIR", repo.0.join(".git"))
+        .env_remove("GITHUB_EVENT_NAME");
+    if let Some(event) = event {
+        command.env("GITHUB_EVENT_NAME", event);
     }
+    let out = command.output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
 
-    let fragment = " | binary_id(langspan::daemon) & test(/semantic::live::/) | binary_id(langspan::live_terminal) | binary_id(langspan::swarm_launch) & test(/(^|::)menu::/) | binary_id(langspan::tui_matrix)";
-    let expected_filter = default_filter.replacen(") - test(", &format!("{fragment}) - test("), 1);
-    let extra_targets = [
-        "--test",
-        "daemon",
-        "--test",
-        "live_terminal",
-        "--test",
-        "swarm_launch",
-        "--test",
-        "tui_matrix",
-    ];
-    let expected_targets: Vec<String> = fast_targets
-        .iter()
-        .cloned()
-        .chain(extra_targets.iter().map(|arg| (*arg).to_owned()))
-        .collect();
+#[test]
+fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_does_not() {
+    let names = ["daemon", "live_terminal", "swarm_launch", "tui_matrix"];
+    let default_filter = ci_fast_default_filter();
+    let docs = Repo::new();
+    docs.commit("README.md");
+    docs.commit("docs/only.md");
+    let plain = fast_targets_for(Some("pull_request"), &docs);
+    for name in names {
+        assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
+        assert!(!default_filter.contains(&format!("langspan::{name})")));
+    }
+    assert!(!plain.iter().any(|arg| arg == "-E"), "{plain:?}");
+
+    let fragment = "binary_id(langspan::daemon)&test(/semantic::live::/)|binary_id(langspan::live_terminal)|binary_id(langspan::swarm_launch)&test(/(^|::)menu::/)|binary_id(langspan::tui_matrix)";
+    let widened_filter =
+        default_filter
+            .replace(' ', "")
+            .replacen(")-test(", &format!("|{fragment})-test("), 1);
+    assert!(widened_filter.contains(fragment), "{widened_filter}");
+    let mut widened = plain.clone();
+    widened.extend(
+        [
+            "--test",
+            "daemon",
+            "--test",
+            "live_terminal",
+            "--test",
+            "swarm_launch",
+            "--test",
+            "tui_matrix",
+            "--ignore-default-filter",
+            "-E",
+        ]
+        .map(str::to_owned),
+    );
+    widened.push(widened_filter);
 
     for path in [
         "src/tui/x.rs",
@@ -2133,80 +2147,38 @@ fn a_tui_diff_selects_the_live_tui_binaries_and_a_docs_diff_does_not() {
         let repo = Repo::new();
         repo.commit("README.md");
         repo.commit(path);
-        let written = pull_request_output(&repo);
-        assert_eq!(changes_value(&written, "code"), "true", "{path}: {written}");
         assert_eq!(
-            changes_value(&written, "select_mode"),
-            "selected",
-            "{path}: {written}"
+            fast_targets_for(Some("pull_request"), &repo),
+            widened,
+            "{path}"
         );
-        let filter = changes_value(&written, "select_filter");
-        let targets = changes_value(&written, "select_targets");
-        let normalized = filter.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert_eq!(normalized, expected_filter, "{path}");
-        let actual: Vec<String> = targets.split_whitespace().map(str::to_owned).collect();
-        assert_eq!(actual, expected_targets, "{path}");
-        if path == "src/tui/x.rs" {
-            let widened = check_sh_fast_args(
-                "check-fast-tui",
-                &[
-                    ("LANGSPAN_SELECT_MODE", "selected"),
-                    ("LANGSPAN_SELECT_TARGETS", &targets),
-                    ("LANGSPAN_SELECT_FILTER", &filter),
-                ],
-            );
-            let mut expected_widened = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-            expected_widened.extend(expected_targets.iter().cloned());
-            expected_widened.extend([
-                "--ignore-default-filter".to_owned(),
-                "-E".to_owned(),
-                filter.clone(),
-            ]);
-            assert_eq!(widened, expected_widened);
-        }
+        assert_eq!(fast_targets_for(None, &repo), plain, "{path}, local run");
+        assert_eq!(
+            fast_targets_for(Some("merge_group"), &repo),
+            plain,
+            "{path}, merge group"
+        );
     }
+    let other = Repo::new();
+    other.commit("README.md");
+    other.commit("src/mcp.rs");
+    assert_eq!(fast_targets_for(Some("pull_request"), &other), plain);
 
-    let repo = Repo::new();
-    repo.commit("README.md");
-    repo.commit("docs/only.md");
-    let written = pull_request_output(&repo);
-    assert_eq!(changes_value(&written, "code"), "false", "{written}");
-    let filter = changes_value(&written, "select_filter");
-    for name in names {
-        assert!(!filter.contains(&format!("langspan::{name}")), "{written}");
-    }
-
-    let repo = Repo::new();
-    repo.commit("README.md");
-    repo.commit("src/mcp.rs");
-    let written = pull_request_output(&repo);
-    assert_eq!(changes_value(&written, "select_mode"), "full", "{written}");
-    let filter = changes_value(&written, "select_filter");
-    for name in names {
-        assert!(!filter.contains(&format!("langspan::{name}")), "{written}");
-    }
-
-    let repo = Repo::new();
-    repo.commit("README.md");
-    let skills = repo.0.join("src/cli/task_skills.rs");
-    fs::create_dir_all(skills.parent().unwrap()).unwrap();
-    fs::write(&skills, "src/cli/task_skills.rs").unwrap();
-    repo.commit("src/tui/x.rs");
-    let written = pull_request_output(&repo);
-    let filter = changes_value(&written, "select_filter");
-    let normalized = filter.split_whitespace().collect::<Vec<_>>().join(" ");
-    let both = default_filter.replacen(
-        ") - test(",
-        &format!(" | binary_id(langspan::setup){fragment}) - test("),
-        1,
+    let tui = Repo::new();
+    tui.commit("README.md");
+    tui.commit("src/tui/x.rs");
+    let git_dir = tui.0.join(".git");
+    let through_check = check_sh_fast_args(
+        "check-fast-tui",
+        &[
+            ("LANGSPAN_SELECT_MODE", "full"),
+            ("GITHUB_EVENT_NAME", "pull_request"),
+            ("GIT_DIR", git_dir.to_str().unwrap()),
+        ],
     );
-    assert_eq!(normalized, both, "{written}");
-    let targets = changes_value(&written, "select_targets");
-    let actual: Vec<String> = targets.split_whitespace().map(str::to_owned).collect();
-    let mut with_setup = fast_targets.clone();
-    with_setup.extend(["--test".to_owned(), "setup".to_owned()]);
-    with_setup.extend(extra_targets.iter().map(|arg| (*arg).to_owned()));
-    assert_eq!(actual, with_setup, "{written}");
+    let mut expected = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected.extend(widened);
+    assert_eq!(through_check, expected);
 }
 
 #[test]
