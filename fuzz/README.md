@@ -29,10 +29,10 @@ mkdir -p target/fuzz-corpus/socket_frame
 cargo +nightly fuzz run socket_frame target/fuzz-corpus/socket_frame fuzz/corpus/socket_frame -- -max_total_time=60
 ```
 
-`sh scripts/check.sh fuzz [SECONDS] [TARGET...]` runs every target, or
-the named ones, for longer (ten minutes each by default) on scratch copies of
-their seeds. The bounded property tests in `tests/properties/` cover the same
-parsers inside the normal test run.
+For a longer local run, raise `-max_total_time` (seconds) and repeat the
+command for each target `cargo +nightly fuzz list` names. The bounded
+property tests in `tests/properties/` cover the same parsers inside the
+normal test run.
 
 libFuzzer writes the inputs it finds into the first directory, so name a
 scratch one first to keep the committed seeds as they are. A crash is written
