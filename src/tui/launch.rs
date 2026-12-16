@@ -3,21 +3,21 @@ use std::sync::mpsc;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
 
-use super::model::App;
+pub(crate) use super::model::SetupUpdate as Progress;
+use super::model::{App, SetupRunner};
 use super::onboarding::{Onboarding, Outcome, Phase};
 
 pub(crate) struct Session {
     pub(crate) app: App,
     card: Option<Onboarding>,
-    install: Option<mpsc::Receiver<Progress>>,
-    worker: Option<std::thread::JoinHandle<()>>,
+    install: Option<SetupRunner>,
     quitting: bool,
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+        if let Some(runner) = self.install.take() {
+            runner.join();
         }
     }
 }
@@ -26,12 +26,6 @@ pub(crate) enum Effect {
     Quit,
     Stay,
     Install,
-}
-
-pub(crate) enum Progress {
-    Saved(Vec<usize>),
-    Finished(Vec<(usize, u8)>, Option<String>),
-    Failed(String),
 }
 
 impl Session {
@@ -44,7 +38,6 @@ impl Session {
             app: App::workspace_live(live),
             card: (!ready).then(|| Onboarding::new(detected)),
             install: None,
-            worker: None,
             quitting: false,
         }
     }
@@ -53,40 +46,32 @@ impl Session {
         &mut self,
         work: impl FnOnce(mpsc::Sender<Progress>) + Send + 'static,
     ) {
-        let (tx, rx) = mpsc::channel();
-        match std::thread::Builder::new()
-            .name("langspan-tui-connect".into())
-            .spawn(move || work(tx))
-        {
-            Ok(worker) => {
-                self.install = Some(rx);
-                self.worker = Some(worker);
-            }
+        match SetupRunner::run(move |tx, _| work(tx)) {
+            Ok(runner) => self.install = Some(runner),
             Err(error) => self.install_failed(error.to_string()),
         }
     }
 
     fn poll_install(&mut self) {
-        while let Some(rx) = self.install.as_ref() {
-            match rx.try_recv() {
-                Ok(Progress::Saved(tools)) => {
-                    if let Some(card) = self.card.as_mut() {
-                        tools.into_iter().for_each(|tool| card.confirm(tool));
-                    }
-                }
-                Ok(Progress::Finished(steps, note)) => {
-                    self.install = None;
-                    self.installed(&steps, note);
-                }
-                Ok(Progress::Failed(message)) => {
-                    self.install = None;
-                    self.install_failed(message);
-                }
-                Err(mpsc::TryRecvError::Empty) => return,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.install = None;
-                    self.install_failed("Setup stopped before it finished.".to_owned());
-                }
+        let Some(runner) = self.install.clone() else {
+            return;
+        };
+        let (updates, disconnected) = runner.drain();
+        let mut ended = false;
+        for update in updates {
+            ended = matches!(update, Progress::Finished(..) | Progress::Failed(_));
+            if let Some(card) = self.card.as_mut() {
+                card.apply(update);
+            }
+            if ended {
+                break;
+            }
+        }
+        if ended || disconnected {
+            self.install = None;
+            runner.join();
+            if !ended {
+                self.install_failed("Setup stopped before it finished.".to_owned());
             }
         }
     }
@@ -168,6 +153,7 @@ impl Session {
         self.quitting && self.install.is_none()
     }
 
+    #[cfg(test)]
     pub(crate) fn installed(&mut self, steps: &[(usize, u8)], note: Option<String>) {
         if let Some(card) = self.card.as_mut() {
             card.finish(steps, note);
