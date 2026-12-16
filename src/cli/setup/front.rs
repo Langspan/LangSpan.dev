@@ -578,7 +578,9 @@ mod tests {
                 .unwrap();
             terminal.draw(|frame| session.render(frame)).unwrap();
             assert_bottom_prompt(&terminal);
-            assert_eq!(terminal.backend().buffer()[(0, 27)].symbol(), "e");
+            let buffer = terminal.backend().buffer();
+            let history_row = buffer.area.height - crate::tui::shell::LIVE_HEIGHT - 1;
+            assert_eq!(buffer[(0, history_row)].symbol(), "e");
         }
     }
 

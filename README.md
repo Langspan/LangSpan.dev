@@ -76,7 +76,7 @@ A swarm holds up to four agents. If setup needs attention, `langspan doctor` nam
 
 ## Follow the work in the terminal
 
-`langspan` is the one terminal interface. In 0.62.0, **1 Progress** shows who is working and what needs you; **2 Map** shows the files they share. In 0.63.0 (not yet released), it becomes one inline screen: type `/` for `/status`, `/why <agent>`, `/swarm <goal>`, `/stop`, `/connect` and `/doctor`. Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm). [Terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal)
+`langspan` opens the terminal interface. In 0.62.0, **1 Progress** shows who is working and what needs you; **2 Map** shows the files they share. In 0.63.0 (not yet released), it becomes one inline screen: type `/` for `/status`, `/why <agent>`, `/swarm <goal>`, `/stop`, `/connect`, `/doctor` and `/quit`. Answer permission prompts in the agent's own pane. Closing the terminal leaves the swarm running; `langspan swarm attach` [returns to it](docs/usage/start-a-swarm.md#return-to-a-swarm). [Terminal guide](docs/usage/the-live-dashboard.md#watch-from-a-terminal)
 
 ## What we've measured
 
