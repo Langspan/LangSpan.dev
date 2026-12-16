@@ -201,7 +201,44 @@ pub(crate) fn import_finding(
 
 #[cfg(test)]
 mod tests {
+    use super::super::user_install::{StatusLineChoice, status_line_command, toml_string};
     use super::imports;
+    use std::path::PathBuf;
+
+    fn on() -> (StatusLineChoice, String) {
+        let (executable, state_dir) = (PathBuf::from("/opt/langspan"), PathBuf::from("/s"));
+        let command = status_line_command(&executable, &state_dir);
+        let choice = StatusLineChoice::On {
+            executable,
+            state_dir,
+        };
+        (choice, command)
+    }
+
+    #[test]
+    fn an_inline_ui_table_is_left_as_it_is_with_a_note() {
+        let (choice, _) = on();
+        for config in ["ui = {}\n", "ui = { theme = \"dark\" }\n"] {
+            let (planned, note) = super::plan_status_line(Some(config), &choice).unwrap();
+            assert_eq!(planned, config);
+            assert!(note.is_some_and(|note| note.contains("Grok Build")));
+            assert!(toml::from_str::<toml::Table>(&planned).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_copy_of_the_block_inside_a_string_is_never_removed() {
+        let (on, command) = on();
+        let config = format!(
+            "note = \"\"\"\n[ui.status_line]\ntype = \"command\"\ncommand = {}\n[x]\n\"\"\"\n",
+            toml_string(&command)
+        );
+        let (off, _) = super::plan_status_line(Some(&config), &StatusLineChoice::Off).unwrap();
+        assert_eq!(off, config);
+        let (planned, _) = super::plan_status_line(Some(&config), &on).unwrap();
+        let (removed, _) = super::plan_status_line(Some(&planned), &StatusLineChoice::Off).unwrap();
+        assert_eq!(removed, config);
+    }
 
     #[test]
     fn empty_grok_claude_hooks_enabled_is_unset_per_config_reference_line_134() {
