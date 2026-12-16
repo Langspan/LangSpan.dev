@@ -26,6 +26,7 @@ struct Fixture {
     base: PathBuf,
     _daemon: support::Owned,
     calls: AtomicU64,
+    hook_spawn: std::sync::Mutex<()>,
     conflict_wait_ms: Option<u64>,
 }
 
@@ -68,6 +69,7 @@ impl Fixture {
             base,
             _daemon: daemon,
             calls: AtomicU64::new(0),
+            hook_spawn: std::sync::Mutex::new(()),
             conflict_wait_ms,
         };
         let root = fixture.work().to_string_lossy().into_owned();
@@ -104,6 +106,7 @@ impl Fixture {
             command.args(["--budget-ms", &budget.to_string()]);
         }
         let started = Instant::now();
+        let spawning = self.hook_spawn.lock().unwrap();
         let mut child = command.spawn().unwrap();
         child
             .stdin
@@ -111,6 +114,7 @@ impl Fixture {
             .unwrap()
             .write_all(event.to_string().as_bytes())
             .unwrap();
+        drop(spawning);
         let output = child.wait_with_output().unwrap();
         let elapsed = started.elapsed();
         let stderr = String::from_utf8(output.stderr).unwrap();
