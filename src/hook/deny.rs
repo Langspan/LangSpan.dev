@@ -336,7 +336,7 @@ fn overlap(
         })
         .collect();
     let mut text = format!("{path} {}", described.join(", "));
-    if let (Some(ours), Region::Lines { .. }) = (ours, &theirs.regions[0])
+    if let (Some(ours), Some(Region::Lines { .. })) = (ours, theirs.regions.first())
         && ours.digest != theirs.digest
     {
         text.push_str(" of another version of the file");
