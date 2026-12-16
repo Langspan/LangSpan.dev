@@ -1,12 +1,5 @@
-On 29 November 2026, Claude Code agents on one Mac worked on a function whose new signature only the changing agent knew. At 2 sessions and again at 5, the combined build passed before repair in {langspan_passed} trials with LangSpan. Each session had its own worktree. LangSpan sent the callers notices about the changed signature. LangSpan held no writes. With a separate clone per session, the build passed in {clones_passed}, and in {tasks_passed} when agents also had their peers' task descriptions.
+These figures come from dated studies of older builds, not the current release. Each sentence names its claim in [`docs/claims.json`](docs/claims.json), which recomputes the figure from the study's results.
 
-```mermaid
-flowchart LR
-    W["Separate clones"] -->|"merge late"| WF["{clones_passed} pass"]
-    T["Clones with peers' tasks"] -->|"merge late"| TF["{tasks_passed} pass"]
-    L["LangSpan, worktrees"] -->|"told of the changed call"| LP["{langspan_passed} pass"]
-```
+On 29 November 2026, at build `0c32b413`, Claude Code agents on one Mac worked on a function whose new signature only the changing agent knew. Each session had its own worktree; LangSpan sent the callers notices about the changed signature and held no writes. At 2 sessions and again at 5, the combined build passed before repair in {langspan_passed} trials with LangSpan (`k1-langspan-passes`). With a separate clone per session, it passed in {clones_passed}, and in {tasks_passed} when agents also had their peers' task descriptions (`k1-baselines-fail`). Across all {trials} trials, including repairs, LangSpan used {tokens_over_tasks} times the total tokens of clones with peer task descriptions and {tokens_over_clones} times those of plain clones (`k1-token-cost`). [Study and results](docs/evidence/k1-private-decision/README.md)
 
-*Figure 1. On 29 November 2026, the study ran {trials} trials at build `0c32b413`, five per setup at each session count. Including repairs, LangSpan used {tokens_over_tasks} times the total tokens of clones with peer task descriptions and {tokens_over_clones} times those of plain clones. [Study and results](docs/evidence/k1-private-decision/README.md).*
-
-On 30 November 2026, ten Claude Code sessions on one Mac worked on the same task in one shared checkout (build `7a7a57da`). Before repair, the combined build passed in {shared_langspan_passed} trials with LangSpan and {shared_passed} without it. LangSpan used {shared_tokens} times the tokens per accepted task, including repairs. [Ten-session study and results](docs/evidence/k1-shared-checkout-n10/README.md).
+On 30 November 2026, at build `7a7a57da`, ten Claude Code sessions on one Mac worked on the same task in one shared checkout. Before repair, the combined build passed in {shared_langspan_passed} trials with LangSpan and {shared_passed} without it; LangSpan used {shared_tokens} times the tokens per accepted task, including repairs (`k1-one-checkout`). [Ten-session study and results](docs/evidence/k1-shared-checkout-n10/README.md)

@@ -1,6 +1,6 @@
 # Product positioning
 
-The public messaging contract for LangSpan, updated 6 December 2026.
+The public messaging contract for LangSpan, updated 15 December 2026.
 Use it for the website, GitHub About descriptions, READMEs, organization profile,
 and public project references. The [mission](mission.md) owns the product hypothesis.
 [Implementation status](IMPLEMENTATION_STATUS.md), the published release, and
@@ -16,6 +16,9 @@ retained evidence determine which capabilities and outcomes can be claimed.
 - **Developer explanation:** Keep your existing coding agents, Git and CI. LangSpan links their work as they edit, checks the combined tree, and helps move accepted changes toward release.
 - **Investor analogy:** Air traffic control for AI coding agents. The analogy describes coordination, not production deployment.
 - **Short tagline:** The shipping layer for AI coding agents.
+- **Four-part story (owner-approved, decision D8):** One TUI; also fully headless; also a status bar in your own harness; all powered by WCP. MCP connects agents to tools; WCP connects agents to each other.
+
+The README opens with the problem (agents finish their parts, but the combined change isn't ready to land), says "one checkout" before any mention of worktrees, names WCP as the mechanism behind a refused conflicting write and a paused breaking change, then gives the four-part story and the recording, captioned "Product demo", including the beat where an agent pauses on a breaking change. "Works inside Claude Code" and "Powered by WCP" follow: plain English first, the protocol term second. The README lists only the hosts LangSpan supports (Claude Code, Codex, Grok Build and Antigravity); each host's caveats stay in `docs/hosts/`. Each README section of the story has an entry in [`claims.json`](claims.json) with a reproduce command (`readme-powered-by-wcp` and the headless and status-bar entries); the K1 re-baseline owns that file and registers the two story sentences. The README names no lead agent in 0.63.0. Each README sentence that quotes a benchmark figure names its `k1-*` claim id and the dated build it measured; it never presents those figures as the current build's. Where copy describes the status bar, name the setups that ship: Claude Code's status line and a shell prompt. The main terminal screens, onboarding and the status bar use plain English; Enter opens the detail drawer, which shows the protocol fields (such as `lease`, `handoff` and `SEMANTIC_CONFLICT`). The README, docs and website may say "powered by WCP". The [protocol page](wcp.md) points at the [v0.1 specification](../spec/wcp/v0.1/spec.md).
 
 **Shipping** means getting agent-produced changes integrated, checked, and ready to release. LangSpan is not a deployment provider, CI replacement, production runtime, or a guarantee that customers receive a feature sooner. Existing release automation and deployment systems finish delivery.
 

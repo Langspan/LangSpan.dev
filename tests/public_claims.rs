@@ -281,7 +281,6 @@ const HEADLESS_SENTENCES: &[&str] = &[
     "Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`.",
     "A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.",
     "Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).",
-    "Recorded terminal, scripted session: one agent waits for a file; another pauses on a breaking change, then both resume.",
 ];
 
 #[test]
@@ -341,6 +340,54 @@ fn readme_headless_sentences_have_claim_entries() {
             "docs/claims.json lacks an entry for {sentence}"
         );
     }
+}
+
+const STORY_SENTENCES: &[&str] = &[
+    "[One TUI](#follow-the-work-in-the-terminal); also [fully headless](#run-it-headless); also [a status bar in your own harness](#a-status-bar-in-your-harness); all powered by [WCP](docs/wcp.md).",
+    "MCP connects agents to tools; WCP connects agents to each other.",
+];
+
+#[test]
+fn readme_opens_with_the_four_part_story() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let readme = std::fs::read_to_string(root.join("README.md")).unwrap();
+    let opening = readme.split_once("\n## ").unwrap().0;
+    for sentence in STORY_SENTENCES {
+        assert!(
+            opening.contains(sentence),
+            "README opening lacks {sentence}"
+        );
+        assert!(
+            refusals("README.md", sentence).is_empty(),
+            "public claims refuse {sentence}"
+        );
+    }
+    for anchor in [
+        "#follow-the-work-in-the-terminal",
+        "#run-it-headless",
+        "#a-status-bar-in-your-harness",
+    ] {
+        let heading = anchor.trim_start_matches('#').replace('-', " ");
+        assert!(
+            readme.lines().any(|line| line
+                .strip_prefix("## ")
+                .is_some_and(|title| title.to_lowercase() == heading)),
+            "README has no section for {anchor}"
+        );
+    }
+    let recording = opening.find("docs/assets/recordings/story.gif");
+    for sentence in STORY_SENTENCES {
+        let story = opening.find(sentence).unwrap();
+        assert!(
+            recording.is_some_and(|at| story < at),
+            "{sentence} precedes the recording in the README opening"
+        );
+    }
+    let protocol = std::fs::read_to_string(root.join("docs/wcp.md")).unwrap();
+    assert!(
+        protocol.contains("(../spec/wcp/v0.1/spec.md)"),
+        "docs/wcp.md does not point at spec/wcp/v0.1"
+    );
 }
 
 #[test]
