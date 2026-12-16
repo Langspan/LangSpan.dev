@@ -267,7 +267,7 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "unreadable panic".to_owned())
 }
 
-fn reap_stalled_client(tail: &str, step: &str) {
+fn reap_stalled_client(head: &str, tail: &str, step: &str) {
     let base = support::scratch_dir("lss");
     let leader_path = base.join("leader");
     let grandchild_path = base.join("grandchild");
@@ -275,7 +275,7 @@ fn reap_stalled_client(tail: &str, step: &str) {
     support::write_executable(
         &script,
         format!(
-            "#!/bin/sh\necho $$ > {}\nsleep 30 &\necho $! > {}\n{tail}\n",
+            "#!/bin/sh\n{head}echo $$ > {}\nsleep 30 &\necho $! > {}\n{tail}\n",
             leader_path.display(),
             grandchild_path.display(),
         ),
@@ -314,6 +314,7 @@ fn reap_stalled_client(tail: &str, step: &str) {
         },
     );
     let _stop = StopGroup(leader);
+    let writer = StopGroup(grandchild);
     match rx.recv_timeout(std::time::Duration::from_secs(12)) {
         Ok(Err(payload)) => {
             let text = panic_text(payload.as_ref());
@@ -324,6 +325,9 @@ fn reap_stalled_client(tail: &str, step: &str) {
         Err(_) => panic!("a stalled client ignored its deadline"),
     }
     support::process_gone(leader);
+    if !head.is_empty() {
+        drop(writer);
+    }
     support::process_gone(grandchild);
 }
 
@@ -354,10 +358,31 @@ fn cleanup_after_a_failed_walk_returns_when_tmux_stops_answering() {
 
 #[test]
 fn a_stalled_step_client_is_reaped_and_names_the_step() {
-    reap_stalled_client("wait", "capture-pane");
+    reap_stalled_client("", "wait", "capture-pane");
 }
 
 #[test]
 fn a_leader_that_exits_first_is_reaped_with_its_writer() {
-    reap_stalled_client("exit 0", "collect-output");
+    reap_stalled_client("", "exit 0", "collect-output");
+}
+
+#[test]
+fn a_writer_in_its_own_group_cannot_hold_a_step_past_its_deadline() {
+    reap_stalled_client("set -m\n", "exit 0", "collect-output");
+}
+
+#[test]
+fn a_stalled_tmux_version_probe_names_its_step() {
+    let stub = support::scratch_dir("lsv").join("tmux");
+    support::write_executable(&stub, "#!/bin/sh\nsleep 30\n");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let caught = std::panic::catch_unwind(|| tmux_supported(&stub));
+        let _ = tx.send(caught.map_err(|payload| panic_text(payload.as_ref())));
+    });
+    match rx.recv_timeout(Duration::from_secs(12)) {
+        Ok(Err(text)) => assert!(text.contains("tmux -V stalled"), "{text}"),
+        Ok(Ok(found)) => panic!("a stalled tmux -V returned {found}"),
+        Err(_) => panic!("the tmux version probe ignored its deadline"),
+    }
 }

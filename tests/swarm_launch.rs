@@ -62,7 +62,11 @@ use std::{
 
 /// tmux 3.2 or later; skipped without it unless `LANGSPAN_REQUIRE_TOOLS=1`.
 fn require_tmux() -> bool {
-    let found = Process::new("tmux")
+    tmux_supported(Path::new("tmux"))
+}
+
+fn tmux_supported(tmux: &Path) -> bool {
+    let found = Process::new(tmux)
         .arg("-V")
         .output()
         .ok()
