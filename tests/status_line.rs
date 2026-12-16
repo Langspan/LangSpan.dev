@@ -317,7 +317,10 @@ fn with_no_coordinator_it_prints_the_unavailable_line_within_its_deadline() {
 
     let state = base.join("state");
     let (output, took) = status_line(&state, &[], Some(&input));
-    assert_eq!(text(&output), "◆ langspan  paused · run langspan to restart");
+    assert_eq!(
+        text(&output),
+        "◆ langspan  paused · run langspan to restart"
+    );
     assert!(took < Duration::from_secs(2), "{took:?}");
     assert!(
         !state.exists(),
@@ -334,7 +337,10 @@ fn with_no_coordinator_it_prints_the_unavailable_line_within_its_deadline() {
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
     let before = listing(&state);
     let (output, took) = status_line(&state, &["--deadline-ms", "200"], Some(&input));
-    assert_eq!(text(&output), "◆ langspan  paused · run langspan to restart");
+    assert_eq!(
+        text(&output),
+        "◆ langspan  paused · run langspan to restart"
+    );
     assert!(took < Duration::from_secs(2), "{took:?}");
     assert_eq!(listing(&state), before);
     drop(listener);
@@ -431,7 +437,10 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
         .stdin(Stdio::null())
         .output()
         .unwrap();
-    assert_eq!(text(&output), "◆ langspan  paused · run langspan to restart");
+    assert_eq!(
+        text(&output),
+        "◆ langspan  paused · run langspan to restart"
+    );
     home.langspan(&["install", "--apply"]);
     assert_eq!(home.read()["statusLine"], settings["statusLine"]);
     home.langspan(&["uninstall", "--apply"]);
