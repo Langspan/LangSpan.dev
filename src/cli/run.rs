@@ -151,6 +151,26 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
     if let Some(code) = entry(&input)? {
         return Ok(code);
     }
+    let parsed = parse_options(input)?;
+    let action = match parsed.args.first().map(String::as_str) {
+        Some("commit") if parsed.options.contains_key("--mine") => Some("commit --mine"),
+        Some("land") => Some("land"),
+        _ => None,
+    };
+    let json = parsed.json;
+    match run_parsed(parsed).await {
+        Err(error)
+            if let Some(action) = action
+                && !json =>
+        {
+            crate::log_line(&format_args!("langspan {action}: {error}"));
+            Ok(1)
+        }
+        other => other,
+    }
+}
+
+async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     let ParsedOptions {
         args,
         command,
@@ -159,7 +179,7 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         tags,
         json,
         apply,
-    } = parse_options(input)?;
+    } = parsed;
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let before_command = &words[..words.len() - command.len()];
     let flags = flags_of(&words, before_command);
