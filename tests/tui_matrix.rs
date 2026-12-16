@@ -500,6 +500,61 @@ mod story {
         daemon.stop();
     }
 
+    #[test]
+    fn ignored_edits_and_a_landing_hold_do_not_become_file_waits() {
+        use langspan_core::{Command as RequestCommand, Outcome, RefusalKind, Request};
+        let base = support::socket_fits(support::scratch_dir("why-holds"));
+        let home = base.join("home");
+        let repo = base.join("repo");
+        fs_setup(&home, &repo);
+        std::fs::write(repo.join(".gitignore"), "src/theme.css\n").unwrap();
+        let state = home.join(".local/state/langspan");
+        let mut daemon = daemon(&home, &state);
+        let story = Story { state: state.clone(), repo: repo.canonicalize().unwrap() };
+        story.claude("UserPromptSubmit", "", "start");
+        let mut terminal = Tui::open(&tui(&home, &repo));
+        terminal.until(READY);
+        let request = |id, command| {
+            let response = langspan::ipc::client::call(&state, &Request::new(id, command)).unwrap();
+            assert!(!matches!(response.outcome, Outcome::Error { .. }), "{response:?}");
+        };
+        let sid = "f1e66ebf".to_owned();
+        request("dotless", RequestCommand::SessionRegister {
+            session_id: sid, workspace_id: "w1".into(), parent: None, headless: false,
+        });
+        assert_eq!(story.codex("PreToolUse", "ignored"), "admitted");
+        assert_eq!(story.claude("PreToolUse", "Write", "ignored-conflict"), "denied");
+        let queue = state.join("land-queue");
+        std::fs::create_dir_all(&queue).unwrap();
+        let entry = queue.join("waiting.json");
+        std::fs::write(&entry, serde_json::to_vec(&serde_json::json!({
+            "submitted_workspace": "w1", "session": "claude-code.f1e66ebf-1c2d-4e5f-8a9b-0c1d2e3f4a5b",
+            "commits": ["a"], "queued_ms": 1
+        })).unwrap()).unwrap();
+        request("landing", RequestCommand::RecordRefusal {
+            session_id: "claude-code.f1e66ebf-1c2d-4e5f-8a9b-0c1d2e3f4a5b".into(), kind: RefusalKind::LandingHeld, paths: vec!["src/other.css".into()],
+            peer_session_id: None, renamed: vec![],
+        });
+        terminal.until("landing is held: the integration branch is red");
+        assert_eq!(story.codex("PostToolUse", "ignored"), "observed");
+        assert_eq!(story.claude_file("PreToolUse", "Write", "visible", "src/other.css"), "admitted");
+        terminal.until("Claude Code working on src/other.css");
+        let (rows, _) = terminal.answer("/why Claude Code", "landing is waiting for the integration checks to pass.");
+        assert!((1..=3).contains(&rows));
+        std::fs::remove_file(entry).unwrap();
+        let mut reopened = Tui::open(&tui(&home, &repo));
+        reopened.until(READY);
+        reopened.answer("/why Claude Code", "Claude Code isn't waiting.");
+        reopened.quit();
+        let shown = terminal.quit();
+        assert!(shown.contains("agent joined") || shown.contains("An agent joined"), "{shown}");
+        assert!(!shown.contains("f1e66ebf"), "{shown}");
+        assert!(!shown.contains("⏺ Codex working on"), "{shown}");
+        assert!(!shown.contains("⏺ Claude Code is waiting"), "{shown}");
+        assert!(!shown.contains("resumed on src/other.css"), "{shown}");
+        daemon.stop();
+    }
+
     fn fs_setup(home: &Path, repo: &Path) {
         std::fs::create_dir_all(home.join(".claude")).unwrap();
         std::fs::write(
