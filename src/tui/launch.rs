@@ -1,17 +1,32 @@
+use std::collections::BTreeSet;
 use std::sync::mpsc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use langspan_core::DashboardEvent;
 use ratatui::Frame;
+use ratatui::text::Line;
+use ratatui::widgets::Paragraph;
 
 pub(crate) use super::model::SetupUpdate as Progress;
-use super::model::{App, SetupRunner};
-use super::onboarding::{Onboarding, Outcome, Phase};
+use super::model::{App, SetupRunner, State};
+use super::onboarding::{Onboarding, Outcome, Phase, TOOLS, joined};
+use super::shell::{self, COMMANDS, Item, Tone, View};
+use super::slash::{self, Run, Slash};
 
 pub(crate) struct Session {
     pub(crate) app: App,
     card: Option<Onboarding>,
+    choosing: bool,
     install: Option<SetupRunner>,
+    output: Vec<String>,
     quitting: bool,
+    pub(crate) input: String,
+    help: bool,
+    items: Vec<Item>,
+    pending: Vec<mpsc::Receiver<Item>>,
+    run: Option<Run>,
+    asked: BTreeSet<String>,
+    noticed: Option<String>,
 }
 
 impl Drop for Session {
@@ -34,19 +49,42 @@ impl Session {
         detected: [bool; 5],
         ready: bool,
     ) -> Self {
-        Self {
+        let mut session = Self {
             app: App::workspace_live(live),
             card: (!ready).then(|| Onboarding::new(detected)),
+            choosing: false,
             install: None,
+            output: Vec::new(),
             quitting: false,
-        }
+            input: String::new(),
+            help: false,
+            items: Vec::new(),
+            pending: Vec::new(),
+            run: None,
+            asked: BTreeSet::new(),
+            noticed: None,
+        };
+        session.observe();
+        session
+    }
+
+    pub(crate) fn with_app(app: App) -> Self {
+        let mut session = Self::open(None, [false; 5], true);
+        session.app = app;
+        session.observe();
+        session
+    }
+
+    pub(crate) fn with_runner(mut self, run: Run) -> Self {
+        self.run = Some(run);
+        self
     }
 
     pub(crate) fn begin_install(
         &mut self,
         work: impl FnOnce(mpsc::Sender<Progress>) + Send + 'static,
     ) {
-        match SetupRunner::run(move |tx, _| work(tx)) {
+        match SetupRunner::run(work) {
             Ok(runner) => self.install = Some(runner),
             Err(error) => self.install_failed(error.to_string()),
         }
@@ -60,11 +98,17 @@ impl Session {
         let mut ended = false;
         for update in updates {
             ended = matches!(update, Progress::Finished(..) | Progress::Failed(_));
-            if matches!(update, Progress::Finished(..)) {
-                self.app.refresh_hosts();
-            }
-            if let Some(card) = self.card.as_mut() {
-                card.apply(update);
+            match update {
+                Progress::Output(lines) => self.output.extend(lines),
+                Progress::Finished(steps, note) => {
+                    self.app.refresh_hosts();
+                    self.installed(&steps, note);
+                }
+                update => {
+                    if let Some(card) = self.card.as_mut() {
+                        card.apply(update);
+                    }
+                }
             }
             if ended {
                 break;
@@ -84,77 +128,214 @@ impl Session {
         home: &crate::install::user_install::detect::UserHome,
         state_dir: &std::path::Path,
     ) -> Self {
-        self.app.connected = super::model::detect_hosts(home, state_dir).connected;
-        self.app.wiring.setup_target = Some(super::model::SetupTarget::for_home(home, state_dir));
+        self.app = std::mem::take(&mut self.app).with_home(home, state_dir);
         self
     }
 
     pub(crate) fn tick(&mut self) {
         self.poll_install();
         self.app.on_tick();
-        if self.app.motion.animate
-            && let Some(setup) = self.card.as_mut()
-        {
-            setup.on_tick();
+        self.items.append(&mut self.app.said);
+        let mut done = Vec::new();
+        self.pending.retain(|rx| match rx.try_recv() {
+            Ok(item) => {
+                done.push(item);
+                false
+            }
+            Err(mpsc::TryRecvError::Empty) => true,
+            Err(mpsc::TryRecvError::Disconnected) => false,
+        });
+        self.items.extend(done);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn settle(&mut self) {
+        for rx in std::mem::take(&mut self.pending) {
+            if let Ok(item) = rx.recv() {
+                self.items.push(item);
+            }
         }
+        self.tick();
+    }
+
+    pub(crate) fn set_live(
+        &mut self,
+        live: Option<(langspan_core::StateSummary, Vec<super::model::Worker>)>,
+    ) {
+        self.app.set_live(live);
+        self.observe();
+    }
+
+    fn observe(&mut self) {
+        let notice = self.app.data().notice.clone();
+        if notice != self.noticed {
+            if let Some((head, rest)) = notice.as_deref().and_then(|text| text.split_once(": ")) {
+                self.items.push(Item::new(Tone::Warn, head).detail(rest));
+            }
+            self.noticed = notice;
+        }
+        let workers = &self.app.data().workers;
+        let labels = shell::labels(workers);
+        let mut holding = BTreeSet::new();
+        for (worker, label) in workers.iter().zip(labels) {
+            if worker.state != State::Hold {
+                continue;
+            }
+            holding.insert(worker.session.clone());
+            if !self.asked.contains(&worker.session) {
+                self.items.push(slash::needs_you(&label));
+            }
+        }
+        self.asked = holding;
+    }
+
+    pub(crate) fn feed(&mut self, events: &[DashboardEvent]) {
+        let workers = &self.app.data().workers;
+        let items: Vec<Item> = events
+            .iter()
+            .filter_map(|event| slash::event_item(event, workers))
+            .collect();
+        self.items.extend(items);
+    }
+
+    pub(crate) fn scrollback(&mut self, columns: u16) -> Vec<Line<'static>> {
+        let palette = self.app.palette;
+        std::mem::take(&mut self.items)
+            .iter()
+            .flat_map(|item| shell::item_lines(item, columns, palette))
+            .collect()
+    }
+
+    pub(crate) fn live_lines(&self, columns: u16) -> Vec<Line<'static>> {
+        let view = View {
+            app: &self.app,
+            input: &self.input,
+            help: self.help,
+            setup: self.card.as_ref().map(|card| (card, self.choosing)),
+        };
+        shell::live_lines(&view, columns)
     }
 
     pub(crate) fn render(&self, frame: &mut Frame) {
-        let palette = self.app.palette;
         let area = frame.area();
-        let (width, height) = super::shell::MIN_SIZE;
-        match self.card.as_ref() {
-            Some(card) if area.width >= width && area.height >= height => {
-                super::onboarding::render(frame, card, palette)
-            }
-            _ => super::shell::render(frame, &self.app),
-        }
+        frame.render_widget(Paragraph::new(self.live_lines(area.width)), area);
     }
 
     pub(crate) fn chosen_tools(&self) -> Vec<usize> {
         self.card
             .as_ref()
-            .map(|card| {
-                card.tools
-                    .iter()
-                    .filter(|(_, on)| *on)
-                    .map(|(tool, _)| *tool)
-                    .collect()
-            })
+            .map(Onboarding::chosen_ids)
             .unwrap_or_default()
     }
 
     pub(crate) fn key(&mut self, key: KeyEvent) -> Effect {
-        if (key.code == KeyCode::Char('q') && self.app.new_swarm.is_none())
-            || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
-        {
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             return if self.quit() {
                 Effect::Quit
             } else {
                 Effect::Stay
             };
         }
-        if self.install.is_some() && key.code == KeyCode::Esc {
+        if self.install.is_some() {
             return Effect::Stay;
         }
+        if self.card.is_some() {
+            return self.setup_key(key.code);
+        }
+        self.prompt_key(key.code);
+        Effect::Stay
+    }
+
+    fn setup_key(&mut self, code: KeyCode) -> Effect {
         let Some(card) = self.card.as_mut() else {
-            return if self.app.handle_key(key.code) {
-                Effect::Quit
-            } else {
-                Effect::Stay
-            };
+            return Effect::Stay;
+        };
+        let code = match (self.choosing, code) {
+            (false, KeyCode::Char('1')) => KeyCode::Enter,
+            (false, KeyCode::Char('2')) => {
+                self.choosing = true;
+                return Effect::Stay;
+            }
+            (false, KeyCode::Char('3')) => KeyCode::Esc,
+            (false, KeyCode::Up | KeyCode::Down | KeyCode::Char(' ')) => return Effect::Stay,
+            (_, code) => code,
         };
         let was_approve = card.phase == Phase::Approve;
-        let outcome = card.key(key.code);
-        let connecting = card.phase == Phase::Connecting;
+        let outcome = card.key(code);
         if matches!(outcome, Outcome::Skip | Outcome::Open) {
             self.card = None;
+            self.choosing = false;
             return Effect::Stay;
         }
-        if was_approve && connecting && key.code == KeyCode::Enter {
+        if was_approve && card.phase == Phase::Connecting {
             return Effect::Install;
         }
         Effect::Stay
+    }
+
+    fn prompt_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Char('?') if self.input.is_empty() => self.help = !self.help,
+            KeyCode::Char(typed) => {
+                self.help = false;
+                self.input.push(typed);
+            }
+            KeyCode::Backspace => {
+                self.input.pop();
+            }
+            KeyCode::Esc => {
+                self.input.clear();
+                self.help = false;
+            }
+            KeyCode::Tab => {
+                if let Some((name, _)) = COMMANDS.iter().find(|(name, _)| {
+                    !self.input.is_empty()
+                        && !self.input.contains(' ')
+                        && name.starts_with(self.input.as_str())
+                }) {
+                    self.input = format!("{name} ");
+                }
+            }
+            KeyCode::Enter => self.submit(),
+            _ => {}
+        }
+    }
+
+    fn submit(&mut self) {
+        let input = std::mem::take(&mut self.input);
+        self.help = false;
+        let Some(slash) = slash::parse(&input, &self.app.data().workers) else {
+            return;
+        };
+        if input.trim().starts_with('/') {
+            self.items.push(Item::new(Tone::Echo, input.trim()));
+        }
+        match slash {
+            Slash::Say(item) => self.items.push(item),
+            Slash::Swarm(goal) => {
+                self.app.start_swarm(&goal);
+                self.items.append(&mut self.app.said);
+            }
+            Slash::Run(args) => self.spawn(args),
+        }
+    }
+
+    fn spawn(&mut self, args: Vec<String>) {
+        let Some(run) = self.run.clone() else {
+            self.items
+                .push(Item::new(Tone::Bad, "Commands are not available here"));
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        let started = std::thread::Builder::new()
+            .name("langspan-tui-command".into())
+            .spawn(move || {
+                let _ = tx.send(run(&args));
+            });
+        match started {
+            Ok(_) => self.pending.push(rx),
+            Err(error) => self.items.push(Item::new(Tone::Bad, error.to_string())),
+        }
     }
 
     pub(crate) fn quit(&mut self) -> bool {
@@ -166,43 +347,34 @@ impl Session {
         self.quitting && self.install.is_none()
     }
 
-    #[cfg(test)]
     pub(crate) fn installed(&mut self, steps: &[(usize, u8)], note: Option<String>) {
-        if let Some(card) = self.card.as_mut() {
-            card.finish(steps, note);
+        let Some(mut card) = self.card.take() else {
+            return;
+        };
+        card.finish(steps, note);
+        self.choosing = false;
+        let ready: Vec<&str> = steps
+            .iter()
+            .filter(|(_, step)| *step > 0)
+            .filter_map(|(tool, _)| TOOLS.get(*tool).map(|t| t.0))
+            .collect();
+        let mut item = match ready.is_empty() {
+            true => Item::new(Tone::Bad, "Nothing was connected"),
+            false => Item::new(Tone::Good, format!("Connected {}", joined(ready))),
+        };
+        for row in std::mem::take(&mut self.output) {
+            item = item.detail(row);
         }
+        if let Some(fault) = card.fault {
+            item = item.detail(fault);
+        }
+        self.items.push(item);
     }
 
     pub(crate) fn install_failed(&mut self, message: String) {
+        self.output.clear();
         if let Some(card) = self.card.as_mut() {
             card.fail(message);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-
-    fn press(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::empty())
-    }
-
-    #[test]
-    fn navigation_does_not_advance_the_tick() {
-        let mut session = super::Session::open(None, [false; 5], true);
-        session.app.motion = crate::tui::Motion::live();
-        let before = session.app.motion.tick;
-        assert!(matches!(
-            session.key(press(KeyCode::Down)),
-            super::Effect::Stay
-        ));
-        assert!(matches!(
-            session.key(press(KeyCode::Char('2'))),
-            super::Effect::Stay
-        ));
-        assert_eq!(session.app.motion.tick, before);
-        session.tick();
-        assert_eq!(session.app.motion.tick, before.saturating_add(1));
     }
 }

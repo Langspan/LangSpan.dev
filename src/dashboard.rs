@@ -142,7 +142,11 @@ fn drop_paths(
     }
 }
 
-fn read_events(state_dir: &Path, after: u64, limit: u32) -> Result<DashboardEvents, crate::Error> {
+pub(crate) fn read_events(
+    state_dir: &Path,
+    after: u64,
+    limit: u32,
+) -> Result<DashboardEvents, crate::Error> {
     match ask_coordinator(state_dir, Command::Events { after, limit })? {
         Outcome::Events { events } => Ok(feed_page(after, &events)),
         _ => Err(unexpected_outcome("events").into()),

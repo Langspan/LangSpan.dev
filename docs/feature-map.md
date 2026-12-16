@@ -407,13 +407,13 @@ See what every agent is doing now, what needs you, and inspect any of it.
 
 ### Workspace
 
-`workspace`: One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.
+`workspace`: An inline front door for this checkout: events print to scrollback, one agents row, a prompt box with slash commands and a status line, with onboarding when nothing is set up.
 
 - **Status:** released
-- **Where you meet it:** `langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0), onboarding when nothing is set up, 1 Progress and 2 Map
-- **Code:** `src/tui.rs`, `src/tui/launch.rs`, `src/tui/onboarding.rs`, `src/tui/shell.rs`, `src/cli/setup/front.rs`, `src/cli/run.rs`
+- **Where you meet it:** `langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0), onboarding when nothing is set up, type / for commands
+- **Code:** `src/tui.rs`, `src/tui/launch.rs`, `src/tui/onboarding.rs`, `src/tui/shell.rs`, `src/tui/slash.rs`, `src/cli/setup/front.rs`, `src/cli/run.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
-- **Tests:** `tests/live_terminal.rs`
+- **Tests:** `tests/live_terminal.rs`, `tests/tui_matrix.rs`
 - **Verify:** cargo nextest run -p langspan --test live_terminal -E 'test(bare_langspan_opens_onboarding)'
 
 ### Web dashboard

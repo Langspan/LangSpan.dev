@@ -429,13 +429,13 @@
           "id": "workspace",
           "name": "Workspace",
           "status": "released",
-          "summary": "One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.",
-          "where": ["`langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0)", "onboarding when nothing is set up", "1 Progress and 2 Map"],
+          "summary": "An inline front door for this checkout: events print to scrollback, one agents row, a prompt box with slash commands and a status line, with onboarding when nothing is set up.",
+          "where": ["`langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0)", "onboarding when nothing is set up", "type / for commands"],
           "commands": ["live"],
-          "workspace_views": ["Progress", "Map"],
-          "modules": ["src/tui.rs", "src/tui/launch.rs", "src/tui/onboarding.rs", "src/tui/shell.rs", "src/cli/setup/front.rs", "src/cli/run.rs"],
+          "slash_commands": ["/why", "/swarm", "/status", "/stop", "/connect", "/doctor"],
+          "modules": ["src/tui.rs", "src/tui/launch.rs", "src/tui/onboarding.rs", "src/tui/shell.rs", "src/tui/slash.rs", "src/cli/setup/front.rs", "src/cli/run.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
-          "tests": ["tests/live_terminal.rs"],
+          "tests": ["tests/live_terminal.rs", "tests/tui_matrix.rs"],
           "verify": "cargo nextest run -p langspan --test live_terminal -E 'test(bare_langspan_opens_onboarding)'"
         },
         {
