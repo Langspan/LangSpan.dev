@@ -1781,6 +1781,19 @@ fn decided(code: &str, dry_runs: &str) -> (String, String) {
     (code.to_owned(), dry_runs.to_owned())
 }
 
+fn changes_value(written: &str, key: &str) -> String {
+    written
+        .lines()
+        .find_map(|line| line.strip_prefix(&format!("{key}=")))
+        .unwrap_or_else(|| panic!("no {key} in {written:?}"))
+        .to_owned()
+}
+
+fn pull_request_output(repo: &Repo) -> String {
+    let _ = repo.decide("pull_request", "", "");
+    fs::read_to_string(repo.0.with_extension("github-output")).unwrap()
+}
+
 #[test]
 fn a_merge_group_decides_from_its_base_not_only_head_parent() {
     let repo = Repo::new();
@@ -1859,6 +1872,213 @@ fn a_pull_request_still_decides_from_head_parent() {
         repo.decide("pull_request", "", &head),
         decided("false", "skip")
     );
+}
+
+#[test]
+fn a_diff_touching_task_skills_selects_the_setup_binary() {
+    for path in [
+        "src/cli/task_skills.rs",
+        "src/cli/task_skills/wcp.md",
+        "src/skill.md",
+        "src/cli/skill.rs",
+        "src/cli/setup/plan.rs",
+    ] {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        repo.commit(path);
+        let written = pull_request_output(&repo);
+        let filter = changes_value(&written, "select_filter");
+        let targets = changes_value(&written, "select_targets");
+        assert_eq!(changes_value(&written, "code"), "true", "{path}: {written}");
+        assert_eq!(
+            changes_value(&written, "select_mode"),
+            "selected",
+            "{path}: {written}"
+        );
+        assert!(
+            filter.contains("binary_id(langspan::setup)"),
+            "{path}: {filter}"
+        );
+        assert!(filter.contains("kind(lib)"), "{path}: {filter}");
+        assert!(filter.contains("slow_"), "{path}: {filter}");
+        assert!(targets.contains("--test setup"), "{path}: {targets}");
+    }
+    let repo = Repo::new();
+    repo.commit("README.md");
+    fs::create_dir_all(repo.0.join("src")).unwrap();
+    fs::write(repo.0.join("src/mcp.rs"), "fn mcp() {}\n").unwrap();
+    repo.commit("src/cli/task_skills.rs");
+    let written = pull_request_output(&repo);
+    let filter = changes_value(&written, "select_filter");
+    assert_eq!(
+        changes_value(&written, "select_mode"),
+        "selected",
+        "{written}"
+    );
+    assert!(filter.contains("binary_id(langspan::setup)"), "{filter}");
+    assert!(filter.contains("kind(lib)"), "{filter}");
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/mcp.rs");
+    let written = pull_request_output(&repo);
+    assert_eq!(changes_value(&written, "select_mode"), "full", "{written}");
+    assert!(
+        !changes_value(&written, "select_filter").contains("langspan::setup"),
+        "{written}"
+    );
+}
+
+fn ci_fast_default_filter() -> String {
+    let fast = profile(&read(".config/nextest.toml"), "ci-fast");
+    let marker = "default-filter = \"\"\"\n";
+    let start = fast
+        .find(marker)
+        .expect("ci-fast profile lacks multiline default-filter")
+        + marker.len();
+    let end = fast[start..]
+        .find("\n\"\"\"")
+        .expect("ci-fast default-filter lacks closing quotes")
+        + start;
+    fast[start..end]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn check_sh_fast_args(name: &str, env: &[(&str, &str)]) -> Vec<String> {
+    let dir = temp_dir(name);
+    let policy = dir.join("policy");
+    let policy_scripts = policy.join("scripts");
+    fs::create_dir_all(&policy_scripts).unwrap();
+    let log = dir.join("args.log");
+    support::write_executable(
+        policy_scripts.join("test-foreign-home.sh"),
+        format!(
+            "#!/bin/sh\nprintf 'NEXTEST_PROFILE=%s\\n' \"${{NEXTEST_PROFILE:-}}\" > '{}'\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> '{}'; done\n",
+            log.display(),
+            log.display(),
+        ),
+    );
+    support::write_executable(
+        policy_scripts.join("ci-fast-targets.sh"),
+        format!(
+            "#!/bin/sh\nexec sh '{}'\n",
+            root().join("scripts/ci-fast-targets.sh").display(),
+        ),
+    );
+    let out = Command::new("sh")
+        .arg(root().join("scripts/check.sh"))
+        .current_dir(root())
+        .env("CARGO_TARGET_DIR", dir.join("no-target"))
+        .env("LANGSPAN_GATE_POLICY", &policy)
+        .env("LANGSPAN_CHECK_LANE", "fast")
+        .env("LANGSPAN_CHECK_PORTABLE", "false")
+        .env("LANGSPAN_CHECK_LINT", "false")
+        .env_remove("NEXTEST_PROFILE")
+        .env_remove("LANGSPAN_SELECT_MODE")
+        .env_remove("LANGSPAN_SELECT_TARGETS")
+        .env_remove("LANGSPAN_SELECT_FILTER")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    let recorded = fs::read_to_string(&log).unwrap_or_default();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success(),
+        "check.sh fast lane failed with status {:?}",
+        out.status.code()
+    );
+    recorded.lines().map(str::to_owned).collect()
+}
+
+#[test]
+fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
+    let default_filter = ci_fast_default_filter();
+    assert!(
+        !default_filter.contains("binary_id(langspan::setup)"),
+        "{default_filter}"
+    );
+    assert!(
+        read("tests/setup.rs").contains("fn setup_verbose_shows_each_file_once_in_full("),
+        "tests/setup.rs no longer defines setup_verbose_shows_each_file_once_in_full"
+    );
+
+    let fast_targets_out = Command::new("sh")
+        .arg("scripts/ci-fast-targets.sh")
+        .current_dir(root())
+        .output()
+        .unwrap();
+    assert!(fast_targets_out.status.success(), "{fast_targets_out:?}");
+    let fast_targets: Vec<String> = String::from_utf8(fast_targets_out.stdout)
+        .unwrap()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    assert!(!fast_targets.iter().any(|arg| arg == "setup"));
+
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/cli/task_skills.rs");
+    let written = pull_request_output(&repo);
+    let mode = changes_value(&written, "select_mode");
+    let targets = changes_value(&written, "select_targets");
+    let filter = changes_value(&written, "select_filter");
+    assert_eq!(mode, "selected", "{written}");
+
+    let expected_targets: Vec<String> = fast_targets
+        .iter()
+        .cloned()
+        .chain(["--test".to_owned(), "setup".to_owned()])
+        .collect();
+    let actual_targets: Vec<String> = targets.split_whitespace().map(str::to_owned).collect();
+    assert_eq!(actual_targets, expected_targets);
+
+    let expected_filter =
+        default_filter.replacen(") - test(", " | binary_id(langspan::setup)) - test(", 1);
+    let normalized_filter = filter.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(normalized_filter, expected_filter);
+    assert!(normalized_filter.contains("- test(/(^|::)slow_/)"));
+
+    let widened = check_sh_fast_args(
+        "check-fast-setup",
+        &[
+            ("LANGSPAN_SELECT_MODE", &mode),
+            ("LANGSPAN_SELECT_TARGETS", &targets),
+            ("LANGSPAN_SELECT_FILTER", &filter),
+        ],
+    );
+    let mut expected_widened = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected_widened.extend(expected_targets);
+    expected_widened.extend([
+        "--ignore-default-filter".to_owned(),
+        "-E".to_owned(),
+        filter.clone(),
+    ]);
+    assert_eq!(widened, expected_widened);
+
+    let narrow = check_sh_fast_args(
+        "check-fast-narrow",
+        &[
+            ("LANGSPAN_SELECT_MODE", "selected"),
+            ("LANGSPAN_SELECT_TARGETS", "--test claims"),
+            ("LANGSPAN_SELECT_FILTER", "binary_id(langspan::claims)"),
+        ],
+    );
+    assert_eq!(
+        narrow,
+        vec![
+            "NEXTEST_PROFILE=ci-fast",
+            "--test",
+            "claims",
+            "-E",
+            "binary_id(langspan::claims)",
+        ]
+    );
+
+    let full = check_sh_fast_args("check-fast-full", &[("LANGSPAN_SELECT_MODE", "full")]);
+    let mut expected_full = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected_full.extend(fast_targets);
+    assert_eq!(full, expected_full);
 }
 
 #[test]
