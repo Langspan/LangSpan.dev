@@ -243,6 +243,8 @@ pub enum Command {
         called: Vec<String>,
         #[serde(default, skip_serializing_if = "is_false")]
         exclusive_files: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        revalidated_from: Vec<ObservedFile>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         git_ignored: Option<Vec<String>>,
     },

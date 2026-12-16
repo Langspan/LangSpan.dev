@@ -21,6 +21,7 @@ fn write(by: &str, path: &str) -> Command {
         keys: vec![],
         called: vec![],
         exclusive_files: false,
+        revalidated_from: Vec::new(),
         git_ignored: None,
     }
 }

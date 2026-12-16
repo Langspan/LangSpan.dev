@@ -727,6 +727,7 @@ impl AdmitTool {
             keys,
             called,
             exclusive_files: false,
+            revalidated_from: Vec::new(),
             git_ignored: None,
         }
     }
