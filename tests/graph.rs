@@ -6642,6 +6642,20 @@ fn a_dependent_is_told_a_changers_unread_rename_at_or_before_its_commit() {
         json!({"session_id": session, "cwd": root, "hook_event_name": name,
                "tool_name": tool, "tool_use_id": call, "tool_input": input})
     };
+    for (session, prefix) in [("alice", "a"), ("bob", "b")] {
+        for n in 0..8 {
+            let file = format!("src/{prefix}_{n}.rs");
+            let content = format!("pub fn {prefix}_{n}() {{}}\n");
+            let input = json!({"file_path": root.join(&file), "content": content});
+            let call = format!("{prefix}-setup-{n}");
+            let (coverage, reply, detail) = hook(tool(session, "PreToolUse", &call, "Write", &input));
+            assert_eq!(coverage, "admitted", "{file}: {detail}: {reply}");
+            fs::write(root.join(&file), &content).unwrap();
+            hook(tool(session, "PostToolUse", &call, "Write", &input));
+        }
+    }
+    git(&root, &["add", "src"]);
+    git(&root, &["commit", "--quiet", "-m", "setup"]);
     let rename = json!({"file_path": root.join("src/config.rs"), "content": LOAD_CONFIG});
     let (coverage, reply, detail) = hook(tool("alice", "PreToolUse", "a1", "Write", &rename));
     assert_eq!(coverage, "admitted", "{detail}: {reply}");
