@@ -125,7 +125,7 @@ pub(crate) fn commit_sources(
         peers: Vec::new(),
         callers: Vec::new(),
     };
-    for entry in entries {
+    for (at, entry) in entries.iter().enumerate() {
         let path = &entry.path;
         if Instant::now() >= deadline {
             break;
@@ -150,7 +150,7 @@ pub(crate) fn commit_sources(
                 .ok()
             };
             if let Some(bytes) = bytes {
-                sources.callers.push((entry.path, bytes));
+                sources.callers.push((path.clone(), bytes));
             }
         } else if latest
             && !is_own(me, &entry.session_id)
@@ -159,13 +159,44 @@ pub(crate) fn commit_sources(
             && let Some(Some(after)) = read_file(root, path)
             && version_of(Some(&after)) == entry.after
             && let Some(before) = head_content(root, path, Some("HEAD"), deadline)
-            && let Some(lines) = &entry.lines
-            && crate::regions::line_keys::diff_lines(&before, &after).as_ref() == Some(lines)
+            && let Some(outstanding) = crate::regions::line_keys::diff_lines(&before, &after)
+            && sums_to(&entries[at..], entry, &outstanding)
         {
-            sources.peers.push((entry.path, before, after));
+            sources.peers.push((path.clone(), before, after));
         }
     }
     Some(sources)
+}
+
+fn sums_to(
+    entries: &[crate::ownership::journal::Entry],
+    latest: &crate::ownership::journal::Entry,
+    target: &crate::regions::line_keys::Lines,
+) -> bool {
+    let mut left: BTreeMap<&str, i64> = BTreeMap::new();
+    for (lines, sign) in [(&target.added, 1), (&target.removed, -1)] {
+        for key in lines {
+            *left.entry(key).or_default() += sign;
+        }
+    }
+    for entry in entries.iter().filter(|entry| entry.path == latest.path) {
+        let Some(lines) = entry.lines.as_ref().filter(|_| !entry.partial) else {
+            return false;
+        };
+        if entry.session_id != latest.session_id {
+            return false;
+        }
+        for (keys, sign) in [(&lines.added, -1), (&lines.removed, 1)] {
+            for key in keys {
+                *left.entry(key).or_default() += sign;
+            }
+        }
+        left.retain(|_, count| *count != 0);
+        if left.is_empty() {
+            return true;
+        }
+    }
+    false
 }
 
 /// Distinct files whose uncommitted change `left_sessions` reads, at most:
