@@ -242,6 +242,23 @@ mod story {
             }
         }
 
+        fn answer(&mut self, head: &str) -> (usize, String) {
+            self.until(head);
+            let deadline = Instant::now() + Duration::from_secs(20);
+            loop {
+                let raw = String::from_utf8_lossy(&self.session.out).into_owned();
+                let at = raw
+                    .rfind(head)
+                    .unwrap_or_else(|| panic!("no {head:?} in\n{raw:?}"));
+                if let Some(end) = raw[at..].find("\x1b[6n") {
+                    let block = &raw[at..at + end];
+                    return (block.matches(";1H").count() + 1, plain(block.as_bytes()));
+                }
+                assert!(Instant::now() < deadline, "{head:?} never finished");
+                assert!(self.session.pump(Duration::from_millis(100)), "exited");
+            }
+        }
+
         fn quit(mut self) -> String {
             self.session.send(b"\x03");
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -374,12 +391,18 @@ mod story {
         assert_eq!(story.claude("PreToolUse", "Write", "a-1"), "denied");
         tui_session.until("Claude Code is waiting: Codex is editing src/theme.css");
         tui_session.session.send(b"/why Claude Code\r");
-        let why = tui_session.until("It resumes when that edit finishes");
+        let mut answers = vec![tui_session.answer("is waiting: Codex is editing src/theme.css.")];
         std::fs::write(repo.join("src/theme.css"), "body { color: red }\n").unwrap();
         assert_eq!(story.codex("PostToolUse", "bob-1"), "observed");
-        assert_eq!(story.claude("PostToolUse", "Read", "a-2"), "read_recorded");
-        assert_eq!(story.claude("PreToolUse", "Write", "a-3"), "admitted");
+        assert_eq!(story.claude("PreToolUse", "Write", "a-2"), "denied_stale");
+        tui_session.until("Claude Code must reread src/theme.css");
+        tui_session.session.send(b"/why Claude Code\r");
+        answers.push(tui_session.answer("it changed since its last read."));
+        assert_eq!(story.claude("PostToolUse", "Read", "a-3"), "read_recorded");
+        assert_eq!(story.claude("PreToolUse", "Write", "a-4"), "admitted");
         tui_session.until("Claude Code resumed");
+        tui_session.session.send(b"/why Claude Code\r");
+        answers.push(tui_session.answer("is not waiting"));
         let shown = tui_session.quit();
         daemon.stop();
 
@@ -387,15 +410,12 @@ mod story {
             assert!(!has(&shown, raw), "raw event {raw:?} in the feed\n{shown}");
         }
         assert_eq!(hex_run(&shown), None, "a hex id without a name\n{shown}");
-        let answer = after(
-            &why,
-            "Claude Code is waiting: Codex is editing src/theme.css",
-        );
-        assert!(answer.matches('⎿').count() < 3, "{answer}");
-        assert!(answer.chars().count() <= 3 * 90, "{answer}");
-        assert_eq!(hex_run(&answer), None, "{answer}");
-        assert!(!has(&why, "coordination data"), "{why}");
-        assert!(!has(&why, "langspan brief"), "{why}");
+        for (rows, answer) in answers {
+            assert!((1..=3).contains(&rows), "{rows} rows: {answer}");
+            assert_eq!(hex_run(&answer), None, "{answer}");
+        }
+        assert!(!has(&shown, "coordination data"), "{shown}");
+        assert!(!has(&shown, "langspan brief"), "{shown}");
         assert!(!has(&shown, "src/theme.css, src/theme.css"), "{shown}");
         let _ = std::fs::remove_dir_all(&base);
     }

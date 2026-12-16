@@ -728,6 +728,65 @@ fn a_held_landing_or_rename_is_not_a_file_wait() {
 }
 
 #[test]
+fn slash_why_says_a_refused_edit_must_reread_until_its_grant() {
+    let (mut session, _) = recording_with(dupes());
+    session.feed(&[refusal_event(
+        1,
+        "src/theme.css",
+        None,
+        langspan_core::RefusalKind::StaleBase,
+    )]);
+    printed(&mut session);
+    submit(&mut session, "/why Codex");
+    assert_eq!(
+        printed(&mut session),
+        [
+            "",
+            "> /why Codex",
+            "⏺ Codex must reread src/theme.css: it changed since its last read."
+        ]
+    );
+    session.feed(&[grant(2, "src/theme.css")]);
+    printed(&mut session);
+    submit(&mut session, "/why Codex");
+    assert_eq!(
+        printed(&mut session),
+        [
+            "",
+            "> /why Codex",
+            "⏺ Codex is not waiting; it is working on cli/status.rs."
+        ]
+    );
+}
+
+#[test]
+fn a_grant_or_refusal_on_only_ignored_paths_prints_nothing() {
+    let (mut session, _) = recording_with(dupes());
+    printed(&mut session);
+    let bare = |seq, kind| {
+        DashboardEvent::new(seq, kind, Some("codex.two"), Some("w"), Some(5), Vec::new())
+    };
+    session.feed(&[bare(1, "lease_granted"), bare(2, "write_refused")]);
+    assert!(printed(&mut session).is_empty());
+}
+
+#[test]
+fn an_agent_missing_from_the_snapshot_reads_as_an_agent_not_its_id() {
+    let (mut session, _) = recording_with(dupes());
+    printed(&mut session);
+    let row =
+        |seq, kind, paths| DashboardEvent::new(seq, kind, Some("f1e66ebf"), None, None, paths);
+    session.feed(&[
+        row(1, "session_registered", vec![]),
+        row(2, "lease_granted", vec!["src/a.css".into()]),
+    ]);
+    assert_eq!(
+        printed(&mut session),
+        ["⏺ An agent joined", "⏺ An agent working on src/a.css"]
+    );
+}
+
+#[test]
 fn slash_why_keeps_a_long_member_name_answer_within_three_rows_at_60_columns() {
     let mut app = dupes();
     app.fixtures[0].workers[0].live.name = Some(format!("dark-mode-{}", "x".repeat(118)));
