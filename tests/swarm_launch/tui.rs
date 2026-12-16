@@ -34,9 +34,27 @@ done
     }
 }
 
+fn client(f: &Fixture, step: &str, args: &[&str]) -> String {
+    let mut command = std::process::Command::new(f.base.join("tools/tmux"));
+    command
+        .env("PATH", f.path())
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["-L", &f.socket()])
+        .args(args)
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .env("TMUX_TMPDIR", f.base.join("t"))
+        .env("HOME", f.home());
+    let output = support::run_step(step, LIMIT, command);
+    assert!(output.status.success(), "{step}: {output:?}");
+    String::from_utf8(output.stdout).unwrap_or_else(|error| panic!("{step}: {error}"))
+}
+
 #[test]
 fn inline_swarm_prevents_a_conflict_and_explains_it() {
-    assert!(require_tmux());
+    if !require_tmux() {
+        return;
+    }
     let f = Fixture::with_state("home/.local/state/langspan");
     standins(&f);
     let driver = f.base.join("drive");
@@ -56,22 +74,31 @@ read -r line
         ),
     );
     let recorder = f.base.join("recorder");
-    let terminal =
-        |args: &[&str]| f.tmux_text(&[&["-S", recorder.to_str().unwrap()][..], args].concat());
-    terminal(&[
+    let sock = recorder.to_str().unwrap();
+    client(
+        &f,
         "new-session",
-        "-d",
-        "-x",
-        "180",
-        "-y",
-        "44",
-        "-c",
-        f.root().to_str().unwrap(),
-        driver.to_str().unwrap(),
-    ]);
+        &[
+            "-S",
+            sock,
+            "new-session",
+            "-d",
+            "-x",
+            "180",
+            "-y",
+            "44",
+            "-c",
+            f.root().to_str().unwrap(),
+            driver.to_str().unwrap(),
+        ],
+    );
     let screen = |needles: &[&str]| {
         support::wait_for(&needles.join(", "), LIMIT, || {
-            let shown = terminal(&["capture-pane", "-p", "-J", "-S", "-100"]);
+            let shown = client(
+                &f,
+                "capture-pane",
+                &["-S", sock, "capture-pane", "-p", "-J", "-S", "-100"],
+            );
             if needles.iter().all(|needle| shown.contains(needle)) {
                 Ok(())
             } else {
@@ -79,7 +106,12 @@ read -r line
             }
         })
     };
-    let send = |keys: &[&str]| terminal(&[&["send-keys"][..], keys].concat());
+    let send = |keys: &[&str]| {
+        let step = format!("send-keys {}", keys.join(" "));
+        let mut args = vec!["-S", sock, "send-keys"];
+        args.extend_from_slice(keys);
+        client(&f, &step, &args);
+    };
 
     screen(&["1. Yes, connect them"]);
     send(&["1"]);
@@ -126,7 +158,7 @@ read -r line
     let waiter_label = label(waiter);
     let admit = |member: &langspan_core::SwarmMember, request: &str| {
         let pane = &member.pane.as_ref().unwrap().pane_id;
-        f.tmux_text(&["send-keys", "-t", pane, request, "Enter"]);
+        client(&f, request, &["send-keys", "-t", pane, request, "Enter"]);
         support::wait_for(request, LIMIT, || {
             fs::read_to_string(f.base.join(request)).map_err(|e| e.to_string())
         })
@@ -162,17 +194,23 @@ read -r line
     };
     assert_eq!((summary.waiting, summary.collisions_avoided_today), (1, 1));
 
-    let (code, brief, err) = support::cli(
-        &f.state(),
-        &[
+    let mut command = std::process::Command::new(BINARY);
+    command
+        .env("LANGSPAN_AUTOSTART", "off")
+        .arg("--state-dir")
+        .arg(f.state())
+        .args([
             "brief",
             &waiter.reservation.session_id,
             "--request-id",
             "reference-brief",
-        ],
-    );
-    assert_eq!(code, 0, "{err}");
-    let peer = brief
+        ]);
+    let output = support::run_step("brief", LIMIT, command);
+    let reference =
+        String::from_utf8(output.stdout).unwrap_or_else(|error| panic!("brief: {error}"));
+    let err = String::from_utf8(output.stderr).unwrap_or_else(|error| panic!("brief: {error}"));
+    assert_eq!(output.status.code(), Some(0), "{err}");
+    let peer = reference
         .lines()
         .find(|line| line.contains("README.md"))
         .expect("the waiting agent's brief names the held file");
@@ -182,7 +220,94 @@ read -r line
     send(&["q"]);
     screen(&["TUI exited 0", "Terminal modes restored"]);
     assert_eq!(
-        terminal(&["display-message", "-p", "#{alternate_on}"]).trim(),
+        client(
+            &f,
+            "alternate-screen",
+            &["-S", sock, "display-message", "-p", "#{alternate_on}"],
+        )
+        .trim(),
         "0"
     );
+}
+
+struct StopGroup(i32);
+
+impl Drop for StopGroup {
+    fn drop(&mut self) {
+        if let Some(pid) = rustix::process::Pid::from_raw(self.0) {
+            let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+        }
+    }
+}
+
+fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| {
+            payload
+                .downcast_ref::<&str>()
+                .map(|text| (*text).to_owned())
+        })
+        .unwrap_or_else(|| "unreadable panic".to_owned())
+}
+
+#[test]
+fn a_stalled_step_client_is_reaped_and_names_the_step() {
+    let base = support::scratch_dir("lss");
+    let leader_path = base.join("leader");
+    let grandchild_path = base.join("grandchild");
+    let script = base.join("hang");
+    support::write_executable(
+        &script,
+        format!(
+            "#!/bin/sh\necho $$ > {}\nsleep 30 &\necho $! > {}\nwait\n",
+            leader_path.display(),
+            grandchild_path.display()
+        ),
+    );
+    let (tx, rx) = std::sync::mpsc::channel();
+    let program = script.clone();
+    std::thread::spawn(move || {
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            support::run_step(
+                "capture-pane",
+                std::time::Duration::from_secs(5),
+                std::process::Command::new(program),
+            )
+        }));
+        let _ = tx.send(caught);
+    });
+    let leader = support::wait_for(
+        "the stalled client's pid",
+        std::time::Duration::from_secs(5),
+        || {
+            std::fs::read_to_string(&leader_path)
+                .ok()
+                .and_then(|text| text.trim().parse().ok())
+                .ok_or_else(|| "not yet".to_owned())
+        },
+    );
+    let grandchild = support::wait_for(
+        "the stalled client's grandchild",
+        std::time::Duration::from_secs(5),
+        || {
+            std::fs::read_to_string(&grandchild_path)
+                .ok()
+                .and_then(|text| text.trim().parse().ok())
+                .ok_or_else(|| "not yet".to_owned())
+        },
+    );
+    let _stop = StopGroup(leader);
+    match rx.recv_timeout(std::time::Duration::from_secs(12)) {
+        Ok(Err(payload)) => {
+            let text = panic_text(payload.as_ref());
+            assert!(text.contains("capture-pane"), "{text}");
+            assert!(text.contains("stalled"), "{text}");
+        }
+        Ok(Ok(_)) => panic!("a stalled client returned"),
+        Err(_) => panic!("a stalled client ignored its deadline"),
+    }
+    support::process_gone(leader);
+    support::process_gone(grandchild);
 }
