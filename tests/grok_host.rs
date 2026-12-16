@@ -562,3 +562,182 @@ fn grok_import_warning_appears_once_per_install_or_setup() {
         assert_eq!(text.matches(SNIPPET).count(), 1, "{args:?}: {text}");
     }
 }
+
+fn grok_status_command(text: &str) -> String {
+    let table: toml::Table = toml::from_str(text).unwrap();
+    let line = &table["ui"]["status_line"];
+    assert_eq!(line["type"].as_str(), Some("command"), "{text}");
+    line["command"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn statusline_on_writes_grok_command_line_and_uninstall_removes_only_it() {
+    let h = Home::with_grok();
+    let config = "# keep my settings\n[compat.cursor]\nhooks = false\n";
+    let path = h.home.join(CONFIG);
+    fs::write(&path, config).unwrap();
+    let dry = h.cli(&["install", "--statusline", "on"]);
+    assert!(dry.contains("config.toml would become:"), "{dry}");
+    assert!(dry.contains("[ui.status_line]"), "{dry}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), config);
+
+    h.cli(&["install", "--statusline", "on", "--apply"]);
+    let written = fs::read_to_string(&path).unwrap();
+    let claude = h.settings(CLAUDE)["statusLine"]["command"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let command = grok_status_command(&written);
+    assert_eq!(command, claude);
+    let block = written
+        .strip_prefix(config)
+        .expect("the person's lines stay first");
+    let quoted = block
+        .strip_prefix("\n[ui.status_line]\ntype = \"command\"\ncommand = ")
+        .and_then(|rest| rest.strip_suffix('\n'))
+        .unwrap_or_else(|| panic!("{block}"));
+    assert_eq!(
+        grok_status_command(&format!(
+            "[ui.status_line]\ntype = \"command\"\ncommand = {quoted}"
+        )),
+        claude
+    );
+    let output = h
+        .process("/bin/sh")
+        .args(["-c", &command])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim_end(),
+        "langspan · coordinator not running"
+    );
+
+    for again in [
+        &["install", "--statusline", "on", "--apply"][..],
+        &["install", "--apply"],
+    ] {
+        h.cli(again);
+        assert_eq!(fs::read_to_string(&path).unwrap(), written, "{again:?}");
+    }
+    h.cli(&["uninstall", "--apply"]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), config);
+}
+
+#[test]
+fn statusline_on_creates_grok_config_and_off_removes_the_file_it_made() {
+    let h = Home::with_grok();
+    let path = h.home.join(CONFIG);
+    h.cli(&["install", "--statusline", "on", "--apply"]);
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(
+        written.starts_with("[ui.status_line]\ntype = \"command\"\n"),
+        "{written}"
+    );
+    assert!(
+        grok_status_command(&written)
+            .ends_with(" statusline # langspan-managed:claude-code:statusline:v1")
+    );
+    h.cli(&["install", "--statusline", "off", "--apply"]);
+    assert!(!path.exists());
+    h.cli(&["install", "--statusline", "on", "--apply"]);
+    h.cli(&["uninstall", "--apply"]);
+    assert!(!path.exists());
+}
+
+#[test]
+fn statusline_on_leaves_a_grok_status_line_of_the_persons_own_and_says_so() {
+    let h = Home::with_grok();
+    let mine = "[ui.status_line]\ntype = \"builtin\"\nitems = [\"cwd\", \"model\"]\n";
+    let path = h.home.join(CONFIG);
+    fs::write(&path, mine).unwrap();
+    let applied = h.cli(&["install", "--statusline", "on", "--apply"]);
+    assert!(
+        applied.contains("Grok Build already has a status line"),
+        "{applied}"
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), mine);
+    h.cli(&["uninstall", "--apply"]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), mine);
+}
+
+#[test]
+fn statusline_on_reaches_grok_build_selected_alone() {
+    let h = Home::with_grok();
+    let path = h.home.join(CONFIG);
+    let alone = |choice: &str| {
+        h.cli(&[
+            "install",
+            "--hosts",
+            "",
+            "--grok",
+            "yes",
+            "--statusline",
+            choice,
+            "--apply",
+        ])
+    };
+    alone("on");
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(
+        grok_status_command(&written)
+            .ends_with(" statusline # langspan-managed:claude-code:statusline:v1"),
+        "{written}"
+    );
+    assert_eq!(h.settings(CLAUDE), json!({}));
+    alone("on");
+    assert_eq!(fs::read_to_string(&path).unwrap(), written);
+    alone("off");
+    assert!(!path.exists());
+}
+
+#[test]
+fn grok_build_alone_uninstall_removes_only_the_status_line_and_its_plan_hides_the_rest() {
+    let h = Home::with_grok();
+    fs::remove_dir_all(h.home.join(".claude")).unwrap();
+    let path = h.home.join(CONFIG);
+    let mine = "[mcp_servers.example.env]\nEXAMPLE_VALUE = \"PUBLIC_REVIEW_CANARY\"\n";
+    fs::write(&path, mine).unwrap();
+    let alone = ["--hosts", "", "--grok", "yes"];
+    let install = [&["install"][..], &alone, &["--statusline", "on"]].concat();
+    let dry = h.cli(&install);
+    assert!(dry.contains("[ui.status_line]"), "{dry}");
+    assert!(!dry.contains("PUBLIC_REVIEW_CANARY"), "{dry}");
+    let apply = [&install[..], &["--apply"]].concat();
+    h.cli(&apply);
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(written.starts_with(mine), "{written}");
+    assert!(written.contains("[ui.status_line]"), "{written}");
+    assert!(h.home.join(NATIVE).exists());
+
+    h.cli(&[&["uninstall"][..], &alone, &["--apply"]].concat());
+    assert_eq!(fs::read_to_string(&path).unwrap(), mine);
+    assert!(!h.home.join(NATIVE).exists());
+
+    h.cli(&apply);
+    h.cli(&["uninstall", "--apply"]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), mine);
+}
+
+#[test]
+fn setup_with_grok_build_alone_installs_its_status_line() {
+    let h = Home::with_grok();
+    fs::remove_dir_all(h.home.join(".claude")).unwrap();
+    let path = h.home.join(CONFIG);
+    let plan = h.cli(&["setup", "--grok", "yes", "--verbose"]);
+    assert!(plan.contains("[ui.status_line]"), "{plan}");
+    assert!(!path.exists(), "{plan}");
+    h.cli(&["setup", "--grok", "yes", "--yes"]);
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(
+        grok_status_command(&written)
+            .ends_with(" statusline # langspan-managed:claude-code:statusline:v1"),
+        "{written}"
+    );
+    assert!(h.home.join(NATIVE).exists());
+    assert!(!h.home.join(".claude").exists());
+    h.cli(&["setup", "--grok", "yes", "--yes"]);
+    assert_eq!(fs::read_to_string(&path).unwrap(), written);
+    h.cli(&["uninstall", "--hosts", "", "--grok", "yes", "--apply"]);
+    assert!(!path.exists());
+}

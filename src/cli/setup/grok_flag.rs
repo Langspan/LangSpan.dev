@@ -43,7 +43,7 @@ pub(super) fn standalone<'a>(
     grok_home: Option<&Path>,
     registration: Option<&'a UserRegistration>,
 ) -> Result<Option<(FilePlan<'a>, Option<String>)>, crate::Error> {
-    if !install || choice != Choice::Yes || vendors.contains(&Vendor::ClaudeCode) {
+    if choice != Choice::Yes || vendors.contains(&Vendor::ClaudeCode) {
         return Ok(None);
     }
     let Some(dir) = grok_home else {
@@ -51,7 +51,11 @@ pub(super) fn standalone<'a>(
     };
     Ok(Some(super::plan::hook_file(
         crate::install::grok::hooks_path(dir),
-        RemovePolicy::Never,
+        if install {
+            RemovePolicy::Never
+        } else {
+            RemovePolicy::VendorHooks(Vendor::ClaudeCode)
+        },
         move |existing| Ok((crate::install::grok::plan(existing, registration)?, None)),
     )?))
 }
