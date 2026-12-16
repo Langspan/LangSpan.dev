@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::{Choice, Launched, StartRequest};
@@ -202,6 +202,44 @@ pub(crate) fn plugin_enabled(layers: &[&serde_json::Value]) -> bool {
             .pointer("/enabledPlugins/langspan@langspan")?
             .as_bool()
     }) == Some(true)
+}
+
+pub(crate) struct ClaudeSettings {
+    pub(crate) root: PathBuf,
+    pub(crate) local_root: PathBuf,
+    pub(crate) local: (PathBuf, serde_json::Value),
+    pub(crate) shared: (PathBuf, serde_json::Value),
+    pub(crate) user: (PathBuf, serde_json::Value),
+}
+
+impl ClaudeSettings {
+    pub(crate) fn read(root: &Path, user: PathBuf, deadline: Instant) -> Result<Self, crate::Error> {
+        let root = std::fs::canonicalize(root)?;
+        let mut local_root = root.clone();
+        if root.ancestors().any(|dir| dir.join(".git").exists()) {
+            let git = crate::git::identity(&root, deadline)?;
+            local_root = if git.common_dir.ends_with(".git") {
+                git.common_dir.parent().unwrap_or(&git.root).to_owned()
+            } else {
+                git.root
+            };
+        }
+        let read = |path: PathBuf| -> Result<_, crate::Error> {
+            let settings = crate::install::read(&path)?.unwrap_or_default();
+            Ok((path, settings))
+        };
+        Ok(Self {
+            local: read(local_root.join(".claude/settings.local.json"))?,
+            shared: read(root.join(".claude/settings.json"))?,
+            user: read(user)?,
+            root,
+            local_root,
+        })
+    }
+
+    pub(crate) fn plugin_enabled(&self) -> bool {
+        plugin_enabled(&[&self.local.1, &self.shared.1, &self.user.1])
+    }
 }
 
 #[cfg(test)]

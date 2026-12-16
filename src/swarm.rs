@@ -1115,24 +1115,17 @@ mod unix {
     pub(super) fn hooked(state_dir: &Path, root: &Path, env: &Env) -> Result<(), crate::Error> {
         let vendor = Vendor::ClaudeCode;
         let home = UserHome::new(env.home.clone())?;
-        let root = std::fs::canonicalize(root)?;
-        let mut local_root = root.clone();
-        if root.ancestors().any(|dir| dir.join(".git").exists()) {
-            let git =
-                crate::git::identity(&root, std::time::Instant::now() + env.tmux.call_timeout())?;
-            local_root = if git.common_dir.ends_with(".git") {
-                git.common_dir.parent().unwrap_or(&git.root).to_owned()
-            } else {
-                git.root
-            };
-        }
-        let read = |path: PathBuf| -> Result<_, crate::Error> {
-            let settings = install::read(&path)?.unwrap_or_default();
-            Ok((path, settings))
-        };
-        let local = read(local_root.join(".claude/settings.local.json"))?;
-        let shared = read(root.join(".claude/settings.json"))?;
-        let user = read(home.files(vendor).hooks)?;
+        let super::launch::ClaudeSettings {
+            root,
+            local_root,
+            local,
+            shared,
+            user,
+        } = super::launch::ClaudeSettings::read(
+            root,
+            home.files(vendor).hooks,
+            std::time::Instant::now() + env.tmux.call_timeout(),
+        )?;
         // The first explicit setting wins, including an explicit false.
         if let Some((file, true)) = [&local, &shared, &user]
             .into_iter()

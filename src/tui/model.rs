@@ -447,6 +447,10 @@ impl SwarmLaunch {
 }
 
 pub(crate) fn detect_hosts(home: &UserHome, state_dir: &Path) -> HostStatus {
+    detect_hosts_at(home, state_dir, None)
+}
+
+fn detect_hosts_at(home: &UserHome, state_dir: &Path, workspace: Option<&Path>) -> HostStatus {
     use crate::install::{grok, user_install::detect};
     let mut status = HostStatus::default();
     for tool in 0..5 {
@@ -457,7 +461,7 @@ pub(crate) fn detect_hosts(home: &UserHome, state_dir: &Path) -> HostStatus {
             }
             if let Some(slot) = status.connected.get_mut(tool) {
                 *slot = report.user_install == detect::UserInstall::Current
-                    || (tool == 0 && claude_plugin_enabled(home));
+                    || (tool == 0 && claude_plugin_covers(home, workspace));
             }
         } else if tool == 2 {
             let dir = grok::home(&home.home, home.env_path("GROK_HOME"));
@@ -479,6 +483,21 @@ pub(crate) fn claude_plugin_enabled(home: &UserHome) -> bool {
         .ok()
         .flatten()
         .is_some_and(|settings| crate::swarm::launch::plugin_enabled(&[&settings]))
+}
+
+fn claude_plugin_covers(home: &UserHome, workspace: Option<&Path>) -> bool {
+    let Some(root) = workspace
+        .map(Path::to_path_buf)
+        .or_else(|| std::env::current_dir().ok())
+    else {
+        return false;
+    };
+    crate::swarm::launch::ClaudeSettings::read(
+        &root,
+        home.files(crate::install::Vendor::ClaudeCode).hooks,
+        Instant::now() + Duration::from_secs(2),
+    )
+    .is_ok_and(|settings| settings.plugin_enabled())
 }
 
 fn first_line(text: &str) -> String {
@@ -707,7 +726,7 @@ fn evaluate_coordinator_outcome(
 fn verify_tool(tool: usize, target: &SetupTarget) -> Result<(), crate::Error> {
     let home = target.user_home()?;
     let state_dir = std::path::absolute(&target.state_dir)?;
-    let status = detect_hosts(&home, &state_dir);
+    let status = detect_hosts_at(&home, &state_dir, target.launch_cwd.as_deref());
     if !status.connected.get(tool).copied().unwrap_or(false) {
         let name = SWARM_HOST_IDS.get(tool).copied().unwrap_or("tool");
         return Err(format!(
@@ -1149,7 +1168,8 @@ impl App {
             return;
         };
         if let Ok(home) = target.user_home() {
-            self.connected = detect_hosts(&home, &target.state_dir).connected;
+            self.connected =
+                detect_hosts_at(&home, &target.state_dir, target.launch_cwd.as_deref()).connected;
         }
     }
 
