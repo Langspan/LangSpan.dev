@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, UNIX_EPOCH};
 
 const DIR: &str = "baseline";
-const MAX_OID_BYTES: u64 = 128;
+const MAX_BYTES: u64 = 1 << 20;
 const NO_START: &str = "none";
+const UNREAD: &str = "?";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Since {
@@ -40,26 +42,66 @@ pub(super) fn record(state_dir: &Path, root: &Path, session_id: &str, deadline: 
     )
     .map(|head| String::from_utf8_lossy(&head).trim().to_owned())
     .filter(|head| valid_oid(head));
+    let start = head.and_then(|head| Some(format!("{head}\0{}", dirty(root, deadline)?)));
     if let Ok(mut out) = crate::fs::local::new_private_file(&file) {
         use std::io::Write;
-        let _ = out.write_all(head.as_deref().unwrap_or(NO_START).as_bytes());
+        let _ = out.write_all(start.as_deref().unwrap_or(NO_START).as_bytes());
     }
 }
 
-fn valid_oid(oid: &str) -> bool {
-    matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit())
+fn dirty(root: &Path, deadline: Instant) -> Option<String> {
+    let overrides = crate::git::filter_overrides(root, deadline).ok()?;
+    let mut args: Vec<&str> = overrides.iter().map(String::as_str).collect();
+    args.extend([
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--ignore-submodules=all",
+        "--no-renames",
+    ]);
+    let listing = git_out(root, &args, deadline, 1 << 18)?;
+    let mut out = String::new();
+    for entry in listing.split(|&b| b == 0).filter(|entry| entry.len() > 3) {
+        let path = std::str::from_utf8(entry.get(3..)?).ok()?;
+        let max = crate::fs::file_state::MAX_VERSION_BYTES;
+        let state = crate::fs::file_state::read_within(root, path, max)
+            .map(|bytes| crate::fs::file_state::version_of(bytes.as_deref()))
+            .and_then(|state| serde_json::to_string(&state).ok());
+        out.extend([path, "\0", state.as_deref().unwrap_or(UNREAD), "\0"]);
+    }
+    (u64::try_from(out.len()).ok()? < MAX_BYTES / 2).then_some(out)
 }
 
-fn recorded(state_dir: &Path, session_id: &str) -> Option<(String, u64)> {
+fn valid_oid(oid: &str) -> bool {
+    crate::git::oid::Oid::is_valid(oid)
+}
+
+struct Start {
+    oid: String,
+    at_ms: u64,
+    dirty: BTreeMap<String, String>,
+}
+
+fn recorded(state_dir: &Path, session_id: &str) -> Option<Start> {
     let file = path(state_dir, session_id);
     let meta = std::fs::symlink_metadata(&file).ok()?;
-    if !meta.is_file() || meta.len() > MAX_OID_BYTES {
+    if !meta.is_file() || meta.len() > MAX_BYTES {
         return None;
     }
     let at = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     let at_ms = u64::try_from(at.as_millis()).ok()?;
-    let oid = std::fs::read_to_string(file).ok()?;
-    valid_oid(oid.trim()).then(|| (oid.trim().to_owned(), at_ms))
+    let text = std::fs::read_to_string(file).ok()?;
+    let mut fields = text.split('\0');
+    let oid = fields.next()?.trim().to_owned();
+    let rest: Vec<&str> = fields.collect();
+    let dirty = rest
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[path, state]| ((*path).to_owned(), (*state).to_owned()))
+        .collect();
+    valid_oid(&oid).then_some(Start { oid, at_ms, dirty })
 }
 
 #[cfg(test)]
@@ -78,7 +120,7 @@ pub(super) fn since_start(
     file: &langspan_core::ObservedFile,
     deadline: Instant,
 ) -> Since {
-    let (Some(&me), Some((oid, at_ms))) = (
+    let (Some(&me), Some(start)) = (
         sessions.first(),
         sessions
             .iter()
@@ -89,62 +131,56 @@ pub(super) fn since_start(
     if !matches!(file.state, langspan_core::FileState::Present { .. }) {
         return Since::Unknown;
     }
-    let path = format!("./{}", file.path);
-    let Some(listed) = git_out(root, &["ls-tree", "-z", &oid, "--", &path], deadline, 4096) else {
-        return Since::Unknown;
-    };
-    if !listed.is_empty() {
-        let entry = listed.split(|&b| b == b'\t').next().unwrap_or_default();
-        let mut fields = entry.split(|&b| b == b' ');
-        let (Some(b"blob"), Some(blob)) = (fields.nth(1), fields.next()) else {
-            return Since::Unknown;
-        };
-        let filter = ["check-attr", "filter", "--", &file.path];
-        let plain = git_out(root, &filter, deadline, 4096)
-            .is_some_and(|out| out.ends_with(b": unspecified\n"));
-        let raw = if plain { None } else { Some("--no-filters") };
-        let args: Vec<&str> = ["hash-object"]
-            .into_iter()
-            .chain(raw)
-            .chain(["--", &path])
-            .collect();
-        let hash = git_out(root, &args, deadline, 256);
-        let max = crate::fs::file_state::MAX_VERSION_BYTES;
-        let now = crate::fs::file_state::read_within(root, &file.path, max)
-            .map(|bytes| crate::fs::file_state::version_of(bytes.as_deref()));
-        let Some(hash) = hash.filter(|_| now.as_ref() == Some(&file.state)) else {
-            return Since::Unknown;
-        };
-        if hash.trim_ascii() == blob {
-            return match written_by((state_dir, root), me, file) {
-                Some((peer, at)) if at >= at_ms => Since::Changed(Some(peer)),
-                _ => Since::Unchanged,
-            };
-        }
-        if !plain {
-            return Since::Unknown;
-        }
+    let peer = crate::ownership::worktree::last_peer_write((state_dir, root), me, file);
+    if let Some((peer, _)) = peer.clone().filter(|(_, at)| *at >= start.at_ms) {
+        return Since::Changed(Some(peer));
     }
-    match written_by((state_dir, root), me, file) {
-        Some((peer, at)) if at >= at_ms => Since::Changed(Some(peer)),
-        Some(_) => Since::Unknown,
-        None => Since::Changed(None),
+    let dirty = start.dirty.get(&file.path);
+    let same = match dirty {
+        Some(state) => (state != UNREAD)
+            .then(|| serde_json::to_string(&file.state).ok().as_ref() == Some(state)),
+        None => same_as_commit(root, &start.oid, file, deadline),
+    };
+    match same {
+        Some(true) if dirty.is_some() && peer.is_some() => Since::Unknown,
+        Some(true) => Since::Unchanged,
+        Some(false) => Since::Changed(None),
+        None => Since::Unknown,
     }
 }
 
-fn written_by(
-    (state_dir, root): (&Path, &Path),
-    me: &str,
+fn same_as_commit(
+    root: &Path,
+    oid: &str,
     file: &langspan_core::ObservedFile,
-) -> Option<(String, u64)> {
-    use crate::ownership::journal;
-    journal::entries_for(state_dir, root, std::slice::from_ref(&file.path))
+    deadline: Instant,
+) -> Option<bool> {
+    let path = format!("./{}", file.path);
+    let listed = git_out(root, &["ls-tree", "-z", oid, "--", &path], deadline, 4096)?;
+    if listed.is_empty() {
+        return Some(false);
+    }
+    let entry = listed.split(|&b| b == b'\t').next().unwrap_or_default();
+    let mut fields = entry.split(|&b| b == b' ');
+    let (Some(b"blob"), Some(blob)) = (fields.nth(1), fields.next()) else {
+        return None;
+    };
+    let filter = ["check-attr", "filter", "--", &file.path];
+    let plain =
+        git_out(root, &filter, deadline, 4096).is_some_and(|out| out.ends_with(b": unspecified\n"));
+    let raw = if plain { None } else { Some("--no-filters") };
+    let args: Vec<&str> = ["hash-object"]
         .into_iter()
-        .chain(journal::last_edit(state_dir, root, &file.path))
-        .filter(|entry| entry.session_id != me && entry.path == file.path)
-        .filter(|entry| !entry.partial && entry.after == file.state)
-        .max_by_key(|entry| entry.at_ms)
-        .map(|entry| (entry.session_id, entry.at_ms))
+        .chain(raw)
+        .chain(["--", &path])
+        .collect();
+    let hash = git_out(root, &args, deadline, 256);
+    let max = crate::fs::file_state::MAX_VERSION_BYTES;
+    let now = crate::fs::file_state::read_within(root, &file.path, max)
+        .map(|bytes| crate::fs::file_state::version_of(bytes.as_deref()));
+    let hash = hash.filter(|_| now.as_ref() == Some(&file.state))?;
+    let same = hash.trim_ascii() == blob;
+    (same || plain).then_some(same)
 }
 
 #[cfg(test)]
@@ -331,7 +367,7 @@ mod tests {
         std::fs::write(dir.join("a.txt"), "dirty\n").unwrap();
         record(&state, &dir, "alice", deadline);
         std::fs::write(dir.join("a.txt"), "x\n").unwrap();
-        crate::ownership::journal::write_for_test(&state, &dir, "bob-1", "bob", "a.txt");
+        crate::ownership::worktree::write_for_test(&state, &dir, "bob-1", "bob", "a.txt");
         assert_eq!(
             since_start(
                 (&state, &dir),

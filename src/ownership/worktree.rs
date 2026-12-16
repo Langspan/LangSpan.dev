@@ -2,6 +2,8 @@ pub(crate) use super::commit::{Guarded, guard_hook as guard_commit};
 pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{attribution::is_live, uncommitted};
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;
+#[cfg(test)]
+pub(crate) use crate::ownership::journal::write_for_test;
 pub(crate) use crate::ownership::journal::{
     Origin, before_edit, before_shell, head_state, read_file, record, record_partial,
     rewrites_others,
@@ -27,6 +29,21 @@ pub(crate) fn session_paths(
         .filter(|entry| is_own(me, &entry.session_id))
         .map(|entry| entry.path)
         .collect()
+}
+
+pub(crate) fn last_peer_write(
+    (state_dir, root): (&Path, &Path),
+    me: &str,
+    file: &langspan_core::ObservedFile,
+) -> Option<(String, u64)> {
+    use crate::ownership::journal::{entries_for, last_edit};
+    entries_for(state_dir, root, std::slice::from_ref(&file.path))
+        .into_iter()
+        .chain(last_edit(state_dir, root, &file.path))
+        .filter(|entry| entry.session_id != me && entry.path == file.path)
+        .filter(|entry| !entry.partial && entry.after == file.state)
+        .max_by_key(|entry| entry.at_ms)
+        .map(|entry| (entry.session_id, entry.at_ms))
 }
 
 /// Distinct files whose uncommitted change `left_sessions` reads, at most:
