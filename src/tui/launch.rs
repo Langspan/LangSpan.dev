@@ -27,7 +27,13 @@ pub(crate) struct Session {
     opener: Option<Open>,
     pick: Option<Pick>,
     asked: Vec<String>,
+    promised: Option<String>,
     noticed: Option<String>,
+}
+
+fn waits(workers: &[super::model::Worker], session: &str) -> bool {
+    (workers.iter())
+        .any(|w| w.session == session && w.state == State::Hold && w.live.pane.is_some())
 }
 
 fn completed(name: &str) -> String {
@@ -78,6 +84,7 @@ impl Session {
             opener: None,
             pick: None,
             asked: Vec::new(),
+            promised: None,
             noticed: None,
         };
         session.observe();
@@ -201,6 +208,10 @@ impl Session {
         self.observe();
     }
 
+    pub(crate) fn set_checks_passed(&mut self, passed: u32) {
+        self.app.checks_passed = passed;
+    }
+
     fn why_session(&self, at: usize) -> Option<String> {
         let workers = &self.app.data().workers;
         let (name, _) = slash::choices(&self.input, workers).into_iter().nth(at)?;
@@ -226,6 +237,7 @@ impl Session {
         }
         let workers = &self.app.data().workers;
         let labels = shell::labels(workers);
+        let mut free = !(self.promised.as_deref()).is_some_and(|session| waits(workers, session));
         let mut holding = Vec::new();
         for (worker, label) in workers.iter().zip(labels) {
             if worker.state != State::Hold {
@@ -233,8 +245,13 @@ impl Session {
             }
             holding.push(worker.session.clone());
             if !self.asked.contains(&worker.session) {
+                let pane = worker.live.pane.is_some();
+                if pane && free {
+                    self.promised = Some(worker.session.clone());
+                }
                 self.items
-                    .push(slash::needs_you(&label, worker.live.pane.is_some()));
+                    .push(slash::needs_you(&label, pane, pane && free));
+                free &= !pane;
             }
         }
         holding.sort_by_key(|session| {
@@ -345,10 +362,8 @@ impl Session {
         let last = |n: usize| n.saturating_sub(1);
         let agent = |at: usize| workers.get(at).map(|w| Pick::Agent(w.session.clone()));
         let slot = |session: &str| workers.iter().position(|w| w.session == session);
-        let waiting = (self.asked.iter().rev())
-            .find(|session| {
-                (workers.iter()).any(|w| w.session == **session && w.live.pane.is_some())
-            })
+        let waiting = (self.promised.iter().chain(&self.asked))
+            .find(|session| waits(workers, session))
             .map(|session| Pick::Agent(session.clone()));
         self.pick = match (code, self.pick.take()) {
             (KeyCode::Down, Some(Pick::Menu(at))) => Some(Pick::Menu((at + 1) % menu.len().max(1))),

@@ -372,11 +372,16 @@ fn detect_hosts_at(home: &UserHome, state_dir: &Path, workspace: Option<&Path>) 
             }
             if let Some(slot) = status.connected.get_mut(tool) {
                 *slot = if tool == 0 && cfg!(unix) {
-                    crate::swarm::claude_ready(
-                        state_dir,
-                        workspace,
-                        home.explicit().then(|| home.home.clone()),
-                    )
+                    let (state, cwd) = (state_dir.to_owned(), workspace.map(Path::to_owned));
+                    let explicit = home.explicit().then(|| home.home.clone());
+                    let (sent, ready) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let _ =
+                            sent.send(crate::swarm::claude_ready(&state, cwd.as_deref(), explicit));
+                    });
+                    ready
+                        .recv_timeout(std::time::Duration::from_millis(300))
+                        .unwrap_or(report.user_install == detect::UserInstall::Current)
                 } else {
                     report.user_install == detect::UserInstall::Current
                 };
@@ -552,6 +557,7 @@ pub struct App {
     pub fixture: usize,
     pub palette: Palette,
     pub summary: Option<StateSummary>,
+    pub checks_passed: u32,
     pub unavailable: bool,
     pub connected: [bool; 5],
     pub wiring: Wiring,
@@ -565,6 +571,7 @@ impl Default for App {
             fixture: 2,
             palette: Palette::color(),
             summary: None,
+            checks_passed: 0,
             unavailable: false,
             connected: [true; 5],
             wiring: Wiring::default(),

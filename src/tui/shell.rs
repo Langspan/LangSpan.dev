@@ -213,18 +213,22 @@ fn agents_row(
     }
     for (shown, (worker, name)) in (workers.iter().zip(labels(workers)).enumerate()).skip(start) {
         let (mark, word, color) = worker.state.mark();
-        let what = match (worker.state, worker.display_file()) {
+        let mut what = match (worker.state, worker.display_file()) {
             (State::Moving, "") => "working".to_owned(),
             (State::Moving, file) => file.to_owned(),
             _ => word.to_owned(),
         };
-        let cost = width(&format!("  {mark} {name} {what}"));
         let rest = workers.len() - shown;
         let more = if rest > 1 {
             width(&format!("  +{rest} more"))
         } else {
             0
         };
+        let named = width(&format!("  {mark} {name} "));
+        if picked == Some(shown) {
+            what = truncate_start(&what, room.saturating_sub(used + named + more));
+        }
+        let cost = named + width(&what);
         if used + cost + more > room {
             spans.push(Span::raw(format!("  +{rest} more")).dim());
             return (spans, shown);
@@ -277,7 +281,11 @@ fn status_line(app: &App, columns: u16) -> Line<'static> {
         )
     } else {
         truncate_end(
-            &crate::person::status_line::summary_text(&app.summary(), Some(room)),
+            &crate::person::status_line::summary_text(
+                &app.summary(),
+                app.checks_passed,
+                Some(room),
+            ),
             room,
         )
     };

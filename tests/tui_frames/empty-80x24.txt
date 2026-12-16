@@ -3,4 +3,4 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ > Start an agent in this folder, or /swarm a goal                            │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-  ◆ langspan  0 working · all clear · checks ✓                 ? for shortcuts
+  ◆ langspan  0 working · all clear                            ? for shortcuts

@@ -61,10 +61,13 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
         .ok()
         .and_then(|(live, _)| live);
     let mut freshness = Freshness::new(initial.is_some(), Instant::now(), STALE_AFTER);
+    let passed = initial.as_ref().map_or(0, |(_, passed)| *passed);
+    let initial = initial.map(|(live, _)| live);
     let mut session = Session::open(initial, detected(home, state), agents_ready(home, state))
         .with_home(home, state)
         .with_runner(crate::tui::slash::child(state.to_path_buf()))
         .with_opener(crate::tui::slash::focus(state.to_path_buf()));
+    session.set_checks_passed(passed);
     let (_screen, mut terminal) = open_screen()?;
     let interval = Duration::from_millis(200);
     let mut next_refresh = Instant::now() + interval;
@@ -100,8 +103,9 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
             while let Ok((live, events)) = updates.try_recv() {
                 heard = true;
                 match live {
-                    Some(live) => {
+                    Some((live, passed)) => {
                         freshness.record(true, Instant::now());
+                        session.set_checks_passed(passed);
                         session.set_live(Some(live));
                     }
                     None if !freshness.record(false, Instant::now()) => {
@@ -173,7 +177,9 @@ fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), cra
 
 type Live = (langspan_core::StateSummary, Vec<Worker>);
 
-fn watch(state: PathBuf) -> Receiver<(Option<Live>, Vec<DashboardEvent>)> {
+type Counted = (Live, u32);
+
+fn watch(state: PathBuf) -> Receiver<(Option<Counted>, Vec<DashboardEvent>)> {
     let (tx, rx) = mpsc::channel();
     let _ = std::thread::Builder::new()
         .name("langspan-tui-watch".into())
@@ -194,8 +200,9 @@ fn watch(state: PathBuf) -> Receiver<(Option<Live>, Vec<DashboardEvent>)> {
                         None => after = crate::person::watch::head_seq(&state).ok(),
                     }
                 }
-                let live =
-                    read.map(|(root, summary, dashboard)| snapshot(&root, summary, &dashboard));
+                let live = read.map(|(root, (summary, passed), dashboard)| {
+                    (snapshot(&root, summary, &dashboard), passed)
+                });
                 if tx.send((live, events)).is_err() {
                     return;
                 }
@@ -210,7 +217,7 @@ fn read_workspace(
     budget: Duration,
 ) -> Option<(
     String,
-    langspan_core::StateSummary,
+    (langspan_core::StateSummary, u32),
     langspan_core::Dashboard,
 )> {
     if cfg!(unix) && !state.join("daemon.sock").exists() {
@@ -221,22 +228,18 @@ fn read_workspace(
     let from_ms = crate::time::midnight_now_ms(now);
     let root = crate::person::status_line::resolved_root(&dir.to_string_lossy());
     let deadline = Instant::now() + budget;
-    let summary_request = crate::protocol::Request::new(
-        "read",
-        langspan_core::Command::StateSummary {
-            root: Some(root.clone()),
-            from_ms,
-        },
-    );
-    let response = crate::ipc::client::call_until(state, &summary_request, deadline).ok()?;
-    let langspan_core::Outcome::StateSummary { summary, .. } = response.outcome else {
+    let crate::person::status_line::Answer::Summary(summary, _, passed) =
+        crate::person::status_line::ask_for_output(state, &dir, from_ms, deadline, false)
+    else {
         return None;
     };
     let dashboard_request =
         crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
     let reply = crate::ipc::client::call_until(state, &dashboard_request, deadline).ok()?;
     match reply.outcome {
-        langspan_core::Outcome::Dashboard { dashboard } => Some((root, summary, dashboard)),
+        langspan_core::Outcome::Dashboard { dashboard } => {
+            Some((root, (summary, passed), dashboard))
+        }
         _ => None,
     }
 }

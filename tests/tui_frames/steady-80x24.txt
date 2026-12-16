@@ -3,4 +3,4 @@
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ > Type / for commands                                                        │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-  ◆ langspan  5 working · all clear · checks ✓                 ? for shortcuts
+  ◆ langspan  5 working · all clear · 3 conflicts prevented    ? for shortcuts
