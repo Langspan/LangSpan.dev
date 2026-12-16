@@ -261,6 +261,48 @@ fn scripted(command: &mut Command, steps: &[(&str, &str)]) -> String {
     shown
 }
 
+#[test]
+fn workspace_freshness_expires_while_navigation_keys_keep_arriving() {
+    let home = support::socket_fits(support::scratch_dir("ls-nav"));
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    std::fs::write(
+        home.join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .unwrap();
+    let mut daemon = spawn_daemon(&home, &home.join(".local/state/langspan"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    let mut session = support::terminal::Session::lead(&command, 24, 80);
+    let mut wait_for = |expected: &str, navigate: bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !session.flat().contains(expected) {
+            assert!(Instant::now() < deadline, "missing {expected}");
+            let offset = session.out.len().saturating_sub(3);
+            assert!(session.pump(Duration::from_millis(25)));
+            if session.out[offset..].windows(4).any(|w| w == b"\x1b[6n") {
+                session.send(b"\x1b[1;1R");
+            }
+            if navigate {
+                session.send(b"k");
+            }
+        }
+        session.out.clear();
+    };
+    wait_for("All clear", false);
+    daemon.stop();
+    wait_for("state is unavailable", true);
+    session.send(b"q");
+    drop(session);
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 fn scripted_size(command: &Command, rows: u16, cols: u16, steps: &[(&str, &str)]) -> String {
     let mut session = support::terminal::Session::lead(command, rows, cols);
     let mut shown = String::new();
