@@ -922,6 +922,7 @@ fn real_swarm_launch_succeeds_in_repo_with_claude_project_hook() {
         std::thread::yield_now();
     }
     assert!(!app.launch_in_flight(), "launch runner did not finish");
+    assert!(app.new_swarm.is_none());
     assert_eq!(
         app.launch_error(),
         None,

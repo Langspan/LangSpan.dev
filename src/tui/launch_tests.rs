@@ -227,6 +227,34 @@ fn a_started_swarm_closes_the_dialog_and_shows_progress() {
     assert_eq!(app.layout, 0);
 }
 
+#[cfg(not(windows))]
+#[test]
+fn claude_is_offered_by_the_plugin_setting_nearest_the_workspace() {
+    let dir = TempDir::new("plugin");
+    let state_dir = dir.path().join("state");
+    fs::create_dir_all(&state_dir).expect("create state dir");
+    let home = UserHome::new(Some(dir.path().join("home"))).expect("explicit home");
+    let repo = repo(&dir);
+    let plugin = |path: PathBuf, on: bool| {
+        fs::create_dir_all(path.parent().expect("settings parent")).expect("create settings dir");
+        let settings = serde_json::json!({"enabledPlugins": {"langspan@langspan": on}});
+        fs::write(path, settings.to_string()).expect("write settings");
+    };
+    plugin(repo.join(".claude/settings.json"), true);
+    let mut app = App::default()
+        .with_home(&home, &state_dir)
+        .with_launch_cwd(&repo);
+    app.refresh_hosts();
+    assert!(app.connected[0], "the workspace plugin covers this repo");
+    assert!(app.can_launch());
+
+    plugin(home.files(crate::install::Vendor::ClaudeCode).hooks, true);
+    plugin(repo.join(".claude/settings.local.json"), false);
+    app.refresh_hosts();
+    assert!(!app.connected[0], "the workspace turned the plugin off");
+    assert!(!app.can_launch());
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_refuses_the_launch_inside_the_dialog() {
