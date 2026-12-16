@@ -89,13 +89,15 @@ pub(crate) fn journal_delta(
         let mut seen = seen.iter();
         wanted.iter().all(|key| seen.any(|actual| actual == key))
     };
-    let confirmed = diff_lines(before, after).and_then(|observed| {
-        diff_lines(before, expected.as_bytes()).filter(|intended| {
-            includes(&observed.added, &intended.added)
-                && includes(&observed.removed, &intended.removed)
-        })
-    });
-    (confirmed, true)
+    let observed = diff_lines(before, after);
+    if let Some(seen) = &observed
+        && let Some(intended) = diff_lines(before, expected.as_bytes())
+        && includes(&seen.added, &intended.added)
+        && includes(&seen.removed, &intended.removed)
+    {
+        return (Some(intended), true);
+    }
+    (observed, false)
 }
 
 #[cfg(test)]
@@ -126,7 +128,7 @@ mod tests {
         }]);
         assert_eq!(
             journal_delta(b"one\none\n", b"two\npeer\n", Some(&edit)),
-            (None, true)
+            (diff_lines(b"one\none\n", b"two\npeer\n"), false)
         );
     }
 }
