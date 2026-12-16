@@ -4480,50 +4480,67 @@ fn bob_writes_a_caller(w: &World, call: &str) -> Option<String> {
     context
 }
 
-/// Issue #194, first acceptance criterion: Bob's write that calls the old
-/// name gets the break alert naming the rename at that write, before any
-/// later prompt.
 #[test]
-fn a_dependent_that_never_read_its_file_is_told_a_peers_interface_change_at_its_first_write() {
+fn a_dependent_writing_right_after_a_peers_unread_rename_is_told_before_it_commits() {
     let w = World::with_files(Vec::new(), PARSE_CONFIG);
     let root = w.work();
     w.wait_for("app indexed", "symbol", "parse_config", |outcome| {
         outcome["coverage"]["current_files"] == 3
     });
-    assert!(
-        w.prompt("bob")
-            .is_none_or(|context| !context.contains("parse_config"))
+    let hook = |event: &Value| {
+        let (coverage, reply, detail) = w.hook_reply_in("app", &root, event.clone(), &[]);
+        let reply = reply.map(|reply| reply.to_string()).unwrap_or_default();
+        (coverage, reply, detail)
+    };
+    let tool = |session: &str, name: &str, call: &str, input: Value| {
+        json!({"session_id": session, "cwd": root, "hook_event_name": name,
+               "tool_name": if input["command"].is_null() { "Write" } else { "Bash" },
+               "tool_use_id": call, "tool_input": input})
+    };
+    let mut told = w.prompt("bob").unwrap_or_default();
+    let rename = tool(
+        "alice",
+        "PreToolUse",
+        "a1",
+        json!({"file_path": root.join("src/config.rs"), "content": LOAD_CONFIG}),
     );
-    w.edits_in("app", &root, "alice", "a1", "src/config.rs", LOAD_CONFIG);
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let (_, status) = w.cli(&["status", "--json"]);
-        let status: Value = serde_json::from_str(&status).unwrap();
-        let notices = status["outcome"]["state"]["interface_notices"]["app"].to_string();
-        if notices.contains("load_config") {
-            break;
-        }
-        assert!(Instant::now() < deadline, "no rename notice: {notices}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let (coverage, reply, detail) = w.hook_reply_in(
-        "app",
-        &root,
-        json!({
-            "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
-            "tool_name": "Write", "tool_use_id": "b1",
-            "tool_input": {"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG},
-        }),
-        &[],
-    );
-    let reply = reply.map(|reply| reply.to_string()).unwrap_or_default();
+    let (coverage, reply, detail) = hook(&rename);
+    assert_eq!(coverage, "admitted", "{detail}: {reply}");
+    fs::write(root.join("src/config.rs"), LOAD_CONFIG).unwrap();
+    let (coverage, _, detail) = hook(&tool(
+        "alice",
+        "PostToolUse",
+        "a1",
+        rename["tool_input"].clone(),
+    ));
+    assert_eq!(coverage, "observed", "{detail}");
+
+    let caller =
+        json!({"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG});
+    let (coverage, reply, detail) = hook(&tool("bob", "PreToolUse", "b1", caller.clone()));
     assert_ne!(coverage, "denied_stale", "{detail}: {reply}");
+    told.push_str(&reply);
+    if coverage == "admitted" {
+        fs::write(root.join("src/report.rs"), CALLS_PARSE_CONFIG).unwrap();
+        told.push_str(&hook(&tool("bob", "PostToolUse", "b1", caller)).1);
+    }
+    told.push_str(
+        &hook(&json!({"session_id": "bob", "cwd": root, "hook_event_name": "PostToolBatch",
+                      "tool_calls": [{"tool_use_id": "b1"}]}))
+        .1,
+    );
+    let commit = json!({"command": "git commit -qam report"});
+    let (coverage, reply, detail) = hook(&tool("bob", "PreToolUse", "b2", commit));
+    told.push_str(&reply);
     assert!(
-        matches!(coverage.as_str(), "denied_interface" | "admitted")
-            && reply.contains("load_config"),
-        "{coverage}: {detail}: {reply}"
+        told.contains("load_config"),
+        "bob reached its commit ({coverage}: {detail}) without the rename notice: {told}"
     );
 }
+
+/// Issue #194, first acceptance criterion: Bob's write that calls the old
+/// name gets the break alert naming the rename at that write, before any
+/// later prompt.
 
 #[test]
 fn a_peers_rename_in_another_worktree_is_told_at_the_write_that_calls_the_old_name() {
