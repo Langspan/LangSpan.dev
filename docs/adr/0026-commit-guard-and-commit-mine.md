@@ -36,6 +36,8 @@ against the file as it was just before the write:
   successful call compares. For a string replacement, the journal applies the
   stated edit to the pre-tool bytes. If the edit cannot be replayed, the
   journal uses the observed before-and-after delta, as for other edit tools.
+  When both snapshots use CRLF, replay also accepts CRLF for line breaks
+  introduced by the replacement. The journal hashes the actual terminators.
   If replay succeeds and the observed file also includes other
   changes, the session receives partial credit for its replacement only when
   the observed delta contains every added and removed line at its stated
