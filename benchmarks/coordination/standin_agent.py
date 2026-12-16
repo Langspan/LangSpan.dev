@@ -186,6 +186,7 @@ class Session:
         self.admission_deadline = None
         self.refusals = []
         self.context = []
+        self.remote_peers = {}
         self.late_hooks = 0
         self.owed = False
 
@@ -394,6 +395,17 @@ def briefed_peers(session):
             "edited": bool(peer.get("editing") or peer.get("recent")),
             "workspace_id": peer.get("workspace_id"),
         }
+    active = set()
+    for remote in briefing.get("remote") or []:
+        work = remote["work"]
+        name = "remote:%s:%s:%s" % (remote["name"], work["host"], work["session"])
+        active.add(name)
+        session.remote_peers[name] = {
+            "task": work.get("summary"),
+            "edited": bool(work.get("editing") or work.get("recent")),
+        }
+    for name, peer in session.remote_peers.items():
+        peers[name] = dict(peer, ended=name not in active)
     return peers
 
 
