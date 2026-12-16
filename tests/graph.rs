@@ -6625,3 +6625,48 @@ fn removing_a_worktree_directory_prunes_its_graph_rows() {
     );
     assert!(graph_row_count(&state, "app") > 0);
 }
+
+#[test]
+fn a_dependent_is_told_a_changers_unread_rename_at_or_before_its_commit() {
+    let w = World::with_files(Vec::new(), PARSE_CONFIG);
+    let root = w.work();
+    w.wait_for("app indexed", "symbol", "parse_config", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    let hook = |event: Value| {
+        let (coverage, reply, detail) = w.hook_reply_in("app", &root, event, &[]);
+        let reply = reply.map(|reply| reply.to_string()).unwrap_or_default();
+        (coverage, reply, detail)
+    };
+    let tool = |session: &str, name: &str, call: &str, tool: &str, input: &Value| {
+        json!({"session_id": session, "cwd": root, "hook_event_name": name,
+               "tool_name": tool, "tool_use_id": call, "tool_input": input})
+    };
+    let rename = json!({"file_path": root.join("src/config.rs"), "content": LOAD_CONFIG});
+    let (coverage, reply, detail) = hook(tool("alice", "PreToolUse", "a1", "Write", &rename));
+    assert_eq!(coverage, "admitted", "{detail}: {reply}");
+    fs::write(root.join("src/config.rs"), LOAD_CONFIG).unwrap();
+    hook(tool("alice", "PostToolUse", "a1", "Write", &rename));
+
+    let mut told = w.prompt("bob").unwrap_or_default();
+    let caller = json!({"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG});
+    let mut call = "b1";
+    let (mut coverage, reply, _) = hook(tool("bob", "PreToolUse", call, "Write", &caller));
+    told.push_str(&reply);
+    if coverage == "denied_stale" {
+        call = "b1-retry";
+        let (retried, reply, _) = hook(tool("bob", "PreToolUse", call, "Write", &caller));
+        told.push_str(&reply);
+        coverage = retried;
+    }
+    assert_eq!(coverage, "admitted", "{told}");
+    fs::write(root.join("src/report.rs"), CALLS_PARSE_CONFIG).unwrap();
+    told.push_str(&hook(tool("bob", "PostToolUse", call, "Write", &caller)).1);
+    let commit = json!({"command": "git commit -qam report"});
+    let (coverage, reply, detail) = hook(tool("bob", "PreToolUse", "b2", "Bash", &commit));
+    told.push_str(&reply);
+    assert!(
+        told.contains("load_config"),
+        "bob reached its commit ({coverage}: {detail}) untold of the rename: {told}"
+    );
+}
