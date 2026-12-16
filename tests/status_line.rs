@@ -579,37 +579,91 @@ fn the_line_shows_checks_only_after_a_check_passed_today() {
     let fixture = Fixture::new();
     fixture.prompt(ALICE);
     assert_eq!(fixture.line(), "◆ langspan  1 working · all clear");
-    let response = client::call(
-        &fixture.state(),
-        &Request::new(
-            "record-check-work",
-            Command::RecordCheck {
-                workspace_id: "work".into(),
-                name: "unit".into(),
-                command: "cargo test".into(),
-                tree_oid: "a".repeat(40),
-                head_oid: None,
-                inputs: Vec::new(),
-                result: langspan_core::CheckResult::Passed {},
-                duration_ms: 10,
-                report: None,
-                tests: None,
-                rerun: None,
-                writes_before: None,
-                command_id: None,
-                symbol_findings: None,
-            },
-        ),
-    )
-    .unwrap();
-    assert!(
-        !matches!(response.outcome, Outcome::Error { .. }),
-        "{response:?}"
-    );
+    fixture.pass_check();
     assert_eq!(
         fixture.line(),
         "◆ langspan  1 working · all clear · checks ✓"
     );
+}
+
+impl Fixture {
+    fn pass_check(&self) {
+        let response = client::call(
+            &self.state(),
+            &Request::new(
+                "record-check-work",
+                Command::RecordCheck {
+                    workspace_id: "work".into(),
+                    name: "unit".into(),
+                    command: "cargo test".into(),
+                    tree_oid: "a".repeat(40),
+                    head_oid: None,
+                    inputs: Vec::new(),
+                    result: langspan_core::CheckResult::Passed {},
+                    duration_ms: 10,
+                    report: None,
+                    tests: None,
+                    rerun: None,
+                    writes_before: None,
+                    command_id: None,
+                    symbol_findings: None,
+                },
+            ),
+        )
+        .unwrap();
+        assert!(
+            !matches!(response.outcome, Outcome::Error { .. }),
+            "{response:?}"
+        );
+    }
+}
+
+#[test]
+fn the_tick_waits_for_a_failure_free_view_of_todays_checks() {
+    use std::io::{BufRead, BufReader};
+    let base = base("racing-checks");
+    let state = base.join("state");
+    support::private_dir(&state);
+    let path = state.join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let summary = serde_json::to_value(langspan_core::StateSummary::default()).unwrap();
+    let server = std::thread::spawn(move || {
+        for failed in [1, 0] {
+            for op in ["state_summary", "status_line", "today"] {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut input = String::new();
+                BufReader::new(&socket).read_line(&mut input).unwrap();
+                let request: Value = serde_json::from_str(&input).unwrap();
+                assert_eq!(request["command"]["op"], op);
+                let outcome = match op {
+                    "state_summary" => json!({"type":"state_summary","summary":summary}),
+                    "status_line" => {
+                        json!({"type":"status_line","line":{"workspace_id":"w","sessions_here":0,"refusals_today":0}})
+                    }
+                    _ => json!({"type":"today","today":{
+                        "workspace_id":"w","window":{"from_ms":0,"to_ms":1},"sessions":[],
+                        "refusals":{},"checks":{"passed":1,"failed":failed,"inconclusive":0},
+                        "landings":{"landed":0,"refused":0,"not_combinable":0,"other":0},
+                        "open":{"admissions":[],"intents":[],"messages":[],"handoffs":[],"failing_checks":[]},
+                        "truncated":false}}),
+                };
+                let answer = json!({"version":request["version"],"request_id":request["request_id"],"replayed":false,"generation":1,"lease_valid":null,"outcome":outcome});
+                writeln!(socket, "{answer}").unwrap();
+            }
+        }
+    });
+    let args = ["--root", ".", "--deadline-ms", "2000"];
+    assert_eq!(
+        text(&status_line(&state, &args, None).0),
+        "◆ langspan  0 working · all clear"
+    );
+    assert_eq!(
+        text(&status_line(&state, &args, None).0),
+        "◆ langspan  0 working · all clear · checks ✓"
+    );
+    server.join().unwrap();
+    fs::remove_dir_all(base).unwrap();
 }
 
 #[test]
@@ -697,6 +751,8 @@ fn status_line_falls_back_on_a_capability_refusal_and_preserves_legacy_counts() 
 #[test]
 fn statusline_honors_width_before_columns_and_ignores_color_settings() {
     let fixture = Fixture::new();
+    fixture.prompt(ALICE);
+    fixture.pass_check();
     let render = |width: Option<&str>, no_color: bool| {
         let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
         cmd.arg("--state-dir")
@@ -715,10 +771,10 @@ fn statusline_honors_width_before_columns_and_ignores_color_settings() {
         text(&cmd.output().unwrap())
     };
     for no_color in [false, true] {
-        assert_eq!(render(None, no_color), "◆ langspan  0 working · all clear");
+        assert_eq!(render(None, no_color), "◆ langspan  1 working · all clear");
         assert_eq!(
             render(Some("200"), no_color),
-            "◆ langspan  0 working · all clear"
+            "◆ langspan  1 working · all clear · checks ✓"
         );
     }
 }
