@@ -182,10 +182,7 @@ impl Drop for Fixture {
 #[test]
 fn the_line_counts_current_sessions_and_each_refusal_once() {
     let fixture = Fixture::new();
-    assert_eq!(
-        fixture.line(),
-        "◆ langspan  0 working · all clear · checks ✓"
-    );
+    assert_eq!(fixture.line(), "◆ langspan  0 working · all clear");
     for session in [ALICE, BOB, CAROL, DAVE] {
         fixture.prompt(session);
     }
@@ -193,10 +190,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
         "session_id": DAVE, "cwd": fixture.work(),
         "hook_event_name": "SessionEnd", "reason": "exit",
     }));
-    assert_eq!(
-        fixture.line(),
-        "◆ langspan  3 working · all clear · checks ✓"
-    );
+    assert_eq!(fixture.line(), "◆ langspan  3 working · all clear");
 
     let (bob_event, bob) = fixture.edit(BOB);
     assert_eq!(bob, "admitted");
@@ -221,7 +215,7 @@ fn the_line_counts_current_sessions_and_each_refusal_once() {
     }
     assert_eq!(
         fixture.line(),
-        "◆ langspan  3 working · all clear · 1 conflict prevented · checks ✓"
+        "◆ langspan  3 working · all clear · 1 conflict prevented"
     );
     assert_eq!(fixture.hook(&alice_event), "unknown");
     assert_eq!(fixture.refusals().len(), 1);
@@ -323,7 +317,7 @@ fn with_no_coordinator_it_prints_the_unavailable_line_within_its_deadline() {
 
     let state = base.join("state");
     let (output, took) = status_line(&state, &[], Some(&input));
-    assert_eq!(text(&output), "langspan · coordinator not running");
+    assert_eq!(text(&output), "◆ langspan  paused · run langspan to restart");
     assert!(took < Duration::from_secs(2), "{took:?}");
     assert!(
         !state.exists(),
@@ -340,7 +334,7 @@ fn with_no_coordinator_it_prints_the_unavailable_line_within_its_deadline() {
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
     let before = listing(&state);
     let (output, took) = status_line(&state, &["--deadline-ms", "200"], Some(&input));
-    assert_eq!(text(&output), "langspan · coordinator not running");
+    assert_eq!(text(&output), "◆ langspan  paused · run langspan to restart");
     assert!(took < Duration::from_secs(2), "{took:?}");
     assert_eq!(listing(&state), before);
     drop(listener);
@@ -437,7 +431,7 @@ fn install_adds_the_status_line_and_uninstall_removes_only_it() {
         .stdin(Stdio::null())
         .output()
         .unwrap();
-    assert_eq!(text(&output), "langspan · coordinator not running");
+    assert_eq!(text(&output), "◆ langspan  paused · run langspan to restart");
     home.langspan(&["install", "--apply"]);
     assert_eq!(home.read()["statusLine"], settings["statusLine"]);
     home.langspan(&["uninstall", "--apply"]);
@@ -521,18 +515,18 @@ fn summary_line_grammar_and_width_keep_human_attention_visible() {
     use langspan::person::status_line::summary_text;
     use langspan_core::StateSummary;
     for (n, attention, conflicts, checks) in [
-        (0, "all clear", "", "checks ✓"),
+        (0, "all clear", "", ""),
         (
             1,
             "1 needs you",
             " · 1 conflict prevented",
-            "1 broken build",
+            " · 1 broken build",
         ),
         (
             2,
             "2 need you",
             " · 2 conflicts prevented",
-            "2 broken builds",
+            " · 2 broken builds",
         ),
     ] {
         let s = StateSummary {
@@ -544,13 +538,51 @@ fn summary_line_grammar_and_width_keep_human_attention_visible() {
             ..Default::default()
         };
         let short = format!("◆ langspan  {n} working · {attention}");
-        let middle = format!("{short} · {checks}");
-        let full = format!("{short}{conflicts} · {checks}");
+        let middle = format!("{short}{checks}");
+        let full = format!("{short}{conflicts}{checks}");
         assert_eq!(summary_text(&s, None), full);
         assert_eq!(summary_text(&s, Some(full.chars().count())), full);
         assert_eq!(summary_text(&s, Some(middle.chars().count())), middle);
         assert_eq!(summary_text(&s, Some(1)), short);
     }
+}
+
+#[test]
+fn the_line_shows_checks_only_after_a_check_passed_today() {
+    let fixture = Fixture::new();
+    fixture.prompt(ALICE);
+    assert_eq!(fixture.line(), "◆ langspan  1 working · all clear");
+    let response = client::call(
+        &fixture.state(),
+        &Request::new(
+            "record-check-work",
+            Command::RecordCheck {
+                workspace_id: "work".into(),
+                name: "unit".into(),
+                command: "cargo test".into(),
+                tree_oid: "a".repeat(40),
+                head_oid: None,
+                inputs: Vec::new(),
+                result: langspan_core::CheckResult::Passed {},
+                duration_ms: 10,
+                report: None,
+                tests: None,
+                rerun: None,
+                writes_before: None,
+                command_id: None,
+                symbol_findings: None,
+            },
+        ),
+    )
+    .unwrap();
+    assert!(
+        !matches!(response.outcome, Outcome::Error { .. }),
+        "{response:?}"
+    );
+    assert_eq!(
+        fixture.line(),
+        "◆ langspan  1 working · all clear · checks ✓"
+    );
 }
 
 #[test]
@@ -659,7 +691,7 @@ fn statusline_honors_width_before_columns_and_ignores_color_settings() {
         assert_eq!(render(None, no_color), "◆ langspan  0 working · all clear");
         assert_eq!(
             render(Some("200"), no_color),
-            "◆ langspan  0 working · all clear · checks ✓"
+            "◆ langspan  0 working · all clear"
         );
     }
 }
