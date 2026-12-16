@@ -757,6 +757,21 @@ fn slash_why_says_a_refused_edit_must_reread_until_its_grant() {
             "⏺ Codex is not waiting; it is working on cli/status.rs."
         ]
     );
+    let long = format!("src/{}.css", "a".repeat(200));
+    session.feed(&[refusal_event(
+        3,
+        &long,
+        None,
+        langspan_core::RefusalKind::StaleBase,
+    )]);
+    session.scrollback(60);
+    submit(&mut session, "/why Codex");
+    let rows = text(&session.scrollback(60), 60);
+    let answer = rows[2..].concat();
+    assert!(rows.len() - 2 <= 3, "{rows:#?}");
+    for words in ["Codex must reread", ".css", "it changed since its last read."] {
+        assert!(answer.contains(words), "{rows:#?}");
+    }
 }
 
 #[test]

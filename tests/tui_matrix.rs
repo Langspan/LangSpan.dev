@@ -242,17 +242,13 @@ mod story {
             }
         }
 
-        fn answer(&mut self, head: &str) -> (usize, String) {
+        fn answer(&mut self, command: &str, head: &str) -> (usize, String) {
             self.until(head);
             let deadline = Instant::now() + Duration::from_secs(20);
             loop {
                 let raw = String::from_utf8_lossy(&self.session.out).into_owned();
-                let at = raw
-                    .rfind(head)
-                    .unwrap_or_else(|| panic!("no {head:?} in\n{raw:?}"));
-                if let Some(end) = raw[at..].find("\x1b[6n") {
-                    let block = &raw[at..at + end];
-                    return (block.matches(";1H").count() + 1, plain(block.as_bytes()));
+                if let Some(answer) = answer_rows(&raw, command, head) {
+                    return answer;
                 }
                 assert!(Instant::now() < deadline, "{head:?} never finished");
                 assert!(self.session.pump(Duration::from_millis(100)), "exited");
@@ -267,6 +263,26 @@ mod story {
             }
             self.shown()
         }
+    }
+
+    fn answer_rows(raw: &str, command: &str, head: &str) -> Option<(usize, String)> {
+        let at = raw
+            .rfind(head)
+            .unwrap_or_else(|| panic!("no {head:?} in\n{raw:?}"));
+        let start = raw[..at]
+            .rfind(command)
+            .unwrap_or_else(|| panic!("no {command:?} before {head:?} in\n{raw:?}"));
+        let end = at + raw[at..].find("\x1b[6n")?;
+        let block = &raw[start + command.len()..end];
+        Some((block.matches(";1H").count(), plain(block.as_bytes())))
+    }
+
+    #[test]
+    fn an_answer_counts_every_row_after_its_command() {
+        let raw = "> /why Codex\x1b[5;1HCodex must reread src/\x1b[6;1Haaaa\x1b[7;1Haaaa.css:\x1b[8;1Hit changed since its last read.\x1b[6n";
+        let (rows, _) = answer_rows(raw, "/why Codex", "it changed since its last read.")
+            .expect("a finished answer");
+        assert_eq!(rows, 4);
     }
 
     fn tui(home: &Path, dir: &Path) -> Command {
@@ -391,18 +407,20 @@ mod story {
         assert_eq!(story.claude("PreToolUse", "Write", "a-1"), "denied");
         tui_session.until("Claude Code is waiting: Codex is editing src/theme.css");
         tui_session.session.send(b"/why Claude Code\r");
-        let mut answers = vec![tui_session.answer("is waiting: Codex is editing src/theme.css.")];
+        let why = "/why Claude Code";
+        let mut answers =
+            vec![tui_session.answer(why, "is waiting: Codex is editing src/theme.css.")];
         std::fs::write(repo.join("src/theme.css"), "body { color: red }\n").unwrap();
         assert_eq!(story.codex("PostToolUse", "bob-1"), "observed");
         assert_eq!(story.claude("PreToolUse", "Write", "a-2"), "denied_stale");
         tui_session.until("Claude Code must reread src/theme.css");
         tui_session.session.send(b"/why Claude Code\r");
-        answers.push(tui_session.answer("it changed since its last read."));
+        answers.push(tui_session.answer(why, "it changed since its last read."));
         assert_eq!(story.claude("PostToolUse", "Read", "a-3"), "read_recorded");
         assert_eq!(story.claude("PreToolUse", "Write", "a-4"), "admitted");
         tui_session.until("Claude Code resumed");
         tui_session.session.send(b"/why Claude Code\r");
-        answers.push(tui_session.answer("is not waiting"));
+        answers.push(tui_session.answer(why, "is not waiting"));
         let shown = tui_session.quit();
         daemon.stop();
 
