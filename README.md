@@ -124,13 +124,13 @@ Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).
 
 <a id="supported-agents"></a>
 
-LangSpan coordinates these four hosts, in sessions you open yourself or in a swarm.
+LangSpan coordinates these four hosts, alone or in a swarm.
 
 | Host | Coordination | Swarm |
 | --- | --- | --- |
 | [Claude Code](docs/hosts/claude-code.md) | Hooks, briefings, MCP tools and the status line. [Recorded swarm on macOS](docs/evidence/swarm-claude-code/README.md) | Native swarm run on 2.1.337 |
 | [Codex](docs/hosts/codex.md) | Hooks, briefings and MCP tools. [Recorded swarm with Codex CLI 0.174.0](docs/evidence/swarm-host-codex/README.md) | Native swarm run on 0.174.0 |
-| [Grok Build](docs/hosts/grok-build.md) | Native hooks ([ADR 0066](docs/adr/0066-grok-build-native-hooks.md)) | In the swarm picker since 0.62.0 |
+| [Grok Build](docs/hosts/grok-build.md) | Native hooks ([ADR 0066](docs/adr/0066-grok-build-native-hooks.md)). 0.63.0 preview: [status line](docs/hosts/grok-build.md#status-line) | In the swarm picker since 0.62.0 |
 | [Antigravity](docs/hosts/antigravity.md) | Edit admission, conflict and stale-source refusals, verified on `agy` 1.5.14 | Join evidence on `agy` 1.5.25 |
 
 [Starting a swarm](docs/usage/start-a-swarm.md) covers each host's setup.
