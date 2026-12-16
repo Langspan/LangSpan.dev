@@ -33,7 +33,17 @@ against the file as it was just before the write:
 
 - an edit tool (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `apply_patch`):
   the pre-tool hook keeps the files it names; the post-tool hook of a
-  successful call compares;
+  successful call compares. For a string replacement, the journal applies the
+  stated edit to the pre-tool bytes. If the edit cannot be replayed, the
+  journal uses the observed before-and-after delta, as for other edit tools.
+  When both snapshots use CRLF, replay also accepts CRLF for line breaks
+  introduced by the replacement. The journal hashes the actual terminators.
+  If replay succeeds and the observed file also includes other
+  changes, the session receives partial credit for its replacement only when
+  the observed delta contains every added and removed line at its stated
+  multiplicity. If a required line is missing, the journal uses the observed
+  delta and version, so a formatter can rewrite the replacement before the
+  post-tool hook reads it.
 - a `Bash` command: the version its pre-tool snapshot recorded (its content
   kept at that moment when it was not kept already, at most 4 MiB per
   command), or, for a file Git did not list, its `HEAD` content. Contested
@@ -237,8 +247,8 @@ untracked files); the hook detail says which.
    HEAD-READ` on the branch `HEAD` names (or `HEAD` itself when detached): a
    compare-and-swap that fails if anything moved the branch since step 2.
    `post-commit` runs after, its result ignored, as `git commit` does.
-6. If the branch moved, nothing was changed: plan again from the new `HEAD`
-   (this session's changes as they now differ from it) and try once more. If
+6. If the branch moved, plan again using the new `HEAD` and a fresh read
+   of the line journal, then try once more. If
    they no longer apply cleanly on top of it (a hunk becomes not known), that
    hunk is left out as in step 3, and with nothing else of its own the
    command refuses with nothing committed and says `HEAD` moved; if the branch

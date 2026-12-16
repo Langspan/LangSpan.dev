@@ -19,16 +19,40 @@ pub(super) fn limit(name: &str, default: u64) -> Result<u64, Error> {
     }
 }
 
-fn available(state: &Path) -> Result<u64, Error> {
+fn volume_bytes(state: &Path) -> Result<(u64, u64), Error> {
+    #[cfg(debug_assertions)]
+    if let Ok(value) = std::env::var("LANGSPAN_TEST_STATE_VOLUME") {
+        let (free, total) = value.split_once('/').ok_or("expected free/total bytes")?;
+        return Ok((free.parse()?, total.parse()?));
+    }
     #[cfg(unix)]
     {
         let volume = rustix::fs::statvfs(state)?;
-        Ok(volume.f_bavail.saturating_mul(volume.f_frsize))
+        Ok((
+            volume.f_bavail.saturating_mul(volume.f_frsize),
+            volume.f_blocks.saturating_mul(volume.f_frsize),
+        ))
     }
     #[cfg(windows)]
     {
-        Ok(langspan_windows::available_bytes(state)?)
+        Ok(langspan_windows::volume_bytes(state)?)
     }
+}
+
+#[derive(Debug)]
+struct DiskFloor(String);
+
+impl std::fmt::Display for DiskFloor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for DiskFloor {}
+
+pub(super) fn landing_refusal(error: Error) -> Result<super::Landed, Error> {
+    let refusal = error.downcast::<DiskFloor>()?;
+    Ok(super::Landed::StateDiskFloor { reason: refusal.0 })
 }
 
 fn bytes(root: &Path) -> io::Result<u64> {
@@ -121,8 +145,10 @@ pub(super) fn before_build(
     cache_key: Option<&str>,
     proof_lock: Option<&File>,
 ) -> Result<Option<(PathBuf, File)>, Error> {
-    let floor = limit("LANGSPAN_STATE_FLOOR_BYTES", 50_000_000_000)?;
-    if cache_key.is_none() && available(state)? >= floor {
+    const GB: u64 = 1_000_000_000;
+    let (free, total) = volume_bytes(state)?;
+    let floor = limit("LANGSPAN_STATE_FLOOR_BYTES", (total / 10).min(10 * GB))?;
+    if cache_key.is_none() && free >= floor {
         return Ok(None);
     }
     let guard = local::private_file(&state.join("gate-retention.lock"), true)?;
@@ -136,7 +162,7 @@ pub(super) fn before_build(
         .count();
     let capacity = CHECKOUTS - usize::from(wanted.is_some());
     let now = SystemTime::UNIX_EPOCH + Duration::from_millis(crate::store::wall_now_ms());
-    let mut free = available(state)?;
+    let mut free = volume_bytes(state)?.0;
     for (used, path) in entries {
         let other = Some(&path) != wanted.as_ref();
         let expired = now.duration_since(used).unwrap_or_default() > MAX_AGE;
@@ -147,13 +173,13 @@ pub(super) fn before_build(
             fs::remove_dir_all(&path)?;
             others -= usize::from(other);
             if free < floor {
-                free = available(state)?;
+                free = volume_bytes(state)?.0;
             }
         }
     }
     if free < floor {
         reclaim_target(state, proof_lock)?;
-        free = available(state)?;
+        free = volume_bytes(state)?.0;
         if free < floor {
             let mut areas = Vec::new();
             for area in ["gate-checkouts", "promotion-proof", "journal"] {
@@ -161,10 +187,13 @@ pub(super) fn before_build(
                     .map_or_else(|e| e.to_string(), |n| format!("{n} bytes"));
                 areas.push(format!("{area}: {size}"));
             }
-            return Err(format!(
-                "state disk floor: {free} bytes available after pruning; {floor} required. {}",
+            return Err(DiskFloor(format!(
+                "LangSpan needs {} GB free for gate builds and {} GB is free on the volume containing {} after pruning old gate checkouts. Retrying will not help until space is freed. Free space, or set LANGSPAN_STATE_FLOOR_BYTES. State disk floor details: {}",
+                floor as f64 / GB as f64,
+                free as f64 / GB as f64,
+                crate::text::redact::redact(&state.to_string_lossy()),
                 areas.join(", ")
-            )
+            ))
             .into());
         }
     }

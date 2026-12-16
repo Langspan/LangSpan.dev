@@ -61,6 +61,12 @@ class SharedUnit(unittest.TestCase):
                  + bash("h", "git push", "Everything up-to-date"))
         self.assertEqual(shared.push_counts(other), {"attempts": 3, "rejections": 0, "retries": 0, "landed": 2})
 
+    def test_landing_uses_the_binary_named_by_the_routing_hook(self):
+        land = "'/tmp/mini build' --state-dir /tmp/s land trunk --onto main --name CHECK main --apply -- TEST_COMMAND"
+        events = (bash("a", "git push", shared.ROUTED + " Run `" + land + "`", is_error=True)
+                  + bash("b", shared.landing_command(shared.ROUTED + " Run `" + land + "`"), "Landed abc"))
+        self.assertEqual(shared.push_counts(events), {"attempts": 1, "rejections": 0, "retries": 0, "landed": 1})
+
     def test_a_push_routed_to_landing_counts_its_landing_calls_instead(self):
         land = "'/b/langspan' --state-dir '/tmp/s' land 'bench-s1' --onto main --name tests refs/heads/bench/s1 " \
                "--apply --rebase --check-again -- python3 -m unittest discover -s tests"

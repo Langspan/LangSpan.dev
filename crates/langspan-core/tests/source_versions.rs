@@ -593,6 +593,8 @@ fn invalid_source_observations_and_bases_are_rejected_without_events() {
             whole_file: Vec::new(),
             keys: Vec::new(),
             called: Vec::new(),
+            exclusive_files: false,
+            revalidated_from: Vec::new(),
             git_ignored: None,
         },
     ];

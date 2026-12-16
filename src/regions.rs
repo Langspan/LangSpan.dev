@@ -44,6 +44,32 @@ pub struct Replacement {
     pub replace_all: bool,
 }
 
+pub(crate) fn replaced(content: &str, replacements: &[Replacement]) -> Option<String> {
+    if replacements.is_empty() || replacements.len() > MAX_REGIONS {
+        return None;
+    }
+    let mut current = content.to_owned();
+    for replacement in replacements {
+        let old = replacement.old.as_str();
+        if old.is_empty() {
+            return None;
+        }
+        let count = current.matches(old).count();
+        if count == 0 || (count > 1 && !replacement.replace_all) {
+            return None;
+        }
+        replaced_size(current.len(), count, old.len(), replacement.new.len())?;
+        current = current.replace(old, &replacement.new);
+    }
+    Some(current)
+}
+
+pub(crate) fn replaced_size(len: usize, count: usize, old: usize, new: usize) -> Option<usize> {
+    len.checked_sub(count.checked_mul(old)?)?
+        .checked_add(count.checked_mul(new)?)
+        .filter(|size| *size <= MAX_LOCATED_BYTES)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HunkLine {
     Context,
@@ -65,7 +91,7 @@ pub(crate) fn locate(path: &str, bytes: &[u8], edit: &Edit) -> Option<PathRegion
     }
     let content = std::str::from_utf8(bytes).ok()?;
     let ranges = match edit {
-        Edit::Replace(replacements) => replacement_ranges(content, replacements)?,
+        Edit::Replace(replacements) => replacement_ranges(content, replacements, false)?,
         Edit::Hunks(hunks) => hunk_ranges(content, hunks)?,
         Edit::Write(_) => return None,
     };
@@ -129,7 +155,11 @@ fn line_of(content: &str, offset: usize) -> Option<u32> {
 /// as the earlier ones left it, and must not touch text an earlier one wrote:
 /// otherwise its place in the original cannot be stated, and the answer is
 /// the whole file. `replace_all` and an empty `old` are the whole file.
-fn replacement_ranges(content: &str, replacements: &[Replacement]) -> Option<Vec<(u32, u32)>> {
+fn replacement_ranges(
+    content: &str,
+    replacements: &[Replacement],
+    allow_unique_replace_all: bool,
+) -> Option<Vec<(u32, u32)>> {
     if replacements.is_empty() || replacements.len() > MAX_REGIONS {
         return None;
     }
@@ -140,12 +170,11 @@ fn replacement_ranges(content: &str, replacements: &[Replacement]) -> Option<Vec
     let mut ranges = Vec::new();
     for replacement in replacements {
         let old = replacement.old.as_str();
-        if replacement.replace_all || old.is_empty() {
+        if (replacement.replace_all && !allow_unique_replace_all) || old.is_empty() {
             return None;
         }
-        let mut found = current.match_indices(old);
-        let (start, _) = found.next()?;
-        if found.next().is_some() {
+        let start = current.find(old)?;
+        if current.rfind(old) != Some(start) {
             return None;
         }
         let end = start + old.len();
@@ -223,6 +252,47 @@ fn hunk_ranges(content: &str, hunks: &[Hunk]) -> Option<Vec<(u32, u32)>> {
         ));
     }
     Some(ranges)
+}
+
+pub(crate) fn survives_wait(before: &str, after: &str, edit: &Edit) -> bool {
+    let ranges = |text: &str| match edit {
+        Edit::Replace(items) => replacement_ranges(text, items, true),
+        Edit::Hunks(items) => {
+            let lines = file_lines(text);
+            for (hunk, (at, _)) in items.iter().zip(hunk_places(text, items)?) {
+                let old = hunk
+                    .lines
+                    .iter()
+                    .filter(|(kind, _)| *kind != HunkLine::Added);
+                if !old
+                    .enumerate()
+                    .all(|(i, (_, line))| lines.get(at + i) == Some(&line.as_str()))
+                {
+                    return None;
+                }
+            }
+            hunk_ranges(text, items)
+        }
+        Edit::Write(_) => None,
+    };
+    let (Some(old), Some(new), Some(changes)) = (
+        ranges(before),
+        ranges(after),
+        line_diff::compared(before, after),
+    ) else {
+        return false;
+    };
+    old.iter().zip(new).all(|(&(start, end), (now, _))| {
+        let mut shift = 0i64;
+        for change in &changes {
+            if change.start + change.removed <= start {
+                shift += i64::from(change.added) - i64::from(change.removed);
+            } else if change.start <= end {
+                return false;
+            }
+        }
+        i64::from(start) + shift == i64::from(now)
+    })
 }
 
 /// Where each hunk applies: the zero-based line its context and removed
@@ -779,6 +849,25 @@ static int count(void)
             (Added, "    20"),
         ]);
         assert_eq!(rust(&Edit::Hunks(vec![loose])).unwrap(), ["beta"]);
+    }
+
+    #[test]
+    fn waiting_edits_require_unique_matches_on_unchanged_lines() {
+        use HunkLine::*;
+        let before = "first\nunique needle\nlast\n";
+        for edit in [
+            replace("needle", "thread"),
+            Edit::Hunks(vec![hunk(&[(Removed, "unique needle"), (Added, "thread")])]),
+        ] {
+            assert!(survives_wait(before, &format!("added\n{before}"), &edit));
+            for after in [
+                "first\nunique needle suffix\nlast\n",
+                "first\nlast\n",
+                "unique needle\nfirst\nunique needle\nlast\n",
+            ] {
+                assert!(!survives_wait(before, after, &edit), "{after}");
+            }
+        }
     }
 
     #[test]

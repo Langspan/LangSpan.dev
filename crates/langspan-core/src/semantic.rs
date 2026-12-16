@@ -83,8 +83,19 @@ impl SemanticClaims {
         outcome: &Outcome,
         is_public: impl Fn(&str, &str, &str) -> bool,
     ) {
-        let (Command::AdmitTool { keys, base, .. }, Outcome::Admitted { lease }) = (cmd, outcome)
-        else {
+        let Outcome::Admitted { lease } = outcome else {
+            return;
+        };
+        self.record_grant_for(cmd, lease, is_public);
+    }
+
+    pub(crate) fn record_grant_for(
+        &mut self,
+        cmd: &Command,
+        lease: &Lease,
+        is_public: impl Fn(&str, &str, &str) -> bool,
+    ) {
+        let Command::AdmitTool { keys, base, .. } = cmd else {
             return;
         };
         for key in keys {
@@ -144,16 +155,28 @@ impl SemanticClaims {
         now_ms: u64,
         seen: impl Fn(&str) -> bool,
     ) -> bool {
-        self.by_lease.iter().any(|(id, claim)| {
+        self.holds_where(session, module, symbol, |id| {
             seen(id)
-                && claim.session == session
+                && state.leases.get(id).is_some_and(|lease| {
+                    lease.session_id == session && live_lease(state, lease, now_ms)
+                })
+        })
+    }
+
+    pub(crate) fn holds_where(
+        &self,
+        session: &str,
+        module: &str,
+        symbol: &str,
+        seen: impl Fn(&str) -> bool,
+    ) -> bool {
+        self.by_lease.iter().any(|(id, claim)| {
+            claim.session == session
                 && claim
                     .paths
                     .get(module)
                     .is_some_and(|names| names.contains_key(symbol))
-                && state.leases.get(id).is_some_and(|lease| {
-                    lease.session_id == session && live_lease(state, lease, now_ms)
-                })
+                && seen(id)
         })
     }
 
@@ -348,6 +371,7 @@ impl SemanticAdmission<'_> {
         self.blocks(state, me, paths, now_ms)
             .into_iter()
             .map(|hit| Conflict {
+                exclusive_files: false,
                 lease_id: hit.lease_id,
                 session_id: hit.session_id,
                 paths: vec![hit.module],

@@ -16,6 +16,13 @@ pass ungated.
 
 ## Decision
 
+**Amended 16 December 2026.** A native tool can rewrite the entire file even
+when its edit targets one line. Its admission therefore holds every named file
+until the post-hook completes the lease or the lease expires. The lease keeps
+the located regions for diagnostics. A disjoint edit waits within the hook
+budget, takes a fresh snapshot, and asks for admission against that content.
+This supersedes the simultaneous native grants described below.
+
 **Where an edit falls.** The hook works this out from the host's tool input and
 the file as it is on disk, read once, so the regions and the admission's base
 version describe the same bytes. The file must be at most 1 MiB, valid UTF-8,

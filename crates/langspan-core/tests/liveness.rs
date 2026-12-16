@@ -33,7 +33,7 @@ fn record(state: &State) -> Value {
 }
 
 #[test]
-fn process_observations_do_not_grant_renew_release_or_reattach() {
+fn process_observations_never_renew_and_only_verified_exit_completes() {
     let mut state = ready();
     let before = state.clone();
     for (status, at) in [("alive", 20), ("unknown", 30), ("exited", 40)] {
@@ -45,13 +45,63 @@ fn process_observations_do_not_grant_renew_release_or_reattach() {
         assert_eq!(record(&state)["status"], status);
         assert_eq!(record(&state)["observed_at_ms"], at);
         assert_eq!(record(&state)["generation"], 1);
-        assert_eq!(state.leases(), before.leases());
+        if status == "exited" {
+            let mut completed = before.leases().clone();
+            completed.get_mut("lease").unwrap().status = LeaseStatus::Completed;
+            assert_eq!(state.leases(), &completed);
+        } else {
+            assert_eq!(state.leases(), before.leases());
+        }
         assert_eq!(state.sessions(), before.sessions());
         assert_eq!(state.intents(), before.intents());
         assert_eq!(state.workspaces(), before.workspaces());
     }
-    assert_eq!(state.leases()["lease"].status, LeaseStatus::Active);
+    assert_eq!(state.leases()["lease"].status, LeaseStatus::Completed);
     assert_eq!(state.leases()["lease"].expires_at_ms, 1010);
+}
+
+#[test]
+fn only_a_witnessed_incarnation_ends_once_including_across_restart() {
+    for first in ["alive", "unknown", "exited"] {
+        for restart in [false, true] {
+            let mut state = ready();
+            run(&mut state, "first", probe(first, 42, "host"), 20);
+            if restart {
+                apply(&mut state, &Event::Booted { generation: 2 }).unwrap();
+                let snapshot = langspan_core::SnapshotRecord::of(&state);
+                let bytes = serde_json::to_vec(&snapshot).unwrap();
+                state = serde_json::from_slice::<langspan_core::SnapshotRecord>(&bytes)
+                    .unwrap()
+                    .into_state();
+                for (pid, token) in [(42, "another-start"), (43, "host")] {
+                    let stale = decide(&state, &probe("exited", pid, token), "other", 29);
+                    assert!(matches!(
+                        stale.events.as_slice(),
+                        [Event::SessionLivenessObserved { .. }]
+                    ));
+                }
+            }
+            for at in [30, 31] {
+                let result = decide(&state, &probe("exited", 42, "host"), "absent", at);
+                assert!(matches!(result.outcome, Outcome::SessionLiveness { .. }));
+                let ends = result
+                    .events
+                    .iter()
+                    .filter(|event| {
+                        matches!(event, Event::SessionEnded { session_id } if session_id == "alice")
+                    })
+                    .count();
+                assert_eq!(
+                    ends,
+                    usize::from(first == "alive" && at == 30),
+                    "{first}, restart={restart}, probe={at}"
+                );
+                for event in result.events {
+                    apply(&mut state, &event).unwrap();
+                }
+            }
+        }
+    }
 }
 
 #[test]

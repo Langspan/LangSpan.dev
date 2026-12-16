@@ -1781,6 +1781,19 @@ fn decided(code: &str, dry_runs: &str) -> (String, String) {
     (code.to_owned(), dry_runs.to_owned())
 }
 
+fn changes_value(written: &str, key: &str) -> String {
+    written
+        .lines()
+        .find_map(|line| line.strip_prefix(&format!("{key}=")))
+        .unwrap_or_else(|| panic!("no {key} in {written:?}"))
+        .to_owned()
+}
+
+fn pull_request_output(repo: &Repo) -> String {
+    let _ = repo.decide("pull_request", "", "");
+    fs::read_to_string(repo.0.with_extension("github-output")).unwrap()
+}
+
 #[test]
 fn a_merge_group_decides_from_its_base_not_only_head_parent() {
     let repo = Repo::new();
@@ -1859,6 +1872,328 @@ fn a_pull_request_still_decides_from_head_parent() {
         repo.decide("pull_request", "", &head),
         decided("false", "skip")
     );
+}
+
+#[test]
+fn a_diff_touching_task_skills_selects_the_setup_binary() {
+    for path in [
+        "src/cli/task_skills.rs",
+        "src/cli/task_skills/wcp.md",
+        "src/skill.md",
+        "src/cli/skill.rs",
+        "src/cli/setup/plan.rs",
+    ] {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        repo.commit(path);
+        let written = pull_request_output(&repo);
+        let filter = changes_value(&written, "select_filter");
+        let targets = changes_value(&written, "select_targets");
+        assert_eq!(changes_value(&written, "code"), "true", "{path}: {written}");
+        assert_eq!(
+            changes_value(&written, "select_mode"),
+            "selected",
+            "{path}: {written}"
+        );
+        assert!(
+            filter.contains("binary_id(langspan::setup)"),
+            "{path}: {filter}"
+        );
+        assert!(filter.contains("kind(lib)"), "{path}: {filter}");
+        assert!(filter.contains("slow_"), "{path}: {filter}");
+        assert!(targets.contains("--test setup"), "{path}: {targets}");
+    }
+    let repo = Repo::new();
+    repo.commit("README.md");
+    fs::create_dir_all(repo.0.join("src")).unwrap();
+    fs::write(repo.0.join("src/mcp.rs"), "fn mcp() {}\n").unwrap();
+    repo.commit("src/cli/task_skills.rs");
+    let written = pull_request_output(&repo);
+    let filter = changes_value(&written, "select_filter");
+    assert_eq!(
+        changes_value(&written, "select_mode"),
+        "selected",
+        "{written}"
+    );
+    assert!(filter.contains("binary_id(langspan::setup)"), "{filter}");
+    assert!(filter.contains("kind(lib)"), "{filter}");
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/mcp.rs");
+    let written = pull_request_output(&repo);
+    assert_eq!(changes_value(&written, "select_mode"), "full", "{written}");
+    assert!(
+        !changes_value(&written, "select_filter").contains("langspan::setup"),
+        "{written}"
+    );
+}
+
+fn ci_fast_default_filter() -> String {
+    let fast = profile(&read(".config/nextest.toml"), "ci-fast");
+    let marker = "default-filter = \"\"\"\n";
+    let start = fast
+        .find(marker)
+        .expect("ci-fast profile lacks multiline default-filter")
+        + marker.len();
+    let end = fast[start..]
+        .find("\n\"\"\"")
+        .expect("ci-fast default-filter lacks closing quotes")
+        + start;
+    fast[start..end]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn check_sh_fast_args(name: &str, env: &[(&str, &str)]) -> Vec<String> {
+    let dir = temp_dir(name);
+    let policy = dir.join("policy");
+    let policy_scripts = policy.join("scripts");
+    fs::create_dir_all(&policy_scripts).unwrap();
+    let log = dir.join("args.log");
+    support::write_executable(
+        policy_scripts.join("test-foreign-home.sh"),
+        format!(
+            "#!/bin/sh\nprintf 'NEXTEST_PROFILE=%s\\n' \"${{NEXTEST_PROFILE:-}}\" > '{}'\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> '{}'; done\n",
+            log.display(),
+            log.display(),
+        ),
+    );
+    support::write_executable(
+        policy_scripts.join("ci-fast-targets.sh"),
+        format!(
+            "#!/bin/sh\nexec sh '{}'\n",
+            root().join("scripts/ci-fast-targets.sh").display(),
+        ),
+    );
+    let out = Command::new("sh")
+        .arg(root().join("scripts/check.sh"))
+        .current_dir(root())
+        .env("CARGO_TARGET_DIR", dir.join("no-target"))
+        .env("LANGSPAN_GATE_POLICY", &policy)
+        .env("LANGSPAN_CHECK_LANE", "fast")
+        .env("LANGSPAN_CHECK_PORTABLE", "false")
+        .env("LANGSPAN_CHECK_LINT", "false")
+        .env_remove("NEXTEST_PROFILE")
+        .env_remove("LANGSPAN_SELECT_MODE")
+        .env_remove("LANGSPAN_SELECT_TARGETS")
+        .env_remove("LANGSPAN_SELECT_FILTER")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    let recorded = fs::read_to_string(&log).unwrap_or_default();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success(),
+        "check.sh fast lane failed with status {:?}",
+        out.status.code()
+    );
+    recorded.lines().map(str::to_owned).collect()
+}
+
+#[test]
+fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
+    let default_filter = ci_fast_default_filter();
+    assert!(
+        !default_filter.contains("binary_id(langspan::setup)"),
+        "{default_filter}"
+    );
+    assert!(
+        read("tests/setup.rs").contains("fn setup_verbose_shows_each_file_once_in_full("),
+        "tests/setup.rs no longer defines setup_verbose_shows_each_file_once_in_full"
+    );
+
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/cli/task_skills.rs");
+    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
+    let fast_targets = fast_targets_for(&pull_request, &repo);
+    assert!(!fast_targets.iter().any(|arg| arg == "setup"));
+    let written = pull_request_output(&repo);
+    let mode = changes_value(&written, "select_mode");
+    let targets = changes_value(&written, "select_targets");
+    let filter = changes_value(&written, "select_filter");
+    assert_eq!(mode, "selected", "{written}");
+
+    let expected_targets: Vec<String> = fast_targets
+        .iter()
+        .cloned()
+        .chain(["--test".to_owned(), "setup".to_owned()])
+        .collect();
+    let actual_targets: Vec<String> = targets.split_whitespace().map(str::to_owned).collect();
+    assert_eq!(actual_targets, expected_targets);
+
+    let expected_filter =
+        default_filter.replacen(") - test(", " | binary_id(langspan::setup)) - test(", 1);
+    let normalized_filter = filter.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(normalized_filter, expected_filter);
+    assert!(normalized_filter.contains("- test(/(^|::)slow_/)"));
+
+    let widened = check_sh_fast_args(
+        "check-fast-setup",
+        &[
+            ("LANGSPAN_SELECT_MODE", &mode),
+            ("LANGSPAN_SELECT_TARGETS", &targets),
+            ("LANGSPAN_SELECT_FILTER", &filter),
+        ],
+    );
+    let mut expected_widened = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected_widened.extend(expected_targets);
+    expected_widened.extend([
+        "--ignore-default-filter".to_owned(),
+        "-E".to_owned(),
+        filter.clone(),
+    ]);
+    assert_eq!(widened, expected_widened);
+
+    let narrow = check_sh_fast_args(
+        "check-fast-narrow",
+        &[
+            ("LANGSPAN_SELECT_MODE", "selected"),
+            ("LANGSPAN_SELECT_TARGETS", "--test claims"),
+            ("LANGSPAN_SELECT_FILTER", "binary_id(langspan::claims)"),
+        ],
+    );
+    assert_eq!(
+        narrow,
+        vec![
+            "NEXTEST_PROFILE=ci-fast",
+            "--test",
+            "claims",
+            "-E",
+            "binary_id(langspan::claims)",
+        ]
+    );
+
+    let tui = tui_pr_repo();
+    let git_dir = tui.0.join(".git");
+    let full = check_sh_fast_args(
+        "check-fast-full",
+        &[
+            ("LANGSPAN_SELECT_MODE", "full"),
+            ("GITHUB_EVENT_NAME", "pull_request"),
+            ("EVENT", ""),
+            ("GIT_DIR", git_dir.to_str().unwrap()),
+        ],
+    );
+    let mut expected_full = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected_full.extend(fast_targets_for(&pull_request, &tui));
+    assert_eq!(full, expected_full);
+}
+
+fn tui_pr_repo() -> Repo {
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/tui/x.rs");
+    repo
+}
+
+fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
+    let out = Command::new("sh")
+        .arg("scripts/ci-fast-targets.sh")
+        .current_dir(root())
+        .env("GIT_DIR", repo.0.join(".git"))
+        .env_remove("GITHUB_EVENT_NAME")
+        .env_remove("EVENT")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_does_not() {
+    let names = ["daemon", "live_terminal", "swarm_launch", "tui_matrix"];
+    let default_filter = ci_fast_default_filter();
+    let docs = Repo::new();
+    docs.commit("README.md");
+    docs.commit("docs/only.md");
+    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
+    let plain = fast_targets_for(&pull_request, &docs);
+    for name in names {
+        assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
+        assert!(!default_filter.contains(&format!("langspan::{name})")));
+    }
+    assert!(!plain.iter().any(|arg| arg == "-E"), "{plain:?}");
+
+    let fragment = "binary_id(langspan::daemon)&test(/semantic::live::/)|binary_id(langspan::live_terminal)|binary_id(langspan::swarm_launch)&test(/(^|::)menu::/)|binary_id(langspan::tui_matrix)";
+    let widened_filter =
+        default_filter
+            .replace(' ', "")
+            .replacen(")-test(", &format!("|{fragment})-test("), 1);
+    assert!(widened_filter.contains(fragment), "{widened_filter}");
+    let mut widened = plain.clone();
+    widened.extend(
+        [
+            "--test",
+            "daemon",
+            "--test",
+            "live_terminal",
+            "--test",
+            "swarm_launch",
+            "--test",
+            "tui_matrix",
+            "--ignore-default-filter",
+            "-E",
+        ]
+        .map(str::to_owned),
+    );
+    widened.push(widened_filter);
+
+    for path in [
+        "src/tui/x.rs",
+        "src/tui.rs",
+        "src/dashboard.rs",
+        "src/person/watch.rs",
+    ] {
+        let repo = Repo::new();
+        repo.commit("README.md");
+        repo.commit(path);
+        assert_eq!(fast_targets_for(&pull_request, &repo), widened, "{path}");
+        assert_eq!(fast_targets_for(&[], &repo), plain, "{path}, local run");
+        assert_eq!(
+            fast_targets_for(&[("GITHUB_EVENT_NAME", "merge_group")], &repo),
+            plain,
+            "{path}, merge group"
+        );
+        assert_eq!(
+            fast_targets_for(
+                &[
+                    ("GITHUB_EVENT_NAME", "pull_request"),
+                    ("EVENT", "pull_request")
+                ],
+                &repo
+            ),
+            plain,
+            "{path}, under ci-changes.sh's setup lane"
+        );
+    }
+    let other = Repo::new();
+    other.commit("README.md");
+    other.commit("src/mcp.rs");
+    assert_eq!(fast_targets_for(&pull_request, &other), plain);
+
+    let tui = Repo::new();
+    tui.commit("README.md");
+    tui.commit("src/tui/x.rs");
+    let git_dir = tui.0.join(".git");
+    let through_check = check_sh_fast_args(
+        "check-fast-tui",
+        &[
+            ("LANGSPAN_SELECT_MODE", "full"),
+            ("GITHUB_EVENT_NAME", "pull_request"),
+            ("EVENT", ""),
+            ("GIT_DIR", git_dir.to_str().unwrap()),
+        ],
+    );
+    let mut expected = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
+    expected.extend(widened);
+    assert_eq!(through_check, expected);
 }
 
 #[test]
@@ -2461,20 +2796,25 @@ const NOT_IN_FAST_LANE: &[&str] = &["langspan-models"];
 /// by a `[[test]]` entry that the script would miss fails here.
 #[test]
 fn the_fast_lane_builds_every_test_target_its_filter_selects() {
-    let out = Command::new("sh")
-        .arg("scripts/ci-fast-targets.sh")
-        .current_dir(root())
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
-    let printed = String::from_utf8(out.stdout).unwrap();
-    let args: Vec<&str> = printed.lines().collect();
-    assert_eq!(args[..2], ["--lib", "--bins"], "{printed}");
-    let built: Vec<&str> = args[2..]
+    let repo = tui_pr_repo();
+    for env in [&[][..], &[("GITHUB_EVENT_NAME", "pull_request")][..]] {
+        assert_fast_targets_built(&fast_targets_for(env, &repo));
+    }
+}
+
+fn assert_fast_targets_built(printed: &[String]) {
+    let args: Vec<&str> = printed.iter().map(String::as_str).collect();
+    assert_eq!(args[..2], ["--lib", "--bins"], "{printed:?}");
+    let default_filter = ci_fast_default_filter();
+    let (targets, fast) = match &args[2..] {
+        [targets @ .., "--ignore-default-filter", "-E", filter] => (targets, *filter),
+        targets => (targets, default_filter.as_str()),
+    };
+    let built: Vec<&str> = targets
         .chunks(2)
         .map(|pair| match pair {
             ["--test", name] => *name,
-            _ => panic!("not a --test NAME pair: {pair:?} in {printed}"),
+            _ => panic!("not a --test NAME pair: {pair:?} in {printed:?}"),
         })
         .collect();
 
@@ -2491,7 +2831,6 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let metadata: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let fast = profile(&read(".config/nextest.toml"), "ci-fast");
     assert_eq!(fast.matches("package(").count(), 2, "{fast}");
     for term in [
         "rdeps(",

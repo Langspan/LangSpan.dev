@@ -51,7 +51,7 @@
           "commands": ["setup"],
           "modules": ["src/cli/setup.rs", "src/cli/setup", "src/install.rs"],
           "docs": ["docs/usage/set-up-in-one-command.md"],
-          "tests": ["tests/setup.rs", "tests/setup/guide.rs"],
+          "tests": ["tests/setup.rs", "tests/setup/guide.rs", "tests/swarm_launch/tui.rs"],
           "verify": "h=$(mktemp -d /tmp/ls.XXXX); mkdir $h/.claude; langspan --state-dir $h/s setup --home $h --hosts claude-code </dev/null prints the plan and writes nothing (no terminal, no --yes)"
         },
         {
@@ -87,7 +87,7 @@
           "commands": ["status"],
           "modules": ["crates/langspan-core/src/summary.rs", "src/store/reads.rs"],
           "docs": ["docs/usage/the-day-so-far.md#follow-state-changes"],
-          "tests": ["crates/langspan-core/tests/state_summary.rs", "tests/status_line.rs"],
+          "tests": ["crates/langspan-core/tests/state_summary.rs", "tests/status_line.rs", "tests/swarm_launch/tui.rs"],
           "verify": "cargo nextest run -p langspan-core --test state_summary -E 'test(summary_partitions_local_dashboard_sessions)'"
         },
         {
@@ -112,7 +112,7 @@
           "modules": ["src/person/status_line.rs", "crates/langspan-core/src/status_line.rs"],
           "docs": ["docs/usage/connect-a-native-agent.md#a-status-line-in-claude-code"],
           "tests": ["tests/status_line.rs"],
-          "verify": "langspan statusline --root . prints one line, or \"coordinator not running\" within 200 ms"
+          "verify": "langspan statusline --root . prints one line, or \"paused · run langspan to restart\" within 200 ms"
         },
         {
           "id": "doctor",
@@ -165,7 +165,7 @@
           "commands": ["brief", "intent"],
           "modules": ["src/briefing.rs", "src/briefing", "crates/langspan-core/src/briefing.rs", "src/hook/prompt.rs"],
           "docs": ["docs/usage/automatic-peer-briefings.md"],
-          "tests": ["tests/briefing.rs", "tests/briefing_delta.rs", "tests/code_briefing.rs", "tests/typed_intents.rs"],
+          "tests": ["tests/briefing.rs", "tests/briefing_delta.rs", "tests/code_briefing.rs", "tests/typed_intents.rs", "tests/swarm_launch/tui.rs"],
           "verify": "with two sessions in one workspace, langspan brief SESSION names the other session's files"
         },
         {
@@ -336,11 +336,11 @@
           "status": "released",
           "issue": 1146,
           "summary": "Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.",
-          "where": ["`n` in `langspan` opens New swarm", "Press `n` in the swarm control pane", "`langspan swarm start --lead claude-code [--with ...]`", "Return to swarm or `langspan swarm attach [SWARM]`", "Claude Code `/clear` in a member pane", "`langspan swarm stop`", "`langspan swarm view`", "Swarm control pane: `w` focuses the waiting agent"],
+          "where": ["`/swarm <goal>` in `langspan` starts the connected agents", "Press `n` in the swarm control pane", "`langspan swarm start --lead claude-code [--with ...]`", "`langspan swarm start --headless --lead SESSION`", "`langspan swarm join --session SESSION --request-id ID`", "Return to swarm or `langspan swarm attach [SWARM]`", "Claude Code `/clear` in a member pane", "`langspan swarm stop`", "`langspan swarm view`", "Swarm control pane: `w` focuses the waiting agent"],
           "commands": ["swarm"],
-          "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/swarm_control/swarm.rs", "crates/langspan-core/src/swarm.rs"],
-          "docs": ["docs/usage/start-a-swarm.md", "docs/usage/the-live-dashboard.md#swarm-control-pane", "docs/adr/0063-start-a-crew-from-langspan.md"],
-          "tests": ["crates/langspan-core/tests/swarms/rebind.rs", "tests/swarm_launch.rs", "tests/swarm_control.rs", "src/cli/swarm_control/tests.rs", "tests/tmux.rs", "tests/live/claude_swarm.rs"],
+          "modules": ["src/swarm.rs", "src/cli/swarm.rs", "src/tmux.rs", "src/cli/swarm_control/swarm.rs", "crates/langspan-core/src/swarm.rs", "crates/langspan-core/src/swarm/headless.rs"],
+          "docs": ["docs/usage/start-a-swarm.md", "docs/usage/start-a-swarm.md#headless-swarms", "docs/usage/the-live-dashboard.md#swarm-control-pane", "docs/adr/0063-start-a-crew-from-langspan.md"],
+          "tests": ["crates/langspan-core/tests/swarms/rebind.rs", "crates/langspan-core/tests/swarms/headless.rs", "tests/cli_transcript/headless_swarm.rs", "tests/swarm_launch.rs", "tests/swarm_control.rs", "src/cli/swarm_control/tests.rs", "tests/tmux.rs", "tests/live/claude_swarm.rs", "tests/swarm_launch/tui.rs"],
           "verify": "langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop"
         },
         {
@@ -429,14 +429,14 @@
           "id": "workspace",
           "name": "Workspace",
           "status": "released",
-          "summary": "One screen for this checkout: 1 Progress and 2 Map, with onboarding when nothing is set up.",
-          "where": ["`langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0)", "onboarding when nothing is set up", "1 Progress and 2 Map"],
+          "summary": "An inline front door for this checkout: events print to scrollback, one agents row, a prompt box with slash commands and a status line, with onboarding when nothing is set up.",
+          "where": ["`langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0)", "onboarding when nothing is set up", "type / for commands"],
           "commands": ["live"],
-          "workspace_views": ["Progress", "Map"],
-          "modules": ["src/tui.rs", "src/tui/launch.rs", "src/tui/onboarding.rs", "src/tui/shell.rs", "src/cli/setup/front.rs", "src/cli/run.rs"],
+          "slash_commands": ["/why", "/swarm", "/status", "/stop", "/connect", "/doctor"],
+          "modules": ["src/tui.rs", "src/tui/launch.rs", "src/tui/onboarding.rs", "src/tui/shell.rs", "src/tui/slash.rs", "src/cli/setup/front.rs", "src/cli/run.rs"],
           "docs": ["docs/usage/the-live-dashboard.md#watch-from-a-terminal"],
-          "tests": ["tests/live_terminal.rs"],
-          "verify": "cargo nextest run -p langspan --test live_terminal -E 'test(bare_langspan_opens_onboarding)'"
+          "tests": ["tests/live_terminal.rs", "tests/tui_matrix.rs", "tests/swarm_launch/tui.rs"],
+          "verify": "LANGSPAN_REQUIRE_TOOLS=1 cargo nextest run -p langspan --test swarm_launch -E 'test(inline_swarm_prevents_a_conflict_and_explains_it)'"
         },
         {
           "id": "web-dashboard",

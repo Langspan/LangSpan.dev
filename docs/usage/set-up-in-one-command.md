@@ -100,7 +100,7 @@ Setup ends on two lines. The first, how to work, is also the line
 `langspan install --apply` ends on; the second is the next step:
 
 ```text
-Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.
+Run your agents in one checkout: LangSpan refuses their overlapping edits.
 Watch agent activity: run langspan in a terminal.
 ```
 

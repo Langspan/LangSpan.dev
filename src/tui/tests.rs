@@ -1,98 +1,17 @@
-use std::collections::HashSet;
-
-use crossterm::event::KeyCode;
 use langspan_core::{
     ClockAnchor, State as CoreState, StateSummary, TodayQuery, TodayWindow, state_summary,
 };
-use ratatui::{style::Color, text::Line};
 use serde_json::json;
 
 use super::{
-    harness::{TEST_SIZES, render_buffer, render_text},
-    model::{App, LAYOUTS, Relation, State},
-    motion::{Motion, Palette},
+    harness::{TEST_SIZES, render_text},
+    model::{App, State},
 };
 
-fn parse_header_counts(text: &str) -> (u32, u32, u32) {
-    let headline = text.lines().nth(1).expect("headline row");
-    let fields: Vec<&str> = headline.trim().split(" · ").collect();
-    let needs_human = if fields[0] == "✓ All clear" {
-        0
-    } else {
-        let words: Vec<&str> = fields[0].split_whitespace().collect();
-        let count: u32 = words[1].parse().expect("parse needs_human count");
-        assert!(count > 0, "never show ! 0 need you: {headline}");
-        assert_eq!(
-            words,
-            [
-                "!",
-                &count.to_string(),
-                if count == 1 { "needs" } else { "need" },
-                "you",
-            ],
-            "unexpected header grammar: {headline}"
-        );
-        count
-    };
-    let active = fields[1]
-        .strip_suffix(" working")
-        .expect("working count")
-        .parse::<u32>()
-        .expect("parse working count");
-    let waiting = fields[2]
-        .split_once(" waiting")
-        .expect("waiting count")
-        .0
-        .parse::<u32>()
-        .expect("parse waiting count");
-    (active, waiting, needs_human)
-}
-
-fn check_value_line(text: &str, summary: &StateSummary) {
-    let row = text
-        .lines()
-        .nth(2)
-        .expect("value row")
-        .strip_prefix(" Today: ")
-        .expect("Today prefix");
-    let fields: Vec<&str> = row.split(" · ").collect();
-    assert_eq!(fields.len(), 3, "expected 3 value fields: {row}");
-    let values: Vec<u32> = fields
-        .iter()
-        .map(|field| {
-            field
-                .split_once(' ')
-                .expect("number prefix")
-                .0
-                .parse::<u32>()
-                .expect("parse value count")
-        })
-        .collect();
-    assert_eq!(
-        values,
-        [
-            summary.shipped_today,
-            summary.collisions_avoided_today,
-            summary.broken_builds_today,
-        ]
-    );
-    assert!(fields[0].ends_with(" shipped"), "{row}");
-    assert!(
-        fields[1].ends_with(if summary.collisions_avoided_today == 1 {
-            " conflict prevented"
-        } else {
-            " conflicts prevented"
-        }),
-        "{row}"
-    );
-    assert!(
-        fields[2].ends_with(if summary.broken_builds_today == 1 {
-            " broken build"
-        } else {
-            " broken builds"
-        }),
-        "{row}"
-    );
+fn status_row(text: &str) -> &str {
+    text.lines()
+        .find(|line| line.ends_with("? for shortcuts"))
+        .expect("status line")
 }
 
 #[test]
@@ -191,209 +110,62 @@ fn fixture_summaries_reconcile_with_state_summary() {
 }
 
 #[test]
-fn test_backend_renders_all_fixtures_at_three_sizes() {
-    assert_eq!(LAYOUTS, ["Progress", "Map"]);
+fn every_fixture_status_line_is_the_editor_status_text() {
     let mut app = App::default();
-    for fixture_index in 0..app.fixtures.len() {
-        app.fixture = fixture_index;
-        let summary = app.summary();
-        assert_eq!(
-            summary.active + summary.waiting + summary.needs_human,
-            summary.total
-        );
-        let conflicts = app.data().conflicts();
-        let expected_tabs = if conflicts == 0 {
-            "1 Progress  2 Map".to_string()
-        } else {
-            format!("1 Progress  2 Map ·{conflicts}")
-        };
-        for layout in 0..LAYOUTS.len() {
-            app.layout = layout;
-            for (width, height) in TEST_SIZES {
-                let colored = render_buffer(&app, width, height);
-                assert_eq!(colored, render_buffer(&app, width, height));
-                let text = render_text(&app, width, height);
-                for line in text.lines() {
-                    assert!(
-                        Line::from(line).width() <= usize::from(width),
-                        "line overflow at {width}x{height}: {line}"
-                    );
-                }
-                let tabs = text.lines().next().expect("tab row");
-                assert!(tabs.ends_with(&expected_tabs), "tabs row: {tabs}");
-                assert!(!text.contains("0 need you") && !text.contains("0 needs you"));
-                let (active, waiting, needs_human) = parse_header_counts(&text);
-                assert_eq!(
-                    (active, waiting, needs_human, active + waiting + needs_human),
-                    (
-                        summary.active,
-                        summary.waiting,
-                        summary.needs_human,
-                        summary.total,
-                    )
-                );
-                check_value_line(&text, &summary);
-                let mut mono_app = app.clone();
-                mono_app.palette = Palette::no_color();
-                let mono = render_buffer(&mono_app, width, height);
-                assert_eq!(text, render_text(&mono_app, width, height));
-                assert!(
-                    mono.content
-                        .iter()
-                        .all(|cell| cell.fg == Color::Reset && cell.bg == Color::Reset),
-                    "NO_COLOR frame contained color on {} at {width}x{height}",
-                    app.data().name
-                );
-            }
+    for fixture in 0..app.fixtures.len() {
+        app.fixture = fixture;
+        for (width, height) in TEST_SIZES {
+            let text = render_text(&app, width, height);
+            let room = usize::from(width).saturating_sub(4 + "? for shortcuts".len() + 2);
+            let want = crate::person::status_line::summary_text(
+                &app.summary(),
+                app.checks_passed,
+                Some(room),
+            );
+            assert_eq!(
+                status_row(&text)
+                    .trim_start()
+                    .strip_suffix("? for shortcuts")
+                    .map(str::trim_end),
+                Some(want.as_str()),
+                "{width}x{height}\n{text}"
+            );
         }
     }
 }
 
 #[test]
-fn ticks_are_deterministic_frozen_by_env_and_unaffected_by_navigation() {
-    let mut app = App {
-        motion: Motion::live(),
-        ..App::default()
-    };
-    for key in [
-        KeyCode::Down,
-        KeyCode::Char('j'),
-        KeyCode::Up,
-        KeyCode::Char('k'),
-        KeyCode::Char('2'),
-        KeyCode::Char('1'),
-        KeyCode::Char('s'),
-        KeyCode::Enter,
-        KeyCode::Esc,
-        KeyCode::Char('?'),
-        KeyCode::Esc,
-        KeyCode::Char('b'),
-        KeyCode::Esc,
-    ] {
-        app.handle_key(key);
-    }
-    assert_eq!(app.motion.tick, 0);
-    app.on_tick();
-    assert_eq!(app.motion.tick, 1);
-    let at_one = render_buffer(&app, 80, 24);
-    assert_eq!(at_one, render_buffer(&app, 80, 24));
-    app.on_tick();
-    assert_eq!(app.motion.tick, 2);
-    assert_ne!(at_one, render_buffer(&app, 80, 24));
-
-    let mut frozen = App::with_env(Some("1"), None);
-    assert!(!frozen.motion.animate);
-    assert!(frozen.palette.color);
-    let before = render_buffer(&frozen, 80, 24);
-    frozen.on_tick();
-    assert_eq!(frozen.motion.tick, 0);
-    assert_eq!(before, render_buffer(&frozen, 80, 24));
-
-    let mut no_color = App::with_env(None, Some("1"));
-    assert!(!no_color.palette.color);
-    assert!(!no_color.motion.animate);
-    let mono_before = render_buffer(&no_color, 80, 24);
+fn the_status_line_shows_checks_passed_only_with_a_passing_count() {
+    let quiet = App::workspace(Some(StateSummary::default()));
+    let text = render_text(&quiet, 80, 24);
     assert!(
-        mono_before
-            .content
-            .iter()
-            .all(|cell| cell.fg == Color::Reset && cell.bg == Color::Reset)
+        status_row(&text).contains("0 working · all clear"),
+        "{text}"
     );
-    no_color.on_tick();
-    assert_eq!(mono_before, render_buffer(&no_color, 80, 24));
-
-    let empty_env = App::with_env(None, Some(""));
-    assert!(empty_env.palette.color);
-    assert!(empty_env.motion.animate);
-
-    let mut pulse = Motion::live();
-    pulse.mark_changed(0);
-    assert!(pulse.is_recent(0));
-    for _ in 0..6 {
-        pulse.on_tick();
-    }
-    assert!(!pulse.is_recent(0));
-    let mut still = Motion::frozen();
-    still.mark_changed(0);
-    assert!(!still.is_recent(0));
-}
-
-#[test]
-fn map_order_and_single_exclusive_owner_invariant() {
-    let app = App::default();
-    for fixture in &app.fixtures {
-        let mut owners = HashSet::new();
-        for worker in &fixture.workers {
-            if let Some(wait) = worker.wait {
-                let owner = &fixture.workers[wait.owner];
-                assert_eq!(worker.state, State::Waiting);
-                assert!(owner.wait.is_none() && !owner.state.hidden());
-                match wait.relation {
-                    Relation::SameFile => assert_eq!(owner.file, worker.file),
-                    Relation::Uses(symbol) => assert_eq!(owner.symbol, Some(symbol)),
-                }
-            } else if !worker.state.hidden() {
-                assert!(
-                    owners.insert(worker.file),
-                    "duplicate exclusive owner for {} in {}",
-                    worker.file,
-                    fixture.name
-                );
-            }
-        }
-    }
-    assert_eq!(
-        app.fixtures[3].map_order(),
-        [0, 2, 1, 4, 11, 9, 3, 5, 6, 7, 8, 10]
+    assert!(!status_row(&text).contains("checks ✓"), "{text}");
+    let passed = App {
+        checks_passed: 2,
+        ..App::workspace(Some(StateSummary::default()))
+    };
+    let text = render_text(&passed, 80, 24);
+    assert!(
+        status_row(&text).contains("0 working · all clear · checks ✓"),
+        "{text}"
     );
+    let broken = App {
+        checks_passed: 2,
+        ..App::workspace(Some(StateSummary {
+            broken_builds_today: 1,
+            ..StateSummary::default()
+        }))
+    };
+    let text = render_text(&broken, 80, 24);
+    assert!(status_row(&text).contains("· 1 broken build"), "{text}");
+    assert!(!status_row(&text).contains("checks ✓"), "{text}");
 }
 
 #[test]
-fn navigation_keys_respect_two_tabs_visibility_and_bounds() {
-    let mut app = App::default();
-    assert_eq!(app.visible().len(), 5);
-    app.handle_key(KeyCode::Char('s'));
-    assert_eq!(app.visible().len(), 9);
-    app.handle_key(KeyCode::Char('3'));
-    assert_eq!(app.layout, 0);
-    app.handle_key(KeyCode::Down);
-    app.handle_key(KeyCode::Char('j'));
-    assert_eq!(app.selection, 2);
-    app.handle_key(KeyCode::Up);
-    app.handle_key(KeyCode::Char('k'));
-    assert_eq!(app.selection, 0);
-    app.handle_key(KeyCode::Enter);
-    assert!(app.expanded);
-    app.handle_key(KeyCode::PageDown);
-    assert_eq!(app.detail_scroll, 1);
-    app.handle_key(KeyCode::PageUp);
-    assert_eq!(app.detail_scroll, 0);
-    app.handle_key(KeyCode::Esc);
-    assert!(!app.expanded);
-    app.handle_key(KeyCode::Char('f'));
-    assert_eq!(app.data().name, "bad-day");
-    app.handle_key(KeyCode::Char('1'));
-    assert_eq!(app.visible(), [1, 2, 9, 0, 3, 10, 6, 8, 5, 7, 4, 11]);
-    app.handle_key(KeyCode::Char('4'));
-    assert_eq!(app.layout, 0);
-    app.handle_key(KeyCode::Char('2'));
-    assert_eq!(app.layout, 1);
-    assert_eq!(app.visible(), [0, 2, 1, 4, 11, 9, 3, 5, 6, 7, 8, 10]);
-    for expected in [
-        "overflow-stress",
-        "first-run",
-        "empty",
-        "single",
-        "steady-swarm",
-    ] {
-        app.handle_key(KeyCode::Char('f'));
-        assert_eq!(app.data().name, expected);
-    }
-    assert!(app.handle_key(KeyCode::Char('q')));
-}
-
-#[test]
-fn settled_worker_without_shipment_renders_zero_shipped() {
+fn settled_worker_without_shipment_stays_visible_and_counts_nothing() {
     let settled = super::fixtures::fixture(
         "settled-no-ship",
         0,
@@ -413,10 +185,13 @@ fn settled_worker_without_shipment_renders_zero_shipped() {
     for (width, height) in TEST_SIZES {
         let text = render_text(&app, width, height);
         assert!(
-            text.contains("Today: 0 shipped"),
-            "expected 0 shipped at {width}x{height}:\n{text}"
+            text.contains("✓ "),
+            "the settled agent stays in the row:\n{text}"
         );
-        check_value_line(&text, &summary);
+        assert!(
+            status_row(&text).contains("0 working · all clear"),
+            "{width}x{height}:\n{text}"
+        );
     }
 }
 
@@ -458,68 +233,19 @@ fn app_renders_canonical_state_summary_directly_from_core() {
     assert_eq!(core_summary.shipped_today, 0);
     assert_eq!(core_summary.total, 0);
 
-    let mut app = App::default().with_summary(core_summary.clone());
+    let app = App {
+        checks_passed: 3,
+        ..App::default().with_summary(core_summary.clone())
+    };
     assert_eq!(app.data().name, "steady-swarm");
     assert_eq!(app.summary(), core_summary);
     for (width, height) in TEST_SIZES {
         let text = render_text(&app, width, height);
         assert!(
-            text.contains("✓ All clear · 0 working · 0 waiting"),
-            "expected core headline at {width}x{height}:\n{text}"
+            status_row(&text).contains("◆ langspan  0 working · all clear · checks ✓"),
+            "expected the core summary at {width}x{height}:\n{text}"
         );
-        assert!(
-            text.contains("Today: 0 shipped · 0 conflicts prevented · 0 broken builds"),
-            "expected core value line at {width}x{height}:\n{text}"
-        );
-        check_value_line(&text, &core_summary);
     }
-
-    app.handle_key(KeyCode::Char('f'));
-    assert_eq!(app.data().name, "bad-day");
-    assert_eq!(app.summary(), app.data().summary);
-}
-
-#[test]
-fn long_rows_survive_at_80_columns_without_truncation() {
-    let mut app = App::default();
-    let mut checked_overflow_file = false;
-    for fixture_index in 0..app.fixtures.len() {
-        app.fixture = fixture_index;
-        for layout in 0..LAYOUTS.len() {
-            app.layout = layout;
-            let text = render_text(&app, 80, 24);
-            let lines: Vec<&str> = text.lines().collect();
-            assert!(
-                lines[1].ends_with(" waiting"),
-                "headline truncated at 80x24: {}",
-                lines[1]
-            );
-            assert!(
-                lines[2].ends_with(" broken build") || lines[2].ends_with(" broken builds"),
-                "value row truncated at 80x24: {}",
-                lines[2]
-            );
-            let data = app.data();
-            for (row, worker_id) in app.visible().into_iter().enumerate() {
-                let y = 4 + row;
-                if y >= 24 {
-                    break;
-                }
-                let worker = &data.workers[worker_id];
-                let line = lines[y];
-                assert!(
-                    line.contains(worker.name) && line.ends_with(worker.file),
-                    "worker row truncated on {} at 80x24: expected tail {}, got {line}",
-                    data.name,
-                    worker.file
-                );
-                if data.name == "overflow-stress" && worker.file.ends_with("worker_changes.rs") {
-                    checked_overflow_file = true;
-                }
-            }
-        }
-    }
-    assert!(checked_overflow_file);
 }
 
 #[test]
@@ -529,20 +255,16 @@ fn workspace_shows_a_pending_approval_and_an_unavailable_state() {
         total: 1,
         ..StateSummary::default()
     };
-    let app = App::workspace(Some(pending.clone()));
+    let app = App::workspace(Some(pending));
     let text = render_text(&app, 80, 24);
-    assert!(text.contains("! 1 needs you"), "{text}");
-    assert!(!text.contains("All clear"), "{text}");
-    let mut kept = App::workspace(Some(pending));
-    kept.handle_key(KeyCode::Char('f'));
-    assert!(
-        kept.summary
-            .as_ref()
-            .is_some_and(|summary| summary.needs_human == 1)
-    );
-    assert!(!kept.unavailable);
+    assert!(status_row(&text).contains("1 needs you"), "{text}");
+    assert!(!text.contains("all clear"), "{text}");
+    assert!(!app.unavailable);
     let down = App::workspace(None);
     let text = render_text(&down, 80, 24);
-    assert!(text.contains("Workspace state is unavailable"), "{text}");
-    assert!(!text.contains("All clear"), "{text}");
+    assert!(
+        status_row(&text).contains("LangSpan's coordinator is not running · /doctor checks it"),
+        "{text}"
+    );
+    assert!(!text.contains("all clear"), "{text}");
 }

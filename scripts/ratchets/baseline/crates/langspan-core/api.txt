@@ -72,6 +72,8 @@ Command
 CompactionReport
 Composition
 Conflict
+ConflictHistory
+ConflictReceipt
 ConflictTable
 ContestedPath
 ContextUse
@@ -614,6 +616,7 @@ count_refusals
 dashboard_denials
 decide
 definition_history
+disjoint_holders
 due_wake
 example_sessions
 expiry_events
@@ -654,6 +657,7 @@ shrink_status
 since
 standing_questions
 state_summary
+state_summary_with_receipts
 status_line
 status_message_id
 status_records

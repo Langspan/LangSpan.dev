@@ -137,6 +137,7 @@ fn late_observation_after_expiry_is_flagged_and_never_revives_the_lease() {
     assert_eq!(
         observation.concurrent_holders,
         vec![Conflict {
+            exclusive_files: false,
             lease_id: "lease-b".into(),
             session_id: "bob".into(),
             paths: paths(&["src/api.rs"]),
@@ -246,6 +247,7 @@ fn completed_leases_report_another_call_in_the_same_session() {
     assert_eq!(
         observation.concurrent_holders,
         vec![Conflict {
+            exclusive_files: false,
             lease_id: "lease-a2".into(),
             session_id: "alice".into(),
             paths: paths(&["src/api.rs"]),
@@ -338,6 +340,7 @@ fn late_observation_reports_a_new_lease_in_the_same_session() {
     assert_eq!(
         observation.concurrent_holders,
         vec![Conflict {
+            exclusive_files: false,
             lease_id: "new-call".into(),
             session_id: "alice".into(),
             paths: paths(&["src/api.rs"]),

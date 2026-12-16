@@ -47,8 +47,9 @@ lock through the build. When every slot is busy, a new gate uses a temporary
 checkout. Full verification clears its private Cargo target above 40 GB
 (`LANGSPAN_PROOF_TARGET_CAP_BYTES`) while holding the verifier lock.
 
-Before building, both paths require 50 GB free on the state volume
-(`LANGSPAN_STATE_FLOOR_BYTES`). Under pressure they reclaim unlocked checkout
+Before building, both paths require the smaller of 10 GB and 10% of the state
+volume's total size to be free. `LANGSPAN_STATE_FLOOR_BYTES` overrides this
+minimum in bytes. Under pressure they reclaim unlocked checkout
 caches, then the idle proof target, and measure free space again. A refusal
 reports the remaining free bytes and the sizes of the checkout, proof and
 journal areas. Limits use decimal bytes.

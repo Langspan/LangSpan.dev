@@ -302,7 +302,7 @@ fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
 /// fields: a denial as `permission`, `user_message` and `agent_message`, and
 /// context as `additional_context`. Anything else is dropped, never passed
 /// on: for a permission hook, Cursor blocks on a reply it cannot read.
-fn translate(reply: Reply) -> Reply {
+pub(super) fn translate(reply: Reply) -> Reply {
     if reply.stdout.is_empty() {
         return reply;
     }
@@ -422,6 +422,7 @@ mod tests {
     fn a_denial_and_a_briefing_are_rewritten_in_cursors_fields_and_nothing_else_passes() {
         let deny = hook::deny(
             &[langspan_core::Conflict {
+                exclusive_files: false,
                 lease_id: "lease".into(),
                 session_id: "claude-code.other".into(),
                 paths: vec!["a.txt".into()],

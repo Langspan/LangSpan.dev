@@ -38,8 +38,14 @@ Usage: langspan --help
                                  workspace. Choose claude-code, codex, antigravity or grok per pane.
                                  Give the task to the lead in its pane. With
                                  --json, print the pane details and stay in the shell
+  swarm start --headless --lead SESSION [--request-id ID]
+                                 Start a headless swarm for a live headless session
+                                 in its registered workspace, without tmux
+  swarm join --session SESSION --request-id ID
+                                 Join a running headless swarm as a live headless
+                                 session in its registered workspace
   swarm end --session LEAD [--summary TEXT] --request-id ID
-                                 End the run and keep its panes for review
+                                 End the run (keeps tmux panes open for review)
   swarm add --session SESSION --host claude-code --request-id ID
                                  Ask the control pane to open another member as the joined lead
   swarm attach [SWARM]           Return to the recorded swarm in this workspace
@@ -86,7 +92,9 @@ Usage: langspan --help
                                  Request an exclusive lease. Shared claims are refused.
   release PATH... --session ID   Complete each matching lease, including its other paths
   gate status [OID] [--root DIR] Read check receipts for a commit tree (default HEAD)
-  session start ID WORKSPACE      Register or reattach a logical session
+  session start ID WORKSPACE [--headless]
+                                 Register or reattach a logical session; --headless
+                                 marks it headless for headless swarms and handoffs
   session attach-pid SESSION PID  Observe an owned process incarnation (Linux, macOS)
   intent set SESSION PATH...     Declare work; optional --summary TEXT, --changes/--reads KEYS,
                                  --kind rename|change_signature|remove|move --symbol NAME [--to NAME]
@@ -623,7 +631,7 @@ Usage: langspan --help
                                  Claude Code's statusLine (directory from its input
                                  on stdin) or a shell prompt (--root). Never starts
                                  the coordinator; within 200 ms (100-5000) or it
-                                 prints "coordinator not running" and exits 0
+                                 prints "paused · run langspan to restart", exit 0
   status --all [--after CURSOR]  Read every record, history included, one page at a
                                  time; pass the page's `next` as --after for the next
   events [--after SEQ] [--limit N] Read ordered events (default limit 100; maximum 1000)
@@ -735,8 +743,9 @@ Usage: langspan --help
                                  with LangSpan: Claude Code skills/langspan/SKILL.md, a
                                  marked section of Codex's AGENTS.md, Antigravity's
                                  rule ~/.gemini/config/rules/langspan.md.
-                                 --statusline on sets Claude Code's
-                                 statusLine to `langspan statusline` where none is
+                                 --statusline on sets Claude Code's and Cursor's
+                                 statusLine, and Grok Build's [ui.status_line] when
+                                 ~/.grok exists, to `langspan statusline` where none is
                                  set (never replacing one); off removes LangSpan's.
                                  --mcp-tools hooked writes `mcp --tools hooked` for
                                  Claude Code and Codex (default all). --accept-push on

@@ -45,6 +45,31 @@ existing file with no recorded version also gets one refusal. Revisit if a host
 can require a fresh read while preserving recovery for hosts without read events.
 [ADR 0005](0005-source-versions-and-stale-writes.md)
 
+**Amended 16 December 2026 (#1636).** That first refusal now needs a change.
+The hook keeps the `HEAD` a session started from, with the version of each
+file that then differed from it or was untracked (at most 4,096), taken once
+when any hook event of any host first registers it; if that fails, the
+session keeps no start, and a later event does not take one; a start is kept
+for the session's lifetime. The start's time is the journal clock read
+before that registration, so a peer edit journaled while the start is
+being taken counts as after it. The call that took a start shows nothing from
+before it, so that call uses its parent session's start, or none: a
+session whose first event replaces a file it never saw is refused once, as
+before. A whole-file replacement of a
+file it never read is admitted when the file on disk is as it was at the
+start: its kept version, or else as that commit has it, as Git itself would
+store it (line endings converted only where its attributes convert them,
+without running any filter program), unless a peer's edit journaled after
+the start left it so. Otherwise, including a file absent at the start, it is
+refused once, naming the peer whose edit, journaled on this machine after
+the start, left the version on disk, or as changed since the start outside
+any reported edit. The kept versions, not the journal, decide that a file
+changed, so a pruned journal or a commit of a peer's lines cannot make a
+changed file look unchanged. Without a kept start, for a filtered file, or
+when a peer's edit before the start left that version, the refusal stays as
+before. Agents often read with a shell command, which records no version, and
+the old refusal held their first real write back for nothing.
+
 ## Consequences
 
 - An agent may lose one turn to the refusal. In exchange it does not resolve

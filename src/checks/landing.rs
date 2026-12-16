@@ -281,6 +281,9 @@ impl Integrated {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum Landed {
+    StateDiskFloor {
+        reason: String,
+    },
     /// This landing did not get the push turn; nothing was fetched or
     /// pushed. `waiting` is the line for the turn as it was last seen.
     Busy {
@@ -393,7 +396,9 @@ pub enum Landed {
         attempts: Vec<LandingAttempt>,
     },
     /// The target moved under every attempt.
-    GaveUp { attempts: Vec<LandingAttempt> },
+    GaveUp {
+        attempts: Vec<LandingAttempt>,
+    },
     /// The remote accepted the push of `combined.commit`, but recording the
     /// landing failed: the remote branch changed and LangSpan's log does not
     /// say so. A retry under the same request ID records it from the remote.
@@ -472,6 +477,7 @@ impl Landed {
             | Self::NotAdapted { .. }
             | Self::NotRebased { .. }
             | Self::Refused { .. }
+            | Self::StateDiskFloor { .. }
             | Self::GaveUp { .. }
             | Self::NotPushed { .. } => 2,
             Self::NotReady { .. } => 6,
@@ -1053,7 +1059,8 @@ pub fn land(
                 ttl_ms,
                 attempts,
                 &batch,
-            ),
+            )
+            .or_else(retention::landing_refusal),
             Err(error) => Err(error),
         },
     )?;

@@ -798,6 +798,42 @@ class DriverUnitTests(Temporary):
             self.assertEqual([t["accepted"] for t in verdict["tasks"]], [i in applied for i in range(2)], verdict)
             self.assertEqual(code, 0 if len(applied) == 2 else 1)
 
+        labels.write_text(text.replace("How an item is shown", "Torn text"))
+        code, verdict = self.oracle(plan, checkout)
+        self.assertEqual(verdict["fixture_tests"], "passed")
+        self.assertTrue(all(task["accepted"] for task in verdict["tasks"]))
+        self.assertEqual(code, 1)
+        self.assertTrue(any(tasks.LABELS in reason for reason in verdict["semantic_conflicts"]))
+        shutil.copytree(checkout, self.root / "trunk")
+        labels.write_text(text)
+        code, verdict = self.oracle(dict(plan, isolation="shared", work=str(self.root)), checkout)
+        self.assertEqual(code, 1)
+        self.assertTrue(any(reason.startswith("shared checkout: ") for reason in verdict["semantic_conflicts"]))
+
+    def test_the_same_file_oracle_rejects_a_change_to_a_line_that_only_starts_like_a_target(self):
+        merged = [{"session": 1, "merged": True}, {"session": 2, "merged": True}]
+        edits = [dict(tasks.same_file_task(*e), role="same_file") for e in tasks.LABEL_EDITS[:2]]
+        plan = {"family": "same_file_edits", "tasks": edits, "config_users": [], "integration": merged}
+        checkout = self.root / "checkout"
+        shutil.copytree(HERE / "fixture", checkout)
+        labels = checkout / tasks.LABELS
+        text = labels.read_text()
+        for edit in edits:
+            text = text.replace(edit["standin"]["ignore"][0]["old"], edit["standin"]["ignore"][0]["new"], 1)
+        labels.write_text(text)
+        shutil.copytree(checkout, self.root / "trunk")
+        self.assertEqual(self.oracle(dict(plan, isolation="shared", work=str(self.root)), checkout)[0], 0)
+        damaged = text.replace("    return name.upper()\n", "    return name.lower()\n")
+        self.assertNotEqual(damaged, text)
+        for tree in (checkout, self.root / "trunk"):
+            labels.write_text(text)
+            (self.root / "trunk" / tasks.LABELS).write_text(text)
+            (tree / tasks.LABELS).write_text(damaged)
+            code, verdict = self.oracle(dict(plan, isolation="shared", work=str(self.root)), checkout)
+            self.assertEqual(code, 1, verdict)
+            self.assertTrue(any(reason.endswith("%s line 21 changed outside the task targets" % tasks.LABELS)
+                                for reason in verdict["semantic_conflicts"]), verdict)
+
     def oracle(self, plan, checkout):
         plan_path = self.root / "plan.json"
         plan_path.write_text(json.dumps(plan))
@@ -2882,6 +2918,26 @@ class DryRun(Temporary):
         self.assertEqual(record["ignored_options"], ["--langspan"], done.stderr)
         self.assertIsNone(record["versions"]["langspan_binary_sha256"])
         self.assertEqual(json.loads((output / "plan.json").read_text())["ignored_options"], ["--langspan"])
+
+
+class StandinEditRetry(unittest.TestCase):
+    def test_an_edit_retried_after_a_refusal_keeps_the_peers_change(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.py"
+            path.write_text("date_format = '%Y-%m-%d'\nretries = 3\n", encoding="utf-8")
+
+            class Refused:
+                def read(self, path):
+                    pass
+
+                def edit(self, path, tool, tool_input, apply):
+                    path.write_text("date_format = '%Y%m%d'\nretries = 3\n", encoding="utf-8")
+                    apply()
+                    return True
+
+            standin_agent.apply_edits(Refused(), [{"op": "edit", "path": str(path),
+                                                   "old": "retries = 3", "new": "retries = 0"}])
+            self.assertEqual(path.read_text(encoding="utf-8"), "date_format = '%Y%m%d'\nretries = 0\n")
 
 
 if __name__ == "__main__":

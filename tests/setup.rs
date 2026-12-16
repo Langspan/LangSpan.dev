@@ -150,7 +150,8 @@ fn line_from_end(output: &Output, back: usize) -> String {
 }
 
 /// How `install --apply` and `setup` tell you to work (ADR 0046).
-const ONE_CHECKOUT: &str = "Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.";
+const ONE_CHECKOUT: &str =
+    "Run your agents in one checkout: LangSpan refuses their overlapping edits.";
 
 #[test]
 fn install_apply_ends_on_how_to_work_and_a_dry_run_does_not() {
@@ -235,6 +236,22 @@ fn setup_verbose_shows_each_file_once_in_full() {
             .matches("<!-- langspan-managed:task-skill:v1 -->")
             .count(),
         expected_task_skills.len(),
+        "{shown}"
+    );
+    assert_eq!(base.snapshot(), before, "{shown}");
+}
+
+#[test]
+fn setup_plans_the_status_line_without_being_asked() {
+    let base = Base::new();
+    let home = base.home().to_string_lossy().into_owned();
+    let before = base.snapshot();
+    let output = base.run(&["setup", "--home", &home, "--verbose"], None);
+    let shown = text(&output);
+    assert!(output.status.success(), "{shown}");
+    assert!(shown.contains("\"statusLine\""), "{shown}");
+    assert!(
+        shown.contains(" statusline # langspan-managed:claude-code:statusline:v1"),
         "{shown}"
     );
     assert_eq!(base.snapshot(), before, "{shown}");

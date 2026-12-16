@@ -41,12 +41,15 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_periodic_probes(true)
+    }
+    fn with_periodic_probes(poll: bool) -> Self {
         let base = support::scratch_dir("ls-seen");
         let root = base.join("work");
         fs::create_dir(&root).unwrap();
         fs::write(root.join("a.txt"), "hello\n").unwrap();
         let mut fixture = Self { base, child: None };
-        fixture.start();
+        fixture.start(poll);
         fixture
     }
     fn state_dir(&self) -> PathBuf {
@@ -55,10 +58,14 @@ impl Fixture {
     fn root(&self) -> PathBuf {
         self.base.join("work")
     }
-    fn start(&mut self) {
+    fn start(&mut self, poll: bool) {
         self.child = Some(
             Process::new(env!("CARGO_BIN_EXE_langspan"))
                 .env("LANGSPAN_AUTOSTART", "off")
+                .env(
+                    "LANGSPAN_TEST_MANUAL_LIVENESS",
+                    if poll { "0" } else { "1" },
+                )
                 .args(["daemon", "--state-dir"])
                 .arg(support::socket_fits(self.state_dir()))
                 .stdout(Stdio::null())
@@ -66,11 +73,10 @@ impl Fixture {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = Instant::now() + START_HANG;
-        while client::call(&self.state_dir(), &request("ready", Command::Status)).is_err() {
-            assert!(Instant::now() < deadline, "daemon did not become ready");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        support::wait_for("daemon readiness", START_HANG, || {
+            client::call(&self.state_dir(), &request("ready", Command::Status))
+                .map_err(|error| error.to_string())
+        });
     }
     fn call(&self, id: &str, command: Command) -> Response {
         client::call(&self.state_dir(), &request(id, command)).unwrap()
@@ -128,6 +134,11 @@ impl Fixture {
         }))
     }
     fn sightings(&self, session: &str) -> usize {
+        self.recorded(
+            |event| matches!(event, Event::SessionSeen { session_id, .. } if session_id == session),
+        )
+    }
+    fn recorded(&self, wanted: impl Fn(&Event) -> bool) -> usize {
         let mut after = 0;
         let mut count = 0;
         loop {
@@ -144,10 +155,7 @@ impl Fixture {
             after = last.seq;
             count += events
                 .iter()
-                .filter(|recorded| {
-                    matches!(&recorded.event, Event::SessionSeen { session_id, .. }
-                        if session_id == session)
-                })
+                .filter(|recorded| wanted(&recorded.event))
                 .count();
         }
     }
@@ -219,20 +227,17 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
     let leases_before = f.status().0.leases().clone();
     host.kill().unwrap();
     host.wait().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
+    let state = support::wait_for("observed exit", Duration::from_secs(20), || {
         let (state, _) = f.status();
-        if state.session_liveness()[&alice].status == LivenessStatus::Exited {
-            assert_eq!(
-                *state.leases(),
-                leases_before,
-                "liveness changes no admission"
-            );
-            break;
-        }
-        assert!(Instant::now() < deadline, "the exit was not observed");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+        (state.session_liveness()[&alice].status == LivenessStatus::Exited)
+            .then_some(state)
+            .ok_or_else(|| "host exit has not been observed".into())
+    });
+    assert_eq!(
+        *state.leases(),
+        leases_before,
+        "unrelated admissions changed"
+    );
     let briefing = f.bobs_briefing();
     assert!(!lists(&briefing, &alice), "{briefing:?}");
     f.read(ALICE, "after-exit");
@@ -243,7 +248,19 @@ fn a_host_process_that_exits_drops_its_session_from_a_peers_briefing() {
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {
-    let f = Fixture::new();
+    resume_after_exit(false);
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_resumed_claude_session_keeps_a_polled_lease_completed() {
+    resume_after_exit(true);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn resume_after_exit(poll_first: bool) {
+    use langspan_core::LeaseStatus::{Active, Completed, Invalidated};
+    let f = Fixture::with_periodic_probes(poll_first);
     let mut resume: Value =
         serde_json::from_str(include_str!("../fixtures/claude-code-2.1.336-resume.json")).unwrap();
     resume["cwd"] = json!(f.root());
@@ -275,16 +292,31 @@ fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {
     admit("old-lease", &lead, "a.txt");
     admit("peer-lease", &format!("claude-code.{BOB}"), "b.txt");
     f.hook_with_pid(&resume, &new_pid);
-    assert_eq!(f.status().0.session_liveness()[&lead].process.pid, old.id());
+    assert_eq!(
+        f.status()
+            .0
+            .session_liveness()
+            .get(&lead)
+            .map(|liveness| liveness.process.pid),
+        Some(old.id()),
+        "startup should bind the old host"
+    );
     old.kill().unwrap();
     old.wait().unwrap();
     f.hook_with_pid(&startup, &new_pid);
-    let before = f.status().0;
+    let before = support::wait_for("old lease disposition", Duration::from_secs(20), || {
+        let state = client::full_state(&f.state_dir()).unwrap();
+        let expected = if poll_first { Completed } else { Active };
+        let lease = state.leases().get("old-lease").map(|lease| &lease.status);
+        if lease == Some(&expected) {
+            Ok(state)
+        } else {
+            Err(format!("old lease: {lease:?}"))
+        }
+    });
     assert_eq!(before.session_liveness()[&lead].process.pid, old.id());
-    assert_eq!(
-        before.leases()["old-lease"].status,
-        langspan_core::LeaseStatus::Active
-    );
+    let peer = before.leases().get("peer-lease").expect("peer admission");
+    assert_eq!(peer.status, Active);
 
     f.hook_with_pid(&resume, &new_pid);
     let after = client::full_state(&f.state_dir()).unwrap();
@@ -296,10 +328,10 @@ fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {
     );
     assert_eq!(binding.status, LivenessStatus::Alive);
     assert_eq!(
-        after.leases()["old-lease"].status,
-        langspan_core::LeaseStatus::Invalidated
+        after.leases().get("old-lease").map(|lease| &lease.status),
+        Some(if poll_first { &Completed } else { &Invalidated })
     );
-    assert_eq!(after.leases()["peer-lease"], before.leases()["peer-lease"]);
+    assert_eq!(after.leases().get("peer-lease"), Some(peer));
     let retry = admit("old-lease", &lead, "a.txt");
     assert!(retry.replayed);
     assert_eq!(retry.lease_valid, Some(false));
@@ -308,6 +340,227 @@ fn a_resumed_claude_session_rejoins_its_peer_with_only_new_leases() {
     let renewed = f.status().0;
     f.hook_with_pid(&resume, &new_pid);
     assert_eq!(f.status().0.leases(), renewed.leases());
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn hooked_host(f: &Fixture, name: &str, vendor: &str, extra: &[&str], event: &Value) -> Child {
+    let bin = f.base.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let copy = bin.join(name);
+    fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+    let file = f.base.join(format!("{name}.json"));
+    fs::write(&file, event.to_string()).unwrap();
+    let hook = support::hook_command(&f.state_dir(), vendor, "work", &f.root(), extra);
+    let mut host = Process::new(&copy);
+    for (key, value) in hook.get_envs() {
+        match value {
+            Some(value) => host.env(key, value),
+            None => host.env_remove(key),
+        };
+    }
+    let mut argv = vec![hook.get_program().to_str().unwrap()];
+    argv.extend(hook.get_args().map(|arg| arg.to_str().unwrap()));
+    host.env_remove("LANGSPAN_TEST_HOST_PID")
+        .env("LANGSPAN_STAND_IN_HOOK", json!(argv).to_string())
+        .env("LANGSPAN_STAND_IN_EVENT", &file)
+        .args(["--ignored", "--exact", "stand_in_host"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+#[test]
+#[ignore = "runs as the stand-in host of a_headless_session_ends_with_its_host"]
+fn stand_in_host() {
+    let (Ok(argv), Ok(event)) = (
+        std::env::var("LANGSPAN_STAND_IN_HOOK"),
+        std::env::var("LANGSPAN_STAND_IN_EVENT"),
+    ) else {
+        return;
+    };
+    let argv: Vec<String> = serde_json::from_str(&argv).unwrap();
+    let ran = Process::new(&argv[0])
+        .args(&argv[1..])
+        .stdin(fs::File::open(&event).unwrap())
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(format!("{event}.err")).unwrap())
+        .status()
+        .unwrap();
+    assert!(ran.success());
+    std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_headless_session_ends_with_its_host(
+    name: &str,
+    vendor: &str,
+    extra: &[&str],
+    event: fn(&str, &str) -> Value,
+) {
+    let f = Fixture::new();
+    for args in [
+        &["init", "-q"][..],
+        &["add", "."],
+        &["commit", "-qm", "start"],
+    ] {
+        support::git(&f.root(), args);
+    }
+    f.prompt(BOB, "Take over what the other session left");
+    let bob = format!("claude-code.{BOB}");
+    let root = f.root().to_str().unwrap().to_owned();
+    let args = |phase: &'static str| {
+        let mut args = extra.to_vec();
+        if vendor == "antigravity" {
+            args.extend(["--event", phase]);
+        }
+        args
+    };
+    let start = event(&root, "SessionStart");
+    let mut host = hooked_host(&f, name, vendor, &args("SessionStart"), &start);
+    let adopt = |id: &str, from: &str| {
+        f.call(
+            id,
+            Command::Adopt {
+                session_id: bob.clone(),
+                from: from.into(),
+                same_task: false,
+            },
+        )
+        .outcome
+    };
+    let session = support::wait_for("hook process binding", Duration::from_secs(20), || {
+        let (state, _) = f.status();
+        let bound = state.session_liveness().iter().find(|(id, liveness)| {
+            **id != bob
+                && liveness.process.pid == host.id()
+                && liveness.status == LivenessStatus::Alive
+                && state.sessions().contains_key(*id)
+        });
+        bound
+            .map(|(id, _)| id.clone())
+            .ok_or_else(|| format!("{name}: no live binding: {:?}", state.session_liveness()))
+    });
+    let admit = |id: &str, owner: &str| {
+        let paths = vec!["a.txt".into()];
+        let ttl_ms = 60_000;
+        let session_id = owner.into();
+        f.call(
+            id,
+            Command::Admit {
+                session_id,
+                paths,
+                ttl_ms,
+            },
+        )
+        .outcome
+    };
+    for (phase, wanted) in [("PreToolUse", "admitted"), ("PostToolUse", "observed")] {
+        if phase == "PostToolUse" {
+            fs::write(f.root().join("a.txt"), "goodbye\n").unwrap();
+        }
+        let mut hook =
+            support::hook_command(&f.state_dir(), vendor, "work", &f.root(), &args(phase));
+        let output = support::hook_output(&mut hook, &event(&root, phase));
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let line: Value = serde_json::from_str(stderr.lines().last().unwrap()).unwrap();
+        assert!(
+            line["coverage"].as_str().unwrap().starts_with(wanted),
+            "{name} {phase}: {stderr}"
+        );
+    }
+    let leased = Instant::now();
+    let held = admit("held", &session);
+    assert!(matches!(held, Outcome::Admitted { .. }), "{held:?}");
+    let early = admit("bob-early", &bob);
+    assert!(!matches!(early, Outcome::Admitted { .. }), "{early:?}");
+    assert!(
+        matches!(adopt("early", &session), Outcome::Error { ref code, .. } if code == "session_live")
+    );
+    drop(host.stdin.take());
+    assert!(host.wait().unwrap().success());
+    support::wait_for("headless host exit", Duration::from_secs(20), || {
+        let status = f.status().0.session_liveness()[&session].status;
+        (status == LivenessStatus::Exited)
+            .then_some(())
+            .ok_or_else(|| format!("{name}: {status:?}"))
+    });
+    let ended = |event: &Event| matches!(event, Event::SessionEnded { session_id } if *session_id == session);
+    assert_eq!(f.recorded(ended), 1, "{name}: the session was not ended");
+    let leases = client::full_state(&f.state_dir()).unwrap().leases().clone();
+    assert_eq!(
+        leases.get("held").map(|lease| &lease.status),
+        Some(&langspan_core::LeaseStatus::Completed),
+        "{leases:?}"
+    );
+    let late = admit("bob-late", &bob);
+    assert!(matches!(late, Outcome::Admitted { .. }), "{name}: {late:?}");
+    assert!(
+        leased.elapsed() < Duration::from_secs(60),
+        "the lease lapsed first"
+    );
+    let cli = |args: &[&str]| -> Value {
+        let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
+            .env("LANGSPAN_AUTOSTART", "off")
+            .arg("--state-dir")
+            .arg(f.state_dir())
+            .args(args)
+            .args(["--session", &bob, "--root", &root, "--json"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{name} {args:?}: {output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let report = cli(&["adopt", &session, "--request-id", "late"]);
+    assert_eq!(report["paths"], json!(["a.txt"]), "{name}: {report}");
+    let mine = cli(&["status", "--mine"]);
+    let owned = |file: &Value| file["path"] == "a.txt" && file["owner"] == "mine";
+    assert!(
+        mine["files"].as_array().unwrap().iter().any(owned),
+        "{name}: {mine}"
+    );
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_headless_antigravity_session_ends_when_its_host_exits() {
+    a_headless_session_ends_with_its_host("antigravity", "antigravity", &[], |root, phase| {
+        let text = match phase {
+            "SessionStart" => {
+                include_str!("../fixtures/antigravity-constructed/session-start.json")
+            }
+            "PreToolUse" => include_str!("../fixtures/antigravity-constructed/pre-replace.json"),
+            _ => include_str!("../fixtures/antigravity-constructed/post-replace.json"),
+        };
+        serde_json::from_str(&text.replace("/work/demo", root)).unwrap()
+    });
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_headless_claude_code_or_grok_session_ends_when_its_host_exits() {
+    for (name, extra) in [
+        ("claude", &[][..]),
+        ("grok-1.0.104", &["--caller", "grok"][..]),
+    ] {
+        a_headless_session_ends_with_its_host(name, "claude-code", extra, |root, phase| {
+            let path = format!("{root}/a.txt");
+            let mut event = json!({"session_id": ALICE, "cwd": root, "hook_event_name": phase});
+            match phase {
+                "SessionStart" => event["source"] = json!("startup"),
+                _ => {
+                    event["tool_name"] = json!("Edit");
+                    event["tool_use_id"] = json!("edit-1");
+                    event["tool_input"] =
+                        json!({"file_path": path, "old_string": "hello", "new_string": "goodbye"});
+                }
+            }
+            if phase == "PostToolUse" {
+                event["tool_response"] = json!({"filePath": path});
+            }
+            event
+        });
+    }
 }
 
 #[test]

@@ -22,16 +22,21 @@ pub const DEADLINE_RANGE_MS: std::ops::RangeInclusive<u64> = 100..=5000;
 /// The most status-line input read from the host.
 const MAX_INPUT_BYTES: usize = 64 * 1024;
 /// What is printed when the coordinator cannot answer.
-pub const UNAVAILABLE: &str = "langspan · coordinator not running";
+pub const UNAVAILABLE: &str = "◆ langspan  paused · run langspan to restart";
 
 /// The answer: the line, or that the coordinator could not give one.
 pub enum Answer {
     Line(StatusLine),
-    Summary(StateSummary, Option<StatusLine>),
+    Summary(StateSummary, Option<StatusLine>, u32),
+    NoCounts(&'static str),
     Unavailable,
 }
 
-pub fn summary_text(summary: &StateSummary, width: Option<usize>) -> String {
+pub fn summary_text(
+    summary: &StateSummary,
+    checks_passed_today: u32,
+    width: Option<usize>,
+) -> String {
     let attention = match summary.needs_human {
         0 => "all clear".into(),
         1 => "1 needs you".into(),
@@ -43,10 +48,11 @@ pub fn summary_text(summary: &StateSummary, width: Option<usize>) -> String {
         1 => " · 1 conflict prevented".into(),
         n => format!(" · {n} conflicts prevented"),
     };
-    let checks = match summary.broken_builds_today {
-        0 => " · checks ✓".into(),
-        1 => " · 1 broken build".into(),
-        n => format!(" · {n} broken builds"),
+    let checks = match (summary.broken_builds_today, checks_passed_today) {
+        (0, 0) => String::new(),
+        (0, _) => " · checks ✓".into(),
+        (1, _) => " · 1 broken build".into(),
+        (n, _) => format!(" · {n} broken builds"),
     };
     for text in [
         format!("{base}{conflicts}{checks}"),
@@ -67,7 +73,8 @@ impl Answer {
     pub fn text_at(&self, width: Option<usize>) -> String {
         match self {
             Self::Line(line) => line.text(),
-            Self::Summary(s, _) => summary_text(s, width),
+            Self::Summary(s, _, passed) => summary_text(s, *passed, width),
+            Self::NoCounts(message) => (*message).into(),
             Self::Unavailable => UNAVAILABLE.into(),
         }
     }
@@ -75,8 +82,8 @@ impl Answer {
     pub fn json(&self) -> Value {
         let (line, summary) = match self {
             Self::Line(line) => (Some(line), None),
-            Self::Summary(summary, line) => (line.as_ref(), Some(summary)),
-            Self::Unavailable => (None, None),
+            Self::Summary(summary, line, _) => (line.as_ref(), Some(summary)),
+            Self::NoCounts(_) | Self::Unavailable => (None, None),
         };
         json!({
             "workspace_id": line.and_then(|l|l.workspace_id.as_ref()),
@@ -120,13 +127,12 @@ pub fn input_directory(bytes: &[u8]) -> Option<PathBuf> {
 }
 
 /// Ask the coordinator for the line of `dir`, counting refusals from
-/// `from_ms` (wall clock). Any failure, including the deadline, is
-/// `Unavailable`.
+/// `from_ms` (wall clock).
 pub fn ask(state_dir: &Path, dir: &Path, from_ms: u64, deadline: Instant) -> Answer {
     ask_for_output(state_dir, dir, from_ms, deadline, true)
 }
 
-fn ask_for_output(
+pub(crate) fn ask_for_output(
     state_dir: &Path,
     dir: &Path,
     from_ms: u64,
@@ -138,12 +144,51 @@ fn ask_for_output(
         crate::ipc::client::call_until(state_dir, &Request::new("read", command), deadline)
             .map(|r| r.outcome)
     };
+    let passed = |summary: &StateSummary, line: Option<&StatusLine>| {
+        if summary.broken_builds_today > 0 {
+            return 0;
+        }
+        let workspace_id = match line {
+            Some(line) => line.workspace_id.clone(),
+            None => match call(Command::StatusLine {
+                root: root.clone(),
+                from_ms,
+            }) {
+                Ok(Outcome::StatusLine { line }) => line.workspace_id,
+                _ => None,
+            },
+        };
+        let Some(workspace_id) = workspace_id else {
+            return 0;
+        };
+        let passed = match call(Command::Today {
+            workspace_id: Some(workspace_id),
+            from_ms,
+        }) {
+            Ok(Outcome::Today { today }) if today.checks.passed > 0 => today.checks.passed,
+            _ => return 0,
+        };
+        match call(Command::StateSummary {
+            root: Some(root.clone()),
+            from_ms,
+        }) {
+            Ok(Outcome::StateSummary { summary, .. }) if summary.broken_builds_today == 0 => passed,
+            _ => 0,
+        }
+    };
+    let without_counts = |outcome| match outcome {
+        Outcome::Error { code, .. } if code == "unknown_workspace" => {
+            Answer::NoCounts("langspan · not set up here")
+        }
+        _ => Answer::NoCounts("langspan · status unavailable"),
+    };
     let summary = match call(Command::StateSummary {
         root: Some(root.clone()),
         from_ms,
     }) {
         Ok(Outcome::StateSummary { summary, .. }) if !legacy_counts => {
-            return Answer::Summary(summary, None);
+            let checks_passed = passed(&summary, None);
+            return Answer::Summary(summary, None, checks_passed);
         }
         Ok(Outcome::StateSummary { summary, .. }) => Some(summary),
         Err(crate::ipc::client::ClientError::Refused(_)) => None,
@@ -152,14 +197,22 @@ fn ask_for_output(
         {
             None
         }
-        _ => return Answer::Unavailable,
+        Ok(other) => return without_counts(other),
+        Err(_) => return Answer::Unavailable,
     };
-    match call(Command::StatusLine { root, from_ms }) {
-        Ok(Outcome::StatusLine { line }) => match summary {
-            Some(s) => Answer::Summary(s, Some(line)),
-            None => Answer::Line(line),
-        },
-        _ => Answer::Unavailable,
+    let line = call(Command::StatusLine {
+        root: root.clone(),
+        from_ms,
+    });
+    match (summary, line) {
+        (Some(s), Ok(Outcome::StatusLine { line })) => {
+            let checks_passed = passed(&s, Some(&line));
+            Answer::Summary(s, Some(line), checks_passed)
+        }
+        (Some(s), _) => Answer::Summary(s, None, 0),
+        (None, Ok(Outcome::StatusLine { line })) => Answer::Line(line),
+        (None, Ok(other)) => without_counts(other),
+        (None, Err(_)) => Answer::NoCounts("langspan · status unavailable"),
     }
 }
 

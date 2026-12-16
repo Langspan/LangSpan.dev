@@ -387,18 +387,21 @@ impl ProcessTable for HostProcessTable {
     }
 }
 
-/// Whether a process name is the named host's. Cursor and Antigravity are
-/// added once their process names are recorded from a real host (roadmap
-/// J12). Claude Code's native install runs the file
-/// `~/.local/share/claude/versions/VERSION`, so its process is named after
-/// its version, such as `2.1.332` (observed on 30 November 2026, issue #883).
+fn version_number(name: &str) -> bool {
+    name.split('.').count() == 3
+        && name
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
 fn is_host(source: &str, name: &str) -> bool {
-    let version = name.split('.').count() == 3
-        && (name.split('.'))
-            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
     match source {
         "codex" => name == "codex" || name.starts_with("codex-"),
-        "claude-code" => name == "claude" || name == "claude-code" || version,
+        "claude-code" => {
+            matches!(name, "claude" | "claude-code")
+                || version_number(name.strip_prefix("grok-").unwrap_or(name))
+        }
+        "antigravity" => name == "antigravity",
         _ => false,
     }
 }
@@ -458,7 +461,7 @@ pub fn host_parent(source: &str) -> Option<ProcessIdentity> {
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
-        if !matches!(source, "codex" | "claude-code") {
+        if !matches!(source, "codex" | "claude-code" | "antigravity") {
             return None;
         }
         #[cfg(target_os = "macos")]

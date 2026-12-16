@@ -151,6 +151,18 @@ fn help_reads_the_same_however_asked_and_names_every_command() {
 const USAGE_ERRORS: &[&[&str]] = &[
     &["frobnicate"],
     &["swarm", "start"],
+    &["swarm", "start", "--headless"],
+    &[
+        "swarm",
+        "start",
+        "--headless",
+        "--lead",
+        "s1",
+        "--with",
+        "codex",
+    ],
+    &["swarm", "join"],
+    &["swarm", "join", "--session", "s1"],
     &["swarm", "add"],
     &["swarm", "add", "--session", "s1"],
     &["swarm", "add", "--session", "s1", "--host", "claude-code"],
@@ -262,10 +274,10 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["check", "flaky", "w", "--forget", "t1"],
     &["integrate", "check", "w", "--name", "n", "b", "--", "true"],
     &[
-        "land", "w", "--onto", "main", "--name", "n", "b", "--wait-s", "9999",
+        "land", "w", "--onto", "main", "--name", "n", "b", "--wait-s", "9999", "--json",
     ],
     &["land-cancel", "w", "--onto", "main"],
-    &["commit", "--mine"],
+    &["commit", "--mine", "--json"],
     &["commit"],
     &["install", "--hosts", "nothing"],
     &["install", "--hosts", "claude-code", "--statusline", "maybe"],
@@ -368,6 +380,8 @@ fn usage_errors_exit_1_with_one_error_naming_what_is_wrong() {
 /// One command form for each driver `main` and `run` dispatch to.
 const FAMILIES: &[&str] = &[
     "swarm start --lead claude-code",
+    "swarm start --headless --lead s1",
+    "swarm join --session s1 --request-id r1",
     "swarm end --session s1 --summary text --request-id r1",
     "swarm add --session s1 --host claude-code --request-id r1",
     "swarm attach",

@@ -219,6 +219,8 @@ pub struct DenialRecord {
 /// (stale-source refusals) and receipts (conflicts).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Denials {
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub deferred_landings: BTreeSet<String>,
     pub conflicts: Vec<DenialRow>,
     pub more_conflicts: bool,
     pub stale_refusals: Vec<DenialRow>,
@@ -1250,9 +1252,11 @@ pub fn dashboard_denials(
         );
         (rows, omitted > 0)
     };
+    paused.extend(crate::summary::conflict_waiters(state, now_ms, &conflicts));
     let (conflicts, more_conflicts) = rows(conflicts);
     let (stale_refusals, more_stale_refusals) = rows(stale_refusals);
     let denials = Denials {
+        deferred_landings: BTreeSet::new(),
         conflicts,
         more_conflicts,
         stale_refusals,

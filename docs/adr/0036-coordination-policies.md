@@ -51,6 +51,11 @@ wait` turns it on. A refusal of every other kind stays a refusal: `policy set`
 for any other case fails with `policy_fixed`, naming the case and its fixed
 policy, and no setting admits a write whose base changed during a wait.
 
+Native write hooks also serialize edits to disjoint regions of a file while
+a tool write is in flight. For these edits the hook uses a bounded wait even
+under `refuse`, then locates the edit again before requesting admission.
+Overlapping regions and whole-file edits follow the workspace conflict policy.
+
 **The setting.** `langspan policy set WORKSPACE conflict refuse|wait
 [--wait-ms N] --request-id ID`. `--wait-ms` is 0 to 2,000; without it, `wait`
 waits up to 2,000 ms, and 0 is `refuse`. The setting is a `policy_set` event,
@@ -69,7 +74,11 @@ retention snapshot; removing the workspace removes it.
 4. If a holder still holds a path, the hook refuses with today's conflict
    refusal, which says how long it waited.
 5. If the holders are gone, the hook reads each path's version on disk
-   again. A path whose version changed is refused as a stale base, naming the
+   again. For a serialized native edit, the hook locates every replacement or
+   patch hunk in the original and current text. Each must match uniquely and
+   still refer to the same lines after accounting for intervening changes.
+   Whole-file writes, ambiguous matches and overlapping changes receive a
+   stale refusal. Other paths whose versions changed are refused, naming the
    path and the holder. As with an admission's stale refusal, the version the
    session was told about becomes its known version, so the retry is
    admitted: one refusal per change. A path whose version can no longer be
@@ -81,23 +90,21 @@ retention snapshot; removing the workspace removes it.
    it again. The coordinator stops taking a path that became a directory for
    its holder read, so that rejection also ends the wait in this refusal,
    and `record_wait` alone takes a directory there: a record admits nothing.
-6. Otherwise the hook asks again under a second request ID. The coordinator
-   repeats every check, including the session's own known versions, so a
-   stale or unread-lines refusal can still follow. An admission holds under
-   that second ID; the pre-tool run leaves an owner-only mark under
+6. Otherwise the hook asks again under a fresh request ID. The coordinator
+   accepts a revalidated file only if the session's known version was the
+   original or is already current, or the session had no recorded version.
+   The other admission checks still apply. If another writer wins the file,
+   the hook waits again within the original bound. The pre-tool run records
+   the winning request ID and its revalidated bases in an owner-only file under
    `STATE/waited/` so that its post-tool run observes and completes it.
    A wait that ends in a refusal (conflict or stale) keeps that reply in an
    owner-only file under `STATE/waited-refused/`, so the same call delivered
    again gets the same refusal, not a historical conflict (review follow-up
    #244). Files a day old are removed.
 
-When the holder writes the file, the wait ends in `stale_base`, not an
-admission. The wait admits only when the holder's admission ends with the
-file unchanged: a refused permission prompt, a failed edit, a stop. In the
-other case the gain is the reason: the agent is told to read the file again,
-not to try later. If the coordinator cannot be reached during a wait, the
-hook gives no decision, as for unavailable coordination at any other time,
-and logs `wait_unavailable`. A wait never extends past the hook's deadline.
+If the coordinator becomes unavailable during the wait, the hook logs
+`wait_unavailable` and returns without a decision. A wait never extends
+past the hook's deadline.
 
 **What followed.** Two events record it, in `langspan events`:
 
