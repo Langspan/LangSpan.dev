@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc efa77359e61d375ca9891fe25aa591069de411ae273918c62635e3034690559c # shrinks to steps = [Admit { session: 3, paths: 1, ttl_ms: 1, tool: false }, Admit { session: 3, paths: 7, ttl_ms: 1, tool: false }]
