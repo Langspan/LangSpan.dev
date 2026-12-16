@@ -791,58 +791,89 @@ fn verify_tool(tool: usize, target: &SetupTarget) -> Result<(), crate::Error> {
     Ok(())
 }
 
-enum SetupUpdate {
+pub(crate) enum SetupUpdate {
     Installed(usize),
     Verified(usize),
+    Saved(Vec<usize>),
+    Finished(Vec<(usize, u8)>, Option<String>),
     Failed(String),
 }
 
 #[derive(Clone)]
-struct SetupRunner {
+pub(crate) struct SetupRunner {
     rx: Arc<Mutex<mpsc::Receiver<SetupUpdate>>>,
     cancel: Arc<AtomicBool>,
+    worker: Arc<Mutex<Option<std::thread::JoinHandle<()>>>>,
 }
 
 impl SetupRunner {
-    fn spawn(chosen: Vec<usize>, target: SetupTarget) -> Result<Self, crate::Error> {
+    pub(crate) fn run(
+        job: impl FnOnce(mpsc::Sender<SetupUpdate>, &AtomicBool) + Send + 'static,
+    ) -> Result<Self, crate::Error> {
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = Arc::clone(&cancel);
-        std::thread::Builder::new()
+        let worker = std::thread::Builder::new()
             .name("langspan-tui-setup".into())
-            .spawn(move || {
-                for tool in chosen {
-                    if stop.load(Ordering::Acquire) {
-                        return;
-                    }
-                    if let Err(error) = connect_tool(tool, &target) {
-                        let _ = tx.send(SetupUpdate::Failed(format_setup_error(
-                            &error.to_string(),
-                            &target,
-                        )));
-                        return;
-                    }
-                    if tx.send(SetupUpdate::Installed(tool)).is_err() {
-                        return;
-                    }
-                    if stop.load(Ordering::Acquire) {
-                        return;
-                    }
-                    if let Err(error) = verify_tool(tool, &target) {
-                        let _ = tx.send(SetupUpdate::Failed(format_setup_error(
-                            &error.to_string(),
-                            &target,
-                        )));
-                        return;
-                    }
-                    if tx.send(SetupUpdate::Verified(tool)).is_err() {
-                        return;
-                    }
-                }
-            })?;
+            .spawn(move || job(tx, &stop))?;
         Ok(Self {
             rx: Arc::new(Mutex::new(rx)),
             cancel,
+            worker: Arc::new(Mutex::new(Some(worker))),
+        })
+    }
+
+    pub(crate) fn drain(&self) -> (Vec<SetupUpdate>, bool) {
+        let mut updates = Vec::new();
+        let Ok(rx) = self.rx.lock() else {
+            return (updates, false);
+        };
+        loop {
+            match rx.try_recv() {
+                Ok(update) => updates.push(update),
+                Err(mpsc::TryRecvError::Empty) => return (updates, false),
+                Err(mpsc::TryRecvError::Disconnected) => return (updates, true),
+            }
+        }
+    }
+
+    pub(crate) fn join(&self) {
+        let worker = self.worker.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(worker) = worker {
+            let _ = worker.join();
+        }
+    }
+
+    fn spawn(chosen: Vec<usize>, target: SetupTarget) -> Result<Self, crate::Error> {
+        Self::run(move |tx, stop| {
+            for tool in chosen {
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
+                if let Err(error) = connect_tool(tool, &target) {
+                    let _ = tx.send(SetupUpdate::Failed(format_setup_error(
+                        &error.to_string(),
+                        &target,
+                    )));
+                    return;
+                }
+                if tx.send(SetupUpdate::Installed(tool)).is_err() {
+                    return;
+                }
+                if stop.load(Ordering::Acquire) {
+                    return;
+                }
+                if let Err(error) = verify_tool(tool, &target) {
+                    let _ = tx.send(SetupUpdate::Failed(format_setup_error(
+                        &error.to_string(),
+                        &target,
+                    )));
+                    return;
+                }
+                if tx.send(SetupUpdate::Verified(tool)).is_err() {
+                    return;
+                }
+            }
         })
     }
 
@@ -1234,25 +1265,12 @@ impl App {
             self.cancel_setup();
             return;
         }
-        let mut disconnected = false;
-        let mut updates = Vec::new();
-        if let Ok(rx) = runner.rx.lock() {
-            loop {
-                match rx.try_recv() {
-                    Ok(update) => updates.push(update),
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(mpsc::TryRecvError::Disconnected) => {
-                        disconnected = true;
-                        break;
-                    }
-                }
-            }
-        }
+        let (updates, mut disconnected) = runner.drain();
         for update in updates {
             match update {
-                SetupUpdate::Installed(tool) => {
+                SetupUpdate::Installed(_) | SetupUpdate::Saved(_) | SetupUpdate::Finished(..) => {
                     if let Some(setup) = self.onboarding.as_mut() {
-                        setup.confirm(tool);
+                        setup.apply(update);
                     }
                 }
                 SetupUpdate::Verified(tool) => {

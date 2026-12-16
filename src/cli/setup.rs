@@ -10,6 +10,7 @@ pub use native::open_workspace;
 pub use repository::setup_repository;
 mod inline;
 mod plan;
+mod say;
 
 use super::doctor::doctor;
 use super::options::{no_unused_options, outline_reads, presence, switch, usage};
@@ -536,10 +537,10 @@ pub fn user_install(
         return Err(no_host(&home));
     }
     if vendors.is_empty() && !grok_only {
-        println!(
+        say::say(format!(
             "No supported coding agent found in {}. No agent files change.",
             home.home.display()
-        );
+        ));
     }
     let executable = hooks::installed_executable(&std::env::current_exe()?)?;
     let status_line = match (install, status_line.as_deref()) {
@@ -825,15 +826,13 @@ pub fn user_install(
     if let Some(leftover) = &leftover {
         let (removed, lines) = leftover.finish(&executable, apply)?;
         changed += removed;
-        lines.iter().for_each(|line| println!("{line}"));
+        lines.iter().for_each(say::say);
     }
     if changed > 0 && mode == Mode::DryRun {
-        println!("Dry run; nothing was written. Run the same command with --apply to write it.");
+        say::say("Dry run; nothing was written. Run the same command with --apply to write it.");
     }
     notes.extend((install && mode == Mode::Apply).then(|| ONE_CHECKOUT.to_owned()));
-    notes
-        .iter()
-        .for_each(|note| println!("{}", brand::literal(note)));
+    notes.iter().for_each(|note| say::say(brand::literal(note)));
     if install && matches!(mode, Mode::DryRun | Mode::Apply) {
         show_grok_import(&home);
     }
@@ -849,7 +848,7 @@ fn show_grok_import(home: &UserHome) {
             home.env_value("GROK_CLAUDE_HOOKS_ENABLED").as_deref(),
         )
     {
-        println!("{} {finding}", if off { "ok" } else { "warning" });
+        say::say(format!("{} {finding}", if off { "ok" } else { "warning" }));
     }
 }
 
@@ -1174,7 +1173,7 @@ fn install_service(
     }
     crate::install::service::write(path, planned, text)?;
     if !guided {
-        println!("Wrote {}.", path.display());
+        say::say(format!("Wrote {}.", path.display()));
     }
     for step in service::start_commands(manager, path) {
         let args: Vec<&str> = step.args.iter().map(String::as_str).collect();
@@ -1201,14 +1200,14 @@ fn install_service(
         crate::process::bounded::wait_for_deadline(next_probe.min(deadline));
     }
     if ready && guided {
-        println!("Coordinator is running.");
+        say::say("Coordinator is running.");
     } else if ready {
-        println!("Started the login service; the coordinator accepts connections.");
+        say::say("Started the login service; the coordinator accepts connections.");
     } else {
-        println!(
+        say::say(format!(
             "Started the login service, but the coordinator did not accept connections within 5 seconds; see {}.",
             brand::literal(crate::ipc::client::log_path(state_dir).display())
-        );
+        ));
     }
     Ok(())
 }
@@ -1296,5 +1295,36 @@ mod tests {
         assert!(RemovePolicy::VendorHooks(Vendor::Cursor).removes(br#"{"version": 1}"#));
         assert!(RemovePolicy::EmptyBytes.removes(b""));
         assert!(!RemovePolicy::EmptyBytes.removes(b"{}"));
+    }
+
+    #[test]
+    fn connect_install_output_is_captured_not_printed() {
+        let base = std::env::temp_dir().join(format!("ls-tui-i1-say-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("home/.grok")).unwrap();
+        let mut options = BTreeMap::from([
+            ("--home".to_owned(), base.join("home").display().to_string()),
+            (
+                "--state-dir".to_owned(),
+                base.join("state").display().to_string(),
+            ),
+            ("--hosts".to_owned(), String::new()),
+            ("--grok".to_owned(), "yes".to_owned()),
+        ]);
+        let (result, lines) = say::captured(|| user_install(true, &mut options, Mode::Apply));
+        let hooks = base.join("home/.grok/hooks/langspan.json");
+        assert!(result.is_ok(), "{result:?}");
+        assert!(hooks.is_file());
+        assert!(
+            lines.iter().any(|line| line.starts_with("Wrote ")),
+            "install output was not captured: {lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("Run your agents in one checkout")),
+            "{lines:?}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

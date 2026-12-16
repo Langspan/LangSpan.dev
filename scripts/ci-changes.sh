@@ -44,6 +44,8 @@ BENCH_PATHS='^benchmarks/
 
 KNOWLEDGE_PATHS='^(AGENTS|CLAUDE)\.md$|^docs/engineering(-standard)?\.md$|^docs/engineering/|^\.agents/skills/'
 
+SETUP_SOURCES='^src/cli/task_skills\.rs$|^src/cli/task_skills/|^src/skill\.md$|^src/cli/skill\.rs$|^src/cli/setup/plan\.rs$'
+
 code=true
 dry_runs=run
 from=
@@ -59,7 +61,8 @@ fi
 if [ -n "$from" ]; then
   changed=$(git diff --no-renames --name-only "$from" "$to")
   if [ "$EVENT" = pull_request ] && [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -Ev '\.md$' | grep -q . \
-      && ! printf '%s\n' "$changed" | grep -Eq "$KNOWLEDGE_PATHS"; then
+      && ! printf '%s\n' "$changed" | grep -Eq "$KNOWLEDGE_PATHS" \
+      && ! printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
     code=false
   fi
   pattern=$(printf '%s' "$BENCH_PATHS" | tr -d '\n ')
@@ -109,6 +112,27 @@ if [ "$select_mode" != selected ] && [ "$select_mode" != full ]; then
   select_targets=
   select_filter=
   select_reason="full: unrecognized selector mode; conservative fallback to full suite"
+fi
+if [ "$EVENT" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
+  fast_list=$(cd "$here/.." && sh "$here/ci-fast-targets.sh")
+  select_targets=$(printf '%s\n--test\nsetup' "$fast_list" | tr '\n' ' ')
+  raw=$(awk '
+    /^\[profile\.ci-fast\]$/ { in_profile = 1; next }
+    /^\[/ { in_profile = 0 }
+    in_profile && /default-filter *= *"""/ { grab = 1; next }
+    grab && /^"""/ { exit }
+    grab { printf "%s ", $0 }
+  ' "$here/../.config/nextest.toml")
+  select_filter=$(printf '%s' "$raw" | sed 's/)[[:space:]]*-[[:space:]]*test(/ | binary_id(langspan::setup)) - test(/')
+  case "$select_filter" in
+    *'binary_id(langspan::setup)'*) ;;
+    *)
+      echo "ci-changes.sh: could not add langspan::setup to the ci-fast filter" >&2
+      exit 1
+      ;;
+  esac
+  select_mode=selected
+  select_reason="selected ci-fast plus langspan::setup: the diff touches a setup skill source"
 fi
 
 echo "code=$code" >> "$GITHUB_OUTPUT"
