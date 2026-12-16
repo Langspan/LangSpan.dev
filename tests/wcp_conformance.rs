@@ -189,6 +189,7 @@ impl WcpHarness {
         let mut cmd = Command::new(target_bin());
         cmd.env("LANGSPAN_AUTOSTART", "off")
             .env_remove("LANGSPAN_TEST_SCAN_EVERY_MS")
+            .env_remove("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF")
             .envs(env.iter().copied())
             .args(["daemon", "--state-dir"])
             .arg(support::socket_fits(self.state()))
@@ -489,10 +490,13 @@ fn wcp_initialize_negotiates_version_capabilities_and_preserves_mcp_tools() {
     drop(base);
 
     if !is_external_target() {
-        for semantic in [false, true] {
+        for blocking in [true, false] {
             let mut h = WcpHarness::new();
-            let flag = if semantic { "1" } else { "0" };
-            h.start(&[("LANGSPAN_TEST_SEMANTIC_BLOCKING", flag)]);
+            if blocking {
+                h.start(&[]);
+            } else {
+                h.start(&[("LANGSPAN_TEST_SEMANTIC_BLOCKING_OFF", "1")]);
+            }
             let ipc = h.ipc(&req);
             assert_eq!(h.stdio_wcp(&[req.to_string()]), vec![ipc.clone()]);
             let caps = assert_initialize_reply(&ipc, "init-1");
@@ -503,7 +507,7 @@ fn wcp_initialize_negotiates_version_capabilities_and_preserves_mcp_tools() {
             for name in ["handoffs", "gates", "events", "skills"] {
                 assert_eq!(caps[name], "built", "{name}");
             }
-            let conflicts = if semantic {
+            let conflicts = if blocking {
                 json!({"semantic":{"maxHops":1,"mode":"block"}})
             } else {
                 json!({})
@@ -762,10 +766,7 @@ fn wcp_semantic_conflict_blocks_1hop_importer_and_maps_to_32005() {
     if is_external_target() {
         h.start(&[]);
     } else {
-        h.start(&[
-            ("LANGSPAN_TEST_SCAN_EVERY_MS", "40"),
-            ("LANGSPAN_TEST_SEMANTIC_BLOCKING", "1"),
-        ]);
+        h.start(&[("LANGSPAN_TEST_SCAN_EVERY_MS", "40")]);
     }
     let init = h.ipc(&init_frame(json!("cap"), "0.1"));
     let caps = assert_initialize_reply(&init, "cap");
