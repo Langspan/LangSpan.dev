@@ -2614,9 +2614,10 @@ def summarize(records):
     None when any counted trial lacks it, never zero; so is the context
     LangSpan added (context_added) outside the langspan arm, and the
     stale-name writes admitted (stale_writes_admitted) unless every counted
-    trial reports them. The time to the last stale caller fixed is listed
-    per trial (stale_fixed_after_s), not averaged. The writes LangSpan held
-    and those saved after a hold (held_writes) are None unless every counted
+    trial reports a write count. Each stale_fixed_after_s entry gives that
+    trial's time to the last fix, or "unknown" when replay diverges.
+    The writes LangSpan held and those saved after a hold (held_writes)
+    are None unless every counted
     trial has the event log. Each count in COUNTED (counts) is its sum and
     the trials with at least one, None unless every counted trial measured
     it. The refusals per H9 outcome (refusal_outcomes) are summed, None

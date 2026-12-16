@@ -133,16 +133,23 @@ class StaleCallers(unittest.TestCase):
         trial = recorded("langspan-follow")
         trial["committed"][1]["shelf/features/gone.py"] += "\nlate = days_left\n"
         found = measure(trial)
+        self.assertEqual(found["status"], "reported")
+        self.assertEqual(found["unfixed"], 1)
         self.assertEqual(found["timing"], "unknown")
         self.assertIn("shelf/features/gone.py", found["reason"])
         trial = recorded("worktrees-ignore")
         del trial["transcripts"][0][1:4]
-        self.assertEqual(measure(trial)["timing"], "unknown")
+        found = measure(trial)
+        self.assertEqual(found["status"], "reported")
+        self.assertEqual(found["unfixed"], 1)
+        self.assertEqual(found["timing"], "unknown")
 
     def test_an_edit_whose_text_is_missing_has_unknown_timing(self):
         trial = recorded("langspan-follow")
         trial["transcripts"][0][1]["message"]["content"][0]["input"]["old_string"] = "def nothing():"
-        self.assertEqual(measure(trial)["timing"], "unknown")
+        found = measure(trial)
+        self.assertEqual(found["status"], "reported")
+        self.assertEqual(found["timing"], "unknown")
 
     def test_a_write_without_a_clock_line_or_a_transcript_is_unknown(self):
         trial = recorded("langspan-follow")
@@ -191,11 +198,14 @@ class StaleCallers(unittest.TestCase):
         self.assertEqual(found["status"], "reported", found.get("reason"))
         trial["transcripts"][1][-6]["monotonic_ns"] = CHANGE["langspan-follow"] - 1
         found = measure(trial)
+        self.assertEqual(found["status"], "reported")
         self.assertEqual(found["timing"], "unknown")
         self.assertIn("shelf/orders.py", found["reason"])
         trial = shared(recorded("langspan-follow"))
         trial["committed"][0]["shelf/features/gone.py"] += "\nlate = days_left\n"
         found = measure(trial)
+        self.assertEqual(found["status"], "reported")
+        self.assertEqual(found["unfixed"], 1)
         self.assertEqual(found["timing"], "unknown")
         self.assertIn("sessions 1 and 2", found["reason"])
         self.assertIn("shelf/features/gone.py", found["reason"])
