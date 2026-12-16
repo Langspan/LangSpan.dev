@@ -1,0 +1,6 @@
+
+   ● ash core/clock.rs  ● elm cli/status.rs  ● fir graph/walk.rs  ● ivy windows/retry.rs  +5 more
+╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ > Type / for commands                                                                            │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ◆ langspan  5 working · all clear · 3 conflicts prevented · checks ✓             ? for shortcuts

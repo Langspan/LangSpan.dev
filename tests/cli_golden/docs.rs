@@ -1751,7 +1751,7 @@ fn docs_live_dashboard_url_is_a_stub_for_the_one_tui() {
         "{page} has {nonempty} nonempty lines; the website URL should be a short stub"
     );
     assert!(
-        text.contains("1 Progress") && text.contains("2 Map"),
+        text.contains("? for shortcuts") && text.contains("`/swarm <goal>`"),
         "{page} must name the one TUI"
     );
     let anchors = slugs(&text);

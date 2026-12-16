@@ -2,7 +2,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
@@ -12,9 +12,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{
     launch::{Effect, Session},
-    model::{App, HostStatus, connect_tool_for_home},
-    onboarding::tests::{assert_plain, draw},
-    shell,
+    model::{App, HostStatus, SwarmLaunch},
+    onboarding::tests::assert_plain,
+    shell::text,
 };
 use crate::install::user_install::detect::UserHome;
 
@@ -41,13 +41,24 @@ impl Drop for TempDir {
     }
 }
 
+pub(super) fn connect_codex(home: &Path, state_dir: &Path) {
+    let mut options = std::collections::BTreeMap::from([
+        ("--home".to_owned(), home.display().to_string()),
+        ("--state-dir".to_owned(), state_dir.display().to_string()),
+        ("--hosts".to_owned(), "codex".to_owned()),
+        ("--grok".to_owned(), "no".to_owned()),
+    ]);
+    crate::cli::setup::user_install(true, &mut options, crate::cli::setup::Mode::Apply)
+        .expect("connect Codex user hooks");
+}
+
 fn codex_home(dir: &TempDir) -> (UserHome, PathBuf) {
     let home_dir = dir.path().join("home");
     let state_dir = dir.path().join("state");
     fs::create_dir_all(home_dir.join(".codex")).expect("create codex dir");
     fs::create_dir_all(&state_dir).expect("create state dir");
+    connect_codex(&home_dir, &state_dir);
     let home = UserHome::new(Some(home_dir)).expect("explicit home");
-    connect_tool_for_home(1, &home, &state_dir).expect("connect Codex user hooks");
     (home, state_dir)
 }
 
@@ -55,137 +66,115 @@ fn press(session: &mut Session, code: KeyCode) -> Effect {
     session.key(KeyEvent::new(code, KeyModifiers::empty()))
 }
 
-fn screen(app: &App) -> String {
-    draw(80, 24, |frame| shell::render(frame, app))
+fn swarm(session: &mut Session, goal: &str) {
+    for ch in format!("/swarm {goal}").chars() {
+        assert!(matches!(press(session, KeyCode::Char(ch)), Effect::Stay));
+    }
+    assert!(matches!(press(session, KeyCode::Enter), Effect::Stay));
 }
 
-fn card_text(shown: &str) -> String {
-    let rows: Vec<Vec<char>> = shown.lines().map(|line| line.chars().collect()).collect();
-    let Some((top, left, right)) = rows.iter().enumerate().find_map(|(y, row)| {
-        let text: String = row.iter().collect();
-        let title: Vec<char> = "╭ New swarm".chars().collect();
-        let left = row
-            .windows(title.len())
-            .position(|w| w == title.as_slice())?;
-        let right = left + row.iter().skip(left).position(|c| *c == '╮')?;
-        text.contains("╭ New swarm").then_some((y, left, right))
-    }) else {
-        return String::new();
-    };
-    rows.iter()
-        .skip(top + 1)
-        .take_while(|row| row.get(left) != Some(&'╰'))
-        .map(|row| {
-            let inside: String = row.iter().take(right).skip(left + 1).collect();
-            inside.trim().to_owned()
-        })
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn settle(app: &mut App) {
+fn settle(session: &mut Session) {
     let deadline = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < deadline && app.launch_in_flight() {
-        app.on_tick();
+    while Instant::now() < deadline && session.app.launch_in_flight() {
+        session.tick();
         std::thread::yield_now();
     }
-    assert!(!app.launch_in_flight(), "launch runner did not finish");
+    assert!(
+        !session.app.launch_in_flight(),
+        "launch runner did not finish"
+    );
+    session.tick();
+}
+
+fn printed(session: &mut Session) -> String {
+    text(&session.scrollback(100), 100).join("\n")
+}
+
+type Launches = Arc<Mutex<Vec<SwarmLaunch>>>;
+
+fn recorded(app: App) -> (App, Launches) {
+    let launches: Launches = Arc::default();
+    let seen = Arc::clone(&launches);
+    let app = app.with_launcher(Arc::new(move |launch: &SwarmLaunch| {
+        seen.lock().expect("launches").push(launch.clone());
+        Ok(())
+    }));
+    (app, launches)
 }
 
 #[test]
-fn n_in_the_real_session_offers_only_the_connected_tools() {
+fn slash_swarm_in_the_real_session_starts_only_the_connected_tools() {
     let dir = TempDir::new("connected");
     let (home, state_dir) = codex_home(&dir);
     let mut session =
         Session::open(None, [false, true, false, false, false], true).with_home(&home, &state_dir);
-
-    assert!(matches!(
-        press(&mut session, KeyCode::Char('n')),
-        Effect::Stay
-    ));
-
     assert_eq!(session.app.connected, [false, true, false, false, false]);
-    let dialog = session.app.new_swarm.as_ref().expect("dialog open");
-    assert_eq!(dialog.agents, vec![(1, 1)]);
-    let shown = screen(&session.app);
-    assert!(!shown.contains("[x] Grok Build"), "{shown}");
-    assert!(!shown.contains("[x] Antigravity"), "{shown}");
-    assert!(shown.contains("Grok Build   not connected"), "{shown}");
-    assert!(shown.contains("Antigravity  not connected"), "{shown}");
+    let (app, launches) = recorded(session.app.clone());
+    session.app = app;
+    swarm(&mut session, "Ship it");
+    let launches = launches.lock().expect("launches").clone();
+    assert_eq!(launches.len(), 1);
+    assert_eq!(launches[0].agents, vec![(1, 1)]);
+    assert_eq!(launches[0].goal, "Ship it");
 }
 
 #[test]
-fn typing_q_in_the_goal_does_not_quit_the_session() {
+fn typing_q_in_the_prompt_does_not_quit_the_session() {
     let dir = TempDir::new("quit");
     let (home, state_dir) = codex_home(&dir);
     let mut session =
         Session::open(None, [false, true, false, false, false], true).with_home(&home, &state_dir);
-    press(&mut session, KeyCode::Char('n'));
-    for ch in "quick fix".chars() {
+    for ch in "/swarm quick fix".chars() {
         assert!(matches!(
             press(&mut session, KeyCode::Char(ch)),
             Effect::Stay
         ));
     }
-    assert_eq!(
-        session.app.new_swarm.as_ref().expect("dialog open").goal,
-        "quick fix"
-    );
+    assert_eq!(session.input, "/swarm quick fix");
 }
 
 #[test]
-fn enter_without_a_launch_target_keeps_the_dialog_and_says_why() {
-    let mut app = App::default().with_hosts(HostStatus {
+fn a_swarm_without_a_launch_target_says_why() {
+    let app = App::default().with_hosts(HostStatus {
         detected: [false, true, false, false, false],
         connected: [false, true, false, false, false],
     });
-    assert!(!app.handle_key(KeyCode::Char('n')));
-    for ch in "Fix flaky tests".chars() {
-        assert!(!app.handle_key(KeyCode::Char(ch)));
-    }
-    assert!(!app.handle_key(KeyCode::Enter));
-
-    let dialog = app
-        .new_swarm
-        .as_ref()
-        .expect("Enter must not close silently");
-    assert_eq!(dialog.goal, "Fix flaky tests");
-    let error = app.launch_error().expect("launch error shown").to_owned();
-    let shown = screen(&app);
-    assert!(shown.contains("╭ New swarm"), "{shown}");
-    assert!(card_text(&shown).contains(&error), "{shown}");
+    let mut session = Session::with_app(app);
+    printed(&mut session);
+    swarm(&mut session, "Fix flaky tests");
+    settle(&mut session);
+    let error = session
+        .app
+        .launch_error()
+        .expect("launch error shown")
+        .to_owned();
+    let shown = printed(&mut session);
+    assert!(shown.contains("⏺ Could not start a swarm"), "{shown}");
+    assert!(shown.contains(&error), "{shown}");
     assert_plain(&shown);
 }
 
 #[test]
-fn a_failed_launch_reopens_the_dialog_with_the_goal_and_the_error() {
+fn a_failed_launch_prints_the_error() {
     let dir = TempDir::new("failed");
     let (home, state_dir) = codex_home(&dir);
-    let mut app = App::default()
+    let app = App::default()
         .with_home(&home, &state_dir)
         .with_launch_cwd(dir.path().join("missing"))
         .with_launch_start(Arc::new(|_, _, _, _| Ok(())));
-    assert!(app.onboarding.is_none());
-
-    assert!(!app.handle_key(KeyCode::Char('n')));
-    for ch in "Ship it".chars() {
-        assert!(!app.handle_key(KeyCode::Char(ch)));
-    }
-    assert!(!app.handle_key(KeyCode::Right));
-    assert!(!app.handle_key(KeyCode::Enter));
-    settle(&mut app);
-
-    let error = app.launch_error().expect("launch error shown").to_owned();
-    let dialog = app
-        .new_swarm
-        .as_ref()
-        .expect("dialog reopens after a failed launch");
-    assert_eq!(dialog.goal, "Ship it");
-    assert_eq!(dialog.agents, vec![(1, 2)]);
-    let shown = screen(&app);
-    assert!(shown.contains("╭ New swarm"), "{shown}");
-    assert!(card_text(&shown).contains(&error), "{shown}");
+    assert_eq!(app.connected, [false, true, false, false, false]);
+    let mut session = Session::with_app(app);
+    printed(&mut session);
+    swarm(&mut session, "Ship it");
+    settle(&mut session);
+    let error = session
+        .app
+        .launch_error()
+        .expect("launch error shown")
+        .to_owned();
+    let shown = printed(&mut session);
+    assert!(shown.contains("⏺ Could not start a swarm"), "{shown}");
+    assert!(shown.contains(&error), "{shown}");
 }
 
 fn repo(dir: &TempDir) -> PathBuf {
@@ -200,31 +189,24 @@ fn repo(dir: &TempDir) -> PathBuf {
     repo
 }
 
-fn type_goal(app: &mut App, goal: &str) {
-    assert!(!app.handle_key(KeyCode::Char('n')));
-    for ch in goal.chars() {
-        assert!(!app.handle_key(KeyCode::Char(ch)));
-    }
-}
-
 #[cfg(not(windows))]
 #[test]
-fn a_started_swarm_closes_the_dialog_and_shows_progress() {
+fn a_started_swarm_is_printed_in_the_transcript() {
     let dir = TempDir::new("started");
     let (home, state_dir) = codex_home(&dir);
-    let mut app = App::default()
+    let app = App::default()
         .with_home(&home, &state_dir)
         .with_launch_cwd(repo(&dir))
         .with_launch_start(Arc::new(|_, _, _, _| Ok(())));
-    app.layout = 1;
-
-    type_goal(&mut app, "Ship it");
-    assert!(!app.handle_key(KeyCode::Enter));
-    settle(&mut app);
-
-    assert_eq!(app.launch_error(), None);
-    assert!(app.new_swarm.is_none());
-    assert_eq!(app.layout, 0);
+    let mut session = Session::with_app(app);
+    printed(&mut session);
+    swarm(&mut session, "Ship it");
+    settle(&mut session);
+    assert_eq!(session.app.launch_error(), None);
+    assert_eq!(
+        printed(&mut session),
+        "\n> /swarm Ship it\n⏺ Swarm started\n  ⎿  Ship it"
+    );
 }
 
 #[cfg(not(windows))]
@@ -246,13 +228,11 @@ fn claude_is_offered_by_the_plugin_setting_nearest_the_workspace() {
         .with_launch_cwd(&repo);
     app.refresh_hosts();
     assert!(app.connected[0], "the workspace plugin covers this repo");
-    assert!(app.can_launch());
 
     plugin(home.files(crate::install::Vendor::ClaudeCode).hooks, true);
     plugin(repo.join(".claude/settings.local.json"), false);
     app.refresh_hosts();
     assert!(!app.connected[0], "the workspace turned the plugin off");
-    assert!(!app.can_launch());
 }
 
 #[cfg(not(windows))]
@@ -282,7 +262,6 @@ fn claude_is_not_offered_when_the_workspace_disables_all_hooks() {
         .with_launch_cwd(&repo);
     app.refresh_hosts();
     assert!(!app.connected[0], "disableAllHooks stops the launch");
-    assert!(!app.can_launch());
 }
 
 #[cfg(not(windows))]
@@ -307,39 +286,37 @@ fn claude_is_offered_from_a_subdirectory_by_the_root_plugin_setting() {
         app.connected[0],
         "the repository root's plugin covers its subdirectory"
     );
-    assert!(app.can_launch());
 }
 
 #[cfg(windows)]
 #[test]
-fn windows_refuses_the_launch_inside_the_dialog() {
+fn windows_refuses_the_launch_in_the_transcript() {
     let dir = TempDir::new("windows");
     let (home, state_dir) = codex_home(&dir);
-    let mut app = App::default()
+    let app = App::default()
         .with_home(&home, &state_dir)
         .with_launch_cwd(repo(&dir))
         .with_launch_start(Arc::new(|_, _, _, _| Ok(())));
-
-    type_goal(&mut app, "Ship it");
-    assert!(!app.handle_key(KeyCode::Enter));
-    settle(&mut app);
-
-    let error = app.launch_error().expect("refusal shown").to_owned();
+    let mut session = Session::with_app(app);
+    swarm(&mut session, "Ship it");
+    settle(&mut session);
+    let error = session
+        .app
+        .launch_error()
+        .expect("refusal shown")
+        .to_owned();
     assert!(error.contains("Windows"), "{error}");
-    assert_eq!(
-        app.new_swarm.as_ref().expect("dialog stays open").goal,
-        "Ship it"
-    );
+    assert!(printed(&mut session).contains(&error));
 }
 
 #[test]
-fn a_tool_connected_during_onboarding_is_offered_by_n() {
+fn a_tool_connected_during_onboarding_is_used_by_slash_swarm() {
     let dir = TempDir::new("onboard");
     let home_dir = dir.path().join("home");
     let state_dir = dir.path().join("state");
     fs::create_dir_all(home_dir.join(".codex")).expect("create codex dir");
     fs::create_dir_all(&state_dir).expect("create state dir");
-    let home = UserHome::new(Some(home_dir)).expect("explicit home");
+    let home = UserHome::new(Some(home_dir.clone())).expect("explicit home");
     let mut session =
         Session::open(None, [false, true, false, false, false], false).with_home(&home, &state_dir);
     assert_eq!(session.app.connected, [false; 5]);
@@ -349,28 +326,32 @@ fn a_tool_connected_during_onboarding_is_offered_by_n() {
         Effect::Install
     ));
     session.begin_install(move |progress| {
-        connect_tool_for_home(1, &home, &state_dir).expect("connect Codex user hooks");
+        connect_codex(&home_dir, &state_dir);
         progress
             .send(super::launch::Progress::Finished(vec![(1, 2)], None))
             .expect("report completion");
     });
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !draw(80, 24, |frame| session.render(frame)).contains("Setup complete") {
-        assert!(Instant::now() < deadline, "install did not finish");
+    loop {
         session.tick();
+        let shown = printed(&mut session);
+        if shown.contains("⏺ Connected Codex") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "install did not finish");
     }
-    assert!(matches!(press(&mut session, KeyCode::Enter), Effect::Stay));
-    let shown = draw(80, 24, |frame| session.render(frame));
-    assert!(shown.contains("Progress"), "{shown}");
-    assert_eq!(shown.contains("n new swarm"), cfg!(unix), "{shown}");
     assert!(session.app.connected[1]);
-    assert!(matches!(
-        press(&mut session, KeyCode::Char('n')),
-        Effect::Stay
-    ));
-
-    let dialog = session.app.new_swarm.as_ref().expect("dialog open");
-    assert_eq!(dialog.agents, vec![(1, 1)]);
+    let (app, launches) = recorded(session.app.clone());
+    session.app = app;
+    swarm(&mut session, "Ship it");
+    assert_eq!(
+        launches
+            .lock()
+            .expect("launches")
+            .first()
+            .map(|l| l.agents.clone()),
+        Some(vec![(1, 1)])
+    );
 }
 
 type Gate = Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Option<String>>>>;
@@ -382,11 +363,11 @@ fn gated() -> (Gate, std::sync::mpsc::Sender<Option<String>>) {
 
 #[cfg(not(windows))]
 #[test]
-fn the_dialog_waits_while_the_swarm_starts_and_keeps_its_input() {
+fn a_second_swarm_waits_while_the_first_starts() {
     let dir = TempDir::new("pending");
     let (home, state_dir) = codex_home(&dir);
     let (gate, release) = gated();
-    let mut app = App::default()
+    let app = App::default()
         .with_home(&home, &state_dir)
         .with_launch_cwd(repo(&dir))
         .with_launch_start(Arc::new(move |_, _, _, _| {
@@ -396,38 +377,36 @@ fn the_dialog_waits_while_the_swarm_starts_and_keeps_its_input() {
                 Some(message) => Err(crate::Error::from(message).into()),
             }
         }));
-
-    type_goal(&mut app, "Ship it");
-    assert!(!app.handle_key(KeyCode::Enter));
+    let mut session = Session::with_app(app);
+    printed(&mut session);
+    swarm(&mut session, "Ship it");
     for _ in 0..3 {
-        app.on_tick();
-        assert!(!app.handle_key(KeyCode::Char('n')));
+        session.tick();
     }
-    let waiting = screen(&app);
-    assert!(waiting.contains("╭ New swarm"), "{waiting}");
-    assert!(card_text(&waiting).contains("Starting"), "{waiting}");
-    assert_eq!(
-        app.new_swarm.as_ref().expect("dialog stays").goal,
-        "Ship it"
+    swarm(&mut session, "Ship it again");
+    assert!(
+        printed(&mut session).contains("A swarm is already starting"),
+        "the second goal waits"
     );
 
     let reason = "tmux could not open a window because the server refused the request. Install tmux 3.2 or later, then press Enter to try again.";
     release.send(Some(reason.into())).expect("release");
-    settle(&mut app);
-    assert_eq!(
-        app.new_swarm.as_ref().expect("dialog stays").goal,
-        "Ship it"
-    );
-    let failed = screen(&app);
-    assert!(card_text(&failed).contains(reason), "{failed}");
+    settle(&mut session);
+    let failed = printed(&mut session);
+    let words = |s: &str| {
+        s.split_whitespace()
+            .filter(|w| *w != "⎿")
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert!(words(&failed).contains(reason), "{failed}");
     assert_plain(&failed);
 
-    assert!(!app.handle_key(KeyCode::Enter));
+    swarm(&mut session, "Ship it");
     release.send(None).expect("release");
-    settle(&mut app);
-    assert!(app.new_swarm.is_none());
-    assert_eq!(app.launch_error(), None);
-    assert!(!screen(&app).contains("╭ New swarm"));
+    settle(&mut session);
+    assert_eq!(session.app.launch_error(), None);
+    assert!(printed(&mut session).contains("⏺ Swarm started"));
 }
 
 #[cfg(not(windows))]
@@ -436,15 +415,19 @@ fn a_goal_that_failed_after_start_is_resent_to_that_swarm_without_new_panes() {
     use super::model::{LaunchFailure, Started};
     let dir = TempDir::new("unsent");
     let (home, state_dir) = codex_home(&dir);
-    let swarm = Started {
+    let swarm_started = Started {
         swarm_id: "s9".into(),
         workspace_id: "ws".into(),
         lead: "codex.lead".into(),
     };
     let starts = Arc::new(AtomicUsize::new(0));
     let sends: Arc<std::sync::Mutex<Vec<(String, Started)>>> = Arc::default();
-    let (started, counted, sent) = (swarm.clone(), Arc::clone(&starts), Arc::clone(&sends));
-    let mut app = App::default()
+    let (started, counted, sent) = (
+        swarm_started.clone(),
+        Arc::clone(&starts),
+        Arc::clone(&sends),
+    );
+    let app = App::default()
         .with_home(&home, &state_dir)
         .with_launch_cwd(repo(&dir))
         .with_launch_start(Arc::new(move |_, _, _, _| {
@@ -460,86 +443,59 @@ fn a_goal_that_failed_after_start_is_resent_to_that_swarm_without_new_panes() {
                 .push((goal.to_owned(), target.clone()));
             Ok(())
         }));
-
-    type_goal(&mut app, "Ship it");
-    assert!(!app.handle_key(KeyCode::Enter));
-    settle(&mut app);
-    let error = app.launch_error().expect("error shown").to_owned();
+    let mut session = Session::with_app(app);
+    printed(&mut session);
+    swarm(&mut session, "Ship it");
+    settle(&mut session);
+    let error = session.app.launch_error().expect("error shown").to_owned();
     assert!(error.starts_with("Swarm s9 started"), "{error}");
-    assert!(card_text(&screen(&app)).contains(&error));
-    assert!(!app.handle_key(KeyCode::Right));
-    assert_eq!(app.new_swarm.as_ref().expect("dialog").agents, vec![(1, 1)]);
+    assert!(printed(&mut session).contains(&error));
 
-    assert!(!app.handle_key(KeyCode::Enter));
-    settle(&mut app);
+    swarm(&mut session, "Ship it");
+    settle(&mut session);
     assert_eq!(starts.load(Ordering::SeqCst), 1);
     assert_eq!(
         *sends.lock().expect("lock"),
-        vec![("Ship it".to_owned(), swarm)]
+        vec![("Ship it".to_owned(), swarm_started)]
     );
-    assert!(app.new_swarm.is_none());
-    assert_eq!(app.launch_error(), None);
+    assert_eq!(session.app.launch_error(), None);
 }
 
 #[test]
-fn the_hint_row_offers_n_only_when_a_launchable_tool_is_connected() {
-    for connected in [[false; 5], [false, false, false, false, true]] {
-        let mut app = App::default().with_hosts(HostStatus {
+fn slash_swarm_refuses_when_no_launchable_tool_is_connected() {
+    for (connected, why) in [
+        (
+            [false; 5],
+            "Connect Claude Code, Codex, Grok Build, or Antigravity first",
+        ),
+        (
+            [false, false, false, false, true],
+            "Cursor cannot launch in a swarm yet",
+        ),
+    ] {
+        let (app, launches) = recorded(App::default().with_hosts(HostStatus {
             detected: connected,
             connected,
-        });
-        if app.onboarding.is_some() {
-            assert!(!app.handle_key(KeyCode::Esc));
-        }
-        let shown = screen(&app);
-        assert!(!shown.contains("n new swarm"), "{connected:?}\n{shown}");
+        }));
+        let mut session = Session::with_app(app);
+        printed(&mut session);
+        swarm(&mut session, "Ship it");
+        let shown = printed(&mut session);
+        assert!(shown.contains(why), "{connected:?}\n{shown}");
+        assert!(launches.lock().expect("launches").is_empty());
     }
-    let app = App::default().with_hosts(HostStatus {
-        detected: [false, true, false, false, false],
-        connected: [false, true, false, false, false],
-    });
-    assert_eq!(screen(&app).contains("n new swarm"), cfg!(unix));
 }
 
 #[test]
-fn the_hint_row_hides_n_where_swarms_cannot_run() {
-    let app = App::default().with_hosts(HostStatus {
-        detected: [false, true, false, false, false],
-        connected: [false, true, false, false, false],
-    });
-    assert!(app.can_launch_on(true));
-    assert!(!app.can_launch_on(false));
-    assert_eq!(app.can_launch(), cfg!(unix));
-    assert_eq!(screen(&app).contains("n new swarm"), cfg!(unix));
-}
-
-#[test]
-fn the_dialog_lists_connected_tools_says_how_to_connect_the_rest_and_tabs_between_fields() {
-    let mut app = App::default().with_hosts(HostStatus {
+fn slash_swarm_starts_one_agent_of_each_connected_tool() {
+    let (app, launches) = recorded(App::default().with_hosts(HostStatus {
         detected: [true, true, false, false, false],
         connected: [true, true, false, false, false],
-    });
-    type_goal(&mut app, "Add dark mode");
-    let text = card_text(&screen(&app));
-    for want in [
-        "Tools   only the ones connected here",
-        "[x] Claude Code  1 agent",
-        "[x] Codex        1 agent",
-        "Grok Build   not connected · run langspan setup",
-        "Antigravity  not connected · run langspan setup",
-        "⏎ start    Tab next field    Esc cancel",
-    ] {
-        assert!(text.contains(want), "{want} missing\n{text}");
-    }
-    assert!(!text.contains("Agents"), "{text}");
-
-    for key in [KeyCode::Tab, KeyCode::Tab, KeyCode::Right] {
-        assert!(!app.handle_key(key));
-    }
-    assert!(!app.handle_key(KeyCode::Tab));
-    assert!(!app.handle_key(KeyCode::Char('.')));
-    let dialog = app.new_swarm.as_ref().expect("dialog open");
-    assert_eq!(dialog.agents, vec![(0, 1), (1, 2)]);
-    assert_eq!(dialog.goal, "Add dark mode.");
-    assert!(card_text(&screen(&app)).contains("[x] Codex        2 agents"));
+    }));
+    let mut session = Session::with_app(app);
+    swarm(&mut session, "Add dark mode.");
+    let launches = launches.lock().expect("launches").clone();
+    assert_eq!(launches.len(), 1);
+    assert_eq!(launches[0].agents, vec![(0, 1), (1, 1)]);
+    assert_eq!(launches[0].goal, "Add dark mode.");
 }
