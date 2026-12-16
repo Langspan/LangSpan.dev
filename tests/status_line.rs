@@ -344,6 +344,55 @@ fn the_command_writes_nothing_to_the_state_directory() {
 }
 
 #[test]
+fn statusline_outside_a_registered_workspace_keeps_the_coordinator_running() {
+    let fixture = Fixture::new();
+    fixture.prompt(ALICE);
+    let input = INPUT.replace("__CWD__", &fixture.base.to_string_lossy());
+    let (out, _) = status_line(&fixture.state(), &[], Some(&input));
+    assert_eq!(text(&out), "◆ langspan  0 working · all clear");
+    let (out, _) = status_line(&fixture.state(), &["--json"], Some(&input));
+    let answer: Value = serde_json::from_str(&text(&out)).unwrap();
+    assert_eq!(answer["coordinator"], "running");
+    assert!(answer["workspace_id"].is_null());
+}
+
+#[test]
+fn a_workspace_refusal_is_an_answer_from_the_coordinator() {
+    use std::io::{BufRead, BufReader};
+    let base = base("refused-line");
+    let state = base.join("state");
+    support::private_dir(&state);
+    let path = state.join("daemon.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    let server = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut input = String::new();
+            BufReader::new(&socket).read_line(&mut input).unwrap();
+            let request: Value = serde_json::from_str(&input).unwrap();
+            let answer = json!({
+                "version": request["version"], "request_id": request["request_id"],
+                "replayed": false, "generation": 1, "lease_valid": null,
+                "outcome": {"type": "error", "code": "unknown_workspace", "message": "unknown workspace"}
+            });
+            writeln!(socket, "{answer}").unwrap();
+        }
+    });
+    let args = ["--root", ".", "--deadline-ms", "2000"];
+    assert_eq!(
+        text(&status_line(&state, &args, None).0),
+        "langspan · not set up here"
+    );
+    let args = [args.as_slice(), &["--json"]].concat();
+    let answer: Value = serde_json::from_str(&text(&status_line(&state, &args, None).0)).unwrap();
+    assert_eq!(answer["coordinator"], "running");
+    assert!(answer["sessions_here"].is_null());
+    server.join().unwrap();
+    fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
 fn with_no_coordinator_it_prints_the_unavailable_line_within_its_deadline() {
     let base = base("line-down");
     let work = base.join("work");
