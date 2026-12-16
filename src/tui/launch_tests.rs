@@ -344,9 +344,26 @@ fn a_tool_connected_during_onboarding_is_offered_by_n() {
         Session::open(None, [false, true, false, false, false], false).with_home(&home, &state_dir);
     assert_eq!(session.app.connected, [false; 5]);
 
-    connect_tool_for_home(1, &home, &state_dir).expect("connect Codex user hooks");
-    session.installed(&[(1, 2)], None);
-    assert!(matches!(press(&mut session, KeyCode::Esc), Effect::Stay));
+    assert!(matches!(
+        press(&mut session, KeyCode::Enter),
+        Effect::Install
+    ));
+    session.begin_install(move |progress| {
+        connect_tool_for_home(1, &home, &state_dir).expect("connect Codex user hooks");
+        progress
+            .send(super::launch::Progress::Finished(vec![(1, 2)], None))
+            .expect("report completion");
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !draw(80, 24, |frame| session.render(frame)).contains("Setup complete") {
+        assert!(Instant::now() < deadline, "install did not finish");
+        session.tick();
+    }
+    assert!(matches!(press(&mut session, KeyCode::Enter), Effect::Stay));
+    let shown = draw(80, 24, |frame| session.render(frame));
+    assert!(shown.contains("Progress"), "{shown}");
+    assert_eq!(shown.contains("n new swarm"), cfg!(unix), "{shown}");
+    assert!(session.app.connected[1]);
     assert!(matches!(
         press(&mut session, KeyCode::Char('n')),
         Effect::Stay
@@ -354,7 +371,6 @@ fn a_tool_connected_during_onboarding_is_offered_by_n() {
 
     let dialog = session.app.new_swarm.as_ref().expect("dialog open");
     assert_eq!(dialog.agents, vec![(1, 1)]);
-    assert!(screen(&session.app).contains("n new swarm"));
 }
 
 type Gate = Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Option<String>>>>;
@@ -482,7 +498,7 @@ fn the_hint_row_offers_n_only_when_a_launchable_tool_is_connected() {
         detected: [false, true, false, false, false],
         connected: [false, true, false, false, false],
     });
-    assert!(screen(&app).contains("n new swarm"));
+    assert_eq!(screen(&app).contains("n new swarm"), cfg!(unix));
 }
 
 #[test]

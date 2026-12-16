@@ -104,7 +104,7 @@ fn n_opens_new_swarm_over_progress_and_map_and_footer_shows_hint() {
         assert_eq!(app.layout, expected_layout);
 
         let before = screen(&app, 80, 24);
-        assert!(before.contains("n new swarm"), "{before}");
+        assert_eq!(before.contains("n new swarm"), cfg!(unix), "{before}");
         assert_plain(&before);
 
         assert!(!app.handle_key(KeyCode::Char('n')));
