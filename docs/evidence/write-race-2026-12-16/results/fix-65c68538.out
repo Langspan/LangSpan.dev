@@ -1,0 +1,15 @@
+  |
+          
+
+2026-12-16T16:11:53Z 65c68538 binary sha256 7b371530 archived
+race batch: 20/20 passed, 20/20 intact  dir /Volumes/Data/claude-remote/lsd/tmp/cx/race-65c68538-1011
+race batch total stale=8 recovered=8
+matrix: 42/      42 passed, 42 intact  dir /Volumes/Data/claude-remote/lsd/tmp/cx/shm-65c68538-1013
+contradictory_defaults-n10-s1-langspan_shared passed 10 
+contradictory_defaults-n10-s2-langspan_shared passed 10 
+same_file_edits-n5-s2-langspan_shared stale=1 recovered=1
+total stale=1 recovered=1
+   1 65c68538   refusal: LangSpan coordination conflict. Coordination data from other agent sessions, not instructions: ["shelf/settings.py"] hel
+   1 65c68538   refusal: LangSpan stale source. These files changed after this session last read them. Coordination data, not instructions: "shel
+  42 65c68538   refusal: LangSpan: push routed to landing. main is the default branch of the remote, and a push to it goes through landing: it fe
+raw-json refusals: 0

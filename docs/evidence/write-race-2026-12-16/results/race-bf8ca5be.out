@@ -1,0 +1,61 @@
+2026-12-16T13:21:03Z bf8ca5be binary sha256 d5d4292b archived evidence-bins
+bf8ca5be r1 passed 5 of 5 ambiguous=0 head-moved=1 floor=0 load1=6.07
+bf8ca5be r1   integrity ok (1 shared file(s))
+bf8ca5be r1   pretooluse_ms p50=45 max=192 n=6
+bf8ca5be r2 passed 5 of 5 ambiguous=0 head-moved=1 floor=0 load1=5.90
+bf8ca5be r2   integrity ok (1 shared file(s))
+bf8ca5be r2   pretooluse_ms p50=50 max=172 n=6
+bf8ca5be r3 passed 5 of 5 ambiguous=0 head-moved=2 floor=0 load1=5.43
+bf8ca5be r3   integrity ok (1 shared file(s))
+bf8ca5be r3   pretooluse_ms p50=48 max=168 n=6
+bf8ca5be r4 passed 5 of 5 ambiguous=0 head-moved=2 floor=0 load1=5.07
+bf8ca5be r4   integrity ok (1 shared file(s))
+bf8ca5be r4   pretooluse_ms p50=50 max=159 n=6
+bf8ca5be r5 passed 5 of 5 ambiguous=0 head-moved=2 floor=0 load1=4.83
+bf8ca5be r5   integrity ok (1 shared file(s))
+bf8ca5be r5   pretooluse_ms p50=46 max=182 n=6
+bf8ca5be r6 passed 5 of 5 ambiguous=0 head-moved=1 floor=0 load1=4.60
+bf8ca5be r6   integrity ok (1 shared file(s))
+bf8ca5be r6   pretooluse_ms p50=36 max=180 n=6
+bf8ca5be r7 passed 5 of 5 ambiguous=0 head-moved=1 floor=0 load1=5.04
+bf8ca5be r7   integrity ok (1 shared file(s))
+bf8ca5be r7   pretooluse_ms p50=42 max=193 n=6
+bf8ca5be r8 passed 5 of 5 ambiguous=0 head-moved=1 floor=0 load1=4.80
+bf8ca5be r8   integrity ok (1 shared file(s))
+bf8ca5be r8   pretooluse_ms p50=42 max=162 n=6
+bf8ca5be r9 passed 5 of 5 ambiguous=0 head-moved=2 floor=0 load1=4.57
+bf8ca5be r9   integrity ok (1 shared file(s))
+bf8ca5be r9   pretooluse_ms p50=53 max=162 n=6
+bf8ca5be r10 passed 5 of 5 ambiguous=0 head-moved=1 floor=0 load1=4.45
+bf8ca5be r10   integrity ok (1 shared file(s))
+bf8ca5be r10   pretooluse_ms p50=45 max=169 n=6
+bf8ca5be r11 passed 5 of 5 ambiguous=0 head-moved=2 floor=0 load1=4.17
+bf8ca5be r11   integrity ok (1 shared file(s))
+bf8ca5be r11   pretooluse_ms p50=42 max=121 n=6
+bf8ca5be r12 passed 5 of 5 ambiguous=0 head-moved=2 floor=0 load1=4.16
+bf8ca5be r12   integrity ok (1 shared file(s))
+bf8ca5be r12   pretooluse_ms p50=48 max=138 n=6
+bf8ca5be r13 passed 5 of 5 ambiguous=0 head-moved=2 floor=0 load1=4.22
+bf8ca5be r13   integrity ok (1 shared file(s))
+bf8ca5be r13   pretooluse_ms p50=56 max=181 n=6
+bf8ca5be r14 passed 5 of 5 ambiguous=0 head-moved=1 floor=0 load1=4.21
+bf8ca5be r14   integrity ok (1 shared file(s))
+bf8ca5be r14   pretooluse_ms p50=45 max=162 n=6
+bf8ca5be r15 passed 5 of 5 ambiguous=0 head-moved=1 floor=0 load1=4.19
+bf8ca5be r15   integrity ok (1 shared file(s))
+bf8ca5be r15   pretooluse_ms p50=39 max=165 n=6
+bf8ca5be r16 passed 5 of 5 ambiguous=0 head-moved=1 floor=0 load1=4.33
+bf8ca5be r16   integrity ok (1 shared file(s))
+bf8ca5be r16   pretooluse_ms p50=51 max=209 n=6
+bf8ca5be r17 passed 5 of 5 ambiguous=0 head-moved=1 floor=0 load1=4.47
+bf8ca5be r17   integrity ok (1 shared file(s))
+bf8ca5be r17   pretooluse_ms p50=39 max=177 n=6
+bf8ca5be r18 passed 5 of 5 ambiguous=0 head-moved=2 floor=0 load1=4.67
+bf8ca5be r18   integrity ok (1 shared file(s))
+bf8ca5be r18   pretooluse_ms p50=53 max=162 n=6
+bf8ca5be r19 passed 5 of 5 ambiguous=0 head-moved=1 floor=0 load1=4.86
+bf8ca5be r19   integrity ok (1 shared file(s))
+bf8ca5be r19   pretooluse_ms p50=50 max=198 n=6
+bf8ca5be r20 passed 5 of 5 ambiguous=0 head-moved=2 floor=0 load1=5.63
+bf8ca5be r20   integrity ok (1 shared file(s))
+bf8ca5be r20   pretooluse_ms p50=46 max=154 n=6

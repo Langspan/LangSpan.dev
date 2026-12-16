@@ -1,0 +1,67 @@
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/bench/chaos/integrity.py", line 8, in <module>
+    trunk = d + "/work/trunk"; base = plan["base"]
+                                      ~~~~^^^^^^^^
+KeyError: 'base'
+412b4e68 private_decision-n2-s1 unknown None 
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/bench/chaos/integrity.py", line 8, in <module>
+    trunk = d + "/work/trunk"; base = plan["base"]
+                                      ~~~~^^^^^^^^
+KeyError: 'base'
+412b4e68 private_decision-n2-s2 unknown None 
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/bench/chaos/integrity.py", line 8, in <module>
+    trunk = d + "/work/trunk"; base = plan["base"]
+                                      ~~~~^^^^^^^^
+KeyError: 'base'
+412b4e68 private_decision-n5-s1 unknown None 
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/bench/chaos/integrity.py", line 8, in <module>
+    trunk = d + "/work/trunk"; base = plan["base"]
+                                      ~~~~^^^^^^^^
+KeyError: 'base'
+412b4e68 private_decision-n5-s2 unknown None 
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/bench/chaos/integrity.py", line 8, in <module>
+    trunk = d + "/work/trunk"; base = plan["base"]
+                                      ~~~~^^^^^^^^
+KeyError: 'base'
+412b4e68 discovered_change-n2-s1 unknown None 
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/bench/chaos/integrity.py", line 8, in <module>
+    trunk = d + "/work/trunk"; base = plan["base"]
+                                      ~~~~^^^^^^^^
+KeyError: 'base'
+412b4e68 discovered_change-n2-s2 unknown None 
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/bench/chaos/integrity.py", line 8, in <module>
+    trunk = d + "/work/trunk"; base = plan["base"]
+                                      ~~~~^^^^^^^^
+KeyError: 'base'
+412b4e68 discovered_change-n5-s1 unknown None 
+Traceback (most recent call last):
+  File "/Volumes/Data/claude-remote/lsd/bench/chaos/integrity.py", line 8, in <module>
+    trunk = d + "/work/trunk"; base = plan["base"]
+                                      ~~~~^^^^^^^^
+KeyError: 'base'
+412b4e68 discovered_change-n5-s2 unknown None 
+dir /Volumes/Data/claude-remote/lsd/tmp/cx/k1lat-412b4e68-0519
+412b4e68 private_decision-n2-s1 passed 2 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=35 max=45 n=8 
+412b4e68 private_decision-n2-s2 passed 2 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=29 max=45 n=8 
+412b4e68 private_decision-n5-s1 passed 5 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=40 max=74 n=14 
+412b4e68 private_decision-n5-s2 passed 5 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=35 max=77 n=14 
+412b4e68 discovered_change-n2-s1 passed 2 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=32 max=48 n=8 
+412b4e68 discovered_change-n2-s2 passed 2 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=30 max=48 n=8 
+412b4e68 discovered_change-n5-s1 passed 5 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=37 max=85 n=14 
+412b4e68 discovered_change-n5-s2 passed 5 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=43 max=97 n=14 
+dir /Volumes/Data/claude-remote/lsd/tmp/cx/k1lat-412b4e68-0520
+bf8ca5be private_decision-n2-s1 passed 2 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=32 max=43 n=8 
+bf8ca5be private_decision-n2-s2 passed 2 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=33 max=45 n=8 
+bf8ca5be private_decision-n5-s1 passed 5 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=36 max=92 n=14 
+bf8ca5be private_decision-n5-s2 passed 5 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=38 max=95 n=14 
+bf8ca5be discovered_change-n2-s1 passed 2 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=32 max=46 n=8 
+bf8ca5be discovered_change-n2-s2 passed 2 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=32 max=46 n=8 
+bf8ca5be discovered_change-n5-s1 passed 5 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=41 max=88 n=14 
+bf8ca5be discovered_change-n5-s2 passed 5 integrity n/a (no shared checkout in this arm) pretooluse_ms p50=41 max=93 n=14 
+dir /Volumes/Data/claude-remote/lsd/tmp/cx/k1lat-bf8ca5be-0808
