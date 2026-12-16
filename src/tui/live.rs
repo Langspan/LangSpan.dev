@@ -175,14 +175,7 @@ pub(crate) fn snapshot(
                 live: true,
                 refusal: None,
                 leases: leased.iter().map(|path| (*path).to_owned()).collect(),
-                pane: dashboard.swarms.iter().find_map(|view| {
-                    let member =
-                        (view.swarm.members.iter()).find(|m| m.reservation.session_id == sid)?;
-                    Some((
-                        view.swarm.swarm_id.clone(),
-                        member.pane.as_ref()?.pane_id.clone(),
-                    ))
-                }),
+                pane: session_pane(dashboard, sid),
             },
         });
     }
@@ -196,6 +189,20 @@ pub(crate) fn snapshot(
         &mut workers,
     );
     (summary, workers)
+}
+
+fn session_pane(dashboard: &Dashboard, sid: &str) -> Option<(String, String)> {
+    dashboard.swarms.iter().find_map(|view| {
+        let member = view
+            .swarm
+            .members
+            .iter()
+            .find(|m| m.reservation.session_id == sid)?;
+        Some((
+            view.swarm.swarm_id.clone(),
+            member.pane.as_ref()?.pane_id.clone(),
+        ))
+    })
 }
 
 fn workspace_leases<'a>(
