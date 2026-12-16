@@ -1,8 +1,3 @@
-//! The files of landings that wait for the line to start again (issue #814,
-//! ADR 0054). `checks::landing` writes and runs them; the store reads which
-//! sessions have one waiting, so the reader lives in the store, which the
-//! landing code already depends on.
-
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -67,7 +62,6 @@ pub(crate) fn waiting(state_dir: &Path) -> Vec<(PathBuf, Waiting)> {
     found
 }
 
-/// The known sessions with a landing waiting from their own workspace.
 pub(crate) fn deferred_sessions(
     state_dir: &Path,
     state: &langspan_core::State,

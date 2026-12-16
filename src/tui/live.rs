@@ -189,8 +189,6 @@ pub(crate) fn snapshot(
 
 type Proofs<'a> = HashMap<&'a str, Vec<(String, bool)>>;
 
-/// Each of our workspaces' check results, and the short tree id of its
-/// first check.
 fn workspace_checks<'a>(
     dashboard: &'a Dashboard,
     ours: &BTreeSet<&str>,
