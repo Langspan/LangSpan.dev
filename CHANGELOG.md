@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.63.0](https://github.com/Langspan/LangSpan.dev/compare/v0.62.0...v0.63.0) (2026-12-16)
+
+
+### Features
+
+* **admission:** resume semantic conflicts through holder polling ([#1573](https://github.com/Langspan/LangSpan.dev/issues/1573)) ([83effea](https://github.com/Langspan/LangSpan.dev/commit/83effea57abe32629a2978115ac1b0226f3d9c8b))
+* **cli:** expose headless swarms and worker registration ([#1663](https://github.com/Langspan/LangSpan.dev/issues/1663)) ([cc7dfff](https://github.com/Langspan/LangSpan.dev/commit/cc7dfff5a9e838fcc822c3fd884c260cd4e4e258))
+* **cli:** open the terminal workspace with live ([#1574](https://github.com/Langspan/LangSpan.dev/issues/1574)) ([9296a19](https://github.com/Langspan/LangSpan.dev/commit/9296a19d0801eed440397e85d1008d7c316a4a0b))
+* **cli:** run a check against only this session's lines ([#1532](https://github.com/Langspan/LangSpan.dev/issues/1532)) ([0547357](https://github.com/Langspan/LangSpan.dev/commit/05473577fa4a89c63834b3d8f46ad24f652e9910))
+* **core:** semantic_conflict outcome, new vector files and MCP -32005 ([#1569](https://github.com/Langspan/LangSpan.dev/issues/1569)) ([c3fde69](https://github.com/Langspan/LangSpan.dev/commit/c3fde69839cbb52500a9e846441a82c7c63acca4))
+* **mcp:** offer a compact WCP tool list and skill ([#1607](https://github.com/Langspan/LangSpan.dev/issues/1607)) ([0bb6a73](https://github.com/Langspan/LangSpan.dev/commit/0bb6a732b2161a253761656132e32ffab33523ee))
+* **retention:** rotate gate checkouts and enforce build disk limits ([#1584](https://github.com/Langspan/LangSpan.dev/issues/1584)) ([67601cf](https://github.com/Langspan/LangSpan.dev/commit/67601cf4847cb4f3f90ce00e7d00a6c4b0dab497))
+* **semantic:** connect registration-scoped graph facts to daemon admission ([#1572](https://github.com/Langspan/LangSpan.dev/issues/1572)) ([e36d771](https://github.com/Langspan/LangSpan.dev/commit/e36d771b826e66cc7a7eee593fe296f4e9ab52bd))
+* **semantic:** enable blocking by default in the daemon ([#1619](https://github.com/Langspan/LangSpan.dev/issues/1619)) ([4b4d18e](https://github.com/Langspan/LangSpan.dev/commit/4b4d18e6f7b2f0be4a8254ede8d30d9c5c96acd8))
+* **semantic:** turn semantic blocking on with the Map breaking-change beat ([#1586](https://github.com/Langspan/LangSpan.dev/issues/1586)) ([973f2d3](https://github.com/Langspan/LangSpan.dev/commit/973f2d38c185e82f4189d1e612cd3cea4f700da4))
+* **setup:** install the LangSpan status line in Grok Build ([#1642](https://github.com/Langspan/LangSpan.dev/issues/1642)) ([8558beb](https://github.com/Langspan/LangSpan.dev/commit/8558beb3da3e877cea38a068ffe16a4516854ce6))
+* **swarm:** let headless sessions share the task ledger ([#1526](https://github.com/Langspan/LangSpan.dev/issues/1526)) ([7f72bbe](https://github.com/Langspan/LangSpan.dev/commit/7f72bbe45a46ffc070ebebedb91834e98c00142b))
+* **tui:** feed live semantic refusals into the Map ([#1595](https://github.com/Langspan/LangSpan.dev/issues/1595)) ([bc0db23](https://github.com/Langspan/LangSpan.dev/commit/bc0db2370fbe0fee35862229f4f124c83a174862))
+* **tui:** record the scripted story for the README hero ([#1621](https://github.com/Langspan/LangSpan.dev/issues/1621)) ([4670fdd](https://github.com/Langspan/LangSpan.dev/commit/4670fdd9e92b91d18e6a03cc9011341c531be0bb))
+* **tui:** show the breaking-change beat on Map in the scripted story ([#1609](https://github.com/Langspan/LangSpan.dev/issues/1609)) ([be19f5a](https://github.com/Langspan/LangSpan.dev/commit/be19f5a29e855487a9dd23d2196b7caf36fff5ab))
+* **tui:** wire the Option E front door to the existing backend ([#1653](https://github.com/Langspan/LangSpan.dev/issues/1653)) ([f95d8f4](https://github.com/Langspan/LangSpan.dev/commit/f95d8f4c68fdae5a0499570ded4c153957aba37e))
+* **wcp:** dispatch v0.1 operation namespaces ([#1602](https://github.com/Langspan/LangSpan.dev/issues/1602)) ([32de079](https://github.com/Langspan/LangSpan.dev/commit/32de079c7b302bb1f7fb801b74a4c8bcbfa91b43))
+* **wcp:** negotiate coordinator capabilities over IPC and stdio ([#1598](https://github.com/Langspan/LangSpan.dev/issues/1598)) ([b4e1e41](https://github.com/Langspan/LangSpan.dev/commit/b4e1e41c5d0005752915cd087a47b98ef3a39d7d))
+* **wcp:** publish the v0.1 discovery contract and bindings ([#1605](https://github.com/Langspan/LangSpan.dev/issues/1605)) ([1227e73](https://github.com/Langspan/LangSpan.dev/commit/1227e736f001470a530fce2ebea49c700195001f))
+
+
+### Bug fixes
+
+* **bench:** apply a stand-in Edit to the file as it is when admitted ([#1647](https://github.com/Langspan/LangSpan.dev/issues/1647)) ([b7fe576](https://github.com/Langspan/LangSpan.dev/commit/b7fe57682e4e830b1a52c711804d33cdc5d25385))
+* **ci:** let the fast-lane checks read the widened TUI filter ([#1668](https://github.com/Langspan/LangSpan.dev/issues/1668)) ([1bb8d2c](https://github.com/Langspan/LangSpan.dev/commit/1bb8d2c81e6dd4959c2d7e33f78a73c0819e7cf0))
+* **core:** count prevented conflicts once per holder episode ([#1639](https://github.com/Langspan/LangSpan.dev/issues/1639)) ([98c723e](https://github.com/Langspan/LangSpan.dev/commit/98c723ebc3d9e837ccdd6377052062a54ab61353))
+* **core:** count sessions refused by a live holder as waiting ([#1630](https://github.com/Langspan/LangSpan.dev/issues/1630)) ([bbcb85b](https://github.com/Langspan/LangSpan.dev/commit/bbcb85b25b721a00282dc78885a8cf141411821f))
+* **core:** end hooked sessions when their witnessed host exits ([#1626](https://github.com/Langspan/LangSpan.dev/issues/1626)) ([76d76b0](https://github.com/Langspan/LangSpan.dev/commit/76d76b0e2e428b169daf6d9ed7fe86e910254b86))
+* **hook:** admit a released disjoint edit instead of refusing it as stale ([#1669](https://github.com/Langspan/LangSpan.dev/issues/1669)) ([65c6853](https://github.com/Langspan/LangSpan.dev/commit/65c68538fe9dd9945ccb91faf3c2cc85fc7c7ef5))
+* **hook:** admit writes to unread files that nobody else changed ([#1641](https://github.com/Langspan/LangSpan.dev/issues/1641)) ([1c73790](https://github.com/Langspan/LangSpan.dev/commit/1c73790f78ee02eb33ef097be1b1919b5832d265))
+* **hook:** serialize in-flight writes to one file ([#1662](https://github.com/Langspan/LangSpan.dev/issues/1662)) ([bf8ca5b](https://github.com/Langspan/LangSpan.dev/commit/bf8ca5be94f0a1977191cbc7c6fe273a3b1dbc2c))
+* **land:** size the state disk floor to the volume ([#1660](https://github.com/Langspan/LangSpan.dev/issues/1660)) ([412b4e6](https://github.com/Langspan/LangSpan.dev/commit/412b4e68028ecf74aa2109ff891e7d67b553ce9e))
+* **ownership:** credit disjoint overlapping edits to their writers ([#1656](https://github.com/Langspan/LangSpan.dev/issues/1656)) ([1590831](https://github.com/Langspan/LangSpan.dev/commit/15908314f0db50a4a595fecb11c36322ba707e57))
+* **setup:** cover the WCP skill in the verbose plan test ([#1612](https://github.com/Langspan/LangSpan.dev/issues/1612)) ([68c14d2](https://github.com/Langspan/LangSpan.dev/commit/68c14d2af40fec616d1f86f144718bec8e92bfcf)), Refs [#1611](https://github.com/Langspan/LangSpan.dev/issues/1611)
+* **statusline:** say not running only when the coordinator does not answer ([#1674](https://github.com/Langspan/LangSpan.dev/issues/1674)) ([69d0db1](https://github.com/Langspan/LangSpan.dev/commit/69d0db1e4a03616916288c9242c44c8a3b1b943b))
+* **tui:** make n launch a swarm from detected hosts ([#1634](https://github.com/Langspan/LangSpan.dev/issues/1634)) ([8982f74](https://github.com/Langspan/LangSpan.dev/commit/8982f742e5e91fa4f35d3bd4752a233ed4bc26a4))
+* **tui:** pin the inline prompt and status to the bottom ([#1676](https://github.com/Langspan/LangSpan.dev/issues/1676)) ([94e9072](https://github.com/Langspan/LangSpan.dev/commit/94e9072285c699473108efd2d43cef3372c04d4c))
+* **tui:** run Connect's install inside the TUI ([#1633](https://github.com/Langspan/LangSpan.dev/issues/1633)) ([2a866f1](https://github.com/Langspan/LangSpan.dev/commit/2a866f160501e1efd8e0c2caf9d5c6ee376bef68))
+* **tui:** show checks ✓ only after a passing check and plain wording when paused ([#1632](https://github.com/Langspan/LangSpan.dev/issues/1632)) ([9e1bafd](https://github.com/Langspan/LangSpan.dev/commit/9e1bafd7d1f8a91f7b95311ad6166fbc1ad992e2))
+* **tui:** show the events people need, names not ids, a human /why ([#1667](https://github.com/Langspan/LangSpan.dev/issues/1667)) ([1919eb1](https://github.com/Langspan/LangSpan.dev/commit/1919eb1130bd5432687051b9b11c9dd65c98a67d))
+* **wcp:** read the idle socket's timeout frame whole before EOF ([#1678](https://github.com/Langspan/LangSpan.dev/issues/1678)) ([752c0b1](https://github.com/Langspan/LangSpan.dev/commit/752c0b190337876528cfab27ace43163f6f75634))
+
 ## [0.62.0](https://github.com/Langspan/LangSpan.dev/compare/v0.61.0...v0.62.0) (2026-12-15)
 
 
