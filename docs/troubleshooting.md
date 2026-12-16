@@ -7,7 +7,7 @@ an agent sees, with its cause and fix.
 **Before you start:** run `langspan doctor`. Each line starts with `ok` or
 `FIX`, and a `FIX` line names the command that fixes it.
 
-Each quoted message is the output of a real run of a trunk build of 0.16, with
+Each quoted message is the output of a real run of a development build of 0.16.2, with
 the home directory shown as `~` and the state directory's path shortened. A
 message cut short ends with `…`.
 

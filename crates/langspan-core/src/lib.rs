@@ -62,8 +62,7 @@ mod status;
 mod status_line;
 mod summary;
 pub use summary::{
-    ConflictHistory, ConflictReceipt, StateSummary, conflict_waiters, state_summary,
-    state_summary_with_receipts,
+    ConflictHistory, ConflictReceipt, StateSummary, state_summary, state_summary_with_receipts,
 };
 mod subscription;
 mod swarm;
