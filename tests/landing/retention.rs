@@ -123,7 +123,9 @@ fn default_floor_refuses_in_words_below_ten_percent() {
     let words = String::from_utf8(out.stdout).unwrap();
     assert_eq!(out.status.code(), Some(2), "{words}");
     assert!(
-        words.starts_with("Not landed: LangSpan needs 4 GB free for gate builds and 3 GB is free on "),
+        words.starts_with(
+            "Not landed: LangSpan needs 4 GB free for gate builds and 3 GB is free on "
+        ),
         "{words}"
     );
     assert!(words.contains("Retrying will not help"), "{words}");

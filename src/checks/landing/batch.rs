@@ -68,6 +68,8 @@ pub(super) struct Done {
     /// Why it did not land, for a person.
     pub failed: Option<String>,
     retryable: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    state_disk_floor: bool,
 }
 
 fn directory(state_dir: &Path, workspace_id: &str) -> PathBuf {
@@ -535,11 +537,13 @@ pub(super) fn report(
                 landing_id: Some(landing.landing_id.clone()),
                 failed: None,
                 retryable: false,
+                state_disk_floor: false,
             },
             other => Done {
                 landing_id: None,
                 failed: Some(failure(other, log)),
                 retryable: entry.submitted && matches!(other, Landed::NotPushed { .. }),
+                state_disk_floor: matches!(other, Landed::StateDiskFloor { .. }),
             },
         };
         finish(state_dir, workspace_id, entry, &result);
@@ -576,7 +580,8 @@ pub(super) fn failure(landed: &Landed, log: &Path) -> String {
         | Landed::PushUnknown { error, .. }
         | Landed::PushedNotRecorded { error, .. }
         | Landed::Refused { error, .. } => error.clone(),
-        Landed::NotReady { reason, .. }
+        Landed::StateDiskFloor { reason }
+        | Landed::NotReady { reason, .. }
         | Landed::NotAdapted { reason, .. }
         | Landed::NotRebased { reason, .. } => reason.clone(),
         Landed::LineStopped { red, fix_line, .. } => {
@@ -622,6 +627,9 @@ pub(super) fn read_back(
         return Err(super::submission::Transient(reason.clone()).into());
     }
     match (&done.landing_id, &done.failed) {
+        (None, Some(reason)) if done.state_disk_floor => Ok(Landed::StateDiskFloor {
+            reason: reason.clone(),
+        }),
         (Some(id), _) => state
             .landings()
             .get(workspace_id)
