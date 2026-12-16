@@ -73,12 +73,22 @@ fn feed_page(after: u64, events: &[langspan_core::RecordedEvent]) -> DashboardEv
 
 const IGNORE_DEADLINE: Duration = Duration::from_secs(2);
 
-fn hide_snapshot_ignored(dashboard: &langspan_core::Dashboard, rows: &mut [DashboardEvent]) {
-    use std::collections::{BTreeSet, HashMap};
-    let sessions: HashMap<&str, &str> = (dashboard.agents.iter())
+pub(crate) fn places(
+    dashboard: &langspan_core::Dashboard,
+    rows: &[DashboardEvent],
+) -> Vec<Option<String>> {
+    let sessions = (dashboard.agents.iter())
         .filter_map(|a| Some((a.session_id.as_deref()?, a.workspace_id.as_str())))
         .collect();
-    let places = workspaces_of(rows, &sessions);
+    workspaces_of(rows, &sessions)
+}
+
+pub(crate) fn hide_snapshot_ignored(
+    dashboard: &langspan_core::Dashboard,
+    rows: &mut [DashboardEvent],
+) {
+    use std::collections::{BTreeSet, HashMap};
+    let places = places(dashboard, rows);
     let mut asked: HashMap<&str, BTreeSet<&str>> = HashMap::new();
     for (row, workspace) in rows.iter().zip(&places) {
         let Some(workspace) = workspace else { continue };
@@ -142,7 +152,11 @@ fn drop_paths(
     }
 }
 
-fn read_events(state_dir: &Path, after: u64, limit: u32) -> Result<DashboardEvents, crate::Error> {
+pub(crate) fn read_events(
+    state_dir: &Path,
+    after: u64,
+    limit: u32,
+) -> Result<DashboardEvents, crate::Error> {
     match ask_coordinator(state_dir, Command::Events { after, limit })? {
         Outcome::Events { events } => Ok(feed_page(after, &events)),
         _ => Err(unexpected_outcome("events").into()),

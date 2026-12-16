@@ -131,7 +131,7 @@ pub fn ask(state_dir: &Path, dir: &Path, from_ms: u64, deadline: Instant) -> Ans
     ask_for_output(state_dir, dir, from_ms, deadline, true)
 }
 
-fn ask_for_output(
+pub(crate) fn ask_for_output(
     state_dir: &Path,
     dir: &Path,
     from_ms: u64,

@@ -61,6 +61,9 @@ impl Run {
                 !chunk.is_empty() && self.running(),
                 "Live exited before the terminal closed"
             );
+            if chunk.windows(4).any(|window| window == b"\x1b[6n") {
+                self.send(b"\x1b[1;1R");
+            }
             output.extend(chunk);
         }
     }
@@ -205,7 +208,7 @@ fn picker(run: &mut Run, marker: &Path) {
 }
 
 fn hangup(run: &mut Run, mode: &str) {
-    run.frame(b"Resize");
+    run.frame("╭".as_bytes());
     if mode == "partial-key" {
         run.send(&[0xC3]);
         let slave = run.slave.as_ref().unwrap();
@@ -216,7 +219,7 @@ fn hangup(run: &mut Run, mode: &str) {
         );
         terminal::resize(slave, 30, 100);
         kill_process(Pid::from_child(&run.child), Signal::WINCH).unwrap();
-        run.frame(b"Progress");
+        run.frame(b"? for shortcuts");
         run.send(&[0xA9]);
     }
     assert!(run.running(), "Live exited before the terminal closed");
