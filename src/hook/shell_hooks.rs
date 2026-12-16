@@ -275,9 +275,26 @@ impl Session<'_> {
             }
         }
         let mut guarded = None;
+        let mut renamed = None;
         if let Some(call) = call {
-            match worktree::guard_commit(self.config, &ids.session_id, call, self.deadline) {
-                worktree::Guarded::Held(reply) => return reply,
+            let guard = worktree::guard_commit(self.config, &ids.session_id, call, self.deadline);
+            if !matches!(guard, worktree::Guarded::NotACommit) {
+                let until =
+                    Instant::now() + self.deadline.saturating_duration_since(Instant::now()) / 2;
+                renamed = super::commit_renames::told(
+                    &self.config.state_dir,
+                    self.root,
+                    &ids.session_id,
+                    until,
+                );
+            }
+            match guard {
+                worktree::Guarded::Held(mut reply) => {
+                    if let Some(note) = renamed {
+                        super::commit_renames::add(&mut reply, note, pre_tool_context);
+                    }
+                    return reply;
+                }
                 worktree::Guarded::Passed(detail) => guarded = Some(detail),
                 worktree::Guarded::NotACommit => {}
             }
@@ -369,6 +386,9 @@ impl Session<'_> {
             if let Some(alert) = alert {
                 add_alert(&mut reply, "PreToolUse", alert);
             }
+        }
+        if let Some(note) = renamed {
+            super::commit_renames::add(&mut reply, note, pre_tool_context);
         }
         reply
     }
