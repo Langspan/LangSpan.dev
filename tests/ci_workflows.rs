@@ -2081,17 +2081,16 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
     assert_eq!(full, expected_full);
 }
 
-fn fast_targets_for(event: Option<&str>, repo: &Repo) -> Vec<String> {
-    let mut command = Command::new("sh");
-    command
+fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
+    let out = Command::new("sh")
         .arg("scripts/ci-fast-targets.sh")
         .current_dir(root())
         .env("GIT_DIR", repo.0.join(".git"))
-        .env_remove("GITHUB_EVENT_NAME");
-    if let Some(event) = event {
-        command.env("GITHUB_EVENT_NAME", event);
-    }
-    let out = command.output().unwrap();
+        .env_remove("GITHUB_EVENT_NAME")
+        .env_remove("EVENT")
+        .envs(env.iter().copied())
+        .output()
+        .unwrap();
     assert!(out.status.success(), "{out:?}");
     String::from_utf8(out.stdout)
         .unwrap()
@@ -2107,7 +2106,8 @@ fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_
     let docs = Repo::new();
     docs.commit("README.md");
     docs.commit("docs/only.md");
-    let plain = fast_targets_for(Some("pull_request"), &docs);
+    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
+    let plain = fast_targets_for(&pull_request, &docs);
     for name in names {
         assert!(!plain.iter().any(|arg| arg == name), "{name}: {plain:?}");
         assert!(!default_filter.contains(&format!("langspan::{name})")));
@@ -2147,22 +2147,29 @@ fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_
         let repo = Repo::new();
         repo.commit("README.md");
         repo.commit(path);
+        assert_eq!(fast_targets_for(&pull_request, &repo), widened, "{path}");
+        assert_eq!(fast_targets_for(&[], &repo), plain, "{path}, local run");
         assert_eq!(
-            fast_targets_for(Some("pull_request"), &repo),
-            widened,
-            "{path}"
-        );
-        assert_eq!(fast_targets_for(None, &repo), plain, "{path}, local run");
-        assert_eq!(
-            fast_targets_for(Some("merge_group"), &repo),
+            fast_targets_for(&[("GITHUB_EVENT_NAME", "merge_group")], &repo),
             plain,
             "{path}, merge group"
+        );
+        assert_eq!(
+            fast_targets_for(
+                &[
+                    ("GITHUB_EVENT_NAME", "pull_request"),
+                    ("EVENT", "pull_request")
+                ],
+                &repo
+            ),
+            plain,
+            "{path}, under ci-changes.sh's setup lane"
         );
     }
     let other = Repo::new();
     other.commit("README.md");
     other.commit("src/mcp.rs");
-    assert_eq!(fast_targets_for(Some("pull_request"), &other), plain);
+    assert_eq!(fast_targets_for(&pull_request, &other), plain);
 
     let tui = Repo::new();
     tui.commit("README.md");
@@ -2173,6 +2180,7 @@ fn a_tui_pull_request_widens_the_fast_lane_to_the_live_tui_tests_and_a_docs_one_
         &[
             ("LANGSPAN_SELECT_MODE", "full"),
             ("GITHUB_EVENT_NAME", "pull_request"),
+            ("EVENT", ""),
             ("GIT_DIR", git_dir.to_str().unwrap()),
         ],
     );
