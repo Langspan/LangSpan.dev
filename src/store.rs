@@ -2482,4 +2482,128 @@ mod tests {
         assert_eq!(release(&at_bound), Some([0, 56, 1]));
         assert_eq!(release(&format!("{at_bound}a")), None);
     }
+
+    #[test]
+    fn a_retry_past_the_event_window_is_not_a_new_conflict() {
+        let directory = std::env::temp_dir().join(format!(
+            "langspan-conflict-window-{}-{}",
+            std::process::id(),
+            wall_now_ms()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let mut store = Store::open(&directory.join("state.sqlite")).unwrap();
+        let later = crate::time::clock::now_ms();
+        let earlier = later.saturating_sub(10_000);
+        let run = |store: &mut Store, id: &str, command: Command, now: u64| {
+            let outcome = store
+                .execute(id, &command, &command, now)
+                .unwrap_or_else(|error| panic!("{id}: {error}"))
+                .outcome;
+            assert!(
+                !matches!(outcome, Outcome::Error { .. }),
+                "{id}: {outcome:?}"
+            );
+            outcome
+        };
+        let admit = |session: &str| Command::Admit {
+            session_id: session.into(),
+            paths: vec!["src/api.rs".into()],
+            ttl_ms: 60_000,
+        };
+        let register = |session: &str| Command::SessionRegister {
+            session_id: session.into(),
+            workspace_id: "app".into(),
+            parent: None,
+            headless: false,
+        };
+        run(
+            &mut store,
+            "workspace",
+            Command::WorkspaceRegister {
+                workspace_id: "app".into(),
+                root: "/repos/app".into(),
+            },
+            earlier,
+        );
+        run(&mut store, "bob", register("bob"), earlier);
+        run(&mut store, "alice", register("alice"), earlier);
+        run(&mut store, "grant", admit("bob"), earlier);
+        assert!(matches!(
+            run(&mut store, "denied", admit("alice"), earlier),
+            Outcome::Conflict { .. }
+        ));
+        assert_eq!(
+            store.state().leases()["grant"].status,
+            LeaseStatus::Active
+        );
+        let opened: i64 = store
+            .connection
+            .query_row("SELECT coalesce(max(seq), 0) FROM events", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        let generation = store.state.generation();
+        store
+            .commit(
+                &(0..4)
+                    .map(|_| Event::SessionSeen {
+                        session_id: "bob".into(),
+                        at_ms: later,
+                        generation,
+                    })
+                    .collect::<Vec<_>>(),
+                None,
+            )
+            .unwrap();
+        assert!(matches!(
+            run(&mut store, "denied-again", admit("alice"), later),
+            Outcome::Conflict { .. }
+        ));
+        let after_retry: i64 = store
+            .connection
+            .query_row("SELECT coalesce(max(seq), 0) FROM events", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        store.today_events = usize::try_from(after_retry - opened).unwrap();
+        let anchor = store.state.clock_anchor().unwrap();
+        let from_ms = anchor.wall(earlier) + 1;
+        let conflicts = |store: &mut Store, id: &str| match run(
+            store,
+            id,
+            Command::StateSummary {
+                root: None,
+                from_ms,
+            },
+            later,
+        ) {
+            Outcome::StateSummary { summary, .. } => summary.collisions_avoided_today,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(conflicts(&mut store, "summary-retry"), 0);
+        run(
+            &mut store,
+            "complete",
+            Command::Complete {
+                session_id: "bob".into(),
+                lease_id: "grant".into(),
+            },
+            later,
+        );
+        run(&mut store, "grant-again", admit("bob"), later);
+        assert!(matches!(
+            run(&mut store, "denied-new", admit("alice"), later),
+            Outcome::Conflict { .. }
+        ));
+        let after_new: i64 = store
+            .connection
+            .query_row("SELECT coalesce(max(seq), 0) FROM events", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        store.today_events = usize::try_from(after_new - after_retry).unwrap();
+        assert_eq!(conflicts(&mut store, "summary-new"), 1);
+        drop(store);
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
 }
