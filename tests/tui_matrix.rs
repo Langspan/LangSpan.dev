@@ -1,4 +1,4 @@
-use std::fs;
+use std::{fs, path::Path};
 
 #[path = "../src/tui/demo.rs"]
 mod demo;
@@ -154,9 +154,65 @@ fn record_demo() {
         .sum();
     assert_eq!(millis, 15_000);
     assert!(
-        fs::read_to_string(dir.join("demo.tape"))
+        fs::read_to_string(dir.join("story.tape"))
             .unwrap()
-            .contains("exec bash playback.sh")
+            .contains("exec bash docs/assets/recordings/playback.sh")
     );
+    fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn the_committed_recording_matches_the_story() {
+    if let Some(dir) = std::env::var_os("LANGSPAN_RECORDING_DIR") {
+        demo::record(Path::new(&dir)).unwrap();
+    }
+    let temp = scratch::scratch_dir("recording");
+    demo::record(&temp).unwrap();
+    let committed = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/assets/recordings");
+    let mut names: Vec<_> = fs::read_dir(&temp)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert!(names.iter().any(|name| name == "story.tape"), "{names:?}");
+    for name in &names {
+        assert_eq!(
+            fs::read_to_string(committed.join(name)).unwrap_or_default(),
+            fs::read_to_string(temp.join(name)).unwrap(),
+            "docs/assets/recordings/{name:?} differs from the story; run `LANGSPAN_RECORDING_DIR=docs/assets/recordings cargo nextest run -p langspan --test tui_matrix -E 'test(the_committed_recording_matches_the_story)'` then `vhs docs/assets/recordings/story.tape`"
+        );
+    }
+    let tape = fs::read_to_string(temp.join("story.tape")).unwrap();
+    assert!(
+        tape.contains("Output docs/assets/recordings/story.gif"),
+        "{tape}"
+    );
+    assert!(
+        tape.contains("Set Columns 80") && tape.contains("Set Rows 24"),
+        "{tape}"
+    );
+    assert!(
+        committed.join("story.gif").is_file(),
+        "render the tape with vhs"
+    );
+    fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn the_recording_plays_every_beat_without_animation() {
+    let temp = scratch::scratch_dir("recording-still");
+    demo::record(&temp).unwrap();
+    let start = std::time::Instant::now();
+    let output = std::process::Command::new("bash")
+        .arg(temp.join("playback.sh"))
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(start.elapsed() < std::time::Duration::from_secs(10));
+    let shown = String::from_utf8(output.stdout).unwrap();
+    for marker in ["Set up", "UnixMs", "1 shipped · 2 conflicts prevented"] {
+        assert!(shown.contains(marker), "{marker}: {shown}");
+    }
     fs::remove_dir_all(temp).unwrap();
 }

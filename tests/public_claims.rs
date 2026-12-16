@@ -281,6 +281,7 @@ const HEADLESS_SENTENCES: &[&str] = &[
     "Claude Code installs its status line: `langspan install --hosts claude-code --statusline on --apply`.",
     "A shell prompt shows the same line with `langspan statusline --root /path/to/checkout`.",
     "Powered by [WCP, the Workspace Coordination Protocol](docs/wcp.md).",
+    "Recorded terminal, scripted session: one agent waits for a file; another pauses on a breaking change, then both resume.",
 ];
 
 #[test]

@@ -1,6 +1,7 @@
 use super::plan::{Action, Shape, reply_id};
 use crate::protocol::{Response, encode};
 use langspan_core::Event;
+use langspan_core::wcp::{ErrorKind, Id, failure as wire_failure};
 use serde_json::{Value, json};
 
 const SUMMARY_LIMIT: usize = 512;
@@ -211,16 +212,33 @@ fn json_len(value: &Value) -> usize {
         .unwrap_or(usize::MAX)
 }
 
+fn wire_id(id: &Value) -> Id<serde_json::Number> {
+    match id {
+        Value::String(text) => Id::Text(text.clone()),
+        Value::Number(number) => Id::Number(number.clone()),
+        _ => Id::Null,
+    }
+}
+
+fn from_wire(id: &Value, kind: ErrorKind) -> Value {
+    serde_json::to_value(wire_failure(wire_id(id), kind)).unwrap_or(Value::Null)
+}
+
+pub(crate) fn discovery_failure(id: &Value, kind: ErrorKind, summary: &str) -> Value {
+    let mut value = from_wire(id, kind);
+    if let Some(data) = value
+        .get_mut("error")
+        .and_then(Value::as_object_mut)
+        .and_then(|error| error.get_mut("data"))
+        .and_then(Value::as_object_mut)
+    {
+        data.insert("summary".into(), Value::String(bound(summary)));
+    }
+    value
+}
+
 pub(crate) fn parse_error() -> Value {
-    failure(
-        &Value::Null,
-        -32700,
-        "PARSE_ERROR",
-        "Expected a JSON request.",
-        "two-way",
-        json!({}),
-        None,
-    )
+    from_wire(&Value::Null, ErrorKind::Parse)
 }
 
 pub(crate) fn invalid_request() -> Value {
@@ -228,39 +246,15 @@ pub(crate) fn invalid_request() -> Value {
 }
 
 pub(crate) fn invalid_request_id(id: &Value) -> Value {
-    failure(
-        id,
-        -32600,
-        "INVALID_REQUEST",
-        "Expected a JSON-RPC 2.0 request.",
-        "two-way",
-        json!({}),
-        None,
-    )
+    from_wire(id, ErrorKind::InvalidRequest)
 }
 
 pub(crate) fn method_not_found(id: &Value) -> Value {
-    failure(
-        id,
-        -32601,
-        "METHOD_NOT_FOUND",
-        "Unknown WCP method.",
-        "two-way",
-        json!({}),
-        None,
-    )
+    from_wire(id, ErrorKind::MethodNotFound)
 }
 
 pub(crate) fn invalid_params(id: &Value, summary: &str) -> Value {
-    failure(
-        id,
-        -32602,
-        "INVALID_PARAMS",
-        summary,
-        "two-way",
-        json!({}),
-        None,
-    )
+    discovery_failure(id, ErrorKind::InvalidParams, summary)
 }
 
 pub(crate) fn budget_exceeded(id: &Value, summary: &str) -> Value {
@@ -276,27 +270,11 @@ pub(crate) fn budget_exceeded(id: &Value, summary: &str) -> Value {
 }
 
 pub(crate) fn coordinator_lost(id: &Value) -> Value {
-    failure(
-        id,
-        -32603,
-        "INTERNAL_ERROR",
-        "The coordinator did not return a WCP reply.",
-        "two-way",
-        json!({}),
-        None,
-    )
+    from_wire(id, ErrorKind::Internal)
 }
 
 pub(crate) fn unavailable(id: &Value, summary: &str) -> Value {
-    failure(
-        id,
-        -32603,
-        "INTERNAL_ERROR",
-        summary,
-        "two-way",
-        json!({}),
-        None,
-    )
+    discovery_failure(id, ErrorKind::Internal, summary)
 }
 
 pub(crate) fn lost_line(ids: &[Value], batch: bool) -> Vec<u8> {
@@ -557,5 +535,89 @@ mod tests {
                 expected_max + 1
             );
         }
+    }
+
+    #[test]
+    fn discovery_error_paths_serialize_from_the_core_wire_types() {
+        let canonical = |id: &Value, kind: ErrorKind, built: Value| {
+            assert_eq!(
+                built,
+                serde_json::to_value(wire_failure(wire_id(id), kind)).unwrap()
+            );
+        };
+        canonical(&Value::Null, ErrorKind::Parse, parse_error());
+        canonical(&Value::Null, ErrorKind::InvalidRequest, invalid_request());
+        canonical(
+            &json!("call"),
+            ErrorKind::InvalidRequest,
+            invalid_request_id(&json!("call")),
+        );
+        canonical(
+            &json!(7),
+            ErrorKind::MethodNotFound,
+            method_not_found(&json!(7)),
+        );
+        canonical(
+            &json!("call"),
+            ErrorKind::Internal,
+            coordinator_lost(&json!("call")),
+        );
+
+        let params = invalid_params(&json!("call"), "params must be an object.");
+        let typed_params = serde_json::to_value(wire_failure(
+            Id::<serde_json::Number>::Text("call".into()),
+            ErrorKind::InvalidParams,
+        ))
+        .unwrap();
+        assert_eq!(params["error"]["code"], typed_params["error"]["code"]);
+        assert_eq!(params["error"]["message"], typed_params["error"]["message"]);
+        assert_eq!(
+            params["error"]["data"]["structured"],
+            typed_params["error"]["data"]["structured"]
+        );
+        assert_eq!(
+            params["error"]["data"]["door"],
+            typed_params["error"]["data"]["door"]
+        );
+        assert_eq!(params["id"], json!("call"));
+        assert_eq!(
+            params["error"]["data"]["summary"],
+            "params must be an object."
+        );
+
+        let down = unavailable(&json!(7), "The coordinator is not accepting connections.");
+        let typed_down = serde_json::to_value(wire_failure(
+            Id::<serde_json::Number>::Number(7.into()),
+            ErrorKind::Internal,
+        ))
+        .unwrap();
+        assert_eq!(down["error"]["code"], typed_down["error"]["code"]);
+        assert_eq!(down["error"]["message"], typed_down["error"]["message"]);
+        assert_eq!(down["id"], json!(7));
+        assert_eq!(
+            down["error"]["data"]["summary"],
+            "The coordinator is not accepting connections."
+        );
+        assert_ne!(
+            down["error"]["data"]["summary"],
+            typed_down["error"]["data"]["summary"]
+        );
+
+        let note = json!({"jsonrpc":"2.0","id":"n","method":"notifications/initialized"});
+        let (_, actions) = super::super::plan::plan_frame(&note);
+        let super::super::plan::Action::Reply(reply) = &actions[0] else {
+            panic!("initialized request produced no reply");
+        };
+        let typed_note = serde_json::to_value(wire_failure(
+            Id::<serde_json::Number>::Text("n".into()),
+            ErrorKind::InvalidRequest,
+        ))
+        .unwrap();
+        assert_eq!(reply["error"]["code"], typed_note["error"]["code"]);
+        assert_eq!(reply["error"]["message"], typed_note["error"]["message"]);
+        assert_eq!(
+            reply["error"]["data"]["summary"],
+            "notifications/initialized is a notification."
+        );
     }
 }
