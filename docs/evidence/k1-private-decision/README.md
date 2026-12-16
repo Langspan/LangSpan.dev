@@ -151,7 +151,15 @@ Coordination Protocol and that the README links to it.
 cargo nextest run -p langspan --test public_claims -E 'test(readme_wcp_link_names_the_protocol)'
 ```
 
-On 14 December 2026 each command exited 0. The watch, status-summary and shell-statusline tests start the coordinator from the `langspan` binary that run built. The verb tests do the same. The install test writes a spare home and does not start a coordinator. The protocol-link test reads `docs/wcp.md`.
+`readme-story-recording` checks that the committed recording matches the
+scripted story the terminal screen's renderer draws, and that the Map shows
+both prevention banners.
+
+```text
+cargo nextest run -p langspan --test tui_matrix -E 'test(the_committed_recording_matches_the_story) | test(record_demo) | test(story_conflict_beats_show_their_banner_on_the_map)'
+```
+
+On 14 December 2026 each command exited 0. The watch, status-summary and shell-statusline tests start the coordinator from the `langspan` binary that run built. The verb tests do the same. The install test writes a spare home and does not start a coordinator. The protocol-link test reads `docs/wcp.md`. On 15 December 2026 the recording command also exited 0; it draws frames in memory and starts no coordinator.
 
 | Sentence | Nextest run | Result |
 | --- | --- | --- |
@@ -161,3 +169,4 @@ On 14 December 2026 each command exited 0. The watch, status-summary and shell-s
 | `readme-claude-code-statusline` | `da2606eb-4111-4a9e-b407-a1139c78186b` | 1 passed |
 | `readme-shell-statusline` | `56c9452f-d0bc-4cd2-af50-a28153052650` | 1 passed |
 | `readme-powered-by-wcp` | `9e985aa3-470b-4940-b09a-c0b592b43251` | 1 passed |
+| `readme-story-recording` | `6768835c-7f5e-46ae-b7cb-0e9d86dc6eaf` | 3 passed |
