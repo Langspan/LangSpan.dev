@@ -255,6 +255,58 @@ fn claude_is_offered_by_the_plugin_setting_nearest_the_workspace() {
     assert!(!app.can_launch());
 }
 
+#[cfg(not(windows))]
+fn write_settings(path: PathBuf, settings: &serde_json::Value) {
+    fs::create_dir_all(path.parent().expect("settings parent")).expect("create settings dir");
+    fs::write(path, settings.to_string()).expect("write settings");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn claude_is_not_offered_when_the_workspace_disables_all_hooks() {
+    let dir = TempDir::new("disabled");
+    let state_dir = dir.path().join("state");
+    fs::create_dir_all(&state_dir).expect("create state dir");
+    let home = UserHome::new(Some(dir.path().join("home"))).expect("explicit home");
+    let repo = repo(&dir);
+    write_settings(
+        home.files(crate::install::Vendor::ClaudeCode).hooks,
+        &serde_json::json!({"enabledPlugins": {"langspan@langspan": true}}),
+    );
+    write_settings(
+        repo.join(".claude/settings.local.json"),
+        &serde_json::json!({"disableAllHooks": true}),
+    );
+    let mut app = App::default()
+        .with_home(&home, &state_dir)
+        .with_launch_cwd(&repo);
+    app.refresh_hosts();
+    assert!(!app.connected[0], "disableAllHooks stops the launch");
+    assert!(!app.can_launch());
+}
+
+#[cfg(not(windows))]
+#[test]
+fn claude_is_offered_from_a_subdirectory_by_the_root_plugin_setting() {
+    let dir = TempDir::new("subdir");
+    let state_dir = dir.path().join("state");
+    fs::create_dir_all(&state_dir).expect("create state dir");
+    let home = UserHome::new(Some(dir.path().join("home"))).expect("explicit home");
+    let repo = repo(&dir);
+    write_settings(
+        repo.join(".claude/settings.json"),
+        &serde_json::json!({"enabledPlugins": {"langspan@langspan": true}}),
+    );
+    let sub = repo.join("src/deep");
+    fs::create_dir_all(&sub).expect("create subdirectory");
+    let mut app = App::default()
+        .with_home(&home, &state_dir)
+        .with_launch_cwd(&sub);
+    app.refresh_hosts();
+    assert!(app.connected[0], "the repository root's plugin covers its subdirectory");
+    assert!(app.can_launch());
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_refuses_the_launch_inside_the_dialog() {
