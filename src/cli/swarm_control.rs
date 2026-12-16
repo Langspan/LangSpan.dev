@@ -79,7 +79,6 @@ struct View {
     error: Option<String>,
     destination: Option<crate::swarm::Choice>,
     tones: Tones,
-    animate: bool,
     selection: usize,
     mode: Mode,
     scroll: u16,
@@ -97,17 +96,12 @@ struct View {
 impl View {
     fn for_terminal() -> Self {
         let (depth, light) = theme::detect(|name| std::env::var(name).ok());
-        let animate =
-            depth != theme::Depth::None && std::env::var_os("LANGSPAN_NO_ANIMATION").is_none();
-        let mut tones = Tones::new(depth, light);
-        tones.blend &= animate;
-        Self::new(tones, animate)
+        Self::new(Tones::new(depth, light))
     }
 
-    fn new(tones: Tones, animate: bool) -> Self {
+    fn new(tones: Tones) -> Self {
         Self {
             tones,
-            animate,
             mouse: true,
             ..Self::default()
         }

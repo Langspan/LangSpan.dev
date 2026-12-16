@@ -15,18 +15,65 @@ use super::{
 };
 
 pub(crate) const MIN_SIZE: (u16, u16) = (58, 14);
-const HINTS: &str = "↑↓ select  1 Progress  2 Map  n new swarm  ? keys  q quit";
-const KEYS_HINT: &str = "  ? keys";
-const KEYS: [(&str, &str); 8] = [
-    ("↑↓", "select"),
-    ("⏎", "details"),
-    ("Esc", "close"),
-    ("1", "Progress"),
-    ("2", "Map"),
-    ("n", "new swarm"),
-    ("s", "show finished"),
-    ("q", "quit"),
-];
+
+struct Action {
+    hint: Option<&'static str>,
+    help: Option<(&'static str, &'static str)>,
+    keep: u8,
+}
+
+fn actions(app: &App) -> Vec<Action> {
+    let selectable = app.visible().get(app.selection).is_some();
+    let open = drawer_open(app);
+    let summary = app.summary();
+    let finished = summary.settled + summary.snoozed > 0;
+    let act = |hint, help, keep| Action { hint, help, keep };
+    [
+        (
+            selectable,
+            act(Some("↑↓ select"), Some(("↑ ↓", "select an agent")), 4),
+        ),
+        (
+            selectable && !open,
+            act(
+                Some("⏎ details"),
+                Some(("⏎", "details: why it's waiting, what happened")),
+                3,
+            ),
+        ),
+        (open, act(Some("PgUp/PgDn scroll"), None, 2)),
+        (
+            true,
+            act(
+                open.then_some("Esc close"),
+                Some(("Esc", "close details or this panel")),
+                3,
+            ),
+        ),
+        (true, act(None, Some(("1  2", "Progress · Map")), 0)),
+        (!open, act(Some("? keys"), None, 1)),
+        (
+            true,
+            act(
+                (!open).then_some("n new swarm"),
+                Some(("n", "start a new swarm")),
+                2,
+            ),
+        ),
+        (finished, act(None, Some(("s", "show finished agents")), 0)),
+        (
+            true,
+            act(
+                Some("q quit"),
+                Some(("q", "quit (agents keep running)")),
+                u8::MAX,
+            ),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(on, action)| on.then_some(action))
+    .collect()
+}
 
 pub(super) fn pluralize(count: u32, singular: &str, plural: &str) -> String {
     format!("{count} {}", if count == 1 { singular } else { plural })
@@ -89,40 +136,61 @@ fn drawer_open(app: &App) -> bool {
     app.expanded && app.visible().get(app.selection).is_some()
 }
 
-pub(super) fn hints(app: &App) -> &'static str {
-    if drawer_open(app) {
-        "↑↓ select  PgUp/PgDn scroll  Esc close  q quit"
-    } else if app.visible().get(app.selection).is_some() {
-        "↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  ? keys  q quit"
-    } else {
-        HINTS
-    }
-}
-
 pub(super) fn hint_row(app: &App, room: usize) -> String {
-    let full = hints(app);
-    let fitted = if width(full) > room {
-        full.replace(KEYS_HINT, "")
-    } else {
-        full.to_owned()
+    let mut units: Vec<(&str, u8)> = actions(app)
+        .iter()
+        .filter_map(|a| a.hint.map(|hint| (hint, a.keep)))
+        .collect();
+    let join = |units: &[(&str, u8)]| {
+        units
+            .iter()
+            .map(|(hint, _)| *hint)
+            .collect::<Vec<_>>()
+            .join("  ")
     };
-    truncate_end(&fitted, room)
+    while width(&join(&units)) > room {
+        let Some(drop) = units
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, keep))| *keep < u8::MAX)
+            .min_by_key(|(i, (_, keep))| (*keep, usize::MAX - i))
+            .map(|(i, _)| i)
+        else {
+            break;
+        };
+        units.remove(drop);
+    }
+    truncate_end(&join(&units), room)
 }
 
 pub(super) fn keys_overlay(frame: &mut Frame, body: Rect, app: &App) {
     if !app.help {
         return;
     }
-    let title = "Keys · any key closes";
-    let lines: Vec<Line> = KEYS
+    let title = "Keys";
+    let mut lines: Vec<Line> = actions(app)
         .iter()
+        .filter_map(|a| a.help)
         .map(|(key, action)| {
             Line::from(vec![
-                Span::styled(format!("{key:<4}"), app.palette.accent().bold()),
-                Span::raw(*action),
+                Span::styled(format!("{key:<8}"), app.palette.accent().bold()),
+                Span::raw(action),
             ])
         })
         .collect();
+    let room = usize::from(body.height.saturating_sub(2));
+    if lines.len() > room {
+        let quit = lines.pop();
+        lines.truncate(room.saturating_sub(1));
+        lines.extend(quit);
+    } else if lines.len() + 2 <= room {
+        lines.push(Line::default());
+        lines.push(Line::from("Any key closes this.").dim());
+        if lines.len() + 2 <= room {
+            lines.insert(0, Line::default());
+            lines.push(Line::default());
+        }
+    }
     let inner = lines.iter().map(Line::width).max().unwrap_or(0);
     let w = u16::try_from(inner.max(width(title) + 2) + 4)
         .unwrap_or(u16::MAX)
@@ -221,7 +289,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         map::render(frame, map_area, app);
     }
     drawer::render(frame, body, app, wide);
-    keys_overlay(frame, body_area, app);
+    keys_overlay(frame, rows(area, 1, area.height - 2), app);
     if let Some(swarm) = &app.new_swarm {
         new_swarm::render(frame, body_area, swarm, app.palette);
     }

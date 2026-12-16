@@ -57,10 +57,6 @@ impl Motion {
         }
     }
 
-    pub fn pulse_active(&self) -> bool {
-        self.animate && self.tick % 10 < 5 && self.tick.is_multiple_of(2)
-    }
-
     pub fn mark_changed(&mut self, worker_id: usize) {
         self.recent_change = Some((worker_id, self.tick));
     }
@@ -128,8 +124,6 @@ impl Palette {
         let (glyph, _, color) = state.mark();
         let style = if motion.is_recent(worker_id) && self.color {
             self.accent().bold()
-        } else if state == State::Moving && motion.pulse_active() && self.color {
-            self.ink(color).bold()
         } else {
             self.ink(color)
         };

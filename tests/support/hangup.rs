@@ -89,8 +89,7 @@ impl Run {
     }
 }
 
-fn still(run: &mut Run) {
-    run.frame(b"up to date");
+fn redraws(run: &mut Run) -> usize {
     let settle = Instant::now() + Duration::from_millis(500);
     while Instant::now() < settle && terminal::readable(run.master(), Duration::from_millis(50)) {
         if terminal::read_chunk(run.master()).is_none() {
@@ -121,11 +120,16 @@ fn still(run: &mut Run) {
             at += 1;
         }
     }
+    redraws.len()
+}
+
+fn still(run: &mut Run) {
+    run.frame(b"up to date");
+    let redraws = redraws(run);
     assert!(
-        redraws.is_empty(),
-        "LANGSPAN_NO_ANIMATION=1 must keep the terminal still (got {} bytes of animation redraws); \
-         disable shimmer, blink and motion when LANGSPAN_NO_ANIMATION is set",
-        redraws.len()
+        redraws == 0,
+        "LANGSPAN_NO_ANIMATION=1 must keep the terminal still (got {redraws} bytes of animation redraws); \
+         disable shimmer, blink and motion when LANGSPAN_NO_ANIMATION is set"
     );
     run.send(b"?");
     run.frame(b"Swarm keys");
@@ -143,7 +147,11 @@ fn still(run: &mut Run) {
 
 fn animated(run: &mut Run) {
     run.frame(b"up to date");
-    run.frame(b"\x1b[38;2;");
+    let redraws = redraws(run);
+    assert!(
+        redraws == 0,
+        "an idle Live must hold still with animation on (got {redraws} bytes of redraws)"
+    );
     run.send(b"?");
     let started = Instant::now();
     run.frame(b"Swarm keys");

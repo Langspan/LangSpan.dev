@@ -279,7 +279,7 @@ fn ticks_are_deterministic_frozen_by_env_and_unaffected_by_navigation() {
     assert_eq!(at_one, render_buffer(&app, 80, 24));
     app.on_tick();
     assert_eq!(app.motion.tick, 2);
-    assert_ne!(at_one, render_buffer(&app, 80, 24));
+    assert_eq!(at_one, render_buffer(&app, 80, 24));
 
     let mut frozen = App::with_env(Some("1"), None);
     assert!(!frozen.motion.animate);

@@ -20,9 +20,6 @@ pub(super) struct Tones {
     /// The selected row's background, where the terminal can show one
     /// that stays quiet on its theme.
     pub(super) select: Option<Color>,
-    /// Whether colours can be blended and may move: the shimmers. Turned
-    /// off with the other motion by `LANGSPAN_NO_ANIMATION`.
-    pub(super) blend: bool,
     /// The border of the pane the keys move in.
     pub(super) focus: Style,
 }
@@ -75,7 +72,6 @@ impl Tones {
         Self {
             select,
             focus: accent,
-            blend: depth == Depth::True,
             accent,
             muted,
             good: paint(Color::Green),

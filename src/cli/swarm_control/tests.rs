@@ -8,7 +8,7 @@ fn press(view: &mut View, key: KeyCode) -> bool {
 
 #[test]
 fn idle_heading_holds_still() {
-    let mut view = View::new(Tones::new(theme::Depth::True, false), true);
+    let mut view = View::new(Tones::new(theme::Depth::True, false));
     view.update(Ok(Live::default()));
     let mut frame = || {
         let mut terminal = Terminal::new(TestBackend::new(80, 6)).unwrap();
@@ -226,7 +226,7 @@ mod control_pane {
 
     #[test]
     fn copy_keys_choose_session_or_details_and_mouse_capture_toggles() {
-        let mut view = View::new(Tones::default(), false);
+        let mut view = View::new(Tones::default());
         view.update(Ok(Core::swarm(1, 1).live(5)));
         for key in ['y', 'Y', 'm', 'm'] {
             press(&mut view, KeyCode::Char(key));
@@ -545,10 +545,7 @@ mod control_pane {
 
     #[test]
     fn ended_lanes_keep_the_reason_and_members_at_forty_columns() {
-        let mut view = View {
-            animate: false,
-            ..View::default()
-        };
+        let mut view = View::default();
         view.update(Ok(Live {
             swarms: vec![SwarmLive {
                 swarm_id: "s1".into(),
@@ -622,7 +619,7 @@ mod control_pane {
         ];
         for (case, swarms) in cases {
             for depth in [theme::Depth::None, theme::Depth::True] {
-                let mut view = View::new(Tones::new(depth, false), false);
+                let mut view = View::new(Tones::new(depth, false));
                 view.update(Ok(Live {
                     swarms: swarms.clone(),
                     ..Live::default()

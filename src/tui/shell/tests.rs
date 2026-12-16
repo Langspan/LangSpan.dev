@@ -221,17 +221,11 @@ fn footer_offers_only_keys_this_screen_answers() {
     let mut app = fixture("empty");
     let rows = screen(&app, 120, 36);
     let footer = rows.last().expect("footer");
-    assert_eq!(
-        footer,
-        " ↑↓ select  1 Progress  2 Map  n new swarm  ? keys  q quit"
-    );
+    assert_eq!(footer, " ? keys  n new swarm  q quit");
     app.handle_key(crossterm::event::KeyCode::Enter);
     let opened = screen(&app, 120, 36);
     let after = opened.last().expect("footer");
-    assert_eq!(
-        after,
-        " ↑↓ select  1 Progress  2 Map  n new swarm  ? keys  q quit"
-    );
+    assert_eq!(after, " ? keys  n new swarm  q quit");
 }
 
 #[test]
@@ -240,10 +234,7 @@ fn selectable_rows_offer_details_then_drawer_keys() {
         let mut app = fixture(name);
         let rows = screen(&app, 120, 36);
         let footer = rows.last().expect("footer");
-        assert_eq!(
-            footer,
-            " ↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  ? keys  q quit"
-        );
+        assert_eq!(footer, " ↑↓ select  ⏎ details  ? keys  n new swarm  q quit");
         app.handle_key(crossterm::event::KeyCode::Enter);
         let opened = screen(&app, 120, 36);
         let after = opened.last().expect("footer");
@@ -282,14 +273,13 @@ fn question_mark_shows_keys_and_any_key_closes_them() {
         let text = screen(&app, width, height).join("\n");
         for key in [
             "Keys",
-            "↑↓  select",
-            "⏎   details",
-            "Esc close",
-            "1   Progress",
-            "2   Map",
-            "n   new swarm",
-            "s   show finished",
-            "q   quit",
+            "↑ ↓     select an agent",
+            "⏎       details",
+            "Esc     close",
+            "1  2    Progress · Map",
+            "n       start a new swarm",
+            "s       show finished agents",
+            "q       quit",
         ] {
             assert!(
                 text.contains(key),
@@ -299,7 +289,7 @@ fn question_mark_shows_keys_and_any_key_closes_them() {
         assert!(!app.handle_key(KeyCode::Char('1')));
         assert_eq!(app.layout, 0, "1 after ? opens Progress");
         let closed = screen(&app, width, height).join("\n");
-        assert!(!closed.contains("s   show finished"), "{closed}");
+        assert!(!closed.contains("show finished agents"), "{closed}");
     }
 }
 
@@ -332,20 +322,14 @@ fn hint_row_offers_keys_and_drops_them_first_when_narrow() {
     let rows = screen(&fixture("steady-swarm"), 80, 24);
     assert_eq!(
         rows.last().expect("footer"),
-        " ↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  ? keys  q quit"
+        " ↑↓ select  ⏎ details  ? keys  n new swarm  q quit"
     );
     let rows = screen(&fixture("empty"), 80, 24);
-    assert_eq!(
-        rows.last().expect("footer"),
-        " ↑↓ select  1 Progress  2 Map  n new swarm  ? keys  q quit"
-    );
+    assert_eq!(rows.last().expect("footer"), " ? keys  n new swarm  q quit");
     let narrow = screen(&fixture("steady-swarm"), 60, 24);
     let footer = narrow.last().expect("footer");
-    assert!(!footer.contains('?'), "{footer}");
-    assert!(
-        footer.starts_with(" ↑↓ select  ⏎ details  1 Progress"),
-        "{footer}"
-    );
+    assert_eq!(footer, " ↑↓ select  ⏎ details  ? keys  n new swarm  q quit");
+    assert!(!super::hint_row(&fixture("steady-swarm"), 44).contains('?'));
 }
 
 fn frame_buffer(app: &App, width: u16, height: u16) -> ratatui::buffer::Buffer {
