@@ -769,6 +769,149 @@ fn swarm_uses_the_process_adapter() {
     }
 }
 
+const PLACEHOLDER_STUBS: [(&str, &str); 4] = [
+    ("coming soon", "coming soon"),
+    ("not implemented", "not implemented"),
+    ("todo!(", "todo!()"),
+    ("unimplemented!(", "unimplemented!()"),
+];
+
+fn declared_module(item: &str) -> Option<&str> {
+    let (visibility, rest) = item.split_once("mod ")?;
+    let visibility = visibility.trim();
+    let name = rest.trim().strip_suffix(';')?.trim();
+    let is_name = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+    ((visibility.is_empty() || visibility.starts_with("pub")) && is_name).then_some(name)
+}
+
+fn test_module_paths(file: &Path, source: &str) -> Vec<std::path::PathBuf> {
+    let dir = if file.file_name().is_some_and(|name| name == "mod.rs") {
+        file.parent().unwrap().to_path_buf()
+    } else {
+        file.with_extension("")
+    };
+    let lines: Vec<&str> = source.lines().map(str::trim).collect();
+    let mut paths = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        let Some(rest) = line.strip_prefix("#[cfg(test)]") else {
+            continue;
+        };
+        let item = if rest.trim().is_empty() {
+            lines[index + 1..]
+                .iter()
+                .find(|next| !next.starts_with("#["))
+                .copied()
+                .unwrap_or("")
+        } else {
+            rest.trim()
+        };
+        if let Some(name) = declared_module(item) {
+            paths.push(dir.join(format!("{name}.rs")));
+            paths.push(dir.join(name));
+        }
+    }
+    paths
+}
+
+fn shipped_lines(source: &str) -> Vec<(usize, &str)> {
+    let mut shipped = Vec::new();
+    let mut lines = source.lines().enumerate();
+    while let Some((index, line)) = lines.next() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("#[cfg(test)]") {
+            let mut item = rest;
+            let mut depth = 0i64;
+            let mut opened = false;
+            loop {
+                depth += item.matches('{').count() as i64 - item.matches('}').count() as i64;
+                opened |= item.contains('{');
+                if (opened && depth <= 0) || (!opened && item.trim_end().ends_with(';')) {
+                    break;
+                }
+                match lines.next() {
+                    Some((_, next)) => item = next,
+                    None => break,
+                }
+            }
+        } else if !trimmed.starts_with("//") {
+            shipped.push((index + 1, line));
+        }
+    }
+    shipped
+}
+
+fn placeholder_stubs(root: &Path) -> Vec<String> {
+    let src = root.join("src");
+    let mut files: Vec<std::path::PathBuf> = ["tui.rs", "cli.rs", "main.rs"]
+        .iter()
+        .map(|name| src.join(name))
+        .filter(|path| path.is_file())
+        .collect();
+    for dir in ["tui", "cli"] {
+        if src.join(dir).is_dir() {
+            test_sources(&src.join(dir), &mut files);
+        }
+    }
+    files.sort();
+    let sources: Vec<(std::path::PathBuf, String)> = files
+        .into_iter()
+        .map(|path| {
+            let source = fs::read_to_string(&path).expect("read a user-facing source");
+            (path, source)
+        })
+        .collect();
+    let test_only: Vec<std::path::PathBuf> = sources
+        .iter()
+        .flat_map(|(path, source)| test_module_paths(path, source))
+        .collect();
+    let mut hits = Vec::new();
+    for (path, source) in &sources {
+        if test_only.iter().any(|test| path.starts_with(test)) {
+            continue;
+        }
+        let shown = path.strip_prefix(root).unwrap().display().to_string();
+        for (number, line) in shipped_lines(source) {
+            let lower = line.to_lowercase();
+            for (needle, stub) in PLACEHOLDER_STUBS {
+                if lower.contains(needle) {
+                    hits.push(format!(
+                        "{shown}:{number} ships '{stub}' in a user path; \
+                         wire the real action or remove the hint/key"
+                    ));
+                }
+            }
+        }
+    }
+    hits
+}
+
+#[test]
+fn a_seeded_placeholder_stub_tree_reports_each_shipped_stub() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/placeholder-stubs");
+    let hits = placeholder_stubs(&root);
+    eprintln!("{}", hits.join("\n"));
+    let wire = "in a user path; wire the real action or remove the hint/key";
+    assert_eq!(
+        hits,
+        [
+            format!("src/cli/report.rs:2 ships 'not implemented' {wire}"),
+            format!("src/cli/report.rs:6 ships 'unimplemented!()' {wire}"),
+            format!("src/tui/keys.rs:3 ships 'todo!()' {wire}"),
+            format!("src/tui.rs:6 ships 'coming soon' {wire}"),
+        ]
+    );
+}
+
+#[test]
+fn no_placeholder_stub_ships_in_a_user_facing_tui_or_cli_path() {
+    let hits = placeholder_stubs(Path::new(env!("CARGO_MANIFEST_DIR")));
+    assert!(
+        hits.is_empty(),
+        "placeholder stubs ship to users:\n{}",
+        hits.join("\n")
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn write_executable_replaces_symlink_without_touching_target() {
