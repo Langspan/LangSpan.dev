@@ -147,6 +147,8 @@ mod tests {
         assert!(notice("git add config/child.rs").is_none());
         git(&["reset", "-q", "HEAD", "--", child]);
         assert!(notice("git add config/child.rs && git commit -m both").is_some());
+        edit("alice", config, "mod child;\npub fn load_config() {}\nfn more() {}\n");
+        assert!(notice("git commit -am two").is_some_and(|note| note.contains("load_config")));
         edit("alice", config, old);
         edit("alice", config, "mod child;\nfn parse_config() {}\n");
         assert!(notice("git commit -am private").is_none());
