@@ -313,6 +313,31 @@ fn reap_stalled_client(tail: &str, step: &str) {
 }
 
 #[test]
+fn cleanup_after_a_failed_walk_returns_when_tmux_stops_answering() {
+    if !require_tmux() {
+        return;
+    }
+    let f = Fixture::new();
+    let tmux = f.base.join("tools/tmux");
+    fs::remove_file(&tmux).unwrap();
+    support::write_executable(&tmux, "#!/bin/sh\nsleep 30\n");
+    fs::write(f.base.join("recorder"), "").unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _f = f;
+            panic!("the walk failed");
+        }));
+        let _ = tx.send(caught.map_err(|payload| panic_text(payload.as_ref())));
+    });
+    match rx.recv_timeout(Duration::from_secs(45)) {
+        Ok(Err(text)) => assert_eq!(text, "the walk failed"),
+        Ok(Ok(())) => panic!("the walk did not fail"),
+        Err(_) => panic!("cleanup waited on an unresponsive tmux server"),
+    }
+}
+
+#[test]
 fn a_stalled_step_client_is_reaped_and_names_the_step() {
     reap_stalled_client("wait", "capture-pane");
 }
