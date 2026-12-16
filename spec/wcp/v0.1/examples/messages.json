@@ -1,0 +1,25 @@
+{
+  "valid": [
+    {"schema":"schema.json#/$defs/discovery","value":{"protocolVersion":"0.1","capabilities":{"leases":{"file":"built","task":"planned","build":"planned"},"handoffs":"built","gates":"built","events":"built","skills":"built","conflicts":{},"messages":"built"}}},
+    {"schema":"messages.schema.json#/$defs/discovery","value":{"protocolVersion":"0.1","capabilities":{"leases":{"file":"built","task":"planned","build":"planned"},"handoffs":"built","gates":"built","events":"built","skills":"built","conflicts":{},"messages":"built"}}},
+    {"schema":"messages.schema.json#/$defs/discovery","value":{"protocolVersion":"0.1","capabilities":{"leases":{"file":"built","task":"planned","build":"planned"},"handoffs":"built","gates":"built","events":"built","skills":"built","conflicts":{}}}},
+    {"schema":"messages.schema.json#/$defs/registerRequest","value":{"jsonrpc":"2.0","id":1,"method":"sessions/register","params":{"session_id":"lead-1","workspace_id":"ws","role":"lead"}}},
+    {"schema":"messages.schema.json#/$defs/registerRequest","value":{"jsonrpc":"2.0","id":"r2","method":"sessions/register","params":{"session_id":"worker-1","workspace_id":"ws","parent":"lead-1","headless":true}}},
+    {"schema":"messages.schema.json#/$defs/sendRequest","value":{"jsonrpc":"2.0","id":3,"method":"messages/send","params":{"session_id":"lead-1","to":"worker-1","message_id":"m-1","body":"Stop after the current test run.","timeout_ms":60000}}},
+    {"schema":"messages.schema.json#/$defs/sendSuccess","value":{"jsonrpc":"2.0","id":3,"result":{"structured":{"message_id":"m-1","to":"worker-1","seq":1,"via":"hook"},"summary":"Delivered in worker-1's next hook response.","door":"two-way"}}},
+    {"schema":"messages.schema.json#/$defs/delivery","value":{"from":"lead-1","message_id":"m-1","seq":1,"body":"Stop after the current test run."}},
+    {"schema":"messages.schema.json#/$defs/failure","value":{"jsonrpc":"2.0","id":4,"error":{"code":-32006,"message":"ROLE_FORBIDDEN","data":{"structured":{"session_id":"lead-1","role":"lead","operation":"leases/acquire"},"summary":"A lead session cannot hold a file lease.","door":"two-way"}}}},
+    {"schema":"messages.schema.json#/$defs/failure","value":{"jsonrpc":"2.0","id":5,"error":{"code":-32007,"message":"RECIPIENT_EXITED","data":{"structured":{"message_id":"m-2","to":"worker-1"},"summary":"worker-1 has exited; the message was not delivered.","door":"two-way"}}}},
+    {"schema":"messages.schema.json#/$defs/failure","value":{"jsonrpc":"2.0","id":6,"error":{"code":-32008,"message":"DELIVERY_TIMEOUT","data":{"structured":{"message_id":"m-3","to":"worker-1","timeout_ms":60000},"summary":"Not delivered within 60000 ms; the message was withdrawn.","door":"two-way"}}}}
+  ],
+  "invalid": [
+    {"schema":"messages.schema.json#/$defs/discovery","value":{"protocolVersion":"0.1","capabilities":{"leases":{"file":"built","task":"planned","build":"planned"},"handoffs":"built","gates":"built","events":"built","skills":"built","conflicts":{},"messages":"yes"}}},
+    {"schema":"messages.schema.json#/$defs/registerRequest","value":{"jsonrpc":"2.0","id":1,"method":"sessions/register","params":{"session_id":"s","workspace_id":"ws","role":"admin"}}},
+    {"schema":"messages.schema.json#/$defs/sendRequest","value":{"jsonrpc":"2.0","id":3,"method":"messages/send","params":{"session_id":"lead-1","to":"worker-1","body":"no retry identity"}}},
+    {"schema":"messages.schema.json#/$defs/sendRequest","value":{"jsonrpc":"2.0","id":3,"method":"messages/send","params":{"session_id":"lead-1","to":"worker-1","message_id":"m-1","body":"too long a wait","timeout_ms":600001}}},
+    {"schema":"messages.schema.json#/$defs/sendSuccess","value":{"jsonrpc":"2.0","id":3,"result":{"structured":{"message_id":"m-1","to":"worker-1","seq":0,"via":"hook"},"summary":"seq starts at 1","door":"two-way"}}},
+    {"schema":"messages.schema.json#/$defs/sendSuccess","value":{"jsonrpc":"2.0","id":3,"result":{"structured":{"message_id":"m-1","to":"worker-1","seq":1,"via":"queued"},"summary":"Queued is not delivered.","door":"two-way"}}},
+    {"schema":"messages.schema.json#/$defs/failure","value":{"jsonrpc":"2.0","id":4,"error":{"code":-32006,"message":"ROLE_FORBIDDEN","data":{"structured":{},"summary":"Missing the refused session.","door":"two-way"}}}},
+    {"schema":"messages.schema.json#/$defs/failure","value":{"jsonrpc":"2.0","id":5,"error":{"code":-32005,"message":"RECIPIENT_EXITED","data":{"structured":{"message_id":"m-2","to":"worker-1"},"summary":"Wrong code.","door":"two-way"}}}}
+  ]
+}
