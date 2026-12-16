@@ -2003,13 +2003,12 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         "tests/setup.rs no longer defines setup_verbose_shows_each_file_once_in_full"
     );
 
-    let tui = tui_pr_repo();
-    let fast_targets = fast_targets_for(&[("GITHUB_EVENT_NAME", "pull_request")], &tui);
-    assert!(!fast_targets.iter().any(|arg| arg == "setup"));
-
     let repo = Repo::new();
     repo.commit("README.md");
     repo.commit("src/cli/task_skills.rs");
+    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
+    let fast_targets = fast_targets_for(&pull_request, &repo);
+    assert!(!fast_targets.iter().any(|arg| arg == "setup"));
     let written = pull_request_output(&repo);
     let mode = changes_value(&written, "select_mode");
     let targets = changes_value(&written, "select_targets");
@@ -2066,6 +2065,7 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         ]
     );
 
+    let tui = tui_pr_repo();
     let git_dir = tui.0.join(".git");
     let full = check_sh_fast_args(
         "check-fast-full",
@@ -2077,7 +2077,7 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         ],
     );
     let mut expected_full = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected_full.extend(fast_targets);
+    expected_full.extend(fast_targets_for(&pull_request, &tui));
     assert_eq!(full, expected_full);
 }
 
@@ -2805,7 +2805,12 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
 fn assert_fast_targets_built(printed: &[String]) {
     let args: Vec<&str> = printed.iter().map(String::as_str).collect();
     assert_eq!(args[..2], ["--lib", "--bins"], "{printed:?}");
-    let built: Vec<&str> = args[2..]
+    let default_filter = ci_fast_default_filter();
+    let (targets, fast) = match &args[2..] {
+        [targets @ .., "--ignore-default-filter", "-E", filter] => (targets, *filter),
+        targets => (targets, default_filter.as_str()),
+    };
+    let built: Vec<&str> = targets
         .chunks(2)
         .map(|pair| match pair {
             ["--test", name] => *name,
@@ -2826,7 +2831,6 @@ fn assert_fast_targets_built(printed: &[String]) {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let metadata: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let fast = profile(&read(".config/nextest.toml"), "ci-fast");
     assert_eq!(fast.matches("package(").count(), 2, "{fast}");
     for term in [
         "rdeps(",
