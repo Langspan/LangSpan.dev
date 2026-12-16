@@ -371,6 +371,7 @@ impl SemanticAdmission<'_> {
         self.blocks(state, me, paths, now_ms)
             .into_iter()
             .map(|hit| Conflict {
+                exclusive_files: false,
                 lease_id: hit.lease_id,
                 session_id: hit.session_id,
                 paths: vec![hit.module],

@@ -247,8 +247,8 @@ untracked files); the hook detail says which.
    HEAD-READ` on the branch `HEAD` names (or `HEAD` itself when detached): a
    compare-and-swap that fails if anything moved the branch since step 2.
    `post-commit` runs after, its result ignored, as `git commit` does.
-6. If the branch moved, nothing was changed: plan again from the new `HEAD`
-   (this session's changes as they now differ from it) and try once more. If
+6. If the branch moved, plan again using the new `HEAD` and a fresh read
+   of the line journal, then try once more. If
    they no longer apply cleanly on top of it (a hunk becomes not known), that
    hunk is left out as in step 3, and with nothing else of its own the
    command refuses with nothing committed and says `HEAD` moved; if the branch
