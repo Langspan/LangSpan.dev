@@ -4484,6 +4484,47 @@ fn bob_writes_a_caller(w: &World, call: &str) -> Option<String> {
 /// name gets the break alert naming the rename at that write, before any
 /// later prompt.
 #[test]
+fn a_dependent_that_never_read_its_file_is_told_a_peers_interface_change_at_its_first_write() {
+    let w = World::with_files(Vec::new(), PARSE_CONFIG);
+    let root = w.work();
+    w.wait_for("app indexed", "symbol", "parse_config", |outcome| {
+        outcome["coverage"]["current_files"] == 3
+    });
+    assert!(
+        w.prompt("bob")
+            .is_none_or(|context| !context.contains("parse_config"))
+    );
+    w.edits_in("app", &root, "alice", "a1", "src/config.rs", LOAD_CONFIG);
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let (_, status) = w.cli(&["status", "--json"]);
+        let status: Value = serde_json::from_str(&status).unwrap();
+        let notices = status["outcome"]["state"]["interface_notices"]["app"].to_string();
+        if notices.contains("load_config") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no rename notice: {notices}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let (coverage, reply, detail) = w.hook_reply_in(
+        "app",
+        &root,
+        json!({
+            "session_id": "bob", "cwd": root, "hook_event_name": "PreToolUse",
+            "tool_name": "Write", "tool_use_id": "b1",
+            "tool_input": {"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG},
+        }),
+        &[],
+    );
+    let reply = reply.map(|reply| reply.to_string()).unwrap_or_default();
+    assert_ne!(coverage, "denied_stale", "{detail}: {reply}");
+    assert!(
+        matches!(coverage.as_str(), "denied_interface" | "admitted") && reply.contains("load_config"),
+        "{coverage}: {detail}: {reply}"
+    );
+}
+
+#[test]
 fn a_peers_rename_in_another_worktree_is_told_at_the_write_that_calls_the_old_name() {
     let (w, tree) = parse_config_renamed_in_another_worktree();
     bob_is_held_once(&w);
