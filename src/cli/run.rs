@@ -70,8 +70,6 @@ mod option_matrix;
 #[cfg(test)]
 #[path = "run/option_table.rs"]
 mod option_table;
-#[path = "swarm.rs"]
-mod swarm;
 #[path = "run/watch.rs"]
 mod watch;
 
@@ -332,7 +330,7 @@ async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
             Ok(code)
         }
         ["live"] => run_live(&state_dir, &options, json),
-        ["swarm", rest @ ..] => swarm::run(&state_dir, rest, &mut options, json),
+        ["swarm", rest @ ..] => langspan::cli::swarm(&state_dir, rest, &mut options, json),
         ["dashboard"] => retired_dashboard(options, json),
         ["daemon"] => daemon(state_dir, &options).await,
         ["wcp"] => crate::serve::wcp(state_dir, &options).await,

@@ -1,15 +1,26 @@
-use ratatui::{Terminal, backend::TestBackend, buffer::Buffer};
+use ratatui::{Terminal, backend::TestBackend, buffer::Buffer, widgets::Paragraph};
 
-use super::{model::App, view::render};
+use super::{
+    model::App,
+    shell::{View, live_lines},
+};
 
 pub(crate) const TEST_SIZES: [(u16, u16); 3] = [(80, 24), (120, 36), (160, 48)];
 
 pub(crate) fn render_buffer(app: &App, width: u16, height: u16) -> Buffer {
+    let view = View {
+        app,
+        input: "",
+        help: false,
+        setup: None,
+        menu: None,
+        agent: None,
+    };
     let mut terminal =
         Terminal::new(TestBackend::new(width, height)).expect("create TestBackend terminal");
     terminal
-        .draw(|frame| render(frame, app))
-        .expect("draw placeholder frame");
+        .draw(|frame| frame.render_widget(Paragraph::new(live_lines(&view, width)), frame.area()))
+        .expect("draw the live area");
     terminal.backend().buffer().clone()
 }
 

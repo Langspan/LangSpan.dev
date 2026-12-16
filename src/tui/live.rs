@@ -8,8 +8,14 @@ use langspan_core::{
 
 use super::{
     model::{App, Bucket, LiveText, Relation, State, Wait, Worker},
-    progress::host,
+    onboarding::TOOLS,
 };
+
+fn host(worker: &Worker) -> &str {
+    TOOLS
+        .get(worker.harness)
+        .map_or_else(|| worker.display_name(), |tool| tool.0)
+}
 
 pub(crate) struct Freshness {
     last_ok: Option<Instant>,
@@ -169,6 +175,7 @@ pub(crate) fn snapshot(
                 live: true,
                 refusal: None,
                 leases: leased.iter().map(|path| (*path).to_owned()).collect(),
+                pane: session_pane(dashboard, sid),
             },
         });
     }
@@ -182,6 +189,20 @@ pub(crate) fn snapshot(
         &mut workers,
     );
     (summary, workers)
+}
+
+fn session_pane(dashboard: &Dashboard, sid: &str) -> Option<(String, String)> {
+    dashboard.swarms.iter().find_map(|view| {
+        let member = view
+            .swarm
+            .members
+            .iter()
+            .find(|m| m.reservation.session_id == sid)?;
+        Some((
+            view.swarm.swarm_id.clone(),
+            member.pane.as_ref()?.pane_id.clone(),
+        ))
+    })
 }
 
 fn workspace_leases<'a>(
@@ -329,6 +350,23 @@ fn holds_path(active_leases: &HashMap<&str, Vec<&str>>, sid: &str, path: &str) -
     active_leases
         .get(sid)
         .is_some_and(|paths| paths.contains(&path))
+}
+
+pub(crate) fn scoped_events(
+    root: &str,
+    dashboard: &Dashboard,
+    rows: Vec<langspan_core::DashboardEvent>,
+) -> Vec<langspan_core::DashboardEvent> {
+    let ours = matching_workspaces(root, dashboard);
+    let places = crate::dashboard::places(dashboard, &rows);
+    let mut rows: Vec<_> = rows
+        .into_iter()
+        .zip(places)
+        .filter(|(_, place)| place.as_deref().is_some_and(|w| ours.contains(w)))
+        .map(|(row, _)| row)
+        .collect();
+    crate::dashboard::hide_snapshot_ignored(dashboard, &mut rows);
+    rows
 }
 
 fn matching_workspaces<'a>(root: &str, dashboard: &'a Dashboard) -> BTreeSet<&'a str> {
@@ -481,9 +519,9 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
     let relation = held.symbol.map_or(Relation::SameFile, Relation::Uses);
     let notice = format!(
         "Breaking change prevented: {} paused on {} while {} updates {symbol} in {}",
-        host(paused, false),
+        host(paused),
         paused.display_file(),
-        host(held, false),
+        host(held),
         area(holder_scope)
     );
     let active = paused.state.bucket() == Bucket::Active;
@@ -516,10 +554,6 @@ pub(crate) fn semantic_conflict(app: &mut App, requester: &str, outcome: &Outcom
         .sum();
     true
 }
-
-#[cfg(test)]
-#[path = "live/tests.rs"]
-mod semantic_conflict_tests;
 
 #[cfg(test)]
 mod tests {

@@ -1,24 +1,21 @@
 use std::io::{self, IsTerminal, Write};
-use std::path::Path;
-use std::sync::mpsc::Sender;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use crossterm::terminal::{
-    Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
-};
-use crossterm::{
-    cursor::{Hide, Show},
-    execute,
-};
-use ratatui::Terminal;
+use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
+use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
+use crossterm::{cursor::Show, execute};
+use langspan_core::DashboardEvent;
 use ratatui::backend::CrosstermBackend;
+use ratatui::widgets::{Paragraph, Widget};
+use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use crate::install::Vendor;
 use crate::install::user_install::detect::{self, UserHome};
 use crate::tui::Worker;
 use crate::tui::launch::{Effect, Progress, Session};
-use crate::tui::live::{Freshness, snapshot};
+use crate::tui::live::{Freshness, scoped_events, snapshot};
 
 use super::{Mode, user_install};
 
@@ -30,7 +27,8 @@ impl Drop for Screen {
     fn drop(&mut self) {
         let _ = disable_raw_mode();
         let mut out = io::stdout();
-        let _ = execute!(out, Show, LeaveAlternateScreen);
+        let _ = execute!(out, Show);
+        let _ = writeln!(out);
         let _ = out.flush();
     }
 }
@@ -57,19 +55,41 @@ pub(crate) fn open(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
 fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
     #[cfg(unix)]
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
-    let initial = first_workspace(state);
+    let updates = watch(state.to_path_buf());
+    let initial = updates
+        .recv_timeout(Duration::from_secs(2))
+        .ok()
+        .and_then(|(live, _)| live);
     let mut freshness = Freshness::new(initial.is_some(), Instant::now(), STALE_AFTER);
+    let passed = initial.as_ref().map_or(0, |(_, passed)| *passed);
+    let initial = initial.map(|(live, _)| live);
     let mut session = Session::open(initial, detected(home, state), agents_ready(home, state))
-        .with_home(home, state);
+        .with_home(home, state)
+        .with_runner(crate::tui::slash::child(state.to_path_buf()))
+        .with_opener(crate::tui::slash::focus(state.to_path_buf()));
+    session.set_checks_passed(passed);
     let (_screen, mut terminal) = open_screen()?;
-    let interval = Duration::from_millis(if session.app.motion.animate { 80 } else { 200 });
+    let interval = Duration::from_millis(200);
     let mut next_refresh = Instant::now() + interval;
+    let mut misdrawn = 0;
     loop {
         #[cfg(unix)]
         if signals.requested() || crate::cli::terminal::terminal_closed()? {
             return Ok(0);
         }
-        let area = terminal.draw(|frame| session.render(frame))?.area;
+        let columns = terminal.size()?.width;
+        let lines = session.scrollback(columns);
+        if !lines.is_empty() {
+            let height = u16::try_from(lines.len()).unwrap_or(u16::MAX);
+            terminal.insert_before(height, |buffer| {
+                Paragraph::new(lines).render(buffer.area, buffer);
+            })?;
+        }
+        match terminal.draw(|frame| session.render(frame)) {
+            Ok(_) => misdrawn = 0,
+            Err(error) if misdrawn >= 3 => return Err(error.into()),
+            Err(_) => misdrawn += 1,
+        }
         let polled = match event::poll(next_refresh.saturating_duration_since(Instant::now())) {
             Ok(ready) => ready,
             Err(_) => return Ok(0),
@@ -79,15 +99,24 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
             if session.quit_ready() {
                 return Ok(0);
             }
-            match read_workspace(state, Duration::from_millis(200)) {
-                Some(live) => {
-                    freshness.record(true, Instant::now());
-                    session.app.set_live(Some(live));
+            let mut heard = false;
+            while let Ok((live, events)) = updates.try_recv() {
+                heard = true;
+                match live {
+                    Some((live, passed)) => {
+                        freshness.record(true, Instant::now());
+                        session.set_checks_passed(passed);
+                        session.set_live(Some(live));
+                    }
+                    None if !freshness.record(false, Instant::now()) => {
+                        session.set_live(None);
+                    }
+                    None => {}
                 }
-                None if !freshness.record(false, Instant::now()) => {
-                    session.app.set_live(None);
-                }
-                None => {}
+                session.feed(&events);
+            }
+            if !heard && !freshness.record(false, Instant::now()) {
+                session.set_live(None);
             }
             next_refresh = Instant::now() + interval;
         }
@@ -102,16 +131,6 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
             continue;
         };
         if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
-            continue;
-        }
-        let (width, height) = crate::tui::shell::MIN_SIZE;
-        if area.width < width || area.height < height {
-            let quit = key.code == KeyCode::Char('q')
-                || (key.code == KeyCode::Char('c')
-                    && key.modifiers.contains(KeyModifiers::CONTROL));
-            if quit && session.quit() {
-                return Ok(0);
-            }
             continue;
         }
         if drive(home, state, &mut session, key) {
@@ -134,7 +153,8 @@ fn drive(home: &UserHome, state: &Path, session: &mut Session, key: KeyEvent) ->
 }
 
 fn connect(home: &UserHome, state: &Path, chosen: &[usize], progress: &Sender<Progress>) {
-    let (result, _output) = super::say::captured(|| apply_install(home, state, chosen, progress));
+    let (result, output) = super::say::captured(|| apply_install(home, state, chosen, progress));
+    let _ = progress.send(Progress::Output(output));
     let _ = progress.send(match result {
         Ok(report) => Progress::Finished(report.steps, report.note),
         Err(error) => Progress::Failed(error.to_string()),
@@ -146,37 +166,60 @@ fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), cra
     let screen = Screen;
     #[cfg(unix)]
     crate::cli::allow_partial_terminal_input()?;
-    execute!(
-        io::stdout(),
-        EnterAlternateScreen,
-        Hide,
-        Clear(ClearType::All)
+    let terminal = Terminal::with_options(
+        CrosstermBackend::new(io::stdout()),
+        TerminalOptions {
+            viewport: Viewport::Inline(crate::tui::shell::LIVE_HEIGHT),
+        },
     )?;
-    Ok((screen, Terminal::new(CrosstermBackend::new(io::stdout()))?))
+    Ok((screen, terminal))
 }
 
-fn first_workspace(state: &Path) -> Option<(langspan_core::StateSummary, Vec<Worker>)> {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < deadline {
-        if let Some(live) = read_workspace(state, Duration::from_millis(400)) {
-            return Some(live);
-        }
-        if cfg!(unix) && !state.join("daemon.sock").exists() {
-            return None;
-        }
-        let next = Instant::now() + Duration::from_millis(50);
-        if next >= deadline {
-            return None;
-        }
-        crate::process::bounded::wait_for_deadline(next);
-    }
-    None
+type Live = (langspan_core::StateSummary, Vec<Worker>);
+
+type Counted = (Live, u32);
+
+fn watch(state: PathBuf) -> Receiver<(Option<Counted>, Vec<DashboardEvent>)> {
+    let (tx, rx) = mpsc::channel();
+    let _ = std::thread::Builder::new()
+        .name("langspan-tui-watch".into())
+        .spawn(move || {
+            let mut after = None;
+            loop {
+                let next = Instant::now() + Duration::from_millis(200);
+                let read = read_workspace(&state, Duration::from_millis(400));
+                let mut events = Vec::new();
+                if let Some((root, _, dashboard)) = &read {
+                    match after {
+                        Some(seq) => {
+                            if let Ok(page) = crate::dashboard::read_events(&state, seq, 50) {
+                                after = Some(page.next);
+                                events = scoped_events(root, dashboard, page.events);
+                            }
+                        }
+                        None => after = crate::person::watch::head_seq(&state).ok(),
+                    }
+                }
+                let live = read.map(|(root, (summary, passed), dashboard)| {
+                    (snapshot(&root, summary, &dashboard), passed)
+                });
+                if tx.send((live, events)).is_err() {
+                    return;
+                }
+                crate::process::bounded::wait_for_deadline(next);
+            }
+        });
+    rx
 }
 
 fn read_workspace(
     state: &Path,
     budget: Duration,
-) -> Option<(langspan_core::StateSummary, Vec<Worker>)> {
+) -> Option<(
+    String,
+    (langspan_core::StateSummary, u32),
+    langspan_core::Dashboard,
+)> {
     if cfg!(unix) && !state.join("daemon.sock").exists() {
         return None;
     }
@@ -185,15 +228,9 @@ fn read_workspace(
     let from_ms = crate::time::midnight_now_ms(now);
     let root = crate::person::status_line::resolved_root(&dir.to_string_lossy());
     let deadline = Instant::now() + budget;
-    let summary_request = crate::protocol::Request::new(
-        "read",
-        langspan_core::Command::StateSummary {
-            root: Some(root.clone()),
-            from_ms,
-        },
-    );
-    let response = crate::ipc::client::call_until(state, &summary_request, deadline).ok()?;
-    let langspan_core::Outcome::StateSummary { summary, .. } = response.outcome else {
+    let crate::person::status_line::Answer::Summary(summary, _, passed) =
+        crate::person::status_line::ask_for_output(state, &dir, from_ms, deadline, false)
+    else {
         return None;
     };
     let dashboard_request =
@@ -201,7 +238,7 @@ fn read_workspace(
     let reply = crate::ipc::client::call_until(state, &dashboard_request, deadline).ok()?;
     match reply.outcome {
         langspan_core::Outcome::Dashboard { dashboard } => {
-            Some(snapshot(&root, summary, &dashboard))
+            Some((root, (summary, passed), dashboard))
         }
         _ => None,
     }
@@ -432,7 +469,6 @@ fn note_for(
 mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyModifiers};
-    use ratatui::{Terminal, backend::TestBackend};
 
     fn press_enter() -> KeyEvent {
         KeyEvent::new(KeyCode::Enter, KeyModifiers::empty())
@@ -446,24 +482,29 @@ mod tests {
     }
 
     fn card(session: &Session) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-        terminal.draw(|frame| session.render(frame)).unwrap();
-        let buffer = terminal.backend().buffer();
-        (0..24)
-            .map(|y| {
-                let row: String = (0..80).map(|x| buffer[(x, y)].symbol()).collect();
-                row.trim_end().to_owned()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        crate::tui::shell::text(&session.live_lines(80), 80).join("\n")
+    }
+
+    fn printed(session: &mut Session) -> String {
+        crate::tui::shell::text(&session.scrollback(80), 80).join("\n")
     }
 
     fn status(name: &str, connected: bool, ready: bool) -> String {
         format!(
-            "{name:<15}{} Connected  {} Ready",
+            "{name} {} connected · {} ready",
             if connected { "✓" } else { "○" },
             if ready { "✓" } else { "○" }
         )
+    }
+
+    fn tick_until_printed(session: &mut Session, text: &str) -> String {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut shown = String::new();
+        while !shown.contains(text) && Instant::now() < deadline {
+            session.tick();
+            shown.push_str(&printed(session));
+        }
+        shown
     }
 
     fn write_grok_hooks(home: &std::path::Path) {
@@ -528,16 +569,12 @@ mod tests {
             session.tick();
         }
         let shown = card(&session);
-        assert!(shown.contains("Starting background sync"), "{shown}");
+        assert!(shown.contains("⏺ Connecting Codex"), "{shown}");
         assert!(shown.contains(&status("Codex", true, false)), "{shown}");
         gate.send(()).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while !card(&session).contains("Setup complete") && Instant::now() < deadline {
-            session.tick();
-        }
-        let shown = card(&session);
-        assert!(shown.contains(&status("Codex", true, true)), "{shown}");
-        assert!(shown.contains("✓ 1 tool connected"), "{shown}");
+        let shown = tick_until_printed(&mut session, "⏺ Connected Codex");
+        assert!(shown.contains("⏺ Connected Codex"), "{shown}");
+        assert!(!card(&session).contains("Connecting"), "{shown}");
     }
 
     fn press(code: KeyCode) -> KeyEvent {
@@ -567,23 +604,18 @@ mod tests {
     fn esc_during_connect_keeps_the_install_on_screen_until_it_finishes() {
         let mut session = Session::open(None, [false, true, false, false, false], false);
         let gate = gated_install(&mut session);
-        let shown = card(&session);
-        assert!(!shown.contains("Esc skip setup"), "{shown}");
         assert!(matches!(session.key(press(KeyCode::Esc)), Effect::Stay));
         session.tick();
         let shown = card(&session);
-        assert!(shown.contains("Starting background sync"), "{shown}");
+        assert!(shown.contains("⏺ Connecting Codex"), "{shown}");
         gate.send(()).unwrap();
-        let shown = tick_until(&mut session, "Setup complete");
-        assert!(shown.contains(&status("Codex", true, true)), "{shown}");
+        let shown = tick_until_printed(&mut session, "⏺ Connected Codex");
+        assert!(shown.contains("⏺ Connected Codex"), "{shown}");
     }
 
     #[test]
     fn quit_during_connect_waits_for_the_install_to_finish() {
-        for quit in [
-            press(KeyCode::Char('q')),
-            KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
-        ] {
+        for quit in [KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)] {
             let mut session = Session::open(None, [false, true, false, false, false], false);
             let gate = gated_install(&mut session);
             assert!(matches!(session.key(quit), Effect::Stay));
@@ -608,7 +640,7 @@ mod tests {
             let _ = progress.send(Progress::Failed("Background sync did not start.".into()));
         });
         let shown = tick_until(&mut session, "Background sync did not start.");
-        assert!(shown.contains("Found your AI tools"), "{shown}");
+        assert!(shown.contains("Connect them?"), "{shown}");
         assert!(matches!(session.key(press_enter()), Effect::Install));
         let (gate, wait) = std::sync::mpsc::channel::<()>();
         let (sent, saved) = std::sync::mpsc::channel::<()>();
@@ -624,10 +656,10 @@ mod tests {
         session.tick();
         let shown = card(&session);
         assert!(shown.contains(&status("Codex", true, false)), "{shown}");
-        assert!(!shown.contains("Setup complete"), "{shown}");
+        assert!(!printed(&mut session).contains("⏺ Connected"), "{shown}");
         assert!(matches!(session.key(press_enter()), Effect::Stay));
         let shown = card(&session);
-        assert!(shown.contains("Starting background sync"), "{shown}");
+        assert!(shown.contains("⏺ Connecting Codex"), "{shown}");
         gate.send(()).unwrap();
         let shown = tick_until(&mut session, "Background sync stopped.");
         assert!(shown.contains("Background sync stopped."), "{shown}");
@@ -657,17 +689,16 @@ mod tests {
         let missing = evidence(&home, &state, &[2], true, None);
         assert_eq!(missing, vec![(2, 0)]);
         session.installed(&missing, note_for(&missing, &[2], None, &home, None));
-        let shown = card(&session);
-        assert!(
-            shown.contains(&status("Grok Build", false, false)),
-            "{shown}"
-        );
-        assert!(!shown.contains("✓ Connected"), "{shown}");
+        let shown = printed(&mut session);
+        assert!(shown.contains("⏺ Nothing was connected"), "{shown}");
+        assert!(!shown.contains("⏺ Connected"), "{shown}");
         assert!(shown.contains("Grok Build was not saved."), "{shown}");
 
         write_grok_hooks(&home.home);
         let saved = evidence(&home, &state, &[2], false, None);
         assert_eq!(saved, vec![(2, 1)]);
+        let mut session = Session::open(None, [false, false, true, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
         session.installed(
             &saved,
             note_for(
@@ -678,16 +709,12 @@ mod tests {
                 None,
             ),
         );
-        let shown = card(&session);
+        let shown = printed(&mut session);
+        assert!(shown.contains("⏺ Connected Grok Build"), "{shown}");
         assert!(
-            shown.contains(&status("Grok Build", true, false)),
+            shown.contains("Background sync is turned off, so these tools are not ready."),
             "{shown}"
         );
-        assert!(
-            !shown.contains(&status("Grok Build", true, true)),
-            "{shown}"
-        );
-        assert!(!shown.contains("✓ 1 tool connected"), "{shown}");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -702,32 +729,56 @@ mod tests {
         let missing = evidence(&home, &state, &chosen, true, None);
         assert_eq!(missing, vec![(0, 0), (2, 0)]);
         session.installed(&missing, note_for(&missing, &chosen, None, &home, None));
-        let shown = card(&session);
-        assert!(
-            shown.contains(&status("Claude Code", false, false)),
-            "{shown}"
-        );
-        assert!(
-            shown.contains(&status("Grok Build", false, false)),
-            "{shown}"
-        );
-        assert!(!shown.contains("✓ Connected"), "{shown}");
+        let shown = printed(&mut session);
+        assert!(shown.contains("⏺ Nothing was connected"), "{shown}");
+        assert!(!shown.contains("⏺ Connected"), "{shown}");
         assert!(shown.contains("Claude Code was not saved."), "{shown}");
         assert!(shown.contains("Grok Build was not saved."), "{shown}");
 
         write_grok_hooks(&home.home);
         let grok_only = evidence(&home, &state, &chosen, true, None);
         assert_eq!(grok_only, vec![(0, 0), (2, 2)]);
+        let mut session = Session::open(None, [true, false, true, false, false], false);
+        assert!(matches!(session.key(press_enter()), Effect::Install));
         session.installed(&grok_only, note_for(&grok_only, &chosen, None, &home, None));
-        let shown = card(&session);
-        assert!(
-            shown.contains(&status("Claude Code", false, false)),
-            "{shown}"
-        );
-        assert!(shown.contains(&status("Grok Build", true, true)), "{shown}");
-        assert!(!shown.contains("✓ 2 tools connected"), "{shown}");
+        let shown = printed(&mut session);
+        assert!(shown.contains("⏺ Connected Grok Build"), "{shown}");
+        assert!(!shown.contains("Connected Claude Code"), "{shown}");
         assert!(shown.contains("Claude Code was not saved."), "{shown}");
         assert!(!shown.contains("Grok Build was not saved."), "{shown}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn inline_connect_writes_hooks_with_setup_defaults_and_usage_off() {
+        use crate::install::{
+            Presence, grok, is_user_managed_for, managed_hooks, parse_user_hook, read,
+        };
+        let base = scratch("defaults");
+        let home_dir = base.join("home");
+        std::fs::create_dir_all(home_dir.join(".codex")).unwrap();
+        let home = UserHome::new(Some(home_dir.clone())).unwrap();
+        let mut options = install_options(&home, &base.join("state"), &[1, 2]).unwrap();
+        user_install(true, &mut options, Mode::Apply).unwrap();
+        let codex = read(&home_dir.join(".codex/hooks.json")).unwrap().unwrap();
+        let codex = managed_hooks(&codex, |hook| is_user_managed_for(Vendor::Codex, hook));
+        assert!(!codex.is_empty());
+        let grok_file = read(&home_dir.join(".grok/hooks/langspan.json"))
+            .unwrap()
+            .unwrap();
+        let grok_hooks = managed_hooks(&grok_file, grok::managed);
+        assert!(!grok_hooks.is_empty());
+        let parsed = (codex
+            .iter()
+            .map(|hook| parse_user_hook(Vendor::Codex, hook)))
+        .chain(grok_hooks.iter().map(grok::registration));
+        for registration in parsed {
+            let registration = registration.expect("a LangSpan hook");
+            assert!(!registration.usage, "usage stays off by default");
+            assert!(registration.share_prompt, "matches the setup default");
+            assert!(!registration.outline_reads);
+            assert_eq!(registration.presence, Presence::default());
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -746,13 +797,10 @@ mod tests {
             &claude_saved,
             note_for(&claude_saved, &chosen, None, &home, None),
         );
-        let shown = card(&session);
+        let shown = printed(&mut session);
+        assert!(shown.contains("⏺ Connected Claude Code"), "{shown}");
         assert!(
-            shown.contains(&status("Claude Code", true, true)),
-            "{shown}"
-        );
-        assert!(
-            shown.contains(&status("Grok Build", false, false)),
+            !shown.contains("Connected Claude Code and Grok Build"),
             "{shown}"
         );
         assert_eq!(claude_saved, vec![(0, 2), (2, 0)]);
