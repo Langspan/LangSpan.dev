@@ -660,3 +660,73 @@ fn a_file_is_refused_once_per_teammate_change_and_the_next_write_goes_through() 
     assert_eq!(writes(CAROL, "carol-1", "c1\n"), "denied_stale");
     assert_eq!(writes(CAROL, "carol-2", "c2\n"), "admitted");
 }
+
+fn committed_and_started(f: &Fixture, sessions: &[&str]) {
+    let work = f.base.join("work");
+    support::git(&work, &["init", "--quiet"]);
+    support::git(&work, &["add", "."]);
+    support::git(&work, &["commit", "--quiet", "-m", "init"]);
+    for session in sessions {
+        let start = f.run(
+            "claude-code",
+            json!({"session_id": session, "cwd": work, "hook_event_name": "SessionStart",
+                   "source": "startup"}),
+        );
+        assert!(
+            !matches!(start.coverage.as_str(), "failed" | "unavailable"),
+            "{}",
+            start.detail
+        );
+    }
+}
+
+#[test]
+fn a_write_to_a_file_the_session_never_read_and_nobody_changed_is_admitted() {
+    let f = Fixture::new();
+    committed_and_started(&f, &[ALICE]);
+    let shell = f.run(
+        "claude-code",
+        json!({"session_id": ALICE, "cwd": f.base.join("work"), "hook_event_name": "PostToolUse",
+               "tool_name": "Bash", "tool_use_id": "alice-cat",
+               "tool_input": {"command": "cat a.txt"},
+               "tool_response": {"stdout": "hello\n", "stderr": "", "interrupted": false}}),
+    );
+    assert_ne!(shell.coverage, "read_recorded", "{}", shell.detail);
+    let first = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
+    assert_eq!(first.coverage, "admitted", "{}", first.detail);
+    assert!(first.reason.is_none(), "{:?}", first.reason);
+    let other = f.tool(ALICE, None, "PreToolUse", "Write", "alice-2", "b.txt");
+    assert_eq!(other.coverage, "admitted", "{}", other.detail);
+}
+
+#[test]
+fn a_write_to_an_unread_file_a_peer_changed_since_the_session_started_is_refused_naming_the_peer() {
+    const CAROL: &str = "00000000-0000-4000-8000-00000000000c";
+    let f = Fixture::new();
+    committed_and_started(&f, &[ALICE, CAROL]);
+    assert_eq!(f.codex_writes(BOB, "bob-1", "hi\n").coverage, "admitted");
+
+    let uncommitted = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
+    assert_eq!(uncommitted.coverage, "denied_stale", "{}", uncommitted.detail);
+    let reason = uncommitted.reason.unwrap();
+    assert!(reason.contains(&format!("codex.{BOB}")), "{reason}");
+    assert!(!reason.contains("no recorded version"), "{reason}");
+
+    support::git(&f.base.join("work"), &["commit", "--quiet", "-am", "bob"]);
+    let committed = f.claude(CAROL, "PreToolUse", "Write", "carol-1");
+    assert_eq!(committed.coverage, "denied_stale", "{}", committed.detail);
+    let reason = committed.reason.unwrap();
+    assert!(reason.contains(&format!("codex.{BOB}")), "{reason}");
+    assert_eq!(fs::read_to_string(f.file()).unwrap(), "hi\n");
+}
+
+#[test]
+fn a_write_to_an_unread_file_changed_outside_any_hook_since_the_session_started_is_refused() {
+    let f = Fixture::new();
+    committed_and_started(&f, &[ALICE]);
+    fs::write(f.file(), "changed behind everyone's back\n").unwrap();
+    let denied = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
+    assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
+    let other = f.tool(ALICE, None, "PreToolUse", "Write", "alice-2", "b.txt");
+    assert_eq!(other.coverage, "admitted", "{}", other.detail);
+}
