@@ -394,31 +394,21 @@ fn launchable_connected(connected: [bool; 5]) -> [bool; 5] {
 }
 
 fn validate_launch(agents: &[(usize, u8)]) -> Result<(), crate::Error> {
-    let mut total: usize = 0;
     for &(tool, count) in agents {
-        if count == 0 {
-            continue;
-        }
-        if !tool_can_launch(tool) {
+        if count > 0 && !tool_can_launch(tool) {
             let name = onboarding::TOOLS.get(tool).map_or("This tool", |t| t.0);
             return Err(format!(
                 "{name} cannot launch in a swarm yet. Lower its count to 0 or pick another tool."
             )
             .into());
         }
-        total += usize::from(count);
     }
-    if total == 0 {
-        return Err("Pick at least one agent to launch a swarm.".into());
+    let hosts = SwarmLaunch {
+        goal: String::new(),
+        agents: agents.to_vec(),
     }
-    if total > langspan_core::MAX_SWARM {
-        return Err(format!(
-            "Pick at most {} agents total to launch a swarm (currently {total}).",
-            langspan_core::MAX_SWARM
-        )
-        .into());
-    }
-    Ok(())
+    .hosts();
+    crate::swarm::launch::validate(&hosts)
 }
 
 impl SwarmLaunch {
@@ -430,74 +420,26 @@ impl SwarmLaunch {
             .collect()
     }
 
-    pub(crate) fn to_swarm_choice(&self) -> Option<crate::swarm::Choice> {
-        validate_launch(&self.agents).ok()?;
-        let mut expanded = self
-            .host_counts()
+    fn hosts(&self) -> Vec<(String, u8)> {
+        self.host_counts()
             .into_iter()
-            .flat_map(|(host, count)| std::iter::repeat_n(host.to_owned(), usize::from(count)));
-        let lead = expanded.next()?;
-        Some(crate::swarm::Choice {
-            lead,
-            with: expanded.collect(),
-        })
+            .map(|(host, count)| (host.to_owned(), count))
+            .collect()
     }
 
+    #[cfg(test)]
+    pub(crate) fn to_swarm_choice(&self) -> Option<crate::swarm::Choice> {
+        validate_launch(&self.agents).ok()?;
+        crate::swarm::launch::choice(&self.hosts()).ok()
+    }
+
+    #[cfg(test)]
     pub(crate) fn goal_message_request(
         &self,
         workspace_id: &str,
         swarm_id: &str,
     ) -> Option<crate::protocol::Request> {
-        let goal = self.goal.trim();
-        if goal.is_empty() {
-            return None;
-        }
-        let id = crate::ids::wire_id("swarm-goal", &[swarm_id, goal]);
-        let command = langspan_core::Command::SendMessage {
-            workspace_id: workspace_id.to_owned(),
-            from: None,
-            to: None,
-            text: goal.to_owned(),
-            paths: Vec::new(),
-            to_paths: Vec::new(),
-            to_symbol: None,
-            remote: false,
-            sender_source: None,
-            now: false,
-        };
-        Some(crate::protocol::Request::new(id, command))
-    }
-
-    pub(crate) fn launch(
-        &self,
-        state_dir: &Path,
-        workspace_id: &str,
-        root: &Path,
-        exe: &Path,
-        size: (u16, u16),
-    ) -> Result<crate::swarm::Launched, crate::Error> {
-        validate_launch(&self.agents)?;
-        let choice = self
-            .to_swarm_choice()
-            .ok_or("pick at least one agent to launch a swarm")?;
-        let launched = crate::swarm::start(&crate::swarm::StartRequest {
-            state_dir,
-            workspace_id,
-            root,
-            exe,
-            lead: &choice.lead,
-            with: &choice.with,
-            size,
-        })?;
-        let _ = crate::swarm::save_choice(state_dir, &choice);
-        if let Some(request) = self.goal_message_request(&launched.workspace_id, &launched.swarm_id)
-        {
-            let response = crate::ipc::client::call(state_dir, &request)?;
-            if let langspan_core::Outcome::Error { message, .. } = response.outcome {
-                return Err(format!("could not deliver swarm goal: {message}").into());
-            }
-        }
-        Ok(launched)
+        crate::swarm::launch::goal_request(&self.goal, workspace_id, swarm_id)
     }
 }
 
@@ -511,7 +453,8 @@ pub(crate) fn detect_hosts(home: &UserHome, state_dir: &Path) -> HostStatus {
                 *slot = report.present == Some(true);
             }
             if let Some(slot) = status.connected.get_mut(tool) {
-                *slot = report.user_install == detect::UserInstall::Current;
+                *slot = report.user_install == detect::UserInstall::Current
+                    || (tool == 0 && claude_plugin_enabled(home));
             }
         } else if tool == 2 {
             let dir = grok::home(&home.home, home.env_path("GROK_HOME"));
@@ -526,6 +469,18 @@ pub(crate) fn detect_hosts(home: &UserHome, state_dir: &Path) -> HostStatus {
         }
     }
     status
+}
+
+pub(crate) fn claude_plugin_enabled(home: &UserHome) -> bool {
+    crate::install::read(&home.files(crate::install::Vendor::ClaudeCode).hooks)
+        .ok()
+        .flatten()
+        .and_then(|settings| {
+            settings
+                .pointer("/enabledPlugins/langspan@langspan")
+                .and_then(serde_json::Value::as_bool)
+        })
+        == Some(true)
 }
 
 fn first_line(text: &str) -> String {
@@ -851,6 +806,10 @@ impl SetupRunner {
     }
 }
 
+const NO_LAUNCH_TARGET: &str =
+    "Could not start a swarm from here. Run langspan swarm start instead.";
+const LAUNCH_STOPPED: &str = "The swarm launch stopped before it finished.";
+
 enum LaunchOutcome {
     Done,
     Failed(String),
@@ -880,27 +839,26 @@ impl LaunchRunner {
 }
 
 fn run_real_launch(launch: &SwarmLaunch, target: &SetupTarget) -> Result<(), crate::Error> {
-    let config = match &target.launch_cwd {
-        Some(cwd) => crate::hook_workspace::resolve_swarm_workspace_at(&target.state_dir, cwd)?,
-        None => crate::hook_workspace::resolve_swarm_workspace(&target.state_dir)?,
-    };
+    validate_launch(&launch.agents)?;
+    let workspace =
+        crate::swarm::launch::workspace(&target.state_dir, target.launch_cwd.as_deref())?;
     if let Some(start) = &target.launch_start {
         return start(
             launch,
             &target.state_dir,
-            &config.workspace_id,
-            &config.root,
+            &workspace.workspace_id,
+            &workspace.root,
         );
     }
-    let exe = std::env::current_exe()?;
-    let size = crossterm::terminal::size().unwrap_or((80, 24));
-    launch.launch(
-        &target.state_dir,
-        &config.workspace_id,
-        &config.root,
-        &exe,
-        size,
-    )?;
+    crate::swarm::launch::start(&crate::swarm::launch::Launch {
+        state_dir: &target.state_dir,
+        workspace_id: &workspace.workspace_id,
+        root: &workspace.root,
+        exe: &std::env::current_exe()?,
+        size: crossterm::terminal::size().unwrap_or((80, 24)),
+        goal: &launch.goal,
+        hosts: &launch.hosts(),
+    })?;
     Ok(())
 }
 
@@ -912,6 +870,7 @@ pub struct Wiring {
     launcher: Option<SwarmLaunchFn>,
     pub(crate) launch_error: Option<String>,
     pub(crate) last_launch: Option<SwarmLaunch>,
+    launching: Option<new_swarm::NewSwarm>,
 }
 
 impl std::fmt::Debug for Wiring {
@@ -1279,35 +1238,45 @@ impl App {
         let Some(runner) = self.wiring.launch_runner.clone() else {
             return;
         };
-        let mut done = false;
-        if let Ok(rx) = runner.rx.lock() {
-            match rx.try_recv() {
-                Ok(LaunchOutcome::Done) => done = true,
-                Ok(LaunchOutcome::Failed(error)) => {
-                    self.wiring.launch_error = Some(error);
-                    done = true;
-                }
-                Err(mpsc::TryRecvError::Empty) => {}
-                Err(mpsc::TryRecvError::Disconnected) => done = true,
-            }
-        }
-        if done {
+        let outcome = match runner.rx.lock() {
+            Ok(rx) => match rx.try_recv() {
+                Ok(LaunchOutcome::Done) => Some(Ok(())),
+                Ok(LaunchOutcome::Failed(error)) => Some(Err(error)),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(LAUNCH_STOPPED.into())),
+            },
+            Err(_) => Some(Err(LAUNCH_STOPPED.into())),
+        };
+        if let Some(outcome) = outcome {
             self.wiring.launch_runner = None;
+            self.finish_launch(outcome);
         }
     }
 
     fn submit_launch(&mut self, launch: SwarmLaunch) {
         self.wiring.last_launch = Some(launch.clone());
         if let Some(launcher) = self.wiring.launcher.clone() {
-            if let Err(error) = launcher(&launch) {
-                self.wiring.launch_error = Some(first_line(&error.to_string()));
-            }
+            let result = launcher(&launch).map_err(|error| first_line(&error.to_string()));
+            self.finish_launch(result);
             return;
         }
-        if let Some(target) = self.wiring.setup_target.clone() {
-            match LaunchRunner::spawn(launch, target) {
-                Ok(runner) => self.wiring.launch_runner = Some(runner),
-                Err(error) => self.wiring.launch_error = Some(first_line(&error.to_string())),
+        let Some(target) = self.wiring.setup_target.clone() else {
+            self.finish_launch(Err(NO_LAUNCH_TARGET.into()));
+            return;
+        };
+        match LaunchRunner::spawn(launch, target) {
+            Ok(runner) => self.wiring.launch_runner = Some(runner),
+            Err(error) => self.finish_launch(Err(first_line(&error.to_string()))),
+        }
+    }
+
+    fn finish_launch(&mut self, outcome: Result<(), String>) {
+        let dialog = self.wiring.launching.take();
+        match outcome {
+            Ok(()) => self.layout = 0,
+            Err(error) => {
+                self.new_swarm = dialog;
+                self.wiring.launch_error = Some(error);
             }
         }
     }
@@ -1376,8 +1345,13 @@ impl App {
                     self.wiring.launch_error = Some(first_line(&error.to_string()));
                     return;
                 }
+                if self.wiring.launch_runner.is_some() {
+                    self.wiring.launch_error =
+                        Some("A swarm is still starting. Wait a moment, then try again.".into());
+                    return;
+                }
                 self.wiring.launch_error = None;
-                self.new_swarm = None;
+                self.wiring.launching = self.new_swarm.take();
                 self.submit_launch(SwarmLaunch { goal, agents });
             }
         }

@@ -58,7 +58,8 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
     let initial = first_workspace(state);
     let mut freshness = Freshness::new(initial.is_some(), Instant::now(), STALE_AFTER);
-    let mut session = Session::open(initial, detected(home, state), agents_ready(home, state));
+    let mut session = Session::open(initial, detected(home, state), agents_ready(home, state))
+        .with_home(home, state);
     let (_screen, mut terminal) = open_screen()?;
     let interval = Duration::from_millis(if session.app.motion.animate { 80 } else { 200 });
     let mut next_refresh = Instant::now() + interval;
@@ -226,15 +227,7 @@ fn read_workspace(
 }
 
 fn claude_plugin(home: &UserHome) -> bool {
-    crate::install::read(&home.files(Vendor::ClaudeCode).hooks)
-        .ok()
-        .flatten()
-        .and_then(|settings| {
-            settings
-                .pointer("/enabledPlugins/langspan@langspan")
-                .and_then(serde_json::Value::as_bool)
-        })
-        == Some(true)
+    crate::tui::model::claude_plugin_enabled(home)
 }
 
 fn connected(host: Vendor, report: &detect::HostReport, claude_plugin: bool) -> bool {

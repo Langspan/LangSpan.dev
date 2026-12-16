@@ -96,7 +96,10 @@ fn typing_q_in_the_goal_does_not_quit_the_session() {
         Session::open(None, [false, true, false, false, false], true).with_home(&home, &state_dir);
     press(&mut session, KeyCode::Char('n'));
     for ch in "quick fix".chars() {
-        assert!(matches!(press(&mut session, KeyCode::Char(ch)), Effect::Stay));
+        assert!(matches!(
+            press(&mut session, KeyCode::Char(ch)),
+            Effect::Stay
+        ));
     }
     assert_eq!(
         session.app.new_swarm.as_ref().expect("dialog open").goal,
@@ -116,7 +119,10 @@ fn enter_without_a_launch_target_keeps_the_dialog_and_says_why() {
     }
     assert!(!app.handle_key(KeyCode::Enter));
 
-    let dialog = app.new_swarm.as_ref().expect("Enter must not close silently");
+    let dialog = app
+        .new_swarm
+        .as_ref()
+        .expect("Enter must not close silently");
     assert_eq!(dialog.goal, "Fix flaky tests");
     let error = app.launch_error().expect("launch error shown").to_owned();
     let shown = screen(&app);

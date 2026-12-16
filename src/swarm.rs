@@ -176,6 +176,8 @@ pub fn stop_selected(
     }
 }
 
+pub mod launch;
+
 #[cfg(unix)]
 pub(crate) mod inferred;
 #[cfg(unix)]

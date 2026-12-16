@@ -28,10 +28,12 @@ impl Session {
     }
 
     pub(crate) fn with_home(
-        self,
-        _home: &crate::install::user_install::detect::UserHome,
-        _state_dir: &std::path::Path,
+        mut self,
+        home: &crate::install::user_install::detect::UserHome,
+        state_dir: &std::path::Path,
     ) -> Self {
+        self.app.connected = super::model::detect_hosts(home, state_dir).connected;
+        self.app.wiring.setup_target = Some(super::model::SetupTarget::for_home(home, state_dir));
         self
     }
 
@@ -70,7 +72,7 @@ impl Session {
     }
 
     pub(crate) fn key(&mut self, key: KeyEvent) -> Effect {
-        if key.code == KeyCode::Char('q')
+        if (key.code == KeyCode::Char('q') && self.app.new_swarm.is_none())
             || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
         {
             return Effect::Quit;

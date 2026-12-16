@@ -148,10 +148,12 @@ fn typing_q_and_nav_keys_in_new_swarm_goal_does_not_quit_or_switch() {
 
 #[test]
 fn launch_closes_dialog_and_hands_goal_and_counts_to_swarm_launcher() {
-    let mut app = App::default().with_hosts(HostStatus {
-        detected: [true, true, false, false, false],
-        connected: [true, true, false, false, false],
-    });
+    let mut app = App::default()
+        .with_hosts(HostStatus {
+            detected: [true, true, false, false, false],
+            connected: [true, true, false, false, false],
+        })
+        .with_launcher(std::sync::Arc::new(|_| Ok(())));
     assert!(app.onboarding.is_none());
 
     assert!(!app.handle_key(KeyCode::Char('n')));
