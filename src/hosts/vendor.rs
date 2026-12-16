@@ -58,8 +58,10 @@ const HERMES: HostRow = HostRow {
     display_name: "Hermes",
     hooks: Hooks::PerProfile,
 };
-const GROK_BUILD: HostRow = HostRow {
-    id: "grok",
+pub(crate) const GROK_BUILD: &str = "grok";
+
+const GROK: HostRow = HostRow {
+    id: GROK_BUILD,
     display_name: "Grok Build",
     hooks: Hooks::Native,
 };
@@ -67,7 +69,7 @@ const GROK_BUILD: HostRow = HostRow {
 /// Every tool LangSpan names: one row per `Vendor`, then Grok Build, whose
 /// native hooks install with `--hosts claude-code` (#1505). Hermes hooks are
 /// per profile (ADR 0053), so it stays out of `Vendor::ALL`.
-pub const HOST_TABLE: [HostRow; 6] = [CLAUDE_CODE, CODEX, CURSOR, ANTIGRAVITY, HERMES, GROK_BUILD];
+pub const HOST_TABLE: [HostRow; 6] = [CLAUDE_CODE, CODEX, CURSOR, ANTIGRAVITY, HERMES, GROK];
 
 pub fn display_name(id: &str) -> Option<&'static str> {
     HOST_TABLE

@@ -190,15 +190,15 @@ unknown until re-observed.
 The daemon polls up to 64 bindings per one-second maintenance pass, rotating
 through larger sets. Unchanged non-exited results are coalesced for 15 seconds;
 an unchanged exited incarnation needs no repeated event. This is scheduling
-behavior, not a freshness SLA. Liveness never re-registers a session, renews,
-releases or grants a lease. The one exception is the verified resume above:
-the daemon, not the client's claim, establishes that the old process exited,
-and only then do that session's own old leases end. Other sessions' leases
-are untouched. A client built with this command talking to an older daemon
+behavior, not a freshness SLA. Probes never renew or grant a lease. When a PID and start token
+previously observed alive exits, the daemon completes that session's active
+leases and records its end. The witness survives inconclusive probes and
+daemon restarts. If a verified resume arrives before the exit poll, the
+resume invalidates the old leases. A client built with this command talking to an older daemon
 records no liveness on a resume ([ADR 0037](0037-protocol-capabilities.md),
 `session_resume`). Linux reads `/proc`; macOS reads the kernel's
 process table through `/bin/ps` ([ADR 0025](0025-distribution-lifecycle-and-store-beyond-the-first-release.md),
-row J12); other platforms report unknown or unsupported. A recent hook run
+row J12). Both platforms discover host ancestors. Windows probes the creation time and exit status of an explicitly attached PID. A recent hook run
 also keeps a session current where no process is bound (row J12).
 
 ### Bounded, passive Git observations
