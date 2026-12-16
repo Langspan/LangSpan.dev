@@ -28,7 +28,7 @@ fn read_snapshot(state_dir: &Path) -> Result<langspan_core::Dashboard, crate::Er
     }
 }
 
-fn feed_page(after: u64, events: &[langspan_core::RecordedEvent]) -> DashboardEvents {
+pub(crate) fn feed_page(after: u64, events: &[langspan_core::RecordedEvent]) -> DashboardEvents {
     use serde_json::Value;
     let rows = events.iter().map(|recorded| {
         let value = serde_json::to_value(&recorded.event).unwrap_or_default();

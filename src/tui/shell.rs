@@ -91,7 +91,7 @@ pub(super) fn truncate_end(text: &str, limit: usize) -> String {
     }
 }
 
-fn truncate_start(text: &str, limit: usize) -> String {
+pub(super) fn truncate_start(text: &str, limit: usize) -> String {
     match limit {
         _ if width(text) <= limit => text.into(),
         0 => String::new(),

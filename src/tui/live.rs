@@ -65,23 +65,7 @@ pub(crate) fn snapshot(
         .filter_map(|t| t.holder_session.as_deref())
         .collect();
     let active_leases = workspace_leases(dashboard, &ours);
-    let mut ws_proofs: HashMap<&str, Vec<(String, bool)>> = HashMap::new();
-    let mut ws_receipt: HashMap<&str, String> = HashMap::new();
-    for check in &dashboard.checks {
-        if !ours.contains(check.workspace_id.as_str()) {
-            continue;
-        }
-        ws_proofs
-            .entry(check.workspace_id.as_str())
-            .or_default()
-            .push((
-                check.name.clone(),
-                matches!(check.result, CheckResult::Passed { .. }),
-            ));
-        ws_receipt
-            .entry(check.workspace_id.as_str())
-            .or_insert_with(|| short_oid(&check.tree_oid));
-    }
+    let (ws_proofs, ws_receipt) = workspace_checks(dashboard, &ours);
 
     let mut workers = Vec::new();
     let mut index_by_session: HashMap<&str, usize> = HashMap::new();
@@ -99,16 +83,27 @@ pub(crate) fn snapshot(
             .get(sid)
             .map(Vec::as_slice)
             .unwrap_or_default();
+        let collision = dashboard.collisions.items.iter().find(|item| {
+            item.workspace_id == agent.workspace_id
+                && item.state == CollisionState::Open
+                && item.sessions.first().is_some_and(|id| id == sid)
+                && item.kind != CollisionKind::Conflict
+                && !matches!(agent.state, AgentState::Ended | AgentState::Exited)
+        });
         let file = leased
             .first()
             .copied()
             .or_else(|| agent.editing.first().map(String::as_str))
             .or_else(|| agent.recent.first().map(|r| r.path.as_str()))
             .unwrap_or("");
+        let deferred_landing = dashboard
+            .denials
+            .as_ref()
+            .is_some_and(|d| d.deferred_landings.contains(sid));
         let (state, stage) = worker_state(
             agent.state,
             human.contains(sid),
-            queued.contains(sid),
+            queued.contains(sid) || deferred_landing,
             holding_turn.contains(sid),
             !file.is_empty(),
         );
@@ -131,11 +126,9 @@ pub(crate) fn snapshot(
             .cloned()
             .unwrap_or_default();
         let receipt = ws_receipt.get(agent.workspace_id.as_str()).cloned();
-        let name = if agent.session.is_empty() {
-            sid.to_owned()
-        } else {
-            agent.session.clone()
-        };
+        let name = member_name(dashboard, sid)
+            .unwrap_or_else(|| host_name(&agent.host))
+            .to_owned();
         let idx = workers.len();
         index_by_session.insert(sid, idx);
         workers.push(Worker {
@@ -174,6 +167,8 @@ pub(crate) fn snapshot(
                 receipt,
                 live: true,
                 refusal: None,
+                deferred_landing,
+                collision: collision.and_then(|c| Some((c.kind, c.paths.first()?.clone()))),
                 leases: leased.iter().map(|path| (*path).to_owned()).collect(),
                 pane: session_pane(dashboard, sid),
             },
@@ -189,6 +184,43 @@ pub(crate) fn snapshot(
         &mut workers,
     );
     (summary, workers)
+}
+
+type Proofs<'a> = HashMap<&'a str, Vec<(String, bool)>>;
+
+fn workspace_checks<'a>(
+    dashboard: &'a Dashboard,
+    ours: &BTreeSet<&str>,
+) -> (Proofs<'a>, HashMap<&'a str, String>) {
+    let mut proofs: Proofs<'a> = HashMap::new();
+    let mut receipts: HashMap<&str, String> = HashMap::new();
+    for check in &dashboard.checks {
+        if !ours.contains(check.workspace_id.as_str()) {
+            continue;
+        }
+        proofs
+            .entry(check.workspace_id.as_str())
+            .or_default()
+            .push((
+                check.name.clone(),
+                matches!(check.result, CheckResult::Passed { .. }),
+            ));
+        receipts
+            .entry(check.workspace_id.as_str())
+            .or_insert_with(|| short_oid(&check.tree_oid));
+    }
+    (proofs, receipts)
+}
+
+fn member_name<'a>(dashboard: &'a Dashboard, sid: &str) -> Option<&'a str> {
+    (dashboard.swarms.iter())
+        .flat_map(|view| &view.swarm.members)
+        .find(|m| m.reservation.session_id == sid)
+        .map(|m| m.reservation.name.as_str())
+}
+
+pub(crate) fn host_name(host: &str) -> &str {
+    TOOLS.get(harness_of(host)).map_or(host, |tool| tool.0)
 }
 
 fn session_pane(dashboard: &Dashboard, sid: &str) -> Option<(String, String)> {
@@ -276,17 +308,10 @@ fn attach_conflict_waits(
         {
             continue;
         }
-        for path in &item.paths {
-            let Some(holder) = item
-                .sessions
-                .iter()
-                .find(|sid| holds_path(active_leases, sid.as_str(), path.as_str()))
-            else {
-                continue;
-            };
-            for waiter in &item.sessions {
-                if waiter != holder {
-                    candidates.push((waiter.as_str(), holder.as_str(), path.as_str()));
+        if let Some((waiter, holders)) = item.sessions.split_first() {
+            for holder in holders {
+                for path in &item.paths {
+                    candidates.push((waiter, holder, path));
                 }
             }
         }
@@ -640,6 +665,21 @@ mod tests {
     }
 
     #[test]
+    fn a_grok_swarm_member_uses_its_roster_name_with_claude_compatible_hooks() {
+        let mut dash = empty_dashboard();
+        dash.agents
+            .push(agent("claude-code", "abc12345", AgentState::Active, vec![]));
+        dash.swarms.push(serde_json::from_value(serde_json::json!({
+            "swarm_id": "crew", "workspace_id": "w1", "stopped": false,
+            "started": {"generation": 1, "at_ms": 0},
+            "members": [{"name": "grok-2", "host": "claude-code",
+                         "session_id": "claude-code.abc12345", "lead": false, "state": "joined"}]
+        })).unwrap());
+        let (_, workers) = snapshot("/tmp/repo", StateSummary::default(), &dash);
+        assert_eq!(workers[0].display_name(), "grok-2");
+    }
+
+    #[test]
     fn snapshot_projects_contested_root_and_clears_after_release() {
         let mut dash = empty_dashboard();
         dash.agents = vec![
@@ -659,6 +699,7 @@ mod tests {
             base_unknown: false,
         }];
         dash.denials = Some(Denials {
+            deferred_landings: Default::default(),
             conflicts: vec![DenialRow {
                 session_id: "codex.bbbbbbbb".into(),
                 paths: vec!["src/lib.rs".into()],

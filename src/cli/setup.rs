@@ -1258,7 +1258,8 @@ fn next_steps() {
 
 /// How to work, after `install --apply` and before setup's last line: one
 /// checkout is the default, worktrees the alternative (ADR 0046).
-const ONE_CHECKOUT: &str = "Run your agents in one checkout: LangSpan refuses their overlapping edits, and each commits only its own lines with `langspan commit --mine`. A worktree per agent works too; LangSpan then briefs each about the others' work.";
+const ONE_CHECKOUT: &str =
+    "Run your agents in one checkout: LangSpan refuses their overlapping edits.";
 
 /// Writes the login service file, unless it changed from `planned` since
 /// the plan was shown, and starts it, then waits up to five seconds for the

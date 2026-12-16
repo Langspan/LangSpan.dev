@@ -91,6 +91,14 @@ impl Store {
         .0)
     }
 
+    pub(super) fn deferred_landings(&self) -> BTreeSet<String> {
+        self.connection
+            .path()
+            .and_then(|db| std::path::Path::new(db).parent())
+            .map(|directory| super::land_queue::deferred_sessions(directory, &self.state))
+            .unwrap_or_default()
+    }
+
     pub(super) fn paused(&self, now_ms: u64) -> StoreResult<BTreeSet<String>> {
         let semantic = self.refused_receipts("semantic_conflict", i64::from(DENIAL_WINDOW), -1)?;
         let mut conflicts = self.refused_receipts("conflict", i64::from(DENIAL_WINDOW), -1)?;
@@ -110,7 +118,7 @@ impl Store {
                 });
             }
         }
-        let (_, paused) = dashboard_denials(
+        let (_, mut paused) = dashboard_denials(
             &self.state,
             &self.semantic_claims,
             now_ms,
@@ -119,6 +127,7 @@ impl Store {
             semantic,
             &self.lease_grants()?,
         );
+        paused.extend(self.deferred_landings());
         Ok(paused)
     }
 

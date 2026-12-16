@@ -29,7 +29,12 @@ pub(crate) struct Session {
     asked: Vec<String>,
     promised: Option<String>,
     noticed: Option<String>,
+    log: Vec<Item>,
+    waiting: slash::Waiting,
+    columns: u16,
 }
+
+const LOGGED: usize = 200;
 
 fn waits(workers: &[super::model::Worker], session: &str) -> bool {
     (workers.iter())
@@ -86,6 +91,9 @@ impl Session {
             asked: Vec::new(),
             promised: None,
             noticed: None,
+            log: Vec::new(),
+            waiting: Vec::new(),
+            columns: 80,
         };
         session.observe();
         session
@@ -268,14 +276,17 @@ impl Session {
 
     pub(crate) fn feed(&mut self, events: &[DashboardEvent]) {
         let workers = &self.app.data().workers;
-        let items: Vec<Item> = events
-            .iter()
-            .filter_map(|event| slash::event_item(event, workers))
-            .collect();
-        self.items.extend(items);
+        for event in events {
+            self.log.extend(slash::event_item(event, workers));
+            self.items
+                .extend(slash::story_item(event, workers, &mut self.waiting));
+        }
+        let over = self.log.len().saturating_sub(LOGGED);
+        self.log.drain(..over);
     }
 
     pub(crate) fn scrollback(&mut self, columns: u16) -> Vec<Line<'static>> {
+        self.columns = columns;
         let palette = self.app.palette;
         std::mem::take(&mut self.items)
             .iter()
@@ -440,11 +451,7 @@ impl Session {
             return;
         };
         let worker = &workers[at];
-        let (session, pane, hold) = (
-            worker.session.clone(),
-            worker.live.pane.clone(),
-            worker.state == State::Hold,
-        );
+        let (pane, hold) = (worker.live.pane.clone(), worker.state == State::Hold);
         let label = shell::labels(workers).swap_remove(at);
         match (pane, self.opener.clone()) {
             (Some((swarm, pane)), Some(open)) if hold => {
@@ -455,9 +462,7 @@ impl Session {
             _ => {
                 self.items
                     .push(Item::new(Tone::Echo, format!("/why {label}")));
-                if let Slash::Run(args) = slash::why(session) {
-                    self.spawn(args);
-                }
+                (self.items).push(slash::why(at, workers, self.columns));
             }
         }
     }
@@ -465,7 +470,13 @@ impl Session {
     fn submit(&mut self) {
         let input = std::mem::take(&mut self.input);
         self.help = false;
-        let Some(slash) = slash::parse(&input, &self.app.data().workers) else {
+        if input.trim() == "/log" {
+            self.items.push(Item::new(Tone::Echo, "/log"));
+            self.items.extend(self.log.iter().cloned());
+            return;
+        }
+        let workers = &self.app.data().workers;
+        let Some(slash) = slash::parse(&input, workers, self.columns) else {
             return;
         };
         if input.trim().starts_with('/') {
