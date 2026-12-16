@@ -798,6 +798,18 @@ class DriverUnitTests(Temporary):
             self.assertEqual([t["accepted"] for t in verdict["tasks"]], [i in applied for i in range(2)], verdict)
             self.assertEqual(code, 0 if len(applied) == 2 else 1)
 
+        labels.write_text(text.replace("How an item is shown", "Torn text"))
+        code, verdict = self.oracle(plan, checkout)
+        self.assertEqual(verdict["fixture_tests"], "passed")
+        self.assertTrue(all(task["accepted"] for task in verdict["tasks"]))
+        self.assertEqual(code, 1)
+        self.assertTrue(any(tasks.LABELS in reason for reason in verdict["semantic_conflicts"]))
+        shutil.copytree(checkout, self.root / "trunk")
+        labels.write_text(text)
+        code, verdict = self.oracle(dict(plan, isolation="shared", work=str(self.root)), checkout)
+        self.assertEqual(code, 1)
+        self.assertTrue(any(reason.startswith("shared checkout: ") for reason in verdict["semantic_conflicts"]))
+
     def oracle(self, plan, checkout):
         plan_path = self.root / "plan.json"
         plan_path.write_text(json.dumps(plan))
