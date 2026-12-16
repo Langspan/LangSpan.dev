@@ -7,14 +7,45 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+fn create_private_dir() -> PathBuf {
+    use std::collections::hash_map::RandomState;
+    use std::hash::BuildHasher;
+    let base = std::env::temp_dir();
+    let pid = std::process::id();
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    for attempt in 0_u32..1024 {
+        let nonce = RandomState::new().hash_one((pid, attempt));
+        let candidate = base.join(format!("ls-fuzz-hook-{pid}-{nonce:016x}"));
+        match builder.create(&candidate) {
+            Ok(()) => return candidate,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("create fuzz workspace: {error}"),
+        }
+    }
+    panic!("could not create a fresh fuzz workspace");
+}
+
+fn write_new(path: PathBuf, bytes: &[u8]) {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .unwrap();
+    file.write_all(bytes).unwrap();
+}
+
 fn root() -> &'static PathBuf {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
-        let root = std::env::temp_dir().join(format!("ls-fuzz-hook-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let root = std::fs::canonicalize(&root).unwrap();
-        std::fs::write(root.join("not-a-dir"), b"blocked").unwrap();
-        std::fs::write(root.join("a.txt"), b"hello\n").unwrap();
+        let root = std::fs::canonicalize(create_private_dir()).unwrap();
+        write_new(root.join("not-a-dir"), b"blocked");
+        write_new(root.join("a.txt"), b"hello\n");
         root
     })
 }

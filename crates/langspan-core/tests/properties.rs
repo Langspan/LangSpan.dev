@@ -836,22 +836,52 @@ struct Granted {
     lease_id: String,
     session: usize,
     paths: Vec<String>,
+    granted_at_ms: u64,
+    ttl_ms: u64,
     deadline_ms: u64,
     ended: bool,
 }
 
 struct Clock {
     run: Run,
+    raw_ms: u64,
+    monotonic_ms: u64,
     granted: Vec<Granted>,
     registered: [u64; 3],
 }
 
 impl Clock {
-    fn decide(&mut self, command: Command) -> Result<Decision, TestCaseError> {
-        let now = self.run.now_ms;
+    fn new(start_ms: u64) -> Result<Self, TestCaseError> {
+        let mut run = Run::new(Check::OneHolder)?;
+        run.now_ms = start_ms;
+        Ok(Self {
+            run,
+            raw_ms: start_ms,
+            monotonic_ms: start_ms,
+            granted: Vec::new(),
+            registered: [1; 3],
+        })
+    }
+
+    fn expire_elapsed(&mut self) {
         for lease in &mut self.granted {
-            lease.ended |= lease.deadline_ms <= now;
+            let elapsed = self.monotonic_ms.saturating_sub(lease.granted_at_ms);
+            lease.ended |= elapsed >= lease.ttl_ms;
         }
+    }
+
+    fn shift(&mut self, ms: i64) {
+        self.raw_ms = self.raw_ms.saturating_add_signed(ms);
+        if ms > 0 {
+            self.monotonic_ms = self.monotonic_ms.saturating_add(ms.unsigned_abs());
+        }
+        self.run.now_ms = self.monotonic_ms;
+        self.expire_elapsed();
+    }
+
+    fn decide(&mut self, command: Command) -> Result<Decision, TestCaseError> {
+        self.run.now_ms = self.monotonic_ms;
+        self.expire_elapsed();
         self.run.decide(command)?;
         match &self.run.last {
             Some((.., decision)) => Ok(decision.clone()),
@@ -876,8 +906,8 @@ impl Clock {
         session: usize,
         paths: Vec<String>,
         ttl_ms: u64,
-    ) -> Result<(), TestCaseError> {
-        let now = self.run.now_ms;
+    ) -> Result<Decision, TestCaseError> {
+        let now = self.monotonic_ms;
         let decision = self.decide(Command::Admit {
             session_id: SESSIONS[session].0.into(),
             paths: paths.clone(),
@@ -902,13 +932,16 @@ impl Clock {
                 );
                 prop_assert!(
                     others.is_empty(),
-                    "granted {lease:?} at {now} over live {others:?}"
+                    "granted {lease:?} at {now} (raw {}) over live {others:?}",
+                    self.raw_ms
                 );
                 prop_assert_eq!(lease.expires_at_ms, now + ttl_ms);
                 self.granted.push(Granted {
                     lease_id: lease.lease_id.clone(),
                     session,
                     paths,
+                    granted_at_ms: now,
+                    ttl_ms,
                     deadline_ms: now + ttl_ms,
                     ended: false,
                 });
@@ -924,8 +957,9 @@ impl Clock {
                     !named.is_empty()
                         && others.iter().all(|id| named.contains(id))
                         && named.iter().all(|id| live.contains(id)),
-                    "the refusal at {} names {:?}; live holders {:?}, of other sessions {:?}",
+                    "the refusal at {} (raw {}) names {:?}; live holders {:?}, of other sessions {:?}",
                     now,
+                    self.raw_ms,
                     named,
                     live,
                     others
@@ -936,16 +970,19 @@ impl Clock {
                 "a current session with no live holder was refused at {now}: {other:?}"
             ),
         }
-        Ok(())
+        Ok(decision)
     }
 
     fn step(&mut self, jump: &Jump) -> Result<(), TestCaseError> {
-        match *jump {
+        let decided = match *jump {
             Jump::Admit {
                 session,
                 paths,
                 ttl_ms,
-            } => self.admit(session, chosen(paths), ttl_ms)?,
+            } => {
+                self.admit(session, chosen(paths), ttl_ms)?;
+                true
+            }
             Jump::Complete { session, lease } => {
                 if self.granted.is_empty() {
                     return Ok(());
@@ -963,8 +1000,12 @@ impl Clock {
                     );
                     lease.ended = true;
                 }
+                true
             }
-            Jump::Shift { ms } => self.run.now_ms = self.run.now_ms.saturating_add_signed(ms),
+            Jump::Shift { ms } => {
+                self.shift(ms);
+                false
+            }
             Jump::Edge {
                 lease,
                 before,
@@ -976,20 +1017,30 @@ impl Clock {
                 }
                 let lease = &self.granted[lease % self.granted.len()];
                 let paths = lease.paths.clone();
-                self.run.now_ms = lease.deadline_ms - u64::from(before);
+                let target = lease.deadline_ms - u64::from(before);
+                if target >= self.monotonic_ms {
+                    let delta = target - self.monotonic_ms;
+                    self.monotonic_ms = target;
+                    self.raw_ms = self.raw_ms.saturating_add(delta);
+                    self.run.now_ms = self.monotonic_ms;
+                    self.expire_elapsed();
+                }
                 self.admit(session, paths, ttl_ms)?;
+                true
             }
             Jump::Boot => {
                 self.run.step(&Step::Boot)?;
                 for lease in &mut self.granted {
                     lease.ended = true;
                 }
+                true
             }
             Jump::Register { session } => {
                 self.decide(register(session))?;
                 self.registered[session] = self.run.state.generation();
+                true
             }
-        }
+        };
         self.run.one_holder()?;
         let generation = self.run.state.generation();
         let mut active: Vec<(&str, u64)> = self
@@ -997,7 +1048,11 @@ impl Clock {
             .state
             .leases()
             .values()
-            .filter(|lease| lease.status == LeaseStatus::Active && lease.generation == generation)
+            .filter(|lease| {
+                lease.status == LeaseStatus::Active
+                    && lease.generation == generation
+                    && (decided || lease.expires_at_ms > self.monotonic_ms)
+            })
             .map(|lease| (lease.lease_id.as_str(), lease.expires_at_ms))
             .collect();
         active.sort_unstable();
@@ -1011,8 +1066,9 @@ impl Clock {
         prop_assert_eq!(
             active,
             live,
-            "active leases differ from their deadlines at {}",
-            self.run.now_ms
+            "active leases differ from monotonic deadlines at {} (raw {})",
+            self.monotonic_ms,
+            self.raw_ms
         );
         Ok(())
     }
@@ -1060,13 +1116,119 @@ proptest! {
 
     #[test]
     fn leases_follow_their_deadlines_when_the_clock_jumps_either_way(jumps in jumps()) {
-        let mut clock = Clock {
-            run: Run::new(Check::OneHolder)?,
-            granted: Vec::new(),
-            registered: [1; 3],
-        };
+        let mut clock = Clock::new(1_000)?;
         for jump in &jumps {
             clock.step(jump)?;
+        }
+    }
+
+    #[test]
+    fn raw_backward_timestamps_preserve_safety_and_never_expire_or_revive_early(jumps in jumps()) {
+        let mut run = Run::new(Check::OneHolder)?;
+        let mut registered = [1_u64; 3];
+        let mut ended_ids: Vec<String> = Vec::new();
+        for jump in &jumps {
+            match *jump {
+                Jump::Admit {
+                    session,
+                    paths,
+                    ttl_ms,
+                } => {
+                    let before_active: Vec<(String, u64)> = run
+                        .state
+                        .leases()
+                        .values()
+                        .filter(|lease| {
+                            lease.status == LeaseStatus::Active
+                                && lease.generation == run.state.generation()
+                        })
+                        .map(|lease| (lease.lease_id.clone(), lease.expires_at_ms))
+                        .collect();
+                    let now = run.now_ms;
+                    let paths = chosen(paths);
+                    run.decide(Command::Admit {
+                        session_id: SESSIONS[session].0.into(),
+                        paths,
+                        ttl_ms,
+                    })?;
+                    let current = registered[session] == run.state.generation();
+                    if let Some((.., decision)) = &run.last
+                        && let Outcome::Admitted { lease } = &decision.outcome
+                    {
+                        prop_assert!(
+                            current,
+                            "a stale session was granted {lease:?} under raw clock {now}"
+                        );
+                    }
+                    for (id, deadline) in before_active {
+                        if now < deadline {
+                            let lease = &run.state.leases()[&id];
+                            prop_assert_eq!(
+                                &lease.status,
+                                &LeaseStatus::Active,
+                                "lease {} expired early at {} before deadline {}",
+                                id,
+                                now,
+                                deadline
+                            );
+                        }
+                    }
+                }
+                Jump::Complete { session, lease } => {
+                    if run.granted.is_empty() {
+                        continue;
+                    }
+                    let id = run.granted[lease % run.granted.len()].clone();
+                    run.decide(Command::Complete {
+                        session_id: SESSIONS[session].0.into(),
+                        lease_id: id,
+                    })?;
+                }
+                Jump::Shift { ms } => {
+                    run.now_ms = run.now_ms.saturating_add_signed(ms);
+                }
+                Jump::Edge {
+                    lease,
+                    before,
+                    session,
+                    ttl_ms,
+                } => {
+                    if run.granted.is_empty() {
+                        continue;
+                    }
+                    let id = &run.granted[lease % run.granted.len()];
+                    let (paths, deadline) = {
+                        let existing = &run.state.leases()[id];
+                        (existing.paths.clone(), existing.expires_at_ms)
+                    };
+                    run.now_ms = deadline.saturating_sub(u64::from(before));
+                    run.decide(Command::Admit {
+                        session_id: SESSIONS[session].0.into(),
+                        paths,
+                        ttl_ms,
+                    })?;
+                }
+                Jump::Boot => run.step(&Step::Boot)?,
+                Jump::Register { session } => {
+                    run.decide(register(session))?;
+                    registered[session] = run.state.generation();
+                }
+            }
+            for id in &ended_ids {
+                prop_assert_ne!(
+                    &run.state.leases()[id].status,
+                    &LeaseStatus::Active,
+                    "ended lease {} became active again at raw clock {}",
+                    id,
+                    run.now_ms
+                );
+            }
+            for lease in run.state.leases().values() {
+                if lease.status != LeaseStatus::Active && !ended_ids.contains(&lease.lease_id) {
+                    ended_ids.push(lease.lease_id.clone());
+                }
+            }
+            run.one_holder()?;
         }
     }
 
@@ -1097,6 +1259,57 @@ proptest! {
     fn a_reserved_number_is_never_handed_out_twice(steps in steps()) {
         run(Check::Reservations, &steps)?;
     }
+}
+
+#[test]
+fn a_backward_jump_after_crossing_a_deadline_does_not_keep_the_lease_blocking() {
+    let mut clock = Clock::new(100).unwrap();
+    let first = clock.admit(0, vec!["src/a.rs".into()], 10).unwrap();
+    let Outcome::Admitted { lease: first_lease } = first.outcome else {
+        panic!("expected first lease to be admitted: {first:?}");
+    };
+    assert_eq!(first_lease.expires_at_ms, 110);
+    clock.step(&Jump::Shift { ms: 11 }).unwrap();
+    clock.step(&Jump::Shift { ms: -12 }).unwrap();
+    assert_eq!(clock.raw_ms, 99);
+    assert_eq!(clock.monotonic_ms, 111);
+    let second = clock.admit(1, vec!["src/a.rs".into()], 10).unwrap();
+    let Outcome::Admitted {
+        lease: second_lease,
+    } = second.outcome
+    else {
+        panic!("expected second session admitted after monotonic 111 crossed 110: {second:?}");
+    };
+    assert_eq!(second_lease.expires_at_ms, 121);
+    assert_eq!(
+        clock.run.state.leases()[&first_lease.lease_id].status,
+        LeaseStatus::Expired
+    );
+
+    let mut backward = Clock::new(100).unwrap();
+    let held = backward.admit(0, vec!["src/b.rs".into()], 10).unwrap();
+    let Outcome::Admitted { lease: held_lease } = held.outcome else {
+        panic!("expected initial lease to be admitted: {held:?}");
+    };
+    backward.step(&Jump::Shift { ms: -50 }).unwrap();
+    assert_eq!(backward.raw_ms, 50);
+    let blocked = backward.admit(1, vec!["src/b.rs".into()], 10).unwrap();
+    assert!(matches!(blocked.outcome, Outcome::Conflict { .. }));
+    backward.step(&Jump::Shift { ms: 9 }).unwrap();
+    assert_eq!(backward.raw_ms, 59);
+    let still_blocked = backward.admit(1, vec!["src/b.rs".into()], 10).unwrap();
+    assert!(matches!(still_blocked.outcome, Outcome::Conflict { .. }));
+    backward.step(&Jump::Shift { ms: 1 }).unwrap();
+    assert_eq!(backward.raw_ms, 60);
+    let after_ttl = backward.admit(1, vec!["src/b.rs".into()], 10).unwrap();
+    let Outcome::Admitted { lease: next_lease } = after_ttl.outcome else {
+        panic!("expected second session admitted at exact elapsed TTL: {after_ttl:?}");
+    };
+    assert_eq!(next_lease.expires_at_ms, 120);
+    assert_eq!(
+        backward.run.state.leases()[&held_lease.lease_id].status,
+        LeaseStatus::Expired
+    );
 }
 
 /// Property 8, every case up to a bound for one counter: a reservation is

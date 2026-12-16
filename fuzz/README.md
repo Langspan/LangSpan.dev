@@ -29,7 +29,7 @@ mkdir -p target/fuzz-corpus/socket_frame
 cargo +nightly fuzz run socket_frame target/fuzz-corpus/socket_frame fuzz/corpus/socket_frame -- -max_total_time=60
 ```
 
-`bash scripts/fuzz-local.sh [SECONDS] [TARGET...]` runs every target, or
+`sh scripts/check.sh fuzz [SECONDS] [TARGET...]` runs every target, or
 the named ones, for longer (ten minutes each by default) on scratch copies of
 their seeds. The bounded property tests in `tests/properties/` cover the same
 parsers inside the normal test run.

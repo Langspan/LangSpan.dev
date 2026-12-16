@@ -1,5 +1,7 @@
 mod format;
 mod plan;
+#[cfg(test)]
+mod properties;
 
 pub(crate) use format::{
     OWNER_ONLY_SUMMARY, SUBSCRIPTIONS_FULL_SUMMARY, bound_reply, budget_exceeded, encode_line,
