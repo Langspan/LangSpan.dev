@@ -1139,7 +1139,7 @@ pub fn setup(options: &mut BTreeMap<String, String>, json: bool) -> Result<u8, c
     let state_dir = std::path::absolute(home.state_dir(options.get("--state-dir").cloned()))?;
     if !options.contains_key("--hosts") {
         let hosts = found_hosts(&home, &state_dir)?;
-        if hosts.is_empty() {
+        if hosts.is_empty() && options.get("--grok").is_none_or(|grok| grok != "yes") {
             return Err(no_host(&home));
         }
         options.insert(

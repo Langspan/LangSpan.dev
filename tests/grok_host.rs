@@ -724,7 +724,7 @@ fn setup_with_grok_build_alone_installs_its_status_line() {
     let h = Home::with_grok();
     fs::remove_dir_all(h.home.join(".claude")).unwrap();
     let path = h.home.join(CONFIG);
-    let plan = h.cli(&["setup", "--grok", "yes"]);
+    let plan = h.cli(&["setup", "--grok", "yes", "--verbose"]);
     assert!(plan.contains("[ui.status_line]"), "{plan}");
     assert!(!path.exists(), "{plan}");
     h.cli(&["setup", "--grok", "yes", "--yes"]);
