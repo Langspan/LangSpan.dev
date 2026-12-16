@@ -1,6 +1,6 @@
 ⏺ Needs you
   ⎿  oak is waiting for your OK
-  ⎿  Open oak to answer it · /why oak shows why
+  ⎿  Answer it in oak's own window · /why oak shows why
 
    ● ash core/clock.rs  ◐ elm waiting  ◐ fir waiting  ◐ ivy waiting  +8 more
 ╭──────────────────────────────────────────────────────────────────────────────╮

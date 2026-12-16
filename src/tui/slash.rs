@@ -56,21 +56,25 @@ pub(crate) fn parse(input: &str, workers: &[Worker]) -> Option<Slash> {
         "swarm" => Slash::Swarm(rest.to_owned()),
         "why" if rest.is_empty() => usage("Usage: /why <agent>"),
         "why" => match find(rest, workers) {
-            Some(session) => Slash::Run(vec![
-                "brief".to_owned(),
-                session,
-                "--request-id".to_owned(),
-                format!(
-                    "tui-why-{}-{}-{}",
-                    std::process::id(),
-                    crate::time::clock::now_ms(),
-                    ASKED.fetch_add(1, Ordering::Relaxed)
-                ),
-            ]),
+            Some(session) => why(session),
             None => usage(&format!("No agent named {rest}")),
         },
         _ => usage(&format!("Unknown command /{name} · {FREE_TEXT}")),
     })
+}
+
+pub(crate) fn why(session: String) -> Slash {
+    Slash::Run(vec![
+        "brief".to_owned(),
+        session,
+        "--request-id".to_owned(),
+        format!(
+            "tui-why-{}-{}-{}",
+            std::process::id(),
+            crate::time::clock::now_ms(),
+            ASKED.fetch_add(1, Ordering::Relaxed)
+        ),
+    ])
 }
 
 pub(crate) fn child(state_dir: PathBuf) -> Run {
@@ -173,10 +177,43 @@ pub(crate) fn event_item(event: &DashboardEvent, workers: &[Worker]) -> Option<I
     Some(item)
 }
 
-pub(crate) fn needs_you(label: &str) -> Item {
+pub(crate) type Open = Arc<dyn Fn(&str, &str) -> Item + Send + Sync>;
+
+pub(crate) fn focus(state_dir: PathBuf) -> Open {
+    Arc::new(move |swarm, pane| {
+        match crate::swarm::control(&state_dir, swarm).and_then(|c| c.focus(pane)) {
+            Ok(true) => Item::new(Tone::Good, "Opened its pane"),
+            Ok(false) => Item::new(Tone::Warn, "Its pane is not tagged for this swarm"),
+            Err(error) => Item::new(Tone::Bad, "Could not open its pane").detail(error.to_string()),
+        }
+    })
+}
+
+pub(crate) fn needs_you(label: &str, pane: bool) -> Item {
+    let how = match pane {
+        true => format!("↑ then Enter opens {label}"),
+        false => format!("Answer it in {label}'s own window"),
+    };
     Item::new(Tone::Alert, "Needs you")
         .detail(format!("{label} is waiting for your OK"))
-        .detail(format!(
-            "Open {label} to answer it · /why {label} shows why"
-        ))
+        .detail(format!("{how} · /why {label} shows why"))
+}
+
+pub(crate) fn choices(input: &str, workers: &[Worker]) -> Vec<(String, &'static str)> {
+    if let Some(rest) = input.strip_prefix("/why ") {
+        let wanted = rest.trim_start().to_lowercase();
+        return labels(workers)
+            .into_iter()
+            .filter(|label| label.to_lowercase().starts_with(&wanted))
+            .map(|label| (format!("/why {label}"), ""))
+            .collect();
+    }
+    if !input.starts_with('/') || input.contains(' ') {
+        return Vec::new();
+    }
+    super::shell::COMMANDS
+        .iter()
+        .filter(|(name, _)| name.starts_with(input))
+        .map(|(name, what)| ((*name).to_owned(), *what))
+        .collect()
 }

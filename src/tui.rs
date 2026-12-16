@@ -9,7 +9,7 @@ pub(crate) mod slash;
 mod tests;
 
 pub use model::{App, Bucket, Fixture, Proof, Relation, State, Wait, Worker};
-pub use motion::{Motion, Palette};
+pub use motion::Palette;
 pub use onboarding::Onboarding;
 pub use shell::frame;
 

@@ -11,7 +11,7 @@ pub(crate) use super::model::SetupUpdate as Progress;
 use super::model::{App, SetupRunner, State};
 use super::onboarding::{Onboarding, Outcome, Phase, TOOLS, joined};
 use super::shell::{self, COMMANDS, Item, Tone, View};
-use super::slash::{self, Run, Slash};
+use super::slash::{self, Open, Run, Slash};
 
 pub(crate) struct Session {
     pub(crate) app: App,
@@ -25,8 +25,23 @@ pub(crate) struct Session {
     items: Vec<Item>,
     pending: Vec<mpsc::Receiver<Item>>,
     run: Option<Run>,
+    opener: Option<Open>,
+    pick: Option<Pick>,
     asked: BTreeSet<String>,
     noticed: Option<String>,
+}
+
+fn completed(name: &str) -> String {
+    match COMMANDS.iter().any(|(command, _)| *command == name) {
+        true => format!("{name} "),
+        false => name.to_owned(),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Pick {
+    Menu(usize),
+    Agent(usize),
 }
 
 impl Drop for Session {
@@ -61,6 +76,8 @@ impl Session {
             items: Vec::new(),
             pending: Vec::new(),
             run: None,
+            opener: None,
+            pick: None,
             asked: BTreeSet::new(),
             noticed: None,
         };
@@ -77,6 +94,11 @@ impl Session {
 
     pub(crate) fn with_runner(mut self, run: Run) -> Self {
         self.run = Some(run);
+        self
+    }
+
+    pub(crate) fn with_opener(mut self, open: Open) -> Self {
+        self.opener = Some(open);
         self
     }
 
@@ -103,6 +125,13 @@ impl Session {
                 Progress::Finished(steps, note) => {
                     self.app.refresh_hosts();
                     self.installed(&steps, note);
+                }
+                Progress::Failed(message) => {
+                    let item = self.attempt(Item::new(Tone::Bad, "Could not connect"));
+                    self.items.push(item.detail(message.clone()));
+                    if let Some(card) = self.card.as_mut() {
+                        card.apply(Progress::Failed(message));
+                    }
                 }
                 update => {
                     if let Some(card) = self.card.as_mut() {
@@ -183,7 +212,8 @@ impl Session {
             }
             holding.insert(worker.session.clone());
             if !self.asked.contains(&worker.session) {
-                self.items.push(slash::needs_you(&label));
+                self.items
+                    .push(slash::needs_you(&label, worker.live.pane.is_some()));
             }
         }
         self.asked = holding;
@@ -212,6 +242,14 @@ impl Session {
             input: &self.input,
             help: self.help,
             setup: self.card.as_ref().map(|card| (card, self.choosing)),
+            menu: match self.pick {
+                Some(Pick::Menu(at)) => Some(at),
+                _ => None,
+            },
+            agent: match self.pick {
+                Some(Pick::Agent(at)) => Some(at),
+                _ => None,
+            },
         };
         shell::live_lines(&view, columns)
     }
@@ -274,6 +312,25 @@ impl Session {
     }
 
     fn prompt_key(&mut self, code: KeyCode) {
+        let menu = slash::choices(&self.input, &self.app.data().workers);
+        let agents = self.app.data().workers.len();
+        let last = |n: usize| n.saturating_sub(1);
+        self.pick = match (code, self.pick) {
+            (KeyCode::Down, Some(Pick::Menu(at))) => Some(Pick::Menu((at + 1) % menu.len().max(1))),
+            (KeyCode::Down, None) if !menu.is_empty() => Some(Pick::Menu(0)),
+            (KeyCode::Up, Some(Pick::Menu(at))) => {
+                Some(Pick::Menu(at.checked_sub(1).unwrap_or(last(menu.len()))))
+            }
+            (KeyCode::Up, None) if !menu.is_empty() => Some(Pick::Menu(last(menu.len()))),
+            (KeyCode::Up, None) if self.input.is_empty() && agents > 0 => Some(Pick::Agent(0)),
+            (KeyCode::Right, Some(Pick::Agent(at))) => {
+                Some(Pick::Agent((at + 1).min(last(agents))))
+            }
+            (KeyCode::Left, Some(Pick::Agent(at))) => Some(Pick::Agent(at.saturating_sub(1))),
+            (KeyCode::Up, pick @ Some(Pick::Agent(_))) => pick,
+            (KeyCode::Tab | KeyCode::Enter, pick) => pick,
+            _ => None,
+        };
         match code {
             KeyCode::Char('?') if self.input.is_empty() => self.help = !self.help,
             KeyCode::Char(typed) => {
@@ -288,16 +345,56 @@ impl Session {
                 self.help = false;
             }
             KeyCode::Tab => {
-                if let Some((name, _)) = COMMANDS.iter().find(|(name, _)| {
-                    !self.input.is_empty()
-                        && !self.input.contains(' ')
-                        && name.starts_with(self.input.as_str())
-                }) {
-                    self.input = format!("{name} ");
+                let at = match self.pick.take() {
+                    Some(Pick::Menu(at)) => at,
+                    _ => 0,
+                };
+                if let Some((name, _)) = menu.get(at) {
+                    self.input = completed(name);
                 }
             }
-            KeyCode::Enter => self.submit(),
+            KeyCode::Enter => match self.pick.take() {
+                Some(Pick::Agent(at)) => self.inspect(at),
+                Some(Pick::Menu(at)) => match menu.get(at) {
+                    Some((name, _)) if matches!(name.as_str(), "/why" | "/swarm") => {
+                        self.input = completed(name);
+                    }
+                    Some((name, _)) => {
+                        self.input = name.clone();
+                        self.submit();
+                    }
+                    None => self.submit(),
+                },
+                None => self.submit(),
+            },
             _ => {}
+        }
+    }
+
+    fn inspect(&mut self, at: usize) {
+        let workers = &self.app.data().workers;
+        let Some(worker) = workers.get(at) else {
+            return;
+        };
+        let (session, pane, hold) = (
+            worker.session.clone(),
+            worker.live.pane.clone(),
+            worker.state == State::Hold,
+        );
+        let label = shell::labels(workers).swap_remove(at);
+        match (pane, self.opener.clone()) {
+            (Some((swarm, pane)), Some(open)) if hold => {
+                self.items
+                    .push(Item::new(Tone::Echo, format!("Open {label}")));
+                self.items.push(open(&swarm, &pane));
+            }
+            _ => {
+                self.items
+                    .push(Item::new(Tone::Echo, format!("/why {label}")));
+                if let Slash::Run(args) = slash::why(session) {
+                    self.spawn(args);
+                }
+            }
         }
     }
 
@@ -358,21 +455,25 @@ impl Session {
             .filter(|(_, step)| *step > 0)
             .filter_map(|(tool, _)| TOOLS.get(*tool).map(|t| t.0))
             .collect();
-        let mut item = match ready.is_empty() {
+        let mut item = self.attempt(match ready.is_empty() {
             true => Item::new(Tone::Bad, "Nothing was connected"),
             false => Item::new(Tone::Good, format!("Connected {}", joined(ready))),
-        };
-        for row in std::mem::take(&mut self.output) {
-            item = item.detail(row);
-        }
+        });
         if let Some(fault) = card.fault {
             item = item.detail(fault);
         }
         self.items.push(item);
     }
 
+    fn attempt(&mut self, item: Item) -> Item {
+        std::mem::take(&mut self.output)
+            .into_iter()
+            .fold(item, Item::detail)
+    }
+
     pub(crate) fn install_failed(&mut self, message: String) {
-        self.output.clear();
+        let item = self.attempt(Item::new(Tone::Bad, "Could not connect"));
+        self.items.push(item.detail(message.clone()));
         if let Some(card) = self.card.as_mut() {
             card.fail(message);
         }

@@ -13,6 +13,8 @@ pub(crate) fn render_buffer(app: &App, width: u16, height: u16) -> Buffer {
         input: "",
         help: false,
         setup: None,
+        menu: None,
+        agent: None,
     };
     let mut terminal =
         Terminal::new(TestBackend::new(width, height)).expect("create TestBackend terminal");

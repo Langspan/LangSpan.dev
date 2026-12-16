@@ -58,6 +58,8 @@ pub(crate) struct View<'a> {
     pub(crate) input: &'a str,
     pub(crate) help: bool,
     pub(crate) setup: Option<(&'a Onboarding, bool)>,
+    pub(crate) menu: Option<usize>,
+    pub(crate) agent: Option<usize>,
 }
 
 pub(super) fn width(text: &str) -> usize {
@@ -182,7 +184,7 @@ fn wrap(text: &str, room: usize) -> Vec<String> {
     rows
 }
 
-fn agents_line(app: &App, columns: u16) -> Line<'static> {
+fn agents_line(app: &App, columns: u16, picked: Option<usize>) -> Line<'static> {
     let workers = &app.data().workers;
     if workers.is_empty() {
         return Line::from("  No agents yet").dim();
@@ -211,7 +213,11 @@ fn agents_line(app: &App, columns: u16) -> Line<'static> {
         used += cost;
         spans.push(Span::raw("  "));
         spans.push(Span::styled(format!("{mark} "), app.palette.ink(color)));
-        spans.push(Span::raw(format!("{name} ")));
+        let name = Span::raw(format!("{name} "));
+        spans.push(match picked == Some(shown) {
+            true => name.reversed(),
+            false => name,
+        });
         spans.push(Span::raw(what).dim());
     }
     Line::from(spans)
@@ -269,23 +275,29 @@ fn status_line(app: &App, columns: u16) -> Line<'static> {
     ])
 }
 
-fn menu_lines(input: &str, help: bool, palette: Palette) -> Vec<Line<'static>> {
-    let typed = input.trim_end();
-    if !help && (!typed.starts_with('/') || typed.contains(' ')) {
-        return Vec::new();
-    }
-    let mut lines: Vec<Line> = COMMANDS
-        .iter()
-        .filter(|(name, _)| help || name.starts_with(typed))
-        .map(|(name, what)| {
+fn menu_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
+    let (help, room) = (view.help, usize::from(columns));
+    let shown = match help {
+        true => (COMMANDS.iter())
+            .map(|(name, what)| ((*name).to_owned(), *what))
+            .collect(),
+        false => super::slash::choices(view.input, &view.app.data().workers),
+    };
+    let mut lines: Vec<Line> = shown
+        .into_iter()
+        .enumerate()
+        .map(|(at, (name, what))| {
+            let mark = if view.menu == Some(at) { "❯" } else { " " };
+            let head = truncate_end(&format!("{mark} {name:<9}"), room);
+            let what = truncate_end(what, room.saturating_sub(width(&head)));
             Line::from(vec![
-                Span::styled(format!("  {name:<9}"), palette.accent()),
-                Span::raw(*what),
+                Span::styled(head, view.app.palette.accent()),
+                Span::raw(what),
             ])
         })
         .collect();
     if help {
-        lines.push(Line::from(format!("  {KEYS}")).dim());
+        lines.push(Line::from(truncate_end(&format!("  {KEYS}"), room)).dim());
     }
     lines
 }
@@ -373,10 +385,10 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
         lines.extend(setup_lines(setup, choosing, palette));
         lines.push(Line::default());
     }
-    lines.push(agents_line(view.app, columns));
+    lines.push(agents_line(view.app, columns, view.agent));
     lines.extend(prompt_lines(view, columns));
     lines.push(status_line(view.app, columns));
-    lines.extend(menu_lines(view.input, view.help, palette));
+    lines.extend(menu_lines(view, columns));
     lines
 }
 

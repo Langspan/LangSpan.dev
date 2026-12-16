@@ -1,11 +1,12 @@
 use std::io::{self, IsTerminal, Write};
-use std::path::Path;
-use std::sync::mpsc::Sender;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use crossterm::{cursor::Show, execute};
+use langspan_core::DashboardEvent;
 use ratatui::backend::CrosstermBackend;
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::{Terminal, TerminalOptions, Viewport};
@@ -14,7 +15,7 @@ use crate::install::Vendor;
 use crate::install::user_install::detect::{self, UserHome};
 use crate::tui::Worker;
 use crate::tui::launch::{Effect, Progress, Session};
-use crate::tui::live::{Freshness, snapshot};
+use crate::tui::live::{Freshness, scoped_events, snapshot};
 
 use super::{Mode, user_install};
 
@@ -54,12 +55,16 @@ pub(crate) fn open(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
 fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
     #[cfg(unix)]
     let signals = crate::cli::exit_signals::ExitSignals::install()?;
-    let initial = first_workspace(state);
+    let updates = watch(state.to_path_buf());
+    let initial = updates
+        .recv_timeout(Duration::from_secs(2))
+        .ok()
+        .and_then(|(live, _)| live);
     let mut freshness = Freshness::new(initial.is_some(), Instant::now(), STALE_AFTER);
     let mut session = Session::open(initial, detected(home, state), agents_ready(home, state))
         .with_home(home, state)
-        .with_runner(crate::tui::slash::child(state.to_path_buf()));
-    let mut after = crate::person::watch::head_seq(state).ok();
+        .with_runner(crate::tui::slash::child(state.to_path_buf()))
+        .with_opener(crate::tui::slash::focus(state.to_path_buf()));
     let (_screen, mut terminal) = open_screen()?;
     let interval = Duration::from_millis(200);
     let mut next_refresh = Instant::now() + interval;
@@ -91,24 +96,23 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
             if session.quit_ready() {
                 return Ok(0);
             }
-            match read_workspace(state, Duration::from_millis(200)) {
-                Some(live) => {
-                    freshness.record(true, Instant::now());
-                    session.set_live(Some(live));
-                }
-                None if !freshness.record(false, Instant::now()) => {
-                    session.set_live(None);
-                }
-                None => {}
-            }
-            match after {
-                Some(seq) => {
-                    if let Ok(page) = crate::dashboard::read_events(state, seq, 50) {
-                        after = Some(page.next);
-                        session.feed(&page.events);
+            let mut heard = false;
+            while let Ok((live, events)) = updates.try_recv() {
+                heard = true;
+                match live {
+                    Some(live) => {
+                        freshness.record(true, Instant::now());
+                        session.set_live(Some(live));
                     }
+                    None if !freshness.record(false, Instant::now()) => {
+                        session.set_live(None);
+                    }
+                    None => {}
                 }
-                None => after = crate::person::watch::head_seq(state).ok(),
+                session.feed(&events);
+            }
+            if !heard && !freshness.record(false, Instant::now()) {
+                session.set_live(None);
             }
             next_refresh = Instant::now() + interval;
         }
@@ -167,28 +171,48 @@ fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), cra
     Ok((screen, terminal))
 }
 
-fn first_workspace(state: &Path) -> Option<(langspan_core::StateSummary, Vec<Worker>)> {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < deadline {
-        if let Some(live) = read_workspace(state, Duration::from_millis(400)) {
-            return Some(live);
-        }
-        if cfg!(unix) && !state.join("daemon.sock").exists() {
-            return None;
-        }
-        let next = Instant::now() + Duration::from_millis(50);
-        if next >= deadline {
-            return None;
-        }
-        crate::process::bounded::wait_for_deadline(next);
-    }
-    None
+type Live = (langspan_core::StateSummary, Vec<Worker>);
+
+fn watch(state: PathBuf) -> Receiver<(Option<Live>, Vec<DashboardEvent>)> {
+    let (tx, rx) = mpsc::channel();
+    let _ = std::thread::Builder::new()
+        .name("langspan-tui-watch".into())
+        .spawn(move || {
+            let mut after = None;
+            loop {
+                let next = Instant::now() + Duration::from_millis(200);
+                let read = read_workspace(&state, Duration::from_millis(400));
+                let mut events = Vec::new();
+                if let Some((root, _, dashboard)) = &read {
+                    match after {
+                        Some(seq) => {
+                            if let Ok(page) = crate::dashboard::read_events(&state, seq, 50) {
+                                after = Some(page.next);
+                                events = scoped_events(root, dashboard, page.events);
+                            }
+                        }
+                        None => after = crate::person::watch::head_seq(&state).ok(),
+                    }
+                }
+                let live =
+                    read.map(|(root, summary, dashboard)| snapshot(&root, summary, &dashboard));
+                if tx.send((live, events)).is_err() {
+                    return;
+                }
+                crate::process::bounded::wait_for_deadline(next);
+            }
+        });
+    rx
 }
 
 fn read_workspace(
     state: &Path,
     budget: Duration,
-) -> Option<(langspan_core::StateSummary, Vec<Worker>)> {
+) -> Option<(
+    String,
+    langspan_core::StateSummary,
+    langspan_core::Dashboard,
+)> {
     if cfg!(unix) && !state.join("daemon.sock").exists() {
         return None;
     }
@@ -212,9 +236,7 @@ fn read_workspace(
         crate::protocol::Request::new("read", langspan_core::Command::Dashboard);
     let reply = crate::ipc::client::call_until(state, &dashboard_request, deadline).ok()?;
     match reply.outcome {
-        langspan_core::Outcome::Dashboard { dashboard } => {
-            Some(snapshot(&root, summary, &dashboard))
-        }
+        langspan_core::Outcome::Dashboard { dashboard } => Some((root, summary, dashboard)),
         _ => None,
     }
 }
@@ -259,22 +281,11 @@ fn apply_install(
     chosen: &[usize],
     progress: &Sender<Progress>,
 ) -> Result<InstallReport, crate::Error> {
-    let hosts = host_list(chosen);
-    let grok_on = chosen.contains(&2);
-    if hosts.is_empty() && !grok_on {
-        return Err("Pick at least one tool to connect.".into());
-    }
-    let mut options = std::collections::BTreeMap::new();
-    if home.explicit() {
-        options.insert("--home".to_owned(), home.home.display().to_string());
-    }
-    options.insert("--state-dir".to_owned(), state.display().to_string());
-    options.insert("--hosts".to_owned(), hosts);
-    options.insert(
-        "--grok".to_owned(),
-        if grok_on { "yes" } else { "no" }.to_owned(),
-    );
-    user_install(true, &mut options, Mode::Apply)?;
+    user_install(
+        true,
+        &mut install_options(home, state, chosen)?,
+        Mode::Apply,
+    )?;
     let root = std::env::current_dir().ok();
     let saved = evidence(home, state, chosen, false, root.as_deref());
     let _ = progress.send(Progress::Saved(
@@ -294,6 +305,29 @@ fn apply_install(
         root.as_deref(),
     );
     Ok(InstallReport { steps, note })
+}
+
+fn install_options(
+    home: &UserHome,
+    state: &Path,
+    chosen: &[usize],
+) -> Result<std::collections::BTreeMap<String, String>, crate::Error> {
+    let hosts = host_list(chosen);
+    let grok_on = chosen.contains(&2);
+    if hosts.is_empty() && !grok_on {
+        return Err("Pick at least one tool to connect.".into());
+    }
+    let mut options = std::collections::BTreeMap::new();
+    if home.explicit() {
+        options.insert("--home".to_owned(), home.home.display().to_string());
+    }
+    options.insert("--state-dir".to_owned(), state.display().to_string());
+    options.insert("--hosts".to_owned(), hosts);
+    options.insert(
+        "--grok".to_owned(),
+        if grok_on { "yes" } else { "no" }.to_owned(),
+    );
+    Ok(options)
 }
 
 fn host_list(chosen: &[usize]) -> String {
@@ -689,6 +723,39 @@ mod tests {
         assert!(!shown.contains("Connected Claude Code"), "{shown}");
         assert!(shown.contains("Claude Code was not saved."), "{shown}");
         assert!(!shown.contains("Grok Build was not saved."), "{shown}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn inline_connect_writes_hooks_with_setup_defaults_and_usage_off() {
+        use crate::install::{
+            Presence, grok, is_user_managed_for, managed_hooks, parse_user_hook, read,
+        };
+        let base = scratch("defaults");
+        let home_dir = base.join("home");
+        std::fs::create_dir_all(home_dir.join(".codex")).unwrap();
+        let home = UserHome::new(Some(home_dir.clone())).unwrap();
+        let mut options = install_options(&home, &base.join("state"), &[1, 2]).unwrap();
+        user_install(true, &mut options, Mode::Apply).unwrap();
+        let codex = read(&home_dir.join(".codex/hooks.json")).unwrap().unwrap();
+        let codex = managed_hooks(&codex, |hook| is_user_managed_for(Vendor::Codex, hook));
+        assert!(!codex.is_empty());
+        let grok_file = read(&home_dir.join(".grok/hooks/langspan.json"))
+            .unwrap()
+            .unwrap();
+        let grok_hooks = managed_hooks(&grok_file, grok::managed);
+        assert!(!grok_hooks.is_empty());
+        let parsed = (codex
+            .iter()
+            .map(|hook| parse_user_hook(Vendor::Codex, hook)))
+        .chain(grok_hooks.iter().map(grok::registration));
+        for registration in parsed {
+            let registration = registration.expect("a LangSpan hook");
+            assert!(!registration.usage, "usage stays off by default");
+            assert!(registration.share_prompt, "matches the setup default");
+            assert!(!registration.outline_reads);
+            assert_eq!(registration.presence, Presence::default());
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 

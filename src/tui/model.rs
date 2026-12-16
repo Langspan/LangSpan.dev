@@ -8,7 +8,7 @@ use ratatui::style::Color;
 
 use super::{
     fixtures,
-    motion::{Motion, Palette},
+    motion::Palette,
     onboarding,
     shell::{Item, Tone},
 };
@@ -101,6 +101,7 @@ pub(crate) struct LiveText {
     pub(crate) live: bool,
     pub(crate) refusal: Option<langspan_core::Outcome>,
     pub(crate) leases: Vec<String>,
+    pub(crate) pane: Option<(String, String)>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -549,7 +550,6 @@ impl std::fmt::Debug for Wiring {
 pub struct App {
     pub fixtures: Vec<Fixture>,
     pub fixture: usize,
-    pub motion: Motion,
     pub palette: Palette,
     pub summary: Option<StateSummary>,
     pub unavailable: bool,
@@ -563,7 +563,6 @@ impl Default for App {
         Self {
             fixtures: fixtures::all(),
             fixture: 2,
-            motion: Motion::frozen(),
             palette: Palette::color(),
             summary: None,
             unavailable: false,
@@ -575,9 +574,8 @@ impl Default for App {
 }
 
 impl App {
-    pub fn with_env(no_animation: Option<&str>, no_color: Option<&str>) -> Self {
+    pub fn with_env(no_color: Option<&str>) -> Self {
         Self {
-            motion: Motion::from_env_values(no_animation, no_color),
             palette: Palette::from_env_value(no_color),
             ..Self::default()
         }
@@ -595,9 +593,8 @@ impl App {
     }
 
     pub(crate) fn workspace_live(live: Option<(StateSummary, Vec<Worker>)>) -> Self {
-        let no_animation = std::env::var("LANGSPAN_NO_ANIMATION").ok();
         let no_color = std::env::var("NO_COLOR").ok();
-        let mut app = Self::with_env(no_animation.as_deref(), no_color.as_deref());
+        let mut app = Self::with_env(no_color.as_deref());
         app.fixtures = vec![fixtures::fixture("workspace", 0, 0, 0, Vec::new())];
         app.fixture = 0;
         app.set_live(live);
@@ -826,7 +823,6 @@ impl App {
     }
 
     pub fn on_tick(&mut self) {
-        self.motion.on_tick();
         self.poll_launch();
     }
 }

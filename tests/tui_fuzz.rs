@@ -35,7 +35,7 @@ proptest! {
         columns in 0u16..=160,
         rows in 0u16..=48,
     ) {
-        let mut app = App::with_env(None, None);
+        let mut app = App::with_env(None);
         app.fixture = fixture;
         app.unavailable = unavailable;
         let text = frame(&app, columns, rows);

@@ -262,7 +262,6 @@ fn inline_terminal(
     command
 }
 
-/// The inline terminal interface always draws its status line.
 const INTERFACE: &str = "? for shortcuts";
 const QUIT: &str = "\x03";
 

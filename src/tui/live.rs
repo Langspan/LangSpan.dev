@@ -175,6 +175,14 @@ pub(crate) fn snapshot(
                 live: true,
                 refusal: None,
                 leases: leased.iter().map(|path| (*path).to_owned()).collect(),
+                pane: dashboard.swarms.iter().find_map(|view| {
+                    let member =
+                        (view.swarm.members.iter()).find(|m| m.reservation.session_id == sid)?;
+                    Some((
+                        view.swarm.swarm_id.clone(),
+                        member.pane.as_ref()?.pane_id.clone(),
+                    ))
+                }),
             },
         });
     }
@@ -335,6 +343,23 @@ fn holds_path(active_leases: &HashMap<&str, Vec<&str>>, sid: &str, path: &str) -
     active_leases
         .get(sid)
         .is_some_and(|paths| paths.contains(&path))
+}
+
+pub(crate) fn scoped_events(
+    root: &str,
+    dashboard: &Dashboard,
+    rows: Vec<langspan_core::DashboardEvent>,
+) -> Vec<langspan_core::DashboardEvent> {
+    let ours = matching_workspaces(root, dashboard);
+    let places = crate::dashboard::places(dashboard, &rows);
+    let mut rows: Vec<_> = rows
+        .into_iter()
+        .zip(places)
+        .filter(|(_, place)| place.as_deref().is_some_and(|w| ours.contains(w)))
+        .map(|(row, _)| row)
+        .collect();
+    crate::dashboard::hide_snapshot_ignored(dashboard, &mut rows);
+    rows
 }
 
 fn matching_workspaces<'a>(root: &str, dashboard: &'a Dashboard) -> BTreeSet<&'a str> {
