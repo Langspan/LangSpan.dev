@@ -1,15 +1,6 @@
-use std::{
-    fs,
-    path::{Path, PathBuf},
-    process::Command,
-    time::Duration,
-};
+use std::{fs, path::PathBuf, process::Command, time::Duration};
 
-#[path = "support/scratch.rs"]
-mod scratch;
-
-#[path = "support/waits.rs"]
-mod waits;
+mod support;
 
 use langspan::tui::{App, fixtures, frame};
 
@@ -112,8 +103,8 @@ fn spawn_stand_in(
     post: Option<&str>,
     sed_fails: bool,
 ) -> (PathBuf, std::process::Child) {
-    use std::os::unix::{fs::PermissionsExt, process::CommandExt};
-    let base = scratch::scratch_dir(&format!("stand-in-{label}"));
+    use std::os::unix::process::CommandExt;
+    let base = support::scratch_dir(&format!("stand-in-{label}"));
     fs::create_dir_all(base.join("work/src")).unwrap();
     fs::create_dir_all(base.join(".claude")).unwrap();
     fs::create_dir_all(base.join("bin")).unwrap();
@@ -129,13 +120,9 @@ fn spawn_stand_in(
         None => serde_json::json!({ "hooks": { "PreToolUse": pre_hook } }),
     };
     fs::write(base.join(".claude/settings.json"), settings.to_string()).unwrap();
-    let executable = |path: &Path, text: &str| {
-        fs::write(path, text).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-    };
-    executable(&base.join("bin/langspan"), "#!/bin/sh\nexit 1\n");
+    support::write_prewarmed_executable(base.join("bin/langspan"), "#!/bin/sh\nexit 1\n");
     if sed_fails {
-        executable(&base.join("bin/sed"), "#!/bin/sh\nexit 1\n");
+        support::write_prewarmed_executable(base.join("bin/sed"), "#!/bin/sh\nexit 1\n");
     }
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut search = vec![base.join("bin")];
@@ -167,7 +154,7 @@ fn run_member(
     let (base, child) = spawn_stand_in(label, member, pre, post, sed_fails);
     let mut stop = Stop(Some(child));
     let attempt = base.join(format!("attempt-{member}"));
-    waits::wait_until(&format!("{label} finished the edit"), limit, || {
+    support::wait_until(&format!("{label} finished the edit"), limit, || {
         attempt.exists()
     });
     stop.done();
@@ -187,7 +174,7 @@ fn the_recordings_gate_passes_only_once_the_theme_is_dark() {
     };
     let land: serde_json::Value = serde_json::from_str(&printed(".langspan/land.json")).unwrap();
     let gate: Vec<String> = serde_json::from_value(land["gate"].clone()).unwrap();
-    let work = scratch::scratch_dir("story-gate");
+    let work = support::scratch_dir("story-gate");
     fs::create_dir_all(work.join("src")).unwrap();
     let passes = |css: &str| {
         fs::write(work.join("src/theme.css"), css).unwrap();
@@ -400,7 +387,7 @@ fn the_coordinator_down_frame_says_how_to_check_it() {
 
 #[test]
 fn every_slash_command_names_a_real_subcommand() {
-    let temp = scratch::scratch_dir("slash-argv");
+    let temp = support::scratch_dir("slash-argv");
     let home = temp.join("home");
     let state = temp.join("state");
     fs::create_dir_all(&home).unwrap();

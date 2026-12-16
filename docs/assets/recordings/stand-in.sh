@@ -1,8 +1,4 @@
 #!/bin/sh
-# A stand-in for Claude Code in the recorded swarm. It sends Claude Code's own
-# hook payloads through the hooks `langspan install` wrote, so every refusal,
-# check and landing on screen comes from the real coordinator. The lead adds
-# two workers; both reach for src/theme.css and the second one is held.
 if [ "${1:-}" = "--version" ]; then echo '2.1.337 (Claude Code)'; exit 0; fi
 session=""
 while [ $# -gt 0 ]; do

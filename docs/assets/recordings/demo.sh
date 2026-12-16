@@ -1,7 +1,3 @@
-# Sourced by story.tape: builds langspan, then makes a scratch home, a
-# repository with a local origin and a coordinator, all under one temp dir.
-# Bare `langspan` gets an explicit --home, so connecting never installs or
-# restarts the login user's coordinator service.
 set -u
 repo=$(git rev-parse --show-toplevel)
 cargo build --release --quiet --bin langspan --manifest-path "$repo/Cargo.toml"
