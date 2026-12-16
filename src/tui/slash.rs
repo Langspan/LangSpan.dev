@@ -190,9 +190,9 @@ pub(crate) fn focus(state_dir: PathBuf) -> Open {
     })
 }
 
-pub(crate) fn needs_you(label: &str, pane: bool, at: usize) -> Item {
+pub(crate) fn needs_you(label: &str, pane: bool) -> Item {
     let how = match pane {
-        true => format!("↑{} then Enter opens {label}", " →".repeat(at)),
+        true => format!("↑ then Enter opens {label}"),
         false => format!("Answer it in {label}'s own window"),
     };
     Item::new(Tone::Alert, "Needs you")

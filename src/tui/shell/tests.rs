@@ -559,7 +559,7 @@ fn enter_on_an_agent_that_needs_you_opens_that_agents_pane() {
     assert!(
         shown
             .iter()
-            .any(|row| row.contains("↑ → then Enter opens Codex · /why Codex shows why")),
+            .any(|row| row.contains("↑ then Enter opens Codex · /why Codex shows why")),
         "{shown:#?}"
     );
     for key in [KeyCode::Up, KeyCode::Right, KeyCode::Enter] {
@@ -571,7 +571,7 @@ fn enter_on_an_agent_that_needs_you_opens_that_agents_pane() {
         [("s1".to_owned(), "%2".to_owned())]
     );
     assert!(calls.lock().expect("calls").is_empty());
-    for key in [KeyCode::Up, KeyCode::Enter] {
+    for key in [KeyCode::Up, KeyCode::Left, KeyCode::Enter] {
         press(&mut session, key);
     }
     session.settle();
@@ -733,10 +733,12 @@ fn a_refresh_keeps_the_highlighted_why_choice_on_its_agent() {
 
 #[test]
 fn a_picked_agent_past_the_row_edge_stays_on_screen_at_sixty_columns() {
-    let mut app = App::default();
-    app.fixture = (fixtures::all().iter())
-        .position(|fixture| fixture.name == "steady-swarm")
-        .expect("steady-swarm");
+    let app = App {
+        fixture: (fixtures::all().iter())
+            .position(|fixture| fixture.name == "steady-swarm")
+            .expect("steady-swarm"),
+        ..App::default()
+    };
     let (mut session, calls) = recording_with(app);
     for key in [KeyCode::Up, KeyCode::Right, KeyCode::Right] {
         press(&mut session, key);

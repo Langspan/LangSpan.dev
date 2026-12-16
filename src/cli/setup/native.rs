@@ -49,7 +49,15 @@ fn within<T: Send + 'static>(
     let asked = crate::protocol::Request::new("read", langspan_core::Command::Version);
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
     crate::ipc::client::call_until(state, &asked, deadline).ok()?;
-    lookup(state)
+    let (sent, answer) = std::sync::mpsc::channel();
+    let state = state.to_owned();
+    std::thread::spawn(move || {
+        let _ = sent.send(lookup(&state));
+    });
+    answer
+        .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        .ok()
+        .flatten()
 }
 
 #[cfg(all(test, unix))]

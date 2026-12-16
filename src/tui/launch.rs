@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::sync::mpsc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -27,7 +26,7 @@ pub(crate) struct Session {
     run: Option<Run>,
     opener: Option<Open>,
     pick: Option<Pick>,
-    asked: BTreeSet<String>,
+    asked: Vec<String>,
     noticed: Option<String>,
 }
 
@@ -78,7 +77,7 @@ impl Session {
             run: None,
             opener: None,
             pick: None,
-            asked: BTreeSet::new(),
+            asked: Vec::new(),
             noticed: None,
         };
         session.observe();
@@ -191,8 +190,30 @@ impl Session {
         &mut self,
         live: Option<(langspan_core::StateSummary, Vec<super::model::Worker>)>,
     ) {
+        let kept = match self.pick {
+            Some(Pick::Menu(at)) => self.why_session(at),
+            _ => None,
+        };
         self.app.set_live(live);
+        if let Some(session) = kept {
+            self.pick = self.why_slot(&session).map(Pick::Menu);
+        }
         self.observe();
+    }
+
+    fn why_session(&self, at: usize) -> Option<String> {
+        let workers = &self.app.data().workers;
+        let (name, _) = slash::choices(&self.input, workers).into_iter().nth(at)?;
+        let label = name.strip_prefix("/why ")?;
+        let at = shell::labels(workers).iter().position(|l| l == label)?;
+        Some(workers[at].session.clone())
+    }
+
+    fn why_slot(&self, session: &str) -> Option<usize> {
+        let workers = &self.app.data().workers;
+        let at = workers.iter().position(|w| w.session == session)?;
+        let name = format!("/why {}", shell::labels(workers).swap_remove(at));
+        (slash::choices(&self.input, workers).iter()).position(|(shown, _)| *shown == name)
     }
 
     fn observe(&mut self) {
@@ -205,17 +226,22 @@ impl Session {
         }
         let workers = &self.app.data().workers;
         let labels = shell::labels(workers);
-        let mut holding = BTreeSet::new();
-        for (at, (worker, label)) in workers.iter().zip(labels).enumerate() {
+        let mut holding = Vec::new();
+        for (worker, label) in workers.iter().zip(labels) {
             if worker.state != State::Hold {
                 continue;
             }
-            holding.insert(worker.session.clone());
+            holding.push(worker.session.clone());
             if !self.asked.contains(&worker.session) {
                 self.items
-                    .push(slash::needs_you(&label, worker.live.pane.is_some(), at));
+                    .push(slash::needs_you(&label, worker.live.pane.is_some()));
             }
         }
+        holding.sort_by_key(|session| {
+            (self.asked.iter())
+                .position(|asked| asked == session)
+                .unwrap_or(usize::MAX)
+        });
         self.asked = holding;
     }
 
@@ -319,6 +345,11 @@ impl Session {
         let last = |n: usize| n.saturating_sub(1);
         let agent = |at: usize| workers.get(at).map(|w| Pick::Agent(w.session.clone()));
         let slot = |session: &str| workers.iter().position(|w| w.session == session);
+        let waiting = (self.asked.iter().rev())
+            .find(|session| {
+                (workers.iter()).any(|w| w.session == **session && w.live.pane.is_some())
+            })
+            .map(|session| Pick::Agent(session.clone()));
         self.pick = match (code, self.pick.take()) {
             (KeyCode::Down, Some(Pick::Menu(at))) => Some(Pick::Menu((at + 1) % menu.len().max(1))),
             (KeyCode::Down, None) if !menu.is_empty() => Some(Pick::Menu(0)),
@@ -326,7 +357,7 @@ impl Session {
                 Some(Pick::Menu(at.checked_sub(1).unwrap_or(last(menu.len()))))
             }
             (KeyCode::Up, None) if !menu.is_empty() => Some(Pick::Menu(last(menu.len()))),
-            (KeyCode::Up, None) if self.input.is_empty() => agent(0),
+            (KeyCode::Up, None) if self.input.is_empty() => waiting.or_else(|| agent(0)),
             (KeyCode::Right, Some(Pick::Agent(session))) => {
                 slot(&session).and_then(|at| agent((at + 1).min(last(workers.len()))))
             }

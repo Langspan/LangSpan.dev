@@ -190,9 +190,28 @@ fn agents_line(app: &App, columns: u16, picked: Option<usize>) -> Line<'static> 
         return Line::from("  No agents yet").dim();
     }
     let room = usize::from(columns).saturating_sub(2);
+    let want = picked.unwrap_or(0);
+    let start = (0..=want)
+        .find(|&start| agents_row(app, room, start, picked).1 > want)
+        .unwrap_or(want);
+    Line::from(agents_row(app, room, start, picked).0)
+}
+
+fn agents_row(
+    app: &App,
+    room: usize,
+    start: usize,
+    picked: Option<usize>,
+) -> (Vec<Span<'static>>, usize) {
+    let workers = &app.data().workers;
     let mut spans = vec![Span::raw(" ")];
     let mut used = 1;
-    for (shown, (worker, name)) in workers.iter().zip(labels(workers)).enumerate() {
+    if start > 0 {
+        let before = format!("  +{start} before");
+        used += width(&before);
+        spans.push(Span::raw(before).dim());
+    }
+    for (shown, (worker, name)) in (workers.iter().zip(labels(workers)).enumerate()).skip(start) {
         let (mark, word, color) = worker.state.mark();
         let what = match (worker.state, worker.display_file()) {
             (State::Moving, "") => "working".to_owned(),
@@ -208,7 +227,7 @@ fn agents_line(app: &App, columns: u16, picked: Option<usize>) -> Line<'static> 
         };
         if used + cost + more > room {
             spans.push(Span::raw(format!("  +{rest} more")).dim());
-            break;
+            return (spans, shown);
         }
         used += cost;
         spans.push(Span::raw("  "));
@@ -220,7 +239,7 @@ fn agents_line(app: &App, columns: u16, picked: Option<usize>) -> Line<'static> 
         });
         spans.push(Span::raw(what).dim());
     }
-    Line::from(spans)
+    (spans, workers.len())
 }
 
 fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
