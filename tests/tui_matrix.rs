@@ -6,40 +6,55 @@ mod scratch;
 use langspan::tui::{App, fixtures, frame};
 
 #[test]
-fn the_committed_recording_shows_one_wait_one_pause_then_both_resume() {
+fn the_committed_recording_drives_the_real_binary_through_the_story() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/assets/recordings");
     let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
     let tape = read("story.tape");
-    assert!(
-        tape.contains("Output docs/assets/recordings/story.gif"),
-        "{tape}"
-    );
-    assert!(
-        tape.contains("Set Columns 80") && tape.contains("Set Rows 24"),
-        "{tape}"
-    );
-    assert!(fs::metadata(dir.join("story.gif")).unwrap().len() > 0);
-    let playback = read("playback.sh");
+    for line in [
+        "Output docs/assets/recordings/story.gif",
+        "Set Columns 100",
+        "Set Rows 30",
+        "Type \"source docs/assets/recordings/demo.sh\"",
+    ] {
+        assert!(tape.lines().any(|l| l == line), "{line}\n{tape}");
+    }
     let beats = [
-        ("05-map-same-file-80x24.txt", "same file ──✗ [◐ Grok Build]"),
-        (
-            "06-map-breaking-change-80x24.txt",
-            "Breaking change prevented: Codex paused",
-        ),
-        (
-            "08-progress-resumed-80x24.txt",
-            "Both waiting tools resumed.",
-        ),
+        "Type \"langspan\"",
+        "Wait+Screen@20s /Connect them\\?/",
+        "Type \"1\"",
+        "Wait+Screen@30s /Connected Claude Code/",
+        "Type \"/swarm add dark mode\"",
+        "Wait+Screen@60s /write refused/",
+        "Up",
+        "Wait+Screen@60s /check recorded/",
+        "Wait+Screen@60s /landed/",
     ];
     let mut at = 0;
-    for (frame, beat) in beats {
-        let found = playback[at..]
-            .find(&format!("cat {frame}"))
-            .unwrap_or_else(|| panic!("{frame} out of order in playback.sh"));
-        at += found;
-        assert!(read(frame).contains(beat), "{frame}: {beat}");
+    for beat in beats {
+        at += tape[at..]
+            .find(beat)
+            .unwrap_or_else(|| panic!("{beat} missing or out of order\n{tape}"));
     }
-    assert!(read("08-progress-resumed-80x24.txt").contains("· 0 waiting"));
+    let demo = read("demo.sh");
+    assert!(demo.contains("--bin langspan"), "{demo}");
+    assert!(
+        demo.contains("command langspan --home \"$HOME\""),
+        "{demo}"
+    );
+    let stand_in = read("stand-in.sh");
+    assert!(stand_in.contains(".hooks[$e]"), "{stand_in}");
+    let names: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        names.iter().all(|name| !name.ends_with(".txt")
+            && !name.ends_with(".mp4")
+            && name != "playback.sh"),
+        "{names:?}"
+    );
+    let gif = fs::metadata(dir.join("story.gif")).unwrap().len();
+    assert!(gif > 0 && gif < 3_000_000, "story.gif is {gif} bytes");
 }
 
 fn shown(name: &str, mut app: App) -> App {
