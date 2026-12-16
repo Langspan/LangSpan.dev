@@ -1474,3 +1474,6 @@ fn semantic_conflict_transcript_verifies_summary_json_and_exit_code() {
 #[cfg(unix)]
 #[path = "cli_transcript/wcp_verbs.rs"]
 mod wcp_verbs;
+#[cfg(unix)]
+#[path = "cli_transcript/headless_swarm.rs"]
+mod headless_swarm;
