@@ -593,7 +593,12 @@ const ENVIRONMENT_FAILURE_PREFIXES: &[&str] = &[
 fn parse_refusal(stderr: &str) -> Option<String> {
     for line in stderr.lines().filter(|line| !line.trim().is_empty()) {
         let json = serde_json::from_str::<serde_json::Value>(line).ok();
-        let Some(message) = json.as_ref().and_then(|v| v["message"].as_str()) else {
+        let message = json
+            .as_ref()
+            .and_then(|v| v["message"].as_str())
+            .or_else(|| line.strip_prefix("langspan commit --mine: "))
+            .or_else(|| line.strip_prefix("langspan land: "));
+        let Some(message) = message else {
             return Some(line.to_owned());
         };
         if !ENVIRONMENT_FAILURE_PREFIXES

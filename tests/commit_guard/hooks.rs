@@ -1,5 +1,146 @@
 use super::*;
 
+#[test]
+fn a_second_ref_move_tells_the_agent_to_retry_in_plain_text() {
+    let f = Fixture::new();
+    f.edit(ALICE, "edit", "a.txt", "alpha", "Alice");
+    f.hooks(&[(
+        "pre-commit",
+        r#"next=$(git commit-tree 'HEAD^{tree}' -p HEAD -m peer)
+git update-ref HEAD "$next" HEAD"#,
+    )]);
+    let out = f.commit_mine(ALICE, "Alice");
+    assert_eq!(out.status.code(), Some(1));
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        error.starts_with("langspan commit --mine: HEAD moved twice"),
+        "{error}"
+    );
+    assert!(error.contains("commit --mine"), "{error}");
+    assert_eq!(f.subjects(), "peer\npeer\nstart\n");
+}
+
+#[test]
+fn a_landing_error_keeps_the_recovery_in_plain_text_unless_json_is_requested() {
+    let f = Fixture::new();
+    for json in [false, true] {
+        let mut cmd = Process::new(env!("CARGO_BIN_EXE_langspan"));
+        cmd.current_dir(f.work())
+            .arg("--state-dir")
+            .arg(f.state())
+            .args(["land", "--submit"]);
+        if json {
+            cmd.arg("--json");
+        }
+        let out = cmd.output().unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        let error = String::from_utf8(out.stderr).unwrap();
+        if json {
+            let record: Value = serde_json::from_str(&error).unwrap();
+            assert_eq!(record["level"], "error");
+            assert!(
+                record["message"].as_str().unwrap().contains("--session"),
+                "{record}"
+            );
+        } else {
+            assert!(error.starts_with("langspan land: "), "{error}");
+            assert!(error.contains("--session"), "{error}");
+        }
+    }
+}
+
+fn paused_commit(f: &Fixture, session: &str, name: &str) -> (Child, fs::File) {
+    use std::io::BufRead;
+    let fifo = f.base.join(name);
+    assert!(
+        Process::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let resume = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&fifo)
+        .unwrap();
+    let mut child = f
+        .commit_command(session, name)
+        .env("READY_FIFO", &fifo)
+        .stderr(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut diagnostics = std::io::BufReader::new(child.stderr.take().unwrap());
+    let mut line = String::new();
+    while !line.ends_with("ready\n") {
+        assert_ne!(diagnostics.read_line(&mut line).unwrap(), 0, "{line}");
+    }
+    child.stderr = Some(diagnostics.into_inner());
+    (child, resume)
+}
+
+#[test]
+fn a_moved_head_retires_the_peer_claim_for_an_identical_adjacent_line() {
+    let f = Fixture::new();
+    f.hooks(&[(
+        "pre-commit",
+        r#"if mkdir "$READY_FIFO.once" 2>/dev/null; then
+echo ready >&2
+read -r resume < "$READY_FIFO"
+fi"#,
+    )]);
+    f.edit(
+        BOB,
+        "bob-1",
+        "shared.txt",
+        "line 8\n",
+        "line 8\nBob\nsame\n",
+    );
+    let bob_text = f.read("shared.txt");
+    let (bob, mut release_bob) = paused_commit(&f, BOB, "Bob");
+    f.reread_and_edit(ALICE, "alice-1", "shared.txt", "same\n", "same\nsame\n");
+    f.edit(ALICE, "alice-2", "a.txt", "alpha", "Alice");
+    let (alice, mut release_alice) = paused_commit(&f, ALICE, "Alice");
+    writeln!(release_bob, "resume").unwrap();
+    let bob = bob.wait_with_output().unwrap();
+    writeln!(release_alice, "resume").unwrap();
+    let alice = alice.wait_with_output().unwrap();
+    assert!(bob.status.success(), "{}", said(&bob));
+    assert!(alice.status.success(), "{}", said(&alice));
+    assert_eq!(f.subjects(), "Alice\nBob\nstart\n");
+    assert_eq!(git(&f.work(), &["show", "HEAD^:shared.txt"]), bob_text);
+    assert_eq!(git(&f.work(), &["show", "HEAD^:a.txt"]), "alpha\n");
+    assert_eq!(
+        git(&f.work(), &["show", "HEAD:shared.txt"]),
+        bob_text.replace("same\n", "same\nsame\n")
+    );
+    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "Alice\n");
+    assert_eq!(f.status(), "");
+}
+
+#[test]
+fn retry_after_an_adjacent_peer_commit_keeps_each_writers_lines() {
+    let f = Fixture::new();
+    f.edit(ALICE, "alice-edit", "shared.txt", "line 8\n", "Alice\n");
+    f.edit(BOB, "bob-edit", "shared.txt", "line 9\n", "Bob\n");
+    let peer = format!(
+        "{MOVE_HEAD_ONCE}{} --session claude-code.{BOB}",
+        f.commit_mine_command("Bob")
+    );
+    f.hooks(&[("pre-commit", &peer)]);
+    let output = f.commit_mine(ALICE, "Alice");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(f.subjects(), "Alice\nBob\nstart\n");
+    let bob = numbered().replace("line 9\n", "Bob\n");
+    assert_eq!(git(&f.work(), &["show", "HEAD^:shared.txt"]), bob);
+    assert_eq!(
+        git(&f.work(), &["show", "HEAD:shared.txt"]),
+        bob.replace("line 8\n", "Alice\n")
+    );
+    assert_eq!(f.status(), "");
+}
+
 const PRIVATE: &str = r#"test "$GIT_EDITOR" = :
 test "$GIT_INDEX_FILE" != "$(pwd)/.git/index"
 test "$(git show :a.txt)" = 'alpha, by Alice'

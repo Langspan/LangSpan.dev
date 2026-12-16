@@ -1191,15 +1191,9 @@ pub fn commit_mine(
     no_operation_under_way(&git_dir)?;
     let mut head = current_head(&root, deadline)
         .map_err(|_| "this repository has no commit yet; make the first commit directly")?;
-    let (entries, unread) = journal::entries_and_unread(state_dir, &root);
-    let unread: Vec<journal::Unread> = unread
-        .into_iter()
-        .filter(|skipped| named.is_empty() || named.contains(&skipped.path))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
     let mut moved = false;
-    let (report, commit, taken) = loop {
+    let (report, commit, taken, entries) = loop {
+        let (entries, unread) = journal::entries_and_unread(state_dir, &root);
         let files = changed_files(&root, &head, &named, deadline)?;
         let reading = Reading {
             deadline,
@@ -1219,7 +1213,12 @@ pub fn commit_mine(
             reverts_unchecked: None,
             index: None,
             moved,
-            unread: unread.clone(),
+            unread: unread
+                .into_iter()
+                .filter(|skipped| named.is_empty() || named.contains(&skipped.path))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
         };
         notify_writers(
             state_dir,
@@ -1255,13 +1254,13 @@ pub fn commit_mine(
             session_id,
             deadline,
         ) {
-            Ok(commit) => break (report, commit, taken_lines(&planned.staged)),
+            Ok(commit) => break (report, commit, taken_lines(&planned.staged), entries),
             Err(Attempt::Moved) if !moved => {
                 moved = true;
                 head = current_head(&root, deadline)?;
             }
             Err(Attempt::Moved) => {
-                return Err(report.failure("HEAD moved twice while the commit was being made; nothing was committed. Run the command again".into()));
+                return Err(report.failure("HEAD moved twice while the commit was being made; nothing was committed. Run the command again (`langspan commit --mine` with the same arguments).".into()));
             }
             Err(Attempt::Failed(error)) => {
                 return Err(report.failure(format!(

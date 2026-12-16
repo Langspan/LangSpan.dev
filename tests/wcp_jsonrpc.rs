@@ -596,6 +596,7 @@ fn wcp_advertises_and_enforces_semantic_conflict_32005() {
                         renamed_to: None,
                     }],
                     called: vec![],
+                    exclusive_files: false,
                     git_ignored: None,
                 }
             )

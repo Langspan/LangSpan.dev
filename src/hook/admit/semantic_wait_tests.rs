@@ -176,6 +176,7 @@ impl MockCoordinator {
                                     regions: Vec::new(),
                                     renamed_to: Vec::new(),
                                     rebased: Vec::new(),
+                                    exclusive_files: false,
                                 },
                             }
                         }
@@ -198,6 +199,7 @@ impl MockCoordinator {
                         }
                         let holders = if guard.held {
                             vec![Conflict {
+                                exclusive_files: false,
                                 lease_id: "alice-lease".into(),
                                 session_id: HOLDER.into(),
                                 paths: vec![MODULE.into()],

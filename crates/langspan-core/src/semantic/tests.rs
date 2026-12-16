@@ -20,6 +20,7 @@ fn write(by: &str, path: &str) -> Command {
         whole_file: vec![],
         keys: vec![],
         called: vec![],
+        exclusive_files: false,
         git_ignored: None,
     }
 }

@@ -49,6 +49,7 @@ fn holder(name: &str, kind: ChangeKind) -> Command {
             renamed_to: None,
         }],
         called: vec![],
+        exclusive_files: false,
         git_ignored: None,
     }
 }

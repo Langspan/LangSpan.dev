@@ -66,6 +66,7 @@ export interface AdmitExpectedCommand {
 /** A hook's admission of one tool call, with its base, regions and overwrites. */
 export interface AdmitToolCommand {
   op: "admit_tool";
+  exclusive_files?: boolean;
   session_id: string;
   paths: string[];
   ttl_ms: number;

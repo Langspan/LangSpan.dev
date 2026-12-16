@@ -149,6 +149,49 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
     if let Some(code) = entry(&input)? {
         return Ok(code);
     }
+    let parsed = parse_options(input)?;
+    let action = match parsed.args.first().map(String::as_str) {
+        Some("commit") if parsed.options.contains_key("--mine") => Some("commit --mine"),
+        Some("land") => Some("land"),
+        _ => None,
+    };
+    let json = parsed.json;
+    match run_parsed(parsed).await {
+        Err(error)
+            if let Some(action) = action
+                && !json =>
+        {
+            crate::log_line(&format_args!("langspan {action}: {error}"));
+            Ok(1)
+        }
+        other => other,
+    }
+}
+
+fn before_state_dir(
+    args: &[String],
+    command_empty: bool,
+    options: &mut std::collections::BTreeMap<String, String>,
+    apply: bool,
+    json: bool,
+) -> Result<Option<u8>, langspan::Error> {
+    let code = match args {
+        [action] if matches!(action.as_str(), "install" | "uninstall") => {
+            let mode = if apply { Mode::Apply } else { Mode::DryRun };
+            user_install(action == "install", options, mode)?;
+            0
+        }
+        [action] if action == "setup" => setup_command(options, apply, json)?,
+        [action] if action == "demo" => demo(options, json)?,
+        [action, rest @ ..] if action == "guidance" && command_empty => {
+            guidance(rest, options, json, apply)?
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(code))
+}
+
+async fn run_parsed(parsed: ParsedOptions) -> Result<u8, langspan::Error> {
     let ParsedOptions {
         args,
         command,
@@ -157,28 +200,14 @@ pub(crate) async fn run(input: Vec<String>) -> Result<u8, langspan::Error> {
         tags,
         json,
         apply,
-    } = parse_options(input)?;
+    } = parsed;
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let before_command = &words[..words.len() - command.len()];
     let flags = flags_of(&words, before_command);
     flags.symbol.check("--symbol", symbols.len())?;
     flags.tag.check("--tag", tags.len())?;
-    if let [action @ ("install" | "uninstall")] = words.as_slice() {
-        user_install(
-            *action == "install",
-            &mut options,
-            if apply { Mode::Apply } else { Mode::DryRun },
-        )?;
-        return Ok(0);
-    }
-    if args == ["setup"] {
-        return setup_command(&mut options, apply, json);
-    }
-    if args == ["demo"] {
-        return demo(&options, json);
-    }
-    if args.first().map(String::as_str) == Some("guidance") && command.is_empty() {
-        return guidance(&args[1..], &mut options, json, apply);
+    if let Some(code) = before_state_dir(&args, command.is_empty(), &mut options, apply, json)? {
+        return Ok(code);
     }
     let home_option = options.remove("--home").map(PathBuf::from);
     let state_option = options.get("--state-dir").cloned();

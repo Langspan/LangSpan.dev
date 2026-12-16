@@ -422,6 +422,7 @@ mod tests {
     fn a_denial_and_a_briefing_are_rewritten_in_cursors_fields_and_nothing_else_passes() {
         let deny = hook::deny(
             &[langspan_core::Conflict {
+                exclusive_files: false,
                 lease_id: "lease".into(),
                 session_id: "claude-code.other".into(),
                 paths: vec!["a.txt".into()],
