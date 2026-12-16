@@ -926,15 +926,22 @@ fn item_end(tokens: &[(usize, RustToken)], start: usize) -> usize {
 }
 
 fn is_test_cfg(body: &[&RustToken]) -> bool {
-    let ident = |token: &RustToken, name: &str| matches!(token, RustToken::Ident(word) if word == name);
+    let ident =
+        |token: &RustToken, name: &str| matches!(token, RustToken::Ident(word) if word == name);
     let test = RustToken::Ident("test".into());
     match body {
         [cfg, RustToken::Punct('('), inner, RustToken::Punct(')')] => {
             ident(cfg, "cfg") && **inner == test
         }
-        [cfg, RustToken::Punct('('), all, RustToken::Punct('('), args @ .., RustToken::Punct(')'), RustToken::Punct(')')]
-            if ident(cfg, "cfg") && ident(all, "all") =>
-        {
+        [
+            cfg,
+            RustToken::Punct('('),
+            all,
+            RustToken::Punct('('),
+            args @ ..,
+            RustToken::Punct(')'),
+            RustToken::Punct(')'),
+        ] if ident(cfg, "cfg") && ident(all, "all") => {
             let mut depth = 0usize;
             args.iter().any(|token| match token {
                 RustToken::Punct('(') => {
@@ -969,7 +976,7 @@ fn text_hits(text: &str, line_of: impl Fn(usize) -> usize, hits: &mut Vec<(usize
 
 struct StubScan {
     hits: Vec<(usize, &'static str)>,
-    test_modules: Vec<(String, Option<String>)>,
+    modules: Vec<(Vec<String>, String, Option<String>)>,
     includes: Vec<String>,
 }
 
@@ -977,11 +984,14 @@ fn scan_stubs(source: &str) -> StubScan {
     let tokens = rust_tokens(source);
     let mut scan = StubScan {
         hits: Vec::new(),
-        test_modules: Vec::new(),
+        modules: Vec::new(),
         includes: Vec::new(),
     };
     let ident =
         |token: &RustToken, name: &str| matches!(token, RustToken::Ident(word) if word == name);
+    let mut inline: Vec<(String, usize)> = Vec::new();
+    let mut depth = 0usize;
+    let mut redirect: Option<(usize, String)> = None;
     let mut index = 0;
     while index < tokens.len() {
         let (line, token) = &tokens[index];
@@ -1006,19 +1016,43 @@ fn scan_stubs(source: &str) -> StubScan {
                 cursor = end;
             }
             if is_test {
-                let end = item_end(&tokens, cursor);
-                let head: Vec<&RustToken> = tokens[cursor..end]
-                    .iter()
-                    .map(|(_, t)| t)
-                    .take_while(|t| !matches!(t, RustToken::Punct('{' | ';')))
-                    .collect();
-                if let [.., RustToken::Ident(keyword), RustToken::Ident(name)] = head.as_slice()
-                    && keyword == "mod"
-                {
-                    scan.test_modules.push((name.clone(), path));
-                }
-                index = end;
+                index = item_end(&tokens, cursor);
                 continue;
+            }
+            if let Some(path) = path {
+                let mut next = cursor;
+                while matches!(tokens.get(next), Some((_, RustToken::Ident(word)))
+                        if ["pub", "crate", "super", "in"].contains(&word.as_str()))
+                    || is_punct(tokens.get(next), '(')
+                    || is_punct(tokens.get(next), ')')
+                {
+                    next += 1;
+                }
+                redirect = Some((next, path));
+            }
+        }
+        match token {
+            RustToken::Punct('{') => depth += 1,
+            RustToken::Punct('}') => {
+                depth = depth.saturating_sub(1);
+                if inline.last().is_some_and(|(_, open)| *open == depth) {
+                    inline.pop();
+                }
+            }
+            _ => {}
+        }
+        if ident(token, "mod")
+            && let Some((_, RustToken::Ident(name))) = tokens.get(index + 1)
+        {
+            if is_punct(tokens.get(index + 2), '{') {
+                inline.push((name.clone(), depth));
+            } else if is_punct(tokens.get(index + 2), ';') {
+                let path = redirect.take().filter(|(at, _)| *at == index);
+                scan.modules.push((
+                    inline.iter().map(|(outer, _)| outer.clone()).collect(),
+                    name.clone(),
+                    path.map(|(_, path)| path),
+                ));
             }
         }
         if let RustToken::Str(text, lines) = token {
@@ -1042,33 +1076,40 @@ fn scan_stubs(source: &str) -> StubScan {
 }
 
 fn placeholder_stubs(root: &Path) -> Vec<String> {
-    let mut files = Vec::new();
-    test_sources(&root.join("src"), &mut files);
-    files.sort();
-    let scans: Vec<(std::path::PathBuf, StubScan)> = files
+    let mut pending: Vec<(std::path::PathBuf, bool)> = ["main.rs", "lib.rs"]
         .into_iter()
-        .map(|path| {
-            let source = fs::read_to_string(&path).expect("read a shipped source");
-            let scan = scan_stubs(&source);
-            (path, scan)
-        })
+        .map(|crate_root| (root.join("src").join(crate_root), true))
+        .filter(|(path, _)| path.exists())
         .collect();
-    let mut test_only: Vec<std::path::PathBuf> = Vec::new();
-    for (path, scan) in &scans {
-        let module_dir = if path.file_name().is_some_and(|name| name == "mod.rs") {
+    let mut scans = std::collections::BTreeMap::new();
+    while let Some((path, owns_dir)) = pending.pop() {
+        if scans.contains_key(&path) {
+            continue;
+        }
+        let shown = path.strip_prefix(root).unwrap().display().to_string();
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("read shipped module {shown}: {error}"));
+        let scan = scan_stubs(&source);
+        let dir = if owns_dir {
             path.parent().unwrap().to_path_buf()
         } else {
             path.with_extension("")
         };
-        for (name, redirect) in &scan.test_modules {
-            match redirect {
-                Some(redirect) => test_only.push(path.parent().unwrap().join(redirect)),
-                None => {
-                    test_only.push(module_dir.join(format!("{name}.rs")));
-                    test_only.push(module_dir.join(name));
+        for (inline, name, redirect) in &scan.modules {
+            let base = inline
+                .iter()
+                .fold(dir.clone(), |base, outer| base.join(outer));
+            let file = base.join(format!("{name}.rs"));
+            pending.push(match redirect {
+                Some(redirect) if inline.is_empty() => {
+                    (path.parent().unwrap().join(redirect), true)
                 }
-            }
+                Some(redirect) => (base.join(redirect), true),
+                None if file.exists() => (file, false),
+                None => (base.join(name).join("mod.rs"), true),
+            });
         }
+        scans.insert(path, scan);
     }
     let mut hits = Vec::new();
     for (path, scan) in &scans {
@@ -1079,7 +1120,7 @@ fn placeholder_stubs(root: &Path) -> Vec<String> {
             .collect();
         let fixture = parts.iter().any(|part| part == "fixtures")
             || relative.file_stem().is_some_and(|stem| stem == "fixtures");
-        if fixture || test_only.iter().any(|test| path.starts_with(test)) {
+        if fixture {
             continue;
         }
         let mut shipped = vec![(parts.join("/"), scan.hits.clone())];
