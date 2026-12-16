@@ -254,21 +254,7 @@ fn apply_install(
     chosen: &[usize],
     progress: &Sender<Progress>,
 ) -> Result<InstallReport, crate::Error> {
-    let hosts = host_list(chosen);
-    let grok_on = chosen.contains(&2);
-    if hosts.is_empty() && !grok_on {
-        return Err("Pick at least one tool to connect.".into());
-    }
-    let mut options = std::collections::BTreeMap::new();
-    if home.explicit() {
-        options.insert("--home".to_owned(), home.home.display().to_string());
-    }
-    options.insert("--state-dir".to_owned(), state.display().to_string());
-    options.insert("--hosts".to_owned(), hosts);
-    options.insert(
-        "--grok".to_owned(),
-        if grok_on { "yes" } else { "no" }.to_owned(),
-    );
+    let mut options = install_options(home, state, chosen)?;
     user_install(true, &mut options, Mode::Apply)?;
     let root = std::env::current_dir().ok();
     let saved = evidence(home, state, chosen, false, root.as_deref());
@@ -289,6 +275,29 @@ fn apply_install(
         root.as_deref(),
     );
     Ok(InstallReport { steps, note })
+}
+
+fn install_options(
+    home: &UserHome,
+    state: &Path,
+    chosen: &[usize],
+) -> Result<std::collections::BTreeMap<String, String>, crate::Error> {
+    let hosts = host_list(chosen);
+    let grok_on = chosen.contains(&2);
+    if hosts.is_empty() && !grok_on {
+        return Err("Pick at least one tool to connect.".into());
+    }
+    let mut options = std::collections::BTreeMap::new();
+    if home.explicit() {
+        options.insert("--home".to_owned(), home.home.display().to_string());
+    }
+    options.insert("--state-dir".to_owned(), state.display().to_string());
+    options.insert("--hosts".to_owned(), hosts);
+    options.insert(
+        "--grok".to_owned(),
+        if grok_on { "yes" } else { "no" }.to_owned(),
+    );
+    Ok(options)
 }
 
 fn host_list(chosen: &[usize]) -> String {
@@ -479,6 +488,26 @@ mod tests {
             "{\"enabledPlugins\":{\"langspan@langspan\":true}}\n",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn connect_sets_up_the_status_line_in_each_chosen_tool() {
+        let base = scratch("statusline");
+        write_claude_plugin(&base.join("home"));
+        let home = UserHome::new(Some(base.join("home"))).unwrap();
+        let mut options = install_options(&home, &base.join("state"), &[0, 2]).unwrap();
+        user_install(true, &mut options, Mode::Apply).unwrap();
+        let mark = " statusline # langspan-managed:claude-code:statusline:v1";
+        let claude: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(base.join("home/.claude/settings.json")).unwrap(),
+        )
+        .unwrap();
+        let command = claude["statusLine"]["command"].as_str().unwrap_or_default();
+        assert!(command.ends_with(mark), "{claude}");
+        let grok = std::fs::read_to_string(base.join("home/.grok/config.toml")).unwrap_or_default();
+        assert!(grok.contains("[ui.status_line]"), "{grok}");
+        assert!(grok.contains(mark), "{grok}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

@@ -660,3 +660,33 @@ fn statusline_on_leaves_a_grok_status_line_of_the_persons_own_and_says_so() {
     h.cli(&["uninstall", "--apply"]);
     assert_eq!(fs::read_to_string(&path).unwrap(), mine);
 }
+
+#[test]
+fn statusline_on_reaches_grok_build_selected_alone() {
+    let h = Home::with_grok();
+    let path = h.home.join(CONFIG);
+    let alone = |choice: &str| {
+        h.cli(&[
+            "install",
+            "--hosts",
+            "",
+            "--grok",
+            "yes",
+            "--statusline",
+            choice,
+            "--apply",
+        ])
+    };
+    alone("on");
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(
+        grok_status_command(&written)
+            .ends_with(" statusline # langspan-managed:claude-code:statusline:v1"),
+        "{written}"
+    );
+    assert_eq!(h.settings(CLAUDE), json!({}));
+    alone("on");
+    assert_eq!(fs::read_to_string(&path).unwrap(), written);
+    alone("off");
+    assert!(!path.exists());
+}

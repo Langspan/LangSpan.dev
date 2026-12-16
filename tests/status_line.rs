@@ -372,10 +372,13 @@ impl Home {
         self.base.join("home/.claude/settings.json")
     }
     fn langspan(&self, args: &[&str]) -> String {
+        self.on_hosts("claude-code", args)
+    }
+    fn on_hosts(&self, hosts: &str, args: &[&str]) -> String {
         let output = Process::new(env!("CARGO_BIN_EXE_langspan"))
             .env("LANGSPAN_AUTOSTART", "off")
             .args(args)
-            .args(["--hosts", "claude-code", "--home"])
+            .args(["--hosts", hosts, "--home"])
             .arg(self.base.join("home"))
             .arg("--state-dir")
             .arg(self.base.join("state"))
@@ -389,6 +392,82 @@ impl Home {
     fn read(&self) -> Value {
         serde_json::from_str(&fs::read_to_string(self.settings()).unwrap()).unwrap()
     }
+    fn cursor_config(&self, contents: Option<&Value>) -> PathBuf {
+        let path = self.base.join("home/.cursor/cli-config.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        if let Some(contents) = contents {
+            fs::write(&path, contents.to_string()).unwrap();
+        }
+        path
+    }
+}
+
+fn json_at(path: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn cursor_alone_gets_the_status_line_and_uninstall_removes_only_it() {
+    let home = Home::new();
+    let before = json!({"version": 1, "permissions": {"allow": ["Shell(ls)"], "deny": []}});
+    let path = home.cursor_config(Some(&before));
+    let dry = home.on_hosts("cursor", &["install", "--statusline", "on"]);
+    assert!(dry.contains("cli-config.json"), "{dry}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), before.to_string());
+    home.on_hosts("cursor", &["install", "--statusline", "on", "--apply"]);
+    let written = fs::read_to_string(&path).unwrap();
+    let settings = json_at(&path);
+    let command = settings["statusLine"]["command"].as_str().unwrap();
+    assert_eq!(settings["statusLine"]["type"], "command");
+    assert!(
+        command.ends_with(" statusline # langspan-managed:claude-code:statusline:v1"),
+        "{command}"
+    );
+    assert_eq!(settings["version"], before["version"]);
+    assert_eq!(settings["permissions"], before["permissions"]);
+    let output = Process::new("/bin/sh")
+        .env("LANGSPAN_AUTOSTART", "off")
+        .args(["-c", command])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(text(&output), "langspan · coordinator not running");
+    for again in [
+        &["install", "--statusline", "on", "--apply"][..],
+        &["install", "--apply"],
+    ] {
+        home.on_hosts("cursor", again);
+        assert_eq!(fs::read_to_string(&path).unwrap(), written, "{again:?}");
+    }
+    home.on_hosts("cursor", &["uninstall", "--apply"]);
+    assert_eq!(json_at(&path), before);
+}
+
+#[test]
+fn cursor_keeps_a_status_line_of_the_persons_own_and_says_so() {
+    let home = Home::new();
+    let mine = json!({"version": 1, "statusLine": {"type": "command", "command": "~/.cursor/my-line.sh"}});
+    let path = home.cursor_config(Some(&mine));
+    let applied = home.on_hosts("cursor", &["install", "--statusline", "on", "--apply"]);
+    assert!(
+        applied.contains("Cursor already has a status line"),
+        "{applied}"
+    );
+    assert_eq!(json_at(&path), mine);
+    home.on_hosts("cursor", &["uninstall", "--apply"]);
+    assert_eq!(json_at(&path), mine);
+}
+
+#[test]
+fn cursor_without_its_cli_config_is_not_given_one() {
+    let home = Home::new();
+    let path = home.cursor_config(None);
+    let applied = home.on_hosts("cursor", &["install", "--statusline", "on", "--apply"]);
+    assert!(!path.exists(), "{applied}");
+    assert!(
+        applied.contains("cli-config.json does not exist yet"),
+        "{applied}"
+    );
 }
 
 impl Drop for Home {
