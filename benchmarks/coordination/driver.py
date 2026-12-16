@@ -2831,7 +2831,7 @@ def run(args):
     if langspan:
         if langspan.name != "langspan":
             bin_dir = work / "bin"
-            bin_dir.mkdir()
+            bin_dir.mkdir(exist_ok=True)
             langspan = Path(shutil.copy2(langspan, bin_dir / "langspan"))
         plan.update(langspan=str(langspan), langspan_sha256=sha256_file(langspan))
         # One coordinator for the repository whose worktrees the sessions
