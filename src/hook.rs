@@ -16,6 +16,7 @@ pub mod antigravity;
 pub mod between_steps;
 pub mod claude_code;
 pub mod codex;
+mod commit_renames;
 pub mod cursor;
 mod decision_hold;
 mod deny;

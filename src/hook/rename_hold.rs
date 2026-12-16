@@ -243,10 +243,10 @@ impl Session<'_> {
 
 /// A name a write renames (to `to`) or removes in `path`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Renamed {
-    path: String,
-    name: String,
-    to: Option<String>,
+pub(super) struct Renamed {
+    pub(super) path: String,
+    pub(super) name: String,
+    pub(super) to: Option<String>,
     private: Option<PrivateScope>,
 }
 
@@ -254,7 +254,7 @@ struct Renamed {
 /// in the order `langspan_graph::diff` reports them. None for a file of an
 /// unsupported language or one either version of which does not parse
 /// cleanly.
-fn renamed_names(path: &str, before: &[u8], after: &[u8]) -> Vec<Renamed> {
+pub(super) fn renamed_names(path: &str, before: &[u8], after: &[u8]) -> Vec<Renamed> {
     let Some(language) = langspan_graph::Language::for_path(path) else {
         return Vec::new();
     };
