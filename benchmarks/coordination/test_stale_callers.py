@@ -57,6 +57,22 @@ def result_of(trial, session, tool_use_id):
 
 
 class StaleCallers(unittest.TestCase):
+    def test_bash_written_test_scores_the_committed_caller_without_timing(self):
+        for args, unfixed in (("day, today", 0), ("day", 1)):
+            with self.subTest(args=args):
+                trial = recorded("langspan-follow")
+                path = "tests/test_dates.py"
+                source = "from shelf.dates import days_left\nvalue = days_left(%s)\n" % args
+                trial["transcripts"][1] += write_call("shell", "Bash", {
+                    "command": "cat > %s <<'PY'\n%sPY" % (path, source)}, CHANGE["langspan-follow"] + 1)
+                trial["committed"][1][path] = source
+                found = measure(trial)
+                self.assertEqual(found["status"], "reported")
+                self.assertEqual(found["unfixed"], unfixed)
+                self.assertEqual(found["timing"], "unknown")
+                for field in ("writes_admitted", "stale_files", "fixed_after_s", "items"):
+                    self.assertNotIn(field, found)
+
     def test_a_stale_write_fixed_after_an_alert_is_timed_from_the_change(self):
         found = measure(recorded("langspan-follow"))
         fixed = (2152111981911375 - CHANGE["langspan-follow"]) / 1e9
