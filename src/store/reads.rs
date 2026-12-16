@@ -95,7 +95,7 @@ impl Store {
         self.connection
             .path()
             .and_then(|db| std::path::Path::new(db).parent())
-            .map(|directory| crate::checks::landing::deferred_sessions(directory, &self.state))
+            .map(|directory| super::land_queue::deferred_sessions(directory, &self.state))
             .unwrap_or_default()
     }
 

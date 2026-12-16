@@ -61,6 +61,7 @@ pub(crate) mod fixture_gate;
 #[cfg(unix)]
 use fixture_gate::configured as configured_gate;
 mod git_trouble;
+pub(crate) mod land_queue;
 mod messages;
 mod paging;
 mod reads;

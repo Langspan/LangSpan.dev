@@ -12,7 +12,6 @@ mod baseline;
 mod batch;
 mod checkout;
 mod deferred;
-pub(crate) use deferred::deferred_sessions;
 pub mod follow;
 mod full_result;
 mod turn;

@@ -65,23 +65,7 @@ pub(crate) fn snapshot(
         .filter_map(|t| t.holder_session.as_deref())
         .collect();
     let active_leases = workspace_leases(dashboard, &ours);
-    let mut ws_proofs: HashMap<&str, Vec<(String, bool)>> = HashMap::new();
-    let mut ws_receipt: HashMap<&str, String> = HashMap::new();
-    for check in &dashboard.checks {
-        if !ours.contains(check.workspace_id.as_str()) {
-            continue;
-        }
-        ws_proofs
-            .entry(check.workspace_id.as_str())
-            .or_default()
-            .push((
-                check.name.clone(),
-                matches!(check.result, CheckResult::Passed { .. }),
-            ));
-        ws_receipt
-            .entry(check.workspace_id.as_str())
-            .or_insert_with(|| short_oid(&check.tree_oid));
-    }
+    let (ws_proofs, ws_receipt) = workspace_checks(dashboard, &ours);
 
     let mut workers = Vec::new();
     let mut index_by_session: HashMap<&str, usize> = HashMap::new();
@@ -201,6 +185,34 @@ pub(crate) fn snapshot(
         &mut workers,
     );
     (summary, workers)
+}
+
+type Proofs<'a> = HashMap<&'a str, Vec<(String, bool)>>;
+
+/// Each of our workspaces' check results, and the short tree id of its
+/// first check.
+fn workspace_checks<'a>(
+    dashboard: &'a Dashboard,
+    ours: &BTreeSet<&str>,
+) -> (Proofs<'a>, HashMap<&'a str, String>) {
+    let mut proofs: Proofs<'a> = HashMap::new();
+    let mut receipts: HashMap<&str, String> = HashMap::new();
+    for check in &dashboard.checks {
+        if !ours.contains(check.workspace_id.as_str()) {
+            continue;
+        }
+        proofs
+            .entry(check.workspace_id.as_str())
+            .or_default()
+            .push((
+                check.name.clone(),
+                matches!(check.result, CheckResult::Passed { .. }),
+            ));
+        receipts
+            .entry(check.workspace_id.as_str())
+            .or_insert_with(|| short_oid(&check.tree_oid));
+    }
+    (proofs, receipts)
 }
 
 fn member_name<'a>(dashboard: &'a Dashboard, sid: &str) -> Option<&'a str> {
