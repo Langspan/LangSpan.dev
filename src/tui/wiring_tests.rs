@@ -137,7 +137,6 @@ fn typing_q_and_nav_keys_in_new_swarm_goal_does_not_quit_or_switch() {
 
     assert_eq!(app.layout, 0);
     assert!(!app.show_hidden);
-    assert!(!app.preview);
     assert!(!app.help);
     assert_eq!(app.fixture, initial_fixture);
     assert_eq!(

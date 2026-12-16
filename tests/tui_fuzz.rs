@@ -89,11 +89,11 @@ proptest! {
                 backend.to_string()
             };
             prop_assert!(app.selection < app.visible().len().max(1));
-            if !app.expanded || app.preview || app.help {
+            if !app.expanded || app.help {
                 check_copy(&text);
             }
             let area = terminal.backend().buffer().area;
-            if area.width >= 80 && area.height >= 3 && !app.expanded && !app.help && !app.preview {
+            if area.width >= 80 && area.height >= 3 && !app.expanded && !app.help {
                 let summary = app.summary();
                 let attention = match summary.needs_human {
                     0 => "✓ All clear".to_owned(),

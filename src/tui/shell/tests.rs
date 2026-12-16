@@ -221,11 +221,17 @@ fn footer_offers_only_keys_this_screen_answers() {
     let mut app = fixture("empty");
     let rows = screen(&app, 120, 36);
     let footer = rows.last().expect("footer");
-    assert_eq!(footer, " ↑↓ select  1 Progress  2 Map  n new swarm  q quit");
+    assert_eq!(
+        footer,
+        " ↑↓ select  1 Progress  2 Map  n new swarm  ? keys  q quit"
+    );
     app.handle_key(crossterm::event::KeyCode::Enter);
     let opened = screen(&app, 120, 36);
     let after = opened.last().expect("footer");
-    assert_eq!(after, " ↑↓ select  1 Progress  2 Map  n new swarm  q quit");
+    assert_eq!(
+        after,
+        " ↑↓ select  1 Progress  2 Map  n new swarm  ? keys  q quit"
+    );
 }
 
 #[test]
@@ -236,7 +242,7 @@ fn selectable_rows_offer_details_then_drawer_keys() {
         let footer = rows.last().expect("footer");
         assert_eq!(
             footer,
-            " ↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  q quit"
+            " ↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  ? keys  q quit"
         );
         app.handle_key(crossterm::event::KeyCode::Enter);
         let opened = screen(&app, 120, 36);
@@ -285,7 +291,10 @@ fn question_mark_shows_keys_and_any_key_closes_them() {
             "s   show finished",
             "q   quit",
         ] {
-            assert!(text.contains(key), "{width}x{height} missing {key:?}:\n{text}");
+            assert!(
+                text.contains(key),
+                "{width}x{height} missing {key:?}:\n{text}"
+            );
         }
         assert!(!app.handle_key(KeyCode::Char('1')));
         assert_eq!(app.layout, 0, "1 after ? opens Progress");
@@ -333,5 +342,8 @@ fn hint_row_offers_keys_and_drops_them_first_when_narrow() {
     let narrow = screen(&fixture("steady-swarm"), 60, 24);
     let footer = narrow.last().expect("footer");
     assert!(!footer.contains('?'), "{footer}");
-    assert!(footer.starts_with(" ↑↓ select  ⏎ details  1 Progress"), "{footer}");
+    assert!(
+        footer.starts_with(" ↑↓ select  ⏎ details  1 Progress"),
+        "{footer}"
+    );
 }

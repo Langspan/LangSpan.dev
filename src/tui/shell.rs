@@ -3,7 +3,7 @@ use ratatui::{
     layout::Rect,
     style::{Color, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, BorderType, Padding},
+    widgets::{Block, BorderType, Clear, Padding},
 };
 
 use super::{drawer, map};
@@ -15,7 +15,18 @@ use super::{
 };
 
 pub(crate) const MIN_SIZE: (u16, u16) = (58, 14);
-const HINTS: &str = "↑↓ select  1 Progress  2 Map  n new swarm  q quit";
+const HINTS: &str = "↑↓ select  1 Progress  2 Map  n new swarm  ? keys  q quit";
+const KEYS_HINT: &str = "  ? keys";
+const KEYS: [(&str, &str); 8] = [
+    ("↑↓", "select"),
+    ("⏎", "details"),
+    ("Esc", "close"),
+    ("1", "Progress"),
+    ("2", "Map"),
+    ("n", "new swarm"),
+    ("s", "show finished"),
+    ("q", "quit"),
+];
 
 pub(super) fn pluralize(count: u32, singular: &str, plural: &str) -> String {
     format!("{count} {}", if count == 1 { singular } else { plural })
@@ -82,9 +93,50 @@ pub(super) fn hints(app: &App) -> &'static str {
     if drawer_open(app) {
         "↑↓ select  PgUp/PgDn scroll  Esc close  q quit"
     } else if app.visible().get(app.selection).is_some() {
-        "↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  q quit"
+        "↑↓ select  ⏎ details  1 Progress  2 Map  n new swarm  ? keys  q quit"
     } else {
         HINTS
+    }
+}
+
+pub(super) fn hint_row(app: &App, room: usize) -> String {
+    let full = hints(app);
+    let fitted = if width(full) > room {
+        full.replace(KEYS_HINT, "")
+    } else {
+        full.to_owned()
+    };
+    truncate_end(&fitted, room)
+}
+
+pub(super) fn keys_overlay(frame: &mut Frame, body: Rect, app: &App) {
+    if !app.help {
+        return;
+    }
+    let title = "Keys · any key closes";
+    let lines: Vec<Line> = KEYS
+        .iter()
+        .map(|(key, action)| {
+            Line::from(vec![
+                Span::styled(format!("{key:<4}"), app.palette.accent().bold()),
+                Span::raw(*action),
+            ])
+        })
+        .collect();
+    let inner = lines.iter().map(Line::width).max().unwrap_or(0);
+    let w = u16::try_from(inner.max(width(title) + 2) + 4)
+        .unwrap_or(u16::MAX)
+        .min(body.width);
+    let h = u16::try_from(lines.len() + 2)
+        .unwrap_or(u16::MAX)
+        .min(body.height);
+    let x = body.x + (body.width - w) / 2;
+    let y = body.y + (body.height - h) / 2;
+    let rect = Rect::new(x, y, w, h);
+    frame.render_widget(Clear, rect);
+    let inside = panel(frame, rect, title, app.palette.accent());
+    for (row, line) in lines.into_iter().enumerate() {
+        put(frame, inside, row as u16, line);
     }
 }
 
@@ -129,7 +181,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         frame,
         area,
         area.height - 1,
-        Line::from(truncate_end(hints(app), area.width.into())).dim(),
+        Line::from(hint_row(app, area.width.into())).dim(),
     );
     let summary = app.summary();
     let tucked = app.layout == 0 && !drawer_open(app) && summary.settled + summary.snoozed > 0;
@@ -169,6 +221,7 @@ pub fn render(frame: &mut Frame, app: &App) {
         map::render(frame, map_area, app);
     }
     drawer::render(frame, body, app, wide);
+    keys_overlay(frame, body_area, app);
     if let Some(swarm) = &app.new_swarm {
         new_swarm::render(frame, body_area, swarm, app.palette);
     }

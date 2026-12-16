@@ -933,7 +933,6 @@ pub struct App {
     pub expanded: bool,
     pub show_hidden: bool,
     pub help: bool,
-    pub preview: bool,
     pub detail_scroll: u16,
     pub motion: Motion,
     pub palette: Palette,
@@ -956,7 +955,6 @@ impl Default for App {
             expanded: false,
             show_hidden: false,
             help: false,
-            preview: false,
             detail_scroll: 0,
             motion: Motion::frozen(),
             palette: Palette::color(),
@@ -1392,25 +1390,14 @@ impl App {
             self.handle_new_swarm_key(key);
             return false;
         }
-        if self.preview {
-            if matches!(key, KeyCode::Esc | KeyCode::Char('b')) {
-                self.preview = false;
-            }
-            return key == KeyCode::Char('q');
-        }
-        if key == KeyCode::Char('b') {
-            self.preview = true;
-            return false;
-        }
-        if key == KeyCode::Char('?') {
-            self.help = !self.help;
-            return false;
-        }
         if self.help {
-            if key == KeyCode::Esc {
-                self.help = false;
+            self.help = false;
+            if matches!(key, KeyCode::Esc | KeyCode::Char('?')) {
+                return false;
             }
-            return key == KeyCode::Char('q');
+        } else if key == KeyCode::Char('?') {
+            self.help = true;
+            return false;
         }
         if key == KeyCode::Char('f') {
             if !self.fixtures.is_empty() {

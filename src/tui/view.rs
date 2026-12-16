@@ -182,9 +182,20 @@ fn render_footer_and_overlays(
     app: &App,
 ) {
     if let Some(y) = footer_row {
-        let footer = shell::truncate_end(&format!(" {}", shell::hints(app)), area.width.into());
+        let room = usize::from(area.width).saturating_sub(1);
+        let footer = format!(" {}", shell::hint_row(app, room));
         put(frame, area, y, Line::from(footer).dim());
     }
+    shell::keys_overlay(
+        frame,
+        Rect::new(
+            area.x,
+            area.y.saturating_add(3),
+            area.width,
+            body_limit.saturating_sub(3),
+        ),
+        app,
+    );
     if let Some(swarm) = &app.new_swarm {
         let body = Rect::new(
             area.x,
