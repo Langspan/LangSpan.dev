@@ -6,7 +6,10 @@
 # binaries and ran 67 of 148.
 #
 # What runs stays the `ci-fast` profile's filter in .config/nextest.toml;
-# this only stops the build of what it leaves out. It prints `--lib` and
+# this only stops the build of what it leaves out. A pull request that
+# touches the TUI appends the live TUI binaries in scripts/ci-changes.sh
+# (and check.sh runs that wider filter). This list stays the profile's own
+# targets, so every other pull request builds the same set. It prints `--lib` and
 # `--bins`, a `--test` for each integration test of langspan-core and
 # langspan-graph (the filter takes every test of those two crates), and a
 # `--test` for each `binary_id(langspan::NAME)` the filter names. A `--test`

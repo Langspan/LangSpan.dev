@@ -25,6 +25,20 @@
 # adds one commit (a squash merge), and otherwise runs them. Manual and
 # nightly runs always run them. Every merge group runs the full code lane.
 #
+# A pull request that touches the TUI (src/tui.rs, anything under src/tui/,
+# src/dashboard.rs or src/person/watch.rs) keeps the ci-fast lane and also
+# builds and runs the tests that drive the live TUI. langspan::daemon runs
+# only its semantic::live module: tests/daemon/semantic_live.rs spawns
+# `langspan live` on a pty and reads the screen (the map check that #1653
+# missed). langspan::live_terminal is entirely that. langspan::swarm_launch
+# runs only its menu test, the one case there that does. langspan::tui_matrix
+# snapshots the TUI screen in-process, including the map. Every other pull
+# request keeps the ci-fast profile in .config/nextest.toml. Left out, because
+# they do not spawn langspan and read its TUI screen: tui_fuzz (in-process
+# copy checks, no binary), install_script (the installer stub), tmux (the
+# pane helper), capture_swarm_host and the ignored claude_* binaries (a real
+# host CLI).
+#
 # Environment: EVENT (github.event_name), BEFORE (github.event.before),
 # BASE_SHA and HEAD_SHA (the merge group's), GITHUB_OUTPUT.
 #
@@ -45,6 +59,8 @@ BENCH_PATHS='^benchmarks/
 KNOWLEDGE_PATHS='^(AGENTS|CLAUDE)\.md$|^docs/engineering(-standard)?\.md$|^docs/engineering/|^\.agents/skills/'
 
 SETUP_SOURCES='^src/cli/task_skills\.rs$|^src/cli/task_skills/|^src/skill\.md$|^src/cli/skill\.rs$|^src/cli/setup/plan\.rs$'
+
+TUI_SOURCES='^src/tui\.rs$|^src/tui/|^src/dashboard\.rs$|^src/person/watch\.rs$'
 
 code=true
 dry_runs=run
@@ -113,6 +129,33 @@ if [ "$select_mode" != selected ] && [ "$select_mode" != full ]; then
   select_filter=
   select_reason="full: unrecognized selector mode; conservative fallback to full suite"
 fi
+ci_fast_default_filter() {
+  awk '
+    /^\[profile\.ci-fast\]$/ { in_profile = 1; next }
+    /^\[/ { in_profile = 0 }
+    in_profile && /default-filter *= *"""/ { grab = 1; next }
+    grab && /^"""/ { exit }
+    grab { printf "%s ", $0 }
+  ' "$here/../.config/nextest.toml"
+}
+
+# $1 starts with " | " and is inserted before the profile's ") - test(" exclusion.
+insert_before_slow_exclusion() {
+  fragment=$1
+  filter=$2
+  needle=') - test('
+  case "$filter" in
+    *"$needle"*) ;;
+    *)
+      echo "ci-changes.sh: the ci-fast filter has no slow-test exclusion to extend" >&2
+      exit 1
+      ;;
+  esac
+  prefix=${filter%%"$needle"*}
+  suffix=${filter#*"$needle"}
+  printf '%s' "${prefix}${fragment}${needle}${suffix}"
+}
+
 if [ "$EVENT" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$changed" | grep -Eq "$SETUP_SOURCES"; then
   fast_list=$(cd "$here/.." && sh "$here/ci-fast-targets.sh")
   select_targets=$(printf '%s\n--test\nsetup' "$fast_list" | tr '\n' ' ')
@@ -133,6 +176,32 @@ if [ "$EVENT" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$chang
   esac
   select_mode=selected
   select_reason="selected ci-fast plus langspan::setup: the diff touches a setup skill source"
+fi
+if [ "$EVENT" = pull_request ] && [ -n "${changed:-}" ] && printf '%s\n' "$changed" | grep -Eq "$TUI_SOURCES"; then
+  tui_fragment=' | binary_id(langspan::daemon) & test(/semantic::live::/) | binary_id(langspan::live_terminal) | binary_id(langspan::swarm_launch) & test(/(^|::)menu::/) | binary_id(langspan::tui_matrix)'
+  case "$select_filter" in
+    *'binary_id(langspan::setup)'*)
+      select_filter=$(insert_before_slow_exclusion "$tui_fragment" "$select_filter")
+      select_reason="selected ci-fast plus langspan::setup and the live TUI tests: the diff touches a setup skill source and the TUI"
+      ;;
+    *)
+      fast_list=$(cd "$here/.." && sh "$here/ci-fast-targets.sh")
+      select_targets=$(printf '%s\n' "$fast_list" | tr '\n' ' ')
+      select_filter=$(insert_before_slow_exclusion "$tui_fragment" "$(ci_fast_default_filter)")
+      select_mode=selected
+      select_reason="selected ci-fast plus the live TUI tests: the diff touches the TUI"
+      ;;
+  esac
+  for name in daemon live_terminal swarm_launch tui_matrix; do
+    select_targets="$select_targets --test $name"
+  done
+  case "$select_filter" in
+    *'binary_id(langspan::daemon)'*'test(/semantic::live::/)'*'binary_id(langspan::live_terminal)'*'binary_id(langspan::swarm_launch)'*'test(/(^|::)menu::/)'*'binary_id(langspan::tui_matrix)'*) ;;
+    *)
+      echo "ci-changes.sh: could not add the live TUI tests to the ci-fast filter" >&2
+      exit 1
+      ;;
+  esac
 fi
 
 echo "code=$code" >> "$GITHUB_OUTPUT"
