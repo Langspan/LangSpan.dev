@@ -4519,7 +4519,8 @@ fn a_dependent_that_never_read_its_file_is_told_a_peers_interface_change_at_its_
     let reply = reply.map(|reply| reply.to_string()).unwrap_or_default();
     assert_ne!(coverage, "denied_stale", "{detail}: {reply}");
     assert!(
-        matches!(coverage.as_str(), "denied_interface" | "admitted") && reply.contains("load_config"),
+        matches!(coverage.as_str(), "denied_interface" | "admitted")
+            && reply.contains("load_config"),
         "{coverage}: {detail}: {reply}"
     );
 }

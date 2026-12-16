@@ -68,7 +68,8 @@ impl Session<'_> {
             Some((&self.config.state_dir, &ids.session_id)),
         );
         let calls = self.written_calls(&keys, edits, contents);
-        let (called, whole_file) = (called_names(&calls), whole_file_paths(edits, contents));
+        let whole_file = self.unread_whole_files(&ids.session_id, &base, half, (edits, contents));
+        let called = called_names(&calls);
         let admit = |request_id: String| {
             self.call(
                 request_id,
@@ -239,6 +240,33 @@ impl Session<'_> {
             reply.detail.push_str(&format!("; {note}"));
         }
         reply
+    }
+
+    fn unread_whole_files(
+        &self,
+        session_id: &str,
+        base: &[langspan_core::ObservedFile],
+        deadline: Instant,
+        (edits, contents): Writes,
+    ) -> Vec<String> {
+        let sessions: Vec<&str> = [Some(session_id), self.parent]
+            .into_iter()
+            .flatten()
+            .collect();
+        let mut whole_file = whole_file_paths(edits, contents);
+        whole_file.retain(|path| {
+            base.iter()
+                .find(|file| &file.path == path)
+                .is_none_or(|file| {
+                    !super::baseline::unchanged(
+                        (&self.config.state_dir, self.root),
+                        &sessions,
+                        file,
+                        deadline,
+                    )
+                })
+        });
+        whole_file
     }
 
     fn check_replayed_write(
