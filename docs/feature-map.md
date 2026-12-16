@@ -414,7 +414,7 @@ See what every agent is doing now, what needs you, and inspect any of it.
 - **Code:** `src/tui.rs`, `src/tui/launch.rs`, `src/tui/onboarding.rs`, `src/tui/shell.rs`, `src/tui/slash.rs`, `src/cli/setup/front.rs`, `src/cli/run.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
 - **Tests:** `tests/live_terminal.rs`, `tests/tui_matrix.rs`, `tests/swarm_launch/tui.rs`
-- **Verify:** cargo nextest run -p langspan --test swarm_launch -E 'test(inline_swarm_prevents_a_conflict_and_explains_it)'
+- **Verify:** LANGSPAN_REQUIRE_TOOLS=1 cargo nextest run -p langspan --test swarm_launch -E 'test(inline_swarm_prevents_a_conflict_and_explains_it)'
 
 ### Web dashboard
 

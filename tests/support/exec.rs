@@ -217,6 +217,16 @@ fn take_pipe(handle: &mut Option<std::thread::JoinHandle<Vec<u8>>>) -> Vec<u8> {
 }
 
 #[cfg(unix)]
+fn output_closed(running: &StepChild) -> bool {
+    closed(&running.stdout) && closed(&running.stderr)
+}
+
+#[cfg(unix)]
+fn closed(handle: &Option<std::thread::JoinHandle<Vec<u8>>>) -> bool {
+    handle.as_ref().is_none_or(|reader| reader.is_finished())
+}
+
+#[cfg(unix)]
 fn reap_group(child: &mut std::process::Child) {
     if let Some(pid) = i32::try_from(child.id())
         .ok()
@@ -274,20 +284,22 @@ pub fn run_step(
         .stderr
         .take()
         .map(|pipe| std::thread::spawn(move || read_pipe(pipe)));
-    let deadline = std::time::Instant::now() + limit;
-    let status = loop {
-        match running.child.as_mut().unwrap().try_wait() {
-            Ok(Some(status)) => {
-                running.child.take();
-                break status;
-            }
-            Ok(None) if std::time::Instant::now() >= deadline => {
-                panic!("{step} stalled past {limit:?}");
-            }
-            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),
+    let started = std::time::Instant::now();
+    let status = super::wait_for(
+        &format!("{step} stalled past {limit:?}"),
+        limit,
+        || match running.child.as_mut().unwrap().try_wait() {
+            Ok(Some(status)) => Ok(status),
+            Ok(None) => Err("running".to_owned()),
             Err(error) => panic!("{step}: {error}"),
-        }
-    };
+        },
+    );
+    super::wait_until(
+        &format!("{step} stalled past {limit:?}"),
+        limit.saturating_sub(started.elapsed()),
+        || output_closed(&running),
+    );
+    running.child.take();
     std::process::Output {
         status,
         stdout: take_pipe(&mut running.stdout),

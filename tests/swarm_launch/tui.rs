@@ -252,8 +252,7 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "unreadable panic".to_owned())
 }
 
-#[test]
-fn a_stalled_step_client_is_reaped_and_names_the_step() {
+fn reap_stalled_client(tail: &str, step: &str) {
     let base = support::scratch_dir("lss");
     let leader_path = base.join("leader");
     let grandchild_path = base.join("grandchild");
@@ -261,17 +260,18 @@ fn a_stalled_step_client_is_reaped_and_names_the_step() {
     support::write_executable(
         &script,
         format!(
-            "#!/bin/sh\necho $$ > {}\nsleep 30 &\necho $! > {}\nwait\n",
+            "#!/bin/sh\necho $$ > {}\nsleep 30 &\necho $! > {}\n{tail}\n",
             leader_path.display(),
-            grandchild_path.display()
+            grandchild_path.display(),
         ),
     );
     let (tx, rx) = std::sync::mpsc::channel();
     let program = script.clone();
+    let name = step.to_owned();
     std::thread::spawn(move || {
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             support::run_step(
-                "capture-pane",
+                &name,
                 std::time::Duration::from_secs(5),
                 std::process::Command::new(program),
             )
@@ -302,7 +302,7 @@ fn a_stalled_step_client_is_reaped_and_names_the_step() {
     match rx.recv_timeout(std::time::Duration::from_secs(12)) {
         Ok(Err(payload)) => {
             let text = panic_text(payload.as_ref());
-            assert!(text.contains("capture-pane"), "{text}");
+            assert!(text.contains(step), "{text}");
             assert!(text.contains("stalled"), "{text}");
         }
         Ok(Ok(_)) => panic!("a stalled client returned"),
@@ -310,4 +310,14 @@ fn a_stalled_step_client_is_reaped_and_names_the_step() {
     }
     support::process_gone(leader);
     support::process_gone(grandchild);
+}
+
+#[test]
+fn a_stalled_step_client_is_reaped_and_names_the_step() {
+    reap_stalled_client("wait", "capture-pane");
+}
+
+#[test]
+fn a_leader_that_exits_first_is_reaped_with_its_writer() {
+    reap_stalled_client("exit 0", "collect-output");
 }
