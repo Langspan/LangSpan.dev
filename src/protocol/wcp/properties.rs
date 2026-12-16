@@ -1,5 +1,5 @@
 use super::format::{OWNER_ONLY_SUMMARY, coordinator_lost, encode_line, parse_error, unavailable};
-use super::plan::{Action, Planned, plan_bytes, planned_reply_ids};
+use super::plan::{Action, Planned, Shape, plan_bytes, planned_reply_ids};
 use crate::protocol::read_frame;
 use langspan_core::wcp::{ErrorKind, Frame, failure, success};
 use langspan_core::wcp_discovery;
@@ -723,6 +723,24 @@ fn wrong_type(kind: char, pick: usize) -> Value {
     candidates[pick % candidates.len()].clone()
 }
 
+fn shape_key(shape: &Shape) -> Value {
+    match shape {
+        Shape::Register => json!("register"),
+        Shape::SessionList => json!("session_list"),
+        Shape::SessionShow { session_id } => json!({"session_show": session_id}),
+        Shape::SessionEnd => json!("session_end"),
+        Shape::Acquire => json!("acquire"),
+        Shape::Release => json!("release"),
+        Shape::LeaseList { session_id } => json!({"lease_list": session_id}),
+        Shape::HandoffCreate => json!("handoff_create"),
+        Shape::HandoffList { workspace_id } => json!({"handoff_list": workspace_id}),
+        Shape::Verify => json!("verify"),
+        Shape::GateStatus { tree_oid } => json!({"gate_status": tree_oid}),
+        Shape::Snapshot => json!("snapshot"),
+        Shape::Poll { after } => json!({"poll": after}),
+    }
+}
+
 fn fingerprint(planned: &Planned) -> Value {
     let Planned::Work { batch, actions } = planned else {
         return json!("parse");
@@ -738,6 +756,7 @@ fn fingerprint(planned: &Planned) -> Value {
                 "notify": call.notify,
                 "door": call.door,
                 "command": call.command,
+                "shape": shape_key(&call.shape),
                 "request_id": call.explicit_request_id.then(|| call.request_id.clone()),
             }),
             Action::Subscribe(sub) => {
@@ -765,7 +784,7 @@ fn a_plan_that_differs_only_in_call_shape_has_a_different_fingerprint() {
     let [Action::Call(call)] = actions.as_mut_slice() else {
         panic!("sessions/register must plan one call");
     };
-    call.shape = super::plan::Shape::SessionList;
+    call.shape = Shape::SessionList;
     assert_eq!(fingerprint(&same), fingerprint(&plan_bytes(&bytes)));
     assert_ne!(fingerprint(&same), fingerprint(&changed));
 }
@@ -836,13 +855,21 @@ proptest! {
     }
 
     #[test]
-    fn a_planned_call_keeps_its_id_and_its_transport_replies_meet_the_schema(
+    fn an_operational_call_outside_the_request_schema_keeps_its_id_and_error_replies(
         id in rpc_id(),
         method_index in 0_usize..14,
         req_id in valid_request_id(),
     ) {
         let (method, params, _) = method_params(method_index, &req_id);
         let value = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        // spec.md: only wcp/initialize has a request binding in schema.json, so
+        // operational calls are checked against the planner contract instead.
+        // If the schema gains a method, this fails until a round-trip covers it.
+        prop_assert_eq!(
+            &schema()["$defs"]["request"]["properties"]["method"]["enum"],
+            &json!(["wcp/initialize"])
+        );
+        prop_assert!(assert_matches_request(&value).is_err(), "{method} is in the schema");
         let action = single_action(&value)?;
         let planned_id = match &action {
             Action::Call(call) => &call.id,
