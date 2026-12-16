@@ -34,7 +34,9 @@ against the file as it was just before the write:
 - an edit tool (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `apply_patch`):
   the pre-tool hook keeps the files it names; the post-tool hook of a
   successful call compares. For a string replacement, the journal applies the
-  stated edit to the pre-tool bytes. If the observed file also includes other
+  stated edit to the pre-tool bytes. If the edit cannot be replayed, the
+  journal uses the observed before-and-after delta, as for other edit tools.
+  If replay succeeds and the observed file also includes other
   changes, the session receives partial credit for its replacement only when
   the observed delta contains every added and removed line at its stated
   multiplicity. Otherwise its lines remain unknown.

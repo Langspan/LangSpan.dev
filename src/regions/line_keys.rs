@@ -66,7 +66,7 @@ pub(crate) fn journal_delta(
         .ok()
         .and_then(|text| super::replaced(text, replacements))
     else {
-        return (None, true);
+        return (diff_lines(before, after), false);
     };
     if expected.as_bytes() == after {
         return (diff_lines(before, after), false);
