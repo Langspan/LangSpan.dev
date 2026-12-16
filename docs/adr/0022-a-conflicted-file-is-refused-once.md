@@ -50,7 +50,9 @@ The hook keeps the `HEAD` a session started from, with the version of each
 file that then differed from it or was untracked (at most 4,096), taken once
 when any hook event of any host first registers it; if that fails, the
 session keeps no start, and a later event does not take one; a start is kept
-for the session's lifetime. The call that took a start shows nothing from
+for the session's lifetime. The start's time is the journal clock read
+before that registration, so a peer edit journaled while the start is
+being taken counts as after it. The call that took a start shows nothing from
 before it, so that call uses its parent session's start, or none: a
 session whose first event replaces a file it never saw is refused once, as
 before. A whole-file replacement of a
