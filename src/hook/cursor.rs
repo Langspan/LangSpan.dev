@@ -302,7 +302,7 @@ fn dispatch(event: HostEvent, config: &Config, deadline: Instant) -> Reply {
 /// fields: a denial as `permission`, `user_message` and `agent_message`, and
 /// context as `additional_context`. Anything else is dropped, never passed
 /// on: for a permission hook, Cursor blocks on a reply it cannot read.
-fn translate(reply: Reply) -> Reply {
+pub(super) fn translate(reply: Reply) -> Reply {
     if reply.stdout.is_empty() {
         return reply;
     }

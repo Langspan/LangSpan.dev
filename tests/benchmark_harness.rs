@@ -169,13 +169,13 @@ fn replaying_an_edit_grants_one_lease() {
 }
 
 #[test]
-fn standin_hooks() {
-    python_suite("test_driver.py", Some("StandinHooks"));
+fn standin_edit_retry() {
+    python_suite("test_driver.py", Some("StandinEditRetry"));
 }
 
 #[test]
-fn standin_edit_retry() {
-    python_suite("test_driver.py", Some("StandinEditRetry"));
+fn standin_hooks() {
+    python_suite("test_driver.py", Some("StandinHooks"));
 }
 
 #[test]

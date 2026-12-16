@@ -1369,6 +1369,110 @@ fn long_file(f: &Fixture) -> String {
 }
 
 #[test]
+fn solo_edit_with_normalized_line_endings_commits_the_hosts_bytes() {
+    let f = Fixture::new();
+    let path = f.work().join("a.txt");
+    fs::write(&path, "first\r\nsecond\r\n").unwrap();
+    git(&f.work(), &["commit", "-qam", "CRLF fixture"]);
+    let hook = |phase| {
+        f.hook(json!({
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+            "tool_name": "Edit", "tool_use_id": "a",
+            "tool_input": {"file_path": path, "old_string": "first\nsecond", "new_string": "updated"},
+        }))
+    };
+    assert_eq!(hook("PreToolUse").coverage, "admitted");
+    let after = "updated\r\n";
+    fs::write(&path, after).unwrap();
+    assert_eq!(hook("PostToolUse").coverage, "observed");
+    let output = f.commit_mine(ALICE, "normalized replacement");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), after);
+    assert_eq!(f.status(), "");
+}
+
+#[test]
+fn solo_multiline_insertion_preserves_crlf_in_the_committed_blob() {
+    let f = Fixture::new();
+    let path = f.work().join("a.txt");
+    fs::write(&path, "first\r\nsecond\r\n").unwrap();
+    git(&f.work(), &["commit", "-qam", "CRLF fixture"]);
+    let hook = |phase| {
+        f.hook(json!({
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+            "tool_name": "Edit", "tool_use_id": "a",
+            "tool_input": {"file_path": path, "old_string": "first", "new_string": "a\nb"},
+        }))
+    };
+    assert_eq!(hook("PreToolUse").coverage, "admitted");
+    let after = "a\r\nb\r\nsecond\r\n";
+    fs::write(&path, after).unwrap();
+    assert_eq!(hook("PostToolUse").coverage, "observed");
+    let output = f.commit_mine(ALICE, "multiline insertion");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), after);
+    assert_eq!(f.status(), "");
+}
+
+#[test]
+fn solo_edit_commits_the_formatted_bytes_observed_by_the_post_hook() {
+    let f = Fixture::new();
+    let path = f.work().join("a.txt");
+    fs::write(&path, "x=1\n").unwrap();
+    git(&f.work(), &["commit", "-qam", "formatter fixture"]);
+    let hook = |phase| {
+        f.hook(json!({
+            "session_id": ALICE, "cwd": f.work(), "hook_event_name": phase,
+            "tool_name": "Edit", "tool_use_id": "a",
+            "tool_input": {"file_path": path, "old_string": "x=1", "new_string": "x=2"},
+        }))
+    };
+    assert_eq!(hook("PreToolUse").coverage, "admitted");
+    fs::write(&path, "x=2\n").unwrap();
+    fs::write(&path, "x = 2\n").unwrap();
+    assert_eq!(hook("PostToolUse").coverage, "observed");
+    let output = f.commit_mine(ALICE, "formatted replacement");
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(git(&f.work(), &["show", "HEAD:a.txt"]), "x = 2\n");
+    assert_eq!(f.status(), "");
+}
+
+#[test]
+fn overlapping_admitted_edits_each_commit_only_their_replacement() {
+    let f = Fixture::new();
+    let path = f.work().join("shared.txt");
+    let edits = [
+        (ALICE, "a", "line 2\n", "alice\n"),
+        (BOB, "b", "line 18\n", "bob\n"),
+    ];
+    let hook = |phase, (session, call, old, new)| {
+        f.hook(json!({
+            "session_id": session, "cwd": f.work(), "hook_event_name": phase,
+            "tool_name": "Edit", "tool_use_id": call,
+            "tool_input": {"file_path": path, "old_string": old, "new_string": new},
+        }))
+    };
+    for edit in edits {
+        let pre = hook("PreToolUse", edit);
+        assert_eq!(pre.coverage, "admitted", "{pre:?}");
+    }
+    let alice = numbered().replace(edits[0].2, edits[0].3);
+    let both = alice.replace(edits[1].2, edits[1].3);
+    fs::write(&path, &alice).unwrap();
+    fs::write(&path, &both).unwrap();
+    for edit in edits {
+        let post = hook("PostToolUse", edit);
+        assert_eq!(post.coverage, "observed", "{post:?}");
+    }
+    for (session, expected) in [(ALICE, alice), (BOB, both)] {
+        let output = f.commit_mine(session, session);
+        assert!(output.status.success(), "{}", said(&output));
+        assert_eq!(git(&f.work(), &["show", "HEAD:shared.txt"]), expected);
+    }
+    assert_eq!(f.status(), "");
+}
+
+#[test]
 fn sessions_editing_one_file_in_turn_each_commit_their_own_hunks_past_shifted_lines() {
     let f = Fixture::new();
     let start = long_file(&f);
@@ -3190,4 +3294,70 @@ fn a_held_commit_says_a_change_to_the_held_lines_holds_the_retry_again() {
     assert_eq!(again.coverage, "denied_commit", "{again:?}");
     let unchanged = f.bash(ALICE, "PreToolUse", "alice-3", command);
     assert!(unchanged.detail.contains("told so once"), "{unchanged:?}");
+}
+
+#[test]
+fn edits_admitted_together_to_nearby_label_returns_each_commit_with_their_own_new_test() {
+    let f = Fixture::new();
+    let labels = "shelf/labels.py";
+    let start = "def label_name(name):\n    return name\n\n\
+                 def label_price(price):\n    return \"%.2f\" % price\n\n\
+                 def label_stock(qty):\n    return str(qty)\n";
+    fs::create_dir_all(f.work().join("shelf")).unwrap();
+    fs::create_dir_all(f.work().join("tests")).unwrap();
+    fs::write(f.work().join(labels), start).unwrap();
+    git(&f.work(), &["add", labels]);
+    git(&f.work(), &["commit", "-q", "-m", "labels"]);
+    let path = f.work().join(labels);
+    let edits = [
+        (
+            ALICE,
+            "name",
+            "    return name\n",
+            "    return name.title()\n",
+        ),
+        (
+            BOB,
+            "price",
+            "    return \"%.2f\" % price\n",
+            "    return \"%.2f each\" % price\n",
+        ),
+    ];
+    let line = |old: &str| start.lines().position(|l| format!("{l}\n") == old);
+    let apart = line(edits[1].2).unwrap() - line(edits[0].2).unwrap();
+    assert!((1..=3).contains(&apart), "{apart} lines apart");
+    let hook = |phase, (session, call, old, new): (&str, &str, &str, &str)| {
+        f.hook(json!({
+            "session_id": session, "cwd": f.work(), "hook_event_name": phase,
+            "tool_name": "Edit", "tool_use_id": call,
+            "tool_input": {"file_path": path, "old_string": old, "new_string": new},
+        }))
+    };
+    for edit in edits {
+        let pre = hook("PreToolUse", edit);
+        assert_eq!(pre.coverage, "admitted", "{pre:?}");
+    }
+    let applied = |upto: usize| {
+        edits[..upto]
+            .iter()
+            .fold(start.to_owned(), |text, e| text.replacen(e.2, e.3, 1))
+    };
+    for (session, name, old, new) in edits {
+        fs::write(&path, f.read(labels).replacen(old, new, 1)).unwrap();
+        let post = hook("PostToolUse", (session, name, old, new));
+        assert_eq!(post.coverage, "observed", "{post:?}");
+        let test = format!("tests/test_label_{name}.py");
+        let check = format!("def test_label_{name}():\n    pass\n");
+        f.write(session, &format!("{name}-test"), &test, &check);
+    }
+    assert_eq!(f.read(labels), applied(2));
+    for (n, (session, name, _, _)) in edits.into_iter().enumerate() {
+        let output = f.commit_mine(session, name);
+        assert!(output.status.success(), "{name}: {}", said(&output));
+        let committed = git(&f.work(), &["show", &format!("HEAD:{labels}")]);
+        assert_eq!(committed, applied(n + 1), "{name}");
+        let files = git(&f.work(), &["show", "--name-only", "--format=", "HEAD"]);
+        assert_eq!(files, format!("{labels}\ntests/test_label_{name}.py\n"));
+    }
+    assert_eq!(f.status(), "");
 }

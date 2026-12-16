@@ -8,7 +8,7 @@
 //! [ADR 0028]: ../../docs/adr/0028-line-ownership.md
 
 use crate::regions::line_diff::{LineChange, compared, joined, push_runs};
-use crate::regions::{Edit, HunkLine, MAX_LOCATED_BYTES, Replacement, file_lines, hunk_places};
+use crate::regions::{Edit, HunkLine, MAX_LOCATED_BYTES, file_lines, hunk_places};
 use langspan_core::{LineRange, MAX_REGIONS};
 
 /// The lines a change set removes or replaces, in the version before it,
@@ -35,7 +35,9 @@ pub(crate) fn changes(before: Option<&[u8]>, edit: &Edit) -> Option<Vec<LineChan
         _ => return None,
     };
     let changes = match edit {
-        Edit::Replace(replacements) => compared(content, &replaced(content, replacements)?)?,
+        Edit::Replace(replacements) => {
+            compared(content, &crate::regions::replaced(content, replacements)?)?
+        }
         Edit::Write(after) if after.len() <= MAX_LOCATED_BYTES => compared(content, after)?,
         Edit::Write(_) => return None,
         Edit::Hunks(hunks) => {
@@ -67,40 +69,12 @@ pub(crate) fn changes(before: Option<&[u8]>, edit: &Edit) -> Option<Vec<LineChan
     (changes.len() <= MAX_REGIONS).then_some(changes)
 }
 
-/// Apply `replacements` in order as the host does: each `old` once, or every
-/// occurrence with `replace_all`, bounded before allocation.
-fn replaced(content: &str, replacements: &[Replacement]) -> Option<String> {
-    if replacements.is_empty() || replacements.len() > MAX_REGIONS {
-        return None;
-    }
-    let mut current = content.to_owned();
-    for replacement in replacements {
-        let old = replacement.old.as_str();
-        if old.is_empty() {
-            return None;
-        }
-        let count = current.matches(old).count();
-        if count == 0 || (count > 1 && !replacement.replace_all) {
-            return None;
-        }
-        replaced_size(current.len(), count, old.len(), replacement.new.len())?;
-        current = current.replace(old, &replacement.new);
-    }
-    Some(current)
-}
-
-fn replaced_size(len: usize, count: usize, old: usize, new: usize) -> Option<usize> {
-    len.checked_sub(count.checked_mul(old)?)?
-        .checked_add(count.checked_mul(new)?)
-        .filter(|size| *size <= MAX_LOCATED_BYTES)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ownership::journal::Entry;
     use crate::ownership::overwritten;
-    use crate::regions::Hunk;
+    use crate::regions::{Hunk, Replacement, replaced_size};
     use langspan_core::{LINE_HORIZON_MS, MAX_WRITTEN, WrittenLines};
 
     fn c(start: u32, removed: u32, added: u32) -> LineChange {

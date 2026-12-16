@@ -9,6 +9,7 @@ running out of memory.
 
 | Target | Parser |
 | --- | --- |
+| `hook_payload` | The Claude Code, Grok, Codex and Cursor hook parsers, `run_until` of each with no coordinator to reach; the first byte picks the host (`0` Claude Code, `1` Grok, `2` Codex, `3` Cursor) and any stdout must be a JSON object |
 | `socket_frame` | The coordinator socket's frame reader, `protocol::read_frame`, then the `Request` and `Response` decoders and the request redactor |
 | `index_import` | An exported source index, read with `text::read_bounded_line`, `parse_header` and `parse_record` as `langspan index import` reads it |
 | `test_output` | Test-name classification of cargo test, go test and pytest output, `test_output::read`; the first byte sets the run's exit status and a preferred name |
@@ -27,6 +28,11 @@ From the repository root, with a nightly toolchain and
 mkdir -p target/fuzz-corpus/socket_frame
 cargo +nightly fuzz run socket_frame target/fuzz-corpus/socket_frame fuzz/corpus/socket_frame -- -max_total_time=60
 ```
+
+For a longer local run, raise `-max_total_time` (seconds) and repeat the
+command for each target `cargo +nightly fuzz list` names. The bounded
+property tests in `tests/properties/` cover the same parsers inside the
+normal test run.
 
 libFuzzer writes the inputs it finds into the first directory, so name a
 scratch one first to keep the committed seeds as they are. A crash is written

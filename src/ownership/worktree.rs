@@ -4,7 +4,7 @@ use super::{attribution::is_live, uncommitted};
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;
 pub(crate) use crate::ownership::journal::{
     Origin, before_edit, before_shell, head_state, read_file, record, record_partial,
-    rewrites_others,
+    record_with_edits, rewrites_others,
 };
 use crate::{
     fs::file_state::{file_content, version_of},
@@ -14,6 +14,24 @@ use crate::{
 };
 use langspan_core::{MAX_LEFT, MAX_WRITTEN, WrittenLines};
 use std::{path::Path, time::Instant};
+
+#[cfg(test)]
+pub(crate) use crate::ownership::journal::write_for_test;
+
+pub(crate) fn last_peer_write(
+    (state_dir, root): (&Path, &Path),
+    me: &str,
+    file: &langspan_core::ObservedFile,
+) -> Option<(String, u64)> {
+    use crate::ownership::journal;
+    journal::entries_for(state_dir, root, std::slice::from_ref(&file.path))
+        .into_iter()
+        .chain(journal::last_edit(state_dir, root, &file.path))
+        .filter(|entry| entry.session_id != me && entry.path == file.path)
+        .filter(|entry| !entry.partial && entry.after == file.state)
+        .max_by_key(|entry| entry.at_ms)
+        .map(|entry| (entry.session_id, entry.at_ms))
+}
 
 pub(crate) fn session_paths(
     state_dir: &Path,
