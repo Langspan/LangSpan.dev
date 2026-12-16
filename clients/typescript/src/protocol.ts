@@ -33,6 +33,7 @@ export const CAPABILITIES = [
   "composition_table",
   "confirmed_briefings",
   "delta_briefings",
+  "exclusive_files",
   "git_trouble",
   "inflight_output",
   "inflight_partial",

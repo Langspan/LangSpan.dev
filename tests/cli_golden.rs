@@ -274,10 +274,10 @@ const USAGE_ERRORS: &[&[&str]] = &[
     &["check", "flaky", "w", "--forget", "t1"],
     &["integrate", "check", "w", "--name", "n", "b", "--", "true"],
     &[
-        "land", "w", "--onto", "main", "--name", "n", "b", "--wait-s", "9999",
+        "land", "w", "--onto", "main", "--name", "n", "b", "--wait-s", "9999", "--json",
     ],
     &["land-cancel", "w", "--onto", "main"],
-    &["commit", "--mine"],
+    &["commit", "--mine", "--json"],
     &["commit"],
     &["install", "--hosts", "nothing"],
     &["install", "--hosts", "claude-code", "--statusline", "maybe"],

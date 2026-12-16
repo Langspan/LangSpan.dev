@@ -1438,7 +1438,7 @@ fn solo_edit_commits_the_formatted_bytes_observed_by_the_post_hook() {
 }
 
 #[test]
-fn overlapping_admitted_edits_each_commit_only_their_replacement() {
+fn a_disjoint_edit_waits_then_commits_only_its_replacement() {
     let f = Fixture::new();
     let path = f.work().join("shared.txt");
     let edits = [
@@ -1452,18 +1452,47 @@ fn overlapping_admitted_edits_each_commit_only_their_replacement() {
             "tool_input": {"file_path": path, "old_string": old, "new_string": new},
         }))
     };
-    for edit in edits {
-        let pre = hook("PreToolUse", edit);
-        assert_eq!(pre.coverage, "admitted", "{pre:?}");
-    }
     let alice = numbered().replace(edits[0].2, edits[0].3);
     let both = alice.replace(edits[1].2, edits[1].3);
-    fs::write(&path, &alice).unwrap();
-    fs::write(&path, &both).unwrap();
-    for edit in edits {
-        let post = hook("PostToolUse", edit);
-        assert_eq!(post.coverage, "observed", "{post:?}");
-    }
+    assert_eq!(hook("PreToolUse", edits[0]).coverage, "admitted");
+    std::thread::scope(|threads| {
+        let bob = threads.spawn(|| hook("PreToolUse", edits[1]));
+        let db = rusqlite::Connection::open(f.state().join("state.sqlite3")).unwrap();
+        let until = Instant::now() + START_HANG;
+        loop {
+            let decision: Option<String> = db
+                .query_row(
+                    "SELECT max(json_extract(outcome_json, '$.type')) FROM receipts
+                 WHERE json_extract(command_json, '$.op') = 'admit_tool'
+                 AND json_extract(command_json, '$.session_id') = ?1",
+                    [format!("claude-code.{BOB}")],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            if let Some(decision) = decision {
+                assert_eq!(
+                    decision, "conflict",
+                    "Bob reached admission while Alice held the file"
+                );
+                break;
+            }
+            assert!(
+                !bob.is_finished() && Instant::now() < until,
+                "Bob did not reach admission"
+            );
+            std::thread::yield_now();
+        }
+        fs::write(&path, &alice).unwrap();
+        assert_eq!(hook("PostToolUse", edits[0]).coverage, "observed");
+        let pre = bob.join().unwrap();
+        assert_eq!(pre.coverage, "admitted", "{pre:?}");
+        assert!(pre.detail.contains("after waiting"), "{pre:?}");
+        assert_eq!(hook("PreToolUse", edits[1]).coverage, "admitted");
+    });
+    let current = f.read("shared.txt");
+    fs::write(&path, current.replace(edits[1].2, edits[1].3)).unwrap();
+    assert_eq!(f.read("shared.txt"), both);
+    assert_eq!(hook("PostToolUse", edits[1]).coverage, "observed");
     for (session, expected) in [(ALICE, alice), (BOB, both)] {
         let output = f.commit_mine(session, session);
         assert!(output.status.success(), "{}", said(&output));
@@ -3297,7 +3326,7 @@ fn a_held_commit_says_a_change_to_the_held_lines_holds_the_retry_again() {
 }
 
 #[test]
-fn edits_admitted_together_to_nearby_label_returns_each_commit_with_their_own_new_test() {
+fn edits_to_nearby_label_returns_each_commit_with_their_own_new_test() {
     let f = Fixture::new();
     let labels = "shelf/labels.py";
     let start = "def label_name(name):\n    return name\n\n\
@@ -3333,16 +3362,14 @@ fn edits_admitted_together_to_nearby_label_returns_each_commit_with_their_own_ne
             "tool_input": {"file_path": path, "old_string": old, "new_string": new},
         }))
     };
-    for edit in edits {
-        let pre = hook("PreToolUse", edit);
-        assert_eq!(pre.coverage, "admitted", "{pre:?}");
-    }
     let applied = |upto: usize| {
         edits[..upto]
             .iter()
             .fold(start.to_owned(), |text, e| text.replacen(e.2, e.3, 1))
     };
     for (session, name, old, new) in edits {
+        let pre = hook("PreToolUse", (session, name, old, new));
+        assert_eq!(pre.coverage, "admitted", "{pre:?}");
         fs::write(&path, f.read(labels).replacen(old, new, 1)).unwrap();
         let post = hook("PostToolUse", (session, name, old, new));
         assert_eq!(post.coverage, "observed", "{post:?}");

@@ -64,7 +64,8 @@ fn a_misspelt_land_json_key_is_refused_naming_the_key_it_resembles() {
     let said = text(&refused);
     assert!(!refused.status.success(), "{said}");
     assert!(
-        said.contains(r#"has key \"requries\"; did you mean `requires`? Fix the key at HEAD"#),
+        said.contains(r#"has key "requries"; did you mean `requires`? Fix the key at HEAD"#)
+            && !said.contains(r#"{"level""#),
         "{said}"
     );
     assert_eq!(w.hub_file("mine.txt"), None, "nothing lands");

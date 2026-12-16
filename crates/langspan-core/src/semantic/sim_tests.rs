@@ -39,6 +39,7 @@ fn admit_cmd(by: &str, path: &str, ttl_ms: u64) -> Command {
         whole_file: vec![],
         keys: vec![],
         called: vec![],
+        exclusive_files: false,
         git_ignored: None,
     }
 }

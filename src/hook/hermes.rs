@@ -423,6 +423,7 @@ mod tests {
     fn a_denial_is_a_block_and_context_goes_only_to_a_turn() {
         let deny = hook::deny(
             &[langspan_core::Conflict {
+                exclusive_files: false,
                 lease_id: "lease".into(),
                 session_id: "claude-code.other".into(),
                 paths: vec!["a.txt".into()],

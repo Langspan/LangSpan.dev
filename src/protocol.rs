@@ -474,6 +474,13 @@ fn earlier_shape(granted: Capabilities, value: &mut Value) {
     if !granted.has("renames") {
         without_renames(value);
     }
+    if !granted.has("exclusive_files") {
+        strip(
+            value,
+            |fields| has_all(fields, &["lease_id", "paths"]),
+            &["exclusive_files"],
+        );
+    }
     if !granted.has("versioned_keys") {
         strip(value, is_lease, &["renamed_to"]);
     }
@@ -987,8 +994,14 @@ pub fn for_capabilities(granted: Capabilities, command: &mut Command) {
             keys,
             called,
             git_ignored,
+            exclusive_files,
+            regions,
             ..
         } => {
+            if *exclusive_files && !granted.has("exclusive_files") {
+                regions.clear();
+                *exclusive_files = false;
+            }
             if !granted.has("lead_writes") {
                 *git_ignored = None;
             }

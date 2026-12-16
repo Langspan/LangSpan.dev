@@ -122,6 +122,7 @@ fn write(
             whole_file: Vec::new(),
             keys: Vec::new(),
             called: called.to_vec(),
+            exclusive_files: false,
             git_ignored: None,
         },
         now,
