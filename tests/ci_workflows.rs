@@ -2003,22 +2003,12 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         "tests/setup.rs no longer defines setup_verbose_shows_each_file_once_in_full"
     );
 
-    let fast_targets_out = Command::new("sh")
-        .arg("scripts/ci-fast-targets.sh")
-        .current_dir(root())
-        .output()
-        .unwrap();
-    assert!(fast_targets_out.status.success(), "{fast_targets_out:?}");
-    let fast_targets: Vec<String> = String::from_utf8(fast_targets_out.stdout)
-        .unwrap()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-    assert!(!fast_targets.iter().any(|arg| arg == "setup"));
-
     let repo = Repo::new();
     repo.commit("README.md");
     repo.commit("src/cli/task_skills.rs");
+    let pull_request = [("GITHUB_EVENT_NAME", "pull_request")];
+    let fast_targets = fast_targets_for(&pull_request, &repo);
+    assert!(!fast_targets.iter().any(|arg| arg == "setup"));
     let written = pull_request_output(&repo);
     let mode = changes_value(&written, "select_mode");
     let targets = changes_value(&written, "select_targets");
@@ -2075,10 +2065,27 @@ fn a_task_skills_diff_runs_check_sh_with_widened_ci_fast_filter_and_setup() {
         ]
     );
 
-    let full = check_sh_fast_args("check-fast-full", &[("LANGSPAN_SELECT_MODE", "full")]);
+    let tui = tui_pr_repo();
+    let git_dir = tui.0.join(".git");
+    let full = check_sh_fast_args(
+        "check-fast-full",
+        &[
+            ("LANGSPAN_SELECT_MODE", "full"),
+            ("GITHUB_EVENT_NAME", "pull_request"),
+            ("EVENT", ""),
+            ("GIT_DIR", git_dir.to_str().unwrap()),
+        ],
+    );
     let mut expected_full = vec!["NEXTEST_PROFILE=ci-fast".to_owned()];
-    expected_full.extend(fast_targets);
+    expected_full.extend(fast_targets_for(&pull_request, &tui));
     assert_eq!(full, expected_full);
+}
+
+fn tui_pr_repo() -> Repo {
+    let repo = Repo::new();
+    repo.commit("README.md");
+    repo.commit("src/tui/x.rs");
+    repo
 }
 
 fn fast_targets_for(env: &[(&str, &str)], repo: &Repo) -> Vec<String> {
@@ -2789,20 +2796,25 @@ const NOT_IN_FAST_LANE: &[&str] = &["langspan-models"];
 /// by a `[[test]]` entry that the script would miss fails here.
 #[test]
 fn the_fast_lane_builds_every_test_target_its_filter_selects() {
-    let out = Command::new("sh")
-        .arg("scripts/ci-fast-targets.sh")
-        .current_dir(root())
-        .output()
-        .unwrap();
-    assert!(out.status.success(), "{out:?}");
-    let printed = String::from_utf8(out.stdout).unwrap();
-    let args: Vec<&str> = printed.lines().collect();
-    assert_eq!(args[..2], ["--lib", "--bins"], "{printed}");
-    let built: Vec<&str> = args[2..]
+    let repo = tui_pr_repo();
+    for env in [&[][..], &[("GITHUB_EVENT_NAME", "pull_request")][..]] {
+        assert_fast_targets_built(&fast_targets_for(env, &repo));
+    }
+}
+
+fn assert_fast_targets_built(printed: &[String]) {
+    let args: Vec<&str> = printed.iter().map(String::as_str).collect();
+    assert_eq!(args[..2], ["--lib", "--bins"], "{printed:?}");
+    let default_filter = ci_fast_default_filter();
+    let (targets, fast) = match &args[2..] {
+        [targets @ .., "--ignore-default-filter", "-E", filter] => (targets, *filter),
+        targets => (targets, default_filter.as_str()),
+    };
+    let built: Vec<&str> = targets
         .chunks(2)
         .map(|pair| match pair {
             ["--test", name] => *name,
-            _ => panic!("not a --test NAME pair: {pair:?} in {printed}"),
+            _ => panic!("not a --test NAME pair: {pair:?} in {printed:?}"),
         })
         .collect();
 
@@ -2819,7 +2831,6 @@ fn the_fast_lane_builds_every_test_target_its_filter_selects() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let metadata: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    let fast = profile(&read(".config/nextest.toml"), "ci-fast");
     assert_eq!(fast.matches("package(").count(), 2, "{fast}");
     for term in [
         "rdeps(",
