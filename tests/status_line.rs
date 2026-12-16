@@ -627,17 +627,27 @@ fn the_tick_waits_for_a_failure_free_view_of_todays_checks() {
     let path = state.join("daemon.sock");
     let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-    let summary = serde_json::to_value(langspan_core::StateSummary::default()).unwrap();
+    let summary = |broken| {
+        let summary = langspan_core::StateSummary {
+            broken_builds_today: broken,
+            ..Default::default()
+        };
+        json!({"type":"state_summary","summary":summary})
+    };
+    let runs = [(1, 1, ""), (0, 1, ""), (0, 0, " · checks ✓")];
     let server = std::thread::spawn(move || {
-        for failed in [1, 0] {
-            for op in ["state_summary", "status_line", "today"] {
+        for (failed, last, _) in runs {
+            for (step, op) in ["state_summary", "status_line", "today", "state_summary"]
+                .into_iter()
+                .enumerate()
+            {
                 let (mut socket, _) = listener.accept().unwrap();
                 let mut input = String::new();
                 BufReader::new(&socket).read_line(&mut input).unwrap();
                 let request: Value = serde_json::from_str(&input).unwrap();
                 assert_eq!(request["command"]["op"], op);
                 let outcome = match op {
-                    "state_summary" => json!({"type":"state_summary","summary":summary}),
+                    "state_summary" => summary(if step == 0 { 0 } else { last }),
                     "status_line" => {
                         json!({"type":"status_line","line":{"workspace_id":"w","sessions_here":0,"refusals_today":0}})
                     }
@@ -654,14 +664,12 @@ fn the_tick_waits_for_a_failure_free_view_of_todays_checks() {
         }
     });
     let args = ["--root", ".", "--deadline-ms", "2000"];
-    assert_eq!(
-        text(&status_line(&state, &args, None).0),
-        "◆ langspan  0 working · all clear"
-    );
-    assert_eq!(
-        text(&status_line(&state, &args, None).0),
-        "◆ langspan  0 working · all clear · checks ✓"
-    );
+    for (_, _, checks) in runs {
+        assert_eq!(
+            text(&status_line(&state, &args, None).0),
+            format!("◆ langspan  0 working · all clear{checks}")
+        );
+    }
     server.join().unwrap();
     fs::remove_dir_all(base).unwrap();
 }
