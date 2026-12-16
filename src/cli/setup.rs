@@ -558,7 +558,7 @@ pub fn user_install(
         && install
         && !vendors.contains(&Vendor::ClaudeCode)
     {
-        return Err("--statusline is for Claude Code, the one host with a status-line command; add claude-code to --hosts".into());
+        return Err("--statusline is for Claude Code and Grok Build, which is set up with it; add claude-code to --hosts".into());
     }
     let status_line = &status_line;
     let registration = install.then(|| hooks::UserRegistration {
@@ -641,6 +641,32 @@ pub fn user_install(
             let (file, note) = plan::hook_file(hook_path, hooks_remove(vendor), plan_file)?;
             plans.push(file);
             notes.extend(note);
+        }
+        if let Some(dir) = native.filter(|_| *status_line != user_install::StatusLineChoice::Unchanged)
+        {
+            let path = dir.join("config.toml");
+            let original = crate::fs::settings_file::read_bytes(&path)?;
+            let existing = hooks::parse_text(&path, original.as_deref())?;
+            let (planned, note) = hooks::grok::plan_status_line(existing.as_deref(), status_line)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            notes.extend(note);
+            if planned != existing.as_deref().unwrap_or_default() {
+                let target = path.clone();
+                let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
+                    let existing = hooks::parse_text(&target, now)?;
+                    let (planned, _) =
+                        hooks::grok::plan_status_line(existing.as_deref(), status_line)
+                            .map_err(|e| format!("{}: {e}", target.display()))?;
+                    Ok(planned.into_bytes())
+                };
+                plans.push(FilePlan {
+                    path,
+                    planned: Planned::Text(existing, planned),
+                    original,
+                    replan: Box::new(replan),
+                    remove: RemovePolicy::EmptyBytes,
+                });
+            }
         }
         let original = crate::fs::settings_file::read_bytes(&files.mcp)?;
         match vendor {

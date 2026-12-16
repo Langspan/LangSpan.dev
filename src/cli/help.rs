@@ -736,7 +736,8 @@ Usage: langspan --help
                                  marked section of Codex's AGENTS.md, Antigravity's
                                  rule ~/.gemini/config/rules/langspan.md.
                                  --statusline on sets Claude Code's
-                                 statusLine to `langspan statusline` where none is
+                                 statusLine, and Grok Build's [ui.status_line] when
+                                 ~/.grok exists, to `langspan statusline` where none is
                                  set (never replacing one); off removes LangSpan's.
                                  --mcp-tools hooked writes `mcp --tools hooked` for
                                  Claude Code and Codex (default all). --accept-push on
