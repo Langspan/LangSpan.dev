@@ -61,7 +61,9 @@ mod state;
 mod status;
 mod status_line;
 mod summary;
-pub use summary::{StateSummary, state_summary};
+pub use summary::{
+    ConflictHistory, ConflictReceipt, StateSummary, state_summary, state_summary_with_receipts,
+};
 mod subscription;
 mod swarm;
 mod today;
@@ -1432,6 +1434,11 @@ fn apply_boot(state: &mut State, generation: u64) -> Result<(), CoreError> {
         }
     }
     for liveness in state.session_liveness.values_mut() {
+        if liveness.status == LivenessStatus::Alive {
+            state
+                .witnessed_hosts
+                .insert(liveness.session_id.clone(), liveness.process.clone());
+        }
         liveness.status = LivenessStatus::Unknown;
     }
     for activity in state.activity.values_mut() {

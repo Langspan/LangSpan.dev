@@ -1131,6 +1131,12 @@
       ]
     }
   },
+  "witnessed_hosts": {
+    "alice": {
+      "pid": 4,
+      "start_token": "t"
+    }
+  },
   "workspace_revisions": {
     "spare": 2
   },
