@@ -26,6 +26,21 @@ fn query(events: &[RecordedEvent], from_ms: u64) -> TodayQuery<'_> {
 
 proptest! {
     #[test]
+    fn retries_belong_to_the_window_of_the_first_refusal(retries in 1..20usize) {
+        let mut refusal: Value = serde_json::from_str(include_str!(
+            "../../../fixtures/write-refused-event-v10.json"
+        )).unwrap();
+        refusal["peer_session_id"] = json!("holder");
+        let events: Vec<_> = (0..=retries).map(|i| {
+            refusal["at_ms"] = json!(5000 + i);
+            RecordedEvent { seq: i as u64 + 1, event: serde_json::from_value(refusal.clone()).unwrap() }
+        }).collect();
+        let count = |from| state_summary(&State::default(), None, &query(&events, from), &Default::default()).collisions_avoided_today;
+        prop_assert_eq!(count(5000), 1);
+        prop_assert_eq!(count(5001), 0);
+    }
+
+    #[test]
     fn summary_partitions_local_dashboard_sessions(cases in prop::collection::vec((0u8..6,0u8..5,any::<bool>()), 1..12)) {
         let mut data = serde_json::to_value(State::default()).unwrap();
         data["generation"] = json!(2);
@@ -126,4 +141,66 @@ fn summary_counts_only_placed_collisions_landings_and_failures() {
     assert_eq!(counts(4, 5000), (2, 0, 0));
     assert_eq!(counts(6, 5000), (2, 1, 1));
     assert_eq!(counts(6, 5001), (0, 0, 0));
+}
+
+#[test]
+fn resumed_holder_starts_a_new_conflict_episode() {
+    let refuse = |at| {
+        json!({
+            "type": "write_refused",
+            "session_id": "alice",
+            "workspace_id": "app",
+            "kind": "conflict",
+            "paths": ["src/api.rs"],
+            "peer_session_id": "bob",
+            "at_ms": at,
+            "generation": 2
+        })
+    };
+    let grant = |id| {
+        json!({
+            "type": "lease_granted",
+            "lease": {
+                "lease_id": id,
+                "session_id": "bob",
+                "workspace_id": "app",
+                "paths": ["src/api.rs"],
+                "generation": 2,
+                "expires_at_ms": 9000,
+                "status": "active"
+            }
+        })
+    };
+    let resume = json!({
+        "type": "session_resumed",
+        "exited": {"pid": 1, "start_token": "old"},
+        "liveness": {
+            "session_id": "bob",
+            "process": {"pid": 2, "start_token": "new"},
+            "status": "alive",
+            "observed_at_ms": 6000,
+            "generation": 2
+        }
+    });
+    let events: Vec<_> = [
+        grant("one"),
+        refuse(5000),
+        resume,
+        grant("two"),
+        refuse(7000),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, event)| RecordedEvent {
+        seq: i as u64 + 1,
+        event: serde_json::from_value(event).unwrap(),
+    })
+    .collect();
+    let summary = state_summary(
+        &State::default(),
+        None,
+        &query(&events, 0),
+        &Default::default(),
+    );
+    assert_eq!(summary.collisions_avoided_today, 2);
 }
