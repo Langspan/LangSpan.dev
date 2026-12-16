@@ -244,8 +244,6 @@ impl Drop for StepChild {
         if let Some(mut child) = self.child.take() {
             reap_group(&mut child);
         }
-        let _ = take_pipe(&mut self.stdout);
-        let _ = take_pipe(&mut self.stderr);
     }
 }
 

@@ -66,13 +66,16 @@ fn require_tmux() -> bool {
 }
 
 fn tmux_supported(tmux: &Path) -> bool {
-    let found = Process::new(tmux)
-        .arg("-V")
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| parse_version(&String::from_utf8_lossy(&out.stdout)).ok())
-        .is_some_and(|v: TmuxVersion| v.is_supported());
+    let on_path = std::env::var_os("PATH")
+        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(tmux).is_file()));
+    let found = on_path && {
+        let mut command = Process::new(tmux);
+        command.arg("-V");
+        let out = support::run_step("tmux -V", Duration::from_secs(5), command);
+        out.status.success()
+            && parse_version(&String::from_utf8_lossy(&out.stdout))
+                .is_ok_and(|v: TmuxVersion| v.is_supported())
+    };
     if !found {
         assert!(
             std::env::var_os("LANGSPAN_REQUIRE_TOOLS").is_none_or(|v| v != "1"),
