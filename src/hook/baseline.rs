@@ -116,33 +116,35 @@ pub(super) fn since_start(
             return Since::Unknown;
         };
         if hash.trim_ascii() == blob {
-            return Since::Unchanged;
+            return match written_by((state_dir, root), me, file) {
+                Some((peer, at)) if at >= at_ms => Since::Changed(Some(peer)),
+                _ => Since::Unchanged,
+            };
         }
         if !plain {
             return Since::Unknown;
         }
     }
-    written_by((state_dir, root), me, file, at_ms)
+    match written_by((state_dir, root), me, file) {
+        Some((peer, at)) if at >= at_ms => Since::Changed(Some(peer)),
+        Some(_) => Since::Unknown,
+        None => Since::Changed(None),
+    }
 }
 
 fn written_by(
     (state_dir, root): (&Path, &Path),
     me: &str,
     file: &langspan_core::ObservedFile,
-    since_ms: u64,
-) -> Since {
-    let entries =
-        crate::ownership::journal::entries_for(state_dir, root, std::slice::from_ref(&file.path));
-    let last = entries
-        .iter()
+) -> Option<(String, u64)> {
+    use crate::ownership::journal;
+    journal::entries_for(state_dir, root, std::slice::from_ref(&file.path))
+        .into_iter()
+        .chain(journal::last_edit(state_dir, root, &file.path))
         .filter(|entry| entry.session_id != me && entry.path == file.path)
         .filter(|entry| !entry.partial && entry.after == file.state)
-        .max_by_key(|entry| entry.at_ms);
-    match last {
-        Some(entry) if entry.at_ms >= since_ms => Since::Changed(Some(entry.session_id.clone())),
-        Some(_) => Since::Unknown,
-        None => Since::Changed(None),
-    }
+        .max_by_key(|entry| entry.at_ms)
+        .map(|entry| (entry.session_id, entry.at_ms))
 }
 
 #[cfg(test)]
@@ -331,7 +333,12 @@ mod tests {
         std::fs::write(dir.join("a.txt"), "x\n").unwrap();
         crate::ownership::journal::write_for_test(&state, &dir, "bob-1", "bob", "a.txt");
         assert_eq!(
-            since_start((&state, &dir), &["alice"], &present("a.txt", b"x\n"), deadline),
+            since_start(
+                (&state, &dir),
+                &["alice"],
+                &present("a.txt", b"x\n"),
+                deadline
+            ),
             Since::Changed(Some("bob".into()))
         );
         let _ = std::fs::remove_dir_all(&dir);
