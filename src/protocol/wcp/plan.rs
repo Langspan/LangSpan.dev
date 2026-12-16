@@ -1,4 +1,5 @@
 use super::format::{invalid_params, invalid_request_id, method_not_found};
+use langspan_core::wcp::{ErrorKind, Frame};
 use langspan_core::{Command, validate_request_id};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -104,11 +105,7 @@ fn plan_value(value: &Value) -> Action {
         return Action::Silent;
     }
     if method == "wcp/initialize" {
-        return if id.is_none() {
-            Action::Silent
-        } else {
-            Action::Discover(value.clone())
-        };
+        return discovery_action(value, id.is_none());
     }
     let Ok(params) = params_of(value) else {
         return reply_or_silent(
@@ -120,6 +117,22 @@ fn plan_value(value: &Value) -> Action {
     match plan_method(method, &id_value, id.is_none(), &params) {
         Ok(action) => action,
         Err(summary) => reply_or_silent(id, invalid_params(&id_value, summary)),
+    }
+}
+
+fn discovery_action(value: &Value, absent_id: bool) -> Action {
+    let frame = if absent_id {
+        Frame::<serde_json::Number>::notification(value)
+    } else {
+        Frame::<serde_json::Number>::request(
+            value,
+            value.get("params").is_some_and(Value::is_object),
+        )
+    };
+    match frame {
+        Frame::Notification => Action::Silent,
+        Frame::Request { .. } => Action::Discover(value.clone()),
+        Frame::Invalid => Action::Reply(invalid_request_id(&usable_id(value))),
     }
 }
 
@@ -150,14 +163,10 @@ fn plan_method(
         "state/snapshot" => plan_snapshot(id, notify, params),
         "notifications/poll" => plan_poll(id, notify, params),
         "notifications/subscribe" => plan_subscribe(id, notify, params),
-        "notifications/initialized" => Ok(Action::Reply(super::format::failure(
+        "notifications/initialized" => Ok(Action::Reply(super::format::discovery_failure(
             id,
-            -32600,
-            "INVALID_REQUEST",
+            ErrorKind::InvalidRequest,
             "notifications/initialized is a notification.",
-            "two-way",
-            json!({}),
-            None,
         ))),
         _ => Ok(reply_or_silent(
             if notify { None } else { Some(id.clone()) },
@@ -574,4 +583,56 @@ fn exclusive_file(params: &Value) -> Result<(), &'static str> {
         Some(_) => return Err("mode must be a string."),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initialize_uses_the_typed_envelope_for_absent_and_null_ids() {
+        let absent = json!({
+            "jsonrpc": "2.0",
+            "method": "wcp/initialize",
+            "extra": true,
+            "params": {"protocolVersion": "0.1", "extra": []}
+        });
+        let (batch, actions) = plan_frame(&absent);
+        assert!(!batch);
+        assert!(matches!(actions.as_slice(), [Action::Silent]));
+
+        let null_id = json!({
+            "jsonrpc": "2.0",
+            "id": null,
+            "method": "wcp/initialize",
+            "extra": true,
+            "params": {"protocolVersion": "0.1"}
+        });
+        let (_, actions) = plan_frame(&null_id);
+        assert!(matches!(actions.as_slice(), [Action::Discover(_)]));
+        assert_eq!(planned_reply_ids(&actions), vec![Value::Null]);
+
+        let mixed = json!([
+            {
+                "jsonrpc": "2.0",
+                "method": "wcp/initialize",
+                "extra": {"kept": true},
+                "params": {"protocolVersion": "0.1"}
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": "batch",
+                "method": "wcp/initialize",
+                "trace": 1,
+                "params": {"protocolVersion": "0.1"}
+            }
+        ]);
+        let (batch, actions) = plan_frame(&mixed);
+        assert!(batch);
+        assert!(matches!(
+            actions.as_slice(),
+            [Action::Silent, Action::Discover(_)]
+        ));
+        assert_eq!(planned_reply_ids(&actions), vec![json!("batch")]);
+    }
 }
