@@ -7,7 +7,7 @@ use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use crossterm::{cursor::Show, execute};
 use langspan_core::DashboardEvent;
-use ratatui::backend::CrosstermBackend;
+use ratatui::backend::{Backend, CrosstermBackend};
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
@@ -189,13 +189,16 @@ fn open_screen() -> Result<(Screen, Terminal<CrosstermBackend<io::Stdout>>), cra
     let screen = Screen;
     #[cfg(unix)]
     crate::cli::allow_partial_terminal_input()?;
-    let terminal = Terminal::with_options(
-        CrosstermBackend::new(io::stdout()),
+    Ok((screen, inline_terminal(CrosstermBackend::new(io::stdout()))?))
+}
+
+fn inline_terminal<B: Backend>(backend: B) -> Result<Terminal<B>, B::Error> {
+    Terminal::with_options(
+        backend,
         TerminalOptions {
             viewport: Viewport::Inline(crate::tui::shell::LIVE_HEIGHT),
         },
-    )?;
-    Ok((screen, terminal))
+    )
 }
 
 type Live = (langspan_core::StateSummary, Vec<Worker>);
@@ -491,6 +494,43 @@ fn note_for(
 mod tests {
     use super::*;
     use crossterm::event::{KeyCode, KeyModifiers};
+    use ratatui::backend::TestBackend;
+
+    fn assert_bottom_prompt(terminal: &Terminal<TestBackend>) {
+        let buffer = terminal.backend().buffer();
+        let row = |y: u16| -> String {
+            (0..buffer.area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect()
+        };
+        let last = buffer.area.height - 1;
+        assert!(row(last).contains("? for shortcuts"), "{buffer:?}");
+        assert!(row(last - 1).starts_with('╰'));
+        assert!(row(last - 2).contains("> Start an agent"));
+    }
+
+    #[test]
+    fn inline_prompt_starts_at_the_bottom() {
+        let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
+        let session = Session::open(None, [false; 5], true);
+        terminal.draw(|frame| session.render(frame)).unwrap();
+        assert_bottom_prompt(&terminal);
+    }
+
+    #[test]
+    fn inline_prompt_stays_at_the_bottom_as_events_arrive() {
+        let mut terminal = inline_terminal(TestBackend::new(80, 40)).unwrap();
+        let session = Session::open(None, [false; 5], true);
+        terminal.draw(|frame| session.render(frame)).unwrap();
+        for _ in 0..45 {
+            terminal
+                .insert_before(1, |buffer| Paragraph::new("event").render(buffer.area, buffer))
+                .unwrap();
+            terminal.draw(|frame| session.render(frame)).unwrap();
+            assert_bottom_prompt(&terminal);
+            assert_eq!(terminal.backend().buffer()[(0, 27)].symbol(), "e");
+        }
+    }
 
     #[test]
     fn native_windows_paths_under_home_take_a_tilde() {
