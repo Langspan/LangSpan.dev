@@ -474,7 +474,8 @@ fn cursor_alone_gets_the_status_line_and_uninstall_removes_only_it() {
 #[test]
 fn cursor_status_line_plan_shows_only_the_status_line() {
     let home = Home::new();
-    let before = json!({"version": 1, "example": {"env": {"EXAMPLE_VALUE": "PUBLIC_REVIEW_CANARY"}}});
+    let before =
+        json!({"version": 1, "example": {"env": {"EXAMPLE_VALUE": "PUBLIC_REVIEW_CANARY"}}});
     let path = home.cursor_config(Some(&before));
     let dry = home.on_hosts("cursor", &["install", "--statusline", "on"]);
     assert!(dry.contains("\"statusLine\""), "{dry}");

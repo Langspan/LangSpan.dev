@@ -252,7 +252,7 @@ enum Planned {
     /// The existing value, the planned value, and what a dry run shows in
     /// place of the whole planned file, if not all of it.
     Json(Option<serde_json::Value>, serde_json::Value, Option<String>),
-    Text(Option<String>, String),
+    Text(Option<String>, String, Option<String>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -316,7 +316,7 @@ fn hermes_plan<'a>(
     let (existing, planned) = plan(original.as_deref())?;
     Ok(FilePlan {
         path: files.hooks.clone(),
-        planned: Planned::Text(existing, planned),
+        planned: Planned::Text(existing, planned, None),
         original,
         replan: Box::new(move |now| Ok(plan(now)?.1.into_bytes())),
         remove: if registration.is_none() {
@@ -473,10 +473,6 @@ fn accept_push_option(
     }
 }
 
-/// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
-/// for each chosen host, and on uninstall the coordinator's login service.
-/// Every file is planned, and every refusal raised, before anything is
-/// written. Returns how many files would change or changed.
 fn langspan_status(command: &str) -> bool {
     crate::install::user_install::is_langspan_status_line(
         &serde_json::json!({"type": "command", "command": command}),
@@ -508,6 +504,13 @@ fn grok_status_line<'a>(
     if planned == existing.as_deref().unwrap_or_default() {
         return Ok(None);
     }
+    let shown = format!(
+        "{}(only this table changes; the rest of the file is kept as it is and not shown)",
+        wanted.as_deref().map_or_else(
+            || "  without [ui.status_line]\n".to_owned(),
+            hooks::grok::status_block
+        )
+    );
     let target = path.clone();
     let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
         let existing = hooks::parse_text(&target, now)?;
@@ -518,7 +521,7 @@ fn grok_status_line<'a>(
     };
     Ok(Some(FilePlan {
         path,
-        planned: Planned::Text(existing, planned),
+        planned: Planned::Text(existing, planned, Some(shown)),
         original,
         replan: Box::new(replan),
         remove: RemovePolicy::EmptyBytes,
@@ -545,6 +548,13 @@ fn cursor_status_line<'a>(
     let (planned, note) = user_install::plan_status_line(existing.clone(), choice, "Cursor")
         .map_err(|e| format!("{}: {e}", path.display()))?;
     notes.extend(note);
+    let shown = format!(
+        "{}\n(only this entry changes; the rest of the file is kept as it is and not shown)",
+        match planned.get("statusLine") {
+            Some(entry) => format!("  \"statusLine\": {}", serde_json::to_string(entry)?),
+            None => "  without \"statusLine\"".to_owned(),
+        }
+    );
     let target = path.clone();
     let replan = move |now: Option<&[u8]>| -> Result<Vec<u8>, crate::Error> {
         let existing = hooks::parse_json(&target, now)?.ok_or_else(|| {
@@ -559,13 +569,17 @@ fn cursor_status_line<'a>(
     };
     Ok(Some(FilePlan {
         path,
-        planned: Planned::Json(Some(existing), planned, None),
+        planned: Planned::Json(Some(existing), planned, Some(shown)),
         original,
         replan: Box::new(replan),
         remove: RemovePolicy::Never,
     }))
 }
 
+/// `install` / `uninstall`: LangSpan's user-level hooks and MCP server entry
+/// for each chosen host, and on uninstall the coordinator's login service.
+/// Every file is planned, and every refusal raised, before anything is
+/// written. Returns how many files would change or changed.
 pub fn user_install(
     install: bool,
     options: &mut BTreeMap<String, String>,
@@ -606,7 +620,8 @@ pub fn user_install(
     let accept_push = accept_push_option(options, install)?;
     let grok_choice = grok_flag::take(options)?;
     no_unused_options(options)?;
-    let grok_only = install && grok_flag::allows_empty(grok_choice);
+    let grok_only = grok_flag::allows_empty(grok_choice);
+    let every_host = !install && hosts.is_none();
     let vendors: Vec<Vendor> = match hosts {
         Some(list) if list.trim().is_empty() && grok_only => Vec::new(),
         Some(list) => list
@@ -624,12 +639,6 @@ pub fn user_install(
     };
     if vendors.is_empty() && install && !grok_only {
         return Err(no_host(&home));
-    }
-    if vendors.is_empty() && !grok_only {
-        say::say(format!(
-            "No supported coding agent found in {}. No agent files change.",
-            home.home.display()
-        ));
     }
     let executable = hooks::installed_executable(&std::env::current_exe()?)?;
     let status_line = match (install, status_line.as_deref()) {
@@ -650,9 +659,15 @@ pub fn user_install(
         if vendors.contains(&Vendor::ClaudeCode) {
             grok_flag::beside_claude(grok_choice)
         } else {
-            grok_flag::allows_empty(grok_choice)
+            grok_only || (every_host && grok_flag::beside_claude(grok_choice))
         }
     });
+    if vendors.is_empty() && grok_status.is_none() {
+        say::say(format!(
+            "No supported coding agent found in {}. No agent files change.",
+            home.home.display()
+        ));
+    }
     if status_line != user_install::StatusLineChoice::Unchanged
         && install
         && grok_status.is_none()
@@ -849,7 +864,7 @@ pub fn user_install(
                 };
                 plans.push(FilePlan {
                     path: files.mcp.clone(),
-                    planned: Planned::Text(existing, planned),
+                    planned: Planned::Text(existing, planned, None),
                     original,
                     replan: Box::new(replan),
                     remove: if install {

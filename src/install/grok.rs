@@ -69,7 +69,7 @@ pub(crate) fn plan(
 const STATUS_HEADER: &str = "[ui.status_line]";
 const STATUS_TYPE: &str = "type = \"command\"";
 
-fn status_block(command: &str) -> String {
+pub(crate) fn status_block(command: &str) -> String {
     format!(
         "{STATUS_HEADER}\n{STATUS_TYPE}\ncommand = {}\n",
         Value::from(command)
