@@ -17,13 +17,16 @@ use crate::tui::{
 type Calls = Arc<Mutex<Vec<Vec<String>>>>;
 
 fn recording() -> (Session, Calls) {
+    recording_with(App::default())
+}
+
+fn recording_with(app: App) -> (Session, Calls) {
     let calls: Calls = Arc::default();
     let seen = Arc::clone(&calls);
-    let session =
-        Session::with_app(App::default()).with_runner(Arc::new(move |args: &[String]| {
-            seen.lock().expect("calls").push(args.to_vec());
-            Item::new(Tone::Plain, "ran").detail("its output")
-        }));
+    let session = Session::with_app(app).with_runner(Arc::new(move |args: &[String]| {
+        seen.lock().expect("calls").push(args.to_vec());
+        Item::new(Tone::Plain, "ran").detail("its output")
+    }));
     (session, calls)
 }
 
@@ -456,6 +459,340 @@ fn a_semantic_conflict_shows_the_waiter_waiting() {
         .find(|row| row.contains("Codex"))
         .expect("agents row");
     assert!(row.contains("◐ Codex waiting"), "{row}");
+}
+
+fn named(agents: &[(&'static str, &str, State)]) -> App {
+    let workers = (agents.iter().enumerate())
+        .map(|(id, (name, session, state))| {
+            let mut worker = fixtures::worker(id, 0, *state, 0, 0);
+            worker.name = name;
+            worker.session = (*session).into();
+            worker
+        })
+        .collect();
+    App {
+        fixtures: vec![fixtures::fixture("named", 0, 0, 0, workers)],
+        fixture: 0,
+        ..App::default()
+    }
+}
+
+fn dupes() -> App {
+    named(&[
+        ("Claude Code", "claude-code.one", State::Moving),
+        ("Codex", "codex.two", State::Moving),
+        ("Claude Code", "claude-code.three", State::Moving),
+    ])
+}
+
+fn briefed(calls: &Calls) -> Vec<String> {
+    let calls = calls.lock().expect("calls");
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    calls[0].iter().take(2).cloned().collect()
+}
+
+#[test]
+fn up_into_the_agents_row_then_enter_asks_why_for_the_second_duplicate() {
+    let (mut session, calls) = recording_with(dupes());
+    for key in [KeyCode::Up, KeyCode::Right, KeyCode::Right, KeyCode::Right] {
+        press(&mut session, key);
+    }
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert_eq!(briefed(&calls), ["brief", "claude-code.three"]);
+    assert!(printed(&mut session).contains(&"> /why Claude Code 2".to_owned()));
+}
+
+#[test]
+fn arrows_pick_an_agent_after_slash_why_and_enter_runs_its_brief() {
+    let (mut session, calls) = recording_with(dupes());
+    for c in "/why claude".chars() {
+        press(&mut session, KeyCode::Char(c));
+    }
+    press(&mut session, KeyCode::Down);
+    press(&mut session, KeyCode::Down);
+    let shown = live(&session, 80);
+    assert!(
+        shown.contains(&"  /why Claude Code 1".to_owned()),
+        "{shown:#?}"
+    );
+    assert!(
+        shown.contains(&"❯ /why Claude Code 2".to_owned()),
+        "{shown:#?}"
+    );
+    press(&mut session, KeyCode::Tab);
+    assert_eq!(session.input, "/why Claude Code 2");
+    press(&mut session, KeyCode::Enter);
+    session.settle();
+    assert_eq!(briefed(&calls), ["brief", "claude-code.three"]);
+}
+
+#[test]
+fn enter_on_an_agent_that_needs_you_opens_that_agents_pane() {
+    let mut app = named(&[
+        ("Claude Code", "claude-code.one", State::Moving),
+        ("Codex", "codex.two", State::Hold),
+    ]);
+    for (at, pane) in ["%1", "%2"].into_iter().enumerate() {
+        app.fixtures[0].workers[at].live.pane = Some(("s1".into(), pane.into()));
+    }
+    let opened: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+    let seen = Arc::clone(&opened);
+    let (session, calls) = recording_with(app);
+    let mut session = session.with_opener(Arc::new(move |swarm: &str, pane: &str| {
+        seen.lock()
+            .expect("opened")
+            .push((swarm.into(), pane.into()));
+        Item::new(Tone::Good, "Opened its pane")
+    }));
+    let shown = printed(&mut session);
+    assert!(
+        shown
+            .iter()
+            .any(|row| row.contains("↑ then Enter opens Codex · /why Codex shows why")),
+        "{shown:#?}"
+    );
+    for key in [KeyCode::Up, KeyCode::Right, KeyCode::Enter] {
+        press(&mut session, key);
+    }
+    assert_eq!(
+        *opened.lock().expect("opened"),
+        [("s1".to_owned(), "%2".to_owned())]
+    );
+    assert!(calls.lock().expect("calls").is_empty());
+    for key in [KeyCode::Up, KeyCode::Enter] {
+        press(&mut session, key);
+    }
+    session.settle();
+    assert_eq!(opened.lock().expect("opened").len(), 1);
+    assert_eq!(briefed(&calls), ["brief", "claude-code.one"]);
+}
+
+fn connect_attempt(session: &mut Session, output: &str, end: Progress) -> Vec<String> {
+    assert!(matches!(press(session, KeyCode::Enter), Effect::Install));
+    let output = output.to_owned();
+    session.begin_install(move |tx| {
+        let _ = tx.send(Progress::Output(vec![output]));
+        let _ = tx.send(end);
+    });
+    let mut shown = Vec::new();
+    for _ in 0..400 {
+        session.tick();
+        shown.extend(printed(session));
+        if !shown.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    shown
+}
+
+#[test]
+fn a_failed_connect_prints_its_output_and_a_retry_prints_only_its_own() {
+    let mut session = Session::open(None, [false, true, false, false, false], false);
+    let failed = connect_attempt(
+        &mut session,
+        "first attempt wrote nothing",
+        Progress::Failed("Background sync did not start.".into()),
+    )
+    .join("\n");
+    assert!(failed.starts_with("⏺ Could not connect"), "{failed}");
+    assert!(failed.contains("first attempt wrote nothing"), "{failed}");
+    assert!(
+        failed.contains("Background sync did not start."),
+        "{failed}"
+    );
+    let connected = connect_attempt(
+        &mut session,
+        "second attempt saved Codex hooks",
+        Progress::Finished(vec![(1, 2)], None),
+    )
+    .join("\n");
+    assert!(connected.starts_with("⏺ Connected Codex"), "{connected}");
+    assert!(
+        connected.contains("second attempt saved Codex hooks"),
+        "{connected}"
+    );
+    assert!(!connected.contains("first attempt"), "{connected}");
+}
+
+const SESSIONS: [&str; 4] = ["claude-code.a1", "codex.b2", "grok.c3", "antigravity.d4"];
+
+fn refusal() -> Outcome {
+    Outcome::SemanticConflict {
+        semantic_status: Some(SemanticStatus::Warm),
+        holder_session_id: SESSIONS[0].into(),
+        symbol: "UnixMs".into(),
+        edge: SemanticEdge {
+            relation: "uses".into(),
+            symbol: "UnixMs".into(),
+            hops: 1,
+        },
+        requested_scope: "cli/status.rs".into(),
+        holder_scope: "core/clock.rs".into(),
+        retry_after_ms: 950,
+        summary: String::new(),
+    }
+}
+
+#[test]
+fn a_semantic_conflict_keeps_a_pending_approval_in_needs_you() {
+    let mut workers: Vec<_> = ["Claude Code", "Codex", "Grok Build", "Antigravity"]
+        .into_iter()
+        .enumerate()
+        .map(|(id, name)| {
+            let mut worker = fixtures::worker(id, id % 3, State::Moving, 0, 1200);
+            worker.name = name;
+            worker.session = SESSIONS[id].into();
+            worker
+        })
+        .collect();
+    workers[0].file = "core/clock.rs";
+    workers[1].file = "cli/status.rs";
+    let mut app = App {
+        fixtures: vec![fixtures::fixture("live", 18, 0, 0, workers)],
+        fixture: 0,
+        ..App::default()
+    };
+    app.fixtures[0].workers[1].state = State::Hold;
+    app.fixtures[0].summary.active -= 1;
+    app.fixtures[0].summary.needs_human += 1;
+    assert!(semantic_conflict(&mut app, SESSIONS[1], &refusal()));
+    let summary = app.summary();
+    assert_eq!(
+        (summary.active, summary.waiting, summary.needs_human),
+        (3, 0, 1)
+    );
+    assert_eq!(app.data().workers[1].state, State::Hold);
+    assert!(app.data().workers[1].wait.is_some());
+    let mut session = Session::with_app(app);
+    let shown = printed(&mut session);
+    assert!(shown.contains(&"⏺ Needs you".to_owned()), "{shown:#?}");
+    assert!(
+        shown.contains(&"  ⎿  Codex is waiting for your OK".to_owned()),
+        "{shown:#?}"
+    );
+    let screen = live(&session, 100);
+    let row = screen
+        .iter()
+        .find(|row| row.contains("Codex"))
+        .expect("agents row");
+    assert!(!row.contains("◐ Codex"), "{row}");
+    let status = screen.last().expect("status line").to_lowercase();
+    assert!(!status.contains("all clear"), "{status}");
+}
+
+fn occupied(editing: &[(&str, &str)], semantic: serde_json::Value) -> langspan_core::Dashboard {
+    let wire = include_bytes!("../../../fixtures/dashboard-outcome-v10.json");
+    let Outcome::Dashboard { dashboard } =
+        serde_json::from_slice::<crate::protocol::Response>(wire)
+            .expect("dashboard fixture")
+            .outcome
+    else {
+        panic!("dashboard fixture");
+    };
+    let mut wire = serde_json::to_value(dashboard).expect("dashboard");
+    let agent = |(host, sid): (&str, &str)| {
+        serde_json::json!({
+            "id": null, "group": null, "local": true, "machine": null, "host": host,
+            "session": "", "session_id": sid, "workspace_id": "w1",
+            "branch_ref": "main", "task": null, "intent": null, "editing": [], "recent": [],
+            "more_files": 0, "state": if host == "claude-code" { "editing" } else { "active" },
+            "liveness": null, "active_age_ms": 60_000, "heard_age_ms": null,
+            "adopted_by": null, "adopted": []
+        })
+    };
+    for key in ["swarms", "push_turns", "checks", "interface_changes"] {
+        wire[key] = serde_json::json!([]);
+    }
+    wire["collisions"] = serde_json::to_value(langspan_core::CollisionList::default()).unwrap();
+    wire["workspaces"] = serde_json::json!([{
+        "workspace_id": "w1", "group": null, "root": "/tmp/repo", "branch_ref": "main",
+        "sessions": 3, "scan_failure": null, "publishing": null, "teammates": 0, "coverage": null
+    }]);
+    wire["agents"] = ["claude-code", "codex", "grok"]
+        .into_iter()
+        .zip(SESSIONS)
+        .map(agent)
+        .collect();
+    wire["editing"] = editing
+        .iter()
+        .map(|(sid, path)| {
+            serde_json::json!({"workspace_id": "w1", "path": path, "session_id": sid,
+                "expires_in_ms": 30_000, "base_unknown": false})
+        })
+        .collect();
+    wire["denials"] = serde_json::json!({
+        "conflicts": [], "semantic_conflicts": semantic, "more_conflicts": false,
+        "stale_refusals": [], "more_stale_refusals": false, "window": 5000
+    });
+    serde_json::from_value(wire).expect("occupied dashboard")
+}
+
+fn refreshed(
+    dash: &langspan_core::Dashboard,
+    waiting: u32,
+) -> Option<(langspan_core::StateSummary, Vec<crate::tui::Worker>)> {
+    let daemon = langspan_core::StateSummary {
+        active: 3 - waiting,
+        waiting,
+        total: 3,
+        ..langspan_core::StateSummary::default()
+    };
+    Some(crate::tui::live::snapshot("/tmp/repo", daemon, dash))
+}
+
+#[test]
+fn live_refresh_shows_a_daemon_semantic_refusal_and_clears_it_on_release() {
+    let refused = serde_json::json!([{
+        "session_id": SESSIONS[1], "paths": ["cli/args.rs", "cli/status.rs"], "more_paths": 0,
+        "holders": [SESSIONS[0]], "age_ms": null,
+        "semantic": {
+            "symbol": "UnixMs", "holderScope": "core/clock.rs", "requestedScope": "cli/status.rs",
+            "retry_after_ms": 950, "edge": {"relation": "uses", "symbol": "UnixMs", "hops": 1}
+        }
+    }]);
+    let held = occupied(&[(SESSIONS[0], "core/clock.rs")], refused);
+    let released = occupied(&[(SESSIONS[0], "core/clock.rs")], serde_json::json!([]));
+    let mut session = Session::with_app(App::workspace_live(refreshed(&held, 1)));
+    let codex = |session: &Session| {
+        let workers = &session.app.data().workers;
+        let at = workers
+            .iter()
+            .position(|w| w.session == SESSIONS[1])
+            .expect("codex");
+        (workers[at].state, workers[at].wait.map(|wait| wait.owner))
+    };
+    assert_eq!(codex(&session), (State::Waiting, Some(0)));
+    let shown = printed(&mut session);
+    assert!(
+        shown.contains(&"⏺ Breaking change prevented".to_owned()),
+        "{shown:#?}"
+    );
+    assert!(
+        shown
+            .iter()
+            .any(|row| row.contains("paused on cli/status.rs") && row.contains("UnixMs")),
+        "{shown:#?}"
+    );
+    for columns in [100, 120] {
+        let screen = live(&session, columns);
+        assert!(
+            screen.iter().any(|row| row.contains("◐ codex.b2 waiting")),
+            "{columns}\n{screen:#?}"
+        );
+    }
+    session.set_live(refreshed(&released, 0));
+    assert_eq!(codex(&session).1, None);
+    assert_ne!(codex(&session).0, State::Waiting);
+    for columns in [60, 80, 100] {
+        let screen = live(&session, columns);
+        assert!(
+            !screen.iter().any(|row| row.contains("◐ ")),
+            "{columns}\n{screen:#?}"
+        );
+    }
+    assert!(printed(&mut session).is_empty());
 }
 
 #[test]

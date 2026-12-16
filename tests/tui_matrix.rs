@@ -5,6 +5,43 @@ mod scratch;
 
 use langspan::tui::{App, fixtures, frame};
 
+#[test]
+fn the_committed_recording_shows_one_wait_one_pause_then_both_resume() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/assets/recordings");
+    let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
+    let tape = read("story.tape");
+    assert!(
+        tape.contains("Output docs/assets/recordings/story.gif"),
+        "{tape}"
+    );
+    assert!(
+        tape.contains("Set Columns 80") && tape.contains("Set Rows 24"),
+        "{tape}"
+    );
+    assert!(fs::metadata(dir.join("story.gif")).unwrap().len() > 0);
+    let playback = read("playback.sh");
+    let beats = [
+        ("05-map-same-file-80x24.txt", "same file ──✗ [◐ Grok Build]"),
+        (
+            "06-map-breaking-change-80x24.txt",
+            "Breaking change prevented: Codex paused",
+        ),
+        (
+            "08-progress-resumed-80x24.txt",
+            "Both waiting tools resumed.",
+        ),
+    ];
+    let mut at = 0;
+    for (frame, beat) in beats {
+        let found = playback[at..]
+            .find(&format!("cat {frame}"))
+            .unwrap_or_else(|| panic!("{frame} out of order in playback.sh"));
+        at += found;
+        assert!(read(frame).contains(beat), "{frame}: {beat}");
+    }
+    assert!(read("08-progress-resumed-80x24.txt").contains("· 0 waiting"));
+}
+
 fn shown(name: &str, mut app: App) -> App {
     app.fixture = fixtures::all().iter().position(|f| f.name == name).unwrap();
     app
@@ -15,7 +52,7 @@ fn fixture(name: &str) -> App {
 }
 
 fn no_color() -> App {
-    shown("steady-swarm", App::with_env(None, Some("1")))
+    shown("steady-swarm", App::with_env(Some("1")))
 }
 
 fn coordinator_down() -> App {

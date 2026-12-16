@@ -198,6 +198,82 @@ fn bare_langspan_shows_the_coordinator_summary_when_it_answers() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
+fn shows_within(
+    session: &mut support::terminal::Session,
+    answered: &mut usize,
+    needle: &str,
+    within: Duration,
+) -> bool {
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline {
+        while let Some(rel) = session.out[*answered..]
+            .windows(4)
+            .position(|w| w == b"\x1b[6n")
+        {
+            *answered += rel + 4;
+            session.send(b"\x1b[1;1R");
+        }
+        if has(&support::terminal::plain(&session.out), needle) {
+            return true;
+        }
+        session.pump(Duration::from_millis(50));
+    }
+    false
+}
+
+#[test]
+fn a_coordinator_that_never_answers_leaves_the_prompt_and_ctrl_c_responsive() {
+    let home = support::socket_fits(support::scratch_dir("ls-bare-stalled"));
+    configure_agent(&home);
+    let state = home.join(".local/state/langspan");
+    std::fs::create_dir_all(&state).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(state.join("daemon.sock")).unwrap();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming().flatten() {
+            held.push(stream);
+        }
+    });
+    let mut command = Command::new(env!("CARGO_BIN_EXE_langspan"));
+    support::in_home(&mut command, &home)
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("LANGSPAN_NO_ANIMATION", "1")
+        .env("NO_COLOR", "1")
+        .env("TERM", "xterm-256color")
+        .arg("--home")
+        .arg(&home);
+    let mut session = support::terminal::Session::lead(&command, 24, 80);
+    let mut answered = 0;
+    let shown = |session: &support::terminal::Session| support::terminal::plain(&session.out);
+    assert!(
+        shows_within(&mut session, &mut answered, READY, Duration::from_secs(4)),
+        "{}",
+        shown(&session)
+    );
+    session.send(b"/");
+    assert!(
+        shows_within(
+            &mut session,
+            &mut answered,
+            "why an agent is waiting",
+            Duration::from_secs(1)
+        ),
+        "typing waited on the coordinator\n{}",
+        shown(&session)
+    );
+    session.send(QUIT.as_bytes());
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while !session.exited() && Instant::now() < deadline {
+        session.pump(Duration::from_millis(50));
+    }
+    assert!(
+        session.exited(),
+        "Ctrl+C waited on the coordinator\n{}",
+        shown(&session)
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 #[test]
 fn langspan_live_opens_onboarding_then_the_workspace() {
     let home = support::scratch_dir("ls-live-alias");

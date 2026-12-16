@@ -499,3 +499,160 @@ fn slash_swarm_starts_one_agent_of_each_connected_tool() {
     assert_eq!(launches[0].agents, vec![(0, 1), (1, 1)]);
     assert_eq!(launches[0].goal, "Add dark mode.");
 }
+
+fn two_workspaces(here: &Path, there: &Path) -> langspan_core::Dashboard {
+    let wire = include_bytes!("../../fixtures/dashboard-outcome-v10.json");
+    let langspan_core::Outcome::Dashboard { dashboard } =
+        serde_json::from_slice::<crate::protocol::Response>(wire)
+            .expect("dashboard fixture")
+            .outcome
+    else {
+        panic!("dashboard fixture");
+    };
+    let mut wire = serde_json::to_value(dashboard).expect("dashboard");
+    let workspace = |id: &str, root: &Path| {
+        serde_json::json!({
+            "workspace_id": id, "group": null, "root": root.display().to_string(),
+            "branch_ref": "main", "sessions": 1, "scan_failure": null, "publishing": null,
+            "teammates": 0, "coverage": null
+        })
+    };
+    let agent = |sid: &str, workspace: &str| {
+        serde_json::json!({
+            "id": null, "group": null, "local": true, "machine": null, "host": "codex",
+            "session": "", "session_id": sid, "workspace_id": workspace, "branch_ref": "main",
+            "task": null, "intent": null, "editing": [], "recent": [], "more_files": 0,
+            "state": "active", "liveness": null, "active_age_ms": 60_000,
+            "heard_age_ms": null, "adopted_by": null, "adopted": []
+        })
+    };
+    wire["swarms"] = serde_json::json!([]);
+    wire["workspaces"] = serde_json::json!([workspace("here", here), workspace("there", there)]);
+    wire["agents"] =
+        serde_json::json!([agent("codex.here", "here"), agent("codex.there", "there")]);
+    serde_json::from_value(wire).expect("two-workspace dashboard")
+}
+
+#[test]
+fn the_transcript_prints_only_this_workspaces_events_and_hides_ignored_paths() {
+    let dir = TempDir::new("scoped");
+    let (here, there) = (dir.path().join("here"), dir.path().join("there"));
+    for root in [&here, &there] {
+        fs::create_dir_all(root).expect("create root");
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(root)
+            .status()
+            .expect("git init");
+        assert!(init.success());
+        fs::write(root.join(".gitignore"), "target/\n").expect("write .gitignore");
+    }
+    let dashboard = two_workspaces(&here, &there);
+    let row = |seq, session: Option<&str>, workspace: Option<&str>, paths: &[&str]| {
+        langspan_core::DashboardEvent::new(
+            seq,
+            "operation_observed",
+            session,
+            workspace,
+            Some(5),
+            paths.iter().map(|path| (*path).to_owned()).collect(),
+        )
+    };
+    let rows = vec![
+        row(1, Some("codex.here"), None, &["target/out.md", "src/a.rs"]),
+        row(2, Some("codex.there"), None, &["src/elsewhere.rs"]),
+        row(3, None, Some("there"), &["src/b.rs"]),
+        row(4, None, Some("here"), &["target/build.log", "src/c.rs"]),
+        row(5, None, None, &["src/nowhere.rs"]),
+    ];
+    let root = here.display().to_string();
+    let kept = crate::tui::live::scoped_events(&root, &dashboard, rows);
+    let shown: Vec<(u64, Vec<String>)> = kept.iter().map(|e| (e.seq, e.paths.clone())).collect();
+    assert_eq!(
+        shown,
+        [
+            (1, vec!["src/a.rs".to_owned()]),
+            (4, vec!["src/c.rs".to_owned()])
+        ]
+    );
+    let mut session = Session::with_app(App::workspace_live(Some((
+        langspan_core::StateSummary::default(),
+        Vec::new(),
+    ))));
+    printed(&mut session);
+    session.feed(&kept);
+    let transcript = printed(&mut session);
+    for hidden in ["target/", "elsewhere", "src/b.rs", "nowhere"] {
+        assert!(!transcript.contains(hidden), "{hidden}\n{transcript}");
+    }
+    assert!(transcript.contains("src/a.rs"), "{transcript}");
+}
+
+#[derive(Debug, Clone)]
+enum Step {
+    Key(KeyCode),
+    Resize(u16),
+}
+
+fn step() -> impl proptest::strategy::Strategy<Value = Step> {
+    use KeyCode::*;
+    use proptest::prelude::*;
+    let keys = vec![
+        Up,
+        Down,
+        Left,
+        Right,
+        Enter,
+        Esc,
+        Tab,
+        Backspace,
+        Char('/'),
+        Char('?'),
+        Char('w'),
+        Char('s'),
+        Char(' '),
+    ];
+    prop_oneof![
+        6 => proptest::sample::select(keys).prop_map(Step::Key),
+        3 => proptest::char::range(' ', '~').prop_map(|c| Step::Key(Char(c))),
+        2 => (20u16..=160).prop_map(Step::Resize),
+    ]
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(64))]
+    #[test]
+    fn key_and_resize_sequences_keep_the_inline_screen_readable(
+        fixture in 0..crate::tui::fixtures::all().len(),
+        steps in proptest::collection::vec(step(), 1..48),
+    ) {
+        let (app, _) = recorded(App { fixture, ..App::default() });
+        let mut session = Session::with_app(app).with_runner(Arc::new(|_: &[String]| {
+            crate::tui::shell::Item::new(crate::tui::shell::Tone::Plain, "ran")
+        }));
+        let mut columns = 80u16;
+        for step in steps {
+            match step {
+                Step::Key(code) => {
+                    if matches!(press(&mut session, code), Effect::Quit) {
+                        break;
+                    }
+                }
+                Step::Resize(width) => columns = width,
+            }
+            session.tick();
+            let live = session.live_lines(columns);
+            for line in live.iter().chain(session.scrollback(columns).iter()) {
+                proptest::prop_assert!(line.width() <= usize::from(columns), "{columns}: {line:?}");
+            }
+            let typed = session.input.clone();
+            if !typed.is_empty() && typed.chars().count() + 6 <= usize::from(columns) {
+                let rows = text(&live, columns);
+                proptest::prop_assert!(
+                    rows.iter().any(|row| row.contains(&typed)),
+                    "{typed:?} at {columns}\n{rows:#?}"
+                );
+            }
+        }
+    }
+}
