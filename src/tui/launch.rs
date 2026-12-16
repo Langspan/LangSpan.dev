@@ -333,6 +333,10 @@ impl Session {
         frame.render_widget(Paragraph::new(lines), area);
     }
 
+    pub(crate) fn onboarding(&self) -> bool {
+        self.card.is_some()
+    }
+
     pub(crate) fn chosen_tools(&self) -> Vec<usize> {
         self.card
             .as_ref()

@@ -78,6 +78,7 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
     let interval = Duration::from_millis(200);
     let mut next_refresh = Instant::now() + interval;
     let mut misdrawn = 0;
+    let mut onboarding = session.onboarding();
     loop {
         #[cfg(unix)]
         if signals.requested() || crate::cli::terminal::terminal_closed()? {
@@ -91,6 +92,10 @@ fn interactive(home: &UserHome, state: &Path) -> Result<u8, crate::Error> {
             terminal.insert_before(height, |buffer| {
                 Paragraph::new(lines).render(buffer.area, buffer);
             })?;
+        }
+        if onboarding && !session.onboarding() {
+            terminal.clear()?;
+            onboarding = false;
         }
         let drawn = resize_inline(&mut terminal, size)
             .and_then(|()| terminal.draw(|frame| session.render(frame)));
@@ -548,6 +553,16 @@ mod tests {
         let session = Session::open(None, [false; 5], true);
         terminal.draw(|frame| session.render(frame)).unwrap();
         assert_bottom_prompt(&terminal);
+    }
+
+    #[test]
+    fn inline_onboarding_keeps_the_shortcut_hint_on_the_last_row() {
+        let mut terminal = inline_terminal(TestBackend::new(96, 32)).unwrap();
+        let session = Session::open(None, [true, false, false, false, false], false);
+        terminal.draw(|frame| session.render(frame)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let status: String = (0..96).map(|x| buffer[(x, 31)].symbol()).collect();
+        assert!(status.contains("? for shortcuts"), "{status}");
     }
 
     #[test]

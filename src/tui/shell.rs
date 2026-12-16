@@ -272,8 +272,8 @@ fn prompt_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     ]
 }
 
-fn status_line(app: &App, columns: u16, hint: &'static str) -> Line<'static> {
-    let room = usize::from(columns).saturating_sub(4 + width(hint) + 2);
+fn status_line(app: &App, columns: u16) -> Line<'static> {
+    let room = usize::from(columns).saturating_sub(4 + width(SHORTCUTS) + 2);
     let left = if app.unavailable {
         truncate_end(
             "LangSpan's coordinator is not running · /doctor checks it",
@@ -298,7 +298,7 @@ fn status_line(app: &App, columns: u16, hint: &'static str) -> Line<'static> {
         Span::raw("  "),
         Span::styled(left, tone),
         Span::raw(" ".repeat(pad)),
-        Span::raw(hint).dim(),
+        Span::raw(SHORTCUTS).dim(),
     ])
 }
 
@@ -415,8 +415,7 @@ pub(crate) fn live_lines(view: &View, columns: u16) -> Vec<Line<'static>> {
     lines.extend(menu_lines(view, columns));
     lines.push(agents_line(view.app, columns, view.agent));
     lines.extend(prompt_lines(view, columns));
-    let hint = if view.setup.is_some() { "" } else { SHORTCUTS };
-    lines.push(status_line(view.app, columns, hint));
+    lines.push(status_line(view.app, columns));
     lines
 }
 
