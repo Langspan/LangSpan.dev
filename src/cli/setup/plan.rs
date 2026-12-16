@@ -94,7 +94,7 @@ impl FileOutput {
             } = entry;
             let planned_bytes = match plan {
                 Planned::Json(_, planned, _) => hooks::json_bytes(planned)?,
-                Planned::Text(_, planned) => planned.clone().into_bytes(),
+                Planned::Text(_, planned, _) => planned.clone().into_bytes(),
             };
             let removed = original.is_some() && remove.removes(&planned_bytes);
             let (unchanged, text) = match plan {
@@ -105,10 +105,12 @@ impl FileOutput {
                         None => serde_json::to_string_pretty(planned)?,
                     },
                 ),
-                Planned::Text(existing, planned) => (
+                Planned::Text(existing, planned, shown) => (
                     existing.as_deref() == Some(planned.as_str())
                         || (existing.is_none() && !install),
-                    planned.trim_end().to_owned(),
+                    shown
+                        .clone()
+                        .unwrap_or_else(|| planned.trim_end().to_owned()),
                 ),
             };
             if unchanged && !removed {
