@@ -117,27 +117,28 @@ impl Session<'_> {
         let (whole_file, started) =
             self.unread_whole_files(ids, &located.0, half, (edits, contents));
         let called = called_names(&calls);
-        let admit =
-            |request_id: String,
-             (base, regions, overwrites): &crate::ownership::worktree::Located| {
-                self.call(
-                    request_id,
-                    Command::AdmitTool {
-                        session_id: ids.session_id.clone(),
-                        paths: keys.clone(),
-                        ttl_ms: self.config.ttl_ms,
-                        operation: operation.clone(),
-                        base: base.clone(),
-                        regions: regions.clone(),
-                        exclusive_files: true,
-                        overwrites: overwrites.clone(),
-                        whole_file: whole_file.clone(),
-                        keys: Vec::new(),
-                        called: called.clone(),
-                        git_ignored: git_ignored.clone(),
-                    },
-                )
-            };
+        let admit = |request_id: String,
+                     (base, regions, overwrites, _): &crate::ownership::worktree::Located,
+                     revalidated_from: Vec<langspan_core::ObservedFile>| {
+            self.call(
+                request_id,
+                Command::AdmitTool {
+                    session_id: ids.session_id.clone(),
+                    paths: keys.clone(),
+                    ttl_ms: self.config.ttl_ms,
+                    operation: operation.clone(),
+                    base: base.clone(),
+                    regions: regions.clone(),
+                    exclusive_files: true,
+                    revalidated_from,
+                    overwrites: overwrites.clone(),
+                    whole_file: whole_file.clone(),
+                    keys: Vec::new(),
+                    called: called.clone(),
+                    git_ignored: git_ignored.clone(),
+                },
+            )
+        };
         let attached_base = attached.is_ok().then_some(located.0.as_slice());
         let proposal = (operation.input_digest.as_str(), attached_base);
         let hold_notes = match self.holds(ids, &keys, (edits, contents), break_check, proposal) {
@@ -147,22 +148,89 @@ impl Session<'_> {
         if let Some(kept) = super::wait::kept_refusal(&self.config.state_dir, &ids.operation_id) {
             return kept;
         }
-        let prior =
-            super::wait::admission_of(&self.config.state_dir, &ids.operation_id, &ids.admit);
-        let mut admitted = attached.and_then(|()| admit(prior, &located));
+        let (mut request, mut revalidated) =
+            super::wait::prior(&self.config.state_dir, &ids.operation_id, &ids.admit);
+        let mut admitted =
+            attached.and_then(|()| admit(request.clone(), &located, revalidated.clone()));
         let mut waited: Option<Waited> = None;
-        if let Some(waiting) = waiting_on(&admitted) {
-            match self.wait_for_holders(ids, operation, &keys, &located.0, &located.1, &waiting) {
-                WaitEnd::NotWaited => {}
+        let original_base = located.0.clone();
+        let original_text = std::mem::take(&mut located.3);
+        let started_wait = Instant::now();
+        while let Some(waiting) = waiting_on(&admitted) {
+            match self.wait_for_holders(
+                ids,
+                operation,
+                &keys,
+                &located.0,
+                &located.1,
+                &waiting,
+                started_wait,
+            ) {
+                WaitEnd::NotWaited => break,
                 WaitEnd::Decided(reply) => return self.keep_refusal(ids, reply),
                 WaitEnd::Released(wait) => {
-                    located = locate(self.deadline);
-                    admitted = admit(crate::ids::admission_id(&ids.admit), &located);
+                    loop {
+                        located = locate(self.deadline);
+                        let (changed, unreadable) =
+                            changed_while_waiting(&original_base, &located.0, &wait);
+                        let (safe, stale): (Vec<_>, _) = changed.into_iter().partition(|file| {
+                            waiting.semantic_summary.is_none()
+                                && original_text
+                                    .get(&file.path)
+                                    .zip(located.3.get(&file.path))
+                                    .zip(edits.iter().find(|(path, _)| path == &file.path))
+                                    .is_some_and(|((before, after), (_, edit))| {
+                                        crate::regions::survives_wait(before, after, edit)
+                                    })
+                        });
+                        if !stale.is_empty() || !unreadable.is_empty() {
+                            let reply = self
+                                .stale_after_wait(ids, operation, &keys, &wait, stale, unreadable);
+                            return self.keep_refusal(ids, reply);
+                        }
+                        revalidated = safe
+                            .into_iter()
+                            .map(|file| langspan_core::ObservedFile {
+                                path: file.path,
+                                state: file.read,
+                            })
+                            .collect();
+                        request = crate::ids::admission_id(&request);
+                        admitted = admit(request.clone(), &located, revalidated.clone());
+                        let Ok(Response {
+                            outcome: Outcome::Admitted { lease },
+                            lease_valid: Some(true),
+                            ..
+                        }) = &admitted
+                        else {
+                            break;
+                        };
+                        if observed_files(self.root, &keys) == located.0 {
+                            break;
+                        }
+                        let release = self.call(
+                            crate::ids::wire_id("release", &[&request]),
+                            Command::Complete {
+                                session_id: ids.session_id.clone(),
+                                lease_id: lease.lease_id.clone(),
+                            },
+                        );
+                        if release.is_err() || Instant::now() >= self.deadline {
+                            return self.keep_refusal(
+                                ids,
+                                deny_after_wait(
+                                    &waiting.holders,
+                                    &located.1,
+                                    started_wait.elapsed(),
+                                ),
+                            );
+                        }
+                    }
                     waited = Some(wait);
                 }
             }
         }
-        let (base, regions, _) = located;
+        let (base, regions, _, _) = located;
         let mut reply = match admitted.and_then(|r| self.check_replayed_write(r, ids, &keys)) {
             Err(failure) => replaced_write(&failure).unwrap_or_else(|| failure_reply(failure)),
             Ok(response) => match response.outcome {
@@ -202,9 +270,12 @@ impl Session<'_> {
                         add_alert(&mut reply, "PreToolUse", alert);
                     }
                     if let Some(wait) = &waited {
-                        if let Err(why) =
-                            super::wait::mark(&self.config.state_dir, &ids.operation_id)
-                        {
+                        if let Err(why) = super::wait::mark(
+                            &self.config.state_dir,
+                            &ids.operation_id,
+                            &request,
+                            &revalidated,
+                        ) {
                             reply
                                 .detail
                                 .push_str(&format!("; post-tool run not told of the wait: {why}"));
@@ -349,6 +420,7 @@ impl Session<'_> {
     /// Wait for the holders of `keys` to end their admissions, within the
     /// workspace's wait and half of what is left of this run's budget, then
     /// compare each file's version on disk with `base`.
+    #[allow(clippy::too_many_arguments)]
     fn wait_for_holders(
         &self,
         ids: &Identities,
@@ -357,8 +429,8 @@ impl Session<'_> {
         base: &[langspan_core::ObservedFile],
         regions: &[langspan_core::PathRegions],
         waiting: &Waiting,
+        started: Instant,
     ) -> WaitEnd {
-        let started = Instant::now();
         let wait_ms = self.policy_wait_ms();
         let disjoint = waiting.semantic_summary.is_none()
             && langspan_core::disjoint_holders(&waiting.holders, regions);
@@ -452,22 +524,18 @@ impl Session<'_> {
             );
             return WaitEnd::Decided(reply);
         }
-        let (mut changed, unreadable) = changed_while_waiting(self.root, base, &wait);
-        if disjoint {
-            changed.retain(|file| {
-                !waiting
-                    .holders
-                    .iter()
-                    .any(|holder| holder.paths.contains(&file.path))
-            });
-        }
-        let wait = Waited {
-            holder: wait.holder,
-            waited: started.elapsed(),
-        };
-        if changed.is_empty() && unreadable.is_empty() {
-            return WaitEnd::Released(wait);
-        }
+        WaitEnd::Released(wait)
+    }
+
+    fn stale_after_wait(
+        &self,
+        ids: &Identities,
+        operation: &langspan_core::ToolIdentity,
+        keys: &[String],
+        wait: &Waited,
+        changed: Vec<langspan_core::StaleFile>,
+        unreadable: Vec<String>,
+    ) -> Reply {
         let mut reply = deny_stale_with(
             &changed,
             &unreadable,
@@ -495,8 +563,8 @@ impl Session<'_> {
                 state: file.current,
             })
             .collect();
-        self.record_wait(ids, operation, keys, &wait, result, now);
-        WaitEnd::Decided(reply)
+        self.record_wait(ids, operation, keys, wait, result, now);
+        reply
     }
 
     fn policy_wait_ms(&self) -> u32 {
@@ -777,22 +845,22 @@ fn whole_file_paths(
 /// the size bound): the version the edit was planned against is gone, so
 /// they are refused too (review follow-up #244).
 fn changed_while_waiting(
-    root: &Path,
     base: &[langspan_core::ObservedFile],
+    current: &[langspan_core::ObservedFile],
     wait: &Waited,
 ) -> (Vec<langspan_core::StaleFile>, Vec<String>) {
     let mut changed = Vec::new();
     let mut unreadable = Vec::new();
     for file in base {
-        let Some(now) = file_state(root, &file.path) else {
+        let Some(now) = current.iter().find(|now| now.path == file.path) else {
             unreadable.push(file.path.clone());
             continue;
         };
-        if now != file.state {
+        if now.state != file.state {
             changed.push(langspan_core::StaleFile {
                 path: file.path.clone(),
                 read: file.state.clone(),
-                current: now,
+                current: now.state.clone(),
                 changed_by: wait.holder.clone(),
             });
         }

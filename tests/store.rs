@@ -423,6 +423,7 @@ fn semantic_tool_input_is_part_of_durable_retry_identity() {
         keys: Vec::new(),
         called: Vec::new(),
         exclusive_files: false,
+        revalidated_from: Vec::new(),
         git_ignored: None,
     };
     assert!(matches!(
