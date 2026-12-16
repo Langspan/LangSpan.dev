@@ -37,7 +37,14 @@ fn find(name: &str, workers: &[Worker]) -> Option<usize> {
         .position(|(label, worker)| label.to_lowercase() == wanted || worker.session == name.trim())
 }
 
-pub(crate) fn parse(input: &str, workers: &[Worker], columns: u16) -> Option<Slash> {
+pub(crate) type Waiting = Vec<(String, String, String)>;
+
+pub(crate) fn parse(
+    input: &str,
+    workers: &[Worker],
+    waiting: &Waiting,
+    columns: u16,
+) -> Option<Slash> {
     let input = input.trim();
     if input.is_empty() {
         return None;
@@ -58,18 +65,19 @@ pub(crate) fn parse(input: &str, workers: &[Worker], columns: u16) -> Option<Sla
         "swarm" => Slash::Swarm(rest.to_owned()),
         "why" if rest.is_empty() => usage("Usage: /why <agent>"),
         "why" => match find(rest, workers) {
-            Some(at) => Slash::Say(why(at, workers, columns)),
+            Some(at) => Slash::Say(why(at, workers, waiting, columns)),
             None => usage(&format!("No agent named {rest}")),
         },
         _ => usage(&format!("Unknown command /{name} · {FREE_TEXT}")),
     })
 }
 
-pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
+pub(crate) fn why(at: usize, workers: &[Worker], waiting: &Waiting, columns: u16) -> Item {
     let names = labels(workers);
     let (Some(worker), Some(name)) = (workers.get(at), names.get(at)) else {
         return Item::new(Tone::Hint, "That agent has left");
     };
+    let refused = (waiting.iter()).find_map(|(s, _, head)| (*s == worker.session).then_some(head));
     let file = worker.display_file();
     let owner = worker.wait.and_then(|wait| names.get(wait.owner));
     let semantic = match &worker.live.refusal {
@@ -118,6 +126,7 @@ pub(crate) fn why(at: usize, workers: &[Worker], columns: u16) -> Item {
                 format!("{name} is waiting for its turn to land."),
                 "It lands when the landings ahead of it finish.",
             ),
+            _ if let Some(head) = refused => (format!("{head}."), ""),
             _ if !file.is_empty() => (
                 format!("{name} is not waiting; it is working on {file}."),
                 "",
@@ -209,12 +218,14 @@ pub(crate) fn answer(shown: &str, ok: bool, output: &str) -> Item {
 }
 
 fn who(session: &str, workers: &[Worker]) -> String {
-    let host = session.split_once('.').map_or(session, |(host, _)| host);
+    let host = session
+        .split_once('.')
+        .map_or("An agent", |(host, _)| host_name(host));
     labels(workers)
         .into_iter()
         .zip(workers)
         .find(|(_, worker)| worker.session == session)
-        .map_or_else(|| host_name(host).to_owned(), |(label, _)| label)
+        .map_or_else(|| host.to_owned(), |(label, _)| label)
 }
 
 fn paths(event: &DashboardEvent) -> String {
@@ -253,12 +264,20 @@ pub(crate) fn event_item(event: &DashboardEvent, workers: &[Worker]) -> Option<I
 pub(crate) fn story_item(
     event: &DashboardEvent,
     workers: &[Worker],
-    waiting: &mut Vec<(String, String, String)>,
+    waiting: &mut Waiting,
 ) -> Option<Item> {
     if let Some(landing) = &event.landing {
         return Some(Item::new(Tone::Good, format!("Landed on {}", landing.onto)));
     }
     let session = event.session_id.as_deref()?;
+    let whole = matches!(
+        event.refusal,
+        Some(RefusalKind::LandingHeld | RefusalKind::CommitHeld)
+    );
+    if event.paths.is_empty() && event.more_paths == 0 && !whole {
+        return (event.kind == "session_registered")
+            .then(|| Item::new(Tone::Plain, format!("{} joined", who(session, workers))));
+    }
     let name = who(session, workers);
     let held =
         |(who, path, _): &(String, String, String)| who == session && event.paths.contains(path);

@@ -30,7 +30,7 @@ pub(crate) struct Session {
     promised: Option<String>,
     noticed: Option<String>,
     log: Vec<Item>,
-    waiting: Vec<(String, String, String)>,
+    waiting: slash::Waiting,
     columns: u16,
 }
 
@@ -455,7 +455,7 @@ impl Session {
             _ => {
                 self.items
                     .push(Item::new(Tone::Echo, format!("/why {label}")));
-                self.items.push(slash::why(at, workers, self.columns));
+                (self.items).push(slash::why(at, workers, &self.waiting, self.columns));
             }
         }
     }
@@ -468,7 +468,8 @@ impl Session {
             self.items.extend(self.log.iter().cloned());
             return;
         }
-        let Some(slash) = slash::parse(&input, &self.app.data().workers, self.columns) else {
+        let workers = &self.app.data().workers;
+        let Some(slash) = slash::parse(&input, workers, &self.waiting, self.columns) else {
             return;
         };
         if input.trim().starts_with('/') {
