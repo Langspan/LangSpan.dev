@@ -239,12 +239,35 @@ def python_sources(checkout):
             for path in sorted(root.rglob("*.py"))}
 
 
+def restore_owned_functions(before, after, names):
+    """Substitute the fixture's functions so the diff sees only unowned lines."""
+    def owned(lines):
+        return [node for node in ast.parse(b"".join(lines)).body
+                if isinstance(node, ast.FunctionDef) and node.name in names]
+
+    originals = {node.name: before[node.lineno - 1:node.end_lineno] for node in owned(before)}
+    try:
+        functions = owned(after)
+    except (SyntaxError, ValueError):
+        return after
+    restored = after.copy()
+    for node in reversed(functions):
+        if node.name in originals:
+            restored[node.lineno - 1:node.end_lineno] = originals.pop(node.name)
+    return restored
+
+
 def altered_fixture_lines(plan, checkout):
     if plan.get("family") not in ("same_file_edits", "contradictory_defaults"):
         return []
     fixture = Path(__file__).parent / "fixture"
     targets = {}
+    functions = {}
     for task in plan["tasks"]:
+        if plan["family"] == "same_file_edits":
+            path = task["module"].replace(".", "/") + ".py"
+            functions.setdefault(path, set()).add(task["function"])
+            continue
         for edits in task.get("standin", {}).values():
             for edit in edits:
                 if edit["op"] == "replace":
@@ -261,6 +284,8 @@ def altered_fixture_lines(plan, checkout):
             problems.append(f"{path} is missing from the fixture")
             continue
         after = result.read_bytes().splitlines(keepends=True)
+        if path.as_posix() in functions:
+            after = restore_owned_functions(before, after, functions[path.as_posix()])
         # The line numbers each target's full bytes cover in the original file.
         original, allowed = b"".join(before), set()
         for text in targets.get(path.as_posix(), ()):
