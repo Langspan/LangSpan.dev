@@ -172,6 +172,7 @@ enum Check {
     RefusalUnchanged,
     Turns,
     Reservations,
+    RefusalNamesLiveHolder,
 }
 
 /// The store's loop: decide, then apply what was decided, keeping the log.
@@ -235,6 +236,9 @@ impl Run {
         let decision = decide(&self.state, &command, &id, self.now_ms);
         if self.check == Check::Turns {
             self.no_jumping(&decision)?;
+        }
+        if self.check == Check::RefusalNamesLiveHolder {
+            self.live_holders(&command, &decision)?;
         }
         if let Outcome::Admitted { lease } = &decision.outcome {
             self.granted.push(lease.lease_id.clone());
@@ -461,6 +465,56 @@ impl Run {
             prop_assert!(
                 leases.len() == 1 || leases.iter().all(|(_, tool)| *tool),
                 "{workspace}:{path} has a manual lease beside another live lease: {leases:?}"
+            );
+        }
+        Ok(())
+    }
+
+    fn live_holders(&self, command: &Command, decision: &Decision) -> Result<(), TestCaseError> {
+        let Outcome::Conflict { holders } = &decision.outcome else {
+            return Ok(());
+        };
+        let (asker, asked) = match command {
+            Command::Admit {
+                session_id, paths, ..
+            }
+            | Command::AdmitTool {
+                session_id, paths, ..
+            } => (session_id, paths),
+            other => {
+                return Err(TestCaseError::fail(format!(
+                    "{other:?} refused as a conflict"
+                )));
+            }
+        };
+        prop_assert!(!holders.is_empty(), "a conflict names no holder");
+        for holder in holders {
+            let lease = self.state.leases().get(&holder.lease_id);
+            let Some(lease) = lease else {
+                return Err(TestCaseError::fail(format!("unknown holder {holder:?}")));
+            };
+            prop_assert!(
+                lease.status == LeaseStatus::Active
+                    && lease.generation == self.state.generation()
+                    && lease.expires_at_ms > self.now_ms,
+                "the refusal names a lease that is not live at {}: {lease:?}",
+                self.now_ms
+            );
+            prop_assert_eq!(&holder.session_id, &lease.session_id);
+            let manual = matches!(command, Command::Admit { .. }) || lease.operation.is_none();
+            prop_assert!(
+                &holder.session_id != asker || manual,
+                "a tool call refused by its own session's tool lease {lease:?}"
+            );
+            prop_assert!(
+                !holder.paths.is_empty()
+                    && holder
+                        .paths
+                        .iter()
+                        .all(|path| asked.contains(path) && lease.paths.contains(path)),
+                "holder paths {:?} are not held by {} and asked for {asked:?}",
+                holder.paths,
+                lease.lease_id
             );
         }
         Ok(())
@@ -768,6 +822,11 @@ proptest! {
     #[test]
     fn a_lease_only_ends_and_ends_once(steps in steps()) {
         run(Check::LeaseLifecycle, &steps)?;
+    }
+
+    #[test]
+    fn every_refusal_names_a_live_holder_of_an_asked_path(steps in steps()) {
+        run(Check::RefusalNamesLiveHolder, &steps)?;
     }
 
     #[test]

@@ -43,6 +43,97 @@ fn changes(old: &FileGraph, new: &FileGraph) -> Vec<Change> {
         .collect()
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Edit {
+    Keep,
+    Body,
+    Parameter,
+    Return,
+    Private,
+    Remove,
+}
+
+fn edits() -> impl Strategy<Value = Vec<(usize, Edit)>> {
+    let edit = prop::sample::select(vec![
+        Edit::Keep,
+        Edit::Body,
+        Edit::Parameter,
+        Edit::Return,
+        Edit::Private,
+        Edit::Remove,
+    ]);
+    prop::collection::vec((0..TYPES.len(), edit), 1..8)
+}
+
+fn api(functions: &[(usize, Edit)], edited: bool) -> String {
+    let mut rust = String::new();
+    for (index, &(kind, edit)) in functions.iter().enumerate() {
+        let edit = if edited { edit } else { Edit::Keep };
+        let other = TYPES[(kind + 1) % TYPES.len()];
+        let (visibility, parameter, output, body) = match edit {
+            Edit::Remove => continue,
+            Edit::Keep => ("pub ", TYPES[kind], TYPES[kind], "0"),
+            Edit::Body => ("pub ", TYPES[kind], TYPES[kind], "1"),
+            Edit::Parameter => ("pub ", other, TYPES[kind], "0"),
+            Edit::Return => ("pub ", TYPES[kind], other, "0"),
+            Edit::Private => ("", TYPES[kind], TYPES[kind], "0"),
+        };
+        writeln!(
+            rust,
+            "{visibility}fn api{index}(x: {parameter}) -> {output} {{ {body} }}"
+        )
+        .unwrap();
+    }
+    rust
+}
+
+proptest! {
+    #![proptest_config(config())]
+
+    #[test]
+    fn every_edit_to_a_used_signature_is_reported_and_no_other(functions in edits()) {
+        let graph = |text: String| extract(Language::Rust, text.as_bytes()).unwrap();
+        let reported: Vec<String> = diff(&graph(api(&functions, false)), &graph(api(&functions, true)))
+            .into_iter()
+            .map(|item| item.name)
+            .collect();
+        for (index, &(_, edit)) in functions.iter().enumerate() {
+            let name = format!("api{index}");
+            let breaks = !matches!(edit, Edit::Keep | Edit::Body);
+            prop_assert_eq!(
+                reported.contains(&name),
+                breaks,
+                "{} after {:?}: reported {:?}",
+                name,
+                edit,
+                reported
+            );
+        }
+    }
+
+    #[test]
+    fn interface_diff_never_panics_on_damaged_source(
+        functions in edits(),
+        at in any::<prop::sample::Index>(),
+        noise in "\\PC{0,16}",
+    ) {
+        let before = api(&functions, false);
+        let mut after = api(&functions, true);
+        let mut cut = at.index(after.len() + 1);
+        while !after.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        after.insert_str(cut, &noise);
+        if let (Ok(old), Ok(new)) = (
+            extract(Language::Rust, before.as_bytes()),
+            extract(Language::Rust, after.as_bytes()),
+        ) {
+            let _ = diff(&old, &new);
+            let _ = diff(&new, &old);
+        }
+    }
+}
+
 fn counts(methods: &[usize]) -> [usize; TYPES.len()] {
     std::array::from_fn(|kind| methods.iter().filter(|&&item| item == kind).count())
 }

@@ -37,13 +37,13 @@ static NEXT_SCRATCH: AtomicU64 = AtomicU64::new(0);
 /// A temporary directory whose `state_dir` is a regular file, so no hook
 /// test can spawn a daemon or touch the machine's home directory, removed on
 /// drop.
-struct Scratch {
-    root: PathBuf,
+pub(crate) struct Scratch {
+    pub(crate) root: PathBuf,
     not_a_dir: PathBuf,
 }
 
 impl Scratch {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let id = NEXT_SCRATCH.fetch_add(1, Ordering::Relaxed);
         let root = std::env::temp_dir().join(format!("ls-prop-hosts-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
@@ -55,7 +55,7 @@ impl Scratch {
         Self { root, not_a_dir }
     }
 
-    fn config(&self, vendor: Vendor) -> Config {
+    pub(crate) fn config(&self, vendor: Vendor) -> Config {
         Config {
             state_dir: self.not_a_dir.clone(),
             workspace_id: "prop-work".into(),
