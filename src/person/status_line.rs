@@ -164,7 +164,7 @@ fn ask_for_output(
             workspace_id: Some(workspace_id),
             from_ms,
         }) {
-            Ok(Outcome::Today { today }) => today.checks.passed,
+            Ok(Outcome::Today { today }) if today.checks.failed == 0 => today.checks.passed,
             _ => 0,
         }
     };
