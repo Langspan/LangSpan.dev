@@ -1038,7 +1038,11 @@ fn unseen_whole_files(
                 path: path.clone(),
                 read: FileState::Missing,
                 current: file.state.clone(),
-                changed_by: peer_change(state, session, file, 0),
+                changed_by: peer_change(state, session, file, 0).filter(|peer| {
+                    known_versions(state, peer)
+                        .iter()
+                        .any(|known| known.path == file.path && known.state == file.state)
+                }),
             })
         })
         .collect()

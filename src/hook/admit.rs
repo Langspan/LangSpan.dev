@@ -68,7 +68,9 @@ impl Session<'_> {
             Some((&self.config.state_dir, &ids.session_id)),
         );
         let calls = self.written_calls(&keys, edits, contents);
-        let whole_file = self.unread_whole_files(&ids.session_id, &base, half, (edits, contents));
+        let attached = self.attach(ids);
+        let (whole_file, started) =
+            self.unread_whole_files(&ids.session_id, &base, half, (edits, contents));
         let called = called_names(&calls);
         let admit = |request_id: String| {
             self.call(
@@ -88,7 +90,6 @@ impl Session<'_> {
                 },
             )
         };
-        let attached = self.attach(ids);
         let attached_base = attached.is_ok().then_some(base.as_slice());
         let proposal = (operation.input_digest.as_str(), attached_base);
         let hold_notes = match self.holds(ids, &keys, (edits, contents), break_check, proposal) {
@@ -194,9 +195,11 @@ impl Session<'_> {
                     Some(wait) => deny_after_wait(&holders, &regions, wait.waited),
                     None => deny(&holders, &regions),
                 },
-                Outcome::StaleBase { stale, .. } => deny_stale(&stale, &ids.session_id, |path| {
-                    crate::shell::change_note(&self.config.state_dir, self.root, path)
-                }),
+                Outcome::StaleBase { stale, .. } => {
+                    deny_stale_unread(&stale, (&whole_file, &started), &ids.session_id, |path| {
+                        crate::shell::change_note(&self.config.state_dir, self.root, path)
+                    })
+                }
                 Outcome::UnreadLines { lines } => deny_unread(&lines),
                 Outcome::InterfaceHeld { changes } => deny_interface(&changes),
                 Outcome::LeadWrite {
@@ -248,25 +251,29 @@ impl Session<'_> {
         base: &[langspan_core::ObservedFile],
         deadline: Instant,
         (edits, contents): Writes,
-    ) -> Vec<String> {
+    ) -> (Vec<String>, Vec<String>) {
+        use super::baseline::Since;
         let sessions: Vec<&str> = [Some(session_id), self.parent]
             .into_iter()
             .flatten()
             .collect();
         let mut whole_file = whole_file_paths(edits, contents);
+        let mut started = Vec::new();
         whole_file.retain(|path| {
-            base.iter()
-                .find(|file| &file.path == path)
-                .is_none_or(|file| {
-                    !super::baseline::unchanged(
-                        (&self.config.state_dir, self.root),
-                        &sessions,
-                        file,
-                        deadline,
-                    )
-                })
+            let Some(file) = base.iter().find(|file| &file.path == path) else {
+                return true;
+            };
+            let dirs = (self.config.state_dir.as_path(), self.root);
+            match super::baseline::since_start(dirs, &sessions, file, deadline) {
+                Since::Unchanged => false,
+                Since::Changed => {
+                    started.push(path.clone());
+                    true
+                }
+                Since::Unknown => true,
+            }
         });
-        whole_file
+        (whole_file, started)
     }
 
     fn check_replayed_write(

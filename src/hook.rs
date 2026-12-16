@@ -259,6 +259,12 @@ impl<'a> Session<'a> {
                 headless: self.headless,
             },
         )?;
+        baseline::record(
+            &self.config.state_dir,
+            self.root,
+            &ids.session_id,
+            self.deadline,
+        );
         // A setting other than the default is sent before anything the
         // session looked at, so that nothing is shown while it is off. A
         // failure fails the attachment: what follows is not recorded.

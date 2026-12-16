@@ -46,13 +46,15 @@ can require a fresh read while preserving recovery for hosts without read events
 [ADR 0005](0005-source-versions-and-stale-writes.md)
 
 **Amended 16 December 2026 (#1636).** That first refusal now needs a change.
-The hook keeps the `HEAD` a session started from (at its start or first
-prompt). A whole-file replacement of a file it never read is admitted when the
-file on disk is as it was in that commit, since nobody changed it. Otherwise it
-is refused once, naming the last peer that reported an edit to it, or as
-changed outside any reported edit. Without a Git checkout or a kept `HEAD` the
-refusal stays as before. Agents often read with a shell command, which records
-no version, and the old refusal held their first real write back for nothing.
+The hook keeps the `HEAD` a session started from, taken once when any hook
+event of any host first registers it; if that fails, the session keeps no
+start, and a later event does not take one. A whole-file replacement of a
+file it never read is admitted when the file on disk is as it was in that
+commit (read without running any filter program), since nobody changed it.
+Otherwise it is refused once, naming the peer whose reported edit left the
+version on disk, or as differing from that commit outside any reported edit.
+Without a kept start, or for a filtered file, the refusal stays as before. Agents often read with a shell command, which records no version, and
+the old refusal held their first real write back for nothing.
 
 ## Consequences
 
