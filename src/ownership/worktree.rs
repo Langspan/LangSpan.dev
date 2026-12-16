@@ -3,7 +3,7 @@ pub(crate) use super::shell_credit::{Candidate, reformat_authors};
 use super::{attribution::is_live, uncommitted};
 pub(crate) use crate::ownership::formatter::notice as formatter_notice;
 pub(crate) use crate::ownership::journal::{
-    Origin, before_edit, before_shell, head_state, read_file, record, record_partial,
+    Origin, before_edit, before_shell, head_content, head_state, read_file, record, record_partial,
     rewrites_others,
 };
 use crate::{
@@ -27,6 +27,27 @@ pub(crate) fn session_paths(
         .filter(|entry| is_own(me, &entry.session_id))
         .map(|entry| entry.path)
         .collect()
+}
+
+pub(crate) fn uncommitted_paths(
+    state_dir: &Path,
+    root: &Path,
+    me: &str,
+    deadline: Instant,
+) -> [Vec<String>; 2] {
+    let mut split: [Vec<String>; 2] = Default::default();
+    let Some(changed) = uncommitted::changed_paths(root, &[], deadline) else {
+        return split;
+    };
+    let mut entries = crate::ownership::journal::entries_until(state_dir, root, deadline).0;
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.at_ms));
+    for entry in entries {
+        let side = &mut split[usize::from(is_own(me, &entry.session_id))];
+        if changed.contains(&entry.path) && !side.contains(&entry.path) {
+            side.push(entry.path);
+        }
+    }
+    split
 }
 
 /// Distinct files whose uncommitted change `left_sessions` reads, at most:

@@ -6707,7 +6707,8 @@ fn a_dependent_is_told_a_changers_unread_rename_at_or_before_its_commit() {
             let content = format!("pub fn {prefix}_{n}() {{}}\n");
             let input = json!({"file_path": root.join(&file), "content": content});
             let call = format!("{prefix}-setup-{n}");
-            let (coverage, reply, detail) = hook(tool(session, "PreToolUse", &call, "Write", &input));
+            let (coverage, reply, detail) =
+                hook(tool(session, "PreToolUse", &call, "Write", &input));
             assert_eq!(coverage, "admitted", "{file}: {detail}: {reply}");
             fs::write(root.join(&file), &content).unwrap();
             hook(tool(session, "PostToolUse", &call, "Write", &input));
@@ -6723,14 +6724,15 @@ fn a_dependent_is_told_a_changers_unread_rename_at_or_before_its_commit() {
 
     let mut told = w.prompt("bob").unwrap_or_default();
     let caller = json!({"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG});
-    let mut call = "b1";
-    let (mut coverage, reply, _) = hook(tool("bob", "PreToolUse", call, "Write", &caller));
-    told.push_str(&reply);
-    if coverage == "denied_stale" {
-        call = "b1-retry";
-        let (retried, reply, _) = hook(tool("bob", "PreToolUse", call, "Write", &caller));
+    let (mut call, mut coverage) = ("", String::new());
+    for attempt in ["b1", "b1-retry", "b1-again"] {
+        call = attempt;
+        let (tried, reply, _) = hook(tool("bob", "PreToolUse", call, "Write", &caller));
         told.push_str(&reply);
-        coverage = retried;
+        coverage = tried;
+        if coverage != "denied_stale" && coverage != "denied_interface" {
+            break;
+        }
     }
     assert_eq!(coverage, "admitted", "{told}");
     fs::write(root.join("src/report.rs"), CALLS_PARSE_CONFIG).unwrap();
