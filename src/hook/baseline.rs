@@ -1,6 +1,6 @@
 use crate::git::oid::Oid;
 use std::path::{Path, PathBuf};
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::Instant;
 
 const DIR: &str = "baseline";
 const MAX_BYTES: u64 = 1 << 20;
@@ -26,7 +26,13 @@ fn git_out(root: &Path, args: &[&str], deadline: Instant, limit: usize) -> Optio
     status.success().then_some(out)
 }
 
-pub(super) fn record(
+#[cfg(test)]
+fn record(state_dir: &Path, root: &Path, ids: (&str, &str), deadline: Instant) {
+    record_from(crate::shell::now_ms(), state_dir, root, ids, deadline);
+}
+
+pub(super) fn record_from(
+    at_ms: u64,
     state_dir: &Path,
     root: &Path,
     (session_id, by): (&str, &str),
@@ -50,7 +56,13 @@ pub(super) fn record(
     let start = head.and_then(|oid| {
         let dirty = dirty_files(root, &oid, deadline)?;
         let by = by.to_owned();
-        serde_json::to_vec(&Start { oid, dirty, by }).ok()
+        serde_json::to_vec(&Start {
+            oid,
+            dirty,
+            by,
+            at_ms,
+        })
+        .ok()
     });
     if let Ok(mut out) = crate::fs::local::new_private_file(&file) {
         use std::io::Write;
@@ -103,18 +115,17 @@ struct Start {
     oid: String,
     dirty: Dirty,
     by: String,
+    at_ms: u64,
 }
 
-fn recorded(state_dir: &Path, session_id: &str) -> Option<(Start, u64)> {
+fn recorded(state_dir: &Path, session_id: &str) -> Option<Start> {
     let file = path(state_dir, session_id);
     let meta = std::fs::symlink_metadata(&file).ok()?;
     if !meta.is_file() || meta.len() > MAX_BYTES {
         return None;
     }
-    let at = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-    let at_ms = u64::try_from(at.as_millis()).ok()?;
     let start: Start = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
-    Oid::is_valid(&start.oid).then_some((start, at_ms))
+    Oid::is_valid(&start.oid).then_some(start)
 }
 
 #[cfg(test)]
@@ -133,11 +144,11 @@ pub(super) fn since_start(
     file: &langspan_core::ObservedFile,
     deadline: Instant,
 ) -> Since {
-    let (Some(&me), Some((start, at_ms))) = (
+    let (Some(&me), Some(start)) = (
         sessions.first(),
         sessions
             .iter()
-            .find_map(|session| recorded(state_dir, session).filter(|(s, _)| s.by != now)),
+            .find_map(|session| recorded(state_dir, session).filter(|s| s.by != now)),
     ) else {
         return Since::Unknown;
     };
@@ -145,7 +156,7 @@ pub(super) fn since_start(
         return Since::Unknown;
     }
     let peer = crate::ownership::worktree::last_peer_write((state_dir, root), me, file);
-    if let Some((peer, _)) = peer.as_ref().filter(|(_, at)| *at >= at_ms) {
+    if let Some((peer, _)) = peer.as_ref().filter(|(_, at)| *at >= start.at_ms) {
         return Since::Changed(Some(peer.clone()));
     }
     if let Some(at_start) = start.dirty.get(&file.path) {
@@ -379,11 +390,6 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&state);
-    }
-
-    fn record_from(at_ms: u64, state: &Path, dir: &Path, ids: (&str, &str), deadline: Instant) {
-        let _ = at_ms;
-        record(state, dir, ids, deadline);
     }
 
     #[test]

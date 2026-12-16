@@ -240,6 +240,7 @@ impl<'a> Session<'a> {
 
     fn attach(&self, ids: &Identities) -> Result<(), Failure> {
         let root = self.root.to_string_lossy().into_owned();
+        let registered_ms = crate::shell::now_ms();
         self.call(
             wire_id(
                 "workspace-op",
@@ -259,7 +260,8 @@ impl<'a> Session<'a> {
                 headless: self.headless,
             },
         )?;
-        baseline::record(
+        baseline::record_from(
+            registered_ms,
             &self.config.state_dir,
             self.root,
             (&ids.session_id, &ids.operation_id),
