@@ -1,7 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Workspace Coordination Protocol 0.1 optional messages and roles",
-  "description": "Frames a coordinator exchanges only when it advertises capabilities.messages. See spec.md, Messages and roles.",
+  "description": "Frames a coordinator exchanges only when it advertises capabilities.messages. See spec.md, Messages and roles. Core frames and errors are in schema.json.",
+  "oneOf": [
+    {"$ref":"#/$defs/registerRequest"},
+    {"$ref":"#/$defs/sendRequest"},
+    {"$ref":"#/$defs/ackRequest"},
+    {"$ref":"#/$defs/sendSuccess"},
+    {"$ref":"#/$defs/ackSuccess"},
+    {"$ref":"#/$defs/failure"}
+  ],
   "$defs": {
     "id": {"type":["string","number","null"]},
     "rpc": {"type":"string","enum":["2.0"]},
@@ -89,6 +97,50 @@
       },
       "required": ["jsonrpc","id","result"]
     },
+    "ackRequest": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": {"$ref":"#/$defs/rpc"},
+        "id": {"$ref":"#/$defs/id"},
+        "method": {"type":"string","enum":["messages/ack"]},
+        "params": {
+          "type": "object",
+          "properties": {
+            "session_id": {"$ref":"#/$defs/sessionId"},
+            "from": {"$ref":"#/$defs/sessionId"},
+            "message_id": {"$ref":"#/$defs/messageId"}
+          },
+          "required": ["session_id","from","message_id"]
+        }
+      },
+      "required": ["jsonrpc","id","method","params"]
+    },
+    "ackSuccess": {
+      "type": "object",
+      "not": {"required":["error"]},
+      "properties": {
+        "jsonrpc": {"$ref":"#/$defs/rpc"},
+        "id": {"$ref":"#/$defs/id"},
+        "result": {
+          "type": "object",
+          "properties": {
+            "structured": {
+              "type": "object",
+              "properties": {
+                "from": {"$ref":"#/$defs/sessionId"},
+                "message_id": {"$ref":"#/$defs/messageId"},
+                "acknowledged": {"type":"boolean"}
+              },
+              "required": ["from","message_id","acknowledged"]
+            },
+            "summary": {"$ref":"#/$defs/summary"},
+            "door": {"$ref":"#/$defs/door"}
+          },
+          "required": ["structured","summary","door"]
+        }
+      },
+      "required": ["jsonrpc","id","result"]
+    },
     "delivery": {
       "type": "object",
       "properties": {
@@ -136,31 +188,7 @@
               "type": "object",
               "properties": {
                 "code": {"type":"integer","minimum":-32007,"maximum":-32007},
-                "message": {"const":"RECIPIENT_EXITED"},
-                "data": {
-                  "type": "object",
-                  "properties": {
-                    "structured": {
-                      "type": "object",
-                      "properties": {
-                        "message_id": {"$ref":"#/$defs/messageId"},
-                        "to": {"$ref":"#/$defs/sessionId"}
-                      },
-                      "required": ["message_id","to"]
-                    },
-                    "summary": {"$ref":"#/$defs/summary"},
-                    "door": {"$ref":"#/$defs/door"}
-                  },
-                  "required": ["structured","summary","door"]
-                }
-              },
-              "required": ["code","message","data"]
-            },
-            {
-              "type": "object",
-              "properties": {
-                "code": {"type":"integer","minimum":-32008,"maximum":-32008},
-                "message": {"const":"DELIVERY_TIMEOUT"},
+                "message": {"const":"MESSAGE_UNDELIVERED"},
                 "data": {
                   "type": "object",
                   "properties": {
@@ -169,9 +197,10 @@
                       "properties": {
                         "message_id": {"$ref":"#/$defs/messageId"},
                         "to": {"$ref":"#/$defs/sessionId"},
-                        "timeout_ms": {"$ref":"#/$defs/timeoutMs"}
+                        "reason": {"type":"string","enum":["recipient_exited","timeout"]},
+                        "injected": {"type":"boolean"}
                       },
-                      "required": ["message_id","to","timeout_ms"]
+                      "required": ["message_id","to","reason","injected"]
                     },
                     "summary": {"$ref":"#/$defs/summary"},
                     "door": {"$ref":"#/$defs/door"}

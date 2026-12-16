@@ -1,7 +1,7 @@
 #[path = "support/json_schema.rs"]
 mod json_schema;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -80,7 +80,11 @@ fn the_messaging_schema_file_accepts_frames_and_refuses_anything_else() {
         .map(|case| &case["value"])
         .filter(|value| value.get("jsonrpc").is_some())
         .collect();
-    assert!(frames.len() >= 6, "too few frame examples: {}", frames.len());
+    assert!(
+        frames.len() >= 6,
+        "too few frame examples: {}",
+        frames.len()
+    );
     for frame in frames {
         let outcome = schemas.check("messages.schema.json", frame);
         assert!(outcome.is_ok(), "{frame}\n{outcome:?}");
@@ -179,7 +183,10 @@ fn exit_scenarios_report_undelivered_and_never_inject_twice() {
         assert_eq!(run.injected, injections, "{name}: injection count");
         assert_eq!(run.exited, exits, "{name}");
         if exits {
-            assert!(run.retried && run.replies == 2, "{name}: needs a retried send");
+            assert!(
+                run.retried && run.replies == 2,
+                "{name}: needs a retried send"
+            );
         }
     }
 }
@@ -190,7 +197,7 @@ fn messaging_errors_are_new_standard_errors_listed_in_the_spec() {
     let core = error_codes(&read_json("schema.json"), "failure");
     let messaging = error_codes(&read_json("messages.schema.json"), "failure");
     let names: BTreeSet<_> = messaging.iter().map(|(_, name)| name.as_str()).collect();
-    for name in ["ROLE_FORBIDDEN", "RECIPIENT_EXITED", "DELIVERY_TIMEOUT"] {
+    for name in ["ROLE_FORBIDDEN", "MESSAGE_UNDELIVERED"] {
         assert!(names.contains(name), "messages.schema.json lacks {name}");
     }
     let codes: BTreeSet<_> = messaging.iter().map(|(code, _)| *code).collect();

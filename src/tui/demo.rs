@@ -105,13 +105,11 @@ fn scene(beat: usize) -> App {
         fixture.past_collisions = 2;
         fixture.summary.collisions_avoided_today = 2;
     }
-    let mut app = App {
-        fixtures: vec![fixture],
-        fixture: 0,
-        layout: usize::from((4..=6).contains(&beat)),
-        expanded: beat == 6,
-        ..App::default()
-    };
+    let mut app = App::default();
+    app.fixtures = vec![fixture];
+    app.fixture = 0;
+    app.layout = usize::from((4..=6).contains(&beat));
+    app.expanded = beat == 6;
     if app.expanded {
         app.selection = app.visible().iter().position(|&id| id == 1).unwrap_or(0);
     }

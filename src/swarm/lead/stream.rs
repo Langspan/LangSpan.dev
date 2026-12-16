@@ -209,7 +209,11 @@ fn codex_call(item: &Value) -> Option<LeadEvent> {
     let (name, input) = match str_at(item, "/type")? {
         "command_execution" => ("shell".to_owned(), string_at(item, "/command")),
         "mcp_tool_call" => (
-            format!("{}.{}", string_at(item, "/server"), string_at(item, "/tool")),
+            format!(
+                "{}.{}",
+                string_at(item, "/server"),
+                string_at(item, "/tool")
+            ),
             item.get("arguments").map(shown).unwrap_or_default(),
         ),
         "file_change" => (

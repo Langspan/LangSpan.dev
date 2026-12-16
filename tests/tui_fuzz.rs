@@ -73,7 +73,8 @@ proptest! {
         fixture in 0..fixtures::all().len(),
         steps in prop::collection::vec(events(), 1..48),
     ) {
-        let mut app = App { fixture, ..App::default() };
+        let mut app = App::default();
+        app.fixture = fixture;
         let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
         for step in steps {
             match step {

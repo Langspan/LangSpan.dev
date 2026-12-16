@@ -10,11 +10,11 @@ use super::{drawer, map};
 use super::{
     header,
     model::{App, LAYOUTS},
-    progress,
+    new_swarm, onboarding, progress,
 };
 
 const MIN_SIZE: (u16, u16) = (60, 16);
-const HINTS: &str = "↑↓ select  1 Progress  2 Map  q quit";
+const HINTS: &str = "↑↓ select  1 Progress  2 Map  n new swarm  q quit";
 
 pub(super) fn pluralize(count: u32, singular: &str, plural: &str) -> String {
     format!("{count} {}", if count == 1 { singular } else { plural })
@@ -109,15 +109,29 @@ pub fn render(frame: &mut Frame, app: &App) {
         put(frame, screen, y, Line::from(note).centered().dim());
         return;
     }
+    if let Some(setup) = &app.onboarding {
+        onboarding::render(frame, setup, app.palette);
+        if let Some(error) = &app.onboarding_error {
+            let y = screen.height.saturating_sub(2);
+            let msg = truncate_end(&format!(" ! {error}"), screen.width.into());
+            put(
+                frame,
+                screen,
+                y,
+                Line::from(msg).style(app.palette.ink(Some(Color::Red))),
+            );
+        }
+        return;
+    }
     let area = column(screen, 1, screen.width - 2);
     tabs(frame, area, app);
     header::render(frame, rows(area, 1, 2), app);
-    put(
-        frame,
-        area,
-        area.height - 1,
-        Line::from(truncate_end(HINTS, area.width.into())).dim(),
-    );
+    let footer = match (&app.new_swarm, &app.launch_error) {
+        (None, Some(error)) => Line::from(truncate_end(&format!("! {error}"), area.width.into()))
+            .style(app.palette.ink(Some(Color::Red))),
+        _ => Line::from(truncate_end(HINTS, area.width.into())).dim(),
+    };
+    put(frame, area, area.height - 1, footer);
     let summary = app.summary();
     let tucked = app.layout == 0 && !drawer_open(app) && summary.settled + summary.snoozed > 0;
     if tucked {
@@ -132,7 +146,8 @@ pub fn render(frame: &mut Frame, app: &App) {
         );
         put(frame, area, area.height - 2, Line::from(note).dim());
     }
-    let mut body = rows(area, 3, area.height - 4 - u16::from(tucked));
+    let full_body = rows(area, 3, area.height - 4 - u16::from(tucked));
+    let mut body = full_body;
     if summary.needs_human > 0 {
         let height = progress::needs_you(frame, body, app, summary.needs_human);
         body = rows(body, height, body.height.saturating_sub(height));
@@ -174,6 +189,9 @@ pub fn render(frame: &mut Frame, app: &App) {
             .dim(),
         );
     }
+    if let Some(swarm) = &app.new_swarm {
+        new_swarm::render(frame, full_body, swarm, app.palette);
+    };
 }
 
 fn tabs(frame: &mut Frame, area: Rect, app: &App) {

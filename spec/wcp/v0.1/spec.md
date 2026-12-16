@@ -16,8 +16,9 @@ ends the adapter with an error.
 {"jsonrpc":"2.0","id":1,"method":"wcp/initialize","params":{"protocolVersion":"0.1"}}
 ```
 
-A request MUST supply a string, number or null ID. A successful reply MUST
-echo that ID and carry `result.structured.protocolVersion` equal to `"0.1"`.
+A request MUST supply a string, number or null ID. A successful reply MUST echo
+that ID. A successful `wcp/initialize` reply MUST also carry
+`result.structured.protocolVersion` equal to `"0.1"`.
 A well-formed notification omits the ID and MUST receive no reply.
 There are no defined server-to-client notification methods in this version.
 
@@ -49,11 +50,10 @@ byte limits apply in addition to schema string-length limits.
 | -32603 | INTERNAL_ERROR | The stdio adapter cannot obtain a matching coordinator reply. |
 | -32004 | UNSUPPORTED_VERSION | The requested string version differs from "0.1". |
 | -32006 | ROLE_FORBIDDEN | The session's role does not permit the operation. |
-| -32007 | RECIPIENT_EXITED | A message's recipient exited before delivery. |
-| -32008 | DELIVERY_TIMEOUT | A message was not delivered within `timeout_ms`. |
+| -32007 | MESSAGE_UNDELIVERED | A message was not acknowledged: its recipient exited or `timeout_ms` passed. |
 
 The unsupported-version error MUST include `error.data.structured.protocolVersion`
-with the supported string. The last three errors carry the fields given in
+with the supported string. The last two errors carry the fields given in
 [Messages and roles](#messages-and-roles); the other errors carry an empty
 structured object. Parse and invalid-request errors use a null ID.
 
@@ -63,7 +63,7 @@ This section is optional. An implementation MAY omit it and remains a
 conforming WCP 0.1 coordinator. A peer discovers it from `wcp/initialize`:
 `capabilities.messages` equal to `built` means the coordinator implements this
 whole section. An absent member or `planned` means it implements none of it,
-and a client MUST NOT send `messages/send` or a `role` to it.
+and a client MUST NOT send `messages/send`, `messages/ack` or a `role` to it.
 
 Starting worker processes is outside this protocol: LangSpan's local runner
 spawns them, and a spawned worker joins like any peer, through
@@ -84,14 +84,15 @@ ROLE_FORBIDDEN is returned when a session asks for an operation its role does
 not permit: a lead asking for a file lease through any binding of Claim files,
 or a session re-registering with a different role. Its structured object
 carries `session_id`, the session's registered `role` and the refused
-`operation` (the JSON-RPC method or the bindings-table operation). The request
+`operation` (the JSON-RPC method, or the IPC value in the bindings table,
+such as `admit`). The request
 changes no state.
 
 ### Message delivery
 
 `messages/send` takes the sender's `session_id`, the recipient `to`, a
 `message_id` unique per sender, a `body` and an optional `timeout_ms`
-(default 60,000, at most 600,000). The coordinator delivers a message only at
+(default 60,000, at most 600,000). The coordinator injects a message only at
 one of two points, which are the only inbound channel of a headless worker
 such as `claude -p` or `codex exec`:
 
@@ -100,31 +101,51 @@ such as `claude -p` or `codex exec`:
   the wait at once and its reply carries the message instead of the awaited
   outcome, which the recipient MAY wait for again.
 
-Each delivered message carries `from`, `message_id`, `seq` and `body`. A
-message is delivered when the coordinator writes it into that response or
-reply; it is never written again, so delivery is at most once. Delivery proves
-the message reached the recipient's host, not that the recipient acted on it.
+Each injected message carries `from`, `message_id`, `seq` and `body`. The
+coordinator injects a message at most once: it never writes it into a second
+response or reply, whatever happens next.
+
+The recipient acknowledges an injected message with `messages/ack`, which
+takes its own `session_id`, the sender `from` and the `message_id`; its hook
+adapter MAY send it once the host has the message. A message is delivered
+when the coordinator records that acknowledgement, and only then. Delivery
+proves the message reached the recipient, not that the recipient acted on it.
+The reply's `structured` carries `from`, `message_id` and `acknowledged`: true
+when this or an earlier acknowledgement delivered the message, false when the
+message already had an undelivered outcome, which the acknowledgement does not
+change. Acknowledging a message never injected to that session is
+INVALID_PARAMS.
 
 Ordering holds per sender-recipient pair. The coordinator numbers accepted
-messages from 1 in `seq` and MUST NOT deliver a message before every earlier
-message of the same pair is delivered or withdrawn. A response that carries
-several messages lists each pair's messages in `seq` order.
+messages from 1 in `seq` and MUST NOT inject a message before every earlier
+message of the same pair has a final outcome, so one response carries at most
+one message of each pair.
 
 The coordinator holds the `messages/send` reply until one outcome is final,
-and the sender observes exactly one:
+records it, and the sender observes exactly one:
 
-- Success: the message was delivered. `structured` carries `message_id`,
-  `to`, `seq` and `via` (`hook` or `wait`).
-- RECIPIENT_EXITED: the recipient's session ended, or the coordinator
-  observed its process gone, before delivery. A message to an exited
-  recipient is refused at once and never queued; a queued message whose
-  recipient exits is withdrawn. `structured` carries `message_id` and `to`.
-- DELIVERY_TIMEOUT: `timeout_ms` passed without delivery. The coordinator
-  withdraws the message in the same step, so it is never delivered later.
-  `structured` carries `message_id`, `to` and `timeout_ms`.
+- Success: the recipient acknowledged the message. `structured` carries
+  `message_id`, `to`, `seq` and `via` (`hook` or `wait`).
+- MESSAGE_UNDELIVERED with `reason` `recipient_exited`: the coordinator
+  detected the recipient's exit, by its session ending or its liveness lost,
+  before an acknowledgement. A message to an exited recipient is refused at
+  once and never queued. A queued message whose recipient exits is withdrawn
+  and never injected. A message injected before the exit is reported
+  undelivered and never resent.
+- MESSAGE_UNDELIVERED with `reason` `timeout`: `timeout_ms` passed without an
+  acknowledgement. The coordinator withdraws the message in the same step,
+  queued or injected; it never injects it later, and a later acknowledgement
+  changes nothing.
+
+MESSAGE_UNDELIVERED's `structured` carries `message_id`, `to`, `reason` and
+`injected`, true when the message was written into a response before the
+outcome, so the recipient may have seen it.
 
 A message is never dropped without one of these outcomes. A sender that loses
 the connection retries with the same `session_id`, `message_id` and identical
-parameters; the coordinator answers with the recorded outcome or keeps
-waiting, and never delivers the message twice. The same `message_id` with
-different parameters is INVALID_PARAMS.
+parameters; the coordinator answers with the recorded outcome, an undelivered
+one included, or keeps waiting, and a retry never injects the message again.
+The same `message_id` with different parameters is INVALID_PARAMS. The
+`scenarios` in the [examples](examples/messages.json) give the ordered steps
+and outcomes of an acknowledged message, an exit before injection and an exit
+after injection before acknowledgement.

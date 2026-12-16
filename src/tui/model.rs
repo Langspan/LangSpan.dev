@@ -1,4 +1,10 @@
-use std::sync::LazyLock;
+use std::{
+    collections::VecDeque,
+    fmt,
+    path::{Path, PathBuf},
+    sync::{Arc, LazyLock},
+    time::{Duration, Instant},
+};
 
 use crossterm::event::KeyCode;
 use langspan_core::StateSummary;
@@ -7,6 +13,19 @@ use ratatui::style::Color;
 use super::{
     fixtures,
     motion::{Motion, Palette},
+    new_swarm, onboarding,
+};
+use crate::{
+    hosts::port::Config,
+    install::{
+        self, Presence, UserRegistration, Vendor, grok,
+        user_install::{
+            self, McpServer,
+            detect::{self, UserHome, UserInstall},
+        },
+    },
+    ipc::{autostart, client},
+    swarm::{self, StartRequest},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -206,6 +225,50 @@ impl Fixture {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct HostStatus {
+    pub(crate) detected: [bool; 5],
+    pub(crate) connected: [bool; 5],
+}
+
+impl HostStatus {
+    pub(crate) fn any_connected(&self) -> bool {
+        self.connected.iter().any(|&on| on)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) struct SwarmLaunch {
+    pub(crate) goal: String,
+    pub(crate) counts: Vec<(usize, u8)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ConnectStep {
+    Install(usize),
+    Ready(usize),
+}
+
+type CoordinatorHook = Arc<dyn Fn(&UserHome, &Path) -> Result<(), crate::Error> + Send + Sync>;
+type LaunchHook = Arc<dyn Fn(&SwarmLaunch) -> Result<(), crate::Error> + Send + Sync>;
+
+#[derive(Clone, Default)]
+pub(crate) struct HostOps {
+    home: Option<(UserHome, PathBuf)>,
+    coordinator: Option<CoordinatorHook>,
+    launcher: Option<LaunchHook>,
+}
+
+impl fmt::Debug for HostOps {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("HostOps")
+            .field("has_home", &self.home.is_some())
+            .field("has_coordinator", &self.coordinator.is_some())
+            .field("has_launcher", &self.launcher.is_some())
+            .finish()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct App {
     pub fixtures: Vec<Fixture>,
@@ -220,6 +283,15 @@ pub struct App {
     pub motion: Motion,
     pub palette: Palette,
     pub summary: Option<StateSummary>,
+    pub(crate) onboarding: Option<onboarding::Onboarding>,
+    pub(crate) new_swarm: Option<new_swarm::NewSwarm>,
+    pub(crate) connected: [bool; 5],
+    pub(crate) onboarding_error: Option<String>,
+    pub(crate) launched: Option<SwarmLaunch>,
+    pub(crate) launch_error: Option<String>,
+    pub(crate) connect_queue: VecDeque<ConnectStep>,
+    pub(crate) coordinator_ready: bool,
+    pub(crate) host_ops: HostOps,
 }
 
 impl Default for App {
@@ -237,6 +309,15 @@ impl Default for App {
             motion: Motion::frozen(),
             palette: Palette::color(),
             summary: None,
+            onboarding: None,
+            new_swarm: None,
+            connected: [true; 5],
+            onboarding_error: None,
+            launched: None,
+            launch_error: None,
+            connect_queue: VecDeque::new(),
+            coordinator_ready: false,
+            host_ops: HostOps::default(),
         }
     }
 }
@@ -245,7 +326,24 @@ impl App {
     pub fn from_env() -> Self {
         let no_animation = std::env::var("LANGSPAN_NO_ANIMATION").ok();
         let no_color = std::env::var("NO_COLOR").ok();
-        Self::with_env(no_animation.as_deref(), no_color.as_deref())
+        match UserHome::new(None) {
+            Ok(home) => {
+                let raw = home.state_dir(None);
+                let state_dir = std::path::absolute(&raw).unwrap_or(raw);
+                Self::for_home(
+                    home,
+                    state_dir,
+                    no_animation.as_deref(),
+                    no_color.as_deref(),
+                )
+            }
+            Err(_) => {
+                let mut app = Self::with_env(no_animation.as_deref(), no_color.as_deref());
+                app.connected = [false; 5];
+                app.onboarding = Some(onboarding::Onboarding::new([false; 5]));
+                app
+            }
+        }
     }
 
     pub fn with_env(no_animation: Option<&str>, no_color: Option<&str>) -> Self {
@@ -254,6 +352,46 @@ impl App {
             palette: Palette::from_env_value(no_color),
             ..Self::default()
         }
+    }
+
+    pub(crate) fn for_home(
+        home: UserHome,
+        state_dir: PathBuf,
+        no_animation: Option<&str>,
+        no_color: Option<&str>,
+    ) -> Self {
+        let status = detect_hosts(&home, &state_dir);
+        let onboarding =
+            (!status.any_connected()).then(|| onboarding::Onboarding::new(status.detected));
+        Self {
+            motion: Motion::from_env_values(no_animation, no_color),
+            palette: Palette::from_env_value(no_color),
+            onboarding,
+            connected: status.connected,
+            host_ops: HostOps {
+                home: Some((home, state_dir)),
+                ..HostOps::default()
+            },
+            ..Self::default()
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_coordinator_hook(
+        mut self,
+        hook: impl Fn(&UserHome, &Path) -> Result<(), crate::Error> + Send + Sync + 'static,
+    ) -> Self {
+        self.host_ops.coordinator = Some(Arc::new(hook));
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_launcher(
+        mut self,
+        hook: impl Fn(&SwarmLaunch) -> Result<(), crate::Error> + Send + Sync + 'static,
+    ) -> Self {
+        self.host_ops.launcher = Some(Arc::new(hook));
+        self
     }
 
     pub fn with_summary(mut self, summary: StateSummary) -> Self {
@@ -292,9 +430,157 @@ impl App {
 
     pub fn on_tick(&mut self) {
         self.motion.on_tick();
+        if let Some(setup) = self.onboarding.as_mut() {
+            setup.on_tick();
+        }
+        self.step_onboarding();
+    }
+
+    fn start_onboarding_connect(&mut self) {
+        self.onboarding_error = None;
+        self.coordinator_ready = false;
+        self.connect_queue.clear();
+        let chosen: Vec<usize> = self
+            .onboarding
+            .as_ref()
+            .map(|setup| {
+                setup
+                    .tools
+                    .iter()
+                    .filter(|(_, on)| *on)
+                    .map(|(tool, _)| *tool)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for &tool in &chosen {
+            self.connect_queue.push_back(ConnectStep::Install(tool));
+        }
+        for &tool in &chosen {
+            self.connect_queue.push_back(ConnectStep::Ready(tool));
+        }
+    }
+
+    fn step_onboarding(&mut self) {
+        if self
+            .onboarding
+            .as_ref()
+            .is_none_or(|setup| setup.phase != onboarding::Phase::Connecting)
+        {
+            return;
+        }
+        let Some(step) = self.connect_queue.pop_front() else {
+            return;
+        };
+        let result = match step {
+            ConnectStep::Install(tool) => self.run_install_tool(tool),
+            ConnectStep::Ready(_) => self.run_ready_coordinator(),
+        };
+        match result {
+            Ok(()) => {
+                let tool = match step {
+                    ConnectStep::Install(tool) | ConnectStep::Ready(tool) => tool,
+                };
+                if matches!(step, ConnectStep::Install(_))
+                    && let Some(slot) = self.connected.get_mut(tool)
+                {
+                    *slot = true;
+                }
+                if let Some(setup) = self.onboarding.as_mut() {
+                    setup.confirm(tool);
+                }
+            }
+            Err(error) => {
+                self.onboarding_error = Some(error.to_string());
+                self.connect_queue.clear();
+            }
+        }
+    }
+
+    fn run_install_tool(&self, tool: usize) -> Result<(), crate::Error> {
+        let Some((home, state_dir)) = &self.host_ops.home else {
+            return Err("cannot install hooks or MCP: home directory is not configured".into());
+        };
+        install_tool(home, state_dir, tool)
+    }
+
+    fn run_ready_coordinator(&mut self) -> Result<(), crate::Error> {
+        if self.coordinator_ready {
+            return Ok(());
+        }
+        let Some((home, state_dir)) = &self.host_ops.home else {
+            return Err("cannot start coordinator: home directory is not configured".into());
+        };
+        let result = match &self.host_ops.coordinator {
+            Some(hook) => hook(home, state_dir),
+            None => ensure_coordinator_real(home, state_dir),
+        };
+        if result.is_ok() {
+            self.coordinator_ready = true;
+        }
+        result
+    }
+
+    fn launch_swarm(&mut self, swarm: new_swarm::NewSwarm) {
+        let counts: Vec<(usize, u8)> = swarm
+            .agents
+            .into_iter()
+            .filter(|(_, count)| *count > 0)
+            .collect();
+        let launch = SwarmLaunch {
+            goal: swarm.goal.trim().to_owned(),
+            counts,
+        };
+        let result = if let Some(hook) = &self.host_ops.launcher {
+            hook(&launch)
+        } else if let Some((_, state_dir)) = &self.host_ops.home {
+            launch_swarm_real(state_dir, &launch)
+        } else {
+            Ok(())
+        };
+        match result {
+            Ok(()) => {
+                self.launched = Some(launch);
+                self.launch_error = None;
+            }
+            Err(error) => {
+                self.launch_error = Some(error.to_string());
+            }
+        }
     }
 
     pub fn handle_key(&mut self, key: KeyCode) -> bool {
+        if let Some(setup) = self.onboarding.as_mut() {
+            let was_approve = setup.phase == onboarding::Phase::Approve;
+            match setup.key(key) {
+                onboarding::Outcome::Skip | onboarding::Outcome::Open => {
+                    self.onboarding = None;
+                    self.connect_queue.clear();
+                    self.onboarding_error = None;
+                    return false;
+                }
+                onboarding::Outcome::Stay => {
+                    if was_approve && setup.phase == onboarding::Phase::Connecting {
+                        self.start_onboarding_connect();
+                    }
+                    return false;
+                }
+            }
+        }
+        if let Some(swarm) = self.new_swarm.as_mut() {
+            match swarm.key(key) {
+                new_swarm::Choice::Stay => return false,
+                new_swarm::Choice::Cancel => {
+                    self.new_swarm = None;
+                    return false;
+                }
+                new_swarm::Choice::Launch => {
+                    if let Some(swarm) = self.new_swarm.take() {
+                        self.launch_swarm(swarm);
+                    }
+                    return false;
+                }
+            }
+        }
         if self.preview {
             if matches!(key, KeyCode::Esc | KeyCode::Char('b')) {
                 self.preview = false;
@@ -314,6 +600,11 @@ impl App {
                 self.help = false;
             }
             return key == KeyCode::Char('q');
+        }
+        if key == KeyCode::Char('n') {
+            self.new_swarm = Some(new_swarm::NewSwarm::new(self.connected));
+            self.launch_error = None;
+            return false;
         }
         if key == KeyCode::Char('f') {
             if !self.fixtures.is_empty() {
@@ -370,4 +661,390 @@ impl App {
             .unwrap_or(0);
         false
     }
+}
+
+pub(crate) fn detect_hosts(home: &UserHome, state_dir: &Path) -> HostStatus {
+    let mut detected = [false; 5];
+    let mut connected = [false; 5];
+    let claude_plugin = claude_plugin_enabled(home);
+    for (slot, vendor) in [
+        (0usize, Vendor::ClaudeCode),
+        (1, Vendor::Codex),
+        (3, Vendor::Antigravity),
+        (4, Vendor::Cursor),
+    ] {
+        let report = detect::inspect(vendor, home, state_dir);
+        let is_connected = (vendor == Vendor::ClaudeCode && claude_plugin)
+            || report.user_install == UserInstall::Current;
+        let is_detected = report.present == Some(true) || is_connected;
+        if let Some(cell) = detected.get_mut(slot) {
+            *cell = is_detected;
+        }
+        if let Some(cell) = connected.get_mut(slot) {
+            *cell = is_connected;
+        }
+    }
+    let (grok_detected, grok_connected) = detect_grok(home, state_dir);
+    if let Some(cell) = detected.get_mut(2) {
+        *cell = grok_detected;
+    }
+    if let Some(cell) = connected.get_mut(2) {
+        *cell = grok_connected;
+    }
+    HostStatus {
+        detected,
+        connected,
+    }
+}
+
+fn claude_plugin_enabled(home: &UserHome) -> bool {
+    let files = home.files(Vendor::ClaudeCode);
+    install::read(&files.hooks)
+        .ok()
+        .flatten()
+        .is_some_and(|settings| {
+            settings
+                .pointer("/enabledPlugins/langspan@langspan")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+        })
+}
+
+fn detect_grok(home: &UserHome, state_dir: &Path) -> (bool, bool) {
+    let dir = grok::home(&home.home, home.env_path("GROK_HOME"));
+    let binary = grok_binary_present(home);
+    let connected = dir.as_deref().is_some_and(|dir| {
+        let file = grok::hooks_path(dir);
+        let Ok(Some(settings)) = install::read(&file) else {
+            return false;
+        };
+        let ours = |entry: &serde_json::Value| {
+            grok::registration(entry).is_some_and(|hook| {
+                install::same_directory(&hook.state_dir, state_dir) && hook.executable.is_file()
+            })
+        };
+        install::missing_events(Vendor::ClaudeCode, &settings, ours)
+            .into_iter()
+            .all(|event| !grok::supports_event(event))
+            && install::stale_matchers(Vendor::ClaudeCode, &settings, ours).is_empty()
+    });
+    (dir.is_some() || binary || connected, connected)
+}
+
+fn grok_binary_present(home: &UserHome) -> bool {
+    let name = format!("grok{}", std::env::consts::EXE_SUFFIX);
+    let is_exec = |path: &Path| {
+        std::fs::metadata(path).is_ok_and(|meta| crate::fs::local::is_executable(&meta))
+    };
+    if is_exec(&home.home.join(".local/bin").join(&name)) {
+        return true;
+    }
+    home.env_path("PATH").is_some_and(|path| {
+        std::env::split_paths(&path)
+            .filter(|dir| dir.is_absolute())
+            .any(|dir| is_exec(&dir.join(&name)))
+    })
+}
+
+fn install_tool(home: &UserHome, state_dir: &Path, tool: usize) -> Result<(), crate::Error> {
+    let executable = install::installed_executable(&std::env::current_exe()?)?;
+    let state_dir = std::path::absolute(state_dir)?;
+    let registration = UserRegistration {
+        executable: executable.clone(),
+        state_dir: state_dir.clone(),
+        share_prompt: true,
+        presence: Presence::default(),
+        outline_reads: false,
+        usage: true,
+    };
+    let server = McpServer {
+        executable,
+        state_dir,
+        hooked_host: None,
+        accept_push: false,
+    };
+    if tool == 2 {
+        let dir = grok::home(&home.home, home.env_path("GROK_HOME"))
+            .unwrap_or_else(|| home.home.join(".grok"));
+        return install_grok_hooks(home, &dir, &registration);
+    }
+    let vendor = match tool {
+        0 => Vendor::ClaudeCode,
+        1 => Vendor::Codex,
+        3 => Vendor::Antigravity,
+        4 => Vendor::Cursor,
+        _ => return Err(format!("unknown tool index {tool}").into()),
+    };
+    let files = home.files(vendor);
+    install_vendor_hooks(home, vendor, &files.hooks, &registration)?;
+    if vendor == Vendor::ClaudeCode
+        && let Some(dir) = grok::home(&home.home, home.env_path("GROK_HOME"))
+    {
+        install_grok_hooks(home, &dir, &registration)?;
+    }
+    install_vendor_mcp(home, vendor, &files.mcp, &server)
+}
+
+fn short_path(home: &UserHome, path: &Path) -> String {
+    match path.strip_prefix(&home.home) {
+        Ok(rel) => Path::new("~").join(rel).display().to_string(),
+        Err(_) => path.display().to_string(),
+    }
+}
+
+fn install_grok_hooks(
+    home: &UserHome,
+    dir: &Path,
+    registration: &UserRegistration,
+) -> Result<(), crate::Error> {
+    let path = grok::hooks_path(dir);
+    let label = short_path(home, &path);
+    let original = crate::fs::settings_file::read_bytes(&path)?;
+    let existing =
+        install::parse_json(&path, original.as_deref()).map_err(|e| format!("{label}: {e}"))?;
+    let planned =
+        grok::plan(existing.clone(), Some(registration)).map_err(|e| format!("{label}: {e}"))?;
+    if existing.as_ref() == Some(&planned) {
+        return Ok(());
+    }
+    let target = path.clone();
+    install::write_planned(&path, original.as_deref(), &move |now| {
+        let existing = install::parse_json(&target, now).map_err(|e| format!("{label}: {e}"))?;
+        let planned =
+            grok::plan(existing, Some(registration)).map_err(|e| format!("{label}: {e}"))?;
+        install::json_bytes(&planned)
+    })
+    .map(|_| ())
+}
+
+fn install_vendor_hooks(
+    home: &UserHome,
+    vendor: Vendor,
+    path: &Path,
+    registration: &UserRegistration,
+) -> Result<(), crate::Error> {
+    let label = short_path(home, path);
+    let original = crate::fs::settings_file::read_bytes(path)?;
+    let existing =
+        install::parse_json(path, original.as_deref()).map_err(|e| format!("{label}: {e}"))?;
+    let planned = install::plan_user_for(vendor, existing.clone(), Some(registration))
+        .map_err(|e| format!("{label}: {e}"))?;
+    if existing.as_ref() == Some(&planned) {
+        return Ok(());
+    }
+    let target = path.to_path_buf();
+    install::write_planned(path, original.as_deref(), &move |now| {
+        let existing = install::parse_json(&target, now).map_err(|e| format!("{label}: {e}"))?;
+        let planned = install::plan_user_for(vendor, existing, Some(registration))
+            .map_err(|e| format!("{label}: {e}"))?;
+        install::json_bytes(&planned)
+    })
+    .map(|_| ())
+}
+
+fn install_vendor_mcp(
+    home: &UserHome,
+    vendor: Vendor,
+    path: &Path,
+    server: &McpServer,
+) -> Result<(), crate::Error> {
+    let label = short_path(home, path);
+    let original = crate::fs::settings_file::read_bytes(path)?;
+    match vendor {
+        Vendor::ClaudeCode => {
+            let Some(existing) = install::parse_json(path, original.as_deref())
+                .map_err(|e| format!("{label}: {e}"))?
+            else {
+                return Ok(());
+            };
+            let planned = user_install::plan_claude(existing.clone(), Some(server))
+                .map_err(|e| format!("{label}: {e}"))?;
+            if existing == planned {
+                return Ok(());
+            }
+            let target = path.to_path_buf();
+            install::write_planned(path, original.as_deref(), &move |now| {
+                let existing = install::parse_json(&target, now)
+                    .map_err(|e| format!("{label}: {e}"))?
+                    .ok_or_else(|| format!("{label} was removed while writing MCP settings"))?;
+                let planned = user_install::plan_claude(existing, Some(server))
+                    .map_err(|e| format!("{label}: {e}"))?;
+                install::json_bytes(&planned)
+            })
+            .map(|_| ())
+        }
+        Vendor::Cursor | Vendor::Antigravity => {
+            let plan = |existing: Option<serde_json::Value>| {
+                if vendor == Vendor::Antigravity {
+                    user_install::plan_antigravity(existing, Some(server))
+                } else {
+                    user_install::plan_claude(
+                        existing.unwrap_or_else(|| serde_json::json!({})),
+                        Some(server),
+                    )
+                }
+            };
+            let existing = install::parse_mcp_json(vendor, path, original.as_deref())
+                .map_err(|e| format!("{label}: {e}"))?;
+            let planned = plan(existing.clone()).map_err(|e| format!("{label}: {e}"))?;
+            if existing.as_ref() == Some(&planned) {
+                return Ok(());
+            }
+            let target = path.to_path_buf();
+            install::write_planned(path, original.as_deref(), &move |now| {
+                let existing = install::parse_mcp_json(vendor, &target, now)
+                    .map_err(|e| format!("{label}: {e}"))?;
+                let planned = plan(existing).map_err(|e| format!("{label}: {e}"))?;
+                install::json_bytes(&planned)
+            })
+            .map(|_| ())
+        }
+        Vendor::Codex => {
+            let existing = install::parse_text(path, original.as_deref())
+                .map_err(|e| format!("{label}: {e}"))?;
+            let planned = user_install::plan_codex(existing.as_deref(), Some(server))
+                .map_err(|e| format!("{label}: {e}"))?;
+            if existing.as_deref() == Some(planned.as_str()) {
+                return Ok(());
+            }
+            let target = path.to_path_buf();
+            install::write_planned(path, original.as_deref(), &move |now| {
+                let existing =
+                    install::parse_text(&target, now).map_err(|e| format!("{label}: {e}"))?;
+                Ok(user_install::plan_codex(existing.as_deref(), Some(server))
+                    .map_err(|e| format!("{label}: {e}"))?
+                    .into_bytes())
+            })
+            .map(|_| ())
+        }
+        Vendor::Hermes => Err("Hermes hooks use a separate profile".into()),
+    }
+}
+
+fn ensure_coordinator_real(home: &UserHome, state_dir: &Path) -> Result<(), crate::Error> {
+    let state_dir = std::path::absolute(state_dir)?;
+    autostart::prepare_state_dir(&state_dir)?;
+    if client::accepts(&state_dir, Instant::now() + Duration::from_millis(100)) {
+        return Ok(());
+    }
+    if autostart::disabled() {
+        return Ok(());
+    }
+    let executable = install::installed_executable(&std::env::current_exe()?)?;
+    let service_installed = !home.explicit() && install::service::installed_for(home, &state_dir);
+    let outcome = autostart::ensure(
+        &state_dir,
+        &executable,
+        home.explicit().then_some(home.home.as_path()),
+        service_installed,
+        Instant::now() + Duration::from_secs(5),
+    );
+    match outcome {
+        autostart::Outcome::Running
+        | autostart::Outcome::Started { ready: true, .. }
+        | autostart::Outcome::Skipped(_) => Ok(()),
+        autostart::Outcome::Started { ready: false, .. } => {
+            Err("coordinator did not accept connections in time".into())
+        }
+        autostart::Outcome::Failed(reason) => {
+            Err(format!("coordinator could not start: {reason}").into())
+        }
+    }
+}
+
+fn swarm_host_id(tool: usize) -> Option<&'static str> {
+    match tool {
+        0 => Some(langspan_core::CLAUDE_CODE_HOST),
+        1 => Some(langspan_core::CODEX_HOST),
+        2 => Some("grok"),
+        3 => Some(langspan_core::ANTIGRAVITY_HOST),
+        4 => Some(langspan_core::CURSOR_HOST),
+        _ => None,
+    }
+}
+
+fn resolve_swarm_workspace(state: &Path) -> Result<Config, crate::Error> {
+    if cfg!(windows) {
+        return Err("Swarms require tmux on macOS, Linux or WSL (ADR 0055).".into());
+    }
+    let cwd = std::env::current_dir()?.canonicalize()?;
+    #[cfg(unix)]
+    let budget = crate::tmux::TmuxEnv::current().call_timeout();
+    #[cfg(not(unix))]
+    let budget = Duration::from_secs(3);
+    let deadline = Instant::now() + budget;
+    let git = if cwd.ancestors().any(|dir| dir.join(".git").exists()) {
+        Some(crate::git::identity(&cwd, deadline)?)
+    } else {
+        None
+    };
+    let main = git
+        .as_ref()
+        .filter(|git| git.common_dir.ends_with(".git"))
+        .and_then(|git| git.common_dir.parent());
+    let cwd_text = cwd.to_str().ok_or("The workspace path must be UTF-8.")?;
+    let resolve = |config: Config| {
+        crate::hook_workspace::resolve_workspace(&config, Some(cwd_text), deadline)
+            .map_err(|reply| crate::Error::from(reply.detail))
+    };
+    for vendor in Vendor::ALL.into_iter().filter(|v| v.supports_swarm()) {
+        let main_only = vendor.worktree_hooks() == install::WorktreeHooks::MainOnly
+            && git
+                .as_ref()
+                .zip(main)
+                .is_some_and(|(git, main)| git.root != main);
+        if let Some((_, reg)) = cwd
+            .ancestors()
+            .take_while(|dir| {
+                !main_only && git.as_ref().is_none_or(|git| dir.starts_with(&git.root))
+            })
+            .chain(main.filter(|_| !vendor.project_hooks_at_cwd_only()))
+            .find_map(|dir| install::install_at(vendor, state, dir))
+        {
+            return resolve(Config::new(
+                state.into(),
+                reg.workspace_id,
+                reg.root,
+                vendor,
+            ));
+        }
+    }
+    resolve(Config {
+        user_level: true,
+        ..Config::new(state.into(), "", PathBuf::new(), Vendor::ClaudeCode)
+    })
+}
+
+fn launch_swarm_real(state_dir: &Path, launch: &SwarmLaunch) -> Result<(), crate::Error> {
+    let mut members: Vec<String> = Vec::new();
+    for &(tool, count) in &launch.counts {
+        if let Some(host) = swarm_host_id(tool) {
+            for _ in 0..count {
+                members.push(host.to_owned());
+            }
+        }
+    }
+    let Some((lead, with)) = members.split_first() else {
+        return Err("Pick at least one agent to launch.".into());
+    };
+    let workspace = resolve_swarm_workspace(state_dir)?;
+    let exe = std::env::current_exe()?;
+    let size = crossterm::terminal::size().unwrap_or((80, 24));
+    swarm::start(&StartRequest {
+        state_dir,
+        workspace_id: &workspace.workspace_id,
+        root: &workspace.root,
+        exe: &exe,
+        lead,
+        with,
+        size,
+    })?;
+    let _ = swarm::save_choice(
+        state_dir,
+        &swarm::Choice {
+            lead: lead.clone(),
+            with: with.to_vec(),
+        },
+    );
+    Ok(())
 }

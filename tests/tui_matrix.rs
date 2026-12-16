@@ -47,11 +47,9 @@ fn fixture_headers_and_daily_totals_match_at_three_sizes() {
     for (name, header, value) in expected {
         let fixture = fixtures.iter().position(|f| f.name == name).unwrap();
         for layout in 0..2 {
-            let app = App {
-                fixture,
-                layout,
-                ..App::default()
-            };
+            let mut app = App::default();
+            app.fixture = fixture;
+            app.layout = layout;
             for (w, h) in [(80, 24), (120, 36), (160, 48)] {
                 let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
                 let text = demo::snapshot(&mut term, &app).unwrap();

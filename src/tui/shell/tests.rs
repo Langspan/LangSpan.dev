@@ -1,8 +1,24 @@
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+use crossterm::event::KeyCode;
 use langspan_core::StateSummary;
 use ratatui::{Terminal, backend::TestBackend};
 
 use super::render;
-use crate::tui::model::App;
+use crate::{
+    install::user_install::detect::UserHome,
+    tui::{
+        model::{App, SwarmLaunch, detect_hosts},
+        onboarding::{Phase, tests::assert_plain},
+    },
+};
 
 const SIZES: [(u16, u16); 3] = [(80, 24), (120, 36), (160, 48)];
 
@@ -214,6 +230,250 @@ fn history_key_shows_which_way_it_is_toggled() {
     assert!(rows[4].contains("Queue 5 ━━━━"), "{}", rows[4]);
     app.handle_key(crossterm::event::KeyCode::Char('s'));
     assert_eq!(screen(&app, 120, 36)[34], " s  3 settled · 1 snoozed");
+}
+
+#[test]
+fn n_opens_new_swarm_dialog_over_progress_and_map() {
+    let mut app = fixture("steady-swarm");
+    assert!(!app.handle_key(KeyCode::Char('n')));
+    let progress = screen(&app, 80, 24).join("\n");
+    assert!(progress.contains("╭ New swarm"), "{progress}");
+    assert_plain(&progress);
+    assert!(!app.handle_key(KeyCode::Esc));
+    let closed = screen(&app, 80, 24).join("\n");
+    assert!(!closed.contains("╭ New swarm"), "{closed}");
+
+    app.handle_key(KeyCode::Char('2'));
+    assert!(!app.handle_key(KeyCode::Char('n')));
+    let map = screen(&app, 80, 24).join("\n");
+    assert!(map.contains("╭ New swarm"), "{map}");
+    assert_plain(&map);
+}
+
+#[test]
+fn typing_q_and_shortcuts_in_goal_does_not_quit_or_navigate() {
+    let mut app = fixture("steady-swarm");
+    let initial_fixture = app.fixture;
+    app.handle_key(KeyCode::Char('n'));
+    for c in ['q', '1', '2', 's', 'f'] {
+        assert!(!app.handle_key(KeyCode::Char(c)), "key {c} quit app");
+    }
+    assert_eq!(app.layout, 0);
+    assert!(!app.show_hidden);
+    assert_eq!(app.fixture, initial_fixture);
+    let text = screen(&app, 80, 24).join("\n");
+    assert!(text.contains("q12sf▏"), "{text}");
+    assert_plain(&text);
+}
+
+struct TempHome {
+    root: PathBuf,
+    home: PathBuf,
+    state: PathBuf,
+}
+
+impl TempHome {
+    fn new(label: &str) -> Self {
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let id = SEQ.fetch_add(1, Ordering::Relaxed);
+        let root =
+            std::env::temp_dir().join(format!("ls-tui-c2c2-{label}-{}-{id}", std::process::id()));
+        let home = root.join("home");
+        let state = root.join("state");
+        fs::create_dir_all(&home).expect("create temp home");
+        Self { root, home, state }
+    }
+
+    fn user_home(&self) -> UserHome {
+        UserHome::new(Some(self.home.clone())).expect("explicit user home")
+    }
+}
+
+impl Drop for TempHome {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+#[test]
+fn first_run_opens_onboarding_from_real_host_detection_and_esc_skips_to_progress() {
+    let temp = TempHome::new("first-run");
+    fs::create_dir_all(temp.home.join(".codex")).expect("create .codex");
+    fs::create_dir_all(temp.home.join(".grok")).expect("create .grok");
+
+    let mut app = App::for_home(temp.user_home(), temp.state.clone(), None, None);
+    assert!(app.onboarding.is_some());
+    let text = screen(&app, 80, 24).join("\n");
+    assert!(text.contains("╭ Found your AI tools"), "{text}");
+    assert!(text.contains("Connect Codex and Grok Build?"), "{text}");
+    assert!(
+        !text.contains("Claude Code") && !text.contains("Cursor"),
+        "{text}"
+    );
+    assert_plain(&text);
+
+    assert!(!app.handle_key(KeyCode::Char('q')));
+    assert!(app.onboarding.is_some());
+
+    assert!(!app.handle_key(KeyCode::Esc));
+    assert!(app.onboarding.is_none());
+    let progress = screen(&app, 80, 24).join("\n");
+    assert!(progress.contains("╭ Progress"), "{progress}");
+    assert!(!progress.contains("Found your AI tools"), "{progress}");
+    assert_plain(&progress);
+}
+
+#[test]
+fn already_connected_host_skips_onboarding_and_feeds_new_swarm() {
+    let temp = TempHome::new("connected");
+    fs::create_dir_all(temp.home.join(".claude")).expect("create .claude");
+    fs::write(
+        temp.home.join(".claude/settings.json"),
+        r#"{"enabledPlugins":{"langspan@langspan":true}}"#,
+    )
+    .expect("write plugin setting");
+
+    let mut app = App::for_home(temp.user_home(), temp.state.clone(), None, None);
+    assert!(app.onboarding.is_none());
+    assert_eq!(app.connected, [true, false, false, false, false]);
+    let progress = screen(&app, 80, 24).join("\n");
+    assert!(progress.contains("╭ Progress"), "{progress}");
+    assert_plain(&progress);
+
+    app.handle_key(KeyCode::Char('n'));
+    assert_eq!(
+        app.new_swarm.as_ref().map(|swarm| swarm.agents.as_slice()),
+        Some([(0, 1)].as_slice())
+    );
+    let dialog = screen(&app, 80, 24).join("\n");
+    assert!(dialog.contains("╭ New swarm"), "{dialog}");
+    assert!(dialog.contains("Claude Code    1"), "{dialog}");
+    assert!(!dialog.contains("Codex          1"), "{dialog}");
+    assert_plain(&dialog);
+}
+
+#[test]
+fn no_animation_env_still_finishes_real_onboarding_on_ticks() {
+    let temp = TempHome::new("no-anim");
+    fs::create_dir_all(temp.home.join(".codex")).expect("create .codex");
+
+    let mut app = App::for_home(temp.user_home(), temp.state.clone(), Some("1"), None)
+        .with_coordinator_hook(|_, state| crate::ipc::autostart::prepare_state_dir(state));
+    assert!(!app.motion.animate);
+    assert!(app.onboarding.is_some());
+
+    assert!(!app.handle_key(KeyCode::Enter));
+    let connecting = screen(&app, 80, 24).join("\n");
+    assert!(connecting.contains("╭ Setting up"), "{connecting}");
+    assert!(connecting.contains("Connecting 1 tool"), "{connecting}");
+    assert_plain(&connecting);
+
+    app.on_tick();
+    assert_eq!(app.motion.tick, 0);
+    let mid = screen(&app, 80, 24).join("\n");
+    assert!(mid.contains("Codex          ✓ Connected  ○ Ready"), "{mid}");
+    assert_plain(&mid);
+
+    app.on_tick();
+    assert_eq!(app.motion.tick, 0);
+    assert_eq!(
+        app.onboarding.as_ref().map(|setup| setup.phase),
+        Some(Phase::Done)
+    );
+    let done = screen(&app, 80, 24).join("\n");
+    assert!(done.contains("╭ Setup complete"), "{done}");
+    assert!(done.contains("✓ 1 tool connected"), "{done}");
+    assert!(
+        done.contains("Codex          ✓ Connected  ✓ Ready"),
+        "{done}"
+    );
+    assert_plain(&done);
+
+    let detected_after = detect_hosts(&temp.user_home(), &temp.state);
+    assert_eq!(detected_after.connected, [false, true, false, false, false]);
+
+    assert!(!app.handle_key(KeyCode::Enter));
+    assert!(app.onboarding.is_none());
+    let progress = screen(&app, 80, 24).join("\n");
+    assert!(progress.contains("╭ Progress"), "{progress}");
+    assert_plain(&progress);
+}
+
+#[test]
+fn onboarding_shows_plumbing_only_on_error() {
+    let temp = TempHome::new("error");
+    fs::create_dir_all(temp.home.join(".codex")).expect("create .codex");
+    fs::write(temp.home.join(".codex/hooks.json"), "{broken json").expect("write broken hooks");
+
+    let mut app = App::for_home(temp.user_home(), temp.state.clone(), Some("1"), None)
+        .with_coordinator_hook(|_, _| Ok(()));
+    let before = screen(&app, 80, 24).join("\n");
+    assert_plain(&before);
+
+    app.handle_key(KeyCode::Enter);
+    app.on_tick();
+    assert!(app.onboarding_error.is_some());
+    assert_eq!(
+        app.onboarding.as_ref().map(|setup| setup.phase),
+        Some(Phase::Connecting)
+    );
+    let err_screen = screen(&app, 80, 24).join("\n");
+    assert!(err_screen.contains("hooks.json"), "{err_screen}");
+
+    let coord_temp = TempHome::new("coord-error");
+    fs::create_dir_all(coord_temp.home.join(".codex")).expect("create .codex");
+    let mut coord_app = App::for_home(
+        coord_temp.user_home(),
+        coord_temp.state.clone(),
+        Some("1"),
+        None,
+    )
+    .with_coordinator_hook(|_, _| Err("coordinator could not start: test refusal".into()));
+    coord_app.handle_key(KeyCode::Enter);
+    coord_app.on_tick();
+    assert_plain(&screen(&coord_app, 80, 24).join("\n"));
+    coord_app.on_tick();
+    let coord_screen = screen(&coord_app, 80, 24).join("\n");
+    assert!(coord_screen.contains("coordinator"), "{coord_screen}");
+    assert_eq!(
+        coord_app.onboarding.as_ref().map(|setup| setup.phase),
+        Some(Phase::Connecting)
+    );
+}
+
+#[test]
+fn launch_hands_goal_and_counts_to_launcher_closes_dialog_and_changes_state() {
+    let seen: Arc<Mutex<Vec<SwarmLaunch>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorded = seen.clone();
+    let mut app = fixture("steady-swarm").with_launcher(move |launch| {
+        recorded.lock().expect("lock").push(launch.clone());
+        Ok(())
+    });
+    app.connected = [true, true, false, false, false];
+    assert!(app.launched.is_none());
+
+    app.handle_key(KeyCode::Char('n'));
+    for c in "Speed up build checks".chars() {
+        assert!(!app.handle_key(KeyCode::Char(c)));
+    }
+    app.handle_key(KeyCode::Right);
+    let open = screen(&app, 80, 24).join("\n");
+    assert!(open.contains("Launch 3 agents across 2 tools"), "{open}");
+    assert_plain(&open);
+
+    assert!(!app.handle_key(KeyCode::Enter));
+    assert!(app.new_swarm.is_none());
+    let expected = SwarmLaunch {
+        goal: "Speed up build checks".into(),
+        counts: vec![(0, 2), (1, 1)],
+    };
+    assert_eq!(app.launched, Some(expected.clone()));
+    assert_eq!(*seen.lock().expect("lock"), vec![expected]);
+
+    let after = screen(&app, 80, 24).join("\n");
+    assert!(!after.contains("╭ New swarm"), "{after}");
+    assert!(after.contains("╭ Progress"), "{after}");
+    assert_plain(&after);
 }
 
 #[test]

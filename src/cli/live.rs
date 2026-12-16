@@ -569,9 +569,8 @@ impl View {
             }
             KeyCode::Char('/') if self.section != LANES => self.mode = Mode::Filter,
             KeyCode::Char('w') => self.jump(),
-            KeyCode::Char('p' | ' ') if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                self.toggle_pause()
-            }
+            KeyCode::Char(':') => self.mode = Mode::Palette(String::new(), 0),
+            KeyCode::Char('p' | ' ') => self.toggle_pause(),
             KeyCode::Char('m') => {
                 self.mouse = !self.mouse;
                 self.effects.push(Effect::Mouse(self.mouse));

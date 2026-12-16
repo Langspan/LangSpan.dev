@@ -79,7 +79,11 @@ fn a_recorded_codex_stream_parses_into_lead_events() {
             ),
             call("item_3", "shell", tests),
             result("item_3", "F.\nFAILED (failures=1)\n", true),
-            call("item_4", "edit", "add shelf/expiry.py\nupdate shelf/dates.py"),
+            call(
+                "item_4",
+                "edit",
+                "add shelf/expiry.py\nupdate shelf/dates.py"
+            ),
             result("item_4", "", false),
             call("item_5", "langspan.langspan_status", "{}"),
             result(
@@ -169,7 +173,10 @@ fn the_lead_runs_on_the_first_connected_tool_that_has_a_headless_mode() {
         Lead::new(&["grok", "antigravity", "codex", "claude-code"]).harness(),
         Some(Harness::Codex)
     );
-    assert_eq!(Lead::new(&["grok", "antigravity", "cursor"]).harness(), None);
+    assert_eq!(
+        Lead::new(&["grok", "antigravity", "cursor"]).harness(),
+        None
+    );
     assert_eq!(Lead::new(&[]).harness(), None);
 }
 
@@ -189,7 +196,10 @@ fn slash_lead_switches_the_tool_and_starts_a_new_session() {
         Some(Resume::Session("t1".into())),
         "choosing the current tool keeps its session"
     );
-    assert_eq!(lead.switch("claude", &connected).unwrap(), Harness::ClaudeCode);
+    assert_eq!(
+        lead.switch("claude", &connected).unwrap(),
+        Harness::ClaudeCode
+    );
 }
 
 #[test]
@@ -424,10 +434,7 @@ fn a_stand_in_codex_gets_the_prompt_as_an_argument_with_stdin_closed() {
     let stand_in = StandIn::new("codex", &script);
     assert_eq!(
         stand_in.run(Harness::Codex, "steer codex", None),
-        [
-            text("closed|exec --json -- steer codex"),
-            done("t9")
-        ]
+        [text("closed|exec --json -- steer codex"), done("t9")]
     );
 }
 
@@ -465,7 +472,10 @@ fn a_missing_harness_is_an_error_at_start() {
     })
     .err()
     .expect("a missing program can't start");
-    assert!(error.to_string().starts_with("Codex couldn't start"), "{error}");
+    assert!(
+        error.to_string().starts_with("Codex couldn't start"),
+        "{error}"
+    );
 }
 
 #[cfg(unix)]
