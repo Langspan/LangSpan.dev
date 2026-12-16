@@ -118,7 +118,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
             &operation.paths,
         ),
         Phase::Post(ToolResult::Succeeded) => {
-            journaled = Some(worktree::record(
+            journaled = Some(worktree::record_with_edits(
                 &config.state_dir,
                 &config.root,
                 &ids.session_id,
@@ -126,6 +126,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
                 worktree::Origin::Edit {
                     operation_id: &ids.operation_id,
                 },
+                &operation.edits,
             ));
         }
         _ => {}
@@ -195,7 +196,7 @@ pub fn execute(operation: Operation, config: &Config, deadline: Instant) -> Repl
         }
     }
     if let Some(Err(error)) = journaled {
-        reply.detail = format!("{}; line journal: {error}", reply.detail);
+        reply.detail = format!("{}; line journal: journal: {error}", reply.detail);
     }
     let marked = match (operation.phase, prepared, marked_after) {
         (Phase::Pre, Some(edit), _) if !reply.coverage.starts_with("denied") => Some(
