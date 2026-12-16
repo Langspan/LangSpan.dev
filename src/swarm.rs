@@ -216,6 +216,8 @@ mod codex_hooks;
 mod codex_sandbox;
 #[cfg(unix)]
 mod hosts;
+#[cfg(test)]
+mod lead;
 #[cfg(unix)]
 pub(crate) fn installed_notices(id: &str, cancel: &std::sync::atomic::AtomicBool) -> Vec<String> {
     let Ok(host) = hosts::get(id) else {
