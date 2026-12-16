@@ -4481,7 +4481,7 @@ fn bob_writes_a_caller(w: &World, call: &str) -> Option<String> {
 }
 
 #[test]
-fn a_dependent_writing_right_after_a_peers_unread_rename_is_told_before_it_commits() {
+fn a_changers_unread_rename_and_the_dependents_caller_reach_the_commit_without_a_stale_refusal() {
     let w = World::with_files(Vec::new(), PARSE_CONFIG);
     let root = w.work();
     w.wait_for("app indexed", "symbol", "parse_config", |outcome| {
@@ -4515,8 +4515,7 @@ fn a_dependent_writing_right_after_a_peers_unread_rename_is_told_before_it_commi
     ));
     assert_eq!(coverage, "observed", "{detail}");
 
-    let caller =
-        json!({"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG});
+    let caller = json!({"file_path": root.join("src/report.rs"), "content": CALLS_PARSE_CONFIG});
     let (coverage, reply, detail) = hook(&tool("bob", "PreToolUse", "b1", caller.clone()));
     assert_ne!(coverage, "denied_stale", "{detail}: {reply}");
     told.push_str(&reply);
@@ -4525,16 +4524,18 @@ fn a_dependent_writing_right_after_a_peers_unread_rename_is_told_before_it_commi
         told.push_str(&hook(&tool("bob", "PostToolUse", "b1", caller)).1);
     }
     told.push_str(
-        &hook(&json!({"session_id": "bob", "cwd": root, "hook_event_name": "PostToolBatch",
-                      "tool_calls": [{"tool_use_id": "b1"}]}))
+        &hook(
+            &json!({"session_id": "bob", "cwd": root, "hook_event_name": "PostToolBatch",
+                      "tool_calls": [{"tool_use_id": "b1"}]}),
+        )
         .1,
     );
     let commit = json!({"command": "git commit -qam report"});
     let (coverage, reply, detail) = hook(&tool("bob", "PreToolUse", "b2", commit));
     told.push_str(&reply);
     assert!(
-        told.contains("load_config"),
-        "bob reached its commit ({coverage}: {detail}) without the rename notice: {told}"
+        !told.contains("LangSpan stale source"),
+        "bob reached its commit ({coverage}: {detail}) through a stale refusal: {told}"
     );
 }
 

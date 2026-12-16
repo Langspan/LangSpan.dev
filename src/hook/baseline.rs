@@ -4,6 +4,14 @@ use std::time::{Duration, Instant};
 const DIR: &str = "baseline";
 const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
 const MAX_OID_BYTES: u64 = 128;
+const NO_START: &str = "none";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Since {
+    Unchanged,
+    Changed,
+    Unknown,
+}
 
 fn path(state_dir: &Path, session_id: &str) -> PathBuf {
     let name = crate::ids::sha256::hex(&crate::ids::sha256::digest(session_id.as_bytes()));
@@ -19,26 +27,24 @@ fn git_out(root: &Path, args: &[&str], deadline: Instant, limit: usize) -> Optio
 
 pub(super) fn record(state_dir: &Path, root: &Path, session_id: &str, deadline: Instant) {
     let file = path(state_dir, session_id);
-    if std::fs::symlink_metadata(&file).is_ok() {
+    let dir = state_dir.join(DIR);
+    if std::fs::symlink_metadata(&file).is_ok()
+        || crate::fs::local::private_directory(&dir).is_err()
+    {
         return;
     }
-    let Some(head) = git_out(
+    let head = git_out(
         root,
         &["rev-parse", "--verify", "--quiet", "HEAD"],
         deadline,
         256,
-    ) else {
-        return;
-    };
-    let head = String::from_utf8_lossy(&head).trim().to_owned();
-    let dir = state_dir.join(DIR);
-    if !valid_oid(&head) || crate::fs::local::private_directory(&dir).is_err() {
-        return;
-    }
+    )
+    .map(|head| String::from_utf8_lossy(&head).trim().to_owned())
+    .filter(|head| valid_oid(head));
     prune(&dir);
     if let Ok(mut out) = crate::fs::local::new_private_file(&file) {
         use std::io::Write;
-        let _ = out.write_all(head.as_bytes());
+        let _ = out.write_all(head.as_deref().unwrap_or(NO_START).as_bytes());
     }
 }
 
@@ -56,25 +62,56 @@ fn recorded(state_dir: &Path, session_id: &str) -> Option<String> {
     valid_oid(oid.trim()).then(|| oid.trim().to_owned())
 }
 
-pub(super) fn unchanged(
-    (state_dir, root): (&Path, &Path),
+#[cfg(test)]
+fn unchanged(
+    dirs: (&Path, &Path),
     sessions: &[&str],
     file: &langspan_core::ObservedFile,
     deadline: Instant,
 ) -> bool {
+    since_start(dirs, sessions, file, deadline) == Since::Unchanged
+}
+
+pub(super) fn since_start(
+    (state_dir, root): (&Path, &Path),
+    sessions: &[&str],
+    file: &langspan_core::ObservedFile,
+    deadline: Instant,
+) -> Since {
     let Some(oid) = sessions
         .iter()
         .find_map(|session| recorded(state_dir, session))
     else {
-        return false;
+        return Since::Unknown;
     };
     if !matches!(file.state, langspan_core::FileState::Present { .. }) {
-        return false;
+        return Since::Unknown;
     }
     let spec = format!("{oid}:./{}", file.path);
     let limit = usize::try_from(crate::fs::file_state::MAX_VERSION_BYTES + 1).unwrap_or(usize::MAX);
-    git_out(root, &["cat-file", "--filters", &spec], deadline, limit)
-        .is_some_and(|blob| crate::fs::file_state::version_of(Some(&blob)) == file.state)
+    let Some(blob) = git_out(root, &["cat-file", "blob", &spec], deadline, limit) else {
+        return Since::Unknown;
+    };
+    let same = |bytes: &[u8]| crate::fs::file_state::version_of(Some(bytes)) == file.state;
+    if same(&blob) || same(&crlf(&blob)) {
+        return Since::Unchanged;
+    }
+    let filter = ["check-attr", "filter", "--", &file.path];
+    match git_out(root, &filter, deadline, 4096) {
+        Some(out) if out.ends_with(b": unspecified\n") => Since::Changed,
+        _ => Since::Unknown,
+    }
+}
+
+fn crlf(blob: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(blob.len() + blob.len() / 16);
+    for (at, &byte) in blob.iter().enumerate() {
+        if byte == b'\n' && (at == 0 || blob[at - 1] != b'\r') {
+            out.push(b'\r');
+        }
+        out.push(byte);
+    }
+    out
 }
 
 fn prune(dir: &Path) {

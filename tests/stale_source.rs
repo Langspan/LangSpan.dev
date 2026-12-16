@@ -744,7 +744,9 @@ fn an_outside_change_since_the_session_started_is_told_apart_from_a_missing_star
     assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
     let reason = denied.reason.unwrap();
     assert!(
-        reason.contains("\"a.txt\" (changed since this session started, outside any reported edit)"),
+        reason.contains(
+            "\"a.txt\" (differs from the commit this session started from, outside any reported edit)"
+        ),
         "{reason}"
     );
     assert!(!reason.contains("no recorded version"), "{reason}");
