@@ -866,3 +866,69 @@ fn a_session_first_seen_at_a_tool_call_keeps_that_start_when_a_peer_commits_befo
     assert!(reason.contains(&format!("codex.{BOB}")), "{reason}");
     assert_eq!(fs::read_to_string(f.file()).unwrap(), "hi\n");
 }
+
+#[test]
+fn a_peer_writing_a_dirty_file_back_to_the_start_commit_is_refused_naming_the_peer() {
+    let f = Fixture::new();
+    support::git(&f.base.join("work"), &["init", "--quiet"]);
+    support::git(&f.base.join("work"), &["add", "."]);
+    support::git(&f.base.join("work"), &["commit", "--quiet", "-m", "init"]);
+    fs::write(f.file(), "dirty\n").unwrap();
+    started(&f, &[ALICE]);
+    assert_eq!(f.codex_writes(BOB, "bob-1", "hello\n").coverage, "admitted");
+
+    let denied = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
+    assert!(denied.coverage.starts_with("denied"), "{}", denied.detail);
+    let reason = denied.reason.unwrap();
+    assert!(reason.contains(&format!("codex.{BOB}")), "{reason}");
+    assert_eq!(fs::read_to_string(f.file()).unwrap(), "hello\n");
+}
+
+#[test]
+fn a_peer_edit_committed_with_commit_mine_is_still_named() {
+    let f = Fixture::new();
+    committed_and_started(&f, &[ALICE]);
+    assert_eq!(f.codex_writes(BOB, "bob-1", "hi\n").coverage, "admitted");
+    let work = f.base.join("work");
+    support::git(&work, &["config", "user.name", "t"]);
+    support::git(&work, &["config", "user.email", "t@example.invalid"]);
+    let bob = format!("codex.{BOB}");
+    let commit = std::process::Command::new(env!("CARGO_BIN_EXE_langspan"))
+        .env("LANGSPAN_AUTOSTART", "off")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .arg("--state-dir")
+        .arg(f.base.join("state"))
+        .args(["commit", "--mine", "--session", &bob, "-m", "bob", "--root"])
+        .arg(&work)
+        .output()
+        .unwrap();
+    assert!(commit.status.success(), "{commit:?}");
+    assert_eq!(support::git(&work, &["status", "--porcelain"]), "");
+
+    let denied = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
+    assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
+    let reason = denied.reason.unwrap();
+    assert!(reason.contains(&bob), "{reason}");
+    assert_eq!(fs::read_to_string(f.file()).unwrap(), "hi\n");
+}
+
+#[test]
+fn a_change_after_a_peer_edit_undone_before_the_start_is_refused_as_outside() {
+    let f = Fixture::new();
+    committed_and_started(&f, &[]);
+    assert_eq!(f.codex_writes(BOB, "bob-1", "hi\n").coverage, "admitted");
+    fs::write(f.file(), "hello\n").unwrap();
+    started(&f, &[ALICE]);
+    fs::write(f.file(), "hi\n").unwrap();
+
+    let denied = f.claude(ALICE, "PreToolUse", "Write", "alice-1");
+    assert_eq!(denied.coverage, "denied_stale", "{}", denied.detail);
+    let reason = denied.reason.unwrap();
+    assert!(
+        reason.contains(
+            "\"a.txt\" (differs from the commit this session started from, outside any reported edit)"
+        ),
+        "{reason}"
+    );
+}
