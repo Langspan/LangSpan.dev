@@ -83,7 +83,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Where you meet it:** `langspan setup`, `langspan setup --interactive` (prints how to open TUI onboarding), `langspan setup repository`, bare `langspan` (TUI onboarding)
 - **Code:** `src/cli/setup.rs`, `src/cli/setup`, `src/install.rs`
 - **Docs:** [docs/usage/set-up-in-one-command.md](usage/set-up-in-one-command.md)
-- **Tests:** `tests/setup.rs`, `tests/setup/guide.rs`
+- **Tests:** `tests/setup.rs`, `tests/setup/guide.rs`, `tests/swarm_launch/tui.rs`
 - **Verify:** h=$(mktemp -d /tmp/ls.XXXX); mkdir $h/.claude; langspan --state-dir $h/s setup --home $h --hosts claude-code </dev/null prints the plan and writes nothing (no terminal, no --yes)
 
 ### Connect an agent harness
@@ -116,7 +116,7 @@ Install LangSpan, connect your agents' harnesses and confirm that coordination w
 - **Where you meet it:** `langspan status --json`
 - **Code:** `crates/langspan-core/src/summary.rs`, `src/store/reads.rs`
 - **Docs:** [docs/usage/the-day-so-far.md#follow-state-changes](usage/the-day-so-far.md#follow-state-changes)
-- **Tests:** `crates/langspan-core/tests/state_summary.rs`, `tests/status_line.rs`
+- **Tests:** `crates/langspan-core/tests/state_summary.rs`, `tests/status_line.rs`, `tests/swarm_launch/tui.rs`
 - **Verify:** cargo nextest run -p langspan-core --test state_summary -E 'test(summary_partitions_local_dashboard_sessions)'
 
 ### Watch persisted events
@@ -186,7 +186,7 @@ Get related work to each agent before its next affected decision, and stop confl
 - **Where you meet it:** the agent's context at session start and at each prompt, `langspan brief SESSION` (a peek that delivers nothing), `langspan intent set SESSION PATH...`
 - **Code:** `src/briefing.rs`, `src/briefing`, `crates/langspan-core/src/briefing.rs`, `src/hook/prompt.rs`
 - **Docs:** [docs/usage/automatic-peer-briefings.md](usage/automatic-peer-briefings.md)
-- **Tests:** `tests/briefing.rs`, `tests/briefing_delta.rs`, `tests/code_briefing.rs`, `tests/typed_intents.rs`
+- **Tests:** `tests/briefing.rs`, `tests/briefing_delta.rs`, `tests/code_briefing.rs`, `tests/typed_intents.rs`, `tests/swarm_launch/tui.rs`
 - **Verify:** with two sessions in one workspace, langspan brief SESSION names the other session's files
 
 ### Held edits and refusals
@@ -341,10 +341,10 @@ Start agents together on one task, track their tasks and keep work moving while 
 `start-a-swarm`: Start a lead and up to three other agents in tmux panes. Choose Claude Code or Codex for each role, watch the swarm and stop it.
 
 - **Status:** released ([#1146](https://github.com/Langspan/LangSpan.dev/issues/1146))
-- **Where you meet it:** `n` in `langspan` opens New swarm, Press `n` in the swarm control pane, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm control pane: `w` focuses the waiting agent
+- **Where you meet it:** `/swarm <goal>` in `langspan` starts the connected agents, Press `n` in the swarm control pane, `langspan swarm start --lead claude-code [--with ...]`, Return to swarm or `langspan swarm attach [SWARM]`, Claude Code `/clear` in a member pane, `langspan swarm stop`, `langspan swarm view`, Swarm control pane: `w` focuses the waiting agent
 - **Code:** `src/swarm.rs`, `src/cli/swarm.rs`, `src/tmux.rs`, `src/cli/swarm_control/swarm.rs`, `crates/langspan-core/src/swarm.rs`
 - **Docs:** [docs/usage/start-a-swarm.md](usage/start-a-swarm.md), [docs/usage/the-live-dashboard.md#swarm-control-pane](usage/the-live-dashboard.md#swarm-control-pane), [docs/adr/0063-start-a-crew-from-langspan.md](adr/0063-start-a-crew-from-langspan.md)
-- **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `src/cli/swarm_control/tests.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`
+- **Tests:** `crates/langspan-core/tests/swarms/rebind.rs`, `tests/swarm_launch.rs`, `tests/swarm_control.rs`, `src/cli/swarm_control/tests.rs`, `tests/tmux.rs`, `tests/live/claude_swarm.rs`, `tests/swarm_launch/tui.rs`
 - **Verify:** langspan swarm start --lead claude-code --json prints the panes; langspan swarm view shows them; langspan swarm stop
 
 ### Task ledger
@@ -413,8 +413,8 @@ See what every agent is doing now, what needs you, and inspect any of it.
 - **Where you meet it:** `langspan` in a terminal (`langspan live` opens the workspace in builds after 0.62.0), onboarding when nothing is set up, type / for commands
 - **Code:** `src/tui.rs`, `src/tui/launch.rs`, `src/tui/onboarding.rs`, `src/tui/shell.rs`, `src/tui/slash.rs`, `src/cli/setup/front.rs`, `src/cli/run.rs`
 - **Docs:** [docs/usage/the-live-dashboard.md#watch-from-a-terminal](usage/the-live-dashboard.md#watch-from-a-terminal)
-- **Tests:** `tests/live_terminal.rs`, `tests/tui_matrix.rs`
-- **Verify:** cargo nextest run -p langspan --test live_terminal -E 'test(bare_langspan_opens_onboarding)'
+- **Tests:** `tests/live_terminal.rs`, `tests/tui_matrix.rs`, `tests/swarm_launch/tui.rs`
+- **Verify:** cargo nextest run -p langspan --test swarm_launch -E 'test(inline_swarm_prevents_a_conflict_and_explains_it)'
 
 ### Web dashboard
 

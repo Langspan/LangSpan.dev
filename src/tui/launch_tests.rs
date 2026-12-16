@@ -119,6 +119,15 @@ fn slash_swarm_in_the_real_session_starts_only_the_connected_tools() {
 }
 
 #[test]
+fn q_quits_from_an_empty_workspace_prompt() {
+    let mut session = Session::with_app(App::default());
+    assert!(matches!(
+        press(&mut session, KeyCode::Char('q')),
+        Effect::Quit
+    ));
+}
+
+#[test]
 fn typing_q_in_the_prompt_does_not_quit_the_session() {
     let dir = TempDir::new("quit");
     let (home, state_dir) = codex_home(&dir);

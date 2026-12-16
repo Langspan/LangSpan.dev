@@ -35,6 +35,8 @@ mod stop;
 #[path = "swarm_launch/stop_exits.rs"]
 mod stop_exits;
 mod support;
+#[path = "swarm_launch/tui.rs"]
+mod tui;
 #[path = "swarm_launch/watcher.rs"]
 mod watcher;
 #[path = "swarm_launch/workspace.rs"]
@@ -81,13 +83,22 @@ const FAKE_HOST_HOOK_BUDGET_MS: u64 = 15_000;
 
 struct Fixture {
     base: PathBuf,
+    state_path: &'static str,
     daemon: Option<support::Owned>,
 }
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_state("state")
+    }
+
+    fn with_state(state_path: &'static str) -> Self {
         let base = support::scratch_dir("lsl");
-        let fixture = Self { base, daemon: None };
+        let fixture = Self {
+            base,
+            state_path,
+            daemon: None,
+        };
         for dir in ["home", "bin", "tools", "t", "empty"] {
             fs::create_dir(fixture.base.join(dir)).unwrap();
         }
@@ -133,7 +144,7 @@ impl Fixture {
         self.base.join("work")
     }
     fn state(&self) -> PathBuf {
-        self.base.join("state")
+        self.base.join(self.state_path)
     }
     fn home(&self) -> PathBuf {
         self.base.join("home")
