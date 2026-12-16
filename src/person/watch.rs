@@ -57,7 +57,7 @@ fn events(state: &Path, after: u64, limit: u32) -> Result<Vec<RecordedEvent>, cr
     }
 }
 
-fn head_seq(state: &Path) -> Result<u64, crate::Error> {
+pub(crate) fn head_seq(state: &Path) -> Result<u64, crate::Error> {
     let (mut low, mut high) = (0, 1u64);
     while !events(state, high, 1)?.is_empty() {
         low = high;
